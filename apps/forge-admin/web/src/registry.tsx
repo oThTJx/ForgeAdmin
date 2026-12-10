@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { createLazyPage } from "./shell/lazy-page";
+import { installRegistry } from "@/runtime/registry-handle";
 
 /**
  * GENERATED FILE — do not edit by hand.
@@ -220,3 +221,7 @@ export const componentPreloaders: Record<string, () => Promise<void>> = {
   "system.roles": page_system_roles.preload,
   "system.users": page_system_users.preload,
 };
+
+// Hand the tables to the runtime so menu state, prefetch and the shell manifest
+// can query them without importing this file (which imports every page).
+installRegistry({ registry: componentRegistry, preloaders: componentPreloaders });

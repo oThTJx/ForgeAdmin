@@ -1,5 +1,5 @@
 import { ADMIN_SCHEMA_CHECKSUM } from "@/spec";
-import { componentRegistry } from "../registry";
+import { registeredComponentKeys } from "@/runtime/registry-handle";
 import {
   compareSchemaChecksum,
   type SchemaDriftStatus,
@@ -14,7 +14,10 @@ export type ShellManifest = {
 export const shellManifest: ShellManifest = {
   name: "forge-admin-web",
   schemaChecksum: ADMIN_SCHEMA_CHECKSUM,
-  componentKeys: new Set(Object.keys(componentRegistry)),
+  /** Read through the registry handle; the registry itself imports every page. */
+  get componentKeys() {
+    return new Set(registeredComponentKeys());
+  },
 };
 
 /** Compare a live `/admin/meta` checksum to this shell's committed artifact. */

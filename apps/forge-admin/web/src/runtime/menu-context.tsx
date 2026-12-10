@@ -21,7 +21,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "@/runtime/forge-client";
-import { componentRegistry } from "@/registry";
+import { hasComponent } from "@/runtime/registry-handle";
 import {
   browserMenuStorage,
   readCachedMenuTree,
@@ -48,7 +48,7 @@ const Ctx = createContext<MenuCtx>({
   reload: async () => {},
 });
 
-const isKnown = (componentKey: string) => Boolean(componentRegistry[componentKey]);
+const isKnown = (componentKey: string) => hasComponent(componentKey);
 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [tree, setTree] = useState<MenuNode[]>([]);

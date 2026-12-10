@@ -1,8 +1,6 @@
 {
   "generatedAt": "2026-12-10",
   "note": "Warn-mode baseline. A rule may only go down. Task 30 turns the rules into errors.",
-  "total": 16,
-  "rules": {
-    "no-circular": 16
-  }
+  "total": 0,
+  "rules": {}
 }
