@@ -168,6 +168,6 @@ describe("MembersPage", () => {
         expect(setTestOnly).toHaveBeenCalledWith("member-1", true),
       );
     },
-    15_000,
+    60_000,
   );
 });

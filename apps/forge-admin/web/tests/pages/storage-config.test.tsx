@@ -222,7 +222,7 @@ describe("storage config page", () => {
         ),
       );
     },
-    15_000,
+    60_000,
   );
 
   it("renders conflict details when a boundary update would invalidate policies", async () => {

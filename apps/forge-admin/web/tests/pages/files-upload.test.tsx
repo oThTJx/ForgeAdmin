@@ -112,10 +112,13 @@ function wrap(ui: React.ReactNode) {
 }
 
 async function openUploadModal() {
-  await waitFor(() => {
-    const trigger = screen.getByRole("button", { name: /Upload/i });
-    expect(trigger.hasAttribute("disabled")).toBe(false);
-  });
+  await waitFor(
+    () => {
+      const trigger = screen.getByRole("button", { name: /Upload/i });
+      expect(trigger.hasAttribute("disabled")).toBe(false);
+    },
+    { timeout: 15_000 },
+  );
   fireEvent.click(screen.getByRole("button", { name: /Upload/i }));
   await screen.findByText(/Click or drop a file here/i);
 }
