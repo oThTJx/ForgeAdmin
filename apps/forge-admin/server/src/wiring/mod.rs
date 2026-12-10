@@ -26,6 +26,7 @@ pub mod runs_contrib;
 pub mod seeds;
 pub mod storage;
 pub mod storage_runtime;
+pub mod verification_delivery;
 
 /// Durable-run wiring entry (assistant chat/KB is owned by `forge.module.assistant`).
 #[cfg(feature = "agent-run")]

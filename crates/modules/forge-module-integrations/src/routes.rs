@@ -3,6 +3,9 @@
 use crate::admin_config::IntegrationAdminStore;
 use crate::catalog::{self, catalog_json};
 use crate::vault::{ConnectionRow, ConnectionStore};
+use crate::verification_policy::{
+    VerificationPolicy, VerificationPolicyStore, VerificationTestInbox,
+};
 use crate::{IntegrationConfigChangeSlot, SharedApply};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
@@ -20,6 +23,8 @@ use std::sync::Arc;
 pub type SharedIntegrationAdmin = Arc<dyn IntegrationAdminStore>;
 
 pub type SharedConnections = Arc<dyn ConnectionStore>;
+pub type SharedVerificationPolicies = Arc<dyn VerificationPolicyStore>;
+pub type SharedVerificationTestInbox = Arc<dyn VerificationTestInbox>;
 
 fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
@@ -498,10 +503,124 @@ async fn test_one(
     Ok(Json(json!({
         "ok": ok,
         "provider_key": provider_key,
-        "mode": "connectivity",
+        "mode": def.probe_mode,
         "target": target,
         "error": err,
     })))
+}
+
+fn parse_verification_channel(
+    raw: &str,
+) -> Result<forge_module_messaging_api::VerificationChannel, WebError> {
+    match raw {
+        "email" => Ok(forge_module_messaging_api::VerificationChannel::Email),
+        "sms" => Ok(forge_module_messaging_api::VerificationChannel::Sms),
+        _ => Err(WebError::BadRequest("channel must be email or sms".into())),
+    }
+}
+
+fn verification_policy_json(policy: &VerificationPolicy) -> Value {
+    json!({
+        "channel": policy.channel,
+        "test_mode": policy.test_mode,
+        "test_recipients": policy.test_recipients,
+    })
+}
+
+async fn list_verification_policies(
+    user: CurrentUser,
+    State(policies): State<SharedVerificationPolicies>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.access")?;
+    let email = policies
+        .get(forge_module_messaging_api::VerificationChannel::Email)
+        .await
+        .map_err(WebError::Internal)?;
+    let sms = policies
+        .get(forge_module_messaging_api::VerificationChannel::Sms)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({
+        "data": [
+            verification_policy_json(&email),
+            verification_policy_json(&sms),
+        ]
+    })))
+}
+
+#[derive(Deserialize)]
+struct VerificationPolicyIn {
+    test_mode: bool,
+    #[serde(default)]
+    test_recipients: Vec<String>,
+}
+
+async fn put_verification_policy(
+    user: CurrentUser,
+    Path(channel): Path<String>,
+    State(policies): State<SharedVerificationPolicies>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<VerificationPolicyIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    let channel = parse_verification_channel(&channel)?;
+    require_kind_write(&user, channel.as_str())?;
+    let before = policies.get(channel).await.map_err(WebError::Internal)?;
+    let policy = VerificationPolicy::try_new(channel, body.test_mode, body.test_recipients)
+        .map_err(WebError::BadRequest)?;
+    let updated = policies.put(policy).await.map_err(WebError::BadRequest)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.verification_policy",
+        Some(channel.as_str()),
+        "update",
+        Some(verification_policy_json(&before)),
+        Some(verification_policy_json(&updated)),
+    )
+    .await?;
+    Ok(Json(json!({ "data": verification_policy_json(&updated) })))
+}
+
+async fn list_verification_test_messages(
+    user: CurrentUser,
+    State(inbox): State<SharedVerificationTestInbox>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.access")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let messages = inbox.list(now).await.map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": messages })))
+}
+
+async fn reveal_verification_test_message(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(inbox): State<SharedVerificationTestInbox>,
+    State(audit): State<SharedAudit>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.verification_test.reveal")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let code = inbox
+        .reveal(&id, now, &user.user.id)
+        .await
+        .map_err(WebError::BadRequest)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.verification_test_message",
+        Some(&id),
+        "reveal",
+        None,
+        Some(json!({ "revealed": true })),
+    )
+    .await?;
+    Ok(Json(json!({ "code": code })))
 }
 
 fn config_tenant(user: &CurrentUser) -> String {
@@ -849,6 +968,8 @@ pub struct IntegrationsHttpState {
     pub config_change: IntegrationConfigChangeSlot,
     pub audit: SharedAudit,
     pub config: SharedIntegrationAdmin,
+    pub verification_policies: SharedVerificationPolicies,
+    pub verification_inbox: SharedVerificationTestInbox,
 }
 
 macro_rules! integ_from_ref {
@@ -865,6 +986,8 @@ integ_from_ref!(apply, SharedApply);
 integ_from_ref!(config_change, IntegrationConfigChangeSlot);
 integ_from_ref!(audit, SharedAudit);
 integ_from_ref!(config, SharedIntegrationAdmin);
+integ_from_ref!(verification_policies, SharedVerificationPolicies);
+integ_from_ref!(verification_inbox, SharedVerificationTestInbox);
 
 /// Protected integrations routes (state already applied).
 pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
@@ -874,6 +997,16 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(Method::PUT, "/admin/integrations/{provider_key}")
         .route(Method::POST, "/admin/integrations/{provider_key}/disable")
         .route(Method::POST, "/admin/integrations/{provider_key}/test")
+        .route(Method::GET, "/admin/integrations/verification-policies")
+        .route(
+            Method::PUT,
+            "/admin/integrations/verification-policies/{channel}",
+        )
+        .route(Method::GET, "/admin/integrations/test-messages")
+        .route(
+            Method::POST,
+            "/admin/integrations/test-messages/{id}/reveal",
+        )
         .route(Method::GET, "/admin/integration-applications")
         .route(Method::PUT, "/admin/integration-applications/{id}")
         .route(Method::GET, "/admin/integration-merchant-credentials")
@@ -891,6 +1024,22 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
             post(disable_one),
         )
         .route("/admin/integrations/{provider_key}/test", post(test_one))
+        .route(
+            "/admin/integrations/verification-policies",
+            get(list_verification_policies),
+        )
+        .route(
+            "/admin/integrations/verification-policies/{channel}",
+            axum::routing::put(put_verification_policy),
+        )
+        .route(
+            "/admin/integrations/test-messages",
+            get(list_verification_test_messages),
+        )
+        .route(
+            "/admin/integrations/test-messages/{id}/reveal",
+            post(reveal_verification_test_message),
+        )
         .route(
             "/admin/integration-applications",
             get(list_integration_applications),

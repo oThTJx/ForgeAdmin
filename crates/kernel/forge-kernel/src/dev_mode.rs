@@ -1,4 +1,4 @@
-//! Dangerous development overrides (SMS/OAuth dry-run).
+//! Dangerous development overrides (OAuth dry-run).
 //!
 //! Defaults **off**. An override is active only when the env var is explicitly
 //! truthy **and** the process bind host is loopback. Hosts should call
@@ -8,10 +8,9 @@
 use std::sync::RwLock;
 
 /// Well-known override env names used by product modules.
-pub const ENV_SMS_DRY_RUN: &str = "FORGE_SMS_DRY_RUN";
 pub const ENV_OAUTH_DRY_RUN: &str = "FORGE_OAUTH_DRY_RUN";
 
-const DANGEROUS_ENVS: &[&str] = &[ENV_SMS_DRY_RUN, ENV_OAUTH_DRY_RUN];
+const DANGEROUS_ENVS: &[&str] = &[ENV_OAUTH_DRY_RUN];
 
 /// `None` = not installed (treat as non-loopback → overrides off).
 static LOOPBACK_BIND: RwLock<Option<bool>> = RwLock::new(None);
@@ -55,10 +54,6 @@ pub fn dangerous_override(env_name: &str) -> bool {
         return false;
     }
     is_loopback_bind()
-}
-
-pub fn sms_dry_run() -> bool {
-    dangerous_override(ENV_SMS_DRY_RUN)
 }
 
 pub fn oauth_dry_run() -> bool {
@@ -125,10 +120,10 @@ mod tests {
     #[test]
     fn assert_safe_rejects_non_loopback_with_env() {
         let _g = TEST_LOCK.lock().unwrap();
-        std::env::set_var(ENV_SMS_DRY_RUN, "1");
+        std::env::set_var(ENV_OAUTH_DRY_RUN, "1");
         let err = assert_safe_for_bind(false).unwrap_err();
-        assert!(err.contains(ENV_SMS_DRY_RUN));
-        std::env::remove_var(ENV_SMS_DRY_RUN);
+        assert!(err.contains(ENV_OAUTH_DRY_RUN));
+        std::env::remove_var(ENV_OAUTH_DRY_RUN);
         assert!(assert_safe_for_bind(false).is_ok());
     }
 }

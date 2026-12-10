@@ -12,10 +12,13 @@ fn smtp_catalog_exposes_structured_field_metadata() {
             && field.label_zh == "SMTP 服务器"
     }));
     assert!(smtp.fields.iter().any(|field| {
-        field.key == "tls"
-            && field.control == "select"
-            && field.options == &["starttls", "ssl", "none"]
+        field.key == "tls" && field.control == "select" && field.options == &["starttls", "ssl"]
     }));
+    assert!(smtp.fields.iter().any(|field| field.key == "reply_to"));
+    assert!(smtp
+        .fields
+        .iter()
+        .any(|field| field.key == "connection_timeout_seconds"));
     assert!(smtp
         .fields
         .iter()
@@ -100,4 +103,16 @@ fn s3_catalog_exposes_addressing_and_credential_modes() {
             && field.visible_when == Some(("credential_mode", "assume_role"))
             && field.required_when == Some(("credential_mode", "assume_role"))
     }));
+}
+
+#[test]
+fn sms_verification_providers_are_explicit_delivery_probes() {
+    for key in ["aliyun_sms", "tencent_sms"] {
+        let provider = find_provider(key).expect("SMS provider");
+        assert_eq!(provider.probe_mode, "delivery");
+        assert!(provider
+            .fields
+            .iter()
+            .any(|field| field.key == "template_code" || field.key == "template_id"));
+    }
 }

@@ -14,6 +14,10 @@ const api = vi.hoisted(() => ({
   put: vi.fn(),
   test: vi.fn(),
   disable: vi.fn(),
+  verificationPolicies: vi.fn(),
+  putVerificationPolicy: vi.fn(),
+  verificationTestMessages: vi.fn(),
+  revealVerificationTestMessage: vi.fn(),
 }));
 
 vi.mock("@/forge-client", () => ({
@@ -161,6 +165,15 @@ describe("integration config workbench", () => {
     api.put.mockResolvedValue({});
     api.test.mockResolvedValue({ ok: true });
     api.disable.mockResolvedValue({ ok: true });
+    api.verificationPolicies.mockResolvedValue({
+      data: [
+        { channel: "email", test_mode: false, test_recipients: [] },
+        { channel: "sms", test_mode: false, test_recipients: [] },
+      ],
+    });
+    api.putVerificationPolicy.mockResolvedValue({ data: {} });
+    api.verificationTestMessages.mockResolvedValue({ data: [] });
+    api.revealVerificationTestMessage.mockResolvedValue({ code: "123456" });
   });
 
   afterEach(() => cleanup());

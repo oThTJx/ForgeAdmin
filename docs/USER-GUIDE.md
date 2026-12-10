@@ -157,6 +157,17 @@ Save changes before testing. Saving new credentials rotates the stored secret
 without returning plaintext to the browser. Clearing a required credential can
 move an active provider to standby if the live driver cannot be rebuilt.
 
+Email and SMS verification codes share one test policy. Enable **Test mode**
+to route every code to the local test inbox. Add recipients to the test
+allowlist when only those recipients should use the inbox while test mode is
+off. Test delivery never calls the provider and never returns the code from a
+public API; authorized operators can reveal it from the audited test inbox.
+Only members explicitly marked **test-only** can authenticate with a test code.
+
+Aliyun and Tencent SMS require approved verification templates. SMTP requires
+STARTTLS or implicit TLS; plaintext SMTP is not offered. Generic SMS campaigns
+remain unavailable until a separate campaign-template contract is configured.
+
 Payment configuration lives under **Infrastructure → Payment configuration**
 and uses the same application record as channel/login. Enter each provider
 AppID once, then bind an existing application to an existing merchant

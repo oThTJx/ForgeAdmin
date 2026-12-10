@@ -1,10 +1,17 @@
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
+use forge_module_member::verification::{
+    MemoryVerificationChallengeStore, MemoryVerificationRateLimitStore, VerificationSecret,
+};
+use forge_module_member::verification_service::{VerificationService, VerificationServiceSlot};
 use forge_module_member::{
-    member_public_routes, MemberPublicState, MemoryMemberStore, SmsCodeStore, SmsSendLimiter,
+    member_public_routes, DefaultClientAddressResolver, MemberPublicState, MemoryMemberStore,
     WeChatLogin,
 };
-use forge_module_messaging_api::{MsgFuture, SmsMessage, SmsTransport};
+use forge_module_messaging_api::{
+    VerificationChannel, VerificationDelivery, VerificationDeliveryMode,
+    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
+};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
@@ -32,15 +39,23 @@ impl WeChatLogin for RecordingWeChat {
     }
 }
 
-struct NoopSms;
+struct NoopVerification;
 
-impl SmsTransport for NoopSms {
-    fn send<'a>(&'a self, _to: &'a str, _body: &'a str) -> MsgFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
+impl VerificationDelivery for NoopVerification {
+    fn channel(&self) -> VerificationChannel {
+        VerificationChannel::Sms
     }
 
-    fn send_message<'a>(&'a self, _msg: &'a SmsMessage) -> MsgFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
+    fn send<'a>(
+        &'a self,
+        _request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
+        Box::pin(async {
+            Ok(VerificationDeliveryReceipt {
+                mode: VerificationDeliveryMode::Live,
+                provider_request_id: None,
+            })
+        })
     }
 }
 
@@ -49,12 +64,20 @@ async fn mnp_login_uses_requested_application_id() {
     let wechat = Arc::new(RecordingWeChat {
         application_id: Mutex::new(None),
     });
+    let members = Arc::new(MemoryMemberStore::new());
+    let verification = Arc::new(VerificationService::new(
+        VerificationSecret::new(b"wechat-test-pepper"),
+        Arc::new(MemoryVerificationChallengeStore::new()),
+        Arc::new(MemoryVerificationRateLimitStore::new()),
+        Arc::new(NoopVerification),
+        Arc::new(NoopVerification),
+        members.clone(),
+    ));
     let state = MemberPublicState {
-        members: Arc::new(MemoryMemberStore::new()),
-        sms: Arc::new(NoopSms),
-        codes: Arc::new(SmsCodeStore::new()),
-        limiter: Arc::new(SmsSendLimiter::new(20, 40, 10, 40, 600)),
+        members,
         wechat: wechat.clone(),
+        verification: VerificationServiceSlot(verification),
+        client_address: Arc::new(DefaultClientAddressResolver::new(false)),
     };
     let router = member_public_routes(state).router;
     let response = router

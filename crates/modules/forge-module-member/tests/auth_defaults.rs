@@ -1,9 +1,6 @@
 //! Phase 0 Task 1 — dry-run defaults are opt-in and loopback-gated.
 
-use forge_kernel::{
-    assert_safe_for_bind, install_bind_context, oauth_dry_run, sms_dry_run, ENV_OAUTH_DRY_RUN,
-    ENV_SMS_DRY_RUN,
-};
+use forge_kernel::{assert_safe_for_bind, install_bind_context, oauth_dry_run, ENV_OAUTH_DRY_RUN};
 use std::sync::Mutex;
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -12,21 +9,19 @@ static LOCK: Mutex<()> = Mutex::new(());
 fn dry_run_defaults_off() {
     let _g = LOCK.lock().unwrap();
     install_bind_context(true);
-    std::env::remove_var(ENV_SMS_DRY_RUN);
     std::env::remove_var(ENV_OAUTH_DRY_RUN);
-    assert!(!sms_dry_run());
     assert!(!oauth_dry_run());
 }
 
 #[test]
 fn dry_run_requires_loopback_when_env_set() {
     let _g = LOCK.lock().unwrap();
-    std::env::set_var(ENV_SMS_DRY_RUN, "1");
+    std::env::set_var(ENV_OAUTH_DRY_RUN, "1");
     install_bind_context(false);
-    assert!(!sms_dry_run());
+    assert!(!oauth_dry_run());
     install_bind_context(true);
-    assert!(sms_dry_run());
-    std::env::remove_var(ENV_SMS_DRY_RUN);
+    assert!(oauth_dry_run());
+    std::env::remove_var(ENV_OAUTH_DRY_RUN);
 }
 
 #[test]

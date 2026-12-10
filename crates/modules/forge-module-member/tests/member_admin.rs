@@ -1,6 +1,6 @@
 //! Task 21: admin lifecycle — disable blocks login paths; revoke invalidates sessions.
 
-use forge_module_member::{assert_member_active, MemberStore, MemoryMemberStore, SmsCodeStore};
+use forge_module_member::{assert_member_active, MemberIdentity, MemberStore, MemoryMemberStore};
 use forge_web_axum::WebError;
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use std::time::Duration;
 async fn disable_blocks_all_login_paths() {
     let store = MemoryMemberStore::new();
     let member = store
-        .create(Some("13800000000".into()), "u1")
+        .create_with_identity(Some(MemberIdentity::mobile("13800000000").unwrap()), "u1")
         .await
         .unwrap();
     store
@@ -53,7 +53,7 @@ async fn disable_blocks_all_login_paths() {
 #[tokio::test]
 async fn revoke_invalidates_session() {
     let store = MemoryMemberStore::new();
-    let member = store.create(None, "u2").await.unwrap();
+    let member = store.create_with_identity(None, "u2").await.unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await
@@ -68,7 +68,7 @@ async fn revoke_invalidates_session() {
 #[tokio::test]
 async fn disable_revokes_and_last_login_stamped() {
     let store = MemoryMemberStore::new();
-    let member = store.create(None, "u3").await.unwrap();
+    let member = store.create_with_identity(None, "u3").await.unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await
@@ -80,19 +80,4 @@ async fn disable_revokes_and_last_login_stamped() {
     store.set_status(&member.id, "disabled").await.unwrap();
     store.revoke_sessions(&member.id).await.unwrap();
     assert!(store.resolve_session(&token).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn sms_code_single_use() {
-    use forge_module_member::SmsCodeRepository;
-    let codes = SmsCodeStore::new();
-    codes.put("13800000001", "123456", 300).await.unwrap();
-    assert!(codes
-        .verify_and_consume("13800000001", "123456")
-        .await
-        .unwrap());
-    assert!(!codes
-        .verify_and_consume("13800000001", "123456")
-        .await
-        .unwrap());
 }

@@ -5,6 +5,7 @@ import { hasPermission, useIdentity } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import { DEFAULT_KIND_META, KIND_META, ProviderConsole } from "./ProviderConsole";
 import { useProviderCatalog } from "./useProviderCatalog";
+import { VerificationPolicyPanel } from "./VerificationPolicyPanel";
 
 type KindFilter = string | "*";
 
@@ -28,6 +29,9 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
         </Button>
       }
     >
+      {kind === "email" || kind === "sms" ? (
+        <VerificationPolicyPanel channel={kind} allowWrite={allowWrite} />
+      ) : null}
       <ProviderConsole
         kind={kind}
         providers={providers}

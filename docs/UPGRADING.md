@@ -156,12 +156,12 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 - Opt-in SMTP: set `FORGE_SMTP_HOST` and `FORGE_SMTP_FROM` (adapter
   `forge-messaging-smtp`). Optional `FORGE_SMTP_PORT` (587/465),
   `FORGE_SMTP_USER` / `FORGE_SMTP_PASSWORD` (both or neither),
-  `FORGE_SMTP_TLS=starttls|wrapper|none`.
+  `FORGE_SMTP_TLS=starttls|wrapper`. Plaintext SMTP was removed.
 - Admin-configurable integrations vault (`forge-module-integrations`): set
   `FORGE_INTEGRATIONS_PEPPER` (required off loopback). See
-  [ops/INTEGRATIONS.md](ops/INTEGRATIONS.md). SMS drivers are host-injected
-  (`SmsTransportSlot`); default remains `LogSmsTransport` until a provider
-  connection is applied.
+  [ops/INTEGRATIONS.md](ops/INTEGRATIONS.md). Verification SMS uses
+  `forge-messaging-sms`; Aliyun/Tencent require approved templates. Generic SMS
+  campaigns stay disabled until a campaign-template contract is added.
 - Integrations migration **v2** historically added
   `forge_payment_webhook_events`; migration **v8** now drops that table and the
   obsolete flat payment rows. Payment authority has moved to
@@ -170,7 +170,7 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   checksum fails, reset that owner ledger row or recreate the DB in non-prod.
 - C-end member auth (`forge-module-member`, feature `member`): routes under
   `/member/auth/*` (not a second `/api` prefix on the server). Dry-run gates:
-  `FORGE_SMS_DRY_RUN`, `FORGE_OAUTH_DRY_RUN` (both default **off**; activate
+  `FORGE_OAUTH_DRY_RUN` (default **off**; activate
   only with explicit `1`/`true` **and** loopback bind). The obsolete
   `FORGE_PAYMENT_DRY_RUN` switch has been removed; payment has no dry-run
   settlement path.

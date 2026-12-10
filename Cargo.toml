@@ -38,6 +38,7 @@ members = [
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
     "crates/adapters/forge-messaging-smtp",
+    "crates/adapters/forge-messaging-sms",
     "crates/adapters/forge-model-providers",
     "crates/adapters/forge-payment-wechat",
     "crates/adapters/forge-payment-alipay",
@@ -141,6 +142,7 @@ forge-assistant = { path = "crates/runtime/forge-assistant" }
 forge-run = { path = "crates/runtime/forge-run" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-messaging-smtp = { path = "crates/adapters/forge-messaging-smtp" }
+forge-messaging-sms = { path = "crates/adapters/forge-messaging-sms" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
 forge-bench = { path = "crates/testing/forge-bench" }

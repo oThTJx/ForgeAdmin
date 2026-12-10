@@ -24,6 +24,9 @@ pub enum ApiError {
 
 pub type MsgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
+pub type VerificationFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, VerificationDeliveryError>> + Send + 'a>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
@@ -310,5 +313,138 @@ pub trait SmsTransport: Send + Sync {
             );
             self.send(&msg.to, &fallback).await
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationChannel {
+    Email,
+    Sms,
+}
+
+impl VerificationChannel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Sms => "sms",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationDeliveryMode {
+    Live,
+    Test,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct VerificationRequest {
+    pub channel: VerificationChannel,
+    pub challenge_key: String,
+    pub destination: String,
+    pub code: String,
+    pub expires_in_secs: u64,
+}
+
+impl std::fmt::Debug for VerificationRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VerificationRequest")
+            .field("channel", &self.channel)
+            .field("challenge_key", &self.challenge_key)
+            .field("destination", &self.destination)
+            .field("code", &"[REDACTED]")
+            .field("expires_in_secs", &self.expires_in_secs)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerificationDeliveryReceipt {
+    pub mode: VerificationDeliveryMode,
+    pub provider_request_id: Option<String>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum VerificationDeliveryError {
+    #[error("verification channel disabled: {0}")]
+    Disabled(String),
+    #[error("invalid verification destination: {0}")]
+    InvalidDestination(String),
+    #[error("verification provider outcome unknown: {0}")]
+    OutcomeUnknown(String),
+    #[error("verification provider rejected request: {code}")]
+    ProviderRejected {
+        code: String,
+        request_id: Option<String>,
+    },
+    #[error("verification provider unavailable: {0}")]
+    ProviderUnavailable(String),
+    #[error("invalid verification provider configuration: {0}")]
+    InvalidConfiguration(String),
+}
+
+pub trait VerificationDelivery: Send + Sync {
+    fn channel(&self) -> VerificationChannel;
+    fn select_mode<'a>(
+        &'a self,
+        _destination: &'a str,
+    ) -> VerificationFuture<'a, VerificationDeliveryMode> {
+        Box::pin(async { Ok(VerificationDeliveryMode::Live) })
+    }
+    fn send<'a>(
+        &'a self,
+        request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt>;
+}
+
+pub fn select_verification_delivery(
+    test_mode: bool,
+    test_recipients: &[String],
+    destination: &str,
+) -> VerificationDeliveryMode {
+    if test_mode
+        || test_recipients
+            .iter()
+            .any(|recipient| recipient == destination)
+    {
+        VerificationDeliveryMode::Test
+    } else {
+        VerificationDeliveryMode::Live
+    }
+}
+
+pub fn normalize_verification_destination(
+    channel: VerificationChannel,
+    raw: &str,
+) -> Result<String, String> {
+    match channel {
+        VerificationChannel::Email => {
+            let email = raw.trim().to_ascii_lowercase();
+            if !email_address::EmailAddress::is_valid(&email) {
+                return Err("invalid email address".into());
+            }
+            Ok(email)
+        }
+        VerificationChannel::Sms => {
+            let mut normalized = String::with_capacity(raw.len());
+            for character in raw.trim().chars() {
+                if character.is_ascii_digit() {
+                    normalized.push(character);
+                } else if character == '+' && normalized.is_empty() {
+                    normalized.push('+');
+                } else if matches!(character, ' ' | '-' | '(' | ')' | '.') {
+                    continue;
+                } else {
+                    return Err("invalid mobile number".into());
+                }
+            }
+            let digits = normalized.strip_prefix('+').unwrap_or(&normalized);
+            if digits.len() < 6 || digits.len() > 15 {
+                return Err("invalid mobile number".into());
+            }
+            Ok(normalized)
+        }
     }
 }

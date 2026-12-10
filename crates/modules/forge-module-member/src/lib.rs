@@ -3,23 +3,28 @@
 mod auth;
 mod schema;
 mod store;
+pub mod verification;
+pub mod verification_service;
 
 #[cfg(feature = "postgres")]
 mod pg_store;
 
 pub use auth::{
     assert_member_active, protected_routes as member_protected_routes,
-    public_routes as member_public_routes, MemberProtectedState, MemberPublicState,
+    public_routes as member_public_routes, ClientAddressResolver, DefaultClientAddressResolver,
+    MemberProtectedState, MemberPublicState,
 };
-pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, SCHEMA_SQL};
+pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
-    oauth_dry_run, sms_dry_run, Member, MemberStore, MemoryMemberStore, SharedMembers,
-    SharedSmsCodes, SharedSmsLimiter, SharedWeChatLogin, SmsCodeRepository, SmsCodeStore,
-    SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
+    oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore, SharedMembers,
+    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
+};
+pub use verification_service::{
+    VerificationSendResult, VerificationService, VerificationServiceError, VerificationServiceSlot,
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::{PgMemberStore, PgSmsCodeStore};
+pub use pg_store::{PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore};
 
 use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
@@ -29,7 +34,6 @@ use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_module_messaging_api::SmsTransport;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -39,17 +43,12 @@ pub const MODULE_ID: &str = "forge.module.member";
 #[derive(Clone)]
 pub struct MemberStoreSlot(pub Arc<dyn MemberStore>);
 
-/// Host-injected SMS transport for login codes.
-#[derive(Clone)]
-pub struct MemberSmsSlot(pub Arc<dyn SmsTransport>);
-
-pub type SharedMemberSms = Arc<dyn SmsTransport>;
-
 fn migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "member-identity", SCHEMA_SQL),
         MigrationFragment::new(2, "member-last-login", MEMBERS_V2_SQL),
         MigrationFragment::new(3, "member-sms-codes", MEMBERS_V3_SQL),
+        MigrationFragment::new(4, "member-verification", MEMBERS_V4_SQL),
     ]
 }
 
@@ -107,11 +106,10 @@ impl MemberModule {
 pub fn build(
     members: MemberStoreSlot,
     wechat: WeChatLoginSlot,
-    sms: MemberSmsSlot,
-    sms_codes: SmsCodesSlot,
+    verification: VerificationServiceSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
-    let _ = (members, wechat, sms, sms_codes);
+    let _ = (members, wechat, verification);
     Ok(Arc::new(MemberModule))
 }
 

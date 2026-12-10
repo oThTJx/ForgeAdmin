@@ -112,6 +112,22 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .modules
         .iter()
         .any(|row| row.enable && row.module == forge_module_member::MODULE_ID);
+    let verification_pepper =
+        resolve_verification_pepper(config.verification_pepper.as_deref(), loopback)?;
+    let verification_policies: Arc<
+        dyn forge_module_integrations::verification_policy::VerificationPolicyStore,
+    > = Arc::new(forge_module_integrations::PgVerificationPolicyStore::new(
+        db.clone(),
+    ));
+    let verification_inbox: Arc<
+        dyn forge_module_integrations::verification_policy::VerificationTestInbox,
+    > = Arc::new(
+        forge_module_integrations::PgVerificationTestInbox::with_pepper(
+            db.clone(),
+            &verification_pepper,
+        )
+        .map_err(|error| format!("verification test inbox: {error}"))?,
+    );
     let inbox_store: Arc<dyn forge_module_messaging::InboxStore> =
         Arc::new(PgInboxStore::new(db.clone()));
     let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
@@ -123,6 +139,23 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .map_err(|e| format!("smtp transport: {e}"))?,
         None => Arc::new(LogEmailTransport),
     };
+    let email_verification_live: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
+        match &config.smtp {
+            Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
+                .map_err(|e| format!("smtp verification transport: {e}"))?,
+            None => Arc::new(
+                wiring::verification_delivery::DisabledVerificationDelivery::new(
+                    forge_module_messaging_api::VerificationChannel::Email,
+                    "SMTP verification delivery is not configured",
+                ),
+            ),
+        };
+    let sms_verification_live: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::DisabledVerificationDelivery::new(
+            forge_module_messaging_api::VerificationChannel::Sms,
+            "SMS verification delivery is not configured",
+        ),
+    );
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let storage_defaults = wiring::integrations_runtime::StorageRuntimeDefaults {
         local_root: config.storage_local_root.clone(),
@@ -142,6 +175,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let (
         email_driver,
         sms_driver,
+        email_verification_driver,
+        sms_verification_driver,
         _objects_driver,
         integrations_slots,
         vault_for_wechat,
@@ -152,10 +187,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                 .map_err(|e| format!("integrations vault: {e}"))?,
         );
-        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
+        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_verification_secrets(
             store.clone(),
             email0,
             sms0,
+            email_verification_live,
+            sms_verification_live,
             storage_defaults,
             object_registry.clone(),
             platform_secrets.clone(),
@@ -168,6 +205,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         (
             runtime.email_facade(),
             runtime.sms_facade(),
+            runtime.email_verification_facade(),
+            runtime.sms_verification_facade(),
             runtime.objects_facade(),
             Some((store.clone(), apply, config)),
             Some(store),
@@ -178,10 +217,34 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             ),
         )
     } else {
-        (email0, sms0, objects0, None, None, None)
+        (
+            email0,
+            sms0,
+            email_verification_live,
+            sms_verification_live,
+            objects0,
+            None,
+            None,
+            None,
+        )
     };
+    let email_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::PolicyVerificationDelivery::new(
+            forge_module_messaging_api::VerificationChannel::Email,
+            email_verification_driver,
+            verification_policies.clone(),
+            verification_inbox.clone(),
+        ),
+    );
+    let sms_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::PolicyVerificationDelivery::new(
+            forge_module_messaging_api::VerificationChannel::Sms,
+            sms_verification_driver,
+            verification_policies.clone(),
+            verification_inbox.clone(),
+        ),
+    );
 
-    let sms_for_member = sms_driver.clone();
     // Build the PG job queue before Module assemble so messaging can satisfy
     // `requires("jobs.queue")` with the same instance workers later claim from.
     let shared_job_queue: Arc<dyn forge_jobs::JobQueue> =
@@ -244,24 +307,32 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             vault: vault_for_wechat.clone(),
             catalog: integration_catalog.clone(),
         });
-        let sms_codes: forge_module_member::SharedSmsCodes =
-            Arc::new(forge_module_member::PgSmsCodeStore::new(db.clone()));
-        let limiter = Arc::new(forge_module_member::SmsSendLimiter::new(
-            20, 40, 10, 40, 600,
+        let verification_service = Arc::new(forge_module_member::VerificationService::new(
+            forge_module_member::verification::VerificationSecret::new(&verification_pepper),
+            Arc::new(forge_module_member::PgVerificationChallengeStore::new(
+                db.clone(),
+            )),
+            Arc::new(forge_module_member::PgVerificationRateLimitStore::new(
+                db.clone(),
+            )),
+            email_verification.clone(),
+            sms_verification.clone(),
+            store.clone(),
         ));
+        let client_address: Arc<dyn forge_module_member::ClientAddressResolver> = Arc::new(
+            forge_module_member::DefaultClientAddressResolver::new(config.trust_forwarded),
+        );
         let route_parts = (
             store.clone(),
             wechat.clone(),
-            sms_for_member.clone(),
-            sms_codes.clone(),
-            limiter,
+            forge_module_member::VerificationServiceSlot(verification_service.clone()),
+            client_address,
         );
         (
             Some(wiring::modules::MemberAssembleSlots {
                 members: forge_module_member::MemberStoreSlot(store),
                 wechat: forge_module_member::WeChatLoginSlot(wechat),
-                sms: forge_module_member::MemberSmsSlot(sms_for_member),
-                sms_codes: forge_module_member::SmsCodesSlot(sms_codes),
+                verification: forge_module_member::VerificationServiceSlot(verification_service),
             }),
             Some(payer_auth),
             Some(route_parts),
@@ -272,7 +343,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "member")]
     let member_slots = member_slots;
     #[cfg(not(feature = "member"))]
-    let _ = (vault_for_wechat, sms_for_member);
+    let _ = vault_for_wechat;
     #[cfg(all(feature = "member", feature = "module-payment"))]
     let payment_payer_auth = payment_payer_auth;
     #[cfg(all(feature = "member", not(feature = "module-payment")))]
@@ -715,17 +786,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     config_change: integration_config_change.clone(),
                     audit: audit.clone(),
                     config: config.clone(),
+                    verification_policies: verification_policies.clone(),
+                    verification_inbox: verification_inbox.clone(),
                 },
             );
     #[cfg(feature = "member")]
     let (member_public, member_protected) = match member_route_parts {
-        Some((members, wechat, sms, codes, limiter)) => (
+        Some((members, wechat, verification, client_address)) => (
             Some(forge_module_member::MemberPublicState {
                 members: members.clone(),
-                sms,
-                codes,
-                limiter,
                 wechat,
+                verification,
+                client_address,
             }),
             Some(forge_module_member::MemberProtectedState {
                 members,
@@ -861,6 +933,26 @@ fn resolve_integrations_pepper(
         return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
     }
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
+}
+
+fn resolve_verification_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        let bytes = raw.as_bytes().to_vec();
+        if bytes.is_empty() {
+            return Err("FORGE_VERIFICATION_PEPPER is empty".into());
+        }
+        return Ok(bytes);
+    }
+    if loopback {
+        tracing::warn!(
+            "FORGE_VERIFICATION_PEPPER unset; using ephemeral loopback pepper (dev only)"
+        );
+        return Ok(b"forge-dev-FORGE_VERIFICATION_PEPPER-pepper".to_vec());
+    }
+    Err("FORGE_VERIFICATION_PEPPER is required for non-loopback binds".into())
 }
 
 #[cfg(feature = "module-payment")]
@@ -1285,6 +1377,11 @@ impl forge_module_payment_api::PaymentPayerAuth for HostPaymentPayerAuth {
             if member.status != "active" {
                 return Err(forge_module_payment_api::PaymentError::Forbidden(
                     "member disabled".into(),
+                ));
+            }
+            if member.test_only {
+                return Err(forge_module_payment_api::PaymentError::Forbidden(
+                    "test-only members cannot pay".into(),
                 ));
             }
             Ok(forge_module_payment_api::PaymentPrincipal {

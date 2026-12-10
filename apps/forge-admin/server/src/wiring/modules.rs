@@ -191,8 +191,7 @@ pub struct IntegrationsAssembleSlots {
 pub struct MemberAssembleSlots {
     pub members: forge_module_member::MemberStoreSlot,
     pub wechat: forge_module_member::WeChatLoginSlot,
-    pub sms: forge_module_member::MemberSmsSlot,
-    pub sms_codes: forge_module_member::SmsCodesSlot,
+    pub verification: forge_module_member::VerificationServiceSlot,
 }
 
 /// Extra host slots beyond messaging (integrations / member).
