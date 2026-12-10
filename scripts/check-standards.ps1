@@ -164,18 +164,21 @@ foreach ($cap in $coreModules) {
     }
 }
 
-# 7) Product web must register sample module pages and keep layered frontend
-$registryPath = "apps/forge-admin/web/src/runtime/registry.ts"
-if (-not (Has-TrackedContent $registryPath)) {
-    Add-Violation "missing tracked frontend registry: $registryPath"
+# 7) Product web must declare the sample module pages and keep layered frontend.
+# The registry discovers pages with import.meta.glob, so the contract is checked
+# against the page modules themselves rather than a generated key list.
+$modulesPath = "apps/forge-admin/web/src/modules"
+if (-not (Has-TrackedContent $modulesPath)) {
+    Add-Violation "missing tracked frontend page modules: $modulesPath"
 }
 else {
-    $registry = Get-Content $registryPath -Raw
-    if ($registry -notmatch 'biz\.orders') {
-        Add-Violation "$registryPath missing biz.orders (sample module contract)"
+    $metaKeys = (Get-ChildItem $modulesPath -Recurse -Filter meta.ts -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+    if ($metaKeys -notmatch 'biz\.orders') {
+        Add-Violation "$modulesPath missing biz.orders (sample module contract)"
     }
-    if ($registry -notmatch 'biz\.crm\.customers') {
-        Add-Violation "$registryPath missing biz.crm.customers (CRM module contract)"
+    if ($metaKeys -notmatch 'biz\.crm\.customers') {
+        Add-Violation "$modulesPath missing biz.crm.customers (CRM module contract)"
     }
 }
 foreach ($p in @(

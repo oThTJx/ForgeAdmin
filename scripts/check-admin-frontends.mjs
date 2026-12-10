@@ -488,14 +488,29 @@ function checkWeb(schema) {
 
   const registrySrc = read(`${base}/${WEB.registry}`);
   if (!registrySrc) return;
-  // Only keys of the componentRegistry object; page loaders are an
-  // implementation detail and may be supplied by a shared lazy-page helper.
-  const componentRegistryBody =
-    registrySrc.match(/export const componentRegistry[^=]*=\s*\{([\s\S]*?)\n\};/)?.[1] ?? "";
-  const componentKeys = extractQuotedKeys(componentRegistryBody, [
-    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:/gm,
-    /^\s*([a-z][a-z0-9_]*)\s*:/gm,
-  ]);
+  // The registry discovers pages with import.meta.glob, so the keys are no
+  // longer literal in that file. `active-keys.ts` is the generated truth for
+  // what this profile activates; the module tree says what is declared.
+  const activeKeysSrc = read(`${base}/src/spec/active-keys.ts`) ?? "";
+  const activeComponentKeys = extractQuotedKeys(activeKeysSrc, [/^\s*"([a-z][a-z0-9_.]*)",/gm]);
+  const declaredComponentKeys = new Set();
+  {
+    const root = join(ROOT, base, "src/modules");
+    const walk = (dir) => {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const target = join(dir, entry.name);
+        if (entry.isDirectory()) walk(target);
+        else if (entry.name === "meta.ts") {
+          const metaSrc = readFileSync(target, "utf8");
+          const key = metaSrc.match(/key:\s*"([a-z][a-z0-9_.]*)"/)?.[1];
+          if (key) declaredComponentKeys.add(key);
+        }
+      }
+    };
+    walk(root);
+  }
+  const componentKeys = activeComponentKeys;
 
   /** Feature-gated menus may be absent from the base registry (strip matrix). */
   const FEATURE_GATED_KEYS = new Set([
@@ -543,28 +558,33 @@ function checkWeb(schema) {
   // Orphan pages: under src/pages but never imported by registry (unless allowlisted).
   const pagesDir = join(ROOT, base, "src/pages");
   if (existsSync(pagesDir)) {
-    const registryImports = new Set();
-    for (const m of registrySrc.matchAll(/import\(\s*["'](\.\/pages\/[^"']+)["']/g)) {
-      const p = m[1].replace(/^\.\/pages\//, "");
-      registryImports.add(p.endsWith(".tsx") || p.endsWith(".ts") ? p : `${p}.tsx`);
-      // Also accept bare module names resolving to .tsx
-      registryImports.add(p);
-    }
+    // Pages are no longer imported by the registry; each module directory's
+    // page.tsx re-exports the implementation it owns (until Task 20 moves it in).
+    const referencedPages = new Set();
+    const modulesDir = join(ROOT, base, "src/modules");
+    const collect = (dir) => {
+      if (!existsSync(dir)) return;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const target = join(dir, entry.name);
+        if (entry.isDirectory()) collect(target);
+        else if (/\.(tsx|ts)$/.test(entry.name)) {
+          const text = readFileSync(target, "utf8");
+          for (const m of text.matchAll(/@\/pages\/([\w./-]+)/g)) {
+            const stem = m[1].replace(/\.(tsx|ts)$/, "");
+            referencedPages.add(stem);
+            referencedPages.add(`${stem}.tsx`);
+          }
+        }
+      }
+    };
+    collect(modulesDir);
     for (const name of readdirSync(pagesDir)) {
       if (!/\.(tsx|ts)$/.test(name)) continue;
       if (PAGE_ALLOWLIST.has(name)) continue;
       const stem = name.replace(/\.(tsx|ts)$/, "");
-      if (
-        registryImports.has(name) ||
-        registryImports.has(stem) ||
-        registryImports.has(`./pages/${stem}`) ||
-        [...registryImports].some((i) => i === stem || i === name || i.endsWith(`/${stem}`))
-      ) {
-        continue;
-      }
-      // Registry uses `./pages/foo` — check that form.
+      if (referencedPages.has(stem) || referencedPages.has(name)) continue;
       if (registrySrc.includes(`./pages/${stem}`)) continue;
-      fail(`${WEB.name} orphan page src/pages/${name} (not in registry)`);
+      fail(`${WEB.name} orphan page src/pages/${name} (no module references it)`);
     }
   }
 
