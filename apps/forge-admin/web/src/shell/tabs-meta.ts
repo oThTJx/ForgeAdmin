@@ -1,4 +1,4 @@
-import type { MenuItem } from "@/admin/menu/runtime";
+import type { MenuItem } from "@/core/menu/runtime";
 
 export type AppTab = {
   path: string;

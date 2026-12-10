@@ -1,4 +1,4 @@
-import type { MenuNode } from "@/admin/menu/model";
+import type { MenuNode } from "@/core/menu/model";
 
 type MenuStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

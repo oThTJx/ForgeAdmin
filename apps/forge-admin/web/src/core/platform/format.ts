@@ -1,4 +1,4 @@
-import type { Locale } from "./types";
+import type { Locale } from "@/core/platform/types";
 
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;

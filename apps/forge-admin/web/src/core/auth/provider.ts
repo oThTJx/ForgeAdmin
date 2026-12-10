@@ -1,5 +1,5 @@
-import type { AdminApiClient } from "../http/client";
-import type { Identity, LoginVars } from "../shell/types";
+import type { AdminApiClient } from "@/core/http/client";
+import type { Identity, LoginVars } from "@/core/platform/types";
 
 export type { Identity, LoginVars };
 

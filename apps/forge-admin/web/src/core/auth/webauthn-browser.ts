@@ -1,4 +1,4 @@
-import type { WebAuthnAssertFinish, WebAuthnAssertOptions } from "./types";
+import type { WebAuthnAssertFinish, WebAuthnAssertOptions } from "@/core/platform/types";
 
 function b64urlToBytes(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/");

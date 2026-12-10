@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { adminQueryKeys } from "../../src/admin/query/keys";
-import { queryPolicy } from "../../src/admin/query/policies";
+import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 
 describe("admin query foundation", () => {
   it("keeps query keys stable by value and distinct by response input", () => {

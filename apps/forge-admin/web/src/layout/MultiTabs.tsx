@@ -36,7 +36,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { MenuIcon } from "../components/icon";
-import { resolveI18n } from "../i18n";
+import { resolveI18n } from "@/core/i18n";
 import { useTabs, type AppTab } from "@/runtime/tab-context";
 
 function TabGlyph({ tab, isHome }: { tab: AppTab; isHome: boolean }) {

@@ -1,4 +1,4 @@
-import { AdminApiError, mapErrorEnvelope } from "./errors";
+import { AdminApiError, mapErrorEnvelope } from "@/core/http/errors";
 
 export type TranslateFn = (
   key: string,

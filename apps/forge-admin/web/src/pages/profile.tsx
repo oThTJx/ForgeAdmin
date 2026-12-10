@@ -1,6 +1,6 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from "@ant-design/icons";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { queryPolicy } from "@/admin/query/policies";
+import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 import { useLogout } from "@refinedev/core";
 import { useQuery } from "@tanstack/react-query";
 import {

@@ -1,5 +1,5 @@
-import type { AdminApiClient } from "../http/client";
-import type { AdminMetaResource } from "./meta-types";
+import type { AdminApiClient } from "@/core/http/client";
+import type { AdminMetaResource } from "@/core/resources/meta-types";
 
 export type SavedViewVisibility = "private" | "shared";
 

@@ -2,8 +2,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { menuDefaults } from "@/admin/menu/model";
-import i18n from "../../src/i18n";
+import { menuDefaults } from "@/core/menu/model";
+import i18n from "@/core/i18n";
 import { MenuFormDrawer } from "../../src/pages/menus/MenuFormDrawer";
 
 vi.mock("../../src/pages/menus/use-menus-admin", () => ({

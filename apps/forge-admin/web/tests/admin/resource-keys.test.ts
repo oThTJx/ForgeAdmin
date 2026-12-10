@@ -4,7 +4,7 @@ import {
   invalidateResourceLists,
   resourceListKey,
   resourceListPrefix,
-} from "../../src/admin/query/resource-keys";
+} from "@/core/query/resource-keys";
 
 describe("resource query keys", () => {
   it("includes every response-changing list input", () => {

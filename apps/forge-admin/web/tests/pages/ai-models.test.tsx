@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { ModelsPage } from "../../src/admin/modules/ai/ModelsPage";
 import {
   billingPayload,

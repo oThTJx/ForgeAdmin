@@ -1,5 +1,5 @@
 import type { I18nProvider } from "@refinedev/core";
-import i18n from "./index";
+import i18n from "@/core/i18n";
 
 /** Refine talks to i18next through this adapter (translate/changeLocale/getLocale). */
 export const refineI18nProvider: I18nProvider = {

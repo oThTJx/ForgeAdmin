@@ -19,8 +19,8 @@ import {
   type MonitorSnapshot,
   useIdentity,
 } from "@/admin";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { queryPolicy } from "@/admin/query/policies";
+import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Skeleton } from "antd";
 import {

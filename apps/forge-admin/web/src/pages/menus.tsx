@@ -1,4 +1,4 @@
-import type { MenuNode } from "@/admin/menu/model";
+import type { MenuNode } from "@/core/menu/model";
 import { Button } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

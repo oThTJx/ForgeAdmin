@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { hasPermission } from "@/admin/shell/resources";
-import { RESOURCE_BEHAVIORS } from "@/admin/resources/overrides";
+import { hasPermission } from "@/core/resources/resource-registry";
+import { RESOURCE_BEHAVIORS } from "@/core/resources/overrides";
 import {
   buildRoleTree,
   selectableNodeIds,

@@ -4,7 +4,7 @@ import { useIsFetching, useMutation, useQueryClient } from "@tanstack/react-quer
 import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
-import { adminQueryKeys } from "@/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";
 

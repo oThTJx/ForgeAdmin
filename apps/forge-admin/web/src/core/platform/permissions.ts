@@ -1,4 +1,4 @@
-import type { Translator } from "./i18n";
+import type { Translator } from "@/core/platform/i18n";
 
 export type PermissionKind = "action" | "field" | "wildcard";
 

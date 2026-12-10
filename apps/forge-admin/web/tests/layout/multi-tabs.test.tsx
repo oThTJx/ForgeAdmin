@@ -10,7 +10,7 @@ import {
   it,
   vi,
 } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { MultiTabs } from "../../src/layout/MultiTabs";
 
 const mocks = vi.hoisted(() => ({

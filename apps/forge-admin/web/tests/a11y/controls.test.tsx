@@ -3,7 +3,7 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { HeaderActions } from "../../src/layout/HeaderActions";
 
 vi.mock("@refinedev/core", () => ({

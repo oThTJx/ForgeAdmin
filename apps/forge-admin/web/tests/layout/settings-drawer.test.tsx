@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { SettingsDrawer } from "../../src/layout/SettingsDrawer";
 import { ThemeProvider } from "@/runtime/theme-context";
 

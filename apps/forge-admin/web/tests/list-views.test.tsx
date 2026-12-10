@@ -7,9 +7,9 @@ import { App as AntdApp } from "antd";
 import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../src/i18n";
+import i18n from "@/core/i18n";
 import { ADMIN_QUERY_CLIENT_CONFIG } from "../src/shell/query-client";
-import { useListViews } from "../src/list-views";
+import { useListViews } from "@/runtime/list-views";
 
 const savedViewMocks = vi.hoisted(() => ({
   list: vi.fn(async () => []),

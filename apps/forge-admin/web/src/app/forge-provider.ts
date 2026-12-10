@@ -10,9 +10,9 @@ import {
   clearSessionHint,
   hasSessionHint,
   markSessionHint,
-} from "@/admin/auth/session-hint";
+} from "@/core/auth/session-hint";
 import { client } from "@/runtime/forge-client";
-import { applyLocale, isLocale } from "@/i18n";
+import { applyLocale, isLocale } from "@/core/i18n";
 import { authApi } from "@/runtime/forge-client";
 import { clearQueryCache } from "@/shell/query-cache";
 

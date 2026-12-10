@@ -1,5 +1,5 @@
-import type { AdminApiClient } from "../http/client";
-import { buildListQueryString } from "../query/filters";
+import type { AdminApiClient } from "@/core/http/client";
+import { buildListQueryString } from "@/core/query/filters";
 import type {
   AuditRow,
   BatchDeleteResult,
@@ -13,8 +13,8 @@ import type {
   MonitorSnapshot,
   NotificationRow,
   SessionRow,
-} from "./types";
-import type { CrudResource } from "./resources";
+} from "@/core/platform/types";
+import type { CrudResource } from "@/core/resources/resource-registry";
 import type {
   BoundaryUpdateBody,
   CreateUploadPolicyBody,
@@ -24,7 +24,7 @@ import type {
   UploadBoundary,
   UploadPolicy,
   UploadPolicyView,
-} from "../modules/storage/types";
+} from "@/admin/modules/storage/types";
 
 /** Shell-shaped client: AdminApiClient plus optional `blob` (present after package lift). */
 export type AdminApiHttpClient = Pick<

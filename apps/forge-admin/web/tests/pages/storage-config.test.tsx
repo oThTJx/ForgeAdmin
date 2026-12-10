@@ -11,8 +11,8 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIALOG_WIDTHS } from "../../src/admin";
-import { adminQueryKeys } from "../../src/admin/query/keys";
-import i18n from "../../src/i18n";
+import { adminQueryKeys } from "@/core/query/keys";
+import i18n from "@/core/i18n";
 import { StorageConfigPage } from "../../src/admin/modules/storage/StorageConfigPage";
 
 const api = vi.hoisted(() => ({
@@ -45,7 +45,7 @@ vi.mock("@/runtime/forge-client", () => ({
   },
 }));
 
-vi.mock("@/admin/auth/identity", () => ({
+vi.mock("@/core/auth/identity", () => ({
   useIdentity: () => ({
     data: { permissions: ["*", "storage.policies.read", "storage.policies.manage"] },
   }),

@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
 import { adminApi } from "@/runtime/forge-client";
-import { adminQueryKeys } from "@/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 type Row = Record<string, unknown>;

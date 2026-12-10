@@ -1,5 +1,5 @@
 import { CrudModalPage } from "../../../pages/crud-page";
-import type { CrudResource } from "../../shell/resources";
+import type { CrudResource } from "@/core/resources/resource-registry";
 
 /**
  * Distribution accruals Admin page (feature `module-distribution`).

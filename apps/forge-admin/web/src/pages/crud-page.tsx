@@ -73,7 +73,7 @@ import {
 import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
 import { adminApi, client } from "@/runtime/forge-client";
-import { useListViews } from "../list-views";
+import { useListViews } from "@/runtime/list-views";
 import { ListViewBar } from "../list-views-bar";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
@@ -90,7 +90,7 @@ import {
   relationOptionsKey,
   type ResourceListInput,
   type ResourceSort,
-} from "../admin/query/resource-keys";
+} from "@/core/query/resource-keys";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import {

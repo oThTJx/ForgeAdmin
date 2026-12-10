@@ -3,7 +3,7 @@ import {
   deriveResources,
   type AdminSchemaArtifact,
   type ResourceOverrides,
-} from "@/admin/resources/derive";
+} from "@/core/resources/derive";
 
 const fixture: AdminSchemaArtifact = {
   schema_version: 1,

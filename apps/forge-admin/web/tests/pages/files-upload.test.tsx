@@ -14,7 +14,7 @@ import {
   backendIdentityChanged,
   type ProviderCard,
 } from "../../src/admin/modules/integrations/model";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { FilesPage } from "../../src/pages/files";
 
 const api = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ vi.mock("@/runtime/forge-client", () => ({
   client: { baseUrl: "/api" },
 }));
 
-vi.mock("@/admin/auth/identity", () => ({
+vi.mock("@/core/auth/identity", () => ({
   useIdentity: () => ({
     data: { permissions: ["*", "storage.upload", "storage.delete"] },
   }),

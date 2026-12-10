@@ -1,7 +1,7 @@
 import { I18nextProvider } from "react-i18next";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { TabKeepAlive } from "../../src/layout/TabKeepAlive";
 
 const renderCounts = vi.hoisted(() => ({

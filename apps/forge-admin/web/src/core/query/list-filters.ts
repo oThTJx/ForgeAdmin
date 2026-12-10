@@ -1,4 +1,4 @@
-import type { ColumnDef } from "../shell/resources";
+import type { ColumnDef } from "@/core/resources/resource-registry";
 
 export type ListFilterValues = Record<string, string | number | boolean>;
 

@@ -5,7 +5,7 @@ import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { MessagingCampaignsPage } from "../../src/admin/modules/messaging/campaigns";
 
 const listCampaigns = vi.fn(async () => ({ data: [], total: 0 }));

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import * as runtimeExports from "@/admin/menu/runtime";
+import * as runtimeExports from "@/core/menu/runtime";
 import {
   appendQuery,
   flattenMenus,
   menuTrail,
   toNavTree,
-} from "@/admin/menu/runtime";
-import { menuDefaults, type MenuNode } from "@/admin/menu/model";
+} from "@/core/menu/runtime";
+import { menuDefaults, type MenuNode } from "@/core/menu/model";
 import {
   availableIcons,
   ensureIconCollections,

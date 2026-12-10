@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { permissionParts } from "@/admin/shell/permissions";
-import type { Translator } from "@/admin/shell/i18n";
+import { permissionParts } from "@/core/platform/permissions";
+import type { Translator } from "@/core/platform/i18n";
 
 const labels: Record<string, string> = {
   "users.title": "Users",

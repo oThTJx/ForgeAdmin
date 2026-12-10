@@ -1,5 +1,5 @@
 import { useGetIdentity } from "@refinedev/core";
-import type { Identity } from "./provider";
+import type { Identity } from "@/core/auth/provider";
 
 const IDENTITY_STALE_TIME_MS = 5 * 60_000;
 

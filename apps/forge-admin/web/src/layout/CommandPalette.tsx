@@ -13,7 +13,7 @@ import { Empty, Input, Modal, type InputRef } from "antd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "@/runtime/menu-context";
-import { resolveI18n } from "../i18n";
+import { resolveI18n } from "@/core/i18n";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
 import { useCompactLayout } from "./compact";

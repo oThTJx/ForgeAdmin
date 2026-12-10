@@ -5,15 +5,15 @@ import {
   useIdentity,
 } from "@/admin";
 import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { useProTableCache } from "@/admin/query/pro-table";
+import { adminQueryKeys } from "@/core/query/keys";
+import { useProTableCache } from "@/core/query/pro-table";
 import { App, Button, Drawer, Popconfirm, Space, Tag, Typography } from "antd";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "@/runtime/forge-client";
 import { ListViewBar } from "../list-views-bar";
-import { useListViews } from "../list-views";
+import { useListViews } from "@/runtime/list-views";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 

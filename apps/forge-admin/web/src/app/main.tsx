@@ -9,7 +9,7 @@ import dayjs from "dayjs";
 import "dayjs/locale/en";
 import "dayjs/locale/zh-cn";
 import App from "./App";
-import i18n from "@/i18n";
+import i18n from "@/core/i18n";
 import { ensureContrast, ensureControlPair } from "@/styles/theme-color";
 import { ThemeProvider, useThemeSettings } from "@/runtime/theme-context";
 import "./styles.css";

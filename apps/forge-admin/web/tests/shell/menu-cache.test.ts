@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MenuNode } from "@/admin/menu/model";
+import type { MenuNode } from "@/core/menu/model";
 import {
   clearCachedMenuTree,
   readCachedMenuTree,

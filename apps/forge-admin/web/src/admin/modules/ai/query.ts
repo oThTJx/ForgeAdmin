@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { adminQueryKeys } from "@/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 
 /** Invalidate only the overview snapshot. */
 export function invalidateAiOverview(client: QueryClient) {

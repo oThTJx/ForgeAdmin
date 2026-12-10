@@ -3,7 +3,7 @@
  * Labels prefer existing i18n keys via titleKey / field.labelKey overrides.
  */
 
-import type { ResourceOverrides } from "./derive";
+import type { ResourceOverrides } from "@/core/resources/derive";
 
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const orNull = (value: unknown): unknown =>

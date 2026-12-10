@@ -13,7 +13,7 @@ import {
   vi,
 } from "vitest";
 import { KbPage } from "../../src/admin/modules/kb/KbPage";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),

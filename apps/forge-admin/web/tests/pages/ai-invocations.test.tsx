@@ -4,14 +4,14 @@ import { App, ConfigProvider } from "antd";
 import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { InvocationsPage } from "../../src/admin/modules/ai/InvocationsPage";
 import { UsagePage } from "../../src/admin/modules/ai/UsagePage";
 import {
   aggregateUsageFromInvocations,
   containsSecretMaterial,
 } from "../../src/admin/modules/ai/usageAggregate";
-import { adminQueryKeys } from "../../src/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 import type { AiInvocationView } from "../../src/admin/modules/ai/types";
 
 const api = vi.hoisted(() => ({

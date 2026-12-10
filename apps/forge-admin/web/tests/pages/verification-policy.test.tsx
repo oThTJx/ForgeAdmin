@@ -4,9 +4,9 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { MailConfigPage } from "../../src/admin/modules/integrations/IntegrationsPage";
-import { adminQueryKeys } from "../../src/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),

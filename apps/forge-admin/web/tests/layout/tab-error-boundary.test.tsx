@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { TabErrorBoundary } from "../../src/layout/TabErrorBoundary";
 
 function Explode(): never {

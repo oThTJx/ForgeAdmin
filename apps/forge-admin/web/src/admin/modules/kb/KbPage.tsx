@@ -1,6 +1,6 @@
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { queryPolicy } from "@/admin/query/policies";
+import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";

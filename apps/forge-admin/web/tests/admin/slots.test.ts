@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SlotRenderer, type UiSlot } from "../../src/admin/slots/SlotRenderer";
+import { SlotRenderer, type UiSlot } from "@/ui/SlotRenderer";
 
 function CommissionStub() {
   return createElement("div", { "data-testid": "commission" }, "commission");

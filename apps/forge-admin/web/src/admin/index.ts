@@ -4,20 +4,20 @@ export {
   type CreateAdminClientOptions,
   type RequestOptions,
   type TranslateFn,
-} from "./http/client";
+} from "@/core/http/client";
 export {
   AdminApiError,
   mapErrorEnvelope,
   type ErrorEnvelope,
-} from "./http/errors";
-export { newIdempotencyKey } from "./http/idempotency";
+} from "@/core/http/errors";
+export { newIdempotencyKey } from "@/core/http/idempotency";
 
 /** App-facing HTTP aliases used by product UI modules. */
 export {
   createAdminApiClient as createApiClient,
   type AdminApiClient as ApiClient,
   type CreateAdminClientOptions as ApiClientOptions,
-} from "./http/client";
+} from "@/core/http/client";
 
 export {
   buildListQuery,
@@ -27,22 +27,22 @@ export {
   type CrudSorter,
   type FilterOperator,
   type ListQueryRequest,
-} from "./query/filters";
+} from "@/core/query/filters";
 
 export {
   listFilterValues,
   listRequestFilters,
   type ListFilterValues,
-} from "./query/list-filters";
+} from "@/core/query/list-filters";
 
 export {
   createAuthProvider,
   type AuthProvider,
   type Identity,
   type LoginVars,
-} from "./auth/provider";
-export { useIdentity } from "./auth/identity";
-export { createAccessProvider, type AccessProvider } from "./access/access";
+} from "@/core/auth/provider";
+export { useIdentity } from "@/core/auth/identity";
+export { createAccessProvider, type AccessProvider } from "@/core/access/access";
 
 export {
   checkRuntimeSchemaDrift,
@@ -51,20 +51,20 @@ export {
   metaArtifactChecksum,
   type AdminResourceRuntime,
   type SchemaDriftStatus,
-} from "./resources/runtime";
+} from "@/core/resources/runtime";
 export type {
   AdminMetaAction,
   AdminMetaDocument,
   AdminMetaField,
   AdminMetaRelation,
   AdminMetaResource,
-} from "./resources/meta-types";
+} from "@/core/resources/meta-types";
 export {
   deriveResources,
   type AdminSchemaArtifact,
   type ResourceMeta,
   type ResourceOverrides,
-} from "./resources/derive";
+} from "@/core/resources/derive";
 export {
   createSavedViewProvider,
   validateSavedViewAgainstMeta,
@@ -72,18 +72,18 @@ export {
   type SavedViewCreate,
   type SavedViewProvider,
   type SavedViewVisibility,
-} from "./resources/saved-views";
-export { defaultProTableOptions, mapCrudWriteError } from "./shell/table-ux";
+} from "@/core/resources/saved-views";
+export { defaultProTableOptions, mapCrudWriteError } from "@/core/platform/table-ux";
 
-export { DIALOG_WIDTHS, isWideFormEditor } from "./shell/dialogs";
+export { DIALOG_WIDTHS, isWideFormEditor } from "@/core/platform/dialogs";
 
 export {
   DEFAULT_I18N_BUNDLES,
   translateBundle,
   type I18nBundle,
   type LocaleBundles,
-} from "./i18n/bundles";
-export { listSchemaResourceIds, schemaResource } from "./capabilities";
+} from "@/core/i18n/bundles";
+export { listSchemaResourceIds, schemaResource } from "@/core/resources/capabilities";
 
 /* ——— Product shell helpers (resources / i18n / menus / APIs) ——— */
 
@@ -113,7 +113,7 @@ export {
   type ListQuery,
   type ImportResult,
   type BatchDeleteResult,
-} from "./shell/types";
+} from "@/core/platform/types";
 
 export {
   buildMenuTree,
@@ -122,7 +122,7 @@ export {
   type MenuTreeNode,
   type MenuType,
   type MenuWrite,
-} from "./menu/model";
+} from "@/core/menu/model";
 export {
   appendQuery,
   fetchMenuTree,
@@ -135,7 +135,7 @@ export {
   type NavNode,
   type MenuItem,
   type MenuNode,
-} from "./menu/runtime";
+} from "@/core/menu/runtime";
 
 export {
   formatBytes,
@@ -145,7 +145,7 @@ export {
   formatUnix,
   formatNumber,
   timeAgo,
-} from "./shell/format";
+} from "@/core/platform/format";
 
 export {
   fileToBase64,
@@ -154,7 +154,7 @@ export {
   prefersDark,
   readLocalStorage,
   writeLocalStorage,
-} from "./shell/browser";
+} from "@/core/platform/browser";
 
 export {
   listViewsStorageKey,
@@ -169,7 +169,7 @@ export {
   type ListViewFilters,
   type SavedListView,
   type ListViewsState,
-} from "./shell/list-views";
+} from "@/core/query/saved-view-state";
 
 export {
   usersResource,
@@ -204,7 +204,7 @@ export {
   type CrudCapabilities,
   type CrudResource,
   type PageKind,
-} from "./shell/resources";
+} from "@/core/resources/resource-registry";
 
 export {
   createAdminApi,
@@ -219,7 +219,7 @@ export {
   type MessagingDeptOption,
   type MessagingRoleOption,
   type MessagingUserOption,
-} from "./shell/admin-api";
+} from "@/core/http/admin-api";
 
 export {
   acceptedExtensions,
@@ -245,7 +245,7 @@ export {
   type UploadPolicyView,
 } from "./modules/storage";
 
-export { permissionParts, type PermissionKind, type PermissionParts } from "./shell/permissions";
+export { permissionParts, type PermissionKind, type PermissionParts } from "@/core/platform/permissions";
 
 export {
   createAuthApi,
@@ -253,7 +253,7 @@ export {
   checkPermission,
   type AuthApi,
   type AuthHttpClient,
-} from "./shell/auth-api";
+} from "@/core/auth/auth-api";
 
 export {
   dictionaries,
@@ -268,4 +268,4 @@ export {
   en,
   type Dict,
   type Translator,
-} from "./shell/i18n";
+} from "@/core/platform/i18n";

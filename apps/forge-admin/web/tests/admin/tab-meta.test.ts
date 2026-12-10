@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MenuItem } from "@/admin/menu/runtime";
+import type { MenuItem } from "@/core/menu/runtime";
 import {
   fixedTabsFromFlat,
   resolveTabMeta,

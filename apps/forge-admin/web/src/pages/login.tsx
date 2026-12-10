@@ -13,11 +13,11 @@ import {
   SliderCaptcha,
   type SliderCaptchaChallenge,
 } from "../components/SliderCaptcha";
-import { hasSessionHint } from "../admin/auth/session-hint";
+import { hasSessionHint } from "@/core/auth/session-hint";
 import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
-} from "../admin/shell/webauthn-browser";
+} from "@/core/auth/webauthn-browser";
 import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 

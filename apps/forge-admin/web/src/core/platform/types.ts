@@ -13,8 +13,8 @@ export type {
   MenuTreeNode,
   MenuType,
   MenuWrite,
-} from "../menu/model";
-export type { MenuItem, NavNode } from "../menu/runtime";
+} from "@/core/menu/model";
+export type { MenuItem, NavNode } from "@/core/menu/runtime";
 
 /** `GET /auth/me` plus session-derived fields. */
 export type Identity = {
@@ -99,7 +99,7 @@ export type ListEnvelope<T = Record<string, unknown>> = {
 
 export type RecordEnvelope<T = Record<string, unknown>> = { data: T };
 
-export type { ErrorEnvelope } from "../http/errors";
+export type { ErrorEnvelope } from "@/core/http/errors";
 
 export type NotificationRow = {
   id: string;

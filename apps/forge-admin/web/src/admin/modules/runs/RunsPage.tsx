@@ -9,7 +9,7 @@ import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
-import type { RunArtifactRow, RunRow, RunStepRow } from "../../shell/admin-api";
+import type { RunArtifactRow, RunRow, RunStepRow } from "@/core/http/admin-api";
 
 export function RunsPage() {
   const { t } = useTranslation();

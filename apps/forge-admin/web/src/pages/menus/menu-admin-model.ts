@@ -5,8 +5,8 @@ import {
   type MenuTreeNode,
   type MenuType,
   type MenuWrite,
-} from "@/admin/menu/model";
-import type { Locale } from "@/admin/shell/types";
+} from "@/core/menu/model";
+import type { Locale } from "@/core/platform/types";
 import type { DataNode } from "antd/es/tree";
 
 export const MENUS_KEY = ["admin", "menus"] as const;

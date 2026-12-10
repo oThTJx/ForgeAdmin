@@ -1,4 +1,4 @@
-import type { Dict } from "./zh-CN";
+import type { Dict } from "@/core/platform/i18n/zh-CN";
 
 const en: Dict = {
   common: {

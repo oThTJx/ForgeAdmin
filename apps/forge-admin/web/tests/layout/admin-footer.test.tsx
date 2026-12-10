@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { AdminFooter } from "../../src/layout/AdminFooter";
 
 describe("AdminFooter", () => {

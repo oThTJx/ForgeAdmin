@@ -12,7 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { ProfilePage } from "../../src/pages/profile";
 
 const mocks = vi.hoisted(() => ({

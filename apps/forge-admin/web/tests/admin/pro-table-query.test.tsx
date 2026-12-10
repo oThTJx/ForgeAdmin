@@ -5,7 +5,7 @@ import {
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { useProTableCache } from "../../src/admin/query/pro-table";
+import { useProTableCache } from "@/core/query/pro-table";
 
 type Params = { current?: number; pageSize?: number; q?: string };
 type Input = { start: number; limit: number; q?: string };

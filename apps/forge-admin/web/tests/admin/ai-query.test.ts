@@ -8,7 +8,7 @@ import {
   invalidateAiRoutes,
   invalidateAiUsage,
 } from "../../src/admin/modules/ai";
-import { adminQueryKeys } from "../../src/admin/query/keys";
+import { adminQueryKeys } from "@/core/query/keys";
 
 describe("adminQueryKeys.ai", () => {
   it("puts every filter into the query key", () => {

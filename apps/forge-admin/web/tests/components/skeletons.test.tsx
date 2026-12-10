@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { PageSkeleton, TableSkeleton, type PageArchetype } from "../../src/components/skeletons";
 
 const LAYOUTS: PageArchetype[] = ["table", "dashboard", "settings", "chat", "form"];

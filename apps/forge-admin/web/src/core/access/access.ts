@@ -1,4 +1,4 @@
-import type { AdminApiClient } from "../http/client";
+import type { AdminApiClient } from "@/core/http/client";
 
 export type AccessProvider = ReturnType<typeof createAccessProvider>;
 

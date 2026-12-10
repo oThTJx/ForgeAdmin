@@ -15,7 +15,7 @@ import { client } from "@/runtime/forge-client";
 import {
   SchemaDriftContext,
   type SchemaDriftContextValue,
-} from "@/schema-drift-state";
+} from "@/core/resources/schema-drift-context";
 
 const GUARD_MESSAGE_KEY = "schema.driftBlocked";
 

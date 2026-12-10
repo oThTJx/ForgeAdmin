@@ -1,4 +1,4 @@
-import { buildMenuTree, type MenuNode, type MenuTreeNode } from "@/admin/menu/model";
+import { buildMenuTree, type MenuNode, type MenuTreeNode } from "@/core/menu/model";
 import {
   HolderOutlined,
   PlusOutlined,

@@ -3,12 +3,12 @@ import adminSchema from "@/spec/admin-schema.json";
 import {
   deriveResources,
   type AdminSchemaArtifact,
-} from "@/admin/resources/derive";
+} from "@/core/resources/derive";
 import {
   I18N_NAMESPACE_ALIAS,
   RESOURCE_OVERRIDES,
-} from "@/admin/resources/overrides";
-import { dictionaries } from "@/admin/shell/i18n";
+} from "@/core/resources/overrides";
+import { dictionaries } from "@/core/platform/i18n";
 
 function lookup(dict: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>((node, part) => {

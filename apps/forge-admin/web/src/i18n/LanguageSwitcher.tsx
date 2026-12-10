@@ -1,7 +1,7 @@
 import { TranslationOutlined } from "@ant-design/icons";
 import { Dropdown, Tooltip } from "antd";
 import { client } from "@/runtime/forge-client";
-import i18n, { setLocale, type Locale } from "./index";
+import i18n, { setLocale, type Locale } from "@/core/i18n";
 
 export function LanguageSwitcher() {
   const current: Locale = i18n.language.startsWith("zh") ? "zh-CN" : "en-US";

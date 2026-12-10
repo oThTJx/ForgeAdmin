@@ -1,8 +1,8 @@
-import { resolveI18n } from "../shell/i18n";
-import type { Locale } from "../shell/types";
-import type { MenuNode } from "./model";
+import { resolveI18n } from "@/core/platform/i18n";
+import type { Locale } from "@/core/platform/types";
+import type { MenuNode } from "@/core/menu/model";
 
-export type { MenuNode } from "./model";
+export type { MenuNode } from "@/core/menu/model";
 
 export type MenuItem = {
   path: string;

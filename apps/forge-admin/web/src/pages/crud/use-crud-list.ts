@@ -8,7 +8,7 @@ import {
   invalidateResourceLists,
   resourceListKey,
   type ResourceListInput,
-} from "@/admin/query/resource-keys";
+} from "@/core/query/resource-keys";
 
 export type CrudListSnapshot<T> = {
   rows: T[];

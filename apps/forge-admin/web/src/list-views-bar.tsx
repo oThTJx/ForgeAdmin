@@ -3,9 +3,9 @@ import { Button, Checkbox, Dropdown, Input, Modal, Popover, Space } from "antd";
 import type { MenuProps } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useListViews } from "./list-views";
+import { useListViews } from "@/runtime/list-views";
 
-export type { ListViewColumn } from "./list-views";
+export type { ListViewColumn } from "@/runtime/list-views";
 type ViewsApi = ReturnType<typeof useListViews>;
 
 

@@ -1,8 +1,8 @@
 import {
   clearSessionHint,
   markSessionHint,
-} from "../auth/session-hint";
-import type { AdminApiClient } from "../http/client";
+} from "@/core/auth/session-hint";
+import type { AdminApiClient } from "@/core/http/client";
 import type {
   CaptchaChallenge,
   Identity,
@@ -11,7 +11,7 @@ import type {
   MfaChallengeVars,
   WebAuthnAssertFinish,
   WebAuthnAssertOptions,
-} from "./types";
+} from "@/core/platform/types";
 
 const ME_TTL_MS = 3_000;
 

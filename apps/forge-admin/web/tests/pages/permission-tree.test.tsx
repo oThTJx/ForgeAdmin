@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasPermission } from "@/admin/shell/resources";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { buildRoleTree } from "@/pages/crud/role-tree";
 
 describe("hasPermission", () => {

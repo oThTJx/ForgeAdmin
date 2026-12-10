@@ -1,6 +1,6 @@
 import { Alert, Button, Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
-import { useSchemaDrift } from "../schema-drift-state";
+import { useSchemaDrift } from "@/core/resources/schema-drift-context";
 
 /** Top-of-shell banner when `/admin/meta` checksum ≠ committed artifact. */
 export function SchemaDriftBanner() {

@@ -3,7 +3,7 @@ import { componentRegistry } from "../registry";
 import {
   compareSchemaChecksum,
   type SchemaDriftStatus,
-} from "../admin/resources/schema-drift";
+} from "@/core/resources/schema-drift";
 
 export type ShellManifest = {
   name: string;

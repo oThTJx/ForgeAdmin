@@ -6,8 +6,8 @@ import {
   hasPermission,
   type FileRow,
 } from "@/admin";
-import { useIdentity } from "@/admin/auth/identity";
-import { adminQueryKeys } from "@/admin/query/keys";
+import { useIdentity } from "@/core/auth/identity";
+import { adminQueryKeys } from "@/core/query/keys";
 import {
   acceptedExtensions,
   formatForFilename,

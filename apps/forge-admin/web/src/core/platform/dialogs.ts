@@ -1,4 +1,4 @@
-import type { ColumnDef } from "./resources";
+import type { ColumnDef } from "@/core/resources/resource-registry";
 
 /** Shared overlay widths so every page picks from the same scale. */
 export const DIALOG_WIDTHS = {

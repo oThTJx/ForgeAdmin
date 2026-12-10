@@ -1,4 +1,4 @@
-import type { MenuNode, MenuWrite } from "@/admin/menu/model";
+import type { MenuNode, MenuWrite } from "@/core/menu/model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useCallback } from "react";

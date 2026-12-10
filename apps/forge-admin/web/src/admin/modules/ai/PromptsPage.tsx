@@ -1,7 +1,7 @@
 import { FileTextOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/admin";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { queryPolicy } from "@/admin/query/policies";
+import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/components/AdminPage";
 import { responsiveTableCell } from "@/components/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

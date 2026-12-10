@@ -13,7 +13,7 @@ import {
   vi,
 } from "vitest";
 import { McpPage } from "../../src/admin/modules/mcp/McpPage";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 
 const mocks = vi.hoisted(() => ({
   tools: vi.fn(),

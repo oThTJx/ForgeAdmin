@@ -4,7 +4,7 @@ import { App, ConfigProvider } from "antd";
 import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import i18n from "../../src/i18n";
+import i18n from "@/core/i18n";
 import { MembersPage } from "../../src/pages/members";
 
 const listMembers = vi.fn(async ({ start = 0, limit = 20 }) => ({

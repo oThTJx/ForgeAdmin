@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMenuTree, menuDefaults } from "@/admin/menu/model";
+import { buildMenuTree, menuDefaults } from "@/core/menu/model";
 
 describe("menu model", () => {
   it("builds a sorted forest from flat rows", () => {

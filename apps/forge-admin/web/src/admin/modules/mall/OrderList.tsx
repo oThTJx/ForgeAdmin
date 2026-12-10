@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useIdentity } from "@/admin";
 import { adminApi } from "@/runtime/forge-client";
 import { CrudModalPage } from "../../../pages/crud-page";
-import type { CrudResource } from "../../shell/resources";
+import type { CrudResource } from "@/core/resources/resource-registry";
 
 const mallOrderResource: CrudResource = {
   key: "biz.mall",

@@ -18,7 +18,7 @@ import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "@/runtime/forge-client";
-import i18n, { setLocale, type Locale } from "../i18n";
+import i18n, { setLocale, type Locale } from "@/core/i18n";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";

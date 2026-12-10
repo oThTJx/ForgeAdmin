@@ -1,6 +1,6 @@
-import zh, { type Dict } from "./zh-CN";
-import en from "./en-US";
-import { LOCALES, isLocale, type Locale } from "../types";
+import zh, { type Dict } from "@/core/platform/i18n/zh-CN";
+import en from "@/core/platform/i18n/en-US";
+import { LOCALES, isLocale, type Locale } from "@/core/platform/types";
 
 export type { Dict };
 export { zh, en };

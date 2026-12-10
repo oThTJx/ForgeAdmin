@@ -1,12 +1,12 @@
-import type { AdminMetaDocument, AdminMetaResource } from "./meta-types";
-import type { AdminApiClient } from "../http/client";
+import type { AdminMetaDocument, AdminMetaResource } from "@/core/resources/meta-types";
+import type { AdminApiClient } from "@/core/http/client";
 import {
   compareSchemaChecksum,
   type SchemaDriftStatus,
-} from "./schema-drift";
+} from "@/core/resources/schema-drift";
 
-export type { SchemaDriftStatus } from "./schema-drift";
-export { compareSchemaChecksum } from "./schema-drift";
+export type { SchemaDriftStatus } from "@/core/resources/schema-drift";
+export { compareSchemaChecksum } from "@/core/resources/schema-drift";
 
 export type AdminResourceRuntime = ReturnType<typeof createAdminResourceRuntime>;
 

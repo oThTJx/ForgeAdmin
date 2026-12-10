@@ -1,6 +1,6 @@
 import { defaultProTableOptions, formatDateTime, type LoginLogRow } from "@/admin";
-import { adminQueryKeys } from "@/admin/query/keys";
-import { useProTableCache } from "@/admin/query/pro-table";
+import { adminQueryKeys } from "@/core/query/keys";
+import { useProTableCache } from "@/core/query/pro-table";
 import { ProTable, type ActionType, type ProColumns } from "@ant-design/pro-components";
 import { App, Button, Tag, Typography } from "antd";
 import { useCallback, useRef, useState } from "react";

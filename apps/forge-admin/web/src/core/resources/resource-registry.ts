@@ -1,4 +1,4 @@
-import type { Translator } from "./i18n";
+import type { Translator } from "@/core/platform/i18n";
 import adminSchema from "@/spec/admin-schema.json";
 import {
   deriveResources,
@@ -8,13 +8,13 @@ import {
   type FieldEditor as DerivedFieldEditor,
   type ResourceMeta,
   type SchemaRelation,
-} from "@/admin/resources/derive";
+} from "@/core/resources/derive";
 import {
   I18N_NAMESPACE_ALIAS,
   RESOURCE_BEHAVIORS,
   RESOURCE_OVERRIDES,
   SCHEMA_TO_MENU_KEY,
-} from "@/admin/resources/overrides";
+} from "@/core/resources/overrides";
 
 export type EditorType = DerivedEditorType;
 

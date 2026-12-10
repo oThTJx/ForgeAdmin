@@ -3,7 +3,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { queryPolicy } from "./policies";
+import { queryPolicy } from "@/core/query/policies";
 
 export type ProTablePage<TRow> = {
   data: TRow[];
