@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "a6391d192728db51",
+  "checksum": "65daefd061d40c49",
   "resources": [
     {
       "id": "activities",
@@ -262,16 +262,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "activities.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "activities.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -441,12 +432,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_budget_policy.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -571,12 +557,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_connection.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -715,12 +696,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_invocation.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -817,12 +793,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_model.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -989,12 +960,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_prompt.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -1147,12 +1113,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_rate_limit_policy.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -1277,12 +1238,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_route.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -1421,12 +1377,7 @@
         "delete": null
       },
       "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_usage.scope.all"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -1767,16 +1718,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "contacts.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "contacts.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -2153,16 +2095,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "customers.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "customers.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -3230,16 +3163,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "opportunities.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "opportunities.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -3738,16 +3662,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "orders.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "orders.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -4173,16 +4088,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "products.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "products.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",
@@ -7475,6 +7381,87 @@
       },
       "fields": [
         {
+          "key": "builtin",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "data_scope",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_ids",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
           "key": "id",
           "kind": "text",
           "nullable": false,
@@ -7556,8 +7543,8 @@
           "labels": null
         },
         {
-          "key": "permissions",
-          "kind": "json",
+          "key": "remark",
+          "kind": "text",
           "nullable": true,
           "default": null,
           "validation": {
@@ -7583,7 +7570,34 @@
           "labels": null
         },
         {
-          "key": "remark",
+          "key": "sort",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "status",
           "kind": "text",
           "nullable": true,
           "default": null,
@@ -7619,6 +7633,9 @@
           "fields": [
             "id",
             "name",
+            "status",
+            "data_scope",
+            "sort",
             "remark"
           ],
           "labels": null
@@ -7629,9 +7646,12 @@
           "component_key": null,
           "fields": [
             "name",
-            "permissions",
-            "menu_ids",
-            "remark"
+            "remark",
+            "status",
+            "sort",
+            "data_scope",
+            "dept_ids",
+            "menu_ids"
           ],
           "labels": null
         },
@@ -7641,9 +7661,12 @@
           "component_key": null,
           "fields": [
             "name",
-            "permissions",
-            "menu_ids",
-            "remark"
+            "remark",
+            "status",
+            "sort",
+            "data_scope",
+            "dept_ids",
+            "menu_ids"
           ],
           "labels": null
         },
@@ -7654,6 +7677,9 @@
           "fields": [
             "id",
             "name",
+            "status",
+            "data_scope",
+            "sort",
             "remark"
           ],
           "labels": null
@@ -8280,16 +8306,7 @@
           "labels": null
         }
       ],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "system.user.scope.all"
-        },
-        {
-          "key": "dept",
-          "permission": "system.user.scope.dept"
-        }
-      ],
+      "scopes": [],
       "views": {
         "list": {
           "kind": "list",

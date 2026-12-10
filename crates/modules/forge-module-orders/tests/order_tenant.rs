@@ -12,11 +12,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 fn principal_with_tenant(perms: &[&str], tenant: Option<&str>) -> AdminPrincipal {
-    let mut p = AdminPrincipal::new("u1", perms.iter().copied()).with_entry("admin");
+    // Row access is role attrs (`data_scope=all`); permissions only gate actions.
+    let mut attrs = AttrMap::new().set("data_scope", "all");
     if let Some(t) = tenant {
-        p = p.with_attrs(AttrMap::new().set("tenant", t));
+        attrs = attrs.set("tenant", t);
     }
-    p
+    AdminPrincipal::new("u1", perms.iter().copied())
+        .with_entry("admin")
+        .with_attrs(attrs)
 }
 
 #[test]
@@ -30,10 +33,7 @@ fn qty_bounds_declared() {
 #[test]
 fn qty_out_of_bounds_rejected() {
     let spec = resource_definition();
-    let principal = principal_with_tenant(
-        &["orders.access", "orders.create", "orders.scope.all"],
-        None,
-    );
+    let principal = principal_with_tenant(&["orders.access", "orders.create"], None);
     let mut validators = BTreeMap::new();
     for field in &spec.fields {
         if let Ok(v) = CompiledFieldValidator::compile(field) {
@@ -66,7 +66,7 @@ async fn unscoped_create_leaves_no_invented_tenant() {
     runtime.register(resource_definition(), provider).unwrap();
 
     let principal = principal_with_tenant(
-        &["orders.access", "orders.create", "orders.scope.all"],
+        &["orders.access", "orders.create"],
         Some("should-not-stamp"),
     );
     let created = runtime
@@ -100,14 +100,8 @@ async fn required_tenant_stamps_and_isolates() {
     let mut runtime = AdminRuntime::new(policy);
     runtime.register(resource_definition(), provider).unwrap();
 
-    let a = principal_with_tenant(
-        &["orders.access", "orders.create", "orders.scope.all"],
-        Some("tenant-a"),
-    );
-    let b = principal_with_tenant(
-        &["orders.access", "orders.create", "orders.scope.all"],
-        Some("tenant-b"),
-    );
+    let a = principal_with_tenant(&["orders.access", "orders.create"], Some("tenant-a"));
+    let b = principal_with_tenant(&["orders.access", "orders.create"], Some("tenant-b"));
 
     runtime
         .create(
@@ -156,10 +150,7 @@ async fn required_tenant_missing_attr_fails_closed() {
     let mut runtime = AdminRuntime::new(policy);
     runtime.register(resource_definition(), provider).unwrap();
 
-    let principal = principal_with_tenant(
-        &["orders.access", "orders.create", "orders.scope.all"],
-        None,
-    );
+    let principal = principal_with_tenant(&["orders.access", "orders.create"], None);
     let err = runtime
         .create(
             &principal,

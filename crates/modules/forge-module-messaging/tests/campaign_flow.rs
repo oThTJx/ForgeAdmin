@@ -290,7 +290,7 @@ fn scope_all_and_dept_enforced() {
     assert!(matches!(denied, Err(WebError::Forbidden(_))));
 
     assert!(require_audience_scope(
-        &user_with(&["messaging.campaign.send", "messaging.campaign.scope.all"]),
+        &user_with(&["messaging.campaign.send", "messaging.campaign.audience_all"]),
         &Audience::All
     )
     .is_ok());
@@ -304,7 +304,10 @@ fn scope_all_and_dept_enforced() {
         Err(WebError::Forbidden(_))
     ));
     assert!(require_audience_scope(
-        &user_with(&["messaging.campaign.send", "messaging.campaign.scope.dept"]),
+        &user_with(&[
+            "messaging.campaign.send",
+            "messaging.campaign.audience_dept"
+        ]),
         &depts
     )
     .is_ok());

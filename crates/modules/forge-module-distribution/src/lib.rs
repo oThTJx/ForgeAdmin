@@ -8,11 +8,11 @@ pub use pg::{DISTRIBUTION_ACCRUAL_COLUMNS, DISTRIBUTION_ACCRUAL_SCHEMA_SQL};
 pub use service::{DefaultCommissionHook, MemoryDistributionService};
 
 use forge_admin_runtime::{
-    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
-    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, SharedAdmin, TableResourceProvider, UiSlotContribution,
-    UiSlotSpec,
+    button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
+    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
+    MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    UiSlotContribution, UiSlotSpec,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -47,6 +47,22 @@ pub const TABLE_NAME: &str = "distribution_accrual";
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     DistributionModule::menu_seeds()
 }
+
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    DISTRIBUTION_PERMISSION_CODES
+        .iter()
+        .map(|code| (*code).to_string())
+        .collect()
+}
+
+/// Published permission catalogue for this Module.
+pub const DISTRIBUTION_PERMISSION_CODES: &[&str] = &[
+    "distribution.plan.access",
+    "distribution.plan.accrue",
+    "distribution.plan.create",
+    "distribution.plan.delete",
+];
 
 /// Capability surface list (conformance: every id must have a binding).
 pub struct DistributionModuleSurface;
@@ -231,7 +247,8 @@ impl DistributionModule {
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
-        vec![MenuSeed {
+        let owner = MODULE_ID;
+        let mut menus = vec![MenuSeed {
             id: "biz.distribution".into(),
             parent_id: None,
             title: "分销".into(),
@@ -241,10 +258,35 @@ impl DistributionModule {
             permission: Some("distribution.plan.access".into()),
             menu_type: "menu".into(),
             sort: 45,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:share-forward-line".into()),
             ..MenuSeed::default()
-        }]
+        }];
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.accrue",
+            "计提佣金",
+            "Accrue commission",
+            1,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.create",
+            "新建分销计划",
+            "Create plan",
+            2,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.delete",
+            "删除分销计划",
+            "Delete plan",
+            3,
+            owner,
+        ));
+        menus
     }
 
     fn migration_contribution() -> MigrationContribution {
@@ -516,12 +558,9 @@ impl ContributedModule for DistributionModule {
         Ok(ModuleContributions {
             migrations: Self::migration_contribution(),
             menus: MenuContribution::from_seeds(Self::menu_seeds()),
-            permissions: PermissionContribution::from_codes([
-                "distribution.plan.access",
-                "distribution.plan.accrue",
-                "distribution.plan.create",
-                "distribution.plan.delete",
-            ]),
+            permissions: PermissionContribution::from_codes(
+                DISTRIBUTION_PERMISSION_CODES.iter().copied(),
+            ),
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             providers,
             ui_slots: UiSlotContribution::single(UiSlotSpec::new(

@@ -1,6 +1,7 @@
 //! System Module: auth + org + menus + dicts + params + sessions + audit.
 
 mod authz_guard;
+pub mod authz_sync;
 mod captcha;
 mod catalog;
 mod config_validate;
@@ -11,15 +12,19 @@ pub mod menu_tree;
 pub mod menu_validate;
 mod notifications;
 mod paging;
+pub mod role_model;
 mod routes;
 mod saved_views;
 mod sys_monitor;
+pub mod tenant;
 
 pub use authz_guard::{
-    actor_covers, reject_protected_attrs, validate_role_permissions, validate_user_mutation,
-    UserMutationCheck, PROTECTED_ATTR_KEYS,
+    actor_covers, is_builtin_user, reject_protected_attrs, validate_scope_escalation,
+    validate_user_mutation, would_remove_last_super_admin, UserMutationCheck, BUILTIN_USER_ID,
+    PROTECTED_ATTR_KEYS,
 };
 pub use config_validate::{validate_dict_item, validate_dict_type, validate_param};
+pub use tenant::{SharedTenantScope, TenantScope};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -55,12 +60,16 @@ pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 pub use catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
     LoginLogRecord, MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuWrite, ParamRecord,
-    RoleRecord, UserProfileExtra,
+    RbacMigrationReport, RoleRecord, UserProfileExtra, RBAC_MIGRATION_LOCK_TIMEOUT_MS,
 };
-pub use menu_schema::MENU_PRESENTATION_SQL;
+pub use menu_schema::{MENU_BUTTONS_SQL, MENU_PRESENTATION_SQL};
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
     canonicalize_menu_path, validate_menu, validate_menu_delete, MenuValidationError,
+};
+pub use role_model::{
+    effective_scope, legacy_row_is_preserved, permissions_from_roles, plan_legacy_role,
+    validate_role_grants, DataScope, RoleStatus, SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
 
 pub use enterprise_auth::{
@@ -72,7 +81,9 @@ pub use enterprise_auth::{
 #[cfg(feature = "postgres")]
 pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore};
 #[cfg(feature = "postgres")]
-pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
+pub use pg_catalog::{
+    PgCatalog, RBAC_V2_INDEX_SQL, RBAC_V2_SQL, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL,
+};
 
 pub use routes::{
     protected_route_catalog, protected_routes, public_routes, PeerAddr, SharedAdminRuntime,
@@ -80,7 +91,9 @@ pub use routes::{
     SharedPublisher, SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
 };
 
-use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};
+use forge_admin_runtime::{
+    button_seed, AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed,
+};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{RelationKind, RelationSpec, ResourceViews, ViewKind, ViewSpec};
 use forge_kernel::module::{
@@ -93,15 +106,17 @@ pub use forge_admin_runtime::i18n_map;
 
 pub const MODULE_ID: &str = "forge.module.system";
 
-fn system_permission_codes() -> Vec<&'static str> {
+/// Permission codes contributed by this module.
+///
+/// Data scope (`dept` / `all`) lives in role attrs (`data_scope`,
+/// `scope.dept_ids`), never as a `<resource>.scope.*` permission code.
+pub fn system_permission_codes() -> Vec<&'static str> {
     vec![
         "*",
         "system.user.access",
         "system.user.create",
         "system.user.update",
         "system.user.delete",
-        "system.user.scope.dept",
-        "system.user.scope.all",
         "system.role.access",
         "system.role.update",
         "system.role.delete",
@@ -128,7 +143,7 @@ fn system_permission_codes() -> Vec<&'static str> {
 }
 
 fn default_menu_seeds() -> Vec<MenuSeed> {
-    vec![
+    let mut menus = vec![
         MenuSeed {
             id: "dashboard".into(),
             parent_id: None,
@@ -151,7 +166,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("身份与权限", "Identity & access"),
             path: None,
             component_key: None,
-            permission: Some("system.user.access".into()),
+            permission: None,
             menu_type: "dir".into(),
             sort: 20,
             owner_id: MODULE_ID.into(),
@@ -263,7 +278,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("监控", "Monitoring"),
             path: None,
             component_key: None,
-            permission: Some("system.session.access".into()),
+            permission: None,
             menu_type: "dir".into(),
             sort: 40,
             owner_id: MODULE_ID.into(),
@@ -356,7 +371,148 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             visible: false,
             ..MenuSeed::default()
         },
-    ]
+        // Hidden parent for cross-page capability grants (API keys, saved-view
+        // sharing) that have no page of their own.
+        MenuSeed {
+            id: "capabilities".into(),
+            parent_id: None,
+            title: "全局能力".into(),
+            title_i18n: i18n_map("全局能力", "Global capabilities"),
+            permission: None,
+            menu_type: "dir".into(),
+            sort: 99,
+            enabled: true,
+            visible: false,
+            owner_id: MODULE_ID.into(),
+            ..MenuSeed::default()
+        },
+    ];
+    menus.extend(system_button_seeds());
+    menus
+}
+
+/// Published action codes without a page of their own, as
+/// `(parent node, permission, title zh, title en, sort)`.
+const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+    (
+        "system.users",
+        "system.user.create",
+        "新增用户",
+        "Create user",
+        1,
+    ),
+    (
+        "system.users",
+        "system.user.update",
+        "编辑用户",
+        "Update user",
+        2,
+    ),
+    (
+        "system.users",
+        "system.user.delete",
+        "删除用户",
+        "Delete user",
+        3,
+    ),
+    (
+        "system.roles",
+        "system.role.update",
+        "保存角色",
+        "Save role",
+        1,
+    ),
+    (
+        "system.roles",
+        "system.role.delete",
+        "删除角色",
+        "Delete role",
+        2,
+    ),
+    (
+        "system.menus",
+        "system.menu.update",
+        "保存菜单",
+        "Save menu",
+        1,
+    ),
+    (
+        "system.menus",
+        "system.menu.delete",
+        "删除菜单",
+        "Delete menu",
+        2,
+    ),
+    (
+        "system.depts",
+        "system.dept.update",
+        "保存部门",
+        "Save department",
+        1,
+    ),
+    (
+        "system.depts",
+        "system.dept.delete",
+        "删除部门",
+        "Delete department",
+        2,
+    ),
+    (
+        "system.dicts",
+        "system.dict.update",
+        "保存字典",
+        "Save dictionary",
+        1,
+    ),
+    (
+        "system.dicts",
+        "system.dict.delete",
+        "删除字典",
+        "Delete dictionary",
+        2,
+    ),
+    (
+        "system.params",
+        "system.param.update",
+        "保存参数",
+        "Save parameter",
+        1,
+    ),
+    (
+        "system.params",
+        "system.param.delete",
+        "删除参数",
+        "Delete parameter",
+        2,
+    ),
+    (
+        "monitor.sessions",
+        "system.session.kick",
+        "强制下线",
+        "Kick session",
+        1,
+    ),
+    (
+        "capabilities",
+        "system.apikey.manage",
+        "管理 API 密钥",
+        "Manage API keys",
+        1,
+    ),
+    (
+        "capabilities",
+        "admin.saved_views.share",
+        "共享列表视图",
+        "Share saved views",
+        2,
+    ),
+];
+
+fn system_button_seeds() -> Vec<MenuSeed> {
+    SYSTEM_BUTTONS
+        .iter()
+        .map(|(parent, code, zh, en, sort)| button_seed(*parent, *code, *zh, *en, *sort, MODULE_ID))
+        .collect()
 }
 
 /// Convert a seed into a catalog row (owner always set; `admin_edited` false).
@@ -483,9 +639,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
         writable: true,
         nested_crud: false,
         labels: None,
-    })
-    .scope("dept", "system.user.scope.dept")
-    .scope("all", "system.user.scope.all");
+    });
     let mut users = users;
     users.views = system_views(
         &["id", "username", "status", "dept_id", "locale"],
@@ -508,13 +662,25 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     )
     .field(AdminFieldSpec::text("id").required().read_only())
     .field(AdminFieldSpec::text("name").required())
-    .field(AdminFieldSpec::json("permissions"))
     .field(AdminFieldSpec::json("menu_ids"))
-    .field(AdminFieldSpec::text("remark"));
+    .field(AdminFieldSpec::text("remark"))
+    .field(AdminFieldSpec::text("status"))
+    .field(AdminFieldSpec::int("sort"))
+    .field(AdminFieldSpec::text("data_scope"))
+    .field(AdminFieldSpec::json("dept_ids"))
+    .field(AdminFieldSpec::bool("builtin").read_only());
     let mut roles = roles;
     roles.views = system_views(
-        &["id", "name", "remark"],
-        &["name", "permissions", "menu_ids", "remark"],
+        &["id", "name", "status", "data_scope", "sort", "remark"],
+        &[
+            "name",
+            "remark",
+            "status",
+            "sort",
+            "data_scope",
+            "dept_ids",
+            "menu_ids",
+        ],
     );
 
     let menus = system_crud(
@@ -832,23 +998,27 @@ mod navigation_tests {
     #[test]
     fn product_navigation_uses_operator_domains() {
         let seeds = default_menu_seeds();
+        // Product navigation = visible roots only. `profile` is a hidden page
+        // route and `capabilities` a hidden grant parent; neither is a nav
+        // domain.
         let top_level: Vec<_> = seeds
             .iter()
-            .filter(|menu| menu.parent_id.is_none())
+            .filter(|menu| menu.parent_id.is_none() && menu.visible)
             .map(|menu| menu.id.as_str())
             .collect();
 
         assert_eq!(
             top_level,
-            vec![
-                "dashboard",
-                "system",
-                "business",
-                "monitor",
-                "ops",
-                "profile"
-            ]
+            vec!["dashboard", "system", "business", "monitor", "ops"]
         );
+        let capabilities = seeds
+            .iter()
+            .find(|menu| menu.id == "capabilities")
+            .expect("hidden capabilities group");
+        assert_eq!(capabilities.menu_type, "dir");
+        assert!(!capabilities.visible);
+        let profile = seeds.iter().find(|menu| menu.id == "profile").unwrap();
+        assert!(!profile.visible);
         let system = seeds.iter().find(|menu| menu.id == "system").unwrap();
         let business = seeds.iter().find(|menu| menu.id == "business").unwrap();
         let ops = seeds.iter().find(|menu| menu.id == "ops").unwrap();

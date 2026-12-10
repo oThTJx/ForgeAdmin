@@ -36,6 +36,17 @@ This file is the **dependency-layer authority**. Do not invent parallel
 
 ## Contract levels
 
+### Authorization contracts (ADR-028)
+
+| Concept | Authority | Notes |
+|---------|-----------|-------|
+| Permission catalogue | Module `PermissionContribution` | Exact codes only; `*` belongs to the builtin role, never to a node |
+| Grant target | Menu/button node (`MenuContribution`) | Every published code needs at least one `menu`/`link`/`button` node; `dir` carries none |
+| Role grant | `forge_roles.menu_ids` | Derived codes; `RoleRecord.permissions` and the column are deleted |
+| Data range | Identity attrs `data_scope` / `data_scope_depts` (+ `dept_id` / `dept_scope`) | Role enum `all > dept_and_sub > dept > custom > self`, materialized by `authz_sync`; `PermissionPolicy` reads attrs only |
+| Permission pattern | `*` or trailing `p.*` | `permission_pattern_covers`; API-key scopes, issuer coverage, operator grants |
+| Tenant scope | Identity attr `tenant` | Users/departments only; roles/menus stay global templates (writes require `*`) |
+
 Every public item is classified as:
 
 - **Stable:** semver compatibility guaranteed.

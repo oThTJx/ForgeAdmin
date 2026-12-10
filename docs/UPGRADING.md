@@ -29,6 +29,20 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   host-agent alerts at mtime age ≈ `2 × FORGE_JOB_IDLE_MS` + 30s. Runbooks:
   [ops/RUNBOOKS.md](ops/RUNBOOKS.md).
 
+## Identity tenant isolation (2026-12-12)
+
+- `FORGE_TENANT_MODE=required` now partitions **users and departments** (list,
+  create, update, delete, password reset) by the session `tenant` attribute;
+  cross-tenant ids answer `404`, and role / menu writes require `*`. See
+  [ops/MULTI-TENANCY.md](ops/MULTI-TENANCY.md).
+- `DELETE /admin/depts/{id}` now answers `404` for an unknown id (previously an
+  idempotent `200`). A client that treated department delete as fire-and-forget
+  must tolerate (or ignore) the `404`.
+- Department saves validate `parent_id`: an unknown parent — or, in required
+  mode, one belonging to another tenant — is `400 dept.parent.invalid`.
+- Rows written before the flip keep `tenant_id = NULL` and stay invisible in
+  required mode; stamp or delete them before enabling it.
+
 ## Agent run format
 
 - Current: `AGENT_RUN_FORMAT = 2` (`forge_contracts::agent`). Version 1
@@ -80,6 +94,88 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   - fails closed on duplicate enabled paths, broken parents, cycles, or illegal
     types — it does **not** invent fixes;
   - does **not** backfill role `menu_ids` (that is seeder v9).
+- Host version **23** (`rbac-v2-menu-buttons`) is **append-only** and carries the
+  post-freeze DDL: `forge_module_system::RBAC_V2_SQL` (role `status` / `sort` /
+  `data_scope` / `dept_ids` / `builtin` / `created_at` / `updated_at`, dept
+  `tenant_id` + index) followed by `forge_module_system::MENU_BUTTONS_SQL`
+  (button rows become first-class permission carriers, `dir` keeps no
+  permission, `forge_menus_type_check` widened to
+  `dir | menu | button | link`). Versions 1 / 19 are frozen; editing their
+  constants is a boot-time checksum failure, guarded by
+  `cargo test -p forge-module-system --features postgres --test migration_freeze`.
+- Host version **24** (`rbac-v2-role-menu-ids-gin`) is **append-only** and adds
+  `forge_roles_menu_ids_gin` (`USING GIN (menu_ids)`); it backs
+  `roles_for_menu` / `menu_ids @> ...` lookups. Source constant:
+  `forge_module_system::RBAC_V2_INDEX_SQL`.
+- **Legacy `permissions` column removal** is a one-shot *data* migration, not
+  DDL in the ledger: `CatalogStore::migrate_rbac_v2` is invoked by a
+  ledger-backed seeder (single run per database), gated on the
+  `information_schema` presence of `forge_roles.permissions`, and performs
+  `DROP COLUMN permissions` itself. It maps each legacy code to every menu node
+  carrying it (`*` → all nodes, `builtin = true`, `data_scope = all`;
+  `*.scope.dept` → `dept_and_sub`; otherwise `self`), marks `role-admin`
+  builtin, and leaves `dept_ids` empty. Re-running is a no-op
+  (`roles_migrated = 0`, `permissions_column_dropped = false`).
+- **Overwrite guard (mixed-version window):** the migration only *derives*
+  `menu_ids` / `data_scope` / `builtin` for a **genuine legacy row** — one with
+  a non-empty legacy list *and* `updated_at = 0`. Only the v2 **authoring**
+  paths (`save_role` create/update, the admin seed) stamp `updated_at`, while
+  the v1 binary never touched that column, so the stamp is the discriminator.
+  The menus bulk grant (`grant_all_enabled_menus_to_empty_non_wildcard_roles`,
+  seeder order 10) is a **maintenance** write: it sets `menu_ids` and leaves
+  `updated_at` alone, because it runs *before* this migration (order 15) and a
+  stamp there would make every pre-migration role look v2-authored (legacy `*`
+  never becomes builtin/all, `*.scope.dept` never `dept_and_sub`, button-node
+  grants lost with the dropped column). Any non-legacy row (empty legacy list,
+  `builtin` seed row, any v2-authored row) is reported in `roles_preserved` and
+  left untouched — its `menu_ids` / `data_scope` / `builtin` survive, and the
+  only write is a one-time `created_at` backfill. Without this, a v2 edit that
+  kept the default `self` scope would be re-derived from a surviving legacy list
+  (revoked grants resurrected, legacy `*` re-escalated to builtin/all).
+- **Seeder wiring:** `forge.module.system.rbac_v2` (version **1**, order **15**,
+  between the menu seeds and the admin seed) is the ledger-backed caller; it
+  runs the migration inside a transaction with `SET LOCAL lock_timeout = 30s`
+  (`RBAC_MIGRATION_LOCK_TIMEOUT_MS`) so a session stuck on the `forge_roles`
+  DDL aborts the seed instead of hanging boot. A lock timeout reports
+  `rbac v2 migration timed out waiting for forge_roles lock; retry after current
+  admin writes finish` (driver text appended) so the operator knows a retry is
+  enough. Seed versions in the same release: menus **11** (`v11-rbac-buttons`),
+  host admin **2** (`v2-admin-rbac-v2-marks`), tenant-B sample **2**
+  (`v2-tenant-b-root-dept`).
+- **User backfill:** after the seed runner finishes, the host calls
+  `authz_sync::resync_all_users(catalog, users, invalidation)` once — every
+  active account is re-materialized from its roles (permission codes +
+  `data_scope` attrs). Only accounts that actually differ are written, so the
+  first upgraded boot revokes sessions once and later boots change nothing.
+  **Release note:** on a deployment that boots this release for the first time,
+  expect **every signed-in operator to be logged out once** (each account whose
+  materialized authorization changes has its sessions revoked); later boots are
+  no-ops.
+  **Legacy direct grants are preserved:** an account with **no role assignment**
+  whose `permissions` list is non-empty keeps that list and its scope untouched
+  (logged with the user id plus a total count at `warn`). Those grants still
+  satisfy API permission checks but are **not menu-visible** until an operator
+  assigns a role; the next boot then derives the authorization from the roles.
+  Accounts that do hold roles are recomputed exactly as before.
+  Seeded marks: `role-admin` is `builtin` / `data_scope = all`; `admin` carries
+  `tenant=default`, `data_scope=all`, `dept_id`/`dept_scope=root`; the `root`
+  department belongs to `tenant=default`; the tenant-B sample gains its own
+  `root-tenant-b` department (`tenant_id = tenant-b`). Blank (`""`) attr values
+  are treated as missing and repaired; an operator-chosen department on the
+  tenant-B sample is never re-pointed at `root-tenant-b`. The welcome notice in
+  the admin inbox is seeded at most once (presence by title, not by unread
+  count).
+- **Seeded-admin re-grant invariant (documented, unchanged):** the repair
+  re-attaches `role-admin` to the `admin` account (and to `tenant_b_admin`) only
+  when its role-assignment list is **empty**. A non-empty list — e.g. an
+  operator that replaced the seeded role with their own — is never overwritten,
+  and no other account is ever granted a builtin role by the seed.
+- **Role `dept_ids` semantics:** the column only carries meaning for
+  `data_scope = custom`. `remove_dept_from_roles` clears the id for *every*
+  scope (order preserved). A `custom` role emptied that way is **deny-all**
+  until an operator re-grants departments — the scope is never auto-widened
+  (fail-closed). Unknown stored `status` reads back as `disabled` and unknown
+  `data_scope` as `self` (both logged), so bad data can never grant access.
 - Host ledger versions **17** / **18** (`assistant-conversation` /
   `assistant-postgres-fts`) are no longer emitted by new Host builds. Existing
   applied rows stay; schema ownership moves to `forge.module.assistant`

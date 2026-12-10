@@ -11,17 +11,10 @@ use serde_json::json;
 use std::sync::Arc;
 
 fn all_perms(resource: &str) -> Vec<String> {
-    [
-        "access",
-        "create",
-        "update",
-        "delete",
-        "scope.all",
-        "scope.dept",
-    ]
-    .into_iter()
-    .map(|s| format!("{resource}.{s}"))
-    .collect()
+    ["access", "create", "update", "delete"]
+        .into_iter()
+        .map(|s| format!("{resource}.{s}"))
+        .collect()
 }
 
 fn crm_admin() -> AdminPrincipal {
@@ -35,7 +28,10 @@ fn crm_admin() -> AdminPrincipal {
     ] {
         perms.extend(all_perms(r));
     }
-    AdminPrincipal::new("admin", perms).with_entry("admin")
+    // Row access is role attrs (`data_scope=all`); permissions only gate actions.
+    AdminPrincipal::new("admin", perms)
+        .with_entry("admin")
+        .with_attrs(AttrMap::new().set("data_scope", "all"))
 }
 
 fn register_all(policy: PermissionPolicy) -> AdminRuntime<PermissionPolicy> {
@@ -219,15 +215,9 @@ async fn dept_scope_limits_customer_reads() {
         .unwrap();
     rt.register(customers, provider).unwrap();
 
-    let admin = AdminPrincipal::new(
-        "admin",
-        [
-            "customers.access",
-            "customers.create",
-            "customers.scope.all",
-        ],
-    )
-    .with_entry("admin");
+    let admin = AdminPrincipal::new("admin", ["customers.access", "customers.create"])
+        .with_entry("admin")
+        .with_attrs(AttrMap::new().set("data_scope", "all"));
 
     for (id, dept) in [("c-root", "root"), ("c-other", "other")] {
         rt.create(
@@ -247,16 +237,13 @@ async fn dept_scope_limits_customer_reads() {
         .unwrap();
     }
 
-    let scoped = AdminPrincipal::new(
-        "alice",
-        [
-            "customers.access",
-            "customers.create",
-            "customers.scope.dept",
-        ],
-    )
-    .with_entry("admin")
-    .with_attrs(AttrMap::new().set("dept_scope", "root"));
+    let scoped = AdminPrincipal::new("alice", ["customers.access", "customers.create"])
+        .with_entry("admin")
+        .with_attrs(
+            AttrMap::new()
+                .set("data_scope", "dept_and_sub")
+                .set("dept_scope", "root"),
+        );
 
     let page = rt.list(&scoped, UserQuery::new("customers")).await.unwrap();
     assert_eq!(page.total, 1);

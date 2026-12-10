@@ -11,10 +11,10 @@ pub use pg::{MALL_ORDER_COLUMNS, MALL_ORDER_SCHEMA_SQL};
 pub use service::{MallOrder, MallOrderService, MemoryRetryQueue};
 
 use forge_admin_runtime::{
-    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
-    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
+    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
+    MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -43,6 +43,22 @@ pub const MODULE_ID: &str = "forge.module.mall";
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     MallModule::menu_seeds()
 }
+
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    MALL_PERMISSION_CODES
+        .iter()
+        .map(|code| (*code).to_string())
+        .collect()
+}
+
+/// Published permission catalogue for this Module.
+pub const MALL_PERMISSION_CODES: &[&str] = &[
+    "mall.order.access",
+    "mall.order.create",
+    "mall.order.delete",
+    "mall.order.cancel",
+];
 pub const RESOURCE_ID: &str = "mall.order";
 pub const COMPONENT_KEY: &str = "biz.mall";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/mall";
@@ -176,7 +192,8 @@ impl MallModule {
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
-        vec![MenuSeed {
+        let owner = MODULE_ID;
+        let mut menus = vec![MenuSeed {
             id: "biz.mall".into(),
             parent_id: None,
             title: "商城".into(),
@@ -186,10 +203,35 @@ impl MallModule {
             permission: Some("mall.order.access".into()),
             menu_type: "menu".into(),
             sort: 46,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:store-2-line".into()),
             ..MenuSeed::default()
-        }]
+        }];
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.order.create",
+            "新建订单",
+            "Create order",
+            1,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.order.delete",
+            "删除订单",
+            "Delete order",
+            2,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.order.cancel",
+            "取消订单",
+            "Cancel order",
+            3,
+            owner,
+        ));
+        menus
     }
 
     /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
@@ -372,12 +414,7 @@ impl ContributedModule for MallModule {
                 )],
             ),
             menus: MenuContribution::from_seeds(Self::menu_seeds()),
-            permissions: PermissionContribution::from_codes([
-                "mall.order.access",
-                "mall.order.create",
-                "mall.order.delete",
-                "mall.order.cancel",
-            ]),
+            permissions: PermissionContribution::from_codes(MALL_PERMISSION_CODES.iter().copied()),
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             providers,
             metrics: Self::metric_contribution(),

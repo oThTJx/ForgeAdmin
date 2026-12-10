@@ -12,7 +12,7 @@ use forge_admin_runtime::{
 use forge_assembly::ContributedModule;
 use forge_contracts::capability::CapabilityInvokeContext;
 use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
-use forge_kernel::core::Identity;
+use forge_kernel::core::{AttrMap, Identity};
 use forge_module_distribution::{
     DefaultCommissionHook, DistributionModule, MemoryDistributionService,
 };
@@ -144,10 +144,10 @@ async fn crud_and_authz_denial() {
             "mall.order.access",
             "mall.order.create",
             "mall.order.delete",
-            "mall.order.scope.all",
         ],
     )
-    .with_entry("admin");
+    .with_entry("admin")
+    .with_attrs(AttrMap::new().set("data_scope", "all"));
 
     runtime
         .create(

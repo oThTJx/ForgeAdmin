@@ -112,6 +112,7 @@ mod tests {
                 name: "root".into(),
                 sort: 0,
                 status: "active".into(),
+                tenant_id: None,
             })
             .await
             .unwrap();
@@ -122,6 +123,7 @@ mod tests {
                 name: "child".into(),
                 sort: 1,
                 status: "active".into(),
+                tenant_id: None,
             })
             .await
             .unwrap();

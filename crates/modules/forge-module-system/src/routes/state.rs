@@ -7,6 +7,7 @@ use super::{
 use crate::enterprise_auth::{
     SharedApiKeys, SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds,
 };
+use crate::tenant::SharedTenantScope;
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
 use forge_auth::SharedAuth;
 use forge_module_messaging_api::MessagePublisher;
@@ -39,6 +40,7 @@ pub struct SystemState {
     pub webauthn: SharedWebAuthn,
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
+    pub tenant_scope: SharedTenantScope,
 }
 
 macro_rules! from_ref_field {
@@ -69,6 +71,7 @@ from_ref_field!(mfa_pending, SharedMfaPending);
 from_ref_field!(webauthn, SharedWebAuthn);
 from_ref_field!(webauthn_creds, SharedWebAuthnCreds);
 from_ref_field!(api_keys, SharedApiKeys);
+from_ref_field!(tenant_scope, SharedTenantScope);
 
 /// Optional peer address from Axum `ConnectInfo` (when serve installs it).
 #[derive(Debug, Clone, Copy)]

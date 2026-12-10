@@ -246,8 +246,9 @@ export function isFilterableColumn(column: ColumnDef): boolean {
   }
   if (
     column.editor?.type === "password" ||
-    column.editor?.type === "menuTree" ||
-    column.editor?.type === "permissionCodes" ||
+    column.editor?.type === "permissionTree" ||
+    column.editor?.type === "dataScope" ||
+    column.editor?.type === "deptTree" ||
     column.editor?.type === "tags" ||
     column.editor?.type === "asyncSelect"
   ) {
@@ -299,6 +300,13 @@ export function hasPermission(
   prefix: string,
   action: string,
 ): boolean {
-  const list = permissions ?? [];
-  return list.includes("*") || list.includes(`${prefix}.${action}`);
+  const required = `${prefix}.${action}`;
+  return (permissions ?? []).some((pattern) => {
+    if (pattern === "*" || pattern === required) return true;
+    // Mirror the server's `permission_pattern_covers`: only a trailing `.*`
+    // wildcard is a pattern, and it must sit on a segment boundary.
+    if (!pattern.endsWith(".*")) return false;
+    const head = pattern.slice(0, -2);
+    return head.length > 0 && required.startsWith(`${head}.`);
+  });
 }

@@ -46,18 +46,18 @@ fn has_perm(user: &CurrentUser, code: &str) -> bool {
         || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
 }
 
-/// Enforce `messaging.campaign.scope.dept|all` for broad audiences.
+/// Enforce `messaging.campaign.audience_all|audience_dept` for broad audiences.
 pub fn require_audience_scope(user: &CurrentUser, audience: &Audience) -> Result<(), WebError> {
     match audience {
-        Audience::All => require_perm(user, "messaging.campaign.scope.all"),
+        Audience::All => require_perm(user, "messaging.campaign.audience_all"),
         Audience::Depts { .. } => {
-            if has_perm(user, "messaging.campaign.scope.all")
-                || has_perm(user, "messaging.campaign.scope.dept")
+            if has_perm(user, "messaging.campaign.audience_all")
+                || has_perm(user, "messaging.campaign.audience_dept")
             {
                 Ok(())
             } else {
                 Err(WebError::Forbidden(
-                    "missing messaging.campaign.scope.dept or scope.all".into(),
+                    "missing messaging.campaign.audience_dept or audience_all".into(),
                 ))
             }
         }
@@ -369,7 +369,7 @@ async fn preview_campaign(
     })))
 }
 
-/// Drafts are owned by their creator; cross-operator edits need `scope.all`.
+/// Drafts are owned by their creator; cross-operator edits need `audience_all`.
 async fn require_draft_owner(
     user: &CurrentUser,
     store: &SharedCampaigns,
@@ -386,7 +386,7 @@ async fn require_draft_owner(
         return Ok(());
     };
     if draft.created_by.as_deref() == Some(user.user.id.as_str())
-        || has_perm(user, "messaging.campaign.scope.all")
+        || has_perm(user, "messaging.campaign.audience_all")
     {
         Ok(())
     } else {
@@ -442,7 +442,7 @@ async fn cancel_campaign(
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
     if let Some(campaign) = store.get_campaign(&id).await.map_err(WebError::Internal)? {
         if campaign.created_by.as_deref() != Some(user.user.id.as_str())
-            && !has_perm(&user, "messaging.campaign.scope.all")
+            && !has_perm(&user, "messaging.campaign.audience_all")
         {
             return Err(WebError::Forbidden(
                 "campaign belongs to another operator".into(),

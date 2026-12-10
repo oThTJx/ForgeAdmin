@@ -62,9 +62,9 @@ async fn seed_sync_keeps_admin_edited_row_same_id_but_removes_stale_id() {
         .save_role(RoleRecord {
             id: "r".into(),
             name: "R".into(),
-            permissions: vec!["x".into()],
             menu_ids: vec!["keep".into(), "stale".into()],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();
@@ -92,18 +92,18 @@ async fn dashboard_aggregates_beyond_detail_page_limits() {
     cat.save_role(RoleRecord {
         id: "ops".into(),
         name: "Operations".into(),
-        permissions: Vec::new(),
         menu_ids: Vec::new(),
         remark: None,
+        ..RoleRecord::default()
     })
     .await
     .unwrap();
     cat.save_role(RoleRecord {
         id: "sales".into(),
         name: "Sales".into(),
-        permissions: Vec::new(),
         menu_ids: Vec::new(),
         remark: None,
+        ..RoleRecord::default()
     })
     .await
     .unwrap();
@@ -203,9 +203,9 @@ async fn delete_menu_removes_role_references() {
         .save_role(RoleRecord {
             id: "r".into(),
             name: "R".into(),
-            permissions: vec!["x".into()],
             menu_ids: vec!["m".into(), "other".into()],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();
@@ -228,9 +228,9 @@ async fn seed_sync_deletes_stale_owner_rows_and_role_refs() {
         .save_role(RoleRecord {
             id: "r".into(),
             name: "R".into(),
-            permissions: vec!["x".into()],
             menu_ids: vec!["keep".into(), "stale".into()],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();
@@ -253,9 +253,9 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .save_role(RoleRecord {
             id: "ops".into(),
             name: "Ops".into(),
-            permissions: vec!["biz.new.access".into()],
             menu_ids: vec![],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();
@@ -263,9 +263,10 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .save_role(RoleRecord {
             id: "admin".into(),
             name: "Admin".into(),
-            permissions: vec!["*".into()],
+            builtin: true,
             menu_ids: vec![],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();
@@ -289,6 +290,47 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
     assert!(
         admin.menu_ids.is_empty(),
         "wildcard roles must not receive menu_ids backfill"
+    );
+}
+
+#[tokio::test]
+async fn menu_grant_does_not_stamp_the_role_model() {
+    // The grant is a maintenance write (`menu_ids` only). Stamping `updated_at`
+    // would make the one-shot RBAC v2 migration treat a genuine legacy role as
+    // v2-authored and preserve it instead of deriving scope / builtin / grants.
+    let store = MemoryCatalog::new();
+    store
+        .save_role(RoleRecord {
+            id: "legacy-ops".into(),
+            name: "Legacy ops".into(),
+            menu_ids: Vec::new(),
+            created_at: 7,
+            updated_at: 0,
+            ..RoleRecord::default()
+        })
+        .await
+        .unwrap();
+    let mut seed = page_menu("biz.new", None, 0);
+    seed.owner_id = Some("forge.module.test".into());
+    seed.permission = Some("biz.new.access".into());
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![seed])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store
+            .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+            .await
+            .unwrap(),
+        1
+    );
+    let role = store.get_role("legacy-ops".into()).await.unwrap().unwrap();
+    assert_eq!(role.menu_ids, vec!["biz.new".to_string()]);
+    assert_eq!(role.created_at, 7, "the maintenance grant touches no stamp");
+    assert_eq!(
+        role.updated_at, 0,
+        "the maintenance grant must not stamp `updated_at`"
     );
 }
 
@@ -319,9 +361,9 @@ async fn seed_sync_deletes_admin_edited_stale_owner_row() {
         .save_role(RoleRecord {
             id: "r".into(),
             name: "R".into(),
-            permissions: vec!["x".into()],
             menu_ids: vec!["keep".into(), "stale".into()],
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();

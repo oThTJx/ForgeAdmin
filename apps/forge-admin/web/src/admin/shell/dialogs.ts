@@ -15,5 +15,5 @@ export const DIALOG_WIDTHS = {
 /** Editors that need the full form width instead of one grid column. */
 export function isWideFormEditor(column: ColumnDef): boolean {
   const type = column.editor?.type;
-  return type === "menuTree" || type === "permissionCodes" || type === "textarea";
+  return type === "permissionTree" || type === "dataScope" || type === "textarea";
 }

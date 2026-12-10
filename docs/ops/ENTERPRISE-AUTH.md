@@ -42,7 +42,11 @@ peppers are logged as a warn when unset.
    (full actor permissions, warned). Prefer a TTL (`expires_at`). Plaintext shown
    once; revoke from Profile. Machine clients send
    `Authorization: Bearer forge_<prefix>_<secret>`; empty stored scopes inherit
-   the actor's current permissions at auth time.
+   the actor's current permissions at auth time. Each scope must be a valid
+   pattern (`a.b`, `a.*`, `*`), held by the target account, and covered by the
+   issuer's own grants; issuing for another actor also needs
+   `system.apikey.manage` plus coverage of that actor's whole permission set —
+   otherwise the request fails with `403 api_key_scope_escalation`.
 4. Persistence: system `MigrationContribution` owns `forge_user_mfa` /
    `forge_webauthn_credentials` / `forge_api_keys` / `forge_mfa_pending`.
 

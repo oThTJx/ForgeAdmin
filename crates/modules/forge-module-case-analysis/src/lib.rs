@@ -64,6 +64,15 @@ pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(CaseAnalysisModule))
 }
 
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+///
+/// Empty by design: this Module reuses the host-owned durable-run catalogue
+/// (`runs.create` / `runs.review`, feature `agent-run`) and publishes no codes
+/// of its own.
+pub fn contributed_permission_codes() -> Vec<String> {
+    Vec::new()
+}
+
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     (module_id == MODULE_ID).then(catalog_descriptor)
 }

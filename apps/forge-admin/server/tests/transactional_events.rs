@@ -20,6 +20,7 @@ mod live {
     use forge_events::{
         EventDispatcher, EventEnvelope, EventHandler, OutboxRelay, OutboxStore, PgOutboxStore,
     };
+    use forge_kernel::core::AttrMap;
     use serde_json::json;
     use std::sync::Arc;
 
@@ -37,10 +38,10 @@ mod live {
                 "orders.create",
                 "orders.update",
                 "orders.delete",
-                "orders.scope.all",
             ],
         )
         .with_entry("admin")
+        .with_attrs(AttrMap::new().set("data_scope", "all"))
     }
 
     #[tokio::test]

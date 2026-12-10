@@ -339,6 +339,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/permission-tree",
+            protected(
+                "adminPermissionTree",
+                "Full menu permission tree (pages and buttons) for role grants",
+                "system",
+                "system.role.access",
+            )
+            .json_response("200", "MenuTree"),
+        )
+        .operation(
+            Method::GET,
             "/admin/menus",
             protected(
                 "listMenus",

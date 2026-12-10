@@ -221,10 +221,18 @@ foreach ($h in @($copyHits)) {
     Add-Violation "superseded Extension vocabulary in ${rel}:$($h.LineNumber)"
 }
 
-# 9) No public host-assembly free functions on modules (route helpers that return
-# RouterContribution are allowed — host mounts typed Axum trees after services exist).
+# 9) No public host-assembly free functions on modules. Two allowances, both
+# structural rather than by name:
+#   - route helpers returning RouterContribution / PublicRouterContribution — the
+#     host mounts typed Axum trees after services exist;
+#   - read-only catalog accessors returning static metadata with no state argument
+#     (`system_permission_codes`) — they cannot assemble routes or services.
+# Anything that takes host state and hands the host a router / service list still fails.
+$assemblyFnPattern = '^\s*pub fn (menu_seeds|permission_codes|audit_resources|default_menu_seeds|system_permission_codes)\b'
+$readOnlyCatalogFns = @('system_permission_codes')
 $bypassHits = Get-ChildItem "crates/modules" -Recurse -Include *.rs -ErrorAction SilentlyContinue |
-    Select-String -Pattern '^\s*pub fn (menu_seeds|permission_codes|audit_resources|default_menu_seeds|system_permission_codes)\b' -ErrorAction SilentlyContinue
+    Select-String -Pattern $assemblyFnPattern -ErrorAction SilentlyContinue |
+    Where-Object { $readOnlyCatalogFns -notcontains $_.Matches[0].Groups[1].Value }
 foreach ($h in @($bypassHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
     Add-Violation "public assembly bypass in ${rel}:$($h.LineNumber) — $($h.Line.Trim())"

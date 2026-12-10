@@ -6,7 +6,7 @@ use forge_module_integrations::ConnectionStore;
 use forge_storage::LocalObjectStore;
 use forge_storage_s3::{S3AddressingStyle, S3CredentialMode, S3ObjectStore};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -152,9 +152,9 @@ pub async fn build_s3_from_vault(
 }
 
 pub fn build_local_from_defaults(
-    root: &PathBuf,
+    root: &Path,
 ) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
-    let store = LocalObjectStore::new(root.clone()).map_err(|error| error.to_string())?;
+    let store = LocalObjectStore::new(root.to_path_buf()).map_err(|error| error.to_string())?;
     let backend = store.backend_ref().clone();
     Ok((Arc::new(store), backend))
 }

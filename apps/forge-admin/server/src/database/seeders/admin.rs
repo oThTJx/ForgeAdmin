@@ -19,7 +19,9 @@ impl Seeder for AdminSeeder {
     }
 
     fn version(&self) -> u64 {
-        1
+        // v2: RBAC v2 seed marks (`builtin` role, `data_scope` attrs, tenant root
+        // department, `root-tenant-b` sample) + idempotent repairs of v1 rows.
+        2
     }
 
     fn order(&self) -> i32 {
@@ -27,7 +29,7 @@ impl Seeder for AdminSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v1-admin-role-dept-user-welcome"
+        "v2-admin-rbac-v2-marks"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

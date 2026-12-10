@@ -37,7 +37,7 @@ describe("admin resource presentation metadata", () => {
 
     expect(userFields.get("dept_id")).toBe("users.dept");
     expect(userFields.get("role_ids")).toBe("users.roles");
-    expect(roleFields.get("menu_ids")).toBe("roles.menus");
+    expect(roleFields.get("menu_ids")).toBe("roles.grants");
     expect(customerFields.get("owner_id")).toBe("crm.owner");
   });
 

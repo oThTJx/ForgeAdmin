@@ -7,8 +7,8 @@ function column(type: EditorType): ColumnDef {
 
 describe("isWideFormEditor", () => {
   it("spans tree, permission, and textarea editors across the form row", () => {
-    expect(isWideFormEditor(column("menuTree"))).toBe(true);
-    expect(isWideFormEditor(column("permissionCodes"))).toBe(true);
+    expect(isWideFormEditor(column("permissionTree"))).toBe(true);
+    expect(isWideFormEditor(column("dataScope"))).toBe(true);
     expect(isWideFormEditor(column("textarea"))).toBe(true);
   });
 

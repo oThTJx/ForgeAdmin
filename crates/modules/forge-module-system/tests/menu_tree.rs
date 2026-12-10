@@ -116,6 +116,29 @@ fn cyclic_data_is_fail_closed() {
 }
 
 #[test]
+fn buttons_under_directory_are_excluded_from_navigation() {
+    let dir = menu("d", "dir", None);
+    let button = MenuRecord {
+        parent_id: Some("d".into()),
+        permission: Some("d.create".into()),
+        visible: false,
+        ..menu("d.create", "button", None)
+    };
+    let mut granted = BTreeSet::new();
+    granted.insert("d".into());
+    granted.insert("d.create".into());
+    let tree = authorized_menu_tree(&[], &granted, false, vec![dir.clone(), button.clone()]);
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].menu.id, "d");
+    assert!(tree[0].children.is_empty());
+
+    // wildcard must not leak buttons into navigation either
+    let wild = authorized_menu_tree(&["*".into()], &BTreeSet::new(), true, vec![dir, button]);
+    assert_eq!(wild.len(), 1);
+    assert!(wild[0].children.is_empty());
+}
+
+#[test]
 fn granted_child_pulls_ancestor_directory_without_menu_ids() {
     let dir = menu("d", "dir", None);
     let child = MenuRecord {

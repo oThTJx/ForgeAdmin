@@ -1,6 +1,37 @@
 //! Role / user mutation guards — prevent mass-assignment privilege escalation.
 
-use forge_kernel::core::permissions_grant;
+use crate::dept_scope::DEPT_SCOPE_ATTR;
+use crate::role_model::{DataScope, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
+use forge_kernel::core::{permissions_grant, AttrMap};
+use std::collections::BTreeSet;
+
+/// Bootstrap administrator account id (seeded by the host). Never deletable,
+/// and its privileged fields (status / roles / dept / username) are frozen.
+pub const BUILTIN_USER_ID: &str = "admin";
+
+/// Whether `id` is the bootstrap administrator account.
+pub fn is_builtin_user(id: &str) -> bool {
+    id == BUILTIN_USER_ID
+}
+
+/// Whether taking `target` out of the super-administrator set would leave the
+/// deployment with no super administrator at all.
+///
+/// The set is **deployment-wide** (ruling R12), not per tenant: tenant isolation
+/// confines ordinary records, but a super administrator is a platform role, so a
+/// tenant may lose its only super while another tenant still has one.
+///
+/// `remains_super` short-circuits the check when the caller already knows the
+/// account keeps an active builtin role. A target that is not currently a super
+/// administrator (absent from `supers`) never trips the guard — otherwise an
+/// ordinary update would be rejected on a deployment whose super-admin set is
+/// already empty.
+pub fn would_remove_last_super_admin(supers: &[String], target: &str, remains_super: bool) -> bool {
+    if remains_super || !supers.iter().any(|id| id == target) {
+        return false;
+    }
+    supers.iter().filter(|id| id.as_str() != target).count() == 0
+}
 
 /// True when `actor` may exercise every permission in `needed`.
 pub fn actor_covers<'a, A, N>(actor: A, needed: N) -> bool
@@ -17,30 +48,42 @@ where
         .all(|code| permissions_grant(actor.iter().copied(), code))
 }
 
-/// Validate role permission grants before persist.
+/// Reject a role data scope wider than the actor's own (or departments the
+/// actor cannot see).
 ///
-/// - every code must be in the published catalog (or `"*"`)
-/// - `"*"` and every other code must be coverable by the actor
-pub fn validate_role_permissions(
+/// The actor's scope is its materialized [`SCOPE_ATTR`]; a missing/invalid attr
+/// fails closed to [`DataScope::SelfOnly`]. `dept_ids` only matter for
+/// [`DataScope::Custom`], where the actor must already see every department
+/// (its `dept_scope` subtree) unless it holds `*`.
+pub fn validate_scope_escalation(
     actor_permissions: &[String],
-    published: &[String],
-    grants: &[String],
+    actor_attrs: &AttrMap,
+    requested: DataScope,
+    dept_ids: &[String],
 ) -> Result<(), String> {
-    let published_set: std::collections::BTreeSet<&str> =
-        published.iter().map(|s| s.as_str()).collect();
-    for code in grants {
-        if code == "*" {
-            continue;
-        }
-        if !published_set.contains(code.as_str()) {
-            return Err(format!("unknown permission code: {code}"));
-        }
+    if permissions_grant(actor_permissions.iter().map(String::as_str), "*") {
+        return Ok(());
     }
-    if !actor_covers(
-        actor_permissions.iter().map(|s| s.as_str()),
-        grants.iter().map(|s| s.as_str()),
-    ) {
-        return Err("cannot grant permissions beyond your own".into());
+    let actor = actor_attrs
+        .get(SCOPE_ATTR)
+        .and_then(DataScope::parse)
+        .unwrap_or(DataScope::SelfOnly);
+    if requested.rank() > actor.rank() {
+        return Err("scope_escalation".into());
+    }
+    if requested == DataScope::Custom && actor != DataScope::All {
+        let allowed: BTreeSet<&str> = actor_attrs
+            .get(DEPT_SCOPE_ATTR)
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if dept_ids.iter().any(|id| !allowed.contains(id.as_str())) {
+            return Err("dept_out_of_scope".into());
+        }
     }
     Ok(())
 }
@@ -75,6 +118,8 @@ pub fn validate_user_mutation(check: UserMutationCheck<'_>) -> Result<(), String
 /// Attr keys clients may not write (server-owned / privilege surface).
 pub const PROTECTED_ATTR_KEYS: &[&str] = &[
     "tenant",
+    SCOPE_ATTR,
+    SCOPE_DEPTS_ATTR,
     "perm_version",
     crate::dept_scope::DEPT_ATTR,
     crate::dept_scope::DEPT_SCOPE_ATTR,
@@ -97,16 +142,69 @@ where
 mod tests {
     use super::*;
 
+    fn attrs(scope: &str, depts: &str) -> AttrMap {
+        let mut attrs = AttrMap::new();
+        attrs.insert(SCOPE_ATTR, scope);
+        attrs.insert(DEPT_SCOPE_ATTR, depts);
+        attrs
+    }
+
     #[test]
-    fn rejects_unknown_and_star_without_star() {
-        let published = vec!["a.read".into(), "a.write".into(), "*".into()];
-        let actor = vec!["a.read".into()];
-        assert!(validate_role_permissions(&actor, &published, &["a.read".into()]).is_ok());
-        assert!(validate_role_permissions(&actor, &published, &["a.write".into()]).is_err());
-        assert!(validate_role_permissions(&actor, &published, &["*".into()]).is_err());
-        assert!(validate_role_permissions(&actor, &published, &["nope".into()]).is_err());
-        let admin = vec!["*".into()];
-        assert!(validate_role_permissions(&admin, &published, &["*".into()]).is_ok());
+    fn scope_may_not_exceed_actor() {
+        let actor = attrs("dept", "d1,d2");
+        assert!(validate_scope_escalation(
+            &["system.role.update".into()],
+            &actor,
+            DataScope::Dept,
+            &[]
+        )
+        .is_ok());
+        assert_eq!(
+            validate_scope_escalation(&["system.role.update".into()], &actor, DataScope::All, &[])
+                .unwrap_err(),
+            "scope_escalation"
+        );
+        assert!(validate_scope_escalation(
+            &["system.role.update".into()],
+            &actor,
+            DataScope::Custom,
+            &["d1".into()]
+        )
+        .is_ok());
+        assert_eq!(
+            validate_scope_escalation(
+                &["system.role.update".into()],
+                &actor,
+                DataScope::Custom,
+                &["d9".into()]
+            )
+            .unwrap_err(),
+            "dept_out_of_scope"
+        );
+        assert!(
+            validate_scope_escalation(&["*".into()], &AttrMap::new(), DataScope::All, &[]).is_ok()
+        );
+    }
+
+    #[test]
+    fn missing_actor_scope_fails_closed_to_self() {
+        assert_eq!(
+            validate_scope_escalation(
+                &["system.role.update".into()],
+                &AttrMap::new(),
+                DataScope::Dept,
+                &[]
+            )
+            .unwrap_err(),
+            "scope_escalation"
+        );
+        assert!(validate_scope_escalation(
+            &["system.role.update".into()],
+            &AttrMap::new(),
+            DataScope::SelfOnly,
+            &[]
+        )
+        .is_ok());
     }
 
     #[test]

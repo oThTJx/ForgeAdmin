@@ -1,6 +1,6 @@
 import type { Translator } from "./i18n";
 
-export type PermissionKind = "action" | "scope" | "field" | "wildcard";
+export type PermissionKind = "action" | "field" | "wildcard";
 
 export type PermissionParts = {
   code: string;
@@ -61,11 +61,6 @@ const ACTION_LABEL_KEYS: Record<string, string> = {
   share: "permissions.actions.share",
 };
 
-const SCOPE_LABEL_KEYS: Record<string, string> = {
-  "scope.all": "permissions.scope.all",
-  "scope.dept": "permissions.scope.dept",
-};
-
 function humanize(value: string): string {
   return value
     .replaceAll("_", " ")
@@ -93,16 +88,6 @@ export function permissionParts(code: string, t: Translator): PermissionParts {
   const prefix = resourcePrefix(code);
   const rest = code === prefix ? "" : code.slice(prefix.length + 1);
   const group = t(RESOURCE_LABEL_KEYS[prefix] ?? humanize(prefix));
-
-  if (SCOPE_LABEL_KEYS[rest]) {
-    return {
-      code,
-      prefix,
-      group,
-      label: t(SCOPE_LABEL_KEYS[rest]),
-      kind: "scope",
-    };
-  }
 
   if (rest.startsWith("field.")) {
     return {

@@ -109,9 +109,9 @@ export function MessagingCampaignsPage() {
     hasPermission(permissions, "messaging.campaign", "create") ||
     hasPermission(permissions, "messaging.campaign", "send");
   const allowSend = hasPermission(permissions, "messaging.campaign", "send");
-  const canScopeAll = hasPermission(permissions, "messaging.campaign.scope", "all");
+  const canScopeAll = hasPermission(permissions, "messaging.campaign", "audience_all");
   const canScopeDept =
-    canScopeAll || hasPermission(permissions, "messaging.campaign.scope", "dept");
+    canScopeAll || hasPermission(permissions, "messaging.campaign", "audience_dept");
   const audienceOptions = [
     ...(canScopeAll ? [{ value: "all", label: t("messaging.audienceAll") }] : []),
     { value: "users", label: t("messaging.audienceUsers") },

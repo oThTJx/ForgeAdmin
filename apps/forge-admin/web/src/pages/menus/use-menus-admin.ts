@@ -32,6 +32,9 @@ export function useMenuMutations() {
 
   const invalidate = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: MENUS_KEY });
+    // The role editor grants nodes from `/admin/permission-tree`; a new or
+    // re-coded node must show up there without a reload.
+    await queryClient.invalidateQueries({ queryKey: ["admin", "permission-tree"] });
     await reload();
   }, [queryClient, reload]);
 

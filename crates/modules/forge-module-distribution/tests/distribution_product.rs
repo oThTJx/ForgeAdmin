@@ -12,7 +12,7 @@ use forge_admin_runtime::{
 use forge_assembly::ContributedModule;
 use forge_contracts::capability::CapabilityInvokeContext;
 use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
-use forge_kernel::core::{IdempotencyKey, Identity};
+use forge_kernel::core::{AttrMap, IdempotencyKey, Identity};
 use forge_module_distribution::api::{DistributionService, MODULE_ID};
 use forge_module_distribution::{
     test_user_ctx, DistributionModule, MemoryDistributionService, ADMIN_ROUTE_PREFIX,
@@ -172,10 +172,10 @@ async fn plan_crud_and_authz_denial() {
             "distribution.plan.access",
             "distribution.plan.create",
             "distribution.plan.delete",
-            "distribution.plan.scope.all",
         ],
     )
-    .with_entry("admin");
+    .with_entry("admin")
+    .with_attrs(AttrMap::new().set("data_scope", "all"));
     runtime
         .create(
             &allowed,

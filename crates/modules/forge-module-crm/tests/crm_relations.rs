@@ -5,13 +5,17 @@ use forge_admin_runtime::{
     CompiledFieldValidator, MemoryKvProvider, PermissionPolicy, Record, RecordId,
 };
 use forge_data::MemoryDatabase;
+use forge_kernel::core::AttrMap;
 use forge_module_crm::resource_definitions;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 fn crm_principal(perms: &[&str]) -> AdminPrincipal {
-    AdminPrincipal::new("u1", perms.iter().copied()).with_entry("admin")
+    // Row access is role attrs (`data_scope=all`); permissions only gate actions.
+    AdminPrincipal::new("u1", perms.iter().copied())
+        .with_entry("admin")
+        .with_attrs(AttrMap::new().set("data_scope", "all"))
 }
 
 fn opportunity_spec() -> forge_admin_runtime::AdminResourceSpec {
@@ -88,11 +92,7 @@ fn stage_enum_matches_server_contract() {
 fn stage_enum_mismatch_rejected() {
     let spec = opportunity_spec();
     let validators = compile_validators(&spec);
-    let principal = crm_principal(&[
-        "opportunities.access",
-        "opportunities.create",
-        "opportunities.scope.all",
-    ]);
+    let principal = crm_principal(&["opportunities.access", "opportunities.create"]);
     let err = validate_create_record(
         &spec,
         &validators,
@@ -149,10 +149,8 @@ async fn relation_filter_isolates_by_customer_id() {
     let principal = crm_principal(&[
         "customers.access",
         "customers.create",
-        "customers.scope.all",
         "contacts.access",
         "contacts.create",
-        "contacts.scope.all",
     ]);
 
     runtime
@@ -214,11 +212,7 @@ async fn relation_filter_isolates_by_customer_id() {
 fn opportunity_create_accepts_canonical_stage() {
     let spec = opportunity_spec();
     let validators = compile_validators(&spec);
-    let principal = crm_principal(&[
-        "opportunities.access",
-        "opportunities.create",
-        "opportunities.scope.all",
-    ]);
+    let principal = crm_principal(&["opportunities.access", "opportunities.create"]);
     let out = validate_create_record(
         &spec,
         &validators,

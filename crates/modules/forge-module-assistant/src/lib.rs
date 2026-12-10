@@ -34,6 +34,11 @@ pub fn contributed_menu_seeds(include_kb: bool) -> Vec<forge_admin_runtime::Menu
     menus::menu_seeds(include_kb)
 }
 
+/// Permission codes contributed by this Module (Host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    menus::permission_codes(true)
+}
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

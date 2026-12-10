@@ -36,6 +36,7 @@ fn sample_seeders_absent_by_default() {
     );
     assert!(registry.get("forge.host.admin").is_some());
     assert!(registry.get("forge.module.system.menus").is_some());
+    assert!(registry.get("forge.module.system.rbac_v2").is_some());
 }
 
 #[test]

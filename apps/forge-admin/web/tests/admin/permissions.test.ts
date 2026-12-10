@@ -11,8 +11,6 @@ const labels: Record<string, string> = {
   "permissions.actions.update": "Edit",
   "permissions.actions.create": "Create",
   "permissions.actions.delete": "Delete",
-  "permissions.scope.dept": "Department records",
-  "permissions.scope.all": "All records",
   "permissions.field": "Field: {{field}}",
 };
 
@@ -32,11 +30,12 @@ describe("permission presentation", () => {
     });
   });
 
-  it("separates data scopes from ordinary actions", () => {
+  it("has no data-scope kind: scopes are role attributes, not codes", () => {
+    // `*.scope.*` codes were removed from the catalogue (role `data_scope` owns
+    // data range now); a leftover code degrades to a plain action label.
     expect(permissionParts("orders.scope.dept", t)).toMatchObject({
       group: "Orders",
-      label: "Department records",
-      kind: "scope",
+      kind: "action",
     });
   });
 

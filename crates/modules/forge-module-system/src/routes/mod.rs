@@ -150,6 +150,7 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::PUT, "/admin/roles/{id}")
         .route(Method::DELETE, "/admin/roles/{id}")
         .route(Method::GET, "/admin/permission-codes")
+        .route(Method::GET, "/admin/permission-tree")
         .route(Method::GET, "/admin/menus")
         .route(Method::POST, "/admin/menus")
         .route(Method::PUT, "/admin/menus/{id}")
@@ -242,6 +243,7 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             "/admin/permission-codes",
             get(system::list_permission_codes),
         )
+        .route("/admin/permission-tree", get(system::permission_tree))
         .route("/admin/menus/reorder", put(system::reorder_menus))
         .route(
             "/admin/menus",

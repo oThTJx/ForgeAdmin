@@ -1,6 +1,6 @@
 //! Menus, permissions, and Admin resource contributions for `forge.module.ai`.
 
-use forge_admin_runtime::{i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed};
+use forge_admin_runtime::{button_seed, i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed};
 
 use crate::MODULE_ID;
 
@@ -27,7 +27,8 @@ pub(crate) fn permission_codes() -> Vec<&'static str> {
 }
 
 pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
-    vec![
+    let owner = MODULE_ID;
+    let mut menus = vec![
         MenuSeed {
             id: "system.infra.ai".into(),
             parent_id: Some("system.infra".into()),
@@ -35,10 +36,11 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("大模型", "AI models"),
             path: None,
             component_key: None,
-            permission: Some("ai.connection.read".into()),
+            // Directories structure navigation only; codes ride on leaves/buttons.
+            permission: None,
             menu_type: "dir".into(),
             sort: 6,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:robot-2-line".into()),
             ..MenuSeed::default()
         },
@@ -54,7 +56,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.connection.read".into()),
             menu_type: "menu".into(),
             sort: 1,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:dashboard-line".into()),
             ..MenuSeed::default()
         },
@@ -68,7 +70,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.connection.read".into()),
             menu_type: "menu".into(),
             sort: 2,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
@@ -82,7 +84,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.model.read".into()),
             menu_type: "menu".into(),
             sort: 3,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:cpu-line".into()),
             ..MenuSeed::default()
         },
@@ -96,7 +98,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.route.read".into()),
             menu_type: "menu".into(),
             sort: 4,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:route-line".into()),
             ..MenuSeed::default()
         },
@@ -110,7 +112,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.prompt.read".into()),
             menu_type: "menu".into(),
             sort: 5,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:file-text-line".into()),
             ..MenuSeed::default()
         },
@@ -124,7 +126,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.invocation.read".into()),
             menu_type: "menu".into(),
             sort: 6,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:history-line".into()),
             ..MenuSeed::default()
         },
@@ -138,11 +140,102 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             permission: Some("ai.usage.read".into()),
             menu_type: "menu".into(),
             sort: 7,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:bar-chart-2-line".into()),
             ..MenuSeed::default()
         },
-    ]
+    ];
+    // Write / action codes ride on buttons so the role editor can grant them
+    // independently of the read code carried by each page node.
+    menus.push(button_seed(
+        "system.infra.ai.connections",
+        "ai.connection.write",
+        "编辑供应商连接",
+        "Update connection",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.connections",
+        "ai.test",
+        "测试供应商连接",
+        "Test connection",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.models",
+        "ai.model.write",
+        "编辑模型部署",
+        "Update model",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.models",
+        "ai.model.test",
+        "测试模型",
+        "Test model",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.routes",
+        "ai.route.write",
+        "编辑用途路由",
+        "Update route",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.prompts",
+        "ai.prompt.write",
+        "编辑提示词",
+        "Update prompt",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai.prompts",
+        "ai.prompt.publish",
+        "发布提示词",
+        "Publish prompt",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai",
+        "ai.rate_limit.read",
+        "查看限流策略",
+        "Read rate limits",
+        8,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai",
+        "ai.rate_limit.write",
+        "编辑限流策略",
+        "Update rate limits",
+        9,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai",
+        "ai.budget.read",
+        "查看预算策略",
+        "Read budgets",
+        10,
+        owner,
+    ));
+    menus.push(button_seed(
+        "system.infra.ai",
+        "ai.budget.write",
+        "编辑预算策略",
+        "Update budgets",
+        11,
+        owner,
+    ));
+    menus
 }
 
 fn crud_resource(id: &str, access: &str, write: &str) -> AdminResourceSpec {
@@ -154,7 +247,6 @@ fn crud_resource(id: &str, access: &str, write: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("read").permission(access))
         .action(AdminActionSpec::record("update").permission(write))
         .action(AdminActionSpec::record("delete").permission(write))
-        .scope("all", format!("{id}.scope.all"))
 }
 
 pub fn resource_definitions() -> Vec<AdminResourceSpec> {
@@ -182,20 +274,17 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             .action(AdminActionSpec::record("update").permission("ai.prompt.write"))
             .action(AdminActionSpec::record("publish").permission("ai.prompt.publish"))
             .action(AdminActionSpec::record("archive").permission("ai.prompt.write"))
-            .action(AdminActionSpec::page("preview").permission("ai.prompt.read"))
-            .scope("all", "ai_prompt.scope.all"),
+            .action(AdminActionSpec::page("preview").permission("ai.prompt.read")),
         AdminResourceSpec::new("ai_invocation", "ai.invocation.read")
             .owner(MODULE_ID)
             .entries(["admin"])
             .action(AdminActionSpec::record("read").permission("ai.invocation.read"))
-            .action(AdminActionSpec::page("list").permission("ai.invocation.read"))
-            .scope("all", "ai_invocation.scope.all"),
+            .action(AdminActionSpec::page("list").permission("ai.invocation.read")),
         AdminResourceSpec::new("ai_usage", "ai.usage.read")
             .owner(MODULE_ID)
             .entries(["admin"])
             .action(AdminActionSpec::record("read").permission("ai.usage.read"))
-            .action(AdminActionSpec::page("list").permission("ai.usage.read"))
-            .scope("all", "ai_usage.scope.all"),
+            .action(AdminActionSpec::page("list").permission("ai.usage.read")),
     ]
 }
 

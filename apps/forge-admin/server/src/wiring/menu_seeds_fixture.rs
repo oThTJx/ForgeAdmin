@@ -13,6 +13,8 @@ pub fn active_menu_seed_fixture() -> Vec<MenuSeed> {
     menus.extend(forge_module_storage::contributed_menu_seeds());
     menus.extend(forge_module_messaging::contributed_menu_seeds());
     menus.extend(forge_module_integrations::contributed_menu_seeds());
+    #[cfg(feature = "module-payment")]
+    menus.extend(forge_module_payment::contributed_menu_seeds());
     #[cfg(feature = "orders")]
     menus.extend(forge_module_orders::contributed_menu_seeds());
     #[cfg(feature = "crm")]

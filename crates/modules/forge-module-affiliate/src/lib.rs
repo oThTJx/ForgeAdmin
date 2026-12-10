@@ -8,10 +8,10 @@ mod pg;
 pub use pg::{AFFILIATE_SETTLEMENT_COLUMNS, AFFILIATE_SETTLEMENT_SCHEMA_SQL};
 
 use forge_admin_runtime::{
-    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
-    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
+    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
+    MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
@@ -31,6 +31,21 @@ pub const MODULE_ID: &str = "forge.module.affiliate";
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     AffiliateModule::menu_seeds()
 }
+
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    AFFILIATE_PERMISSION_CODES
+        .iter()
+        .map(|code| (*code).to_string())
+        .collect()
+}
+
+/// Published permission catalogue for this Module.
+pub const AFFILIATE_PERMISSION_CODES: &[&str] = &[
+    "affiliate.settlement.access",
+    "affiliate.settlement.create",
+    "affiliate.settlement.delete",
+];
 pub const RESOURCE_ID: &str = "affiliate.settlement";
 pub const COMPONENT_KEY: &str = "biz.affiliate";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/affiliate";
@@ -152,7 +167,8 @@ impl AffiliateModule {
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
-        vec![MenuSeed {
+        let owner = MODULE_ID;
+        let mut menus = vec![MenuSeed {
             id: "biz.affiliate".into(),
             parent_id: None,
             title: "分销联盟".into(),
@@ -162,10 +178,27 @@ impl AffiliateModule {
             permission: Some("affiliate.settlement.access".into()),
             menu_type: "menu".into(),
             sort: 47,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:shake-hands-line".into()),
             ..MenuSeed::default()
-        }]
+        }];
+        menus.push(button_seed(
+            "biz.affiliate",
+            "affiliate.settlement.create",
+            "新建结算单",
+            "Create settlement",
+            1,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.affiliate",
+            "affiliate.settlement.delete",
+            "删除结算单",
+            "Delete settlement",
+            2,
+            owner,
+        ));
+        menus
     }
 
     /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).

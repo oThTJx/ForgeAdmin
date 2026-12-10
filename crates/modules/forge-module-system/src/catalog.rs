@@ -3,6 +3,7 @@
 //! The product host uses [`PgCatalog`](crate::PgCatalog) (feature `postgres`);
 //! [`MemoryCatalog`] backs examples and unit tests with the same async contract.
 
+use crate::role_model::{DataScope, RoleStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -11,14 +12,47 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Role v2: authorization is `menu_ids` (nodes grant permissions) plus
+/// `data_scope`; derived permission codes are never stored on the role.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,
     pub name: String,
-    pub permissions: Vec<String>,
     pub menu_ids: Vec<String>,
     pub remark: Option<String>,
+    #[serde(default)]
+    pub data_scope: DataScope,
+    #[serde(default)]
+    pub dept_ids: Vec<String>,
+    #[serde(default)]
+    pub status: RoleStatus,
+    #[serde(default)]
+    pub sort: i32,
+    #[serde(default)]
+    pub builtin: bool,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+impl Default for RoleRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            menu_ids: Vec::new(),
+            remark: None,
+            data_scope: DataScope::SelfOnly,
+            dept_ids: Vec::new(),
+            status: RoleStatus::Active,
+            sort: 0,
+            builtin: false,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -144,11 +178,31 @@ pub struct MenuWrite {
 
 impl MenuWrite {
     pub fn into_record(
-        self,
+        mut self,
         id: String,
         owner_id: Option<String>,
         admin_edited: bool,
     ) -> MenuRecord {
+        if self.menu_type == "button" {
+            // Buttons are permission carriers, not navigation: the wire shape
+            // defaults `visible` / `keep_alive` / `always_show` to true and lets
+            // clients echo presentation fields, so normalize here (before
+            // `validate_menu`) instead of rejecting a default-shaped button.
+            self.visible = false;
+            self.keep_alive = false;
+            self.always_show = false;
+            self.badge_dot = false;
+            self.badge_text = None;
+            self.path = None;
+            self.component_key = None;
+            self.redirect = None;
+            self.active_path = None;
+            self.link_url = None;
+            self.iframe = false;
+            self.query_params.clear();
+            self.fixed_tab = false;
+            self.hide_tab = false;
+        }
         MenuRecord {
             id,
             parent_id: self.parent_id,
@@ -218,6 +272,11 @@ pub struct DeptRecord {
     pub name: String,
     pub sort: i32,
     pub status: String,
+    /// Owning tenant ([`crate::tenant`]). `None` when the deployment runs with
+    /// `FORGE_TENANT_MODE=off` or for rows created before tenant mode was on;
+    /// such rows are only addressable in off mode.
+    #[serde(default)]
+    pub tenant_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,7 +320,7 @@ pub struct LoginLogRecord {
     pub entry: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UserProfileExtra {
     pub role_ids: Vec<String>,
     pub dept_id: Option<String>,
@@ -276,6 +335,23 @@ pub struct MenuSeedSyncReport {
     pub deleted: u64,
     pub role_links_removed: u64,
 }
+
+/// Outcome of the legacy (permission-list) -> v2 (node grant) RBAC migration.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RbacMigrationReport {
+    /// Rows whose grants were (re)derived from the legacy permission list.
+    pub roles_migrated: u64,
+    /// Rows left untouched because they were not legacy rows: an empty legacy
+    /// list, a `builtin` seed row, or any row already written by the v2 model
+    /// (`updated_at > 0`).
+    pub roles_preserved: u64,
+    pub permissions_column_dropped: bool,
+}
+
+/// Bound applied to the `lock_timeout` of the RBAC v2 migration transaction
+/// (30s). A concurrent session stuck on the `forge_roles` DDL aborts the
+/// migration instead of blocking host boot forever.
+pub const RBAC_MIGRATION_LOCK_TIMEOUT_MS: u64 = 30_000;
 
 /// Persistence contract for roles / menus / org / dicts / params / login logs /
 /// user extras. Async so a database backend fits; implementations decide storage.
@@ -297,6 +373,11 @@ pub trait CatalogStore: Send + Sync {
         parent_id: Option<String>,
         ordered_ids: Vec<String>,
     ) -> CatalogFuture<'_, ()>;
+    /// Maintenance grant: give every enabled non-button node to roles that have
+    /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only —
+    /// `updated_at` is deliberately left untouched so the one-shot RBAC v2
+    /// migration still sees these rows as legacy (see
+    /// [`Self::migrate_rbac_v2`]).
     fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64>;
     fn sync_menu_seeds(
         &self,
@@ -366,7 +447,56 @@ pub trait CatalogStore: Send + Sync {
     /// All stored extras (user id + roles + dept) — used to refresh dept scopes.
     fn list_user_extras(&self) -> CatalogFuture<'_, Vec<(String, UserProfileExtra)>>;
 
+    /// Union of the permission codes carried by the menu nodes granted to
+    /// `role_ids` (active roles only; a builtin role yields `*`).
     fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>>;
+
+    /// Role ids whose `menu_ids` contain `menu_id` (sorted).
+    fn roles_for_menu(&self, menu_id: String) -> CatalogFuture<'_, Vec<String>>;
+
+    /// Strip `dept_id` from every role's `dept_ids`, returning the ids of the
+    /// roles that changed (sorted).
+    ///
+    /// `dept_ids` is cleared for **every** data scope (`all` / `dept` /
+    /// `dept_and_sub` / `self` / `custom`): the column only carries meaning for
+    /// `custom`, so stale ids elsewhere are dead weight. A `custom` role whose
+    /// list becomes empty is **deny-all** until an operator re-grants
+    /// departments — the scope is never auto-widened (fail-closed). Option order
+    /// is preserved (memory: `Vec` retain; PG: `WITH ORDINALITY` +
+    /// `jsonb_agg(elem ORDER BY ord)`).
+    fn remove_dept_from_roles(&self, dept_id: String) -> CatalogFuture<'_, Vec<String>>;
+
+    /// One-shot legacy RBAC -> v2 data migration: map each role's legacy
+    /// `permissions` list onto menu-node grants ([`crate::role_model::
+    /// plan_legacy_role`]), infer the data scope, mark former wildcard roles
+    /// (and `role-admin`) as `builtin`, then `DROP COLUMN permissions`.
+    ///
+    /// Rows that are not legacy rows are **not** re-derived; the discriminator
+    /// is `updated_at` (every v2 write stamps it, the legacy binary never did).
+    /// See [`crate::role_model::legacy_row_is_preserved`] and
+    /// [`RbacMigrationReport::roles_preserved`].
+    ///
+    /// Gated on `information_schema` presence of `forge_roles.permissions`:
+    /// once dropped this returns an empty report (`roles_migrated = 0`,
+    /// `permissions_column_dropped = false`), so re-running is a no-op. Invoke
+    /// it from a **ledger-backed seeder** (single run per database), never from
+    /// a per-boot consumer path. Backends without legacy columns (in-memory)
+    /// report an empty run.
+    fn migrate_rbac_v2(&self) -> CatalogFuture<'_, RbacMigrationReport> {
+        Box::pin(async { Ok(RbacMigrationReport::default()) })
+    }
+
+    /// [`Self::migrate_rbac_v2`] with a bounded lock wait: the migrating
+    /// transaction applies `SET LOCAL lock_timeout` so a stuck session cannot
+    /// hang boot. Backends without DDL ignore the bound.
+    fn migrate_rbac_v2_bounded(
+        &self,
+        lock_timeout_ms: u64,
+    ) -> CatalogFuture<'_, RbacMigrationReport> {
+        let _ = lock_timeout_ms;
+        self.migrate_rbac_v2()
+    }
+
     fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value>;
 
     /// Monotonic revision for dict/param cache consumers (process-local).
@@ -534,15 +664,17 @@ impl CatalogStore for MemoryCatalog {
             let enabled_ids: Vec<String> = g
                 .menus
                 .values()
-                .filter(|m| m.enabled)
+                .filter(|m| m.enabled && m.menu_type != "button")
                 .map(|m| m.id.clone())
                 .collect();
             let mut touched = 0u64;
             for role in g.roles.values_mut() {
-                let is_wild = role.permissions.iter().any(|p| p == "*");
-                if is_wild || !role.menu_ids.is_empty() {
+                if role.builtin || !role.menu_ids.is_empty() {
                     continue;
                 }
+                // `menu_ids` only: stamping `updated_at` here would make the
+                // one-shot RBAC v2 migration treat a genuine legacy row as
+                // v2-authored and preserve it (see the PG implementation).
                 role.menu_ids = enabled_ids.clone();
                 touched += 1;
             }
@@ -798,17 +930,42 @@ impl CatalogStore for MemoryCatalog {
     fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
-            let mut set = Vec::new();
-            for id in &role_ids {
-                if let Some(role) = g.roles.get(id) {
-                    for p in &role.permissions {
-                        if !set.iter().any(|x| x == p) {
-                            set.push(p.clone());
-                        }
-                    }
+            let roles: Vec<RoleRecord> = role_ids
+                .iter()
+                .filter_map(|id| g.roles.get(id).cloned())
+                .collect();
+            let menus: Vec<MenuRecord> = g.menus.values().cloned().collect();
+            Ok(crate::role_model::permissions_from_roles(&roles, &menus))
+        })
+    }
+
+    fn roles_for_menu(&self, menu_id: String) -> CatalogFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut ids: Vec<String> = g
+                .roles
+                .values()
+                .filter(|r| r.menu_ids.iter().any(|m| m == &menu_id))
+                .map(|r| r.id.clone())
+                .collect();
+            ids.sort();
+            Ok(ids)
+        })
+    }
+
+    fn remove_dept_from_roles(&self, dept_id: String) -> CatalogFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().expect("poison");
+            let mut affected = Vec::new();
+            for role in g.roles.values_mut() {
+                let before = role.dept_ids.len();
+                role.dept_ids.retain(|d| d != &dept_id);
+                if role.dept_ids.len() != before {
+                    affected.push(role.id.clone());
                 }
             }
-            Ok(set)
+            affected.sort();
+            Ok(affected)
         })
     }
 

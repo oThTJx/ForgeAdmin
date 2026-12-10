@@ -19,7 +19,7 @@ pub struct MenuSeed {
     /// Per-locale titles; falls back to `title` when the locale is missing.
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
-    /// `dir` | `menu` | `link`
+    /// `dir` | `menu` | `button` | `link`
     pub menu_type: String,
     /// Route path for menu/link items (optional for dirs).
     pub path: Option<String>,
@@ -94,6 +94,39 @@ pub fn i18n_map(zh: impl Into<String>, en: impl Into<String>) -> BTreeMap<String
     m.insert("zh-CN".into(), zh.into());
     m.insert("en-US".into(), en.into());
     m
+}
+
+/// Build a hidden `button` node carrying one permission code.
+///
+/// Buttons are grant targets only: they never route and never mount a page, so
+/// `path` / `component_key` stay empty and `visible` / `keep_alive` /
+/// `always_show` are off (the same normalization `MenuWrite` / the migration
+/// apply to `button` rows).
+pub fn button_seed(
+    parent_id: impl Into<String>,
+    permission: impl Into<String>,
+    title_zh: impl Into<String>,
+    title_en: impl Into<String>,
+    sort: i32,
+    owner_id: impl Into<String>,
+) -> MenuSeed {
+    let parent_id = parent_id.into();
+    let permission = permission.into();
+    let title_zh = title_zh.into();
+    MenuSeed {
+        id: format!("button:{permission}"),
+        parent_id: Some(parent_id),
+        title: title_zh.clone(),
+        title_i18n: i18n_map(title_zh, title_en.into()),
+        menu_type: "button".into(),
+        permission: Some(permission),
+        sort,
+        owner_id: owner_id.into(),
+        visible: false,
+        keep_alive: false,
+        always_show: false,
+        ..MenuSeed::default()
+    }
 }
 
 /// Audit sink bound in host DI so write routes can record entries.

@@ -99,7 +99,8 @@ fn admin_resources_match_spec_and_exclude_credentials() {
 
     let connection = by_id("ai_connection");
     assert!(connection.actions.iter().any(|a| a.name == "test"));
-    assert!(connection.scopes.iter().any(|s| s.key == "all"));
+    // Data scope is role attrs (`data_scope`), not resource scope metadata.
+    assert!(connection.scopes.is_empty());
 
     let model = by_id("ai_model");
     for name in ["test", "discover", "conformance"] {

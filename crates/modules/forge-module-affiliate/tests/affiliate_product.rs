@@ -8,7 +8,7 @@ use forge_admin_runtime::{
 };
 use forge_assembly::ContributedModule;
 use forge_data::{Executor, MemoryDatabase};
-use forge_kernel::core::IdempotencyKey;
+use forge_kernel::core::{AttrMap, IdempotencyKey};
 use forge_module_affiliate::{AffiliateModule, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME};
 use forge_module_distribution::api::DistributionService;
 use forge_module_distribution::{test_user_ctx, DistributionModule};
@@ -78,10 +78,10 @@ async fn settlement_list_detail_and_authz() {
             "affiliate.settlement.access",
             "affiliate.settlement.create",
             "affiliate.settlement.delete",
-            "affiliate.settlement.scope.all",
         ],
     )
-    .with_entry("admin");
+    .with_entry("admin")
+    .with_attrs(AttrMap::new().set("data_scope", "all"));
 
     runtime
         .create(

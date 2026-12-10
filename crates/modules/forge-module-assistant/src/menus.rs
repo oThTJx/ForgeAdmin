@@ -1,6 +1,6 @@
 //! Menu + permission seeds owned by `forge.module.assistant`.
 
-use forge_admin_runtime::{i18n_map, MenuSeed};
+use forge_admin_runtime::{button_seed, i18n_map, MenuSeed};
 
 use crate::http::kb::PERMISSION_KB;
 use crate::http::{PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT};
@@ -38,6 +38,14 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
             ..MenuSeed::default()
         });
     }
+    menus.push(button_seed(
+        "ops.assistant",
+        PERMISSION_APPROVAL_REVIEW,
+        "审批助手回复",
+        "Review assistant replies",
+        1,
+        MODULE_ID,
+    ));
     menus
 }
 

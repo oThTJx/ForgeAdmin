@@ -35,7 +35,11 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
 7. **Migrations** — `MigrationContribution` fragments with namespaced
    `(module_id, local_version)`; never edit frozen host ledger SQL.
 8. **Admin** — `AdminResourceContribution` + provider + permissions/menus;
-   optional `UiSlotContribution` for cross-module UI mounts.
+   optional `UiSlotContribution` for cross-module UI mounts. Every published
+   permission code needs a menu or button node (see *Menus, buttons, and
+   permissions* below); expose `contributed_permission_codes()` and
+   `contributed_menu_seeds()` so the host fixtures and the cross-module coverage
+   test can see them.
 9. **UI** — pages under `apps/forge-admin/web/src/admin/modules/<name>/`;
    `component_key` enters the generated `registry.tsx` only when the active
    schema lists the resource. Slots via `<SlotRenderer slot="…" />`.
@@ -50,6 +54,56 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
 `modules.toml` lists inventory only (`id`, `crate`, `api`, `descriptor`,
 `contract_version`, `feature`, optional `build`). Do **not** put runtime
 `requires` there — dependencies and Seams belong on `ModuleDescriptor`.
+
+## Menus, buttons, and permissions
+
+Authorization is derived from menu/button nodes ([ADR-028](ADR/028-rbac-role-model.md)),
+so a permission code that no node carries is unreachable for every role:
+
+```rust
+use forge_admin_runtime::{button_seed, i18n_map, MenuSeed};
+
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    let owner = MODULE_ID;
+    vec![
+        // Page node carries the resource's `access` code.
+        MenuSeed {
+            id: "biz.orders".into(),
+            parent_id: Some("business".into()),
+            title: "订单".into(),
+            title_i18n: i18n_map("订单", "Orders"),
+            path: Some("/biz/orders".into()),
+            component_key: Some("biz.orders".into()),
+            permission: Some("orders.access".into()),
+            menu_type: "menu".into(),
+            sort: 10,
+            owner_id: owner.into(),
+            icon: Some("ri:shopping-cart-line".into()),
+            ..MenuSeed::default()
+        },
+        // One button per action code; id is `button:{permission}`.
+        button_seed("biz.orders", "orders.create", "新建订单", "Create order", 1, owner),
+        button_seed("biz.orders", "orders.delete", "删除订单", "Delete order", 2, owner),
+    ]
+}
+
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes().into_iter().map(str::to_string).collect()
+}
+```
+
+Rules enforced by `menu_coverage` (system) and `rbac_menu_coverage` (all
+modules, `--all-features`):
+
+- every published code has at least one `menu`/`link`/`button` node;
+- every node code is published by the owning Module (host-owned codes are
+  allow-listed in the test);
+- `dir` nodes carry no `permission`;
+- `button` nodes sit under a `dir`/`menu`, are hidden, and carry no route fields.
+
+Do not declare data scopes on `AdminResourceSpec` (`.scope(...)`): data range is a
+role attribute (`data_scope`), and a resource only needs to declare the columns it
+can scope by (`dept_id`, `owner_id`).
 
 ## Boundaries
 

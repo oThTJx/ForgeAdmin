@@ -10,10 +10,10 @@ pub use lifecycle::{
 };
 
 use forge_admin_runtime::{
-    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
-    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
+    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
+    MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
@@ -114,9 +114,7 @@ pub fn resource_definition() -> AdminResourceSpec {
         )
         .field(AdminFieldSpec::text("currency").required())
         .field(status_field())
-        .field(AdminFieldSpec::bool("deleted").read_only())
-        .scope("dept", "orders.scope.dept")
-        .scope("all", "orders.scope.all");
+        .field(AdminFieldSpec::bool("deleted").read_only());
     spec.views = ResourceViews {
         list: ViewSpec {
             kind: ViewKind::List,
@@ -195,15 +193,18 @@ fn permission_codes() -> Vec<&'static str> {
         "orders.create",
         "orders.update",
         "orders.delete",
-        "orders.scope.all",
-        "orders.scope.dept",
         "orders.mark_paid",
         "orders.cancel",
     ]
 }
 
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes().into_iter().map(str::to_string).collect()
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
-    vec![MenuSeed {
+    let mut menus = vec![MenuSeed {
         id: "biz.orders".into(),
         parent_id: Some("business".into()),
         title: "订单".into(),
@@ -216,7 +217,50 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         owner_id: MODULE_ID.into(),
         icon: Some("ri:shopping-cart-line".into()),
         ..MenuSeed::default()
-    }]
+    }];
+    // `orders.access` rides on the page node; every other published code needs a
+    // button node so the role editor can grant it (coverage test enforces this).
+    menus.push(button_seed(
+        "biz.orders",
+        "orders.create",
+        "新建订单",
+        "Create order",
+        1,
+        MODULE_ID,
+    ));
+    menus.push(button_seed(
+        "biz.orders",
+        "orders.update",
+        "编辑订单",
+        "Update order",
+        2,
+        MODULE_ID,
+    ));
+    menus.push(button_seed(
+        "biz.orders",
+        "orders.delete",
+        "删除订单",
+        "Delete order",
+        3,
+        MODULE_ID,
+    ));
+    menus.push(button_seed(
+        "biz.orders",
+        "orders.mark_paid",
+        "标记已支付",
+        "Mark paid",
+        4,
+        MODULE_ID,
+    ));
+    menus.push(button_seed(
+        "biz.orders",
+        "orders.cancel",
+        "取消订单",
+        "Cancel order",
+        5,
+        MODULE_ID,
+    ));
+    menus
 }
 
 /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
@@ -332,21 +376,23 @@ mod tests {
     use forge_kernel::module::Module;
 
     #[test]
-    fn resource_declares_soft_delete_optimistic_lock_and_scopes() {
+    fn resource_declares_soft_delete_optimistic_lock_and_scope_columns() {
         let spec = resource_definition();
         assert_eq!(spec.id, RESOURCE_ID);
         assert_eq!(spec.soft_delete_field.as_deref(), Some("deleted"));
         assert_eq!(spec.version_field.as_deref(), Some("version"));
+        // Data scope is role attrs (`data_scope`), not resource scope metadata.
         assert!(
-            spec.scopes.iter().any(|s| s.key == "dept"),
-            "expected dept scope: {:?}",
+            spec.scopes.is_empty(),
+            "unexpected scopes: {:?}",
             spec.scopes
         );
-        assert!(
-            spec.scopes.iter().any(|s| s.key == "all"),
-            "expected all scope: {:?}",
-            spec.scopes
-        );
+        for field in ["owner_id", "dept_id"] {
+            assert!(
+                spec.fields.iter().any(|f| f.key == field),
+                "record scope needs {field} declared"
+            );
+        }
         for code in permission_codes() {
             assert!(
                 code.starts_with("orders."),
@@ -369,8 +415,9 @@ mod tests {
                     ("deleted", ColumnType::Bool),
                     ("version", ColumnType::Int),
                 ]);
-        let principal =
-            AdminPrincipal::new("admin", ["orders.access", "orders.scope.all"]).with_entry("admin");
+        let principal = AdminPrincipal::new("admin", ["orders.access"])
+            .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
+            .with_entry("admin");
         let mut query = UserQuery::new(RESOURCE_ID);
         query.filters.insert("deleted".into(), "false".into());
         let secured = secure_query(

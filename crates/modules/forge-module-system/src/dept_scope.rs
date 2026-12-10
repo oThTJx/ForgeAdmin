@@ -47,6 +47,7 @@ mod tests {
             name: id.into(),
             sort: 0,
             status: "active".into(),
+            tenant_id: None,
         }
     }
 

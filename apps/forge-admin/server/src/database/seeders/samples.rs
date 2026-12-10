@@ -19,7 +19,8 @@ impl Seeder for TenantHostSampleSeeder {
     }
 
     fn version(&self) -> u64 {
-        1
+        // v2: the sample lives in its own tenant root (`root-tenant-b`).
+        2
     }
 
     fn order(&self) -> i32 {
@@ -27,7 +28,7 @@ impl Seeder for TenantHostSampleSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v1-tenant-b-admin-user"
+        "v2-tenant-b-root-dept"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

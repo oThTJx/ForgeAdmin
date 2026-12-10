@@ -49,8 +49,8 @@ pub use store::{
 pub use webhooks::PaymentWebhookService;
 
 use forge_admin_runtime::{
-    i18n_map, MenuContribution, MenuSeed, MigrationContribution, PermissionContribution,
-    SharedAudit,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution,
+    PermissionContribution, SharedAudit,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::JobHandlerContribution;
@@ -106,6 +106,7 @@ impl PaymentModule {
     }
 
     fn menus() -> Vec<MenuSeed> {
+        let owner = MODULE_ID;
         vec![
             MenuSeed {
                 id: "system.infra.payment".into(),
@@ -117,7 +118,7 @@ impl PaymentModule {
                 permission: Some("payment.access".into()),
                 menu_type: "menu".into(),
                 sort: 5,
-                owner_id: MODULE_ID.into(),
+                owner_id: owner.into(),
                 icon: Some("ri:bank-card-line".into()),
                 ..MenuSeed::default()
             },
@@ -131,10 +132,66 @@ impl PaymentModule {
                 permission: Some("payment.access".into()),
                 menu_type: "menu".into(),
                 sort: 6,
-                owner_id: MODULE_ID.into(),
+                owner_id: owner.into(),
                 icon: Some("ri:bar-chart-box-line".into()),
                 ..MenuSeed::default()
             },
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.create",
+                "发起支付",
+                "Create payment",
+                1,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.close",
+                "关闭支付",
+                "Close payment",
+                2,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.update",
+                "更新支付",
+                "Update payment",
+                3,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.query",
+                "查询支付",
+                "Query payment",
+                4,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.refund",
+                "发起退款",
+                "Refund payment",
+                5,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.reconcile",
+                "对账",
+                "Reconcile payments",
+                6,
+                owner,
+            ),
+            button_seed(
+                "system.infra.payment.operations",
+                "payment.notification.redrive",
+                "重投支付通知",
+                "Redrive payment notification",
+                7,
+                owner,
+            ),
         ]
     }
 
@@ -150,10 +207,28 @@ impl PaymentModule {
             "payment.notification.redrive",
         ]
     }
+
+    /// Permission codes contributed by this Module (host fixtures / coverage tests).
+    pub fn contributed_permission_codes() -> Vec<String> {
+        Self::permissions()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
 }
 
 pub fn build(slots: PaymentAssembleSlots) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(PaymentModule::new(slots.runtime)))
+}
+
+/// Permission codes contributed by this Module (Host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    PaymentModule::contributed_permission_codes()
+}
+
+/// Menu seeds contributed by this Module (Host fixtures / coverage tests).
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    PaymentModule::menus()
 }
 
 impl Module for PaymentModule {

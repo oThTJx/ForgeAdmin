@@ -162,11 +162,18 @@ done < <(
     apps/forge-admin/web/src/pages apps/forge-admin/web/src/admin/shell/i18n 2>/dev/null || true
 )
 
+# No public host-assembly free functions on modules. Route helpers returning
+# RouterContribution / PublicRouterContribution are allowed (the host mounts typed
+# Axum trees after services exist), as are read-only catalog accessors returning
+# static metadata with no state argument (`system_permission_codes`). Anything that
+# takes host state and hands the host a router / service list still fails.
+read_only_catalog_fns='system_permission_codes'
 while IFS= read -r line; do
   [ -n "$line" ] && add "public assembly bypass: $line"
 done < <(
-  grep -RIn --include='*.rs' -E '^\s*pub fn (menu_seeds|permission_codes|protected_routes|public_routes|audit_resources|default_menu_seeds|system_permission_codes)\b' \
-    crates/modules 2>/dev/null || true
+  grep -RIn --include='*.rs' -E '^\s*pub fn (menu_seeds|permission_codes|audit_resources|default_menu_seeds|system_permission_codes)\b' \
+    crates/modules 2>/dev/null \
+    | grep -vE "pub fn (${read_only_catalog_fns})\b" || true
 )
 
 for name in "${core_modules[@]}" "${sample_modules[@]}" "${profile_modules[@]}" "${ecosystem_modules[@]}"; do

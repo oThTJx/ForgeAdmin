@@ -54,14 +54,70 @@ System administration typically includes:
 Recommended practice:
 
 1. Create roles around job responsibilities.
-2. Grant the smallest resource/action/scope combination.
-3. Use department or all-data scopes intentionally.
+2. Grant the smallest set of menu/button nodes the role needs.
+3. Choose the data scope intentionally (see below).
 4. Verify new users with a non-admin account.
 5. Revoke sessions after a high-impact permission change.
+
+### Roles and data scope
+
+A role grants **menu and button nodes**; the permission codes come from those
+nodes, so the role editor and the navigation tree can no longer disagree. The
+role form carries:
+
+- **Status** — `active` / `disabled`. A disabled role contributes neither
+  permissions nor data scope; disabling re-materializes every holder immediately
+  (their sessions are revoked).
+- **Granted nodes** — a searchable tree of directories, pages, and buttons.
+  Buttons show their permission code as a badge. Ticking a directory/page grants
+  the page node; ticking a button grants that action.
+- **Data scope** — `all` > `dept_and_sub` > `dept` > `custom` > `self`. With
+  several active roles your effective scope is the widest one; `custom` unions
+  the selected departments of every `custom` role.
+
+`data_scope` is an identity attribute (`data_scope`, `data_scope_depts`,
+`dept_id`, `dept_scope`), not a permission code: `{resource}.scope.*` codes were
+removed. A resource that does not declare the column a scope needs (for example
+`dept_id` for a department scope, `owner_id` for `self`) falls back to **no
+records** rather than to everything.
+
+`role-admin` is the builtin super administrator: it is equivalent to `*`, cannot
+be edited, disabled, or deleted (`403 builtin_role_immutable`), and the seeded
+`admin` user is protected the same way (`403 builtin_user_protected`). You can
+never remove, disable, or demote the last active super administrator
+(`403 last_super_admin`) or delete yourself (`403 self_delete`).
 
 Enterprise deployments can expose TOTP MFA, WebAuthn passkeys as an Admin login MFA
 factor (scoped Stable: ES256, origin-bound; loopback soft enroll for demos), API keys,
 and security status. See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
+
+### Tenant-scoped deployments
+
+When the host runs with `FORGE_TENANT_MODE=required`, identity administration is
+partitioned by the `tenant` attribute bound to your session:
+
+- **Users** — the list shows only your tenant (search and `total` included), new
+  accounts are stamped with your tenant, and a user of another tenant answers
+  `404`, exactly like an unknown id (update, delete, and password reset).
+- **Departments** — same rules: only your tenant's departments are listed or
+  editable, and new ones inherit your tenant; a parent must name one of your own
+  tenant's departments (`400 dept.parent.invalid` otherwise). Deleting a
+  department also removes it from every role's custom scope and re-materializes
+  those roles' holders.
+- **Roles and menus** — shared configuration, visible to every tenant. Writing
+  them requires the platform administrator wildcard (`*`); a tenant-scoped
+  operator gets `403 platform_admin_required`.
+- The `tenant` attribute itself is required only by the **user and department**
+  handlers: a session without it is refused there (`403 tenant_required`). Role
+  and menu writes check only `*`, so a platform administrator without a tenant
+  attribute can still edit shared configuration.
+
+The "last super administrator" protection counts the whole deployment, not one
+tenant: on the normal path a tenant may lose its only super administrator while
+another tenant still has one, and the deployment keeps at least one (direct
+database edits bypass the guard).
+
+Operational details: [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md).
 
 ## Menus
 
@@ -70,8 +126,9 @@ tree page replaces the old generic CRUD dialog for menus.
 
 Operators can:
 
-1. Create a **directory**, **menu**, or **link** (external URL; optionally
-   iframe).
+1. Create a **directory**, **menu**, **button**, or **link** (external URL;
+   optionally iframe). Buttons are grant targets: they need a permission code and
+   a `menu`/`directory` parent, and carry no route, icon, or tab fields.
 2. Pick or clear an Iconify icon (Remix / Lucide).
 3. Toggle **enabled** (authorization / routing) vs **visible** (sider and
    command palette only). Hidden menus remain reachable by URL when enabled and
@@ -85,9 +142,24 @@ Operators can:
 7. Edit module-owned (built-in) rows; delete stays blocked — Modules remove
    those entries through seed sync.
 
-On **Roles**, check menus in the shared tree (enabled rows only, including
-hidden). Empty `menu_ids` with no `*` permission yields an empty sider after
-upgrade until an admin grants menus or seeder v9 backfills empty roles once.
+### Button permissions
+
+Every published permission code must be carried by a menu or button node; a code
+without a node fails CI (`menu_coverage` / `rbac_menu_coverage`). Buttons hang
+under a page (`menu`) or a directory, never carry `path`/`component_key`/
+`redirect`/`link_url`, and stay hidden from the sider and command palette — they
+exist only in the **Roles** grant tree. Changing a node's permission code
+re-materializes every role holding that node.
+
+On **Roles**, grant nodes in the shared tree. The tree lists enabled pages plus
+every button; buttons are the only way to grant an action code (for example
+`orders.create`) without granting the whole resource.
+
+Role and menu edits re-materialize every holder: permission codes, the
+`data_scope` / `data_scope_depts` attributes and `perm_version` are rewritten in
+one save, then the holder's sessions are revoked. An edit that changes nothing
+writes nothing (no spurious logouts). Disabled and deleted accounts are skipped —
+re-enabling an account re-resolves its authorization from its current roles.
 
 ## Resource management
 

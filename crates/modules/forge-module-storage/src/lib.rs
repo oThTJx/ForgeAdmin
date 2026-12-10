@@ -51,7 +51,7 @@ pub use pg_store::{
     UPLOAD_INTENT_POLICY_SQL as PG_UPLOAD_INTENT_POLICY_SQL,
 };
 
-use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};
+use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
@@ -98,8 +98,14 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes().into_iter().map(str::to_string).collect()
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
-    vec![MenuSeed {
+    let owner = MODULE_ID;
+    let mut menus = vec![MenuSeed {
         id: "ops.files".into(),
         parent_id: Some("ops".into()),
         title: "文件存储".into(),
@@ -109,10 +115,51 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         permission: Some("storage.access".into()),
         menu_type: "menu".into(),
         sort: 2,
-        owner_id: MODULE_ID.into(),
+        owner_id: owner.into(),
         icon: Some("ri:folder-3-line".into()),
         ..MenuSeed::default()
-    }]
+    }];
+    menus.push(button_seed(
+        "ops.files",
+        "storage.access.all",
+        "查看全部文件",
+        "Read all files",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "ops.files",
+        "storage.upload",
+        "上传文件",
+        "Upload file",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "ops.files",
+        "storage.delete",
+        "删除文件",
+        "Delete file",
+        3,
+        owner,
+    ));
+    menus.push(button_seed(
+        "ops.files",
+        "storage.policies.read",
+        "查看上传策略",
+        "Read upload policies",
+        4,
+        owner,
+    ));
+    menus.push(button_seed(
+        "ops.files",
+        "storage.policies.manage",
+        "管理上传策略",
+        "Manage upload policies",
+        5,
+        owner,
+    ));
+    menus
 }
 
 /// Resource specs for OpenAPI / schema export (also contributed via [`StorageModule::register`]).

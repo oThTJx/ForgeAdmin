@@ -144,18 +144,29 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       id: { hideInForm: true },
       name: { labelKey: "roles.name" },
       remark: { labelKey: "roles.remark" },
-      permissions: {
-        labelKey: "roles.permissions",
-        format: "tags",
-        editor: { type: "permissionCodes", multiple: true },
-        required: true,
+      status: {
+        labelKey: "roles.status",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "roles.statusActive", value: "active" },
+            { labelKey: "roles.statusDisabled", value: "disabled" },
+          ],
+        },
       },
+      sort: { labelKey: "roles.sort", editor: { type: "number", min: 0 } },
+      data_scope: { labelKey: "roles.dataScope", editor: { type: "dataScope" } },
+      // Only meaningful for `custom`; kept as its own registered field so the
+      // value survives `validateFields()` and reaches `toBody`.
+      dept_ids: { labelKey: "roles.scopeDepts", hideInTable: true, editor: { type: "deptTree" } },
       menu_ids: {
-        labelKey: "roles.menus",
+        labelKey: "roles.grants",
         format: "number",
         display: (row) => `${asArray(row.menu_ids).length}`,
-        editor: { type: "menuTree" },
+        editor: { type: "permissionTree" },
       },
+      builtin: { labelKey: "roles.builtin", hideInForm: true, format: "boolean" },
     },
   },
   // Dedicated MenusPage owns the editor; keep schema resource for authz only.
@@ -564,13 +575,24 @@ export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
     }),
   },
   "system.roles": {
-    initialValues: { permissions: [], menu_ids: [] },
+    initialValues: {
+      menu_ids: [],
+      dept_ids: [],
+      data_scope: "self",
+      status: "active",
+      sort: 0,
+    },
+    // Role v2 payload: authorization is `menu_ids`; `permissions` is gone and
+    // `id` is server-owned (`POST` rejects a client id with `client_id_forbidden`,
+    // `PUT` takes it from the path).
     toBody: (values) => ({
-      id: values.id || undefined,
       name: values.name,
-      permissions: asArray(values.permissions),
-      menu_ids: asArray(values.menu_ids),
       remark: orNull(values.remark),
+      status: values.status || "active",
+      sort: Number(values.sort ?? 0),
+      data_scope: values.data_scope || "self",
+      menu_ids: asArray(values.menu_ids),
+      ...(values.data_scope === "custom" ? { dept_ids: asArray(values.dept_ids) } : {}),
     }),
   },
   "system.depts": {

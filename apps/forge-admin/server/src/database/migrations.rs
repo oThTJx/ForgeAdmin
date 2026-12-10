@@ -188,6 +188,24 @@ fn host_migrations() -> Vec<Migration> {
                 ON forge_notifications(user_id, category, created_at DESC);"
                 .to_string(),
         ),
+        // Role model v2 + menu buttons. Versions 1/19 are frozen snapshots:
+        // post-freeze DDL only ever arrives as a new version like this one.
+        Migration::new(
+            23,
+            "rbac-v2-menu-buttons",
+            format!(
+                "{}\n{}",
+                forge_module_system::RBAC_V2_SQL,
+                forge_module_system::MENU_BUTTONS_SQL
+            ),
+        ),
+        // Role id lookups (`roles_for_menu`, `menu_ids @> ...`) on a GIN index.
+        // Append-only: 23's text is frozen once applied.
+        Migration::new(
+            24,
+            "rbac-v2-role-menu-ids-gin",
+            forge_module_system::RBAC_V2_INDEX_SQL.to_string(),
+        ),
     ];
     migrations
 }
@@ -295,4 +313,68 @@ pub async fn assert_removal_guard(
         .await
         .map_err(|e| e.to_string())?;
     guard_module_removal(&ledger_ids, profile_module_ids).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_migrations;
+
+    /// The host ledger is append-only: versions ascend without duplicates, and
+    /// task-6's RBAC v2 index is the newest row (23 stays untouched).
+    #[test]
+    fn host_ledger_is_append_only_and_ends_with_the_rbac_v2_index() {
+        let migrations = host_migrations();
+        let versions: Vec<i64> = migrations.iter().map(|m| m.version).collect();
+        let mut sorted = versions.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(versions, sorted, "host versions must ascend and be unique");
+
+        let last = migrations.last().expect("host ledger is never empty");
+        assert_eq!(last.version, 24);
+        assert_eq!(last.name, "rbac-v2-role-menu-ids-gin");
+        assert!(last
+            .up_sql
+            .contains("CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin"));
+
+        let frozen = migrations
+            .iter()
+            .find(|m| m.version == 23)
+            .expect("migration 23 must stay in the ledger");
+        assert_eq!(frozen.name, "rbac-v2-menu-buttons");
+    }
+}
+
+#[cfg(test)]
+mod db_tests {
+    use super::run;
+    use forge_data_postgres::PgDatabase;
+
+    /// Real ledger run: migration 24 must apply (and record itself) on an
+    /// existing database whose ledger already covers 1–23.
+    #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
+    async fn rbac_v2_index_migration_applies_through_the_host_ledger() {
+        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+            return;
+        };
+        let db = PgDatabase::connect(&url).await.expect("connect");
+        run(&db).await.expect("host migrations");
+        let applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM forge_schema_migrations
+             WHERE version = 24 AND name = 'rbac-v2-role-menu-ids-gin')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("ledger probe");
+        assert!(applied, "host migration 24 must be recorded in the ledger");
+        let indexed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_indexes
+             WHERE indexname = 'forge_roles_menu_ids_gin')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("index probe");
+        assert!(indexed, "forge_roles_menu_ids_gin must exist");
+    }
 }

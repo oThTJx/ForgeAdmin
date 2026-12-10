@@ -73,7 +73,7 @@ pub struct IntegrationConfigChangeSlot(pub Option<Arc<dyn IntegrationConfigChang
 pub use vault::PgConnectionStore;
 
 use forge_admin_runtime::{
-    i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
     PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -119,7 +119,13 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes().into_iter().map(str::to_string).collect()
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    let owner = MODULE_ID;
     vec![
         MenuSeed {
             id: "system.infra".into(),
@@ -128,10 +134,11 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("基础设施", "Infrastructure"),
             path: None,
             component_key: None,
-            permission: Some("integrations.access".into()),
+            // Directories structure navigation only; codes ride on leaves/buttons.
+            permission: None,
             menu_type: "dir".into(),
             sort: 10,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
@@ -145,7 +152,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("integrations.mail.access".into()),
             menu_type: "menu".into(),
             sort: 1,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
@@ -159,7 +166,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("integrations.sms.access".into()),
             menu_type: "menu".into(),
             sort: 2,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
@@ -173,7 +180,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("integrations.storage.access".into()),
             menu_type: "menu".into(),
             sort: 3,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:folder-3-line".into()),
             ..MenuSeed::default()
         },
@@ -187,10 +194,44 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("integrations.channel.access".into()),
             menu_type: "menu".into(),
             sort: 4,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
+        // Capability buttons: the general infra read/write gates, the payment
+        // console gate, and the verification test-reveal gate.
+        button_seed(
+            "system.infra",
+            "integrations.access",
+            "基础设施访问",
+            "Infrastructure access",
+            1,
+            owner,
+        ),
+        button_seed(
+            "system.infra",
+            "integrations.update",
+            "保存基础设施配置",
+            "Update infrastructure",
+            2,
+            owner,
+        ),
+        button_seed(
+            "system.infra",
+            "integrations.payment.access",
+            "支付配置访问",
+            "Payment configuration access",
+            3,
+            owner,
+        ),
+        button_seed(
+            "system.infra",
+            "integrations.verification_test.reveal",
+            "查看验证测试内容",
+            "Reveal verification test",
+            4,
+            owner,
+        ),
     ]
 }
 

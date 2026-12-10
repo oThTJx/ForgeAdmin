@@ -1,6 +1,6 @@
 //! Testable host assembly — orchestrates wiring slices without binding TCP.
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, TenantMode};
 use crate::wiring;
 use forge_admin_runtime::{AdminRuntime, AdminUnitOfWork, AuditSink, PermissionPolicy, PgAuditLog};
 use forge_auth::{
@@ -842,7 +842,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             hasher: hasher_bind.clone(),
             catalog: catalog.clone(),
             captchas,
-            invalidation,
+            invalidation: invalidation.clone(),
             audit,
             permission_codes,
             publisher,
@@ -854,6 +854,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             webauthn: enterprise.webauthn,
             webauthn_creds: enterprise.webauthn_creds,
             api_keys: enterprise.api_keys,
+            tenant_scoped: config.tenant_mode == TenantMode::Required,
             saved_views,
             resources: openapi_resources.clone(),
             storage: Some(storage),
@@ -912,6 +913,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             catalog,
             users: users_dyn,
             hasher: hasher_bind,
+            invalidation: invalidation.clone(),
             inbox: seed_inbox,
             menus,
             active_owner_ids,
@@ -1300,7 +1302,7 @@ impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFacto
             };
             let transport: Arc<dyn forge_payment_alipay::AlipayTransport> = Arc::new(
                 forge_payment_alipay::ReqwestAlipayTransport::new()
-                    .map_err(|error| forge_module_payment_api::PaymentError::Internal(error))?,
+                    .map_err(forge_module_payment_api::PaymentError::Internal)?,
             );
             let requested: std::collections::BTreeSet<_> = if scenes.is_empty() {
                 [forge_module_payment_api::PaymentScene::AlipayPage]

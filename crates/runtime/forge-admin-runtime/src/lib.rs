@@ -70,7 +70,7 @@ pub use forge_kernel::core::{
 };
 #[cfg(feature = "web")]
 pub use menu_seed::append_audit;
-pub use menu_seed::{i18n_map, MenuSeed, SharedAudit};
+pub use menu_seed::{button_seed, i18n_map, MenuSeed, SharedAudit};
 pub use meta::{
     AdminMeta, AdminMetaAction, AdminMetaDocument, AdminMetaField, AdminMetaFilter,
     AdminMetaRelation, AdminMetaResource, AdminMetaViews,

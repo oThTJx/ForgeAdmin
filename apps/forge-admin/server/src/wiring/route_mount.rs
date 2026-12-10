@@ -17,7 +17,7 @@ use forge_module_system::{
     protected_routes, public_routes, SharedAdminRuntime, SharedApiKeys, SharedCaptchas,
     SharedCatalog, SharedHasher, SharedInvalidation, SharedMfaPending, SharedPermissionCodes,
     SharedPublisher, SharedSessions, SharedTotpStore, SharedTotpVerifier, SharedUsers,
-    SharedWebAuthn, SharedWebAuthnCreds, SystemState,
+    SharedWebAuthn, SharedWebAuthnCreds, SystemState, TenantScope,
 };
 use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
@@ -44,6 +44,8 @@ pub struct RouteMountInput {
     pub webauthn: SharedWebAuthn,
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
+    /// Host tenant mode (`FORGE_TENANT_MODE=required`).
+    pub tenant_scoped: bool,
     pub saved_views: SharedSavedViews,
     pub resources: Vec<forge_admin_runtime::AdminResourceSpec>,
     pub storage: Option<SharedStorage>,
@@ -124,6 +126,9 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
         webauthn: input.webauthn.clone(),
         webauthn_creds: input.webauthn_creds.clone(),
         api_keys: input.api_keys.clone(),
+        tenant_scope: Arc::new(TenantScope {
+            required: input.tenant_scoped,
+        }),
     }
 }
 

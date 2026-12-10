@@ -6,10 +6,11 @@
 //! Host feature: `crm` (default on).
 
 use forge_admin_runtime::{
-    belongs_to_labeled, has_many_writable, i18n_map, mount_resource_crud, AdminActionSpec,
-    AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution,
-    MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
-    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    belongs_to_labeled, button_seed, has_many_writable, i18n_map, mount_resource_crud,
+    AdminActionSpec, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType,
+    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    PermissionPolicy, ResourceDataProvider, ResourceProviderContribution, SharedAdmin,
+    TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
@@ -135,8 +136,6 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("create").permission(format!("{id}.create")))
         .action(AdminActionSpec::record("update").permission(format!("{id}.update")))
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
-        .scope("dept", format!("{id}.scope.dept"))
-        .scope("all", format!("{id}.scope.all"))
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
     // `optimistic_lock("version")` already inserts the int version field.
@@ -297,15 +296,19 @@ fn permission_codes() -> Vec<String> {
             format!("{r}.create"),
             format!("{r}.update"),
             format!("{r}.delete"),
-            format!("{r}.scope.all"),
-            format!("{r}.scope.dept"),
         ]
     })
     .collect()
 }
 
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes()
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
-    vec![
+    let owner = MODULE_ID;
+    let mut menus = vec![
         MenuSeed {
             id: "biz.crm".into(),
             parent_id: Some("business".into()),
@@ -313,10 +316,11 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("客户关系", "CRM"),
             path: None,
             component_key: None,
-            permission: Some("customers.access".into()),
+            // Directories structure navigation only; codes ride on leaves/buttons.
+            permission: None,
             menu_type: "dir".into(),
             sort: 30,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:contacts-line".into()),
             ..MenuSeed::default()
         },
@@ -330,7 +334,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("customers.access".into()),
             menu_type: "menu".into(),
             sort: 1,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:user-star-line".into()),
             ..MenuSeed::default()
         },
@@ -344,7 +348,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("contacts.access".into()),
             menu_type: "menu".into(),
             sort: 2,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:contacts-book-line".into()),
             ..MenuSeed::default()
         },
@@ -358,7 +362,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("opportunities.access".into()),
             menu_type: "menu".into(),
             sort: 3,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:funds-line".into()),
             ..MenuSeed::default()
         },
@@ -372,7 +376,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("activities.access".into()),
             menu_type: "menu".into(),
             sort: 4,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:calendar-check-line".into()),
             ..MenuSeed::default()
         },
@@ -386,11 +390,132 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("products.access".into()),
             menu_type: "menu".into(),
             sort: 5,
-            owner_id: MODULE_ID.into(),
+            owner_id: owner.into(),
             icon: Some("ri:box-3-line".into()),
             ..MenuSeed::default()
         },
-    ]
+    ];
+    menus.push(button_seed(
+        "biz.crm.customers",
+        "customers.create",
+        "新建客户",
+        "Create customer",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.customers",
+        "customers.update",
+        "编辑客户",
+        "Update customer",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.customers",
+        "customers.delete",
+        "删除客户",
+        "Delete customer",
+        3,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.contacts",
+        "contacts.create",
+        "新建联系人",
+        "Create contact",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.contacts",
+        "contacts.update",
+        "编辑联系人",
+        "Update contact",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.contacts",
+        "contacts.delete",
+        "删除联系人",
+        "Delete contact",
+        3,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.opportunities",
+        "opportunities.create",
+        "新建商机",
+        "Create opportunity",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.opportunities",
+        "opportunities.update",
+        "编辑商机",
+        "Update opportunity",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.opportunities",
+        "opportunities.delete",
+        "删除商机",
+        "Delete opportunity",
+        3,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.activities",
+        "activities.create",
+        "新建跟进",
+        "Create activity",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.activities",
+        "activities.update",
+        "编辑跟进",
+        "Update activity",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.activities",
+        "activities.delete",
+        "删除跟进",
+        "Delete activity",
+        3,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.products",
+        "products.create",
+        "新建产品",
+        "Create product",
+        1,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.products",
+        "products.update",
+        "编辑产品",
+        "Update product",
+        2,
+        owner,
+    ));
+    menus.push(button_seed(
+        "biz.crm.products",
+        "products.delete",
+        "删除产品",
+        "Delete product",
+        3,
+        owner,
+    ));
+    menus
 }
 
 /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
@@ -526,6 +651,9 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         ],
     );
 
+    // `crm_activities` has no dept column: dept-type data scopes stay closed for
+    // this resource (policy denies when the dept field is undeclared); `self`
+    // scopes work through `owner_id`.
     let mut activities = crm_base("activities")
         .field(AdminFieldSpec::text("customer_id"))
         .field(AdminFieldSpec::text("opportunity_id"))
@@ -673,7 +801,8 @@ mod tests {
             ],
             &[],
         );
-        let principal = AdminPrincipal::new("admin", ["customers.access", "customers.scope.all"])
+        let principal = AdminPrincipal::new("admin", ["customers.access"])
+            .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
             .with_entry("admin");
         let spec = resource_definitions()
             .into_iter()

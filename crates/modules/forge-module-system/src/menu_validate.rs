@@ -90,7 +90,7 @@ fn is_routable_page(menu: &MenuRecord) -> bool {
 }
 
 pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuValidationError> {
-    if !matches!(menu.menu_type.as_str(), "dir" | "menu" | "link") {
+    if !matches!(menu.menu_type.as_str(), "dir" | "menu" | "button" | "link") {
         return Err(MenuValidationError::new("menu.type.invalid"));
     }
     if menu.title.trim().is_empty() {
@@ -170,13 +170,25 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
                     .and_then(|pid| all.iter().find(|m| &m.id == pid));
             }
         }
-        if parent.menu_type != "dir" {
-            return Err(MenuValidationError::new("menu.parent.not_directory"));
+        let allowed_parent = match menu.menu_type.as_str() {
+            "button" => matches!(parent.menu_type.as_str(), "dir" | "menu"),
+            _ => parent.menu_type == "dir",
+        };
+        if !allowed_parent {
+            let code = if menu.menu_type == "button" {
+                "menu.button.parent_invalid"
+            } else {
+                "menu.parent.not_directory"
+            };
+            return Err(MenuValidationError::new(code));
         }
     }
 
     match menu.menu_type.as_str() {
         "dir" => {
+            if menu.permission.is_some() {
+                return Err(MenuValidationError::new("menu.dir.permission_forbidden"));
+            }
             if menu.path.is_some()
                 || menu.component_key.is_some()
                 || menu.redirect.is_some()
@@ -235,15 +247,52 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
         }
+        "button" => {
+            if menu.parent_id.is_none() {
+                return Err(MenuValidationError::new("menu.button.parent_required"));
+            }
+            if menu
+                .permission
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
+                return Err(MenuValidationError::new("menu.button.permission_required"));
+            }
+            if menu.path.is_some()
+                || menu.component_key.is_some()
+                || menu.redirect.is_some()
+                || menu.link_url.is_some()
+                || menu.active_path.is_some()
+                || menu.iframe
+                || !menu.query_params.is_empty()
+                || menu.fixed_tab
+                || menu.hide_tab
+                || menu.badge_dot
+                || menu.badge_text.is_some()
+            {
+                return Err(MenuValidationError::new("menu.button.route_forbidden"));
+            }
+        }
         _ => {}
     }
 
-    if menu.menu_type != "dir"
-        && all
-            .iter()
-            .any(|child| child.parent_id.as_deref() == Some(menu.id.as_str()))
-    {
-        return Err(MenuValidationError::new("menu.type.has_children"));
+    let children: Vec<&MenuRecord> = all
+        .iter()
+        .filter(|c| c.parent_id.as_deref() == Some(menu.id.as_str()))
+        .collect();
+    match menu.menu_type.as_str() {
+        "link" if !children.is_empty() => {
+            return Err(MenuValidationError::new("menu.type.has_children"));
+        }
+        "menu" if children.iter().any(|c| c.menu_type != "button") => {
+            return Err(MenuValidationError::new("menu.type.has_children"));
+        }
+        "button" if !children.is_empty() => {
+            return Err(MenuValidationError::new("menu.type.has_children"));
+        }
+        _ => {}
     }
 
     if let Some(redirect) = &menu.redirect {

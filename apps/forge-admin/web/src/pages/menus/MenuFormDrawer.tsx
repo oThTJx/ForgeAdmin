@@ -74,8 +74,8 @@ export function MenuFormDrawer({
   }, [editing, form, open, parentId]);
 
   const parentOptions = useMemo(
-    () => dirTreeOptions(rows, editing?.id),
-    [editing?.id, rows],
+    () => dirTreeOptions(rows, editing?.id, menuType === "button"),
+    [editing?.id, menuType, rows],
   );
 
   const onTypeChange = (next: MenuDraft["menu_type"]) => {
@@ -110,6 +110,24 @@ export function MenuFormDrawer({
         fixed_tab: false,
         hide_tab: false,
         keep_alive: true,
+      });
+    }
+    if (next === "button") {
+      // Buttons are grant targets: no route, no tab, never visible in navigation.
+      Object.assign(patch, {
+        path: null,
+        component_key: null,
+        redirect: null,
+        link_url: null,
+        active_path: null,
+        iframe: false,
+        query_params: [],
+        visible: false,
+        keep_alive: false,
+        fixed_tab: false,
+        hide_tab: false,
+        badge_dot: false,
+        badge_text: null,
       });
     }
     form.setFieldsValue(patch);
@@ -223,15 +241,18 @@ export function MenuFormDrawer({
                 { value: "dir", label: t("menus.dir") },
                 { value: "menu", label: t("menus.menu") },
                 { value: "link", label: t("menus.link", { defaultValue: "Link" }) },
+                { value: "button", label: t("menus.button", { defaultValue: "Button" }) },
               ]}
             />
           </Form.Item>
-          <Form.Item name="icon" label={t("menus.icon", { defaultValue: "Icon" })}>
-            <IconPicker />
-          </Form.Item>
+          {menuType !== "button" ? (
+            <Form.Item name="icon" label={t("menus.icon", { defaultValue: "Icon" })}>
+              <IconPicker />
+            </Form.Item>
+          ) : null}
         </FormSection>
 
-        {menuType !== "dir" ? (
+        {menuType === "menu" || menuType === "link" ? (
           <FormSection title={t("menus.sectionRoute")}>
             {menuType === "menu" || iframe ? (
               <Form.Item name="path" label={t("menus.path")} className="fa-form-span">
@@ -287,7 +308,8 @@ export function MenuFormDrawer({
           </FormSection>
         ) : null}
 
-        <FormSection title={t("menus.sectionDisplay")}>
+        {menuType !== "button" ? (
+          <FormSection title={t("menus.sectionDisplay")}>
           <Form.Item name="enabled" label={t("common.enabled")} valuePropName="checked">
             <Switch />
           </Form.Item>
@@ -341,10 +363,19 @@ export function MenuFormDrawer({
           >
             <Input maxLength={16} />
           </Form.Item>
-        </FormSection>
+          </FormSection>
+        ) : null}
 
         <FormSection title={t("menus.sectionAdvanced")}>
-          <Form.Item name="permission" label={t("menus.permission")}>
+          <Form.Item
+            name="permission"
+            label={t("menus.permission")}
+            rules={
+              menuType === "button"
+                ? [{ required: true, message: t("common.required") }]
+                : undefined
+            }
+          >
             <Input />
           </Form.Item>
           {supportsTabControls ? (
@@ -358,7 +389,7 @@ export function MenuFormDrawer({
           <Form.Item name="sort" label={t("menus.sort")}>
             <InputNumber min={0} style={{ width: "100%" }} />
           </Form.Item>
-          {menuType !== "dir" ? (
+          {menuType !== "dir" && menuType !== "button" ? (
             <Form.List name="query_params">
               {(fields, { add, remove }) => (
                 <div className="fa-form-span">

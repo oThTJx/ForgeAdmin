@@ -37,7 +37,6 @@ import {
   type AuditRow,
   type CrudResource,
   type FieldEditor,
-  type Locale,
   type MenuNode,
   type SelectOption,
 } from "@/admin";
@@ -57,14 +56,11 @@ import {
   Table,
   Tag,
   Timeline,
+  TreeSelect,
   Typography,
   Tree,
   type TreeDataNode,
 } from "antd";
-import {
-  MENUS_KEY,
-  toRoleTreeData,
-} from "./menus/menu-admin-model";
 import {
   useCallback,
   useEffect,
@@ -102,6 +98,12 @@ import {
   useInvalidateCrudList,
 } from "./crud/use-crud-list";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
+import {
+  buildRoleTree,
+  selectableNodeIds,
+  type RoleLocale,
+  type RoleNode,
+} from "./crud/role-tree";
 import { usePermissionCodes } from "./crud/use-permission-codes";
 
 type Row = Record<string, unknown>;
@@ -349,78 +351,50 @@ function AsyncSelectField({
   );
 }
 
-function buildPermissionTree(
-  codes: string[],
-  t: (key: string, vars?: Record<string, string | number>) => string,
-): TreeDataNode[] {
-  const groups = new Map<
-    string,
-    { title: string; children: Array<{ code: string; title: ReactNode }> }
-  >();
-  for (const code of codes) {
-    const parts = permissionParts(code, t);
-    const group = groups.get(parts.prefix) ?? { title: parts.group, children: [] };
-    group.children.push({
-      code,
-      title: (
-        <span className="fa-perm-label">
-          <span>{parts.label}</span>
-          <code>{code}</code>
-        </span>
-      ),
-    });
-    groups.set(parts.prefix, group);
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([prefix, group]) => ({
-      key: `g:${prefix}`,
-      title: group.title,
-      children: group.children
-        .slice()
-        .sort((a, b) => a.code.localeCompare(b.code))
-        .map((leaf) => ({
-          key: leaf.code,
-          title: leaf.title,
-        })),
-    }));
-}
-
-function PermissionCodesField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
-  const { t } = useTranslation();
-  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
-  const { codes } = usePermissionCodes();
+function PermissionTreeField(props: {
+  value?: string[];
+  onChange?: (value: string[]) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = (i18n.language === "en-US" ? "en-US" : "zh-CN") as RoleLocale;
   const [keyword, setKeyword] = useState("");
+  const { data: rows = [] } = useQuery({
+    queryKey: ["admin", "permission-tree"],
+    queryFn: async () => {
+      const body = await client.get<{ data: MenuNode[] }>("/admin/permission-tree");
+      return body.data ?? [];
+    },
+  });
 
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
-    if (!needle) return codes;
-    return codes.filter((code) => {
-      const parts = permissionParts(code, tr);
-      return (
-        code.toLowerCase().includes(needle) ||
-        parts.group.toLowerCase().includes(needle) ||
-        parts.label.toLowerCase().includes(needle)
-      );
-    });
-  }, [codes, keyword, tr]);
+    if (!needle) return rows;
+    const matched = new Set<string>();
+    for (const row of rows) {
+      const label = `${row.title_i18n?.[locale] ?? row.title}`.toLowerCase();
+      if (label.includes(needle) || (row.permission ?? "").toLowerCase().includes(needle)) {
+        matched.add(row.id);
+      }
+    }
+    // Keep ancestors so a match stays reachable inside the tree.
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const id of [...matched]) {
+      let cursor = byId.get(id);
+      while (cursor?.parent_id) {
+        matched.add(cursor.parent_id);
+        cursor = byId.get(cursor.parent_id);
+      }
+    }
+    return rows.filter((row) => matched.has(row.id));
+  }, [locale, keyword, rows]);
 
-  const treeData = useMemo(() => buildPermissionTree(filtered, tr), [filtered, tr]);
-  const leafSet = useMemo(() => new Set(codes), [codes]);
-  const filteredLeafSet = useMemo(() => new Set(filtered), [filtered]);
-  const checked = (props.value ?? []).filter((code) => leafSet.has(code));
-  const selectedKinds = checked.map((code) => permissionParts(code, tr).kind);
-  const visibleCheckedCount = checked.filter((code) => filteredLeafSet.has(code)).length;
-
-  const selectVisible = () => {
-    const next = new Set(checked);
-    for (const code of filtered) next.add(code);
-    props.onChange?.([...next]);
-  };
-
-  const clearVisible = () => {
-    props.onChange?.(checked.filter((code) => !filteredLeafSet.has(code)));
-  };
+  const treeData = useMemo(
+    () => buildRoleTree(filtered, locale),
+    [filtered, locale],
+  );
+  const checked = props.value ?? [];
+  // Only concrete nodes are grantable; the tree may synthesize group parents.
+  const grantable = useMemo(() => new Set(rows.map((row) => row.id)), [rows]);
 
   return (
     <div className="fa-perm-tree">
@@ -432,16 +406,15 @@ function PermissionCodesField(props: { value?: string[]; onChange?: (value: stri
           placeholder={t("roles.permissionHint")}
         />
         <Space size={4} wrap>
-          <Button size="small" type="link" onClick={selectVisible} disabled={!filtered.length}>
-            {t("roles.permissionSelectVisible")}
-          </Button>
           <Button
             size="small"
             type="link"
-            onClick={clearVisible}
-            disabled={!visibleCheckedCount}
+            onClick={() =>
+              props.onChange?.([...new Set([...checked, ...selectableNodeIds(filtered)])])
+            }
+            disabled={!selectableNodeIds(filtered).length}
           >
-            {t("roles.permissionClearVisible")}
+            {t("roles.permissionSelectVisible")}
           </Button>
           <Button
             size="small"
@@ -464,27 +437,13 @@ function PermissionCodesField(props: { value?: string[]; onChange?: (value: stri
           onCheck={(keys) => {
             const next = (Array.isArray(keys) ? keys : keys.checked)
               .map(String)
-              .filter((key) => leafSet.has(key));
+              .filter((key) => grantable.has(key));
             props.onChange?.(next);
           }}
         />
       </div>
       <div className="fa-perm-tree-meta">
         <span>{t("roles.permissionSelected", { count: checked.length })}</span>
-        {selectedKinds.includes("scope") ? (
-          <Tag bordered={false}>
-            {t("permissions.scopeCount", {
-              count: selectedKinds.filter((kind) => kind === "scope").length,
-            })}
-          </Tag>
-        ) : null}
-        {selectedKinds.includes("field") ? (
-          <Tag bordered={false}>
-            {t("permissions.fieldCount", {
-              count: selectedKinds.filter((kind) => kind === "field").length,
-            })}
-          </Tag>
-        ) : null}
       </div>
     </div>
   );
@@ -520,34 +479,71 @@ function PermissionCodeField(props: { value?: string; onChange?: (value?: string
   );
 }
 
-function MenuTreeField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
-  const { i18n } = useTranslation();
-  const locale = (i18n.language === "en-US" ? "en-US" : "zh-CN") as Locale;
-  const { data: rows = [] } = useQuery({
-    queryKey: MENUS_KEY,
+function buildDeptTree(
+  rows: Array<{ id: string; parent_id?: string | null; name: string; sort: number }>,
+): TreeDataNode[] {
+  const byParent = new Map<string | null, typeof rows>();
+  for (const row of rows) {
+    const key = row.parent_id ?? null;
+    byParent.set(key, [...(byParent.get(key) ?? []), row]);
+  }
+  const build = (parent: string | null): TreeDataNode[] =>
+    (byParent.get(parent) ?? [])
+      .slice()
+      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
+      .map((row) => ({
+        key: row.id,
+        value: row.id,
+        title: row.name,
+        children: build(row.id),
+      }));
+  return build(null);
+}
+
+/**
+ * Role data scope enum. The custom department set is its own `deptTree` field
+ * so it stays registered (and submitted) whatever this enum says.
+ */
+function DataScopeField(props: { value?: string; onChange?: (value: string) => void }) {
+  const { t } = useTranslation();
+  const options = (["all", "dept_and_sub", "dept", "custom", "self"] as const).map((value) => ({
+    value,
+    label: t(`roles.dataScope.${value}`),
+  }));
+  return (
+    <Select
+      value={props.value ?? "self"}
+      options={options}
+      onChange={(next) => props.onChange?.(next)}
+      style={{ width: "100%" }}
+    />
+  );
+}
+
+/** Department picker (role `custom` scope): a plain registered multi-select. */
+function DeptTreeField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
+  const { t } = useTranslation();
+  const { data: depts = [] } = useQuery({
+    queryKey: ["admin", "depts", "form"],
     queryFn: async () => {
-      const body = await client.get<{ data: MenuNode[] }>("/admin/menus");
+      const body = await client.get<{
+        data: Array<{ id: string; parent_id?: string | null; name: string; sort: number }>;
+      }>("/admin/depts?_limit=500");
       return body.data ?? [];
     },
   });
-  const treeData = useMemo(
-    () => toRoleTreeData(rows.filter((row) => row.enabled !== false), locale),
-    [locale, rows],
-  );
-
+  const treeData = useMemo(() => buildDeptTree(depts), [depts]);
   return (
-    <div className="fa-tree-box">
-      <Tree
-        checkable
-        defaultExpandAll
-        selectable={false}
-        treeData={treeData}
-        checkedKeys={props.value ?? []}
-        onCheck={(checked) =>
-          props.onChange?.((Array.isArray(checked) ? checked : checked.checked).map(String))
-        }
-      />
-    </div>
+    <TreeSelect
+      treeData={treeData}
+      treeCheckable
+      treeCheckStrictly
+      treeDefaultExpandAll
+      value={props.value ?? []}
+      onChange={(next) => props.onChange?.((next as string[]) ?? [])}
+      placeholder={t("roles.scopeDepts")}
+      style={{ width: "100%" }}
+    />
   );
 }
 
@@ -613,13 +609,6 @@ function EditorField({ column, value, checked, onChange }: { column: ColumnDef }
           }))}
         />
       );
-    case "permissionCodes":
-      return (
-        <PermissionCodesField
-          value={value as string[] | undefined}
-          onChange={(next) => onChange?.(next)}
-        />
-      );
     case "permissionCode":
       return (
         <PermissionCodeField
@@ -627,9 +616,23 @@ function EditorField({ column, value, checked, onChange }: { column: ColumnDef }
           onChange={(next) => onChange?.(next)}
         />
       );
-    case "menuTree":
+    case "permissionTree":
       return (
-        <MenuTreeField
+        <PermissionTreeField
+          value={value as string[] | undefined}
+          onChange={(next) => onChange?.(next)}
+        />
+      );
+    case "dataScope":
+      return (
+        <DataScopeField
+          value={value as string | undefined}
+          onChange={(next) => onChange?.(next)}
+        />
+      );
+    case "deptTree":
+      return (
+        <DeptTreeField
           value={value as string[] | undefined}
           onChange={(next) => onChange?.(next)}
         />
@@ -675,6 +678,8 @@ export type CrudPageProps = {
   hideTitle?: boolean;
   /** Overlay width; defaults to the standard width of the chosen variant. */
   formWidth?: number;
+  /** Server-owned rows (e.g. builtin roles) render a read-only form. */
+  isRowReadOnly?: (row: Row) => boolean;
 };
 
 type CrudPageImplProps = CrudPageProps & {
@@ -694,6 +699,7 @@ function CrudPage({
   hideTitle = true,
   formSurface,
   formWidth,
+  isRowReadOnly,
 }: CrudPageImplProps) {
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
@@ -1019,7 +1025,7 @@ function CrudPage({
           >
             {t("common.details")}
           </Button>
-          {tree ? (
+          {tree && !(isRowReadOnly?.(row) ?? false) ? (
             <Button
               type="link"
               size="small"
@@ -1029,12 +1035,12 @@ function CrudPage({
               {t("menus.addChild")}
             </Button>
           ) : null}
-          {allowEdit ? (
+          {allowEdit && !(isRowReadOnly?.(row) ?? false) ? (
             <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
               {t("common.edit")}
             </Button>
           ) : null}
-          {resource.resetPasswordPath && allowEdit ? (
+          {resource.resetPasswordPath && allowEdit && !(isRowReadOnly?.(row) ?? false) ? (
             <Button
               type="link"
               size="small"
@@ -1048,7 +1054,7 @@ function CrudPage({
             </Button>
           ) : null}
           {extraActions?.(row, { openEdit, reload })}
-          {allowDelete ? (
+          {allowDelete && !(isRowReadOnly?.(row) ?? false) ? (
             <Button
               type="link"
               size="small"
@@ -1099,6 +1105,9 @@ function CrudPage({
   ]);
 
   const submit = async () => {
+    // A server-owned row is read-only: never validate/submit it (a disabled
+    // required field would reject and surface as an unhandled rejection).
+    if (isRowReadOnly?.(drawer.row ?? {}) ?? false) return;
     const values = (await form.validateFields()) as Row;
     const mode = drawer.mode;
     const row = drawer.row;
@@ -1588,8 +1597,9 @@ function CrudPage({
     formWidth ?? (formSurface === "modal" ? DIALOG_WIDTHS.formModal : DIALOG_WIDTHS.formDrawer);
   const formTitle = `${drawer.mode === "edit" ? t("common.edit") : t("common.create")} · ${t(resource.titleKey)}`;
   const closeForm = () => setDrawer((previous) => ({ ...previous, open: false }));
+  const readOnlyRow = isRowReadOnly?.(drawer.row ?? {}) ?? false;
   const formBody = (
-    <Form form={form} layout="vertical" requiredMark="optional">
+    <Form form={form} layout="vertical" requiredMark="optional" disabled={readOnlyRow}>
       <div className="fa-form-grid">
         {formColumns(resource, drawer.mode).map((column) => (
           <Form.Item
@@ -1603,8 +1613,8 @@ function CrudPage({
                   ? t("users.passwordRule")
                   : column.key === "component_key"
                     ? t("menus.componentKeyHint")
-                    : column.key === "permissions" && resource.key === "system.roles"
-                      ? t("roles.permissionHint")
+                    : column.key === "dept_ids"
+                      ? t("roles.scopeDeptsHint")
                       : undefined
             }
             rules={column.required ? [{ required: true }] : undefined}

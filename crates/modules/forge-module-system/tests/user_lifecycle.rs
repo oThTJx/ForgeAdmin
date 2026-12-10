@@ -15,9 +15,9 @@ async fn role_delete_strips_holders_and_audits() {
         .save_role(RoleRecord {
             id: "r1".into(),
             name: "ops".into(),
-            permissions: vec!["system.user.access".into()],
             menu_ids: Vec::new(),
             remark: None,
+            ..RoleRecord::default()
         })
         .await
         .unwrap();

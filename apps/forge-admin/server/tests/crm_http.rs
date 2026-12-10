@@ -42,15 +42,14 @@ async fn fixture() -> Fixture {
                 "customers.access".into(),
                 "customers.create".into(),
                 "customers.update".into(),
-                "customers.scope.all".into(),
                 "opportunities.access".into(),
                 "opportunities.create".into(),
                 "opportunities.update".into(),
-                "opportunities.scope.all".into(),
             ],
             perm_version: 1,
             deleted: false,
-            attrs: AttrMap::new(),
+            // Row access is role attrs (`data_scope=all`); permissions only gate actions.
+            attrs: AttrMap::new().set("data_scope", "all"),
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
         })

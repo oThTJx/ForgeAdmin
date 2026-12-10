@@ -1,6 +1,7 @@
 /** Strict menu contracts shared by runtime nav, role tree, and admin page. */
 
-export type MenuType = "dir" | "menu" | "link";
+/** `button` nodes are grant targets only: no path/component, hidden from nav. */
+export type MenuType = "dir" | "menu" | "button" | "link";
 
 /** Flat API / tree node fields (no `admin_edited`). Children optional on list rows. */
 export type MenuNode = {

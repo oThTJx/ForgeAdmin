@@ -39,8 +39,8 @@ pub use inbox::PgInboxStore;
 pub use suppress::PgSuppressionStore;
 
 use forge_admin_runtime::{
-    i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, MenuContribution,
-    MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    button_seed, i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec,
+    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::JobHandlerContribution;
@@ -111,11 +111,16 @@ fn permission_codes() -> Vec<&'static str> {
         "messaging.campaign.create",
         "messaging.campaign.read",
         "messaging.campaign.send",
-        "messaging.campaign.scope.dept",
-        "messaging.campaign.scope.all",
+        "messaging.campaign.audience_dept",
+        "messaging.campaign.audience_all",
         "messaging.delivery.read",
         "messaging.suppression.manage",
     ]
+}
+
+/// Permission codes contributed by this Module (host fixtures / coverage tests).
+pub fn contributed_permission_codes() -> Vec<String> {
+    permission_codes().into_iter().map(str::to_string).collect()
 }
 
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
@@ -127,7 +132,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             title_i18n: i18n_map("消息", "Messaging"),
             path: None,
             component_key: None,
-            permission: Some("messaging.inbox.read".into()),
+            permission: None,
             menu_type: "dir".into(),
             sort: 40,
             owner_id: MODULE_ID.into(),
@@ -162,6 +167,24 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             icon: Some("ri:megaphone-line".into()),
             ..MenuSeed::default()
         },
+        // Grant targets for broad campaign audiences (business capability, not
+        // a data scope): the reader gate lives in `routes::require_audience_scope`.
+        button_seed(
+            "ops.messaging.campaigns",
+            "messaging.campaign.audience_all",
+            "全量受众",
+            "All audiences",
+            1,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.campaigns",
+            "messaging.campaign.audience_dept",
+            "部门受众",
+            "Department audiences",
+            2,
+            MODULE_ID,
+        ),
         MenuSeed {
             id: "ops.messaging.deliveries".into(),
             parent_id: Some("ops.messaging".into()),
@@ -176,6 +199,38 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             icon: Some("ri:send-plane-line".into()),
             ..MenuSeed::default()
         },
+        button_seed(
+            "ops.messaging.inbox",
+            "messaging.inbox.manage",
+            "管理收件箱",
+            "Manage inbox",
+            1,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.campaigns",
+            "messaging.campaign.create",
+            "新建广播",
+            "Create campaign",
+            3,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.campaigns",
+            "messaging.campaign.send",
+            "发送广播",
+            "Send campaign",
+            4,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.deliveries",
+            "messaging.suppression.manage",
+            "管理退订名单",
+            "Manage suppressions",
+            1,
+            MODULE_ID,
+        ),
     ]
 }
 

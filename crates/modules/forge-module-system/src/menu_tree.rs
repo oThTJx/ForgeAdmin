@@ -49,6 +49,7 @@ pub fn authorized_menu_tree(
 
     let mut include: BTreeSet<String> = enabled
         .values()
+        .filter(|m| m.menu_type != "button")
         .filter(|m| {
             let permission_ok = m
                 .permission

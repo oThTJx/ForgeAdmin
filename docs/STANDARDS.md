@@ -70,7 +70,9 @@
 
 1. 实现 `forge_kernel::module::Module`；id 为 `forge.module.<name>`。
 2. **只**通过 `register(&mut ModuleRegistrar)` 写入 Contribution；**禁止**供 host 拼装的公开旁路：
-   `menu_seeds` / `permission_codes` / `protected_routes` / `public_routes` / `audit_resources` / `default_menu_seeds` / `system_permission_codes`。
+   `menu_seeds` / `permission_codes` / `audit_resources` / `default_menu_seeds`。
+   两类允许的例外：返回 `RouterContribution` / `PublicRouterContribution` 的路由 helper（host 在服务就绪后挂载类型化
+   Axum 树）、以及不带 host 状态且只返回静态元数据的只读 catalog 访问器（如 `system_permission_codes`）。
 3. `ModuleDescriptor` 必须声明 Seam：`provides` / `requires`（可另加 `depends_on`）。
 4. Module 合规模块：`forge-conformance::assert_module_conformance`（Kernel topo +
    Compose `preflight_seams`）。Seam 环、缺失 Seam、未声明的 `JobHandlerContribution`
@@ -134,7 +136,9 @@ registries and downcast access are forbidden.
 
 ### 2.6 权限 / 菜单
 
-- 权限码：`{resource}.{action}`；范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
+- 权限码：`{resource}.{action}`；审计读 `audit.read`。**数据范围不再是权限码**（`{resource}.scope.*` 已删除），由角色属性 `data_scope` 表达（[ADR-028](ADR/028-rbac-role-model.md)）。
+- 授权事实源：菜单/按钮节点。每个已发布权限码必须至少有一个 `menu`/`link`/`button` 节点承载（`tests/menu_coverage.rs` + `tests/rbac_menu_coverage.rs` 兜底）；`dir` 节点不得携带 `permission`。
+- 按钮节点：`button_seed(parent, code, zh, en, sort, owner)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段。
 - 菜单：`component_key` 与 `apps/forge-admin/web/src/registry.tsx` 同名；`title_i18n` 用 `i18n_map(zh, en)`。
 
 ---
@@ -148,7 +152,7 @@ registries and downcast access are forbidden.
 | Resource | `AdminResourceSpec::new(id, "{id}.access")` |
 | Action | `.action("create"|"update"|"delete", …)` |
 | Record / Field | `.fields([...])`；写路径拒绝 mass assignment |
-| Scope | Entry + dept/attr scope；需要行级时 `.scope_by_dept` / attrs |
+| Scope | Entry + dept/attr scope；行级范围由身份 attrs `data_scope`/`dept_id`/`dept_scope`/`data_scope_depts` 决定（`.scope_by_dept` 只声明默认部门列） |
 
 软删 / 乐观锁 / Excel：
 

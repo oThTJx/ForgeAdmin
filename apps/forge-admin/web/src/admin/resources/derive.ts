@@ -26,9 +26,10 @@ export type EditorType =
   | "select"
   | "datetime"
   | "asyncSelect"
-  | "permissionCodes"
   | "permissionCode"
-  | "menuTree"
+  | "permissionTree"
+  | "dataScope"
+  | "deptTree"
   | "componentKey"
   | "tags";
 
@@ -184,9 +185,10 @@ const EDITOR_TYPES = new Set<EditorType>([
   "select",
   "datetime",
   "asyncSelect",
-  "permissionCodes",
   "permissionCode",
-  "menuTree",
+  "permissionTree",
+  "dataScope",
+  "deptTree",
   "componentKey",
   "tags",
 ]);

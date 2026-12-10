@@ -239,6 +239,8 @@ pub async fn assemble(
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
+    // `..default()` still matters for the feature-gated distribution slots.
+    #[cfg_attr(not(feature = "module-distribution"), allow(clippy::needless_update))]
     let mut host = HostServices {
         executor: Some(SharedExecutor(executor)),
         messaging,

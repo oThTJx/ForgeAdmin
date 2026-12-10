@@ -19,10 +19,14 @@ fn principal(tenant: &str) -> AdminPrincipal {
         } else {
             "admin"
         },
-        ["orders.access", "orders.scope.all"],
+        ["orders.access"],
     )
     .with_entry("admin")
-    .with_attrs(AttrMap::new().set("tenant", tenant))
+    .with_attrs(
+        AttrMap::new()
+            .set("data_scope", "all")
+            .set("tenant", tenant),
+    )
 }
 
 #[tokio::test]
@@ -113,8 +117,9 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         "default tenant get of tenant-b order must be empty/404"
     );
 
-    let missing_tenant =
-        AdminPrincipal::new("no-tenant", ["orders.access", "orders.scope.all"]).with_entry("admin");
+    let missing_tenant = AdminPrincipal::new("no-tenant", ["orders.access"])
+        .with_entry("admin")
+        .with_attrs(AttrMap::new().set("data_scope", "all"));
     let closed = admin
         .as_ref()
         .list_request(

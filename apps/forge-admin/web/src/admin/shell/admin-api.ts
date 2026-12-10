@@ -467,6 +467,19 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     permissionCodes: () => client.get<{ data: string[] }>("/admin/permission-codes"),
+    permissionTree: () =>
+      client.get<{
+        data: Array<{
+          id: string;
+          parent_id: string | null;
+          menu_type: string;
+          title: string;
+          title_i18n?: Record<string, string> | null;
+          permission?: string | null;
+          sort?: number;
+          enabled?: boolean;
+        }>;
+      }>("/admin/permission-tree"),
     access: (resource: string, action: string) =>
       client.get<{ can: boolean }>(
         `/admin/access?resource=${encodeURIComponent(resource)}&action=${encodeURIComponent(action)}`,

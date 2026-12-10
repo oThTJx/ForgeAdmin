@@ -368,7 +368,10 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
 
-    let scoped = user_with(&["messaging.campaign.create", "messaging.campaign.scope.all"]);
+    let scoped = user_with(&[
+        "messaging.campaign.create",
+        "messaging.campaign.audience_all",
+    ]);
     let res = h
         .router
         .clone()

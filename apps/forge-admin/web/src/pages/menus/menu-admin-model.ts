@@ -26,6 +26,10 @@ export type MenuFieldCode =
   | "menu.tab.conflict"
   | "menu.query.invalid"
   | "menu.text.too_long"
+  | "menu.button.parent_required"
+  | "menu.button.parent_invalid"
+  | "menu.button.permission_required"
+  | "menu.button.route_forbidden"
   | "menu.parent.not_directory"
   | "menu.parent.cycle";
 
@@ -143,6 +147,35 @@ export function menuDraftToWrite(
   } else {
     delete title_i18n["en-US"];
   }
+  if (values.menu_type === "button") {
+    // Buttons are grant targets only. Normalize here so the payload and the
+    // draft validation agree with the server's `MenuWrite::into_record`.
+    return {
+      parent_id: values.parent_id ?? null,
+      title: values.title,
+      title_i18n,
+      menu_type: "button",
+      path: null,
+      component_key: null,
+      permission: values.permission || null,
+      icon: null,
+      redirect: null,
+      active_path: null,
+      link_url: null,
+      iframe: false,
+      enabled: values.enabled !== false,
+      visible: false,
+      keep_alive: false,
+      fixed_tab: false,
+      hide_tab: false,
+      always_show: false,
+      badge_dot: false,
+      badge_text: null,
+      query_params: {},
+      description: values.description || null,
+      sort: Number(values.sort ?? 0),
+    };
+  }
   return {
     parent_id: values.parent_id ?? null,
     title: values.title,
@@ -190,7 +223,7 @@ export function validateMenuDraft(
 ): MenuFieldCode[] {
   const codes: MenuFieldCode[] = [];
   const type = values.menu_type as MenuType;
-  if (type !== "dir" && type !== "menu" && type !== "link") {
+  if (type !== "dir" && type !== "menu" && type !== "link" && type !== "button") {
     codes.push("menu.type.invalid");
   }
   if (!values.title?.trim()) codes.push("menu.title.required");
@@ -249,10 +282,42 @@ export function validateMenuDraft(
       codes.push("menu.link.invalid_field");
     }
   }
+  if (type === "button") {
+    // Judge the payload the drawer would actually send (normalized), not the
+    // draft: the display fields are unmounted for buttons and would otherwise
+    // report `undefined` as a violation.
+    const body = menuDraftToWrite(values);
+    if (!body.permission?.trim()) codes.push("menu.button.permission_required");
+    if (
+      hasValue(body.path) ||
+      hasValue(body.component_key) ||
+      hasValue(body.redirect) ||
+      hasValue(body.link_url) ||
+      hasValue(body.active_path) ||
+      body.iframe ||
+      body.visible ||
+      body.keep_alive ||
+      body.fixed_tab ||
+      body.hide_tab ||
+      body.badge_dot ||
+      hasValue(body.badge_text) ||
+      Object.keys(body.query_params ?? {}).length > 0
+    ) {
+      codes.push("menu.button.route_forbidden");
+    }
+  }
 
-  if (values.parent_id) {
+  if (type === "button" && !values.parent_id) {
+    codes.push("menu.button.parent_required");
+  } else if (values.parent_id) {
     const parent = rows.find((row) => row.id === values.parent_id);
-    if (!parent || parent.menu_type !== "dir") codes.push("menu.parent.not_directory");
+    if (type === "button") {
+      if (!parent || (parent.menu_type !== "dir" && parent.menu_type !== "menu")) {
+        codes.push("menu.button.parent_invalid");
+      }
+    } else if (!parent || parent.menu_type !== "dir") {
+      codes.push("menu.parent.not_directory");
+    }
     if (rowId) {
       const tree = buildMenuTree(rows);
       const self = findTreeNode(tree, rowId);
@@ -278,6 +343,8 @@ function findTreeNode(nodes: MenuTreeNode[], id: string): MenuTreeNode | null {
 export function dirTreeOptions(
   rows: readonly MenuNode[],
   excludeId?: string,
+  /** Buttons may hang on a `menu` node too; every other type needs a `dir`. */
+  acceptMenuParent = false,
 ): Array<{ value: string; label: string }> {
   const banned = new Set<string>();
   if (excludeId) {
@@ -289,7 +356,9 @@ export function dirTreeOptions(
   const out: Array<{ value: string; label: string }> = [];
   const walk = (nodes: MenuTreeNode[], depth: number) => {
     for (const node of nodes) {
-      if (node.menu_type !== "dir" || banned.has(node.id)) continue;
+      const parentable =
+        node.menu_type === "dir" || (acceptMenuParent && node.menu_type === "menu");
+      if (!parentable || banned.has(node.id)) continue;
       out.push({
         value: node.id,
         label: `${"— ".repeat(depth)}${node.title}`,
@@ -297,7 +366,14 @@ export function dirTreeOptions(
       walk(node.children, depth + 1);
     }
   };
-  walk(buildMenuTree(rows.filter((row) => row.menu_type === "dir")), 0);
+  walk(
+    buildMenuTree(
+      rows.filter(
+        (row) => row.menu_type === "dir" || (acceptMenuParent && row.menu_type === "menu"),
+      ),
+    ),
+    0,
+  );
   return out;
 }
 
@@ -401,6 +477,13 @@ export function menuFieldForCode(
     case "menu.type.invalid":
     case "menu.dir.invalid_field":
       return "menu_type";
+    case "menu.button.parent_required":
+    case "menu.button.parent_invalid":
+      return "parent_id";
+    case "menu.button.permission_required":
+      return "permission";
+    case "menu.button.route_forbidden":
+      return "path";
     case "menu.title.required":
     case "menu.title.too_long":
       return "title";

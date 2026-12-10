@@ -53,6 +53,7 @@ async fn startup_twice_is_idempotent() {
     for id in [
         "forge.host.admin",
         "forge.module.system.menus",
+        "forge.module.system.rbac_v2",
         #[cfg(feature = "orders")]
         "forge.module.orders.sample",
         #[cfg(feature = "crm")]
