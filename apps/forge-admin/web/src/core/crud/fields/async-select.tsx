@@ -3,14 +3,28 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { FieldEditor, SelectOption } from "@/core";
 import { crudHttp } from "@/core/crud/http";
+import { queryPolicy } from "@/core/query/policies";
 import { relationOptionsKey } from "@/core/query/resource-keys";
 import type { FieldBinding } from "./types";
 
 type Row = Record<string, unknown>;
 
-export async function loadRelationOptions(editor: FieldEditor): Promise<SelectOption[]> {
+/** Default `_limit` for relation / asyncSelect option fetches. */
+export const DEFAULT_RELATION_OPTION_LIMIT = 50;
+
+export function relationOptionLimit(editor: FieldEditor): number {
+  if (editor.type !== "asyncSelect") return DEFAULT_RELATION_OPTION_LIMIT;
+  return editor.limit ?? DEFAULT_RELATION_OPTION_LIMIT;
+}
+
+export async function loadRelationOptions(
+  editor: FieldEditor,
+): Promise<SelectOption[]> {
   if (editor.type !== "asyncSelect" || !editor.endpoint) return Promise.resolve([]);
-  const body = await crudHttp().get<{ data: unknown[] }>(`${editor.endpoint}?_limit=200`);
+  const limit = relationOptionLimit(editor);
+  const body = await crudHttp().get<{ data: unknown[] }>(
+    `${editor.endpoint}?_limit=${limit}`,
+  );
   return (body.data ?? []).map((item) => {
     if (typeof item === "string") return { label: item, value: item };
     const row = item as Row;
@@ -38,6 +52,9 @@ export function AsyncSelectField({
     ),
     queryFn: () => loadRelationOptions(editor),
     retry: false,
+    staleTime: queryPolicy.reference.staleTime,
+    gcTime: queryPolicy.reference.gcTime,
+    refetchOnMount: queryPolicy.reference.refetchOnMount,
     enabled: editor.type === "asyncSelect" && Boolean(editor.endpoint),
   });
 

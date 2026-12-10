@@ -1,4 +1,9 @@
-export { AsyncSelectField, loadRelationOptions } from "./async-select";
+export {
+  AsyncSelectField,
+  DEFAULT_RELATION_OPTION_LIMIT,
+  loadRelationOptions,
+  relationOptionLimit,
+} from "./async-select";
 export { DataScopeField } from "./data-scope";
 export { DeptTreeField } from "./dept-tree";
 export { EditorField } from "./editor";

@@ -66,9 +66,8 @@ import {
   useCompactLayout,
   type ResourceCardField,
 } from "@/ui/compact";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  relationOptionsKey,
   type ResourceListInput,
   type ResourceSort,
 } from "@/core/query/resource-keys";
@@ -80,10 +79,11 @@ import {
   CrudFormFields,
   CrudRecycleDrawer,
 } from "@/ui/crud/drawer";
-import { editorOptions, loadRelationOptions } from "@/core/crud/fields";
+import { editorOptions } from "@/core/crud/fields";
 import { renderCrudCell } from "@/core/crud/render-cell";
 import { buildCrudToolbarActions } from "@/core/crud/toolbar";
 import { useCrudList } from "@/core/crud/use-crud-list";
+import { useRelationLabels } from "@/core/crud/use-relation-labels";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
@@ -131,48 +131,6 @@ function filterTreeRows(
   );
 }
 
-
-function useRelationLabels(resource: CrudResource) {
-  const entries = useMemo(
-    () =>
-      resource.columns.filter(
-        (column) =>
-          column.editor?.type === "asyncSelect" &&
-          Boolean(column.editor.endpoint) &&
-          !column.hideInTable,
-      ),
-    [resource.columns],
-  );
-  const queries = useQueries({
-    queries: entries.map((column) => {
-      const editor = column.editor!;
-      return {
-        queryKey: relationOptionsKey(
-          editor.endpoint!,
-          editor.labelField,
-          editor.valueField,
-        ),
-        queryFn: () => loadRelationOptions(editor),
-        retry: false,
-      };
-    }),
-  });
-  return useMemo(
-    () =>
-      Object.fromEntries(
-        entries.map((column, index) => [
-          column.key,
-          new Map(
-            (queries[index]?.data ?? []).map((option) => [
-              String(option.value),
-              option.label ?? String(option.value),
-            ]),
-          ),
-        ]),
-      ),
-    [entries, queries],
-  );
-}
 
 function useAppFeedback() {
   const { message, modal } = App.useApp();

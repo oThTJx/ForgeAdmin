@@ -47,6 +47,8 @@ export type FieldEditor = {
   endpoint?: string;
   labelField?: string;
   valueField?: string;
+  /** Async option page size; defaults to 50 when omitted. */
+  limit?: number;
   min?: number;
   precision?: number;
   rows?: number;

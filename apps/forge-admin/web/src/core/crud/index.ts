@@ -12,6 +12,7 @@ export {
 } from "@/core/crud/columns";
 export {
   AsyncSelectField,
+  DEFAULT_RELATION_OPTION_LIMIT,
   EditorField,
   MenuTreeField,
   PermissionCodeField,
@@ -19,7 +20,9 @@ export {
   RelationField,
   editorOptions,
   loadRelationOptions,
+  relationOptionLimit,
 } from "@/core/crud/fields";
+export { useRelationLabels } from "@/core/crud/use-relation-labels";
 export { bindCrudComponentKeys, bindCrudHttp } from "@/core/crud/http";
 export {
   buildRoleTree,
