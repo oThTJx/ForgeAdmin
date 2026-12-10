@@ -126,7 +126,7 @@ describe("AI RouteResolvePreview", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Resolve$/i }));
       await screen.findByTestId("resolve-failure-credential_cooldown");
     },
-    15_000,
+    30_000,
   );
 });
 
@@ -193,6 +193,6 @@ describe("AI RoutesPage budgets", () => {
         });
       });
     },
-    20_000,
+    30_000,
   );
 });

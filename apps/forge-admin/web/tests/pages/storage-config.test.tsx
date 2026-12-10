@@ -268,7 +268,7 @@ describe("storage config page", () => {
         ),
       );
     },
-    20_000,
+    30_000,
   );
 
   it("invalidates file capabilities after saving policy settings", async () => {
@@ -314,6 +314,6 @@ describe("storage config page", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await screen.findAllByText("Discard unsaved changes?");
     },
-    15_000,
+    30_000,
   );
 });

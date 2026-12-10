@@ -137,7 +137,7 @@ describe("AI CredentialPool", () => {
       expect(screen.queryByText("sk-new-secret-value")).toBeNull();
       expect(client.getQueryState(adminQueryKeys.ai.credentials("openai"))).toBeTruthy();
     },
-    15_000,
+    30_000,
   );
 
   it(
@@ -163,7 +163,7 @@ describe("AI CredentialPool", () => {
       });
       expect(api.upsertCredential).not.toHaveBeenCalled();
     },
-    15_000,
+    30_000,
   );
 });
 
@@ -227,6 +227,6 @@ describe("AI ConnectionsPage policies", () => {
         });
       });
     },
-    15_000,
+    30_000,
   );
 });

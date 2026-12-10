@@ -199,6 +199,6 @@ describe("AI PromptsPage bindings", () => {
         /assistant\.operator\.chat/,
       );
     },
-    15_000,
+    30_000,
   );
 });

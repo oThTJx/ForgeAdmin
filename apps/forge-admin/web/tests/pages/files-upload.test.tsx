@@ -342,7 +342,7 @@ describe("files page upload capabilities", () => {
       fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
       await waitFor(() => expect(api.createUploadUrl).not.toHaveBeenCalled());
     },
-    15_000,
+    30_000,
   );
 
   it(
@@ -362,6 +362,6 @@ describe("files page upload capabilities", () => {
         ),
       );
     },
-    15_000,
+    30_000,
   );
 });

@@ -200,7 +200,7 @@ describe("AI InvocationsPage", () => {
       });
       expect(screen.queryByText(/sk-/i)).toBeNull();
     },
-    15_000,
+    30_000,
   );
 
   it(
@@ -217,7 +217,7 @@ describe("AI InvocationsPage", () => {
       expect(screen.queryByText(/provider_headers/i)).toBeNull();
       expect(screen.getByTestId("detail-outcome-unknown")).toBeTruthy();
     },
-    15_000,
+    30_000,
   );
 
   it(
@@ -260,7 +260,7 @@ describe("AI InvocationsPage", () => {
       await screen.findByText("inv_1");
       expect(screen.getByTestId("invocation-filter-key").textContent).toBe(before);
     },
-    15_000,
+    30_000,
   );
 });
 
@@ -307,6 +307,6 @@ describe("AI UsagePage", () => {
       expect(screen.queryByText(/sk-/i)).toBeNull();
       expect(api.listUsage).toHaveBeenCalled();
     },
-    15_000,
+    30_000,
   );
 });

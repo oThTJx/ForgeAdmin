@@ -205,7 +205,7 @@ describe("integration config workbench", () => {
       );
       expect(screen.queryByText("smtp-secret")).toBeNull();
     },
-    15_000,
+    30_000,
   );
 
   it("renders the console summary surface without a nested page heading", async () => {

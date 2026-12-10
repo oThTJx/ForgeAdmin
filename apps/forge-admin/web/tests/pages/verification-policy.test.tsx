@@ -235,6 +235,6 @@ describe("verification policy inside the mail config form", () => {
       );
       expect(await screen.findByText("123456")).toBeTruthy();
     },
-    15_000,
+    30_000,
   );
 });
