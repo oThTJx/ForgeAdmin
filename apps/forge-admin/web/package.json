@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "generate:admin-spec": "node scripts/generate-admin-spec.mjs",
-    "types:api": "node scripts/openapi-types.mjs http://127.0.0.1:3020/openapi.json src/api-types.ts"
+    "types:api": "node scripts/openapi-types.mjs http://127.0.0.1:3020/openapi.json src/spec/api-types.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
