@@ -13,7 +13,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "@/runtime/menu-context";
 import { prefetchComponent } from "@/runtime/prefetch";
-import { invalidateActiveQueries } from "@/runtime/query-cache";
+import { invalidateTabQueries } from "@/runtime/query-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
@@ -362,7 +362,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const refreshTab = useCallback((path?: string) => {
     const target = path || currentPath.current;
-    invalidateActiveQueries();
+    invalidateTabQueries(target);
     setRemountKeys((prev) => ({
       ...prev,
       [target]: (prev[target] ?? 0) + 1,

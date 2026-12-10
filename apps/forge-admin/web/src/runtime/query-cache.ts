@@ -20,9 +20,14 @@ export function clearQueryCache() {
  *
  * Refreshing a tab must not wipe the cache of the tabs the user cannot see:
  * keep-alive panes stay mounted, so `clear()` forces every one of them to
- * refetch in the background. Invalidation keeps the data on screen and lets
- * only the subscribed (visible) queries refetch.
+ * refetch in the background. Invalidation keeps the data on screen and, with
+ * `type: "active"`, only currently subscribed (visible) observers refetch.
  */
 export function invalidateActiveQueries() {
-  void activeClient?.invalidateQueries();
+  void activeClient?.invalidateQueries({ type: "active" });
+}
+
+/** Alias used by tab refresh — same active-observer scope. */
+export function invalidateTabQueries(_path?: string) {
+  invalidateActiveQueries();
 }
