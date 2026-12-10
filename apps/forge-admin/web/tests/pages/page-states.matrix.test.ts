@@ -10,18 +10,18 @@ const WEB_SRC = resolve(import.meta.dirname, "../../src");
 
 /** Non-CRUD pages that own their own list/table UX (not CrudPage). */
 const OPERATOR_PAGES: { id: string; path: string }[] = [
-  { id: "files", path: "pages/files.tsx" },
-  { id: "jobs", path: "pages/jobs.tsx" },
+  { id: "files", path: "modules/ops/files/page.tsx" },
+  { id: "jobs", path: "modules/ops/jobs/page.tsx" },
   { id: "sessions", path: "modules/monitor/sessions/page.tsx" },
   { id: "audit", path: "modules/monitor/audit/page.tsx" },
   { id: "login-logs", path: "modules/monitor/login-logs/page.tsx" },
   { id: "members", path: "pages/members.tsx" },
   { id: "server-monitor", path: "modules/monitor/server/page.tsx" },
   { id: "dicts", path: "modules/system/dicts/page.tsx" },
-  { id: "messaging-campaigns", path: "admin/modules/messaging/campaigns.tsx" },
-  { id: "messaging-inbox", path: "admin/modules/messaging/inbox.tsx" },
-  { id: "messaging-deliveries", path: "admin/modules/messaging/deliveries.tsx" },
-  { id: "runs", path: "admin/modules/runs/RunsPage.tsx" },
+  { id: "messaging-campaigns", path: "modules/ops/messaging/campaigns/page.tsx" },
+  { id: "messaging-inbox", path: "modules/ops/messaging/inbox/page.tsx" },
+  { id: "messaging-deliveries", path: "modules/ops/messaging/deliveries/page.tsx" },
+  { id: "runs", path: "modules/ops/runs/page.tsx" },
   { id: "crud-page", path: "pages/crud-page.tsx" },
 ];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { followAssistantEvents } from "@/admin/modules/assistant/eventStream";
+import { followAssistantEvents } from "@/modules/ops/assistant/eventStream";
 
 /**
  * Assistant replies must stream.

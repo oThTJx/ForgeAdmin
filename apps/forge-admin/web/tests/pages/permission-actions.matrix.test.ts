@@ -15,7 +15,7 @@ const GATES: {
 }[] = [
   {
     id: "files",
-    path: "pages/files.tsx",
+    path: "modules/ops/files/page.tsx",
     needles: [
       'hasPermission(permissions, "storage", "upload")',
       'hasPermission(permissions, "storage", "delete")',
@@ -33,7 +33,7 @@ const GATES: {
   },
   {
     id: "jobs",
-    path: "pages/jobs.tsx",
+    path: "modules/ops/jobs/page.tsx",
     needles: [
       'hasPermission(permissions, "task", "enqueue")',
       'hasPermission(permissions, "task", "schedule")',

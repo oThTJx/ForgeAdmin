@@ -72,6 +72,7 @@ function callBody(source, openParen) {
 const files = [
   ...filesUnder(path.join(root, "pages")),
   ...filesUnder(path.join(root, "admin", "modules")),
+  ...filesUnder(path.join(root, "modules")),
 ].filter((file) => sourceExtensions.has(path.extname(file)));
 
 const violations = [];

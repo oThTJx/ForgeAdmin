@@ -12,7 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { McpPage } from "../../src/admin/modules/mcp/McpPage";
+import McpPage from "../../src/modules/ops/mcp/page";
 import i18n from "@/core/i18n";
 
 const mocks = vi.hoisted(() => ({

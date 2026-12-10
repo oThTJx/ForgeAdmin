@@ -15,7 +15,7 @@ import {
   type ProviderCard,
 } from "../../src/admin/modules/integrations/model";
 import i18n from "@/core/i18n";
-import { FilesPage } from "../../src/pages/files";
+import FilesPage from "../../src/modules/ops/files/page";
 
 const api = vi.hoisted(() => ({
   files: vi.fn(),
@@ -255,7 +255,7 @@ describe("storage presentation helpers", () => {
 
   it("file_page_has_no_base64_fallback", () => {
     const source = readFileSync(
-      resolve(process.cwd(), "src/pages/files.tsx"),
+      resolve(process.cwd(), "src/modules/ops/files/page.tsx"),
       "utf8",
     );
     expect(source).not.toContain("fileToBase64");

@@ -63,7 +63,7 @@ const scanRoots = [
   "crates/runtime/forge-assistant/src",
   "crates/modules/forge-module-assistant/src",
   "apps/forge-admin/server/src",
-  "apps/forge-admin/web/src/admin/modules/assistant",
+  "apps/forge-admin/web/src/modules/ops/assistant",
 ];
 
 const allowPathHints = [

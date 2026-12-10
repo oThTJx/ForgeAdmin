@@ -3,7 +3,7 @@ import {
   createEventStreamState,
   ingestEventBatch,
   parseAssistantEvent,
-} from "../../src/admin/modules/assistant/eventStream";
+} from "../../src/modules/ops/assistant/eventStream";
 
 describe("assistant event stream", () => {
   it("parses kind object and string forms", () => {

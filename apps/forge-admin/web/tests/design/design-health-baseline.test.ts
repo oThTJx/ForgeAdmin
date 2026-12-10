@@ -79,9 +79,17 @@ function collectMetrics(): Metrics {
   );
 
   const pageFiles = [
-    path.join(WEB_ROOT, "src/pages"),
-    path.join(WEB_ROOT, "src/admin/modules"),
-  ].flatMap((dir) => walk(dir));
+    ...walk(path.join(WEB_ROOT, "src/pages")),
+    ...walk(path.join(WEB_ROOT, "src/admin/modules")),
+    // Modules keep helpers beside pages; only migrated page.tsx counts.
+    // Scaffold shells that still re-export @/pages or @/admin are ignored so
+    // the metric does not spike mid-move.
+    ...walk(path.join(WEB_ROOT, "src/modules")).filter((file) => {
+      if (path.basename(file) !== "page.tsx") return false;
+      const text = fs.readFileSync(file, "utf8");
+      return !/from ["']@\/(pages|admin)\//.test(text);
+    }),
+  ];
   const pagesWithoutShell = pageFiles.filter(
     (file) => !/AdminPage|AdminState/.test(fs.readFileSync(file, "utf8")),
   ).length;

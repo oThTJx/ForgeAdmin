@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { ingestEventBatch, createEventStreamState } from "../../src/admin/modules/assistant/eventStream";
+import { ingestEventBatch, createEventStreamState } from "../../src/modules/ops/assistant/eventStream";
 
-vi.mock("../../src/admin/modules/assistant/api", () => ({
+vi.mock("../../src/modules/ops/assistant/api", () => ({
   startAssistantTurn: vi.fn(async () => ({
     conversation_id: "c1",
     run_id: "r1",
