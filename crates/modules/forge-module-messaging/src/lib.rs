@@ -13,14 +13,15 @@ mod suppress;
 
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
-    CampaignRecord, CampaignStore, DeliveryRecord, MemoryCampaignStore, SCHEMA_SQL, SCHEMA_SQL_V2,
+    CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
+    DeliveryStats, MemoryCampaignStore, SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4,
 };
 pub use channels::{
     AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
     LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
-pub use inbox::{InboxRecord, InboxStore, MemoryInboxStore};
+pub use inbox::{InboxCategoryCount, InboxFilter, InboxRecord, InboxStore, MemoryInboxStore};
 pub use publisher::{MessagingService, FANOUT_CHUNK_SIZE};
 pub use routes::{
     protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
@@ -54,6 +55,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = forge_module_messaging_api::MODULE_ID;
+
+/// Escape LIKE/ILIKE wildcards so operator search stays literal.
+pub(crate) fn escape_like_pattern(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
 
 /// Newtype so host typed slots can hand an audience resolver to the Module factory.
 #[derive(Clone)]
@@ -92,12 +100,14 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(1, "messaging-campaigns-deliveries", SCHEMA_SQL),
         MigrationFragment::new(2, "messaging-campaign-idempotency", SCHEMA_SQL_V2),
         MigrationFragment::new(3, "messaging-suppressions", SCHEMA_SQL_V3),
+        MigrationFragment::new(4, "messaging-campaign-category-retry", SCHEMA_SQL_V4),
     ]
 }
 
 fn permission_codes() -> Vec<&'static str> {
     vec![
         "messaging.inbox.read",
+        "messaging.inbox.manage",
         "messaging.campaign.create",
         "messaging.campaign.read",
         "messaging.campaign.send",

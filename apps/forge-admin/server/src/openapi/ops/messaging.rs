@@ -64,6 +64,28 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/messaging/inbox/delete",
+            protected(
+                "deleteMessagingInbox",
+                "Delete messaging inbox items",
+                "messaging",
+                "messaging.inbox.manage",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/inbox/clear-read",
+            protected(
+                "clearReadMessagingInbox",
+                "Delete read messaging inbox items",
+                "messaging",
+                "messaging.inbox.manage",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/messaging/channels",
             protected(
@@ -174,6 +196,17 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/messaging/campaigns/{id}/retry-failed",
+            protected(
+                "retryMessagingCampaignFailed",
+                "Re-queue failed campaign deliveries",
+                "messaging",
+                "messaging.campaign.send",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/messaging/deliveries",
             protected(
@@ -183,6 +216,17 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "messaging.delivery.read",
             )
             .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/deliveries/retry",
+            protected(
+                "retryMessagingDeliveries",
+                "Re-queue selected failed deliveries",
+                "messaging",
+                "messaging.campaign.send",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::GET,

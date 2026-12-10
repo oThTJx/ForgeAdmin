@@ -1,7 +1,7 @@
 //! Inbox + campaign HTTP routes.
 
-use crate::campaign::CampaignStore;
-use crate::inbox::InboxStore;
+use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter};
+use crate::inbox::{InboxFilter, InboxStore};
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -11,7 +11,7 @@ use forge_admin_runtime::{AuditEntry, SharedAudit};
 use forge_auth::{unix_now, CurrentUser};
 use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessagePublisher, NotifyRequest,
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, NotifyRequest,
 };
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::{HeaderMap, Method};
@@ -28,6 +28,8 @@ pub type SharedSuppressions = Arc<dyn SuppressionStore>;
 
 const LIST_PAGE: u64 = 20;
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
+/// Upper bound for one manual retry batch (keeps the request bounded).
+const RETRY_BATCH_MAX: usize = 200;
 
 fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
@@ -129,14 +131,56 @@ async fn list_inbox(
     require_perm(&user, "messaging.inbox.read")?;
     let (start, limit) = parse_page(&params);
     let unread_only = matches!(params.get("unread").map(String::as_str), Some("1" | "true"));
+    let mut filter = InboxFilter {
+        unread_only,
+        ..InboxFilter::page(start, limit)
+    };
+    if let Some(category) = params.get("category") {
+        filter = filter.with_category(category);
+    }
+    if let Some(q) = params.get("q") {
+        filter = filter.with_search(q);
+    }
     let (rows, total, unread) = store
-        .page(&user.user.id, start, limit, unread_only)
+        .page(&user.user.id, filter)
+        .await
+        .map_err(WebError::Internal)?;
+    let categories = store
+        .category_counts(&user.user.id)
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
     Ok(Json(
-        json!({ "data": data, "total": total, "unread": unread }),
+        json!({ "data": data, "total": total, "unread": unread, "categories": categories }),
     ))
+}
+
+async fn delete_inbox(
+    user: CurrentUser,
+    State(store): State<SharedInbox>,
+    Json(input): Json<ReadIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.inbox.manage")?;
+    if input.ids.is_empty() {
+        return Err(WebError::BadRequest("ids required".into()));
+    }
+    let deleted = store
+        .delete(&user.user.id, &input.ids)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn clear_read_inbox(
+    user: CurrentUser,
+    State(store): State<SharedInbox>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.inbox.manage")?;
+    let deleted = store
+        .clear_read(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "deleted": deleted })))
 }
 
 #[derive(Deserialize)]
@@ -215,6 +259,8 @@ struct CampaignIn {
     level: String,
     link: Option<String>,
     #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
     audience: AudienceIn,
     #[serde(default)]
     channels: Vec<String>,
@@ -266,7 +312,21 @@ fn parse_channels(raw: &[String]) -> Vec<Channel> {
         .collect()
 }
 
-fn into_request(input: CampaignIn) -> CampaignRequest {
+fn parse_category(raw: Option<&str>) -> Result<Option<MessageCategory>, WebError> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(value) => match value {
+            "system" => Ok(Some(MessageCategory::System)),
+            "security" => Ok(Some(MessageCategory::Security)),
+            "ops" => Ok(Some(MessageCategory::Ops)),
+            "biz" => Ok(Some(MessageCategory::Biz)),
+            "announce" => Ok(Some(MessageCategory::Announce)),
+            other => Err(WebError::BadRequest(format!("unknown category {other}"))),
+        },
+    }
+}
+
+fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
     let channels = {
         let ch = parse_channels(&input.channels);
         if ch.is_empty() {
@@ -275,15 +335,17 @@ fn into_request(input: CampaignIn) -> CampaignRequest {
             ch
         }
     };
-    CampaignRequest {
+    let category = parse_category(input.category.as_deref())?;
+    Ok(CampaignRequest {
         title: input.title,
         body: input.body,
         level: input.level,
         link: input.link,
+        category,
         audience: input.audience.into(),
         channels,
         draft_id: input.draft_id,
-    }
+    })
 }
 
 async fn preview_campaign(
@@ -293,7 +355,7 @@ async fn preview_campaign(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.create")
         .or_else(|_| require_perm(&user, "messaging.campaign.send"))?;
-    let req = into_request(input);
+    let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let preview = publisher
         .preview_campaign(&user_ctx(&user), &req)
@@ -307,13 +369,42 @@ async fn preview_campaign(
     })))
 }
 
+/// Drafts are owned by their creator; cross-operator edits need `scope.all`.
+async fn require_draft_owner(
+    user: &CurrentUser,
+    store: &SharedCampaigns,
+    draft_id: Option<&str>,
+) -> Result<(), WebError> {
+    let Some(draft_id) = draft_id else {
+        return Ok(());
+    };
+    let Some(draft) = store
+        .get_campaign(draft_id)
+        .await
+        .map_err(WebError::Internal)?
+    else {
+        return Ok(());
+    };
+    if draft.created_by.as_deref() == Some(user.user.id.as_str())
+        || has_perm(user, "messaging.campaign.scope.all")
+    {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden(
+            "draft belongs to another operator".into(),
+        ))
+    }
+}
+
 async fn save_draft(
     user: CurrentUser,
+    State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.create")?;
-    let req = into_request(input);
+    require_draft_owner(&user, &store, input.draft_id.as_deref()).await?;
+    let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let id = publisher
         .save_draft(&user_ctx(&user), req)
@@ -325,12 +416,14 @@ async fn save_draft(
 async fn send_campaign(
     user: CurrentUser,
     headers: HeaderMap,
+    State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")?;
+    require_draft_owner(&user, &store, input.draft_id.as_deref()).await?;
     let key = client_idempotency_key(&headers, input.idempotency_key.as_deref())?;
-    let req = into_request(input);
+    let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let id = publisher
         .publish_campaign(&user_ctx(&user), &key, req)
@@ -342,10 +435,20 @@ async fn send_campaign(
 async fn cancel_campaign(
     user: CurrentUser,
     Path(id): Path<String>,
+    State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
+    if let Some(campaign) = store.get_campaign(&id).await.map_err(WebError::Internal)? {
+        if campaign.created_by.as_deref() != Some(user.user.id.as_str())
+            && !has_perm(&user, "messaging.campaign.scope.all")
+        {
+            return Err(WebError::Forbidden(
+                "campaign belongs to another operator".into(),
+            ));
+        }
+    }
     publisher
         .cancel_campaign(&user_ctx(&user), &id)
         .await
@@ -458,11 +561,37 @@ async fn list_campaigns(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.read")?;
     let (start, limit) = parse_page(&params);
+    let mut filter = CampaignListFilter::page(start, limit);
+    if let Some(status) = params.get("status") {
+        filter = filter.with_status(status);
+    }
+    if let Some(q) = params.get("q") {
+        filter = filter.with_search(q);
+    }
     let (rows, total) = store
-        .list_campaigns(start, limit)
+        .list_campaigns(filter)
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": rows, "total": total })))
+    let ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
+    let stats = store
+        .delivery_stats_for(&ids)
+        .await
+        .map_err(WebError::Internal)?;
+    let data: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut value = serde_json::to_value(row).unwrap_or_else(|_| json!({}));
+            if let Some(object) = value.as_object_mut() {
+                let per_campaign = stats.get(&row.id).copied().unwrap_or_default();
+                object.insert(
+                    "stats".into(),
+                    serde_json::to_value(per_campaign).unwrap_or(Value::Null),
+                );
+            }
+            value
+        })
+        .collect();
+    Ok(Json(json!({ "data": data, "total": total })))
 }
 
 async fn get_campaign(
@@ -476,7 +605,11 @@ async fn get_campaign(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    Ok(Json(json!({ "data": row })))
+    let stats = store
+        .delivery_stats(Some(&id))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": row, "stats": stats })))
 }
 
 async fn list_deliveries(
@@ -486,12 +619,118 @@ async fn list_deliveries(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
     let (start, limit) = parse_page(&params);
-    let campaign_id = params.get("campaign_id").map(String::as_str);
-    let (rows, total) = store
-        .list_deliveries(campaign_id, start, limit)
+    let mut filter = DeliveryListFilter::page(start, limit);
+    if let Some(campaign_id) = params.get("campaign_id").filter(|s| !s.trim().is_empty()) {
+        filter.campaign_id = Some(campaign_id.clone());
+    }
+    if let Some(status) = params.get("status") {
+        filter = filter.with_status(status);
+    }
+    let stats = store
+        .delivery_stats(filter.campaign_id.as_deref())
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": rows, "total": total })))
+    let (rows, total) = store
+        .list_deliveries(filter)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(
+        json!({ "data": rows, "total": total, "stats": stats }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RetryIn {
+    ids: Vec<String>,
+}
+
+async fn retry_deliveries_route(
+    user: CurrentUser,
+    State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
+    Json(input): Json<RetryIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.campaign.send")?;
+    if input.ids.is_empty() {
+        return Err(WebError::BadRequest("ids required".into()));
+    }
+    if input.ids.len() > RETRY_BATCH_MAX {
+        return Err(WebError::BadRequest(format!(
+            "at most {RETRY_BATCH_MAX} deliveries per retry"
+        )));
+    }
+    let outcome = publisher
+        .retry_deliveries(&user_ctx(&user), &input.ids)
+        .await
+        .map_err(map_api)?;
+    let _ = audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.deliveries",
+            None,
+            "retry",
+            None,
+            Some(json!({
+                "ids": input.ids,
+                "retried": outcome.retried,
+                "failed": outcome.failed,
+                "skipped": outcome.skipped,
+            })),
+        ))
+        .await;
+    Ok(Json(json!({ "data": outcome })))
+}
+
+async fn retry_campaign_failed(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedCampaigns>,
+    State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.campaign.send")?;
+    if store
+        .get_campaign(&id)
+        .await
+        .map_err(WebError::Internal)?
+        .is_none()
+    {
+        return Err(WebError::NotFound);
+    }
+    let mut failed = store
+        .list_failed_deliveries(Some(&id), RETRY_BATCH_MAX as u64 + 1)
+        .await
+        .map_err(WebError::Internal)?;
+    let truncated = failed.len() > RETRY_BATCH_MAX;
+    failed.truncate(RETRY_BATCH_MAX);
+    let ids: Vec<String> = failed.into_iter().map(|row| row.id).collect();
+    let outcome = if ids.is_empty() {
+        forge_module_messaging_api::RetryOutcome::default()
+    } else {
+        publisher
+            .retry_deliveries(&user_ctx(&user), &ids)
+            .await
+            .map_err(map_api)?
+    };
+    let _ = audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.campaigns",
+            Some(id.clone()),
+            "retry-failed",
+            None,
+            Some(json!({
+                "retried": outcome.retried,
+                "failed": outcome.failed,
+                "skipped": outcome.skipped,
+                "truncated": truncated,
+            })),
+        ))
+        .await;
+    Ok(Json(json!({
+        "data": outcome,
+        "truncated": truncated,
+    })))
 }
 
 fn csv_escape(raw: &str) -> String {
@@ -529,9 +768,15 @@ async fn export_deliveries(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Response, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
-    let campaign_id = params.get("campaign_id").map(String::as_str);
+    let mut filter = DeliveryListFilter::page(0, 10_000);
+    if let Some(campaign_id) = params.get("campaign_id").filter(|s| !s.trim().is_empty()) {
+        filter.campaign_id = Some(campaign_id.clone());
+    }
+    if let Some(status) = params.get("status") {
+        filter = filter.with_status(status);
+    }
     let (rows, _) = store
-        .list_deliveries(campaign_id, 0, 10_000)
+        .list_deliveries(filter)
         .await
         .map_err(WebError::Internal)?;
     let csv = deliveries_to_csv(&rows);
@@ -599,6 +844,8 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route(Method::POST, "/admin/messaging/inbox/unread")
         .route(Method::POST, "/admin/messaging/inbox/assign")
         .route(Method::POST, "/admin/messaging/inbox/read-all")
+        .route(Method::POST, "/admin/messaging/inbox/delete")
+        .route(Method::POST, "/admin/messaging/inbox/clear-read")
         .route(Method::GET, "/admin/messaging/channels")
         .route(Method::GET, "/admin/messaging/suppressions")
         .route(Method::POST, "/admin/messaging/suppressions")
@@ -609,8 +856,10 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route(Method::POST, "/admin/messaging/campaigns/preview")
         .route(Method::POST, "/admin/messaging/campaigns/send")
         .route(Method::POST, "/admin/messaging/campaigns/{id}/cancel")
+        .route(Method::POST, "/admin/messaging/campaigns/{id}/retry-failed")
         .route(Method::GET, "/admin/messaging/deliveries")
         .route(Method::GET, "/admin/messaging/deliveries/export")
+        .route(Method::POST, "/admin/messaging/deliveries/retry")
         .route(Method::POST, "/admin/messaging/notify");
     let router = Router::new()
         .route("/admin/messaging/inbox", get(list_inbox))
@@ -618,6 +867,8 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route("/admin/messaging/inbox/unread", post(mark_unread))
         .route("/admin/messaging/inbox/assign", post(assign_inbox))
         .route("/admin/messaging/inbox/read-all", post(read_all))
+        .route("/admin/messaging/inbox/delete", post(delete_inbox))
+        .route("/admin/messaging/inbox/clear-read", post(clear_read_inbox))
         .route("/admin/messaging/channels", get(channel_capabilities))
         .route(
             "/admin/messaging/suppressions",
@@ -638,8 +889,16 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
             "/admin/messaging/campaigns/{id}/cancel",
             post(cancel_campaign),
         )
+        .route(
+            "/admin/messaging/campaigns/{id}/retry-failed",
+            post(retry_campaign_failed),
+        )
         .route("/admin/messaging/deliveries", get(list_deliveries))
         .route("/admin/messaging/deliveries/export", get(export_deliveries))
+        .route(
+            "/admin/messaging/deliveries/retry",
+            post(retry_deliveries_route),
+        )
         .route("/admin/messaging/notify", post(notify_user))
         .with_state(state);
     RouterContribution::new(router, catalog)

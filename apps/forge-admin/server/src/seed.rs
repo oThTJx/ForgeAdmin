@@ -77,7 +77,12 @@ pub async fn seed_admin(
     }
 
     if let Some(store) = inbox {
-        let (_, _, unread) = store.page("admin", 0, 1, true).await?;
+        let unread = store
+            .category_counts("admin")
+            .await?
+            .iter()
+            .map(|c| c.unread)
+            .sum::<u64>();
         if unread == 0 {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)

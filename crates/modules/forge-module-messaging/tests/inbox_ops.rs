@@ -1,7 +1,8 @@
 //! Inbox read/unread/assign and delivery CSV export (Task 16).
 
 use forge_module_messaging::{
-    CampaignStore, DeliveryRecord, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore,
+    CampaignStore, DeliveryListFilter, DeliveryRecord, InboxFilter, InboxRecord, InboxStore,
+    MemoryCampaignStore, MemoryInboxStore,
 };
 
 #[tokio::test]
@@ -14,7 +15,7 @@ async fn read_unread_all_read_and_assign() {
     store.create(a).await.unwrap();
     store.create(b).await.unwrap();
 
-    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    let (_, _, unread) = store.page("alice", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(unread, 2);
 
     assert_eq!(
@@ -24,7 +25,7 @@ async fn read_unread_all_read_and_assign() {
             .unwrap(),
         1
     );
-    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    let (_, _, unread) = store.page("alice", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(unread, 1);
 
     assert_eq!(
@@ -34,11 +35,11 @@ async fn read_unread_all_read_and_assign() {
             .unwrap(),
         1
     );
-    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    let (_, _, unread) = store.page("alice", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(unread, 2);
 
     assert_eq!(store.mark_all_read("alice", 40).await.unwrap(), 2);
-    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    let (_, _, unread) = store.page("alice", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(unread, 0);
 
     let moved = store
@@ -46,10 +47,10 @@ async fn read_unread_all_read_and_assign() {
         .await
         .unwrap();
     assert_eq!(moved, 2);
-    let (alice_rows, alice_total, _) = store.page("alice", 0, 10, false).await.unwrap();
+    let (alice_rows, alice_total, _) = store.page("alice", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(alice_total, 0);
     assert!(alice_rows.is_empty());
-    let (bob_rows, bob_total, _) = store.page("bob", 0, 10, false).await.unwrap();
+    let (bob_rows, bob_total, _) = store.page("bob", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(bob_total, 2);
     assert_eq!(bob_rows.len(), 2);
 }
@@ -69,6 +70,8 @@ async fn delivery_list_and_csv_shape() {
             error: Some("smtp timeout".into()),
             attempts: 2,
             updated_at_unix: 100,
+            title: Some("Hi".into()),
+            body: Some("Body".into()),
         })
         .await
         .unwrap();
@@ -84,11 +87,20 @@ async fn delivery_list_and_csv_shape() {
             error: None,
             attempts: 0,
             updated_at_unix: 101,
+            title: Some("Hi".into()),
+            body: Some("Body".into()),
         })
         .await
         .unwrap();
 
-    let (rows, total) = campaigns.list_deliveries(Some("c1"), 0, 50).await.unwrap();
+    let (rows, total) = campaigns
+        .list_deliveries(DeliveryListFilter {
+            campaign_id: Some("c1".into()),
+            limit: 50,
+            ..DeliveryListFilter::default()
+        })
+        .await
+        .unwrap();
     assert_eq!(total, 2);
     assert!(rows
         .iter()

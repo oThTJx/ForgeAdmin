@@ -2,11 +2,14 @@
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    require_audience_scope, CampaignStore, EmptyRecipientDirectory, InboxStore, LogEmailTransport,
-    LogSmsTransport, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
-    MessagingService, RealtimeHub, StaticAudienceResolver, FANOUT_CHUNK_SIZE,
+    require_audience_scope, CampaignListFilter, CampaignStore, EmptyRecipientDirectory,
+    InboxFilter, InboxStore, LogEmailTransport, LogSmsTransport, MemoryCampaignStore,
+    MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
+    StaticAudienceResolver, FANOUT_CHUNK_SIZE,
 };
-use forge_module_messaging_api::{Audience, CampaignRequest, Channel, MessagePublisher};
+use forge_module_messaging_api::{
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher,
+};
 use std::sync::Arc;
 
 fn ctx(user: &str) -> ModuleContext {
@@ -56,6 +59,7 @@ fn req(audience: Audience) -> CampaignRequest {
         body: "World".into(),
         level: "info".into(),
         link: None,
+        category: None,
         audience,
         channels: vec![Channel::InApp],
         draft_id: None,
@@ -88,10 +92,13 @@ async fn double_send_same_key_returns_same_campaign() {
         .await
         .unwrap();
     assert_eq!(id1, id2);
-    let (_, total) = campaigns.list_campaigns(0, 10).await.unwrap();
+    let (_, total) = campaigns
+        .list_campaigns(CampaignListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(total, 1);
     // Fan-out must not run twice.
-    let (page, _, _) = inbox.page("a", 0, 20, false).await.unwrap();
+    let (page, _, _) = inbox.page("a", InboxFilter::page(0, 20)).await.unwrap();
     assert_eq!(page.len(), 1);
 }
 
@@ -157,7 +164,7 @@ async fn send_draft_transitions_to_sent() {
     let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
     assert_eq!(camp.status, "sent");
     assert!(camp.idempotency_key.is_some());
-    let (page, _, _) = inbox.page("a", 0, 10, false).await.unwrap();
+    let (page, _, _) = inbox.page("a", InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(page.len(), 1);
 }
 
@@ -174,15 +181,78 @@ async fn chunked_fan_out_covers_large_audience() {
         .unwrap();
     let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
     assert_eq!(camp.status, "sent");
-    let (page, total, _) = inbox.page("u0", 0, 5, false).await.unwrap();
+    let (page, total, _) = inbox.page("u0", InboxFilter::page(0, 5)).await.unwrap();
     assert_eq!(page.len(), 1);
     // Spot-check last user also received.
     let (last, _, _) = inbox
-        .page(&format!("u{}", n - 1), 0, 5, false)
+        .page(&format!("u{}", n - 1), InboxFilter::page(0, 5))
         .await
         .unwrap();
     assert_eq!(last.len(), 1);
     let _ = total;
+}
+
+#[tokio::test]
+async fn resaving_draft_updates_in_place() {
+    let (svc, campaigns, _) = service(vec!["a".into()]);
+    let id = svc
+        .save_draft(&ctx("admin"), req(Audience::All))
+        .await
+        .unwrap();
+    let mut edited = req(Audience::All);
+    edited.title = "Edited".into();
+    edited.category = Some(MessageCategory::Biz);
+    edited.draft_id = Some(id.clone());
+    let again = svc.save_draft(&ctx("admin"), edited).await.unwrap();
+    assert_eq!(again, id);
+    let row = campaigns.get_campaign(&id).await.unwrap().unwrap();
+    assert_eq!(row.title, "Edited");
+    assert_eq!(row.category, "biz");
+    let (_, total) = campaigns
+        .list_campaigns(CampaignListFilter::page(0, 10))
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+}
+
+#[tokio::test]
+async fn campaign_category_lands_in_inbox_and_list_filters() {
+    let (svc, campaigns, inbox) = service(vec!["a".into()]);
+    let mut ops = req(Audience::All);
+    ops.title = "Maintenance window".into();
+    ops.category = Some(MessageCategory::Ops);
+    let key = IdempotencyKey::new("campaign-category-ops-0001").unwrap();
+    let ops_id = svc
+        .publish_campaign(&ctx("admin"), &key, ops)
+        .await
+        .unwrap();
+    let draft_id = svc
+        .save_draft(&ctx("admin"), req(Audience::All))
+        .await
+        .unwrap();
+
+    let camp = campaigns.get_campaign(&ops_id).await.unwrap().unwrap();
+    assert_eq!(camp.category, "ops");
+    let (rows, total, _) = inbox
+        .page("a", InboxFilter::page(0, 10).with_category("ops"))
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(rows.len(), 1);
+
+    let (drafts, total) = campaigns
+        .list_campaigns(CampaignListFilter::page(0, 10).with_status("draft"))
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(drafts[0].id, draft_id);
+
+    let (found, total) = campaigns
+        .list_campaigns(CampaignListFilter::page(0, 10).with_search("maintenance"))
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(found[0].id, ops_id);
 }
 
 #[test]

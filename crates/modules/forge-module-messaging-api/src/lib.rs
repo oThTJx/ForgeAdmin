@@ -142,6 +142,9 @@ pub struct CampaignRequest {
     #[serde(default = "default_level")]
     pub level: String,
     pub link: Option<String>,
+    /// Inbox category the fan-out lands in; defaults to `announce`.
+    #[serde(default)]
+    pub category: Option<MessageCategory>,
     pub audience: Audience,
     #[serde(default)]
     pub channels: Vec<Channel>,
@@ -154,6 +157,17 @@ pub struct CampaignRequest {
 pub struct CampaignPreview {
     pub count: u64,
     pub sample: Vec<String>,
+}
+
+/// Outcome of a manual failed-delivery retry batch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetryOutcome {
+    /// Deliveries reset to `pending` and re-queued (or sent inline).
+    pub retried: u64,
+    /// Re-queue attempts that errored before the channel was invoked.
+    pub failed: u64,
+    /// Rows ignored (not failed, missing payload/address, opted out, channel disabled).
+    pub skipped: u64,
 }
 
 /// Which outbound channels the host currently exposes to operators.
@@ -237,6 +251,15 @@ pub trait MessagePublisher: Send + Sync {
     fn cancel_campaign<'a>(&'a self, _ctx: &'a ModuleContext, id: &'a str) -> MsgFuture<'a, ()> {
         let _ = id;
         Box::pin(async { Err(ApiError::Invalid("cancel not supported".into())) })
+    }
+
+    /// Re-queue failed channel deliveries (manual ops retry).
+    fn retry_deliveries<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        _ids: &'a [String],
+    ) -> MsgFuture<'a, RetryOutcome> {
+        Box::pin(async { Err(ApiError::Invalid("retry not supported".into())) })
     }
 
     /// Operator-facing channel availability (hide disabled SMS in UI).

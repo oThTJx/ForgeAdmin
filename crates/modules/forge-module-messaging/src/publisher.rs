@@ -12,7 +12,7 @@ use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, EmailTransport, MessageCategory, MessagePublisher, MsgFuture,
-    NotifyRequest, RecipientDirectory, SmsTransport,
+    NotifyRequest, RecipientDirectory, RetryOutcome, SmsTransport,
 };
 use serde_json::json;
 use std::collections::HashSet;
@@ -113,6 +113,8 @@ impl MessagingService {
                     error: Some(reason),
                     attempts: 1,
                     updated_at_unix: now,
+                    title: Some(title.to_string()),
+                    body: Some(body.to_string()),
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -140,6 +142,8 @@ impl MessagingService {
                     )),
                     attempts: 1,
                     updated_at_unix: now,
+                    title: Some(title.to_string()),
+                    body: Some(body.to_string()),
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -164,6 +168,8 @@ impl MessagingService {
                     error: Some("suppressed".into()),
                     attempts: 0,
                     updated_at_unix: now,
+                    title: Some(title.to_string()),
+                    body: Some(body.to_string()),
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -182,6 +188,8 @@ impl MessagingService {
                 error: None,
                 attempts: 0,
                 updated_at_unix: now,
+                title: Some(title.to_string()),
+                body: Some(body.to_string()),
             })
             .await
             .map_err(ApiError::Internal)?;
@@ -259,6 +267,7 @@ impl MessagingService {
             && existing.body == req.body
             && existing.level == req.level
             && existing.link == req.link
+            && existing.category == req.category.unwrap_or(MessageCategory::Announce).as_str()
             && existing.audience_kind == kind
             && existing.audience_json == aj
             && existing.channels_json == channels_json
@@ -298,6 +307,11 @@ impl MessagingService {
             created_by,
             created_at_unix: now,
             sent_at_unix: None,
+            category: req
+                .category
+                .unwrap_or(MessageCategory::Announce)
+                .as_str()
+                .into(),
             idempotency_key,
         }
     }
@@ -330,7 +344,11 @@ impl MessagingService {
                     let mut row = InboxRecord::new(user_id, &req.title, &req.body, now);
                     row.level = req.level.clone();
                     row.link = req.link.clone();
-                    row.category = MessageCategory::Announce.as_str().into();
+                    row.category = req
+                        .category
+                        .unwrap_or(MessageCategory::Announce)
+                        .as_str()
+                        .into();
                     row.campaign_id = Some(campaign_id.to_string());
                     row.source_module = Some(crate::MODULE_ID.into());
                     note_id = Some(row.id.clone());
@@ -507,6 +525,11 @@ impl MessagePublisher for MessagingService {
                     .iter()
                     .map(|c| channel_name(*c))
                     .collect::<Vec<_>>());
+                draft.category = req
+                    .category
+                    .unwrap_or(MessageCategory::Announce)
+                    .as_str()
+                    .into();
                 draft.status = "sending".into();
                 draft.idempotency_key = Some(key.as_str().to_string());
                 let id = draft.id.clone();
@@ -581,6 +604,46 @@ impl MessagePublisher for MessagingService {
                 validate_in_app_link(link).map_err(ApiError::Invalid)?;
             }
             let now = unix_now();
+            if let Some(draft_id) = req.draft_id.as_deref() {
+                let mut draft = self
+                    .campaigns
+                    .get_campaign(draft_id)
+                    .await
+                    .map_err(ApiError::Internal)?
+                    .ok_or(ApiError::NotFound)?;
+                if draft.status != "draft" {
+                    return Err(ApiError::Conflict(format!(
+                        "campaign {draft_id} is {} (expected draft)",
+                        draft.status
+                    )));
+                }
+                let channels = if req.channels.is_empty() {
+                    vec![Channel::InApp]
+                } else {
+                    req.channels.clone()
+                };
+                let (kind, audience_json) = Self::audience_parts(&req.audience);
+                draft.title = req.title.clone();
+                draft.body = req.body.clone();
+                draft.level = req.level.clone();
+                draft.link = req.link.clone();
+                draft.category = req
+                    .category
+                    .unwrap_or(MessageCategory::Announce)
+                    .as_str()
+                    .into();
+                draft.audience_kind = kind;
+                draft.audience_json = audience_json;
+                draft.channels_json = json!(channels
+                    .iter()
+                    .map(|c| channel_name(*c))
+                    .collect::<Vec<_>>());
+                self.campaigns
+                    .save_campaign(draft)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                return Ok(draft_id.to_string());
+            }
             let id = new_campaign_id();
             let row = Self::build_record(
                 id.clone(),
@@ -620,6 +683,156 @@ impl MessagePublisher for MessagingService {
                 .await
                 .map_err(ApiError::Internal)?;
             Ok(())
+        })
+    }
+
+    fn retry_deliveries<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        ids: &'a [String],
+    ) -> MsgFuture<'a, RetryOutcome> {
+        Box::pin(async move {
+            let mut outcome = RetryOutcome::default();
+            for id in ids {
+                let Some(row) = self
+                    .campaigns
+                    .get_delivery(id)
+                    .await
+                    .map_err(ApiError::Internal)?
+                else {
+                    outcome.skipped += 1;
+                    continue;
+                };
+                if row.status != "failed"
+                    || !matches!(row.channel.as_str(), "email" | "sms")
+                    || (row.channel == "sms" && !self.sms.enabled())
+                {
+                    outcome.skipped += 1;
+                    continue;
+                }
+                let channel = match row.channel.as_str() {
+                    "email" => Channel::Email,
+                    "sms" => Channel::Sms,
+                    _ => unreachable!(),
+                };
+                // Re-resolve when the first attempt had no address: the profile may
+                // have gained a contact since, and stale snapshots must not block retry.
+                let address = match row
+                    .address
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                {
+                    Some(address) => address,
+                    None => match self.resolve_address(channel, &row.user_id).await? {
+                        Some(address) => address,
+                        None => {
+                            outcome.skipped += 1;
+                            continue;
+                        }
+                    },
+                };
+                // Opt-outs may have arrived after the failed attempt; re-check
+                // consent before re-sending, including newly resolved addresses.
+                if self
+                    .suppressions
+                    .is_suppressed(channel_name(channel), &address)
+                    .await
+                    .map_err(ApiError::Internal)?
+                {
+                    outcome.skipped += 1;
+                    continue;
+                }
+                let (title, body) = match (row.title.clone(), row.body.clone()) {
+                    (Some(title), Some(body)) => (title, body),
+                    _ => match row.campaign_id.as_deref() {
+                        Some(campaign_id) => match self
+                            .campaigns
+                            .get_campaign(campaign_id)
+                            .await
+                            .map_err(ApiError::Internal)?
+                        {
+                            Some(camp) => (camp.title, camp.body),
+                            None => {
+                                outcome.skipped += 1;
+                                continue;
+                            }
+                        },
+                        None => {
+                            outcome.skipped += 1;
+                            continue;
+                        }
+                    },
+                };
+                // Atomic failed -> pending claim: only one retry (or worker) wins,
+                // so the same attempt can never be queued twice.
+                if !self
+                    .campaigns
+                    .claim_failed_delivery(id, &address, unix_now())
+                    .await
+                    .map_err(ApiError::Internal)?
+                {
+                    outcome.skipped += 1;
+                    continue;
+                }
+                if let Some(queue) = &self.queue {
+                    let envelope = JobEnvelope::new(
+                        "messaging.deliver",
+                        json!({
+                            "delivery_id": id,
+                            "title": title,
+                            "body": body,
+                        }),
+                    );
+                    if let Err(e) = queue.enqueue(envelope).await {
+                        let _ = self
+                            .campaigns
+                            .update_delivery_status(
+                                id,
+                                "failed",
+                                Some(format!("requeue failed: {e}")),
+                                row.attempts,
+                                unix_now(),
+                            )
+                            .await;
+                        tracing::warn!(delivery = %id, error = %e, "messaging retry enqueue failed");
+                        outcome.failed += 1;
+                        continue;
+                    }
+                    outcome.retried += 1;
+                } else {
+                    let attempts = row.attempts.saturating_add(1);
+                    let result = match row.channel.as_str() {
+                        "email" => self.email.send(&address, &title, &body).await,
+                        "sms" => self.sms.send(&address, &body).await,
+                        _ => unreachable!(),
+                    };
+                    match result {
+                        Ok(()) => {
+                            self.campaigns
+                                .update_delivery_status(id, "sent", None, attempts, unix_now())
+                                .await
+                                .map_err(ApiError::Internal)?;
+                            outcome.retried += 1;
+                        }
+                        Err(e) => {
+                            self.campaigns
+                                .update_delivery_status(
+                                    id,
+                                    "failed",
+                                    Some(e.to_string()),
+                                    attempts,
+                                    unix_now(),
+                                )
+                                .await
+                                .map_err(ApiError::Internal)?;
+                            outcome.failed += 1;
+                        }
+                    }
+                }
+            }
+            Ok(outcome)
         })
     }
 

@@ -3,9 +3,10 @@
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    new_suppression_id, CampaignStore, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
-    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
-    StaticAudienceResolver, SuppressionRecord, SuppressionStore,
+    new_suppression_id, CampaignStore, DeliveryListFilter, FailEmailTransport, LogEmailTransport,
+    LogSmsTransport, MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
+    MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
+    SuppressionRecord, SuppressionStore,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessagePublisher, RecipientContact,
@@ -73,6 +74,7 @@ async fn suppressed_recipient_is_skipped() {
             body: "Body".into(),
             level: "info".into(),
             link: None,
+            category: None,
             audience: Audience::Users {
                 ids: vec!["u1".into()],
             },
@@ -83,7 +85,10 @@ async fn suppressed_recipient_is_skipped() {
     .await
     .unwrap();
 
-    let (rows, _) = campaigns.list_deliveries(None, 0, 10).await.unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].status, "skipped");
     assert_eq!(rows[0].error.as_deref(), Some("suppressed"));
@@ -144,4 +149,79 @@ async fn suppression_add_remove_and_audit() {
     assert!(entries
         .iter()
         .any(|e| e.resource_id == "messaging.suppressions" && e.action == "delete"));
+}
+
+#[tokio::test]
+async fn retry_respects_opt_out_added_after_failure() {
+    let inbox = Arc::new(MemoryInboxStore::new());
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let suppressions = Arc::new(MemorySuppressionStore::new());
+    let recipients = Arc::new(MapRecipientDirectory::from_pairs([(
+        "u1",
+        RecipientContact {
+            email: Some("later@example.com".into()),
+            phone: None,
+        },
+    )]));
+    let svc = MessagingService::new(
+        inbox,
+        campaigns.clone(),
+        Arc::new(StaticAudienceResolver {
+            all_user_ids: vec!["u1".into()],
+        }),
+        recipients,
+        suppressions.clone(),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(FailEmailTransport::new("smtp down")),
+        Arc::new(LogSmsTransport),
+    );
+    let key = IdempotencyKey::new("consent-retry-optout-0001").unwrap();
+    svc.publish_campaign(
+        &ctx(),
+        &key,
+        CampaignRequest {
+            title: "Hi".into(),
+            body: "Body".into(),
+            level: "info".into(),
+            link: None,
+            category: None,
+            audience: Audience::Users {
+                ids: vec!["u1".into()],
+            },
+            channels: vec![Channel::Email],
+            draft_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
+    assert_eq!(rows[0].status, "failed");
+    let delivery_id = rows[0].id.clone();
+
+    suppressions
+        .add(SuppressionRecord {
+            id: new_suppression_id(),
+            channel: "email".into(),
+            address: "later@example.com".into(),
+            reason: Some("opt-out".into()),
+            created_by: Some("u1".into()),
+            created_at_unix: 2,
+        })
+        .await
+        .unwrap();
+
+    let outcome = svc
+        .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
+        .await
+        .unwrap();
+    assert_eq!(
+        (outcome.retried, outcome.failed, outcome.skipped),
+        (0, 0, 1)
+    );
+    let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
+    assert_eq!(row.status, "failed");
 }

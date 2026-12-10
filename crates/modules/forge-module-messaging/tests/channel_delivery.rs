@@ -2,9 +2,9 @@
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
-    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, MemoryCampaignStore,
-    MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
+    CampaignStore, DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
+    FailEmailTransport, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
+    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
     StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
@@ -32,6 +32,7 @@ fn req(channels: Vec<Channel>) -> CampaignRequest {
         body: "Body".into(),
         level: "info".into(),
         link: None,
+        category: None,
         audience: Audience::Users {
             ids: vec!["u1".into()],
         },
@@ -69,10 +70,142 @@ async fn resolves_email_and_records_address() {
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
         .await
         .unwrap();
-    let (rows, _) = campaigns.list_deliveries(None, 0, 10).await.unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].address.as_deref(), Some("u1@example.com"));
     assert_eq!(rows[0].status, "sent");
+    assert!(rows[0].title.is_some() && rows[0].body.is_some());
+
+    let stats = campaigns.delivery_stats(None).await.unwrap();
+    assert_eq!((stats.total, stats.sent, stats.failed), (1, 1, 0));
+    let campaign_id = rows[0].campaign_id.clone().unwrap();
+    let per = campaigns.delivery_stats_for(&[campaign_id]).await.unwrap();
+    assert_eq!(per.values().next().map(|s| s.sent), Some(1));
+}
+
+#[tokio::test]
+async fn manual_retry_requeues_failed_delivery() {
+    let inbox = Arc::new(MemoryInboxStore::new());
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let audience = Arc::new(StaticAudienceResolver {
+        all_user_ids: vec!["u1".into()],
+    });
+    let recipients = Arc::new(MapRecipientDirectory::from_pairs([(
+        "u1",
+        RecipientContact {
+            email: Some("u1@example.com".into()),
+            phone: None,
+        },
+    )]));
+    let failing = MessagingService::new(
+        inbox.clone(),
+        campaigns.clone(),
+        audience.clone(),
+        recipients.clone(),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(FailEmailTransport::new("smtp down")),
+        Arc::new(LogSmsTransport),
+    );
+    let key = IdempotencyKey::new("retry-failed-key-0000001").unwrap();
+    failing
+        .publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
+        .await
+        .unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
+    assert_eq!(rows[0].status, "failed");
+    let delivery_id = rows[0].id.clone();
+
+    let retrying = MessagingService::new(
+        inbox,
+        campaigns.clone(),
+        audience,
+        recipients,
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(LogEmailTransport),
+        Arc::new(LogSmsTransport),
+    );
+    let outcome = retrying
+        .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
+        .await
+        .unwrap();
+    assert_eq!((outcome.retried, outcome.skipped), (1, 0));
+    let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
+    assert_eq!(row.status, "sent");
+
+    // Re-retrying a delivered row is a no-op.
+    let again = retrying
+        .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
+        .await
+        .unwrap();
+    assert_eq!((again.retried, again.skipped), (0, 1));
+}
+
+#[tokio::test]
+async fn retry_resolves_contact_added_after_failure() {
+    let inbox = Arc::new(MemoryInboxStore::new());
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let audience = Arc::new(StaticAudienceResolver {
+        all_user_ids: vec!["u1".into()],
+    });
+    let failing = MessagingService::new(
+        inbox.clone(),
+        campaigns.clone(),
+        audience.clone(),
+        Arc::new(EmptyRecipientDirectory),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(LogEmailTransport),
+        Arc::new(LogSmsTransport),
+    );
+    let key = IdempotencyKey::new("retry-address-key-0000001").unwrap();
+    failing
+        .publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
+        .await
+        .unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
+    assert_eq!(rows[0].status, "failed");
+    assert!(rows[0].address.is_none());
+    let delivery_id = rows[0].id.clone();
+
+    let retrying = MessagingService::new(
+        inbox,
+        campaigns.clone(),
+        audience,
+        Arc::new(MapRecipientDirectory::from_pairs([(
+            "u1",
+            RecipientContact {
+                email: Some("u1@example.com".into()),
+                phone: None,
+            },
+        )])),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(LogEmailTransport),
+        Arc::new(LogSmsTransport),
+    );
+    let outcome = retrying
+        .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
+        .await
+        .unwrap();
+    assert_eq!((outcome.retried, outcome.skipped), (1, 0));
+    let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
+    assert_eq!(row.status, "sent");
+    assert_eq!(row.address.as_deref(), Some("u1@example.com"));
 }
 
 #[tokio::test]
@@ -97,7 +230,10 @@ async fn missing_address_marks_failed_never_sent() {
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
         .await
         .unwrap();
-    let (rows, _) = campaigns.list_deliveries(None, 0, 10).await.unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].address.is_none());
     assert_eq!(rows[0].status, "failed");
@@ -146,7 +282,10 @@ async fn sms_disabled_path_records_failure() {
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Sms]))
         .await
         .unwrap();
-    let (rows, _) = campaigns.list_deliveries(None, 0, 10).await.unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].status, "failed");
     assert!(rows[0]
@@ -185,7 +324,10 @@ async fn smtp_failure_never_marks_sent() {
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
         .await
         .unwrap();
-    let (rows, _) = campaigns.list_deliveries(None, 0, 10).await.unwrap();
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].address.as_deref(), Some("u1@example.com"));
     assert_eq!(rows[0].status, "failed");

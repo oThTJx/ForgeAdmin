@@ -181,6 +181,13 @@ fn host_migrations() -> Vec<Migration> {
             "file-intent-cleanup-state",
             forge_module_storage::PG_INTENT_CLEANUP_SQL.to_string(),
         ),
+        Migration::new(
+            22,
+            "notifications-inbox-category-index",
+            "CREATE INDEX IF NOT EXISTS forge_notifications_category_idx
+                ON forge_notifications(user_id, category, created_at DESC);"
+                .to_string(),
+        ),
     ];
     migrations
 }
