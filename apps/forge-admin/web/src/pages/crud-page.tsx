@@ -19,12 +19,7 @@ import {
   editorLabel,
   fileToBase64,
   filterableColumns,
-  formatBytes,
-  formatDateTime,
-  formatNumber,
-  formColumns,
   hasPermission,
-  isWideFormEditor,
   listFilterValues,
   listRequestFilters,
   mapCrudWriteError,
@@ -39,17 +34,12 @@ import {
 import {
   App,
   Button,
-  Descriptions,
   Form,
   Input,
   Modal,
   Pagination,
   Select,
   Space,
-  Table,
-  Tag,
-  Timeline,
-  Typography,
 } from "antd";
 import {
   useCallback,
@@ -70,7 +60,6 @@ import { AdminState } from "@/ui/AdminState";
 import {
   ActionOverflow,
   FilterSurface,
-  OverlayShell,
   ResourceListBody,
   useCompactLayout,
   type ResourceCardField,
@@ -83,13 +72,16 @@ import {
 } from "@/core/query/resource-keys";
 import { ListSurfacePending } from "@/ui/list-surface";
 import { tableLoading } from "@/runtime/table-loading";
+import { CrudDetailDrawer } from "@/ui/crud/detail";
 import {
-  EditorField,
-  editorOptions,
-  loadRelationOptions,
-} from "@/core/crud/fields";
+  CrudFormDrawer,
+  CrudFormFields,
+  CrudRecycleDrawer,
+} from "@/ui/crud/drawer";
+import { editorOptions, loadRelationOptions } from "@/core/crud/fields";
+import { renderCrudCell } from "@/core/crud/render-cell";
+import { buildCrudToolbarActions } from "@/core/crud/toolbar";
 import { useCrudList } from "@/core/crud/use-crud-list";
-import { buildCrudOverflowActions } from "./crud/toolbar-actions";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
@@ -183,78 +175,6 @@ function useRelationLabels(resource: CrudResource) {
 function useAppFeedback() {
   const { message, modal } = App.useApp();
   return { message, modal };
-}
-
-function renderCell(
-  column: ColumnDef,
-  row: Row,
-  t: (key: string, vars?: Record<string, string | number>) => string,
-  relations: Map<string, string> | undefined,
-): ReactNode {
-  const value = column.display ? column.display(row) : row[column.key];
-  if (value == null || value === "") return <span className="fa-muted">-</span>;
-
-  switch (column.format) {
-    case "status": {
-      const option = editorOptions(column.editor).find((item) => String(item.value) === String(value));
-      const label = option
-        ? editorLabel(option, t)
-        : value === "active"
-          ? t("common.enabled")
-          : value === "disabled" || value === "inactive"
-            ? t("common.disabled")
-            : String(value);
-      const color =
-        value === "dir"
-          ? "geekblue"
-          : value === "menu"
-            ? "blue"
-            : value === "link"
-              ? "purple"
-              : value === "active"
-                ? "green"
-                : value === "disabled" || value === "inactive" || value === "lost"
-                  ? "red"
-                  : "default";
-      return <Tag color={color}>{label}</Tag>;
-    }
-    case "boolean":
-      return value ? <Tag color="green">{t("common.yes")}</Tag> : <Tag>{t("common.no")}</Tag>;
-    case "password":
-      return "••••••••";
-    case "number":
-      return formatNumber(Number(value));
-    case "datetime":
-      return formatDateTime(value as string | number);
-    case "unix":
-      return value ? formatDateTime(Number(value)) : "-";
-    case "bytes":
-      return formatBytes(Number(value));
-    case "json":
-      return <code className="fa-code">{JSON.stringify(value)}</code>;
-    case "tags":
-    case "array": {
-      const list = Array.isArray(value) ? value : [value];
-      return (
-        <Space size={4} wrap>
-          {list.map((item) => {
-            const id = String(item);
-            return (
-              <Tag key={id} bordered={false}>
-                {relations?.get(id) ?? id}
-              </Tag>
-            );
-          })}
-        </Space>
-      );
-    }
-    default:
-      if (relations && !Array.isArray(value)) {
-        const label = relations.get(String(value));
-        if (label) return label;
-      }
-      return Array.isArray(value) ? value.join(", ") : String(value);
-  }
 }
 
 function buildTree(rows: Row[], idField: string, parentField: string): Row[] {
@@ -633,7 +553,7 @@ function CrudPage({
               ? { true: { text: t("common.yes") }, false: { text: t("common.no") } }
               : undefined,
         sorter: !tree,
-        render: (_: unknown, row: Row) => renderCell(column, row, tr, relations[column.key]),
+        render: (_: unknown, row: Row) => renderCrudCell(column, row, tr, relations[column.key]),
       });
     }
     defs.push({
@@ -880,7 +800,7 @@ function CrudPage({
 
   const overflowActions = useMemo(
     () =>
-      buildCrudOverflowActions({
+      buildCrudToolbarActions({
         allowCreate,
         allowDelete,
         excel: Boolean(resource.capabilities.excel),
@@ -934,7 +854,7 @@ function CrudPage({
         return {
           key,
           label: columnLabel(column, tr),
-          value: renderCell(column, row, tr, relations[column.key]),
+          value: renderCrudCell(column, row, tr, relations[column.key]),
           role,
         };
       });
@@ -1227,35 +1147,6 @@ function CrudPage({
   const formTitle = `${drawer.mode === "edit" ? t("common.edit") : t("common.create")} · ${t(resource.titleKey)}`;
   const closeForm = () => setDrawer((previous) => ({ ...previous, open: false }));
   const readOnlyRow = isRowReadOnly?.(drawer.row ?? {}) ?? false;
-  const formBody = (
-    <Form form={form} layout="vertical" requiredMark="optional" disabled={readOnlyRow}>
-      <div className="fa-form-grid">
-        {formColumns(resource, drawer.mode).map((column) => (
-          <Form.Item
-            key={column.key}
-            name={column.key}
-            label={columnLabel(column, tr)}
-            extra={
-              column.key === "allowed_entries"
-                ? t("users.entriesHelp")
-                : column.key === "password"
-                  ? t("users.passwordRule")
-                  : column.key === "component_key"
-                    ? t("menus.componentKeyHint")
-                    : column.key === "dept_ids"
-                      ? t("roles.scopeDeptsHint")
-                      : undefined
-            }
-            rules={column.required ? [{ required: true }] : undefined}
-            valuePropName={column.editor?.type === "switch" ? "checked" : "value"}
-            className={isWideFormEditor(column) ? "fa-form-span" : undefined}
-          >
-            <EditorField column={column} />
-          </Form.Item>
-        ))}
-      </div>
-    </Form>
-  );
 
   return (
     <>
@@ -1266,214 +1157,97 @@ function CrudPage({
           {table}
         </AdminPage>
       )}
-      {compact || formSurface === "drawer" ? (
-        <OverlayShell
-          compact={compact}
-          kind="form"
-          title={formTitle}
-          open={drawer.open}
-          onClose={closeForm}
-          width={formWidthResolved}
-          forceRender
-          footer={
-            <>
-              <Button onClick={closeForm}>{t("common.cancel")}</Button>
-              <Button type="primary" loading={saving} onClick={() => void submit()}>
-                {t("common.save")}
-              </Button>
-            </>
-          }
-        >
-          {formBody}
-        </OverlayShell>
-      ) : (
-        <Modal
-          title={formTitle}
-          width={formWidthResolved}
-          open={drawer.open}
-          forceRender
-          okText={t("common.save")}
-          cancelText={t("common.cancel")}
-          confirmLoading={saving}
-          onOk={() => void submit()}
-          onCancel={closeForm}
-        >
-          {formBody}
-        </Modal>
-      )}
-
-      <OverlayShell
+      <CrudFormDrawer
         compact={compact}
-        kind="sheet"
-        title={t("common.recycle")}
+        formSurface={formSurface}
+        open={drawer.open}
+        title={formTitle}
+        width={formWidthResolved}
+        saving={saving}
+        onClose={closeForm}
+        onSubmit={() => void submit()}
+        cancelLabel={t("common.cancel")}
+        saveLabel={t("common.save")}
+      >
+        <CrudFormFields
+          resource={resource}
+          mode={drawer.mode}
+          form={form}
+          readOnly={readOnlyRow}
+          t={tr}
+        />
+      </CrudFormDrawer>
+
+      <CrudRecycleDrawer
+        compact={compact}
         open={recycle.open}
         onClose={() => setRecycle((prev) => ({ ...prev, open: false }))}
-        width={DIALOG_WIDTHS.tableDrawer}
-      >
-        <Table<Row>
-          rowKey={(row) => String(row[resource.idField])}
-          size="small"
-          loading={recycle.loading}
-          dataSource={recycle.rows}
-          pagination={false}
-          locale={{
-            emptyText: (
-              <AdminState
-                title={t("common.recycleEmpty")}
-                description={t("common.recycleEmptyBody")}
-              />
-            ),
-          }}
-        >
-          {columns.slice(0, 4).map((column) => (
-            <Table.Column
-              key={column.key}
-              dataIndex={column.key}
-              title={columnLabel(column, tr)}
-              render={(_: unknown, row: Row) => renderCell(column, row, tr, relations[column.key])}
-            />
-          ))}
-          <Table.Column
-            title={t("common.operations")}
-            width={200}
-            render={(_: unknown, row: Row) => (
-              <Space>
-                <Button
-                  size="small"
-                  onClick={() =>
-                    void client
-                      .post(`${resource.writePath}/recycle/${encodeURIComponent(String(row[resource.idField]))}/restore`)
-                      .then(() => {
-                        message.success(t("common.restored"));
-                        void loadRecycle();
-                        reload();
-                      })
-                      .catch((error: Error) => message.error(error.message))
-                  }
-                >
-                  {t("common.restore")}
-                </Button>
-                <Button
-                  size="small"
-                  danger
-                  onClick={() =>
-                    modal.confirm({
-                      title: t("common.purgeConfirm"),
-                      okText: t("common.purge"),
-                      okButtonProps: { danger: true },
-                      onOk: () =>
-                        client
-                          .del(`${resource.writePath}/recycle/${encodeURIComponent(String(row[resource.idField]))}`)
-                          .then(() => {
-                            message.success(t("common.purged"));
-                            void loadRecycle();
-                          })
-                          .catch((error: Error) => message.error(error.message)),
-                    })
-                  }
-                >
-                  {t("common.purge")}
-                </Button>
-              </Space>
-            )}
-          />
-        </Table>
-      </OverlayShell>
+        title={t("common.recycle")}
+        loading={recycle.loading}
+        rows={recycle.rows}
+        columns={columns}
+        idField={resource.idField}
+        relations={relations}
+        t={tr}
+        emptyTitle={t("common.recycleEmpty")}
+        emptyBody={t("common.recycleEmptyBody")}
+        operationsLabel={t("common.operations")}
+        restoreLabel={t("common.restore")}
+        purgeLabel={t("common.purge")}
+        onRestore={(row) =>
+          void client
+            .post(`${resource.writePath}/recycle/${encodeURIComponent(String(row[resource.idField]))}/restore`)
+            .then(() => {
+              message.success(t("common.restored"));
+              void loadRecycle();
+              reload();
+            })
+            .catch((error: Error) => message.error(error.message))
+        }
+        onPurge={(row) =>
+          modal.confirm({
+            title: t("common.purgeConfirm"),
+            okText: t("common.purge"),
+            okButtonProps: { danger: true },
+            onOk: () =>
+              client
+                .del(`${resource.writePath}/recycle/${encodeURIComponent(String(row[resource.idField]))}`)
+                .then(() => {
+                  message.success(t("common.purged"));
+                  void loadRecycle();
+                })
+                .catch((error: Error) => message.error(error.message)),
+          })
+        }
+      />
 
-      <OverlayShell
+      <CrudDetailDrawer
         compact={compact}
-        kind="detail"
-        title={`${t("common.details")} · ${t(resource.titleKey)}`}
-        width={DIALOG_WIDTHS.detailDrawer}
         open={details.open}
         onClose={() => setDetails((previous) => ({ ...previous, open: false }))}
-        footer={
-          allowEdit && details.row ? (
-            <Button
-              type="primary"
-              icon={<EditOutlined />}
-              onClick={() => {
-                setDetails((previous) => ({ ...previous, open: false }));
-                openEdit(details.row!);
-              }}
-            >
-              {t("common.edit")}
-            </Button>
-          ) : undefined
-        }
-      >
-        {details.loading ? <Typography.Text type="secondary">{t("common.loading")}</Typography.Text> : null}
-        {details.row ? (
-          <Space direction="vertical" size={24} style={{ width: "100%" }}>
-            <Descriptions bordered column={1} size="small">
-              {columns
-                .filter((column) => column.format !== "password")
-                .map((column) => (
-                  <Descriptions.Item key={column.key} label={columnLabel(column, tr)}>
-                    {renderCell(column, details.row!, tr, relations[column.key])}
-                  </Descriptions.Item>
-                ))}
-            </Descriptions>
-            {details.related.map((group) => (
-              <section key={group.name}>
-                <Typography.Title level={5}>
-                  {group.label} · {group.total}
-                </Typography.Title>
-                <Table<Row>
-                  size="small"
-                  rowKey={(relatedRow) => String(relatedRow[group.idField])}
-                  dataSource={group.rows}
-                  pagination={false}
-                  columns={group.columns.map((column) => ({
-                    title: columnLabel(column, tr),
-                    dataIndex: column.key,
-                    render: (_value: unknown, relatedRow: Row) =>
-                      renderCell(column, relatedRow, tr, undefined),
-                  }))}
-                  locale={{
-                    emptyText: (
-                      <AdminState
-                        title={t("common.noData")}
-                        description={t("common.noDataBody")}
-                      />
-                    ),
-                  }}
-                />
-              </section>
-            ))}
-            {canReadAudit ? (
-              <section>
-                <Typography.Title level={5}>{t("audit.recordHistory")}</Typography.Title>
-                {details.audit.length ? (
-                  <Timeline
-                    items={details.audit.map((entry) => ({
-                      children: (
-                        <Space direction="vertical" size={2}>
-                          <span>
-                            <Tag color="processing">{entry.action}</Tag>
-                            {formatDateTime(
-                              entry.at,
-                              i18n.language as "zh-CN" | "en-US",
-                            )}
-                          </span>
-                          <Typography.Text type="secondary">
-                            {entry.actor_user_id ?? "-"}
-                          </Typography.Text>
-                        </Space>
-                      ),
-                    }))}
-                  />
-                ) : (
-                  <AdminState
-                    title={t("audit.recordHistoryEmpty")}
-                    description={t("audit.recordHistoryEmptyBody")}
-                  />
-                )}
-              </section>
-            ) : null}
-          </Space>
-        ) : null}
-      </OverlayShell>
+        title={`${t("common.details")} · ${t(resource.titleKey)}`}
+        loading={details.loading}
+        loadingLabel={t("common.loading")}
+        row={details.row}
+        columns={columns}
+        relations={relations}
+        related={details.related}
+        audit={details.audit}
+        canReadAudit={canReadAudit}
+        allowEdit={allowEdit}
+        onEdit={(row) => {
+          setDetails((previous) => ({ ...previous, open: false }));
+          openEdit(row);
+        }}
+        t={tr}
+        locale={i18n.language as "zh-CN" | "en-US"}
+        editLabel={t("common.edit")}
+        auditTitle={t("audit.recordHistory")}
+        auditEmptyTitle={t("audit.recordHistoryEmpty")}
+        auditEmptyBody={t("audit.recordHistoryEmptyBody")}
+        noDataTitle={t("common.noData")}
+        noDataBody={t("common.noDataBody")}
+      />
 
       <Modal
         title={t("users.resetTitle", { name: String(passwordRow?.username ?? passwordRow?.[resource.idField] ?? "") })}
