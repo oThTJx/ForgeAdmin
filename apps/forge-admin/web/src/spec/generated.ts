@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 86be00ccccb05f376bbad0354eebfba4fa0522920e830213d1e65186e8e7d69b
+ * SHA-256: f3afb607372b8c8d52c93e1f844bb23b459adadb912e706d3532929dfe5a0a0b
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "170c25724d139e90" as const;
-export const ADMIN_SCHEMA_SHA256 = "86be00ccccb05f376bbad0354eebfba4fa0522920e830213d1e65186e8e7d69b" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "a6391d192728db51" as const;
+export const ADMIN_SCHEMA_SHA256 = "f3afb607372b8c8d52c93e1f844bb23b459adadb912e706d3532929dfe5a0a0b" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -236,6 +236,8 @@ export type OpportunitiesInput = {
 };
 
 export type OrdersRow = {
+    amount_minor: number;
+    currency: string;
     deleted?: boolean;
     dept_id?: string;
     id: string;
@@ -249,6 +251,8 @@ export type OrdersRow = {
 };
 
 export type OrdersInput = {
+    amount_minor: number;
+    currency: string;
     dept_id?: string;
     owner_id?: string;
     qty?: number;
@@ -663,7 +667,7 @@ export type ResourceTypeMap = {
     id: "orders";
     row: OrdersRow;
     input: OrdersInput;
-    fields: "deleted" | "dept_id" | "id" | "owner_id" | "qty" | "site" | "status" | "tenant_id" | "title" | "version";
+    fields: "amount_minor" | "currency" | "deleted" | "dept_id" | "id" | "owner_id" | "qty" | "site" | "status" | "tenant_id" | "title" | "version";
     actions: "cancel" | "create" | "delete" | "mark_paid" | "update";
     componentKeys: never;
   };
@@ -805,7 +809,7 @@ export const RESOURCES = {
   "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["address","attempts","campaign_id","channel","error","id","status","user_id"],"actions":[],"componentKeys":[]} as const,
   "messaging.inbox": {"id":"messaging.inbox","accessPermission":"messaging.inbox.read","ownerId":"forge.module.messaging","fields":["body","category","id","level","title"],"actions":[],"componentKeys":[]} as const,
   "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
+  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["amount_minor","currency","deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
   "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","format","id","image_height","image_pixels","image_width","name","policy_key","policy_revision","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
   "system.audit": {"id":"system.audit","accessPermission":"audit.read","ownerId":"forge.module.system","fields":["action","actor_user_id","after","at_unix","before","id","record_id","resource_id"],"actions":[],"componentKeys":[]} as const,

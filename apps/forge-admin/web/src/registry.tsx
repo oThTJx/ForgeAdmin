@@ -4,7 +4,7 @@ import { createLazyPage } from "./shell/lazy-page";
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 86be00ccccb05f376bbad0354eebfba4fa0522920e830213d1e65186e8e7d69b
+ * SHA-256: f3afb607372b8c8d52c93e1f844bb23b459adadb912e706d3532929dfe5a0a0b
  *
  * componentKey → page. Module UI under src/admin/modules/<name> is imported only
  * when the active schema includes that module's resource/component_key.

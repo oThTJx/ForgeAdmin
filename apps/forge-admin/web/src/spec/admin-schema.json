@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "170c25724d139e90",
+  "checksum": "a6391d192728db51",
   "resources": [
     {
       "id": "activities",
@@ -3410,6 +3410,60 @@
       },
       "fields": [
         {
+          "key": "amount_minor",
+          "kind": "int",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": 1.0,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "currency",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
           "key": "deleted",
           "kind": "bool",
           "nullable": true,
@@ -3708,6 +3762,8 @@
             "owner_id",
             "dept_id",
             "tenant_id",
+            "amount_minor",
+            "currency",
             "version"
           ],
           "labels": null
@@ -3721,7 +3777,9 @@
             "qty",
             "site",
             "owner_id",
-            "dept_id"
+            "dept_id",
+            "amount_minor",
+            "currency"
           ],
           "labels": null
         },
@@ -3735,6 +3793,8 @@
             "site",
             "owner_id",
             "dept_id",
+            "amount_minor",
+            "currency",
             "status",
             "version"
           ],
@@ -3752,6 +3812,8 @@
             "site",
             "dept_id",
             "tenant_id",
+            "amount_minor",
+            "currency",
             "status",
             "deleted",
             "version"
