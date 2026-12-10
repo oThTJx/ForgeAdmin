@@ -1,5 +1,50 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeAll } from "vitest";
+
+/**
+ * Node 22+ exposes a `localStorage` getter that throws / stays undefined unless
+ * `--localstorage-file` is set. jsdom's store is on `window`, but bare
+ * `localStorage` in modules (e.g. session-hint) resolves to the broken global.
+ * Install a Map-backed Storage so auth-hint tests (and production code paths
+ * under vitest) behave like a browser.
+ */
+beforeAll(() => {
+  const store = new Map<string, string>();
+  const memory: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return [...store.keys()][index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(String(key), String(value));
+    },
+  };
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    enumerable: true,
+    value: memory,
+    writable: true,
+  });
+  if (typeof window !== "undefined") {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      enumerable: true,
+      value: memory,
+      writable: true,
+    });
+  }
+});
 
 /**
  * Global test teardown.
