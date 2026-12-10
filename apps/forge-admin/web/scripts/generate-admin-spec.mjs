@@ -178,152 +178,8 @@ console.log(
 );
 
 // --- registry.tsx from active schema (Task 9) ---
-const registryPath = join(root, "src", "runtime", "registry.ts");
 
 /** component_key → { importPath, exportName } */
-const IMPORT_CATALOG = {
-  dashboard: { importPath: "../pages/dashboard", exportName: "DashboardPage" },
-  "system.users": { importPath: "../pages/users", exportName: "UsersPage" },
-  "system.roles": { importPath: "../pages/roles", exportName: "RolesPage" },
-  "system.menus": { importPath: "../pages/menus", exportName: "MenusPage" },
-  "system.depts": { importPath: "../pages/depts", exportName: "DeptsPage" },
-  "system.dicts": { importPath: "../pages/dicts", exportName: "DictsPage" },
-  "system.params": { importPath: "../pages/params", exportName: "ParamsPage" },
-  "monitor.sessions": {
-    importPath: "../pages/sessions",
-    exportName: "SessionsPage",
-  },
-  "monitor.login_logs": {
-    importPath: "../pages/login-logs",
-    exportName: "LoginLogsPage",
-  },
-  "monitor.audit": { importPath: "../pages/audit", exportName: "AuditPage" },
-  "monitor.server": {
-    importPath: "../pages/server-monitor",
-    exportName: "ServerMonitorPage",
-  },
-  "ops.jobs": { importPath: "../pages/jobs", exportName: "JobsPage" },
-  "ops.files": { importPath: "../pages/files", exportName: "FilesPage" },
-  "ops.messaging.inbox": {
-    importPath: "../pages/messaging",
-    exportName: "MessagingInboxPage",
-  },
-  "ops.messaging.campaigns": {
-    importPath: "../pages/messaging",
-    exportName: "MessagingCampaignsPage",
-  },
-  "ops.messaging.deliveries": {
-    importPath: "../pages/messaging",
-    exportName: "MessagingDeliveriesPage",
-  },
-  "ops.assistant": {
-    importPath: "../pages/assistant",
-    exportName: "AssistantPage",
-  },
-  "ops.kb": {
-    importPath: "../pages/kb",
-    exportName: "KbPage",
-  },
-  "ops.runs": {
-    importPath: "../pages/runs",
-    exportName: "RunsPage",
-  },
-  "system.infra.mail": {
-    importPath: "../pages/integrations",
-    exportName: "MailConfigPage",
-  },
-  "system.infra.sms": {
-    importPath: "../pages/integrations",
-    exportName: "SmsConfigPage",
-  },
-  "system.infra.storage": {
-    importPath: "../pages/integrations",
-    exportName: "StorageConfigPage",
-  },
-  "system.infra.channels": {
-    importPath: "../pages/integrations",
-    exportName: "ChannelsConfigPage",
-  },
-  "system.infra.payment": {
-    importPath: "../pages/payment",
-    exportName: "PaymentConfigPage",
-  },
-  "system.infra.payment.operations": {
-    importPath: "../pages/payment",
-    exportName: "PaymentOperationsPage",
-  },
-  "system.infra.ai.overview": {
-    importPath: "../pages/ai",
-    exportName: "AiOverviewPage",
-  },
-  "system.infra.ai.connections": {
-    importPath: "../pages/ai",
-    exportName: "AiConnectionsPage",
-  },
-  "system.infra.ai.models": {
-    importPath: "../pages/ai",
-    exportName: "AiModelsPage",
-  },
-  "system.infra.ai.routes": {
-    importPath: "../pages/ai",
-    exportName: "AiRoutesPage",
-  },
-  "system.infra.ai.prompts": {
-    importPath: "../pages/ai",
-    exportName: "AiPromptsPage",
-  },
-  "system.infra.ai.invocations": {
-    importPath: "../pages/ai",
-    exportName: "AiInvocationsPage",
-  },
-  "system.infra.ai.usage": {
-    importPath: "../pages/ai",
-    exportName: "AiUsagePage",
-  },
-
-  "member.users": {
-    importPath: "../pages/members",
-    exportName: "MembersPage",
-  },
-  "biz.orders": { importPath: "../pages/orders", exportName: "OrderList" },
-  "biz.crm.customers": {
-    importPath: "../pages/crm",
-    exportName: "CrmCustomersPage",
-  },
-  "biz.crm.contacts": {
-    importPath: "../pages/crm",
-    exportName: "CrmContactsPage",
-  },
-  "biz.crm.opportunities": {
-    importPath: "../pages/crm",
-    exportName: "CrmOpportunitiesPage",
-  },
-  "biz.crm.activities": {
-    importPath: "../pages/crm",
-    exportName: "CrmActivitiesPage",
-  },
-  "biz.crm.products": {
-    importPath: "../pages/crm",
-    exportName: "CrmProductsPage",
-  },
-  "biz.mall": {
-    importPath: "../admin/modules/mall/OrderList",
-    exportName: "MallOrderList",
-  },
-  "biz.distribution": {
-    importPath: "../admin/modules/distribution/PlanList",
-    exportName: "DistributionPlanList",
-  },
-  "biz.distribution.commission": {
-    importPath: "../admin/modules/distribution/CommissionTab",
-    exportName: "DistributionCommissionTab",
-  },
-  "biz.affiliate": {
-    importPath: "../admin/modules/affiliate/SettlementList",
-    exportName: "AffiliateSettlementList",
-  },
-  profile: { importPath: "../pages/profile", exportName: "ProfilePage" },
-};
 
 /** resource id → shell component key (null = no page). */
 const RESOURCE_COMPONENT_MAP = {
@@ -415,63 +271,24 @@ for (const slot of doc.slots ?? []) {
   }
 }
 
-const registryKeys = [...activeKeys]
-  .filter((k) => IMPORT_CATALOG[k])
-  .sort((a, b) => a.localeCompare(b));
+// The generator no longer writes a page registry. Pages live under
+// src/modules/** and runtime/registry.ts discovers them with import.meta.glob;
+// what the build still needs from the schema is the set of component keys that
+// are active for this profile, so unreferenced page modules are never bundled.
+const activeKeyList = [...activeKeys].sort((a, b) => a.localeCompare(b));
 
-const keyLiteral = (key) =>
-  /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : JSON.stringify(key);
-
-const pageVariable = (key) => `page_${key.replace(/[^A-Za-z0-9_]/g, "_")}`;
-
-const pageDeclarations = registryKeys.map((key) => {
-  const { importPath, exportName } = IMPORT_CATALOG[key];
-  return `const ${pageVariable(key)} = createLazyPage(() =>
-    import(${JSON.stringify(importPath)}).then((m) => m.${exportName}),
-  );`;
-});
-
-const registryEntries = registryKeys.map((key) => {
-  return `  ${keyLiteral(key)}: ${pageVariable(key)}.Component,`;
-});
-
-const preloadEntries = registryKeys.map((key) => {
-  return `  ${keyLiteral(key)}: ${pageVariable(key)}.preload,`;
-});
-
-const registryBody = `import type { ComponentType } from "react";
-import { createLazyPage } from "./lazy-page";
-import { installRegistry } from "@/runtime/registry-handle";
-
-/**
+const activeKeysPath = join(root, "src", "spec", "active-keys.ts");
+const activeKeysBody = `/**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
  * SHA-256: ${sha256}
  *
- * componentKey → page. Module UI under src/admin/modules/<name> is imported only
- * when the active schema includes that module's resource/component_key.
+ * Component keys this deployment may render. runtime/registry.ts filters the
+ * discovered page modules against this list.
  */
-${pageDeclarations.join("\n")}
-
-export const componentRegistry: Record<string, ComponentType> = {
-${registryEntries.join("\n")}
-};
-
-/**
- * Same loader state as componentRegistry. Menu intent (hover / focus) preloads
- * through this map, so navigating after it resolves commits the page without a
- * Suspense fallback frame.
- */
-export const componentPreloaders: Record<string, () => Promise<void>> = {
-${preloadEntries.join("\n")}
-};
-
-// Hand the tables to the runtime so menu state, prefetch and the shell manifest
-// can query them without importing this file (which imports every page).
-installRegistry({ registry: componentRegistry, preloaders: componentPreloaders });
+export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
+${activeKeyList.map((key) => `  ${JSON.stringify(key)},`).join("\n")}
+];
 `;
-
-writeFileSync(registryPath, registryBody);
-console.log(
-  `generated ${registryPath} (${registryEntries.length} keys; mall=${activeKeys.has("biz.mall")})`,
-);
+writeFileSync(activeKeysPath, activeKeysBody);
+console.log(`generated ${activeKeysPath} (${activeKeyList.length} active keys)`);
