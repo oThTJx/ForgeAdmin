@@ -55,7 +55,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--ant-color-primary, #1677ff);
+  background: var(--fa-primary);
   flex: none;
 }
 
@@ -126,9 +126,9 @@
   align-items: flex-start;
   gap: var(--fa-space-3);
   padding: 6px 10px;
-  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border: 1px solid var(--fa-border);
   border-radius: var(--fa-radius-sm);
-  background: var(--ant-color-bg-container, #fff);
+  background: var(--fa-card-bg);
 }
 
 .fa-audience-field-values {
@@ -154,7 +154,7 @@
   max-height: min(420px, 50vh);
   overflow: auto;
   padding: 4px;
-  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border: 1px solid var(--fa-border);
   border-radius: var(--fa-radius-sm);
 }
 

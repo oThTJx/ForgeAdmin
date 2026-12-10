@@ -32,6 +32,9 @@
   --fa-success: oklch(52% 0.14 145);
   --fa-success-soft: color-mix(in srgb, var(--fa-success) 18%, transparent);
   --fa-success-fg: oklch(38% 0.1 145);
+  --fa-warn: oklch(70% 0.14 75);
+  --fa-warn-soft: color-mix(in srgb, var(--fa-warn) 16%, transparent);
+  --fa-warn-fg: oklch(42% 0.11 65);
   --fa-on-primary: var(--fa-control-fg);
   --fa-scrim: color-mix(in srgb, var(--fa-ink) 45%, transparent);
   --fa-login-rail-bg: oklch(16% 0.02 250);
@@ -148,6 +151,9 @@
   --fa-success: oklch(68% 0.12 145);
   --fa-success-soft: color-mix(in srgb, var(--fa-success) 22%, transparent);
   --fa-success-fg: oklch(78% 0.1 145);
+  --fa-warn: oklch(80% 0.12 78);
+  --fa-warn-soft: color-mix(in srgb, var(--fa-warn) 22%, transparent);
+  --fa-warn-fg: oklch(88% 0.09 80);
   --fa-scrim: color-mix(in srgb, black 55%, transparent);
   --fa-login-rail-bg: oklch(14% 0.018 250);
   --fa-login-rail-text: oklch(94% 0.01 90);

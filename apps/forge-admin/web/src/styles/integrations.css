@@ -190,7 +190,7 @@
 }
 
 .fa-config-state-dot--warning {
-  background: oklch(70% 0.13 75);
+  background: var(--fa-warn);
 }
 
 .fa-config-state-dot--error {
@@ -293,8 +293,8 @@
 }
 
 .fa-config-state--warning {
-  background: color-mix(in srgb, oklch(75% 0.14 75) 16%, transparent);
-  color: oklch(50% 0.12 65);
+  background: var(--fa-warn-soft);
+  color: var(--fa-warn-fg);
 }
 
 .fa-config-state--error {
