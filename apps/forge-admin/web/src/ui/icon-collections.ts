@@ -29,6 +29,10 @@ export function collectionsReady(): boolean {
   return loaded.size > 0;
 }
 
+/**
+ * Load a full Iconify collection. Menu rendering should prefer the generated
+ * subset (`ICON_SUBSET`) and only call this for picker / unknown custom icons.
+ */
 export async function ensureIconCollections(
   prefixes: IconPrefix[] = ["ri", "lucide"],
 ): Promise<void> {
