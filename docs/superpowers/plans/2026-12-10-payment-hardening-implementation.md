@@ -60,13 +60,15 @@ Forge Jobs/Outbox, `wxpay-rs` 2.1.1, React 19 Admin, Vitest.
   Owning tests: `refund_notification_for_other_binding_is_rejected`,
   `refund_notification_amount_mismatch_is_rejected` (Task 5).
 - **Operator refunds must not cross tenants or skip permission:** tenant comes
-  from the admin session; wrong tenant is 404; missing `payment.refund` is 403;
-  the write is audited. Owning tests: `operator_refund_is_tenant_scoped`,
+  from the admin session attribute; wrong tenant is 404 with an explicit
+  attribute; missing `payment.refund` is 403; the write is audited. Owning
+  tests: `operator_refund_is_tenant_scoped`,
   `operator_refund_requires_payment_refund_permission` (Task 6).
 - **A limiter outage must not fail open:** store errors return 503 before any
   provider call. Owning test: `limiter_store_failure_fails_closed` (Task 7).
 - **A late callback after expiry must not settle:** return conflict, record
-  `Rejected`, emit no outbox event. Owning test:
+  `Rejected`, emit `payment_callback/late_paid` for manual review, emit no
+  outbox event. Owning test:
   `late_callback_for_expired_attempt_is_rejected` (Task 2).
 
 ## Risks
@@ -78,7 +80,7 @@ Forge Jobs/Outbox, `wxpay-rs` 2.1.1, React 19 Admin, Vitest.
 | Rate-limit write per request adds DB load | Single-row upsert per key (one row per payer/binding, updated in place); limits are coarse |
 | Operator refund abuse | Permission + tenant scope + audit + idempotency key + amount reservation |
 | In-flight attempts created before deploy | They have `expires_at = NULL` and are never auto-expired |
-| Postgres tests skipped in CI | Document `FORGE_TEST_DATABASE_URL`; release gate runs them explicitly |
+| Postgres tests skipped in CI | Release gate sets `FORGE_TEST_DATABASE_URL` and `FORGE_REQUIRE_PG_TESTS=1`; the suite prints executed/skipped counts |
 
 ## Open Questions
 
@@ -94,6 +96,8 @@ None. Values (TTL 30m, grace 10m, limits, thresholds) are fixed by the spec.
 - Modify: `crates/modules/forge-module-payment/src/service.rs`
 - Modify: `crates/modules/forge-module-payment/src/store/postgres.rs`
 - Modify: `crates/adapters/forge-payment-alipay/src/lib.rs`
+- Modify: `crates/adapters/forge-payment-wechat/src/lib.rs`
+- Modify: `crates/adapters/forge-payment-wechat/Cargo.toml` (add `chrono`)
 - Test: `crates/modules/forge-module-payment/tests/service.rs`
 - Test: `crates/adapters/forge-payment-alipay/tests/contract.rs`
 - Test: `crates/adapters/forge-payment-wechat/tests/contract.rs` (constructor updates)
@@ -102,7 +106,8 @@ None. Values (TTL 30m, grace 10m, limits, thresholds) are fixed by the spec.
 **Interfaces**
 - Consumes: existing `PaymentOrderRequest`, `PaymentAttemptRecord`.
 - Produces: `pub const PAYMENT_ATTEMPT_TTL_SECS: u64 = 1_800;`
-  `PaymentOrderRequest.timeout_minutes: Option<u32>`;
+  `PaymentOrderRequest.timeout_minutes: Option<u32>` and
+  `PaymentOrderRequest.expires_at_unix: Option<u64>`;
   persisted `payment_attempts.expires_at`.
 
 - [ ] **Step 1: Write the failing expiry test**
@@ -134,17 +139,29 @@ Expected: fail with `left: None, right: Some(1900)`.
 - [ ] **Step 3: Implement TTL and request timeout**
 
 - Add `PAYMENT_ATTEMPT_TTL_SECS` in `payment-api/src/types.rs`.
-- Add `timeout_minutes: Option<u32>` to `PaymentOrderRequest`.
+- Add `timeout_minutes: Option<u32>` and `expires_at_unix: Option<u64>` to
+  `PaymentOrderRequest`.
 - In `DefaultPaymentService::create_payment`, set
   `expires_at_unix: Some(now + PAYMENT_ATTEMPT_TTL_SECS)` and
-  `timeout_minutes: Some(30)`.
+  `timeout_minutes: Some(30)`, and pass the same instant into the adapter
+  request.
 - In `PgPaymentStore::create_attempt`, add `expires_at` to the INSERT columns
-  and bind `attempt.expires_at_unix.map(|v| v as i64)`.
-- Update every `PaymentOrderRequest { .. }` constructor (service tests,
-  adapter contract helpers) with `timeout_minutes: Some(30)` or `None` as
-  appropriate.
+  and bind `attempt.expires_at_unix.map(|v| v as i64)`. `ATTEMPT_SELECT`
+  already reads `expires_at_unix`; add a round-trip assertion in the Postgres
+  test (Task 10).
+- In `WechatNativeAdapter::create_order`, convert `expires_at_unix` to RFC3339
+  and call `create_order_with_options` with
+  `PaymentOptions { time_expire: Some(rfc3339), ..Default::default() }` for
+  Native/H5/App/JSAPI. Add
+  `chrono = { version = "0.4", default-features = false, features = ["std"] }`
+  to the adapter crate.
+- Update every `PaymentOrderRequest { .. }` constructor: exactly
+  `src/service.rs`, `forge-payment-alipay/tests/contract.rs`,
+  `forge-payment-wechat/tests/contract.rs`, and
+  `forge-payment-wechat/tests/live_provider.rs`. Set both fields (or `None` in
+  helpers that do not exercise expiry).
 
-- [ ] **Step 4: Add the Alipay timeout assertion**
+- [ ] **Step 4: Add the provider timeout assertions**
 
 In `forge-payment-alipay/tests/contract.rs`, extend the page/wap redirect test:
 
@@ -158,6 +175,11 @@ assert_eq!(biz["timeout_express"], "30m");
 Implement in `AlipayAdapter::create_order`: for Page, Wap, App, and MiniProgram
 add `("timeout_express", "30m".into())` to the business fields.
 
+In `forge-payment-wechat/tests/contract.rs`, capture the outgoing JSON body in
+the mock transport for a Native create and assert it contains
+`"time_expire":"<RFC3339 instant>"` matching the request's
+`expires_at_unix`. This is the AC1 provider-side check.
+
 - [ ] **Step 5: Run task tests**
 
 Run:
@@ -166,14 +188,14 @@ cargo test -p forge-module-payment --test service created_attempt_has_expiry
 cargo test -p forge-payment-alipay --test contract
 cargo test -p forge-payment-wechat --test contract
 ```
-Expected: all pass; WeChat tests compile with the new request field.
+Expected: all pass; WeChat tests assert the RFC3339 `time_expire`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add crates/modules/forge-module-payment-api crates/modules/forge-module-payment \
         crates/adapters/forge-payment-alipay crates/adapters/forge-payment-wechat
-git commit -m "feat(payment): persist attempt expiry and alipay timeout"
+git commit -m "feat(payment): persist attempt expiry and provider timeouts"
 ```
 
 ---
@@ -186,6 +208,7 @@ git commit -m "feat(payment): persist attempt expiry and alipay timeout"
 - Modify: `crates/modules/forge-module-payment/src/store/postgres.rs`
 - Modify: `crates/modules/forge-module-payment/src/recovery.rs`
 - Modify: `crates/modules/forge-module-payment/src/reconcile.rs`
+- Modify: `crates/modules/forge-module-payment/src/jobs.rs`
 - Modify: `crates/modules/forge-module-payment/src/config.rs`
 - Modify: `crates/modules/forge-module-payment/src/webhooks.rs`
 - Test: `crates/modules/forge-module-payment/tests/reconcile.rs`
@@ -196,16 +219,19 @@ git commit -m "feat(payment): persist attempt expiry and alipay timeout"
 **Interfaces**
 - Consumes: `expires_at_unix` from Task 1.
 - Produces:
-  `PaymentStore::list_expired_pending_attempts(cutoff_unix, limit)`;
+  `PaymentStore::list_expirable_attempts(cutoff_unix, limit)`;
   expiry branch in `PaymentReconciler::reconcile`;
   enabled-method capability gate (`query_order && close_order`).
 
 - [ ] **Step 1: Extend the reconcile fixture**
 
-In `tests/reconcile.rs`, add `close_calls: Arc<AtomicUsize>` to `QueryAdapter`,
-implement `close_order` returning `Ok(PaymentClose result)` and incrementing the
-counter; set `capabilities.close_order = true`. Add a helper
-`attempt_with_expiry(status, expires_at_unix)`.
+In `tests/reconcile.rs`, add `close_calls: Arc<AtomicUsize>` and
+`close_error: Option<PaymentError>` to `QueryAdapter`; implement
+`close_order` (currently missing) to return `Err(close_error)` or `Ok(())` and
+increment the counter; set `capabilities.close_order = true`. Add a helper
+`attempt_with_expiry(status, expires_at_unix)` that sets
+`expires_at_unix` on the fixture record. Note that flipping `close_order` to
+true changes no existing test because no test implements it today.
 
 - [ ] **Step 2: Write the failing expiry tests**
 
@@ -226,7 +252,21 @@ async fn paid_provider_result_wins_over_expiry() {
 async fn close_failure_keeps_attempt_pending() {
     // adapter close returns ProviderUnavailable; expect Err and status Pending
 }
+
+#[tokio::test]
+async fn paid_query_with_amount_mismatch_is_not_closed() {
+    // provider Paid with amount 99 vs attempt 100; expect AmountMismatch,
+    // close_calls == 0, status unchanged
+}
+
+#[tokio::test]
+async fn submitting_attempt_past_expiry_is_scanned() {
+    // attempt: Submitting, expires_at 100; recovery at 200 transitions it to
+    // Unknown and enqueues reconcile
+}
 ```
+
+Place the `submitting` case in `tests/recovery.rs`, not `tests/reconcile.rs`.
 
 - [ ] **Step 3: Run them and confirm failure**
 
@@ -236,26 +276,34 @@ Expected: fail; expiry is not implemented.
 - [ ] **Step 4: Implement the store scan**
 
 ```rust
-async fn list_expired_pending_attempts(
+async fn list_expirable_attempts(
     &self,
     cutoff_unix: u64,
     limit: u64,
 ) -> Result<Vec<PaymentAttemptRecord>, String>;
 ```
 
-Memory: filter `status in (Pending, Unknown)` and
+Memory: filter `status in (Submitting, Pending, Unknown)` and
 `expires_at_unix.is_some_and(|e| e <= cutoff)`.
 Postgres:
 ```sql
-WHERE status IN ('pending','unknown')
+WHERE status IN ('submitting','pending','unknown')
   AND expires_at IS NOT NULL
   AND expires_at <= to_timestamp($1)
 ORDER BY expires_at, id LIMIT $2
 ```
 
+For a `Submitting` row, recovery first applies the existing
+`Submitting -> Unknown` transition (with `PAYMENT_RECOVERY_UNKNOWN`) and then
+enqueues reconcile; reconcile sees `Unknown` and can close/expire it. If the
+earlier stale-submitting loop already won the CAS, ignore
+`PAYMENT_STATE_CONFLICT` and continue to the unique-key enqueue.
+
 - [ ] **Step 5: Implement the reconciler expiry branch**
 
-Insert after `validate_provider_result` and before the `next == status` check:
+Bind `let now = self.clock.now_unix();` above `validate_provider_result` (it is
+currently declared after the query) and insert this branch after
+`validate_provider_result`, before the `next == status` check:
 
 ```rust
 if matches!(provider.status, PaymentStatus::Pending | PaymentStatus::Unknown)
@@ -272,13 +320,19 @@ if matches!(provider.status, PaymentStatus::Pending | PaymentStatus::Unknown)
             out_trade_no: attempt.out_trade_no.clone(),
         })
         .await?;
-    let expired = self
+    let expired = match self
         .store
         .transition_attempt(
             tenant_id, attempt_id, attempt.status, PaymentAttemptStatus::Expired, now,
         )
         .await
-        .map_err(PaymentError::Internal)?;
+    {
+        Ok(attempt) => attempt,
+        Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {
+            self.converged_attempt(tenant_id, attempt_id).await?
+        }
+        Err(error) => return Err(PaymentError::Internal(error)),
+    };
     return Ok(ReconcileResult {
         attempt: expired,
         provider_status: provider.status,
@@ -288,7 +342,9 @@ if matches!(provider.status, PaymentStatus::Pending | PaymentStatus::Unknown)
 }
 ```
 
-Handle `PAYMENT_STATE_CONFLICT` with `self.converged_attempt(...)`.
+The conflict arm returns a terminal attempt if a concurrent callback settled it;
+otherwise `converged_attempt` returns `Conflict` and the job records `retry`.
+Name that outcome in the test assertion.
 
 - [ ] **Step 6: Scan expired attempts in recovery**
 
@@ -297,11 +353,11 @@ In `PaymentRecovery::recover`, after the submitting/unknown loop:
 ```rust
 for attempt in self
     .store
-    .list_expired_pending_attempts(now, limit)
+    .list_expirable_attempts(now, limit)
     .await
     .map_err(PaymentError::Internal)?
 {
-    let mut job = JobEnvelope::new(
+    let job = JobEnvelope::new(
         crate::JOB_PAYMENT_RECONCILE,
         serde_json::json!({
             "tenant_id": &attempt.tenant_id,
@@ -318,12 +374,17 @@ for attempt in self
 Add `expired_attempts_are_requeued` to `tests/recovery.rs` asserting one queued
 job and no status change.
 
+**Checkpoint A1 (Steps 1-6):** run `reconcile`, `recovery`, and `store` tests.
+This slice (scan + close + recovery) is shippable before the capability gate and
+late-callback changes in Steps 7-8.
+
 - [ ] **Step 7: Fail closed on close-incapable adapters**
 
-`validate_method` has no adapter access (it only loads the integration
-catalog), so enforce this in `PaymentRuntimeLoader::load` immediately after the
-adapter is selected and before the method runtime is pushed. For
-`method.enabled`, require:
+Enforce this in `PaymentRuntimeLoader::validate_method` for `method.enabled`:
+after the existing catalog checks, build the same `NotificationContext` as
+`load`, call
+`self.factories.require(&method.provider)?.build(&context, &[method.scene])`,
+find the adapter for `method.scene`, and require:
 
 ```rust
 let caps = adapter.capabilities();
@@ -335,7 +396,9 @@ if !caps.query_order || !caps.close_order {
 Update `tests/config.rs` `NoopAdapter` capabilities to `query_order: true,
 close_order: true`; add `enabled_method_requires_query_and_close` by pointing
 the existing fake factory at a second adapter whose `close_order` is `false`
-and asserting `loader.reload(&runtime, "acme")` returns `PaymentConfigInvalid`.
+and asserting `loader.validate_method(&binding, &method)` returns
+`PaymentConfigInvalid`. Keep the same check in `load` as defence in depth so an
+already-persisted invalid row cannot publish.
 
 - [ ] **Step 8: Reject late callbacks for expired attempts**
 
@@ -351,12 +414,17 @@ PaymentAttemptStatus::Expired => {
         Some("attempt already expired"),
         None,
     ).await?;
+    forge_web_axum::record_domain_event("payment_callback", "late_paid");
+    // The health endpoint counts rejected notifications; the runbook routes a
+    // paid-after-expiry case to manual refund review.
     return Err(PaymentError::Conflict("attempt is not payable".into()));
 }
 ```
 
 Add `late_callback_for_expired_attempt_is_rejected` to `tests/webhooks.rs`
-(no outbox event, notification `Rejected`).
+(no outbox event, notification `Rejected`, and a `late_paid` domain event is
+emitted; assert the notification status and outbox, and use a metrics sink if
+the test harness installs one, otherwise document the manual `/metrics` check).
 
 - [ ] **Step 9: Run task tests**
 
@@ -430,10 +498,10 @@ In `reconcile`, catch the query error:
 let provider = match method.adapter.query_order(...).await {
     Ok(value) => value,
     Err(PaymentError::OrderNotFound(message)) => {
-        if now.saturating_sub(attempt.updated_at_unix)
+        if now.saturating_sub(attempt.created_at_unix)
             >= PAYMENT_ORDER_NOT_FOUND_GRACE_SECS
         {
-            let expired = self.store
+            let expired = match self.store
                 .terminate_attempt(
                     tenant_id,
                     attempt_id,
@@ -444,7 +512,13 @@ let provider = match method.adapter.query_order(...).await {
                     now,
                 )
                 .await
-                .map_err(PaymentError::Internal)?;
+            {
+                Ok(attempt) => attempt,
+                Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {
+                    self.converged_attempt(tenant_id, attempt_id).await?
+                }
+                Err(error) => return Err(PaymentError::Internal(error)),
+            };
             return Ok(ReconcileResult {
                 attempt: expired,
                 provider_status: PaymentStatus::Unknown,
@@ -480,11 +554,11 @@ with `WHERE tenant_id=? AND id=? AND status=?`; 0 rows → `PAYMENT_STATE_CONFLI
 
 ```rust
 #[tokio::test]
-async fn order_not_found_before_grace_keeps_unknown() { /* updated_at 900, now 1000 -> Err, Unknown */ }
+async fn order_not_found_before_grace_keeps_unknown() { /* created_at 900, now 1000 -> Err, Unknown */ }
 
 #[tokio::test]
 async fn order_not_found_after_grace_expires() {
-    // updated_at 100, now 1000 -> Expired, failure_code PAYMENT_ORDER_NOT_FOUND,
+    // created_at 100, now 1000 -> Expired, failure_code PAYMENT_ORDER_NOT_FOUND,
     // outbox empty
 }
 ```
@@ -535,9 +609,11 @@ proceeding.
 
 - [ ] **Step 1: Add the WeChat refund-notification contract test**
 
-Extend the existing AES-GCM helper to build a `REFUND.SUCCESS` body with
-`RefundNotifyData` fields (`mchid`, `out_trade_no`, `transaction_id`,
-`out_refund_no`, `refund_id`, `refund_status`, `amount`). Assert:
+Extend the existing AES-GCM helper to build a body whose envelope
+`event_type`/`notify_type` is exactly `REFUND.SUCCESS` (the SDK rejects a
+mismatch) and whose resource contains `mchid`, `out_trade_no`,
+`transaction_id`, `out_refund_no`, `refund_id`, `refund_status`, and a complete
+`amount` (`total`, `refund`, `payer_total`, `payer_refund`). Assert:
 
 ```rust
 let verified = adapter
@@ -549,8 +625,10 @@ assert_eq!(verified.refund_status, "SUCCESS");
 assert_eq!(verified.amount_minor, 100);
 ```
 
-Add a second fixture with `amount.refund = 99` expecting
-`PAYMENT_AMOUNT_MISMATCH` or `PAYMENT_MERCHANT_MISMATCH`.
+Add a second fixture with `amount.refund = 101 > amount.total = 100`; the SDK's
+internal consistency check rejects it and the adapter maps it to
+`PAYMENT_PROVIDER_REJECTED`. The local `99 vs 100` mismatch is a *handler* test
+(Task 5), not an adapter test.
 
 - [ ] **Step 2: Run and confirm failure**
 
@@ -578,8 +656,12 @@ Update every `PaymentBindingRuntime { .. }` construction:
   `Debug` as a URL (not a secret). Update `WechatNativeAdapter` constructors
   (`from_client`, `from_client_for_scene`) to accept it.
 - Implement `PaymentRefundNotificationVerifier` for `WechatNativeAdapter` using
-  `handler.handle_verified_refund_notify(&request)`; map SDK refund status and
-  validate merchant/amount/trade number.
+  `handler.handle_verified_refund_notify(&request)`; this returns normalized
+  `RefundNotifyData`. Do **not** call `validate_order` with local expectations
+  here; the adapter verifies/decrypts/normalizes, and the webhook handler
+  (Task 5) compares against the local refund and attempt. `amount.total` is the
+  original order total and must be compared to `attempt.amount_minor`;
+  `amount.refund` is compared to `refund.amount_minor`.
 - In `create_refund`, set `notify_url: Some(self.refund_notify_url.clone())`.
 - In `host.rs`, build
   `{public_url}/webhooks/payment/wechat/{binding_public_id}/refund`. Keep a
@@ -633,7 +715,10 @@ Use a fake binding runtime with a `FakeRefundVerifier`:
 
 ```rust
 #[tokio::test]
-async fn refund_notification_applies_success() { /* refund -> Succeeded; attempt -> Refunded */ }
+async fn refund_notification_applies_success() {
+    // full-amount refund -> refund Succeeded; attempt Refunded
+    // partial refund -> attempt PartiallyRefunded
+}
 
 #[tokio::test]
 async fn refund_notification_is_idempotent() { /* second call no error, one updated_at change */ }
@@ -643,6 +728,11 @@ async fn refund_notification_for_other_binding_is_rejected() { /* NotFound */ }
 
 #[tokio::test]
 async fn refund_notification_amount_mismatch_is_rejected() { /* AmountMismatch, status unchanged */ }
+
+#[tokio::test]
+async fn refund_abnormal_then_success_recovers() {
+    /* first ABNORMAL -> Failed; later SUCCESS -> Succeeded; recovered event */
+}
 ```
 
 - [ ] **Step 2: Run and confirm failure**
@@ -658,10 +748,13 @@ Expected: compile error / method missing.
   (404 if `None`), verifies over raw bytes, loads the refund by
   `(binding.tenant_id, out_refund_no)`, loads the attempt, and validates:
   attempt binding/provider, `out_trade_no`, merchant id, amount, currency.
+  Re-read the refund immediately before the CAS so the expected status is the
+  latest one.
 - Map status: `SUCCESS -> Succeeded`, `ABNORMAL -> Failed` with
   `failure_code=PAYMENT_REFUND_ABNORMAL`, `CLOSED -> Closed`.
-- If the refund is already terminal, record a `payment_refund` `stale` domain
-  event and return `Ok(())`.
+- If the refund is `succeeded`/`closed`, record `stale` and return `Ok(())`.
+  If it is `failed` and the notification is SUCCESS, transition
+  `failed -> succeeded` and emit `recovered`.
 - Apply with `store.apply_refund_result(updated, refund.status)`; on
   `PAYMENT_STATE_CONFLICT`, reload and acknowledge if terminal.
 
@@ -674,6 +767,8 @@ POST /webhooks/payment/{provider}/{binding_public_id}/refund
 - Return `{"code":"SUCCESS","message":"成功"}` on success.
 - Map `NotFound` to 404, signature errors to 400, internal to 500.
 - Add the route to `RouteCatalog`.
+- Update the existing exact route-list test in `routes_member.rs` (the legacy
+  alias assertion) with the new refund path.
 
 - [ ] **Step 5: Add route mount test**
 
@@ -746,18 +841,26 @@ async fn operator_refund_is_idempotent() { /* same key -> same refund id */ }
     the resolver.
 - Add `attempt_detail` and `refund_detail` mapping helpers.
 - `PaymentModuleRuntime.operator: Arc<dyn PaymentOperatorService>`; host sets it
-  from the same `DefaultPaymentService` instance used for `service`.
+  from the same concrete instance used for `service`:
+  ```rust
+  let concrete = Arc::new(DefaultPaymentService::new(/* ... */).with_job_queue(/* ... */));
+  let service: Arc<dyn PaymentService> = concrete.clone();
+  let operator: Arc<dyn PaymentOperatorService> = concrete;
+  ```
+- Add `operator` to `PaymentAdminState` and populate it from
+  `runtime.operator.clone()` in `lib.rs` (`PaymentModule::contribute`), so the
+  admin routes can call the operator contract.
 - Update `tests/capabilities.rs` with a stub operator implementation.
 
 - [ ] **Step 3: Add admin handlers**
 
 - `GET /admin/payment-attempts/{id}` → `PaymentAttemptDetail`, permission
-  `payment.access`.
+  `payment.query`.
 - `POST /admin/payment-attempts/{id}/refunds` →
   `PaymentRefundDetail`, permission `payment.refund`, audit
   `payment.refund.operator`.
 - `GET /admin/payment-refunds/{id}` → `PaymentRefundDetail`, permission
-  `payment.access`.
+  `payment.query`.
 - Add route catalog entries.
 
 - [ ] **Step 4: Add handler tests**
@@ -766,7 +869,8 @@ Inside `admin_routes.rs` tests, build a `CurrentUser` fixture and a
 `PaymentAdminState` with an in-memory store + stub operator; call handlers
 directly:
 - missing `payment.refund` → `Forbidden`;
-- tenant `acme` cannot refund `globex` attempt → `NotFound`;
+- tenant `acme` cannot refund `globex` attempt → `NotFound` (set an explicit
+  `tenant` attribute; the single-tenant default is not a multi-tenant control);
 - successful refund writes one audit entry.
 
 - [ ] **Step 5: Run task tests**
@@ -796,10 +900,13 @@ git commit -m "feat(payment): add tenant-scoped operator refunds and details"
 - Modify: `crates/modules/forge-module-payment/src/schema.rs`
 - Modify: `crates/modules/forge-module-payment/src/service.rs`
 - Modify: `crates/modules/forge-module-payment/src/webhooks.rs`
+- Modify: `crates/modules/forge-module-payment/src/recovery.rs`
 - Modify: `crates/modules/forge-module-payment/src/routes_member.rs`
 - Modify: `apps/forge-admin/server/src/host.rs`
 - Test: `crates/modules/forge-module-payment/tests/service.rs`
 - Test: `crates/modules/forge-module-payment/tests/webhooks.rs`
+- Test: `crates/modules/forge-module-payment/tests/native_flow.rs` (route 429)
+- Test: `crates/modules/forge-module-payment/src/routes_member.rs` (state fixture)
 - Test: `crates/modules/forge-module-payment/tests/schema.rs`
 - Test: `crates/modules/forge-module-payment/tests/pg_store.rs` (Task 10)
 
@@ -828,6 +935,10 @@ async fn memory_limiter_resets_after_window() {
 - `PgPaymentRateLimiter::hit`: one upsert returning the new count; reset when
   the window elapsed; `count <= limit`.
 - `MemoryPaymentRateLimiter`: `Mutex<BTreeMap<String, (u64 window_start, u32 count)>>`.
+- Add `PaymentRateLimits { create_per_minute: 10, refund_per_minute: 5,
+  webhook_per_minute: 6_000 }` with `Default`, and a
+  `with_rate_limits(limits)` builder on both services. Tests use tiny values
+  (e.g. 2/1/2) so the 429 cases do not loop 6,000 times.
 - Add `PaymentError::RateLimited(String)` (429) and
   `PaymentError::Unavailable(String)` (503) and map them in `payment_error`;
   update admin/capability mappers.
@@ -835,25 +946,40 @@ async fn memory_limiter_resets_after_window() {
   `payment:create:{payer}` `10/60` before payable resolution and
   `payment:refund:{payer}` `5/60` before loading the attempt.
 - In `PaymentWebhookService`, add `with_rate_limiter` and check
-  `payment:webhook:{provider}:{binding}` `600/60` before verification in
+  `payment:webhook:{provider}:{binding}` `6_000/60` before verification in
   `handle` and `handle_refund`; limiter store errors become
   `PaymentError::Unavailable` (503), exhausted becomes `RateLimited` (429).
+- Count verification failures separately with
+  `record_domain_failure(DOMAIN_WEBHOOK)`; the runbook alerts at 60 failures/min
+  per binding. Do not lower the success-path limit below 6,000/min: providers
+  retry 429s and a legitimate campaign burst must not be delayed.
+- Add `prune_before(cutoff, 1_000)` to both limiter implementations and call it
+  from `PaymentRecovery::with_rate_limiter` once per run (24h cutoff).
+- Add `PaymentRecovery::with_rate_limiter` (optional field, existing `new`
+  unchanged) and call `prune_before(now - 86_400, 1_000)` after the recovery
+  loops; ignore a prune error after logging it.
 - Host builds `PgPaymentRateLimiter` and passes it to both constructors.
 
 - [ ] **Step 3: Write service and route tests**
 
 ```rust
 #[tokio::test]
-async fn create_is_rate_limited_per_payer() { /* 11th -> PAYMENT_RATE_LIMITED */ }
+async fn create_is_rate_limited_per_payer() {
+    // default policy (10/min): the 11th -> PAYMENT_RATE_LIMITED
+}
 
 #[tokio::test]
 async fn limiter_store_failure_fails_closed() {
-    // limiter returns Err; expect Internal, and the fake adapter saw 0 calls
+    // limiter returns Err; expect Unavailable (503), and the fake adapter saw 0 calls
 }
 
 #[tokio::test]
 async fn callback_is_rate_limited_by_binding() { /* route returns 429 */ }
 ```
+
+The route test builds `PaymentWebhookService::new(...).with_rate_limiter(
+Arc::new(MemoryPaymentRateLimiter::new(clock)))`; add the same construction to
+`native_flow.rs` and the `routes_member.rs` test module.
 
 - [ ] **Step 4: Add schema assertion**
 
@@ -896,13 +1022,15 @@ git commit -m "feat(payment): add shared rate limits for create/refund/callbacks
 - Consumes: `PaymentStore`.
 - Produces: `PaymentHealth`, `payment_health`, `list_attempts_between`,
   `list_refunds_between`, `render_payment_report_csv`,
-  `parse_report_range`; admin routes.
+  `parse_report_range`; admin routes. `PaymentHealth` fields are
+  `pending_over_35m`, `unknown_over_15m`, `refund_pending_over_30m`,
+  `notifications_last_hour`.
 
 - [ ] **Step 1: Write store and renderer tests**
 
-- Memory store: create attempts `pending` (updated 100), `unknown` (updated
-  100), one refund `pending` (updated 100), one notification; call
-  `payment_health("acme", 1_000)` and assert counts 1/1/1/1.
+- Memory store: create attempts `pending` (created 100), `unknown` (created
+  2_000), one refund `pending` (created 100), one notification (created 2_950);
+  call `payment_health("acme", 3_000)` and assert counts 1/1/1/1.
 - Pure CSV test: two attempts + one refund → header exactly as spec §8.2 and
   three rows; amounts and RFC3339 timestamps render correctly.
 - Range test: `from > to` and 32-day range → `Err`.
@@ -914,8 +1042,8 @@ Postgres:
 ```sql
 -- health counts in one query with FILTER
 SELECT
-  count(*) FILTER (WHERE status='pending' AND updated_at <= to_timestamp($2 - 900)),
-  count(*) FILTER (WHERE status='unknown' AND updated_at <= to_timestamp($2 - 600))
+  count(*) FILTER (WHERE status='pending' AND created_at <= to_timestamp($2 - 2_100)),
+  count(*) FILTER (WHERE status='unknown' AND created_at <= to_timestamp($2 - 900))
 FROM payment_attempts WHERE tenant_id=$1;
 -- refunds and notifications similarly
 ```
@@ -964,6 +1092,8 @@ module suite; verify health/report are read-only and permission-gated.
 - Modify: `crates/modules/forge-module-payment/src/service.rs`
 - Modify: `crates/modules/forge-module-payment/src/webhooks.rs`
 - Modify: `crates/modules/forge-module-payment/src/reconcile.rs`
+- Modify: `crates/modules/forge-module-orders/src/payment_bridge.rs`
+- Test: `crates/modules/forge-module-orders/tests/payment_bridge.rs`
 - Modify: `docs/ops/DASHBOARDS.md`
 - Modify: `docs/ops/RUNBOOKS.md`
 - Modify: `docs/CONFIGURATION.md`
@@ -979,17 +1109,34 @@ Use only the spec §12 strings. Examples:
 - create success: `record_domain_event("payment", "created")`;
 - idempotent replay: `"idempotent_replay"`;
 - active reuse: `"active_attempt_reused"`;
+- create timeout/unavailable: `"unknown"` (already emitted; keep it);
 - provider error: `"provider_error"`;
 - expiry: `"expired"`;
-- callback: `record_domain_event("payment_callback", "accepted" | "rejected" | "duplicate")`;
+- callback: `record_domain_event("payment_callback", "accepted" | "rejected" | "duplicate" | "late_paid")`;
 - reconcile: `"converged" | "expired" | "order_not_found" | "retry"`;
-- refund: `"created" | "pending" | "succeeded" | "failed" | "ack" | "stale"`;
+- refund: `"created" | "pending" | "succeeded" | "failed" | "recovered" | "ack" | "stale" | "replayed"`;
+- settlement: `record_domain_event("payment_settlement", "conflict")`.
 - limiter block: `record_domain_event("payment_rate_limit", "blocked")`;
 - signature failure: `record_domain_failure(forge_web_axum::DOMAIN_WEBHOOK)`.
 
+- [ ] **Step 1b: Distinguish settlement conflict from duplicate**
+
+In `OrdersSettlementSink::payment_settled`, when
+`mark_paid_from_payment` returns 0 rows, re-read the order status:
+- `paid` → `AlreadyApplied` (acknowledged duplicate);
+- anything else → `tracing::error!` and return `PaymentError::Conflict`, so the
+  job does not report success.
+In `PaymentSettlementJob`, map that conflict to
+`record_domain_event("payment_settlement", "conflict")` before returning the
+job error (the orders module has no web dependency and must not gain one).
+Extend `tests/payment_bridge.rs` with a fake executor that returns `draft` on
+the first `fetch_one`, then changes to `cancelled` and makes the UPDATE return
+0 rows; assert `Conflict` after the re-read. Add a payment-job test that asserts
+the conflict outcome is recorded.
+
 - [ ] **Step 2: Verify no unbounded strings**
 
-Run: `rg 'record_domain_event\("payment' crates/modules/forge-module-payment/src`
+Run: `rg 'record_domain_event\("payment' crates/modules/forge-module-payment/src crates/modules/forge-module-orders/src`
 Expected: only the documented outcome strings.
 
 - [ ] **Step 3: Update ops docs**
@@ -999,7 +1146,8 @@ Expected: only the documented outcome strings.
   `kind="payment_reconcile"`, `kind="payment_refund"`, and
   `forge_domain_failures_total{kind="webhook"}`; link `payment-health`.
 - `RUNBOOKS.md`: stuck payment (health endpoint + reconcile/close), refund
-  pending, signature failure burst, rate-limit block, migration preflight.
+  pending, signature failure burst, late-paid-after-expiry manual refund review,
+  settlement conflict, rate-limit block, migration preflight.
 - `CONFIGURATION.md`: TTL constant, rate limits, health thresholds, refund
   notify URL, admin report.
 - `CHANGELOG.md`: one entry under Unreleased.
@@ -1014,7 +1162,8 @@ powershell -File scripts/check-dep-edges.ps1
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/modules/forge-module-payment docs/ops docs/CONFIGURATION.md CHANGELOG.md
+git add crates/modules/forge-module-payment crates/modules/forge-module-orders \
+        docs/ops docs/CONFIGURATION.md CHANGELOG.md
 git commit -m "docs(payment): document hardening metrics and runbooks"
 ```
 
@@ -1038,7 +1187,13 @@ git commit -m "docs(payment): document hardening metrics and runbooks"
 
 #[tokio::test]
 async fn concurrent_idempotent_create_keeps_one_attempt() {
-    let Ok(url) = std::env::var("FORGE_TEST_DATABASE_URL") else { return; };
+    let Ok(url) = std::env::var("FORGE_TEST_DATABASE_URL") else {
+        assert!(
+            std::env::var("FORGE_REQUIRE_PG_TESTS").is_err(),
+            "FORGE_REQUIRE_PG_TESTS=1 but FORGE_TEST_DATABASE_URL is unset"
+        );
+        return;
+    };
     let db = PgDatabase::connect(&url).await.unwrap();
     // apply payment_migration_fragments(), truncate payment tables, then run
     // two create_attempt calls concurrently.
@@ -1053,6 +1208,11 @@ async fn duplicate_callback_inserts_one_notification_and_event() { /* apply_noti
 
 #[tokio::test]
 async fn expiry_health_and_shared_rate_limit_queries() { /* fill rows, assert */ }
+
+#[tokio::test]
+async fn expires_at_round_trips_through_postgres() {
+    // create with expires_at 1_900; get_attempt returns Some(1_900)
+}
 ```
 
 Use `tokio::join!` for concurrency; assert via `get_attempt`/`count(*)`.
@@ -1062,10 +1222,12 @@ Keep each test independent by truncating
 - [ ] **Step 2: Run with Postgres**
 
 ```text
-FORGE_TEST_DATABASE_URL=postgres://... cargo test -p forge-module-payment --features postgres --test pg_store
+FORGE_TEST_DATABASE_URL=postgres://... FORGE_REQUIRE_PG_TESTS=1 \
+  cargo test -p forge-module-payment --features postgres --test pg_store -- --nocapture
 ```
-Expected: all pass. Without the env var, the test returns early and is reported
-as passed; release evidence must show the env var set.
+Expected: all pass with `running N tests` (N > 0) and no ignored tests; the
+release record captures that output. Without the env var the test returns early
+only when `FORGE_REQUIRE_PG_TESTS` is unset; in release mode it fails loudly.
 
 - [ ] **Step 3: Add migration preflight and rollback notes**
 
@@ -1109,19 +1271,22 @@ git commit -m "test(payment): add postgres concurrency coverage and rollout note
 | G5 / D8 / AC5 | Task 6 |
 | G4 / D9 / AC6 | Task 7 |
 | G6 / D10 / D11 / AC7 | Task 8 |
-| D12 / AC10 | Task 2 |
+| D12 capability gate | Task 2 |
+| AC10 no C-end shape change | Tasks 1-8 |
 | D13 / AC2 | Task 2 |
 | D14 / AC9 | Task 9 |
 | AC8 | Task 10 |
+| D15 / AC5 tenant mode | Task 6 |
+| AC11 settlement conflict | Task 9 |
 
 **Placeholder scan:** no `TODO`, `TBD`, or "implement later" steps; every test
 and interface is named.
 
-**Type consistency:** `PaymentOrderRequest.timeout_minutes`,
+**Type consistency:** `PaymentOrderRequest.{timeout_minutes, expires_at_unix}`,
 `PaymentError::{OrderNotFound, RateLimited, Unavailable}`,
 `PaymentProviderRuntime.refund_verifier`,
 `PaymentBindingRuntime.refund_verifier`, `PaymentOperatorService`,
-`PaymentRateLimiter`, `PaymentHealth`, `list_expired_pending_attempts`,
+`PaymentRateLimiter`, `PaymentHealth`, `list_expirable_attempts`,
 `terminate_attempt`, `get_refund_by_out_refund_no`, `payment_health`,
 `list_attempts_between`, `list_refunds_between` are used consistently across
 tasks.

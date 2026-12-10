@@ -50,3 +50,15 @@ value and must be replaced rather than migrated.
 - Providers can be added without adding a sixth architecture noun.
 - Every payment callback is binding-specific and verified against a known
   application, merchant, tenant, amount, and currency.
+
+## Amendment 2026-12-10 (hardening review)
+
+- At most one live attempt may exist per `(tenant, source, payable)`; a second
+  create reuses the live attempt, and a paid payable rejects further creation.
+  The invariant is enforced by a partial unique index, not only application code.
+- Merchant order numbers are generated inside provider limits (WeChat Pay
+  `out_trade_no` is 6-32 characters).
+- Trusted provider keys are selected only inside their configured validity
+  window; rotation cannot leave an expired key usable.
+- Read and refund paths use the attempt snapshot as the amount authority; only
+  ownership is re-resolved from the payable.

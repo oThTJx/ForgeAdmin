@@ -5,15 +5,17 @@
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Remove the nine production blockers in the assistant path so a turn
-keeps its system prompt and history, survives provider latency and restarts,
-allocates durable event sequences, resumes orphaned runs, and enforces budget
-and time limits.
+**Goal:** Make Phase 0 a truthful kernel: one end-to-end turn carries the
+profile's system prompt and history, streams, pauses for approval, reconnects,
+survives a restart, and emits exactly one terminal event. The tasks below remove
+the nine blockers that currently prevent that scenario.
 
 **Architecture:** Keep the existing `AgentRunState` + pure `reduce` +
-lease/outbox design. Add additive state fields, one store-owned event sequence,
-one terminal transaction, and recovery-driven resume. No new runtime, no second
-state store, no dual-read.
+lease/outbox design. The plan is organised by the four contracts of the design
+(Context, Durability, Governance, Surface), not by defect number. A walking
+skeleton (Task 0) is written first and unignored at the final checkpoint; the
+remaining tasks make it pass. No new runtime, no second state store, no
+dual-read.
 
 **Tech Stack:** Rust 2021, Axum, SQLx/PostgreSQL, React 19 + TanStack Query +
 Vitest.
@@ -54,6 +56,49 @@ Vitest.
 | Event counter migration on a live DB | Backfill `assistant_run_seq` from `MAX(seq)`; `CREATE TABLE IF NOT EXISTS` |
 | Recovery resumes a run already being driven | `resume_run` lease acquisition is the fence; retry/conflict is logged, not fatal |
 | Frontend parser rewrite regresses fallback polling | Keep `followAssistantEvents` API; add tests for both SSE and JSON paths |
+
+## Program Map
+
+| Phase | Capability | Plan | Status |
+|---|---|---|---|
+| **P0 Truthful Kernel** | context + durability + governance truth + surface contract | this file (Plan A) | Ready after review |
+| **P1 Governed Capabilities** | retry/fallback, conformance, TOCTOU, guardrails, KB, tenant/egress, MCP, retention, eval CI | `2026-12-10-ai-assistant-governance.md` (Plan B) | to be written after P0 |
+| **P2 Product Surface** | conversations, actions, citations, cost, feedback, markdown | `2026-12-10-ai-assistant-experience.md` (Plan C) | to be written after P1 |
+| **P3 Operational Excellence** | SLOs, load/chaos, recovery drills, conformance CI, upgrades | `2026-12-10-ai-assistant-operations.md` (Plan D) | continuous after P0 |
+
+## Definition of Done
+
+Task 0 is the acceptance harness. Phase 0 is done only when this scenario is
+green end-to-end:
+
+1. accept a turn with `system_prompt` and two prior messages;
+2. the first model request contains `System + prior user/assistant + current
+   user`;
+3. the model streams at least two deltas; the client sees them before terminal;
+4. a tool call pauses for approval; approval executes it exactly once;
+5. the client reconnects from `lastSeq` without duplicate text;
+6. the worker is dropped mid-model-call, a new service instance resumes the run
+   through `Recover`, and the run reaches one terminal status;
+7. the conversation history contains each message once, and the event stream
+   has one terminal event.
+
+## Not Doing (Phase 0)
+
+- No new conversation UX, citations, markdown, cost display, or attachments
+  (Phase 2).
+- No fallback/conformance/realtime/media governance (Phase 1).
+- No new agent framework, second store, or public proxy.
+- No production rollout; this plan ends at a green scenario and focused suites.
+
+## Task → Contract Map
+
+| Contract | Tasks |
+|---|---|
+| Context | 2, 3 |
+| Durability | 1, 4, 5, 6 |
+| Governance | 7, 8, 9, 10 |
+| Surface | 11 |
+| End-to-end harness | Checkpoint E (after Task 11) |
 
 ## File Map
 
@@ -140,9 +185,19 @@ loop {
 }
 ```
 
+`wait_cancelled` already returns `Pin<Box<dyn Future>>`, so `cancel_fut` must
+be `let mut` and must **not** be wrapped in `tokio::pin!` (a pinned stack
+binding cannot be reassigned). Remove the existing `tokio::pin!` if present;
+`Pin<Box<...>>` can be reassigned safely.
+
+The test `ScriptedModel` has no `calls` field; add
+`calls: AtomicUsize` and increment it in `complete`/`stream_complete`, then
+assert `model.calls.load(Ordering::SeqCst) == 1`.
+
 In `agent_store.rs` and `pg_agent_store.rs`, make `wait_cancel_requested` loop
-without a terminal `Err`: poll every 25 ms (memory) / 250 ms (PG), return
-`Ok(())` only when `cancel_requested` is true.
+without a terminal `Err`: keep the existing cadence (memory 5 ms, PG 20 ms),
+remove the 50/100-iteration cap, and return `Ok(())` only when
+`cancel_requested` is true.
 
 - [ ] **Step 4: Run the focused tests**
 
@@ -164,7 +219,7 @@ timeout, then cancels and expects `Ok(())`.
 - Modify: `crates/runtime/forge-assistant/src/turn.rs`
 - Modify: `crates/modules/forge-module-assistant/src/http/operator.rs`
 - Modify: `crates/modules/forge-module-assistant/src/http/customer.rs`
-- Test: `crates/contracts/forge-contracts/tests/run_state.rs`
+- Test: `crates/runtime/forge-agent/tests/run_state.rs`
 - Test: `crates/runtime/forge-assistant/tests/turn.rs`
 
 **Interfaces:**
@@ -190,7 +245,7 @@ fn system_prompt_is_queued_with_the_model_call() {
 
 - [ ] **Step 2: Run it and verify it fails**
 
-Run: `cargo test -p forge-contracts --test run_state system_prompt_is_queued`
+Run: `cargo test -p forge-agent --test run_state system_prompt_is_queued`
 Expected: FAIL — constructor does not exist.
 
 - [ ] **Step 3: Implement state + service plumbing**
@@ -239,7 +294,7 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> TurnInput {
 - [ ] **Step 4: Run the focused tests**
 
 Run:
-`cargo test -p forge-contracts --test run_state`
+`cargo test -p forge-agent --test run_state`
 `cargo test -p forge-assistant --test turn`
 `cargo test -p forge-module-assistant --test operator_http`
 Expected: PASS; add `turn_model_request_carries_profile_instructions` using a
@@ -271,6 +326,11 @@ model that captures `request.system`.
 Use `ScriptedModel` that records each request. Run two turns on one
 conversation; assert the second request's `messages` contains the first user
 message and first assistant reply.
+
+Add a second unit test `history_trimming_keeps_newest_within_budget`: 41
+messages with one 33 000-character message; assert the result has at most 40
+messages, total characters are at most 32 000, and the oversized message is
+absent (dropped whole, not truncated).
 
 - [ ] **Step 2: Run it and verify it fails**
 
@@ -325,6 +385,16 @@ Pass `history` to `with_history_and_system`.
    `&state.messages[state.history_len..]`. Task 5 moves the same slice into
    `commit_terminal`; without this step a history-bearing run would duplicate
    its prior messages at terminal time.
+5. Do not add any new `save_event` call site in this task; Task 4 removes the
+   method.
+6. `crates/runtime/forge-assistant/tests/turn.rs` has 15 `accept_turn`/
+   `start_turn` call sites; replace every four-argument call with the `input`
+   helper. Apply the `history_len` slice to both memory (`agent_store.rs`) and
+   PG (`pg_agent_store.rs`) `finish_turn`; changing only one store duplicates
+   history in the other backend.
+7. `history_len` uses `#[serde(default)]`, so a pre-hardening run loads with
+   `0`. That is correct: those runs never carried history, and all their
+   messages are new. Do not reinterpret `0` as "unknown".
 
 - [ ] **Step 4: Run the focused tests**
 
@@ -345,6 +415,8 @@ Expected: PASS, including `history_trimming_keeps_newest_within_budget`.
 - Modify: `crates/runtime/forge-assistant/src/events.rs`
 - Modify: `crates/runtime/forge-assistant/src/turn.rs`
 - Modify: `crates/modules/forge-module-assistant/src/migrations.rs`
+- Modify: `crates/modules/forge-module-assistant/tests/migrations.rs` (fragment
+  name list)
 - Test: `crates/modules/forge-module-assistant/tests/agent_store.rs`
 - Test: `crates/runtime/forge-assistant/tests/turn.rs`
 
@@ -366,6 +438,16 @@ async fn append_event_allocates_contiguous_seq() {
         let saved = store.append_event(ev).await.unwrap();
         assert_eq!(saved.seq, expected);
     }
+}
+```
+
+`ev_kind` does not exist; add a local fixture in the same test file:
+
+```rust
+fn ev_kind(kind: AssistantRunEventKind) -> AssistantRunEvent {
+    AssistantRunEvent { run_id: "r1".into(), tenant: TenantScope::SingleTenant,
+        scope_key: "s".into(), actor_user_id: "u1".into(),
+        conversation_id: "c1".into(), seq: 0, kind, at_unix: 0 }
 }
 ```
 
@@ -393,8 +475,9 @@ ON CONFLICT (run_id) DO NOTHING;
 ```
 
 2. Memory: `seqs: HashMap<String, u64>`; `append_event` takes
-   `next = seqs.entry(run_id).or_insert(2)` (create_run initializes to 2 after
-   seq 1), inserts, increments.
+   `next = seqs.entry(run_id).or_insert(2)`. `create_run` must insert
+   `seqs[run_id] = 2` in the same critical section that inserts the seq-1
+   `RunStarted` event.
 3. PG: one statement:
 
 ```sql
@@ -410,8 +493,17 @@ SELECT $1,$2,$3,$4,$5,bumped.seq,$6,$7 FROM bumped
 RETURNING seq
 ```
 
+`$1..$7` are run_id, tenant_id, scope_key, actor_user_id, conversation_id,
+kind, payload. `$1` appears twice but is bound once (positional parameters are
+by number). `create_run` must insert
+`assistant_run_seq(run_id, next_seq) VALUES ($1, 2)` in its transaction,
+because it already wrote the seq-1 `RunStarted` event; otherwise the first
+`append_event` returns 1 and hits the `(run_id, seq)` primary key.
+
 4. `commit_transition_state`: inside its transaction, allocate each event via
-   the same counter SQL, then insert. Do not use `MAX(seq)`.
+   the same counter SQL (per kind, within the transaction), then insert. Remove
+   the `SELECT COALESCE(MAX(seq), 0)` fallback entirely; it would race the
+   counter and can emit duplicate or missing sequences.
 5. `StoreEventSink::emit` calls `append_event`; remove the
    `events_after(0, 10_000)` scan.
 6. Replace `save_event` usages in `turn.rs` and tests.
@@ -421,7 +513,6 @@ RETURNING seq
 Run:
 `cargo test -p forge-module-assistant --test agent_store`
 `cargo test -p forge-assistant --test turn`
-`cargo test -p forge-module-assistant --test agent_store`
 Expected: PASS; `append` is one round trip (assert via a counting wrapper if
 the memory store exposes one).
 
@@ -440,13 +531,15 @@ the memory store exposes one).
 
 **Interfaces:**
 - Produces: `commit_terminal(thread: &mut AssistantThread,
-  state: &AgentRunState, kind: AssistantRunEventKind) -> ()`.
+  state: &AgentRunState, kind: AssistantRunEventKind)
+  -> Result<bool, AssistantStoreError>`; `Ok(false)` means a replayed no-op.
 - Consumes: `append_event` sequence allocation (Task 4).
 
 - [ ] **Step 1: Write the failing idempotency test**
 
 Create a run, drive it to `Done`, call `commit_terminal` twice. Assert message
-count is unchanged after the second call and exactly one terminal event exists.
+count is unchanged after the second call, exactly one terminal event exists,
+and the second call returns `Ok(false)`.
 
 - [ ] **Step 2: Run it and verify it fails**
 
@@ -462,7 +555,7 @@ PG transaction:
 // SELECT version, active_run_id FROM assistant_thread
 //   WHERE scope_key=$1 AND actor_user_id=$2 AND audience=$3
 //     AND conversation_id=$4 FOR UPDATE
-// if active_run_id != Some(run_id) and terminal event exists -> commit, Ok(())
+// if active_run_id != Some(run_id) and terminal event exists -> commit, Ok(false)
 // next_message_seq = SELECT COALESCE(MAX(message_seq),0)+1 ...
 // for message in &state.messages[state.history_len..] { INSERT ... }
 // UPDATE assistant_thread SET active_run_id=NULL, version=version+1,
@@ -476,12 +569,17 @@ Memory implementation mirrors this under one mutex hold. `turn.rs` replaces
 
 ```rust
 if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
-    self.store.commit_terminal(&mut thread, &final_state, terminal_kind).await?;
+    let _written = self
+        .store
+        .commit_terminal(&mut thread, &final_state, terminal_kind)
+        .await?;
 }
 ```
 
 `commit_terminal` must also update the caller's `thread.version`,
 `active_run_id`, and `summary`.
+Delete the temporary `finish_turn` slicing added in Task 3; remove
+`finish_turn` from the trait and both stores.
 
 - [ ] **Step 4: Run the focused tests**
 
@@ -511,7 +609,7 @@ history.
   Vec<String>` for statuses `awaiting_model | awaiting_tools | running` with no
   live lease.
 - Produces: `AssistantRuntimeSlot::recover_tick` resumes each id via
-  `resume_run(run_id, "recovery:<pid>")`.
+  `resume_run(run_id, "recovery:<pid>:<run_id>")`.
 
 - [ ] **Step 1: Write the failing recovery test**
 
@@ -544,7 +642,9 @@ Memory store filters its runs/leases the same way.
 2. `RecoveryReport` gains `resumable: Vec<String>`; `recover_assistant_tick`
    fills it.
 3. `AssistantRuntimeSlot::recover_tick` calls the tick, then for each id calls
-   `wake_run` with `recovery:<pid>:<run_id>`; log failures at warn.
+   `wake_run`; `wake_run` forwards the single owner string
+   `recovery:<pid>:<run_id>` to `resume_run`. Do not use a second owner format,
+   or the two callers will fight over the lease and always conflict.
 4. `assistant_host.rs` wraps each `wake_run` in `tokio::spawn` guarded by
    `Arc<Semaphore>::new(4)` so one long run cannot block later notifications.
 
@@ -593,6 +693,7 @@ fn new_invocation_id() -> String { format!("inv_{}", uuid::Uuid::new_v4().simple
 - [ ] **Step 4: Run the focused tests**
 
 Run: `cargo test -p forge-model --test execute`
+Run: `powershell -File scripts/check-dep-edges.ps1`
 Expected: PASS.
 
 - [ ] **Step 5: Commit (only if the user asked for commits)**
@@ -608,10 +709,17 @@ Expected: PASS.
 - Modify: `crates/modules/forge-module-ai/src/schema.rs`
 - Modify: `crates/modules/forge-module-ai/src/store.rs`
 - Modify: `crates/modules/forge-module-ai/src/seed.rs`
+- Modify: `crates/modules/forge-module-ai/src/admin_plane.rs` (validate the
+  referenced policy like `admission`)
+- Modify: `apps/forge-admin/server/tests/ai_e2e.rs`
+- Modify: `apps/forge-admin/web/src/admin/modules/ai/types.ts` and
+  `RoutesPage.tsx` (`budget_policy_id?: string | null`)
 - Update every `RouteDefinition` literal: `crates/runtime/forge-model/tests/`
   `{streaming,route_resolution,execute,control_plane_snapshot}.rs`,
-  `crates/modules/forge-module-ai/tests/{store,plane}.rs`, and the row mapping
-  in `crates/modules/forge-module-ai/src/store.rs`
+  `crates/modules/forge-module-ai/tests/{store,plane}.rs`,
+  `apps/forge-admin/server/tests/ai_e2e.rs`, and the row mapping in
+  `crates/modules/forge-module-ai/src/store.rs` (19 literals total; the PG
+  `SELECT`/`INSERT`/`UPDATE` column lists are separate from the Rust field)
 - Test: `crates/runtime/forge-model/tests/execute.rs`
 - Test: `crates/modules/forge-module-ai/tests/plane.rs`
 
@@ -645,7 +753,10 @@ Expected: FAIL — no field / calls pass with the wide ceiling.
    then extend the `INSERT`, `UPDATE`, `SELECT`, and row mapping in
    `crates/modules/forge-module-ai/src/store.rs`.
 3. `validate_candidate` rejects a binding whose policy is missing or whose
-   `tenant_id`/`route` conflicts with the route.
+   `tenant_id`/`route` conflicts with the route; add
+   `SnapshotError::UnknownBudgetPolicy(String)`. `AdminPlane::upsert_route`
+   performs the same reference check so an HTTP write cannot persist a dangling
+   id.
 4. Gateway:
 
 ```rust
@@ -667,7 +778,24 @@ fn budget_ceiling(&self, resolved: &ResolvedRoute, tenant: Option<&str>)
 Use it in `reserve_tenant_budget`; delete `reserve.saturating_mul(1_000)`.
 5. PG ledger: remove `GREATEST(budget_micros, $3)`; use the stored ceiling in
    the `WHERE spent + reserved + $2 <= budget_micros` condition. On first
-   insert use the policy ceiling.
+   insert use the policy ceiling:
+
+```sql
+INSERT INTO forge_ai_budget_window
+  (tenant_id, budget_micros, updated_at_unix_ms)
+VALUES ($1, $3, $4)
+ON CONFLICT (tenant_id) DO NOTHING;
+
+UPDATE forge_ai_budget_window
+   SET reserved_micros = reserved_micros + $2,
+       updated_at_unix_ms = $4
+ WHERE tenant_id = $1
+   AND spent_micros + reserved_micros + $2 <= budget_micros
+RETURNING tenant_id;
+```
+
+An existing window keeps its provisioned ceiling (documented in the spec); an
+admin reset is the only way to change it in Phase 0.
 6. Seed both routes with `budget_policy_id: Some("tenant_default".into())`.
 7. Update every `RouteDefinition` literal with `budget_policy_id`.
 
@@ -689,7 +817,7 @@ Expected: PASS.
 - Modify: `crates/runtime/forge-agent/src/driver.rs`
 - Modify: `crates/runtime/forge-assistant/src/turn.rs`
 - Test: `crates/runtime/forge-agent/tests/driver.rs`
-- Test: `crates/contracts/forge-contracts/tests/run_state.rs`
+- Test: `crates/runtime/forge-agent/tests/run_state.rs`
 
 **Interfaces:**
 - Produces: `AgentRunState.run_deadline_unix: Option<u64>`,
@@ -704,7 +832,7 @@ Expected: PASS.
 2. A state with `tool_calls_used = 32`, `max_tool_calls = 32` must not execute
    the tool and must persist `Cancelled`/`Failed`.
 3. A state with `run_deadline_unix = now - 1` must terminate before the model
-   call.
+   call as `Cancelled` (terminal event `RunCancelled` with reason `run_timeout`).
 
 - [ ] **Step 2: Run them and verify they fail**
 
@@ -720,11 +848,15 @@ Expected: FAIL — fields/behavior missing.
    `apply_one_tool_result` and batch callers go through it).
 3. Driver:
    - before a model turn: `if state.turn >= self.limits.max_model_turns`
-     apply `Cancel` then return `Failed { code: "MAX_MODEL_TURNS" }`;
+     apply `Cancel { reason: "max_model_turns" }` then return
+     `DriverOutcome::Cancelled`;
    - before a tool effect: `if state.tool_calls_used >= max_tool_calls` apply
-     `Cancel` then return `Failed { code: "MAX_TOOL_CALLS" }`;
-   - at the top of the loop: deadline check -> `Cancel` +
-     `Failed { code: "RUN_TIMEOUT" }`;
+     `Cancel { reason: "max_tool_calls" }` then return
+     `DriverOutcome::Cancelled`;
+   - at the top of the loop: deadline check -> `Cancel { reason:
+     "run_timeout" }` + `DriverOutcome::Cancelled`. Do **not** return
+     `Failed`: there is no `Fail` transition, and `turn.rs` maps `Failed` to
+     `RunFailed`, which would contradict the persisted `Cancelled` status.
    - tool execution:
 
 ```rust
@@ -743,6 +875,21 @@ let outcome = tokio::select! {
 Define `wait_cancelled_ok(control, run_id)` in `driver.rs` as a loop over
 `control.wait_cancelled(run_id)`: return on `Ok(())`, log and retry on `Err`.
 Map `Timeout`/`Cancelled` to `ToolUnknown`; the reducer continues the run.
+
+`run_tool_effect` currently takes `_control`; rename it to `control` and use
+it in the select. Define a private enum in `driver.rs`:
+
+```rust
+enum ToolOutcome {
+    Ok(serde_json::Value),
+    Err(forge_contracts::agent::AgentContractError),
+    Timeout,
+    Cancelled,
+}
+```
+
+The driver must read the persisted `state.tool_calls_used` for the limit, not
+the local `tool_calls` variable, so a restarted driver cannot reset the count.
 4. `accept_turn` sets `run_deadline_unix =
    now_unix() + limits.run_timeout.unwrap_or(30 min).as_secs()`.
 
@@ -750,7 +897,7 @@ Map `Timeout`/`Cancelled` to `ToolUnknown`; the reducer continues the run.
 
 Run:
 `cargo test -p forge-agent --test driver`
-`cargo test -p forge-contracts --test run_state`
+`cargo test -p forge-agent --test run_state`
 `cargo test -p forge-assistant --test turn`
 Expected: PASS; existing `max_tool_calls_fails_closed` now asserts persisted
 status.
@@ -760,6 +907,10 @@ status.
 ---
 
 ## Task 10: Prompt bindings fail closed until the pipeline exists
+
+**Supersedes:** §5.4 of
+`docs/superpowers/specs/2026-12-09-unified-ai-model-gateway-design.md` and the
+prompt-injection wording in `docs/ops/AI-MODEL-GATEWAY.md` for Phase 0.
 
 **Files:**
 - Modify: `crates/runtime/forge-model/src/gateway.rs`
@@ -776,6 +927,10 @@ status.
 
 Bind a route to an existing prompt key, invoke, and expect
 `AI_PROMPT_VALIDATION_FAILED` with no invocation start and no adapter call.
+Fixture: `candidate.prompts.by_key.insert("p1", PromptRecord { key: "p1",
+active_version: Some("v1".into()) })`, `route.prompt_binding =
+Some(prompt_binding("p1", "v1"))`, and assert
+`sink.starts().is_empty()` after the error.
 
 - [ ] **Step 2: Run it and verify**
 
@@ -822,14 +977,15 @@ Expected: PASS.
 **Interfaces:**
 - Produces: `parseSseFrame`/line parser handling `\r\n`, multi-line `data:`,
   `id:`, `retry:`, comments; `EventStreamState.lastSeq` is the resume point.
-- Produces: `followRun(runId, after)` uses `lastSeqRef.current`; approval
-  re-follow passes the current `lastSeq`.
+- Produces: `followRun(runId, after?)`; `send` passes `0`, approval/cancel
+  re-follow passes `lastSeqRef.current`, and `onEvent` advances the ref.
 
 - [ ] **Step 1: Write the failing tests**
 
 1. A CRLF frame with `id: 7`, two `data:` lines parses to one `assistant`
    event with `lastSeq = 7`.
-2. A second `followRun` starts at `lastSeq` and does not duplicate text.
+2. `followRun(runId, lastSeq)` (the approval path) starts at `lastSeq` and does
+   not duplicate text; a fresh run still starts at 0.
 3. An approval payload without `tool_call_key` disables approval instead of
    posting `"tool"`.
 
@@ -853,12 +1009,23 @@ Expected: FAIL.
 
 ```ts
 const lastSeqRef = useRef(0);
-const followRun = useCallback(async (runId: string) => {
-  const result = await followAssistantEvents({ runId, after: lastSeqRef.current, ... });
-  lastSeqRef.current = result.lastSeq;
+const followRun = useCallback(async (runId: string, after = 0) => {
+  const result = await followAssistantEvents({
+    runId,
+    after,
+    onEvent: (ev) => {
+      lastSeqRef.current = Math.max(lastSeqRef.current, ev.seq);
+      // existing delta/approval handling
+    },
+  });
+  lastSeqRef.current = Math.max(lastSeqRef.current, result.lastSeq);
   ...
 }, []);
 ```
+
+Call sites: `send` uses `followRun(accept.run_id, 0)`; `confirmPending` uses
+`followRun(current.runId, lastSeqRef.current)`; `cancel` uses the same resume
+form.
 
 4. `toolKeyFromPayload` returns `""`; when empty, show an error and refresh
    history; `onCancel` rejection keeps the panel open and shows the error.
@@ -877,19 +1044,30 @@ Expected: PASS.
 
 - [ ] **Checkpoint A (after Task 3):**
   `cargo test -p forge-contracts -p forge-assistant -p forge-agent`
-  Review: system prompt + history appear in the model request; terminal
-  persistence not yet changed.
+  `powershell -File scripts/check-standards.ps1`
+  Review: system prompt + history appear in the model request; `finish_turn`
+  slices from `history_len` (temporary; Task 5 moves it into
+  `commit_terminal`).
 - [ ] **Checkpoint B (after Task 6):**
-  `cargo test -p forge-assistant --test turn --test agent_store`
+  `cargo test -p forge-assistant --test turn`
+  `cargo test -p forge-module-assistant --test agent_store`
   and a manual kill/restart rehearsal. Review: no duplicate events, no duplicate
   messages, orphan resumes.
 - [ ] **Checkpoint C (after Task 9):**
   `cargo test -p forge-model -p forge-agent -p forge-assistant`
+  `powershell -File scripts/check-dep-edges.ps1`
   Review: budget/limits fail closed, tool timeout is `unknown`.
 - [ ] **Checkpoint D (after Task 11):**
   `pnpm -C apps/forge-admin/web test && pnpm -C apps/forge-admin/web typecheck`
   `powershell -File scripts/check-standards.ps1`
   `powershell -File scripts/check-dep-edges.ps1`
+- [ ] **Checkpoint E (walking skeleton):**
+  Add `crates/runtime/forge-assistant/tests/e2e_turn.rs` using the memory store
+  and a scripted model. Run the Definition of Done scenario: system + history,
+  two deltas, approval, reconnect from `lastSeq`, drop the worker, construct a
+  new `AssistantTurnService` over the same store, resume, and assert one
+  terminal event and no duplicate messages. This is the Phase 0 release gate;
+  it must not be `#[ignore]`d at merge.
 
 ## Deferred to Phase 1
 
@@ -903,18 +1081,85 @@ Expected: PASS.
 | Retention jobs/backup tombstone replay/eval CI | Phase 1/ops plan |
 | Turn idempotency (`client_turn_id`) | Phase 1 plan |
 
+## Phase 1 Plan B — Governed Capabilities (outline)
+
+**Entry:** Phase 0 end-to-end scenario green; no open P0. **Exit:** every
+assistant action is policy-checked and every provider class has a defined
+fallback.
+
+- Governance: one `RetryClass` table for invoke/stream; 5xx/network fallback;
+  401 rotate, 403 terminal, quota cooldown; request-timeout semantics.
+- Routing: conformance gating; realtime/media either fully governed or
+  explicitly unsupported; param overrides applied.
+- Approval: revalidate schema/policy/arguments/principal at execution; stale
+  approvals become one tool result; approval TTL sweeper.
+- Guardrails: untrusted envelope for KB/MCP/tool output; output schema
+  validation; no silent substring matching.
+- Knowledge: tenant column, char-safe snippets, citation structure, locale FTS,
+  retrieval budget, index freshness.
+- Security: egress at control-plane write + resolved-IP check; secret delete;
+  MCP schema/projection alignment; tenant filters on Admin AI.
+- Ops: retention scheduler, tombstone replay on restore, eval CI gate.
+
+## Phase 2 Plan C — Product Surface (outline)
+
+**Entry:** Phase 1 policy gates green. **Exit:** an operator can complete a real
+task and understand what happened.
+
+- Conversation list/rename/delete/search; active-run indicator.
+- Message actions: stop, regenerate, copy, edit-and-resend.
+- Citations panel, tool activity timeline, cost/TTFT/route/prompt version.
+- Approval states (pending/approved/denied/expired/stale) and an actionable
+  error surface.
+- Sanitized markdown, empty/loading/streaming/reconnecting/offline states.
+- Feedback → eval fixture; operator dashboard for runs/approvals/usage.
+
+## Phase 3 Plan D — Operational Excellence (outline)
+
+**Entry:** Phase 2 shipped. **Exit:** release gate is evidence-based.
+
+- SLO dashboards for TTFT, success, wake latency, recovery, append latency,
+  duplicate terminals, cost attribution.
+- Load/chaos: provider outage, PG failover, worker kill, approval storm.
+- Recovery drills and backup/restore with tombstones.
+- Conformance/eval CI and doc drift gates.
+- Upgrade rehearsal for run-state format and migrations.
+
 ## Self-Review
 
 - **Spec coverage:** Tasks 1–9 close F1–F9; Task 11 closes F12; Task 10 makes
-  F4 truthful. F10/F11 are explicitly deferred and marked in the spec.
+  F4 truthful (Task 2 closes F2). F10/F11 are explicitly deferred and marked in
+  the spec.
 - **Placeholder scan:** No `TODO`/`TBD` steps; every task names files,
   signatures, tests, and commands.
 - **Type consistency:** `system: Option<String>`, `history_len: usize`,
   `run_deadline_unix: Option<u64>`, `tool_calls_used: u32`,
   `append_event(AssistantRunEvent) -> AssistantRunEvent`,
   `commit_terminal(&mut AssistantThread, &AgentRunState,
-  AssistantRunEventKind)`,
+  AssistantRunEventKind) -> Result<bool, AssistantStoreError>`,
   `list_resumable_runs(u64, u64, usize) -> Vec<String>`.
 - **Scope check:** Phase 0 is one shippable assistant-correctness slice; the
   gateway/security/KB items are split into Phase 1 plans rather than one
   unreviewable branch.
+
+## Review Dispositions (2026-12-10)
+
+- **Fixed from the independent reviews:** `run_state` test target moved to
+  `forge-agent`; `cancel_fut` uses `Pin<Box<...>>` without `tokio::pin!`;
+  `run_tool_effect` takes `control` and defines `ToolOutcome`; `create_run`
+  initializes `assistant_run_seq` at 2; the CTE's repeated `$1` is documented as
+  one binding; `commit_terminal` returns `Result<bool, _>`; deadline/limits
+  return `Cancelled` rather than `Failed`; budget uses `self.snapshot()`;
+  19 `RouteDefinition` literals plus AI schema/store/admin/frontend are listed;
+  `commit_transition_state` drops the `MAX(seq)` fallback; the resumable SQL
+  uses `$2::bigint * INTERVAL '1 second'`; recovery uses one owner string; the
+  frontend advances `lastSeqRef` inside `onEvent` and treats first-vs-resume
+  explicitly; Checkpoint A's `finish_turn` wording and dep-edge gates are
+  corrected.
+- **Rejected with evidence:** `crates/modules/forge-module-assistant/tests/
+  agent_store.rs` exists (module test target is valid); Task 2 closes F2, not
+  F4 — Task 10 is the F4 task; no plan path uses
+  `crates/runtime/forge-module-ai`.
+- **Still unverified:** live-PostgreSQL CTE parameter binding, migration
+  backfill, and the `Pin<Box>` re-arm under the borrow checker. The first
+  implementation step for Tasks 1/4/6 is the failing test plus a live PG run.

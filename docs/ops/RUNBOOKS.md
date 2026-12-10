@@ -9,9 +9,9 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | | |
 |--|--|
 | **Symptom** | Backlog grows; dead letters; schedules miss fires |
-| **Diagnose** | Admin → 任务; `forge_http_requests_total{route="/admin/jobs"}`; worker logs; `JobQueue` stats via `/ready` `checks.job_queue` |
-| **Remediate** | Requeue dead letter; fix handler permission; restart `--role worker`; purge only after root-cause |
-| **Verify** | Enqueue `demo.echo`; recent list shows success; dead-letter count drops |
+| **Diagnose** | Admin → 任务（backlog / scheduler failures / dead letters）; `forge_domain_events_total{kind="job"}` and `forge_domain_failures_total{kind="job"}`; worker logs (`job_id`, `attempt`, panic); `JobQueue` stats via `/ready` `checks.job_queue` |
+| **Remediate** | Requeue dead letter; fix handler permission; restart `--role worker`; purge only after root-cause. A scheduler enqueue failure releases its fire claim automatically; repeated `claim failed` means the DB or fire ledger is unhealthy, not the cron expression |
+| **Verify** | Enqueue `demo.echo`; recent list shows success; scheduler failures stop growing; dead-letter count drops |
 
 ## Campaigns / messaging
 

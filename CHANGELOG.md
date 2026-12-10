@@ -72,6 +72,23 @@
 
 ### Fixed
 
+- Job enqueue now preserves envelope-carried `unique_key` / `priority` and
+  dedupes through both `enqueue` and `enqueue_with` on Memory/File/Postgres;
+  Postgres dedupe is serialized with a transaction advisory lock instead of
+  matching unique-index error text, so payment settlement/reconciliation
+  idempotency holds under concurrency. Payment/outbox producers now call
+  `enqueue_with` explicitly.
+- A panicking handler is contained and processed through the normal
+  retry/dead-letter policy instead of unwinding the worker task (which
+  previously stopped the whole worker role). Job success/failure/retry
+  decisions and outcomes are logged and counted as bounded domain events.
+- Workers can run multiple claim loops in one process via
+  `FORGE_JOB_CONCURRENCY` (default `1`), and `JobDefinition::timeout` bounds a
+  handler so a stuck job fails through the normal retry/dead-letter path.
+- Scheduler list/claim/enqueue failures are now visible in the Admin failure
+  list, an enqueue failure releases its fire claim for same-minute retry, the
+  multi-replica fire ledger is pruned, and creating/updating a schedule
+  requires the author to hold the target job's permission.
 - `FORGE_TENANT_MODE=required` preflight now uses an explicit
   `FORGE_TENANT_UNSCOPED_ALLOW` (plus builtin core prefixes) instead of a
   hard-coded silent prefix skip; AI provider `base_url` is validated on write

@@ -13,12 +13,13 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | `forge_http_request_duration_seconds_*` | histogram | Latency SLOs |
 | `forge_capability_calls_total{capability,decision}` | counter | Authz allow/deny |
 | `forge_domain_failures_total{kind}` | counter | Domain failures (`login`, `delivery`, `job`, `webhook`) |
+| `forge_domain_events_total{kind,outcome}` | counter | Job outcomes (`enqueued`/`scheduled`/`succeeded`/`failed`/`cancelled`/`denied`) and other bounded domain events |
 
 ## Suggested panels
 
 1. **API health** — `/ready` up; in-flight; p95 latency on `/admin/*`
 2. **Auth** — `status="401"` on `/auth/login` + `forge_domain_failures_total{kind="login"}`
-3. **Jobs** — enqueue rate; dead-letter page; `kind="job"`
+3. **Jobs** — `forge_domain_events_total{kind="job",outcome="enqueued"}` rate; outcome split; dead-letter page; `kind="job"` failures
 4. **Messaging** — campaign send; delivery failures `kind="delivery"`
 5. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`
 

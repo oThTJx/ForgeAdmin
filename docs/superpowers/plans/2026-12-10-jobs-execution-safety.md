@@ -58,6 +58,24 @@ and single-process profiles.
 6. **Upgrade:** existing running jobs and schedules are backfilled safely; no
    duplicate pending rows; no fire-ledger references remain.
 
+## Review Resolutions (2026-12-10)
+
+These are mandatory implementation decisions from the spec/plan review:
+
+1. `unique_key` is **active-scoped**; `dedupe_running=false` must not insert a
+   second active job. Update `running_unique_job_allows_new_pending_by_default`
+   to assert `AlreadyPending`.
+2. Every future-advance uses `next_after(now + 60)`. Add
+   `refire_prevention_when_next_after_is_current_minute` to Task 7.
+3. Migration backfills active leases to `running` and expired/null leases to
+   `pending`; claim covers both. Add the rollback probe in Task 3.
+4. Heartbeat immediate aborts only on `LeaseLost`; transient renew errors retry
+   until the lease deadline (Task 4 test).
+5. `mark_fired`/`release_due` require an unexpired lease; add
+   `mark_fired_after_schedule_lease_expiry_is_rejected` in Task 6.
+6. Enqueue resets `deliveries=0`; active-id re-enqueue preserves the claim
+   (Task 2 tests).
+
 ## Risks
 
 | Risk | Likelihood | Mitigation |
@@ -167,6 +185,10 @@ pub enum JobOutcome {
 - Modify: `apps/forge-admin/server/src/worker_host.rs` (match new outcome variants)
 - Modify: `crates/contracts/forge-contracts/src/jobs/enqueue.rs` (doc comment only)
 - Modify: `crates/modules/forge-module-worker/tests/worker_runtime.rs`
+- Modify: `crates/testing/forge-conformance/src/jobs.rs`
+- Modify: `crates/testing/forge-bench/src/lib.rs`
+- Modify: `crates/testing/forge-bench/tests/reliability.rs`
+- Modify: `crates/testing/forge-bench/benches/jobs.rs`
 - Modify: `crates/runtime/forge-jobs/tests/{queue_trait,queue_lease,unique_jobs,job_recovery,priority_delay,pg_job_queue,pg_unique_jobs}.rs`
 
 **Interfaces:**
@@ -193,17 +215,20 @@ pub trait JobQueue: Send + Sync {
 - [ ] Run the focused tests; expect compile errors.
 - [ ] Do not keep silent-success defaults for fencing: `renew/complete/abandon` default to `Err(JobError::LeaseLost)` unless an adapter overrides them.
 - [ ] Memory `QueuedJob` gains `lease_token: Option<String>`. `dequeue` sets a fresh `Uuid`, sets `envelope.deliveries += 1`, and returns `ClaimedJob`.
-- [ ] Memory `complete/renew/abandon` compare `claim.lease_token` with the stored token; mismatch → `JobError::LeaseLost`. `complete` removes only the matching row. `abandon(retry=false)` moves the row to dead letters; `abandon(retry=true)` calls `next_attempt()`, preserves `deliveries`, sets `available_at = now + retry_backoff_secs(next_attempt)`, and clears the token.
+- [ ] Memory `complete/renew/abandon` compare `claim.lease_token` with the stored token and `renew` rejects an expired lease; mismatch/expired → `JobError::LeaseLost`. `complete` removes only the matching row. `abandon(retry=false)` moves the row to dead letters; `abandon(retry=true)` calls `next_attempt()`, preserves `deliveries`, sets `available_at = now + retry_backoff_secs(next_attempt)`, and clears the token.
 - [ ] File queue persists `lease_token`/`deliveries` through the same `QueuedJob` JSON; reopen reclaims only after lease expiry; stale token → `LeaseLost`.
 - [ ] Pg `SCHEMA_SQL` adds `deliveries`, `lease_token`, `schedule_id`, `last_error`, `last_failed_at`; the unique index becomes `WHERE status IN ('pending','running') AND unique_key IS NOT NULL`.
 - [ ] Pg `dequeue` uses one `WITH candidate AS (SELECT ... FOR UPDATE SKIP LOCKED) UPDATE ... SET status='running', locked_until=..., lease_token=$token, deliveries=deliveries+1 RETURNING *`.
 - [ ] Candidate predicate includes both `(status='pending' AND available_at <= NOW())` and `(status='running' AND locked_until < NOW())`; otherwise expired running jobs are stranded.
-- [ ] Pg `renew/complete/abandon` use `WHERE id=$1 AND lease_token=$2`; 0 rows → `JobError::LeaseLost`. `abandon(retry=false)` inserts into `forge_jobs_dead` and deletes the queue row in one transaction; `retry=true` sets `status='pending'`, `attempt=attempt+1`, `available_at=backoff`, clears token/lease.
-- [ ] `enqueue_with` writes `status='pending'`, `lease_token=NULL`; uniqueness checks active `status IN ('pending','running')`, so `dedupe_running=false` no longer inserts a second active job with the same key. Update the old `dedupe_running_false_allows_second` test to assert `AlreadyPending` instead.
+- [ ] Pg `renew/complete/abandon` use `WHERE id=$1 AND lease_token=$2`; `renew` additionally requires `locked_until > NOW()`. 0 rows → `JobError::LeaseLost`. `abandon(retry=false)` inserts into `forge_jobs_dead` and deletes the queue row in one transaction; `retry=true` sets `status='pending'`, `attempt=attempt+1`, `available_at=backoff`, clears token/lease.
+- [ ] `enqueue_with` writes `status='pending'`, `lease_token=NULL`; uniqueness checks active `status IN ('pending','running')`, so `dedupe_running=false` no longer inserts a second active job with the same key. Rename `running_unique_job_allows_new_pending_by_default` to `running_unique_job_blocks_new_pending` and assert `AlreadyPending`.
 - [ ] Update the `EnqueueOptions::dedupe_running` doc comment: active-key uniqueness is unconditional; the field is retained for compatibility.
+- [ ] Update `EnqueueResult::AlreadyPending` docs to state that it covers a matching pending **or running** job.
 - [ ] Map `deliveries`/`schedule_id` into the insert and back into `JobEnvelope`; `ON CONFLICT (id)` preserves `deliveries` and refuses to overwrite an active claim.
+- [ ] Enqueue always resets `deliveries` to 0; only dequeue increments it. Do not trust a caller-supplied value.
 - [ ] `requeue_dead_letter` is the only path that resets `deliveries=0` and `attempt=0`.
 - [ ] Add `reenqueue_of_active_id_is_deduped_and_does_not_steal_the_claim` (Memory + ignored Pg): second enqueue returns `AlreadyPending`; the original token still owns `complete`.
+- [ ] Add `enqueue_with_deliveries_is_reset` (Memory/File/Pg): an envelope carrying `deliveries=7` is stored/claimed as 1, not 8.
 - [ ] Update `stats` for `status='running'` and delayed `available_at`; keep the existing field names.
 - [ ] Keep `len()` as "outstanding jobs" (pending + running), not only pending; admin/backlog callers must not see a running job disappear.
 - [ ] Mechanical worker migration:
@@ -211,7 +236,7 @@ pub trait JobQueue: Send + Sync {
   - All `complete/abandon/renew` calls take `&claim` / `claim`.
   - `record_failure(claim, def, message)` calls `abandon(claim, retry, message)`; the queue increments `attempt` itself, so remove `envelope.next_attempt()` from the worker.
   - `JobOutcome::Denied` path abandons with `retry=false` using the claim.
-- [ ] Update `CountingQueue` and every test that calls `complete(&id)`/`renew(&id)`/`abandon(envelope, ...)`.
+- [ ] Update `CountingQueue`, conformance/bench call sites, and every test that calls `complete(&id)`/`renew(&id)`/`abandon(envelope, ...)`.
 - [ ] Add `DeadLettered`/`LeaseLost` arms to the `worker_host.rs` outcome match so the app compiles before Task 4 refines the metrics.
 - [ ] Run `cargo test -p forge-jobs --features postgres` and `cargo test -p forge-admin-server --lib`.
 
@@ -233,7 +258,7 @@ ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS last_failed_at TIMESTAMPTZ;
 UPDATE forge_jobs SET status = 'running' WHERE locked_until > NOW();
 UPDATE forge_jobs
 SET status = 'pending', locked_until = NULL, lease_token = NULL
-WHERE locked_until <= NOW();
+WHERE status = 'running' AND (locked_until IS NULL OR locked_until <= NOW());
 DO $$
 BEGIN
   IF EXISTS (
@@ -241,7 +266,7 @@ BEGIN
     WHERE status IN ('pending','running') AND unique_key IS NOT NULL
     GROUP BY unique_key HAVING COUNT(*) > 1
   ) THEN
-    RAISE EXCEPTION 'duplicate pending unique_key; resolve before migration 25';
+    RAISE EXCEPTION 'duplicate active unique_key; resolve before migration 25';
   END IF;
 END $$;
 DROP INDEX IF EXISTS forge_jobs_unique_pending_idx;
@@ -258,6 +283,7 @@ ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ;
 - [ ] Append `Migration::new(25, "jobs-claim-fencing", JOBS_CLAIM_FENCING_SQL)`.
 - [ ] Update the host-ledger test to end at 25/name `jobs-claim-fencing`; keep the 23/24 frozen assertions.
 - [ ] Add ignored `jobs_claim_fencing_migration_applies` probe: columns exist, unique index has no `locked_until` predicate, duplicate guard is present.
+- [ ] Add ignored `expired_running_is_reclaimed_after_migration_backfill`: seed a `running` row with `locked_until <= NOW()` and a running row with `locked_until > NOW()`; migration must yield pending and running respectively.
 - [ ] Run `cargo test -p forge-admin-server --lib database::migrations::tests`.
 
 ### Task 4: Worker Delivery Cap and Lease-Lost Outcome
@@ -335,8 +361,8 @@ pub trait ScheduleStore {
   - `release_due_allows_same_minute_retry`
   - `stale_mark_fired_is_rejected` (returns `Err("lease_lost")`)
 - [ ] Implement `MisfirePolicy` serde (`catch_up_once`/`skip`), `priority` default 0, and `next_fire_at_unix`/`last_*` with `#[serde(default)]`.
-- [ ] Implement `MemoryScheduleStore` due claiming with an internal `leases: Mutex<HashMap<String, (u64, String)>>`; lease 60s; `mark_fired` verifies id+token, updates `next_fire_at_unix`, `last_fire_at_unix`, clears lease; `release_due` clears only matching token; `record_error` sets `last_error`.
-- [ ] Trait defaults: `claim_due` returns empty, `mark_fired/release_due/record_error` return `Err("unsupported")`; never silently mark success on a store that did not implement the contract.
+- [ ] Implement `MemoryScheduleStore` due claiming with an internal `leases: Mutex<HashMap<String, (u64, String)>>`; lease 60s; `mark_fired` verifies id+token and an unexpired lease, updates `next_fire_at_unix`, `last_fire_at_unix`, clears lease and `last_error`; `release_due` clears only matching token; `record_error` sets `last_error`.
+- [ ] Trait defaults: `claim_due`/`mark_fired`/`release_due`/`record_error` return `Err("schedule_*_unsupported")`; never silently mark success or silently never fire on a store that did not implement the contract.
 - [ ] `save` computes `next_fire_at_unix` with `ScheduleSpec::next_after(now.saturating_add(60))` only when absent; preserve an explicit future value. A definition change (cron/timezone/enabled) clears `lease_token`/`leased_until` and recomputes next fire, so an in-flight old fire cannot overwrite the new definition.
 - [ ] Update every `ScheduleSpec { ... }` literal for the new fields:
   `crates/runtime/forge-jobs/src/schedule.rs`,
@@ -376,12 +402,13 @@ DROP TABLE IF EXISTS forge_job_schedule_fires;
 - [ ] Update the host-ledger test to end at 26/name `jobs-durable-schedules`.
 - [ ] Add `PgScheduleStore::ensure_next_fire(now)`: for rows where `next_fire_at <= NOW()` and `last_fire_at IS NULL`, compute `next_after(now.saturating_add(60))` in Rust and update; call it from `wiring/jobs.rs` immediately after constructing the store, before the first `list()` and before `start_scheduler`.
 - [ ] Implement `claim_due` with `FOR UPDATE SKIP LOCKED` and `leased_until = NOW() + 60s`; return the same token for the batch.
-- [ ] Implement `mark_fired`/`release_due`/`record_error` with token-fenced updates; 0 rows → `Err("lease_lost")`.
+- [ ] Implement `mark_fired`/`release_due`/`record_error` with token-fenced updates; `mark_fired`/`release_due` also require `leased_until > NOW()`; `mark_fired` clears `last_error`/`last_error_at`; 0 rows → `Err("lease_lost")`.
 - [ ] `save` writes `next_fire_at` (explicit or computed), `priority`, `misfire_policy`; `get/list` include the new fields. A definition change clears the lease and makes an old `mark_fired` token fail.
 - [ ] Remove `FIRE_LEDGER_SCHEMA_SQL` and `try_claim_fire/release_fire/prune_fires`; keep frozen migration 9 (it is dropped by 26).
 - [ ] Add ignored tests:
   - `pg_claim_due_is_exclusive_across_replicas`
   - `pg_mark_fired_advances_and_clears_lease`
+  - `pg_mark_fired_after_lease_expiry_is_rejected`
   - `pg_release_due_allows_retry`
 - [ ] Run `cargo test -p forge-module-task --lib`; with a disposable PG run the ignored tests.
 
@@ -405,6 +432,7 @@ DROP TABLE IF EXISTS forge_job_schedule_fires;
 - [ ] Rewrite `scheduler_tests`:
   - `one_tick_fires_each_due_schedule_once`
   - `second_tick_in_the_same_second_does_not_double_fire`
+  - `refire_prevention_when_next_after_is_current_minute`
   - `scheduler_down_for_three_minutes_catches_up_once`
   - `skip_policy_does_not_fire_overdue_schedule`
   - `enqueue_failure_releases_claim_and_preserves_next_fire`

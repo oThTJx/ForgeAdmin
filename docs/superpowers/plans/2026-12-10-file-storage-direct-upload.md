@@ -16,7 +16,7 @@
 - 默认上传边界仍是单文件 20 MiB、intent TTL 900 秒；`FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` 仍是 512 MiB 部署硬上限。
 - 预签名 TTL = `upload_intent_ttl_secs`；软删除保留期 = `7 * 24 * 3600` 秒。
 - object key 只能由服务端生成，形态 `uploads/{uuid}.{ext}`；浏览器不能提交 key、policy key 或交付方式。
-- 租户属性键固定为 `"tenant"`，缺失视为 `"default"`；超级权限 `"*"` 不受租户过滤。
+- 租户属性键固定为 `"tenant"`；`required` 模式缺失返回 403，`off` 模式不过滤；超级权限 `"*"` 不受租户过滤。
 - 不新增 HTTP 框架、前端缓存层或第二套上传协议。
 - migration fragment 1–3 已冻结；只追加 fragment 4。
 - 权限码不变：`storage.access` / `storage.access.all` / `storage.upload` / `storage.delete` / `storage.policies.read` / `storage.policies.manage`。
@@ -53,7 +53,10 @@ None. 假设已写入 spec 第 4 节（`*` 跨租户、直传默认关闭、保�
 - Host provider 驱动：`apps/forge-admin/server/src/wiring/integration_drivers.rs`
 - Storage Module：`crates/modules/forge-module-storage/src/{store,pg_store,pg_policy_store,reservation,routes,download,jobs,lib}.rs`
 - Host 接线：`apps/forge-admin/server/src/host.rs`、`apps/forge-admin/server/src/wiring/jobs.rs`
-- 前端：`apps/forge-admin/web/src/admin/modules/storage/{types,model,upload}.ts`、`apps/forge-admin/web/src/pages/files.tsx`、`apps/forge-admin/web/src/admin/shell/{admin-api.ts,i18n/zh-CN.ts,i18n/en-US.ts}`
+- 前端：`apps/forge-admin/web/src/admin/modules/storage/{types.ts,upload.ts}`、
+  `apps/forge-admin/web/src/admin/modules/integrations/model.ts`、`apps/forge-admin/web/src/pages/files.tsx`、
+  `apps/forge-admin/web/src/core/http/admin-api.ts`、
+  `apps/forge-admin/web/src/core/platform/i18n/{zh-CN.ts,en-US.ts}`
 
 ---
 
@@ -73,6 +76,7 @@ None. 假设已写入 spec 第 4 节（`*` 跨租户、直传默认关闭、保�
   - `pub struct PresignedUpload { pub url: String, pub method: String, pub headers: BTreeMap<String, String>, pub expires_at_unix: u64 }`
   - `ObjectStore::presign_put(&self, key: &ObjectKey, content_type: &str, expires: Duration) -> ObjectStoreFuture<'_, PresignedUpload>`（默认 `Unsupported`）
   - `ObjectStore::open_range(&self, key: &ObjectKey, start: u64, end_inclusive: u64) -> ObjectStoreFuture<'_, ObjectRead>`（默认 `Unsupported`）
+- 注意：Task 1 只落端口与 `open_range`；`OpendalObjectStore::presign_put` 与 S3 接线在 Task 2。
 
 - [ ] **Step 1: Write failing tests**
 
@@ -125,11 +129,12 @@ git commit -m "feat(storage): add presign and range ports"
 
 **Files:**
 - Modify: `crates/adapters/forge-storage-s3/src/lib.rs`
+- Modify: `crates/runtime/forge-storage/src/opendal.rs`
 - Test: `crates/adapters/forge-storage-s3/tests/s3.rs`
 
 **Interfaces:**
 - Consumes: Task 1 `PresignedUpload`, `presign_put`, `open_range`.
-- Produces: `S3Config { pub public_endpoint: Option<String>, pub direct_upload: bool, .. }`; `S3ObjectStore::presign_put`；fingerprint 不包含新字段。
+- Produces: `OpendalObjectStore::presign_put`（`presign_write_options` 绑定 `content_type`）；`S3Config { pub public_endpoint: Option<String>, pub direct_upload: bool, .. }`; `S3ObjectStore::presign_put`；fingerprint 不包含新字段。
 
 - [ ] **Step 1: Write failing tests**
 
@@ -169,7 +174,7 @@ Expected: FAIL — unknown fields / missing method.
 
 - [ ] **Step 3: Implement**
 
-Extract `fn build_operator(config: &S3Config, endpoint: Option<&str>) -> Result<Operator, ObjectStoreError>`. Add `public_endpoint` / `direct_upload` to `S3Config` (`direct_upload = true`, `public_endpoint = None`), and update every `S3Config` literal in `tests/s3.rs` (`static_config` plus the fingerprint cases). Validate `public_endpoint` like `endpoint` (http only with `allow_http`, otherwise http/https). Build `presign_inner: Option<OpendalObjectStore>` when `direct_upload`; endpoint override = trimmed `public_endpoint` if present, else configured endpoint. `presign_put` delegates to `presign_inner`, else returns `Unsupported("presign_put")`. `open_range` delegates to inner. `fingerprint` unchanged.
+Extract `fn build_operator(config: &S3Config, endpoint: Option<&str>) -> Result<Operator, ObjectStoreError>`. Add `public_endpoint` / `direct_upload` to `S3Config` (`direct_upload = true`, `public_endpoint = None`), and update the `static_config` helper in `tests/s3.rs` (the remaining cases clone `base`). Validate `public_endpoint` like `endpoint` (http only with `allow_http`, otherwise http/https). Implement `OpendalObjectStore::presign_put` in `forge-storage/src/opendal.rs` with `self.operator.presign_write_options(key.as_str(), expire, opendal::options::WriteOptions { content_type: Some(content_type.to_string()), ..Default::default() })`, returning `PresignedUpload { url: request.uri().to_string(), method: request.method().as_str().to_string(), headers: request.header().iter().filter_map(...), expires_at_unix: now_unix_ms()/1000 + expires.as_secs() }`; map errors with `map_opendal_error`. Build `presign_inner: Option<OpendalObjectStore>` when `direct_upload`; endpoint override = trimmed `public_endpoint` if present, else configured endpoint. `presign_put` delegates to `presign_inner`, else returns `Unsupported("presign_put")`. `open_range` delegates to inner. `fingerprint` unchanged.
 
 - [ ] **Step 4: Run tests**
 
@@ -298,7 +303,11 @@ Expected: FAIL — field/type missing.
 
 - [ ] **Step 3: Implement domain and stores**
 
-Add fields to the two structs and enum. Update `MemoryFileStore` and `PgFileStore`: `SELECT_COLS`/`INTENT_COLS` and row tuples gain the new columns; `list` uses `sqlx::QueryBuilder` with `deleted_at_unix IS NULL`, optional `tenant_id`/`uploaded_by`, escaped `ILIKE` search, `ORDER BY created_at_unix DESC, id ASC`, `LIMIT/OFFSET`, plus a separate `COUNT(*)` query. Make `owner_usage_bytes(tenant_id, owner_id)` a required trait method (delete the list-based default) and filter both `tenant_id` and `deleted_at_unix IS NULL` there and in the complete-transaction quota sum. `complete_upload_intent` writes `file_id` and accepts `phase IN ('uploaded','pending')`. Add `FILE_DELIVERY_TENANT_SQL` (spec §12) to `ensure_schema` and fragment 4. Adjust the two `routes.rs` call sites (`list`, `owner_usage_bytes`) with placeholder tenant/owner values so the crate compiles; Task 7 replaces them with real scoping. Remove `validate_upload` / `guess_content_type` and their exports (delete the `validates_extension_and_size` unit test); keep `sha256_hex`.
+Add fields to the two structs and enum. **不要扩展现有 tuple**：sqlx 0.8 的 tuple `FromRow` 上限是 16 元（`sqlx-core/src/from_row.rs`），`Row`/`IntentRow` 加列后会变 18/20 元且本 crate 未启用 `derive`。改为删除 tuple 类型别名，用 `sqlx::Row` 按列名 `try_get` 写 `record_from_row(&PgRow)` / `intent_from_row(&PgRow)`；`SELECT_COLS` 保持字符串并在映射函数里读取新列。
+
+Update `MemoryFileStore` and `PgFileStore`: `list` uses `sqlx::QueryBuilder` with `deleted_at_unix IS NULL`, optional `tenant_id`/`uploaded_by`, escaped `ILIKE` search, `ORDER BY created_at_unix DESC, id ASC`, `LIMIT/OFFSET`, plus a separate `COUNT(*)` query. Make `owner_usage_bytes(tenant_id, owner_id)` a required trait method (delete the list-based default) and filter both `tenant_id` and `deleted_at_unix IS NULL` there and in the complete-transaction quota sum. `complete_upload_intent` writes `file_id` and accepts `phase IN ('uploaded','pending')`. Add `FILE_DELIVERY_TENANT_SQL` (spec §12) to `ensure_schema` and fragment 4; add an `#[ignore]` PostgreSQL test that calls `ensure_schema` twice (fragment repeatability).
+
+所有 `owner_usage_bytes` 调用点都要带 tenant：`routes.rs` 的两份 `enforce_quota`（`:129-149`、`:221` 调用）与 `reservation.rs:165`，以及 `pg_store.rs:610` 的覆盖实现。先传占位 tenant 让 crate 编译；Task 7 换成真实作用域。Remove `validate_upload` / `guess_content_type` and their exports (delete the `validates_extension_and_size` unit test); keep `sha256_hex`.
 
 - [ ] **Step 4: Compile-driven fixture updates**
 
@@ -329,18 +338,18 @@ git commit -m "feat(storage): tenant-scoped records and query ports"
 
 **Interfaces:**
 - Consumes: Task 1 `presign_put`; Task 4 intent fields.
-- Produces: `StorageHttpState { storage, audit, tenant_scoped: bool }`；`pub(crate) fn tenant_attr(user: &CurrentUser, tenant_scoped: bool) -> Result<String, WebError>`（attr，缺省时 required → 403，否则 `default`）；`pub(crate) fn tenant_scope(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（`*` → `None`，否则 `Some(tenant_attr(...)?)`）；`StorageState::reserve_upload(&self, owner: &str, tenant: &str, policy_key: &str, input: UploadIntentInput) -> Result<ReservedUpload, UploadReservationError>`；`ReservedUpload { intent_id, delivery: UploadDelivery, url, method, headers: BTreeMap<String,String>, object_key, expires_at_unix, policy_digest }`。
+- Produces: `StorageHttpState { storage, audit, tenant_scoped: bool }`；`pub(crate) fn tenant_attr(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（有属性 → `Some`；缺失且 `tenant_scoped` → 403 `tenant_required`；缺失且 off → `None`）；`pub(crate) fn tenant_scope(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（`*` → `None`；否则 `tenant_attr(...)`）；`StorageState::reserve_upload(&self, owner: &str, tenant: &str, policy_key: &str, input: UploadIntentInput) -> Result<ReservedUpload, UploadReservationError>`；`ReservedUpload { intent_id, delivery: UploadDelivery, url, method, headers: BTreeMap<String,String>, object_key, expires_at_unix, policy_digest }`。
 - HTTP: upload-url 响应 `{ intent_id, delivery, method, url, headers, key, expires_at }`。
 
 - [ ] **Step 1: Write failing tests**
 
-Add a `PresignStore` test double (wraps `Arc<MemoryObjectStore>`, delegates five methods, returns `PresignedUpload { url: "https://cdn.example.com/bucket/key?X-Amz-Signature=x", method: "PUT", headers: {"content-type": "image/png"}, expires_at_unix }`) and a `fixture_with(store)` helper that mirrors the existing `fixture()` but takes the backend.
+在 `upload_intents.rs` 内加 `PresignStore`（包装 `Arc<MemoryObjectStore>`，五个方法委托，`presign_put` 返回 `PresignedUpload { url: "https://cdn.example.com/bucket/key?X-Amz-Signature=x", method: "PUT", headers: {"content-type": "image/png"}, expires_at_unix }`），并让现有 `fx(direct_upload: bool)` 在 `true` 时注册它（该参数现在被忽略，正好作为开关）。不新增 `fixture_with`；会话字段是 `fx.alice` / `fx.bob`。
 
 ```rust
 #[tokio::test]
 async fn upload_url_returns_direct_when_backend_presigns() {
-    let fixture = fixture_with(PresignStore::new()).await;
-    let body = body_json(call(&fixture.router, "POST", "/admin/files/upload-url", &fixture.session, json!({
+    let fx = fx(true).await;
+    let body = body_json(call(&fx.router, "POST", "/admin/files/upload-url", &fx.alice, json!({
         "filename": "a.png", "content_type": "image/png", "expected_size": 7
     })).await).await;
     assert_eq!(body["delivery"], "direct");
@@ -351,12 +360,30 @@ async fn upload_url_returns_direct_when_backend_presigns() {
 
 #[tokio::test]
 async fn proxy_put_rejects_direct_intent() {
-    // create direct intent, then PUT /files/upload?token=... => 400
+    let fx = fx(true).await;
+    let bytes = png_bytes(1, 1);
+    let mut intent = sample_intent("direct-1", "alice");
+    intent.delivery = UploadDelivery::Direct;
+    intent.expected_size = bytes.len() as u64;
+    fx.metadata.create_upload_intent(intent.clone()).await.unwrap();
+    let token = forge_storage::sign_upload_token(
+        b"test-upload-key",
+        &intent.id,
+        &intent.object_key,
+        &intent.content_type,
+        intent.expected_size,
+        &intent.policy.digest().unwrap(),
+        intent.expires_at_unix * 1000,
+    );
+    let response = call_raw(&fx.router, "PUT", &format!("/files/upload?token={token}"), "x", bytes, Some("image/png")).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
 async fn capabilities_report_proxy_without_presign_support() {
-    // memory backend => upload_mode == "api_proxy"
+    let fx = fx(false).await;
+    let body = body_json(call(&fx.router, "GET", "/admin/files/capabilities", &fx.alice, Value::Null).await).await;
+    assert_eq!(body["upload_mode"], "api_proxy");
 }
 ```
 
@@ -367,7 +394,9 @@ Expected: FAIL — extra/missing fields.
 
 - [ ] **Step 3: Implement**
 
-In `reserve_upload`: validate `expected_sha256` as 64 lowercase hex when present; use `ObjectKey::generate("uploads", &extension)`; pass `tenant` into `enforce_quota`; call `active.store.presign_put(&key, content_type, Duration::from_secs(policy.upload_intent_ttl_secs))`; on `Ok` persist `Delivery::Direct` with that URL/method/headers and `expires_at`; on `Unsupported` sign the HMAC token and persist `ApiProxy`; on other errors return `Internal`. `create_upload_url` resolves `tenant_attr(&user, state.tenant_scoped)?` and returns the new JSON shape. `local_upload_proxy` rejects intents whose delivery is not `ApiProxy`. `storage_capabilities` probes `presign_put("forge/probe", "application/octet-stream", 60s)` and reports `direct` / `api_proxy`, with a tracing warning on non-Unsupported errors. Add `storage_app_with_tenant(auth, storage, audit, tenant_scoped)` in test support; `storage_app` delegates with `false`.
+In `reserve_upload`: validate `expected_sha256` as 64 lowercase hex when present; use `ObjectKey::generate("uploads", &extension)`; pass `tenant` into `enforce_quota`; call `active.store.presign_put(&key, content_type, Duration::from_secs(policy.upload_intent_ttl_secs))`. `Ok` → persist `Delivery::Direct` with URL/method/headers/`expires_at`; **任何错误**（含 `Unsupported`）→ 签 HMAC token、persist `ApiProxy`，非 `Unsupported` 时 `tracing::warn!`。`create_upload_url` 解析 `tenant_attr(&user, state.tenant_scoped)?.unwrap_or_else(|| "default".into())` 并返回新 JSON。`local_upload_proxy` 拒绝 delivery ≠ `ApiProxy` 的 intent。`storage_capabilities` 按同一规则探测（任何错误 → `api_proxy` + warn）。Add `storage_app_with_tenant(auth, storage, audit, tenant_scoped)` in test support; `storage_app` delegates with `false`.
+
+测试文件需补 imports：`serde_json::Value`、`http::StatusCode`、`forge_storage::sign_upload_token`、`forge_module_storage::UploadDelivery`、`support::call_raw`；`sample_intent` 在 Task 4 已加 `delivery` 字段。`StorageHttpState` 增加 `tenant_scoped` 后，support 里的构造与两个 `storage_app*` 都要同步。
 
 - [ ] **Step 4: Run tests**
 
@@ -398,17 +427,28 @@ git commit -m "feat(storage): negotiate direct or proxied uploads"
 ```rust
 #[tokio::test]
 async fn repeated_complete_returns_the_same_record() {
-    // Arrange: seed intent "intent-1" through the fixture's existing issue/mark-uploaded helpers.
-    let path = "/admin/files/intent-1/complete";
-    let first = body_json(call(&fx.router, "POST", path, &fx.session, json!(null)).await).await;
-    let second = call(&fx.router, "POST", path, &fx.session, json!(null)).await;
+    let fx = fixture(0).await;
+    fx.metadata.create_upload_intent(intent("idem", "uploads/idem.txt", 5, forge_auth::unix_now() + 600)).await.unwrap();
+    fx.objects.put(PutObject { key: ObjectKey::new("uploads/idem.txt").unwrap(), bytes: b"hello".to_vec().into(), content_type: "text/plain".into() }).await.unwrap();
+    mark_uploaded(&fx, "idem").await;
+    let path = "/admin/files/idem/complete";
+    let first = body_json(call(&fx.router, "POST", path, &fx.session, Value::Null).await).await;
+    let second = call(&fx.router, "POST", path, &fx.session, Value::Null).await;
     assert_eq!(second.status(), StatusCode::OK);
     assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
 }
 
 #[tokio::test]
 async fn declared_sha256_mismatch_deletes_object() {
-    // intent with expected_sha256 = "00"*32, upload PNG, complete => 400, object gone
+    let fx = fixture(0).await;
+    let mut seeded = intent("sha", "uploads/sha.txt", 5, forge_auth::unix_now() + 600);
+    seeded.expected_sha256 = Some("0".repeat(64));
+    fx.metadata.create_upload_intent(seeded).await.unwrap();
+    fx.objects.put(PutObject { key: ObjectKey::new("uploads/sha.txt").unwrap(), bytes: b"hello".to_vec().into(), content_type: "text/plain".into() }).await.unwrap();
+    mark_uploaded(&fx, "sha").await;
+    let response = call(&fx.router, "POST", "/admin/files/sha/complete", &fx.session, Value::Null).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(fx.objects.deletes.lock().unwrap().contains(&"uploads/sha.txt".into()));
 }
 ```
 
@@ -419,7 +459,7 @@ Expected: FAIL — second call returns 400.
 
 - [ ] **Step 3: Implement**
 
-In `complete_upload`: load intent; enforce owner; when `tenant_scope(&user, state.tenant_scoped)?` is `Some(tenant)`, require `intent.tenant_id == tenant`; if `phase == Completed`, load the `file_id` record, return 404 when it is missing or soft-deleted, return 200 with it when present, and return 409 when a legacy completed intent has no `file_id`; allow `Pending` (direct) and `Uploaded` (proxy); read `expected_sha256` from the intent (remove the query extractor); set `tenant_id` on `FileRecord` from the intent. In `PgFileStore::complete_upload_intent`, bind `file_id = record.id` in the intent update and accept both phases. When the transaction reports "not completed" (the concurrent-complete race), re-load the intent and return the existing record if it is now completed, otherwise propagate the error. Update/remove the `hash_mismatch_query_rejected` test in favour of the intent-based test.
+In `complete_upload`: load intent; enforce owner; when `tenant_scope(&user, state.tenant_scoped)?` is `Some(tenant)`, require `intent.tenant_id == tenant`; if `phase == Completed`, load the `file_id` record, return 404 when it is missing or soft-deleted, return 200 with it when present, and return 409 when a legacy completed intent has no `file_id`; allow `Pending` (direct) and `Uploaded` (proxy); read `expected_sha256` from the intent (remove the query extractor); set `tenant_id` on `FileRecord` from the intent. In `PgFileStore::complete_upload_intent`, bind `file_id = record.id` in the intent update and accept both phases. When the transaction reports "not completed" (the concurrent-complete race), re-load the intent and return the existing record if it is now completed, otherwise propagate the error. Update/remove the `hash_mismatch_query_rejected` test in favour of the intent-based test, and migrate `upload_intents.rs:877 already_completed_intent_rejected`（现断言第二次 400）to assert 200 with the same `data.id`.
 
 - [ ] **Step 4: Run tests**
 
@@ -446,6 +486,7 @@ git commit -m "feat(storage): idempotent completion with declared hash"
 - Modify: `crates/modules/forge-module-storage/src/routes.rs`
 - Modify: `crates/modules/forge-module-storage/src/lib.rs`
 - Test: `crates/modules/forge-module-storage/tests/object_routes.rs`
+- Test: `crates/modules/forge-module-storage/tests/upload_failures.rs`
 
 **Interfaces:**
 - Consumes: Task 4 `FileListQuery`, `mark_deleted`.
@@ -453,17 +494,34 @@ git commit -m "feat(storage): idempotent completion with declared hash"
 
 - [ ] **Step 1: Write failing tests**
 
+新增测试辅助：`record_in(tenant, id, key)`、`put_object(&objects, key, bytes, content_type)`。
+
 ```rust
 #[tokio::test]
 async fn access_all_does_not_cross_tenants() {
-    // Extend the fixture users with AttrMap::new().set("tenant", "tenant-a" | "tenant-b").
-    // alice(tenant-a, storage.access.all), bob(tenant-b); insert one record per tenant
-    // alice list => only tenant-a; download tenant-b id => 404
+    // fixture 扩展：alice attrs tenant=a 且授予 storage.access.all；bob attrs tenant=b。
+    let fx = fixture().await;
+    fx.metadata.insert(record_in("tenant-a", "f-a", "uploads/f-a.png")).await.unwrap();
+    fx.metadata.insert(record_in("tenant-b", "f-b", "uploads/f-b.png")).await.unwrap();
+    let list = body_json(call(&fx.router, "GET", "/admin/files", &fx.session, Value::Null).await).await;
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["data"][0]["id"], "f-a");
+    let denied = call(&fx.router, "GET", "/admin/files/f-b/download", &fx.session, Value::Null).await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn delete_is_soft_and_hides_the_file() {
-    // delete => list total 0, download 404, metadata row still has deleted_at
+    let fx = fixture().await;
+    put_object(&fx.objects, "uploads/f1.png", b"payload", "image/png").await;
+    fx.metadata.insert(record_in("default", "f1", "uploads/f1.png")).await.unwrap();
+    let deleted = call(&fx.router, "DELETE", "/admin/files/f1", &fx.session, Value::Null).await;
+    assert_eq!(deleted.status(), StatusCode::OK);
+    let row = fx.metadata.get("f1".into()).await.unwrap().unwrap();
+    assert!(row.deleted_at_unix.is_some());
+    assert_eq!(fx.objects.delete_count(), 0, "soft delete must not touch the object");
+    let download = call(&fx.router, "GET", "/admin/files/f1/download", &fx.session, Value::Null).await;
+    assert_eq!(download.status(), StatusCode::NOT_FOUND);
 }
 ```
 
@@ -474,7 +532,11 @@ Expected: FAIL — tenant filter missing.
 
 - [ ] **Step 3: Implement**
 
-`tenant_scope(&user, state.tenant_scoped)` replaces the T5 placeholder in `list_files`: it drives `FileListQuery.tenant_id`, owner filter (`None` when `storage.access.all`), `q`, `limit`, `offset`; keep response shape. `can_access` becomes tenant check + (access.all | owner). `download_file` 404s on `deleted_at_unix.is_some()`. `delete_file` calls `mark_deleted(now)` instead of deleting bytes. Replace `delete_missing_object_still_removes_metadata_and_audits` with a soft-delete assertion (metadata row remains with `deleted_at_unix`, object untouched). Add `tenant_id` / `deleted_at_unix` read-only fields to the `storage.files` resource spec.
+`tenant_scope(&user, state.tenant_scoped)` replaces the T5 placeholder in `list_files`: it drives `FileListQuery.tenant_id`, owner filter (`None` when `storage.access.all`), `q`, `limit`, `offset`; keep response shape. `can_access` becomes tenant check + (access.all | owner). `download_file` 404s on `deleted_at_unix.is_some()`. `delete_file` calls `mark_deleted(now)` instead of deleting bytes.
+
+不修改 `AdminResourceSpec`（不把 `tenant_id` / `deleted_at_unix` 加进 `storage.files`）：那会改变 `/admin/meta` 的 `artifact_checksum`，触发前端 schema drift 并让所有写请求 409；这些字段只出现在文件 API 响应。
+
+改写三条既有测试：`upload_failures.rs:265 delete_missing_object_still_removes_metadata_and_audits`（改为记录仍在、对象未删）、`object_routes.rs:349 delete_uses_recorded_backend_after_authz`（`delete_count()==0`，改断言 `deleted_at_unix`），以及新增的租户/软删除用例。
 
 - [ ] **Step 4: Run tests**
 
@@ -542,6 +604,7 @@ git commit -m "feat(storage): ranged downloads and unicode filenames"
 ### Task 9: Intent reaper and trash purge jobs
 
 **Files:**
+- Modify: `crates/modules/forge-module-storage/Cargo.toml`（`forge-jobs = { workspace = true }`）
 - Create: `crates/modules/forge-module-storage/src/jobs.rs`
 - Modify: `crates/modules/forge-module-storage/src/routes.rs`
 - Modify: `crates/modules/forge-module-storage/src/lib.rs`
@@ -550,23 +613,29 @@ git commit -m "feat(storage): ranged downloads and unicode filenames"
 - Test: `crates/modules/forge-module-storage/tests/upload_failures.rs`
 
 **Interfaces:**
-- Produces: `pub const REAP_INTENTS_JOB: &str = "storage.reap_upload_intents"`；`pub const PURGE_DELETED_JOB: &str = "storage.purge_deleted"`；`pub struct ReapUploadIntentsJob`、`pub struct PurgeDeletedFilesJob`（均实现 `JobHandler`，构造参数 `SharedStorage` + `SharedAudit`）；`pub(crate) async fn reap_expired_intents(state: &StorageState) -> Result<ReaperReport, String>`。
+- Produces: `pub const REAP_INTENTS_JOB: &str = "storage.reap_upload_intents"`；`pub const PURGE_DELETED_JOB: &str = "storage.purge_deleted"`；`pub struct ReapUploadIntentsJob`、`pub struct PurgeDeletedFilesJob`（均实现 `JobHandler`，构造参数 `SharedStorage` + `SharedAudit`）；`pub(crate) struct ReaperReport { pub intents: usize, pub objects_deleted: usize, pub object_errors: usize }`；`pub(crate) async fn reap_expired_intents(state: &StorageState) -> Result<ReaperReport, String>`。
 
 - [ ] **Step 1: Write failing tests**
+
+新增测试辅助：`put_object` 复用上一处的 helper；`Fixture` 增加 `storage: SharedStorage` 字段。imports 需含 `forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal}` 与 `forge_kernel::context::ExecutionContext`。
 
 ```rust
 #[tokio::test]
 async fn purge_job_removes_soft_deleted_objects_and_rows() {
+    let fx = fixture(0).await; // Fixture 需新增 `storage: SharedStorage` 字段
     let id = "deleted-1";
     let key = ObjectKey::new("objects/deleted.png").unwrap();
-    // insert the object plus a record with deleted_at_unix = now - 8 days, then:
+    let mut record = sample_record(id, "objects/deleted.png");
+    record.deleted_at_unix = Some(forge_auth::unix_now() - 8 * 24 * 3600);
+    fx.metadata.insert(record).await.unwrap();
+    fx.objects.put(PutObject { key: key.clone(), bytes: b"payload".to_vec().into(), content_type: "image/png".into() }).await.unwrap();
     let jc = JobContext {
         execution: forge_kernel::context::ExecutionContext::new(),
         job_id: "1".into(),
         attempt: 1,
     };
     let principal = JobPrincipal::anonymous();
-    let job = PurgeDeletedFilesJob::new(state.clone(), audit.clone());
+    let job = PurgeDeletedFilesJob::new(fx.storage.clone(), fx.audit.clone());
     job.invoke(JobInvokeContext {
         job: &jc,
         principal: &principal,
@@ -574,13 +643,23 @@ async fn purge_job_removes_soft_deleted_objects_and_rows() {
     })
     .await
     .unwrap();
-    assert!(objects.head(&key).await.is_err());
-    assert!(metadata.get(id.into()).await.unwrap().is_none());
+    assert!(fx.objects.head(&key).await.is_err());
+    assert!(fx.metadata.get(id.into()).await.unwrap().is_none());
 }
 
 #[tokio::test]
 async fn reaper_job_purges_expired_intents() {
-    // same assertions as the existing route test, through the job
+    let fx = fixture(0).await;
+    fx.metadata.create_upload_intent(intent("exp", "uploads/exp.txt", 3, forge_auth::unix_now() - 10)).await.unwrap();
+    fx.objects.put(PutObject { key: ObjectKey::new("uploads/exp.txt").unwrap(), bytes: b"abc".to_vec().into(), content_type: "text/plain".into() }).await.unwrap();
+    let jc = JobContext { execution: forge_kernel::context::ExecutionContext::new(), job_id: "1".into(), attempt: 1 };
+    let principal = JobPrincipal::anonymous();
+    ReapUploadIntentsJob::new(fx.storage.clone(), fx.audit.clone())
+        .invoke(JobInvokeContext { job: &jc, principal: &principal, payload: json!({}) })
+        .await
+        .unwrap();
+    assert!(fx.objects.head(&ObjectKey::new("uploads/exp.txt").unwrap()).await.is_err());
+    assert!(fx.metadata.get_upload_intent("exp".into()).await.unwrap().is_none());
 }
 ```
 
@@ -591,7 +670,9 @@ Expected: FAIL — job type missing.
 
 - [ ] **Step 3: Implement**
 
-Move the reaper body from `routes.rs` into `jobs.rs`; route keeps permission + audit; the job audits with `Some("system")`. `PurgeDeletedFilesJob` uses `list_deleted_before(now - 7d, limit)`, resolves each record's backend, deletes the object (NotFound ok), then `purge_file`; failures keep the row. Export job types and constants from `lib.rs`. In `wiring/jobs.rs`, add both entries with `.permission("storage.delete")`; when `role_plan.scheduler`, seed `storage.reap.intents.every-5-minutes` (`*/5 * * * *`) and `storage.trash.purge.daily` (`0 4 * * *`) if the id is absent. In `host.rs`, build storage before `wiring::jobs::build` and pass `storage.clone()` + `audit.clone()`.
+在 `crates/modules/forge-module-storage/Cargo.toml` 增加 `forge-jobs = { workspace = true }`（`JobHandler` 来源；`forge-kernel` 已有，测试可用 `ExecutionContext`）。
+
+Move the reaper body from `routes.rs` into `jobs.rs`; route keeps permission + audit; the job audits with `Some("system")`. `PurgeDeletedFilesJob` uses `list_deleted_before(now - 7d, limit)`, resolves each record's backend, deletes the object (NotFound ok), then `purge_file`; failures keep the row. Export job types and constants from `lib.rs`. In `wiring/jobs.rs`, add both entries with `.permission("storage.delete")`（调度入队无 actor，worker 以 `*` 主体执行，不会被拒）; when `role_plan.scheduler`, seed `storage.reap.intents.every-5-minutes` (`*/5 * * * *`) and `storage.trash.purge.daily` (`0 4 * * *`) if the id is absent. In `host.rs`, build storage before `wiring::jobs::build` and pass `storage.clone()` + `audit.clone()`.
 
 - [ ] **Step 4: Run tests**
 
@@ -617,10 +698,10 @@ git commit -m "feat(storage): scheduled intent reaping and trash purge"
 - Modify: `apps/forge-admin/web/src/admin/modules/storage/types.ts`
 - Modify: `apps/forge-admin/web/src/admin/modules/integrations/model.ts`
 - Create: `apps/forge-admin/web/src/admin/modules/storage/upload.ts`
-- Modify: `apps/forge-admin/web/src/admin/shell/admin-api.ts`
+- Modify: `apps/forge-admin/web/src/core/http/admin-api.ts`
 - Modify: `apps/forge-admin/web/src/pages/files.tsx`
-- Modify: `apps/forge-admin/web/src/admin/shell/i18n/zh-CN.ts`
-- Modify: `apps/forge-admin/web/src/admin/shell/i18n/en-US.ts`
+- Modify: `apps/forge-admin/web/src/core/platform/i18n/zh-CN.ts`
+- Modify: `apps/forge-admin/web/src/core/platform/i18n/en-US.ts`
 - Test: `apps/forge-admin/web/tests/pages/files-upload.test.tsx`
 - Test: `apps/forge-admin/web/tests/admin/storage-upload.test.ts`
 
@@ -628,22 +709,23 @@ git commit -m "feat(storage): scheduled intent reaping and trash purge"
 - Consumes: Task 5 upload-url response.
 - Produces:
   - `type UploadDelivery = "direct" | "api_proxy"`；`StorageCapabilities.upload_mode: UploadDelivery`
-  - `resolveUploadTarget(baseUrl: string, upload: { delivery: string; url: string; method?: string }): { url: string; method: string }`
+  - `resolveUploadTarget(baseUrl: string, upload: { delivery: string; url: string; method?: string; headers?: Record<string,string> }): { url: string; method: string; headers: Record<string,string> }`
   - `uploadWithProgress(target: { url: string; method: string; headers: Record<string,string> }, file: File, onProgress: (ratio: number) => void): { promise: Promise<void>; abort: () => void }`
-  - `describeUploadFailure(delivery: string, status: number): "files.uploadCorsHint" | "files.uploadFailed"`
+  - `describeUploadFailure(delivery: string, failure: { status: number; aborted: boolean }): "files.uploadCancelled" | "files.uploadCorsHint" | "files.uploadFailed"`
 
 - [ ] **Step 1: Write failing tests**
 
 ```ts
 it("resolves direct uploads without the admin base", () => {
-  expect(resolveUploadTarget("/api", { delivery: "direct", url: "https://cdn.example.com/k?x=1", method: "PUT" }))
-    .toEqual({ url: "https://cdn.example.com/k?x=1", method: "PUT" });
+  expect(resolveUploadTarget("/api", { delivery: "direct", url: "https://cdn.example.com/k?x=1", method: "PUT", headers: { "content-type": "image/png" } }))
+    .toEqual({ url: "https://cdn.example.com/k?x=1", method: "PUT", headers: { "content-type": "image/png" } });
 });
 
 it("maps network failures to the CORS hint for direct uploads", () => {
-  expect(describeUploadFailure("direct", 0)).toBe("files.uploadCorsHint");
-  expect(describeUploadFailure("api_proxy", 0)).toBe("files.uploadFailed");
-  expect(describeUploadFailure("direct", 403)).toBe("files.uploadFailed");
+  expect(describeUploadFailure("direct", { status: 0, aborted: false })).toBe("files.uploadCorsHint");
+  expect(describeUploadFailure("api_proxy", { status: 0, aborted: false })).toBe("files.uploadFailed");
+  expect(describeUploadFailure("direct", { status: 403, aborted: false })).toBe("files.uploadFailed");
+  expect(describeUploadFailure("direct", { status: 0, aborted: true })).toBe("files.uploadCancelled");
 });
 
 it("reports progress and resolves on 2xx", async () => {
@@ -667,7 +749,7 @@ it("reports progress and resolves on 2xx", async () => {
 });
 ```
 
-Update `files-upload.test.tsx`: remove `file_upload_rejects_unknown_delivery`; change `file_upload_resolves_api_proxy_against_admin_base` to expect `{ url: "/api/files/upload?token=abc", method: "PUT" }`; assert direct resolution; mock `uploadWithProgress` resolving.
+Update `files-upload.test.tsx`: remove `file_upload_rejects_unknown_delivery`；`file_upload_resolves_api_proxy_against_admin_base` 改为期望 `{ url: "/api/files/upload?token=abc", method: "PUT", headers: { "content-type": "image/png" } }`；assert direct resolution；mock `uploadWithProgress` resolving。
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -676,7 +758,7 @@ Expected: FAIL — direct now resolves / helper missing.
 
 - [ ] **Step 3: Implement**
 
-Update types and `resolveUploadTarget` (direct returns absolute URL; api_proxy prefixes `client.baseUrl`). Add `upload.ts` with XHR progress/abort and `describeUploadFailure`. Update `adminApi.createUploadUrl` response type (`delivery`, `method`) and drop the `expectedSha256` argument from `completeUpload`. In `files.tsx`, replace `fetch` with `uploadWithProgress`, track `progress`/`abortRef`, render a progress bar and cancel button, map errors through `describeUploadFailure`. Add i18n keys `files.uploadCorsHint`, `files.uploadFailed`, `files.uploadProgress`, `files.cancelUpload` in both locales.
+Update types and `resolveUploadTarget`（direct 返回绝对 URL，api_proxy 前缀 `client.baseUrl`，两者都透传 `headers`）。Add `upload.ts` with XHR progress/abort（abort 时 reject `{ status: 0, aborted: true }`）and `describeUploadFailure`. Update `adminApi.createUploadUrl` response type (`delivery`, `method`, `headers`) and drop the `expectedSha256` argument from `completeUpload`. In `files.tsx`, replace `fetch` with `uploadWithProgress`, track `progress`/`abortRef`, render a progress bar and cancel button, map errors through `describeUploadFailure`. Add i18n keys `files.uploadCorsHint`, `files.uploadFailed`, `files.uploadProgress`, `files.cancelUpload`, `files.uploadCancelled` in both locales.
 
 - [ ] **Step 4: Run tests and typecheck**
 

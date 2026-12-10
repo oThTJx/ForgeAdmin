@@ -1,5 +1,30 @@
 # Forge Platform Design And Plans
 
+## Current Program (2026-12-10, parallel track A) — Jobs reliability
+
+Execution safety lands before run history and transactional enqueue. Plan A
+replaces minute matching with durable `next_fire_at` scheduling and fences every
+delivery with a lease token + delivery cap.
+
+The 2026-12-10 Jobs and AI assistant programs are independent parallel tracks;
+each can be approved and implemented on its own.
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| A | Durable scheduler + delivery fencing | [design](specs/2026-12-10-jobs-reliability-design.md) | [plan](plans/2026-12-10-jobs-execution-safety.md) | **Reviewed** — design resolutions applied; awaiting implementation |
+| B | Job run history + operability | same design, §9 | to be written after A | Planned |
+| C | Transactional enqueue via outbox | same design, §10 | to be written after A | Planned |
+
+## Current Program (2026-12-10, parallel track B) — AI assistant hardening
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| — | Assistant correctness (Phase 0) | [design](specs/2026-12-10-ai-assistant-hardening-design.md) | [plan](plans/2026-12-10-ai-assistant-hardening-phase0.md) | **Draft, independently reviewed** — awaiting implementation approval |
+
+Phase 1 (gateway retry/conformance, approval TOCTOU, KB tenant/UTF-8,
+security/ops) and Phase 2 (store seams, LISTEN streams, product UX) get
+separate plans after Phase 0 lands.
+
 ## Current Program (2026-12-09) — AI runtime convergence
 
 Three converged tracks replaced the old AI policy and assistant loop while
@@ -41,6 +66,7 @@ Program order and the single-contract rule live in the
 
 ## Current Design
 
+- [AI Assistant Hardening](specs/2026-12-10-ai-assistant-hardening-design.md)
 - [Unified Model Gateway](specs/2026-12-09-unified-ai-model-gateway-design.md)
 - [Module Boundary Unification](specs/2026-12-09-module-boundary-unification-design.md)
 - [AI Assistant Runtime Completion](specs/2026-12-09-ai-assistant-runtime-completion-design.md)

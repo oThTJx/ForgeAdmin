@@ -102,6 +102,7 @@ entries unreadable.
 | `FORGE_CACHE_NAMESPACE` | `forge` | Cache key namespace |
 | `FORGE_EVENT_RELAY_BATCH` | `100` | Outbox relay batch size; must be positive |
 | `FORGE_JOB_IDLE_MS` | `1000` | Worker idle delay; must be positive |
+| `FORGE_JOB_CONCURRENCY` | `1` | Concurrent in-flight jobs per worker process (1–64). Raise for I/O-bound handlers; keep `1` when handlers assume serialization |
 | `FORGE_WORKER_PROBE_PATH` | `.dev/worker.probe` | Worker liveness probe file (mtime / JSON `ok`) |
 
 PostgreSQL remains the authority for users, permissions, sessions, jobs, runs,
