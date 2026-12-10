@@ -16,7 +16,14 @@ import { useMenus } from "@/runtime/menu-context";
 import { componentRegistry } from "@/runtime/registry";
 import { pageArchetype } from "@/runtime/page-archetypes";
 import { retryComponent } from "@/runtime/lazy-page";
-import { addVisit, isPaneMounted, pruneVisits } from "@/runtime/tab-visits";
+import {
+  addVisit,
+  isPaneMounted,
+  MAX_OPEN_TABS,
+  mostRecent,
+  pruneVisits,
+  type TabVisits,
+} from "@/runtime/tab-visits";
 import { TabActiveContext, useTabs, type AppTab } from "@/runtime/tab-context";
 import { IframePane } from "./IframePane";
 import { TabErrorBoundary } from "./TabErrorBoundary";
@@ -125,7 +132,7 @@ export function TabKeepAlive() {
   const { flat, error, loading, reload } = useMenus();
   const { tabs, active, remountKeys, refreshTab } = useTabs();
   const { t } = useTranslation();
-  const [visited, setVisited] = useState<Set<string>>(() => new Set());
+  const [visited, setVisited] = useState<TabVisits>(() => []);
 
   useEffect(() => {
     setVisited((previous) => addVisit(previous, active));
@@ -134,6 +141,11 @@ export function TabKeepAlive() {
   useEffect(() => {
     setVisited((previous) => pruneVisits(previous, tabs.map((tab) => tab.path)));
   }, [tabs]);
+
+  const mountable = useMemo(
+    () => mostRecent(visited, active, MAX_OPEN_TABS),
+    [active, visited],
+  );
 
   // First boot without a cached menu tree: keep the page chrome and show a
   // page-shaped skeleton instead of a blocking full-area spinner.
@@ -196,6 +208,8 @@ export function TabKeepAlive() {
         // Restored tabs stay unmounted until first activation, so they do not
         // fire data requests on boot.
         if (!isPaneMounted(visited, tab.path, active)) return null;
+        // Soft cap: only the most recent N visited panes stay mounted.
+        if (!isActive && !mountable.has(tab.path)) return null;
         return (
           <KeepAlivePane
             key={tab.path}

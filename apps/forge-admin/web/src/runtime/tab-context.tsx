@@ -29,6 +29,12 @@ import {
   syncTabsMeta,
   type AppTab,
 } from "@/runtime/tabs-meta";
+import {
+  addVisit,
+  evictLeastRecentTabs,
+  MAX_OPEN_TABS,
+  type TabVisits,
+} from "@/runtime/tab-visits";
 
 export type { AppTab };
 
@@ -134,9 +140,23 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [tabs, setTabs] = useState<AppTab[]>([]);
   const [remountKeys, setRemountKeys] = useState<Record<string, number>>({});
+  const [activationOrder, setActivationOrder] = useState<TabVisits>(() => []);
+  const activationOrderRef = useRef<TabVisits>([]);
+  activationOrderRef.current = activationOrder;
   const tabsHydrated = useRef(false);
   const currentPath = useRef(location.pathname);
   currentPath.current = location.pathname;
+
+  const capTabs = useCallback(
+    (next: AppTab[], activePath = location.pathname) =>
+      evictLeastRecentTabs(
+        next,
+        activationOrderRef.current,
+        activePath,
+        MAX_OPEN_TABS,
+      ),
+    [location.pathname],
+  );
 
   const homePath = useMemo(() => {
     if (tree?.length) {
@@ -156,6 +176,10 @@ export function TabProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    setActivationOrder((previous) => addVisit(previous, location.pathname));
+  }, [location.pathname]);
+
+  useEffect(() => {
     if (tabsHydrated.current || flat === null || flat.length === 0) return;
     tabsHydrated.current = true;
     const home = homeTab(homePath, flat);
@@ -163,8 +187,13 @@ export function TabProvider({ children }: { children: ReactNode }) {
     const restored = readStoredTabPaths()
       .map((path) => resolveTab(path, flat, homePath))
       .filter((tab): tab is AppTab => tab !== null && tab.path !== home.path);
-    setTabs(mergeFixedTabs([home, ...restored.slice(0, MAX_RESTORED_TABS - 1)], fixed));
-  }, [flat, homePath]);
+    setTabs(
+      capTabs(
+        mergeFixedTabs([home, ...restored.slice(0, MAX_RESTORED_TABS - 1)], fixed),
+        home.path,
+      ),
+    );
+  }, [capTabs, flat, homePath]);
 
   useEffect(() => {
     if (!tabsHydrated.current) return;
@@ -177,9 +206,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
     setTabs((previous) => {
       const retained = retainAllowedTabs(previous, allowed);
       const synced = syncTabsMeta(retained, flat, homePath);
-      return mergeFixedTabs(synced, fixedTabsFromFlat(flat, homePath));
+      return capTabs(mergeFixedTabs(synced, fixedTabsFromFlat(flat, homePath)));
     });
-  }, [flat, homePath]);
+  }, [capTabs, flat, homePath]);
 
   useEffect(() => {
     if (flat === null || flat.length === 0) return;
@@ -204,10 +233,10 @@ export function TabProvider({ children }: { children: ReactNode }) {
       if (prev.some((t) => t.path === next.path)) return prev;
       const home = homeTab(homePath, flat);
       const base = prev.some((t) => t.path === home.path) ? prev : [home, ...prev];
-      if (base.some((t) => t.path === next.path)) return base;
-      return [...base, next];
+      if (base.some((t) => t.path === next.path)) return capTabs(base, next.path);
+      return capTabs([...base, next], next.path);
     });
-  }, [flat, homePath, location.pathname, location.search, navigate]);
+  }, [capTabs, flat, homePath, location.pathname, location.search, navigate]);
 
   const openTab = useCallback(
     (path: string) => {
