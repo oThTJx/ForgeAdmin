@@ -1,21 +1,23 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { mergeConfig } from "vite";
 import { defineConfig } from "vitest/config";
 
-const rootDir = path.dirname(fileURLToPath(import.meta.url));
+import viteConfig from "./vite.config";
 
-export default defineConfig({
-  resolve: {
-    alias: {
-      "@": path.resolve(rootDir, "src"),
+/**
+ * The test run reuses the app's Vite config (alias, React plugin) instead of
+ * restating it. Only the test-specific knobs live here, so a change to the
+ * build pipeline cannot silently diverge from what the suites run under.
+ */
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      environment: "jsdom",
+      include: ["tests/**/*.{test,spec}.{ts,tsx}"],
+      setupFiles: ["tests/setup.ts"],
+      // Windows dev boxes with the full stack running collect/execute slowly;
+      // jsdom + antd mounts regularly exceed the 5s default under full-suite load.
+      testTimeout: 30_000,
     },
-  },
-  test: {
-    environment: "jsdom",
-    include: ["tests/**/*.{test,spec}.{ts,tsx}"],
-    setupFiles: ["tests/setup.ts"],
-    // Windows dev boxes with the full stack running collect/execute slowly;
-    // jsdom + antd mounts regularly exceed the 5s default under full-suite load.
-    testTimeout: 30_000,
-  },
-});
+  }),
+);
