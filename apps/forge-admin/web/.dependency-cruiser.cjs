@@ -60,9 +60,11 @@ module.exports = {
     {
       name: "meta-thin",
       severity: "warn",
-      comment: "A page's meta.ts describes the page; it must not pull in UI code.",
+      // A meta.ts describes a page: key, archetype and a loader. It may name its
+      // own page (a dynamic import, so no eager cost) but must never pull UI in.
+      comment: "A page's meta.ts must not import UI, layout or app code.",
       from: { path: "^src/modules/.*/meta\\.ts$" },
-      to: { pathNot: "^src/core/page-meta\\.ts$" },
+      to: { path: "^src/(ui|layout|app)/" },
     },
     {
       name: "ui-no-above",
