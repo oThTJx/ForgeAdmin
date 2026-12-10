@@ -45,6 +45,9 @@ pub enum WebError {
     #[error("unavailable: {0}")]
     Unavailable(String),
 
+    #[error("bad gateway: {0}")]
+    BadGateway(String),
+
     #[error("internal: {0}")]
     Internal(String),
 }
@@ -63,6 +66,7 @@ impl WebError {
             Self::RequestTimeout(_) => StatusCode::REQUEST_TIMEOUT,
             Self::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::BadGateway(_) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -83,6 +87,7 @@ impl WebError {
             Self::RequestTimeout(_) => "request_timeout",
             Self::GatewayTimeout(_) => "gateway_timeout",
             Self::Unavailable(_) => "unavailable",
+            Self::BadGateway(_) => "bad_gateway",
             Self::Internal(_) => "internal",
         }
     }

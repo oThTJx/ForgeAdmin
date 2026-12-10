@@ -1,6 +1,7 @@
 //! Tencent Cloud SMS verification delivery.
 
 use crate::clock::{unix_now, utc_date};
+use crate::http_body::bounded_body;
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
@@ -19,7 +20,7 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 type HmacSha256 = Hmac<Sha256>;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TencentSmsConfig {
     secret_id: String,
     secret_key: String,
@@ -29,6 +30,22 @@ pub struct TencentSmsConfig {
     template_param_index: usize,
     region: String,
     endpoint: Url,
+}
+
+impl std::fmt::Debug for TencentSmsConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TencentSmsConfig")
+            .field("secret_id", &self.secret_id)
+            .field("secret_key", &"[redacted]")
+            .field("sdk_app_id", &self.sdk_app_id)
+            .field("sign_name", &self.sign_name)
+            .field("template_id", &self.template_id)
+            .field("template_param_index", &self.template_param_index)
+            .field("region", &self.region)
+            .field("endpoint", &self.endpoint.as_str())
+            .finish()
+    }
 }
 
 impl TencentSmsConfig {
@@ -184,15 +201,9 @@ impl VerificationDelivery for TencentSmsClient {
                 VerificationDeliveryError::OutcomeUnknown(format!("tencent transport: {error}"))
             })?;
             let status = response.status();
-            let bytes = response
-                .bytes()
+            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
                 .await
-                .map_err(|error| VerificationDeliveryError::OutcomeUnknown(error.to_string()))?;
-            if bytes.len() > MAX_RESPONSE_BYTES {
-                return Err(VerificationDeliveryError::OutcomeUnknown(
-                    "tencent response exceeded 64 KiB".into(),
-                ));
-            }
+                .map_err(VerificationDeliveryError::OutcomeUnknown)?;
             let payload: TencentEnvelope =
                 serde_json::from_slice(&bytes).unwrap_or_else(|_| TencentEnvelope {
                     response: TencentResponse {

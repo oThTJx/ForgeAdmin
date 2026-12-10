@@ -1,6 +1,7 @@
 //! Aliyun Dysmsapi OpenAPI V3 verification delivery.
 
 use crate::clock::{unix_now, utc_timestamp};
+use crate::http_body::bounded_body;
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
@@ -19,7 +20,7 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 type HmacSha256 = Hmac<Sha256>;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AliyunSmsConfig {
     access_key_id: String,
     access_key_secret: String,
@@ -28,6 +29,21 @@ pub struct AliyunSmsConfig {
     template_param_key: String,
     region: String,
     endpoint: Url,
+}
+
+impl std::fmt::Debug for AliyunSmsConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AliyunSmsConfig")
+            .field("access_key_id", &self.access_key_id)
+            .field("access_key_secret", &"[redacted]")
+            .field("sign_name", &self.sign_name)
+            .field("template_code", &self.template_code)
+            .field("template_param_key", &self.template_param_key)
+            .field("region", &self.region)
+            .field("endpoint", &self.endpoint.as_str())
+            .finish()
+    }
 }
 
 impl AliyunSmsConfig {
@@ -191,15 +207,9 @@ impl VerificationDelivery for AliyunSmsClient {
                 VerificationDeliveryError::OutcomeUnknown(format!("aliyun transport: {error}"))
             })?;
             let status = response.status();
-            let bytes = response
-                .bytes()
+            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
                 .await
-                .map_err(|error| VerificationDeliveryError::OutcomeUnknown(error.to_string()))?;
-            if bytes.len() > MAX_RESPONSE_BYTES {
-                return Err(VerificationDeliveryError::OutcomeUnknown(
-                    "aliyun response exceeded 64 KiB".into(),
-                ));
-            }
+                .map_err(VerificationDeliveryError::OutcomeUnknown)?;
             let payload: AliyunResponse =
                 serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
                     code: if status.is_success() {

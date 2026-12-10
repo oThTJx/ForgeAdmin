@@ -18,6 +18,7 @@ default = [
     "orders",
     "crm",
     "member",
+    "module-ai",
     "module-payment",
     "payment-wechat",
     "payment-alipay",

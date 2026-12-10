@@ -202,3 +202,10 @@ fn rejects_out_of_range_template_param_index() {
     .unwrap_err();
     assert!(error.contains("template_param_index"));
 }
+
+#[test]
+fn debug_redacts_secret_key() {
+    let debug = format!("{:?}", config("https://example.com".into()));
+    assert!(!debug.contains("test-secret-key"));
+    assert!(debug.contains("redacted"));
+}

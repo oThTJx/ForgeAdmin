@@ -53,19 +53,21 @@ pub async fn smtp_from_row(
         from,
         tls,
         reply_to,
-        connection_timeout: Duration::from_secs(
-            config
-                .get("connection_timeout_seconds")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(10),
-        ),
-        timeout: Duration::from_secs(
-            config
-                .get("timeout_seconds")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(20),
-        ),
+        connection_timeout: Duration::from_secs(positive_timeout(
+            config,
+            "connection_timeout_seconds",
+            10,
+        )?),
+        timeout: Duration::from_secs(positive_timeout(config, "timeout_seconds", 20)?),
     })
+}
+
+fn positive_timeout(config: &Value, field: &str, default: u64) -> Result<u64, String> {
+    match config.get(field).and_then(Value::as_u64) {
+        Some(0) => Err(format!("smtp.{field} must be > 0")),
+        Some(value) => Ok(value),
+        None => Ok(default),
+    }
 }
 
 pub async fn build_s3_from_vault(

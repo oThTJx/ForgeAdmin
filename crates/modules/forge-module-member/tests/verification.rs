@@ -47,6 +47,14 @@ fn code_and_destination_digests_depend_on_pepper() {
     );
 }
 
+#[test]
+fn verification_secret_debug_does_not_expose_hmac_key() {
+    let secret = VerificationSecret::new(b"super-secret-pepper");
+    let debug = format!("{secret:?}");
+    assert!(!debug.contains("super-secret-pepper"));
+    assert!(debug.contains("redacted"));
+}
+
 #[tokio::test]
 async fn wrong_code_uses_one_attempt_and_fifth_deletes_challenge() {
     let secret = VerificationSecret::new(b"verification-test-pepper");

@@ -228,7 +228,7 @@ needs `module-assistant` **and** a Profile that enables
 | Product distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
 | Product mall | `module-mall` | Enable distribution and mall in a Bundle |
 | Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
-| Unified AI gateway Module | `module-ai` | Enable `forge.module.ai`; slim `[ai]` |
+| Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
 | Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |

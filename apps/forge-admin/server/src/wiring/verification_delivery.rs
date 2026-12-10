@@ -111,6 +111,7 @@ impl VerificationDelivery for PolicyVerificationDelivery {
                         self.channel,
                         &destination,
                         &request.code,
+                        request.expires_in_secs,
                         now,
                     )
                     .await

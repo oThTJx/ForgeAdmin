@@ -35,7 +35,7 @@ impl SmtpTls {
 }
 
 /// Host-facing SMTP settings (no secrets logged).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SmtpConfig {
     pub host: String,
     pub port: u16,
@@ -46,6 +46,23 @@ pub struct SmtpConfig {
     pub reply_to: Option<Mailbox>,
     pub connection_timeout: Duration,
     pub timeout: Duration,
+}
+
+impl std::fmt::Debug for SmtpConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SmtpConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .field("from", &self.from)
+            .field("tls", &self.tls)
+            .field("reply_to", &self.reply_to)
+            .field("connection_timeout", &self.connection_timeout)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 impl SmtpConfig {

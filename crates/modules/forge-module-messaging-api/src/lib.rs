@@ -338,13 +338,26 @@ pub enum VerificationDeliveryMode {
     Test,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct VerificationRequest {
     pub channel: VerificationChannel,
     pub challenge_key: String,
     pub destination: String,
     pub code: String,
     pub expires_in_secs: u64,
+}
+
+impl std::fmt::Debug for VerificationRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VerificationRequest")
+            .field("channel", &self.channel)
+            .field("challenge_key", &self.challenge_key)
+            .field("destination", &self.destination)
+            .field("code", &"[REDACTED]")
+            .field("expires_in_secs", &self.expires_in_secs)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

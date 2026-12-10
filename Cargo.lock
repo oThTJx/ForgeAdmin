@@ -2018,7 +2018,9 @@ dependencies = [
 name = "forge-messaging-sms"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "forge-module-messaging-api",
+ "futures-util",
  "hex",
  "hmac 0.12.1",
  "reqwest 0.12.28",

@@ -21,3 +21,21 @@ fn smtp_config_has_bounded_timeouts_and_optional_reply_to() {
 fn plaintext_tls_mode_is_not_available() {
     assert!(SmtpTls::parse("none").is_err());
 }
+
+#[test]
+fn debug_redacts_smtp_password() {
+    let config = SmtpConfig {
+        host: "smtp.example.com".into(),
+        port: 587,
+        username: Some("user".into()),
+        password: Some("smtp-password".into()),
+        from: "noreply@example.com".into(),
+        tls: SmtpTls::StartTls,
+        reply_to: None,
+        connection_timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(20),
+    };
+    let debug = format!("{config:?}");
+    assert!(!debug.contains("smtp-password"));
+    assert!(debug.contains("redacted"));
+}

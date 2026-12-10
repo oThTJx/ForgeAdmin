@@ -9,8 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
-const TEST_MESSAGE_TTL_SECS: u64 = 300;
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerificationPolicy {
     pub channel: VerificationChannel,
@@ -105,6 +103,7 @@ pub trait VerificationTestInbox: Send + Sync {
         channel: VerificationChannel,
         destination: &str,
         code: &str,
+        expires_in_secs: u64,
         now: u64,
     ) -> Result<String, String>;
     async fn list(&self, now: u64) -> Result<Vec<VerificationTestMessage>, String>;
@@ -146,6 +145,7 @@ impl VerificationTestInbox for MemoryVerificationTestInbox {
         channel: VerificationChannel,
         destination: &str,
         code: &str,
+        expires_in_secs: u64,
         now: u64,
     ) -> Result<String, String> {
         let id = Uuid::new_v4().to_string();
@@ -163,7 +163,7 @@ impl VerificationTestInbox for MemoryVerificationTestInbox {
                     challenge_key: challenge_key.to_string(),
                     channel,
                     destination_masked: mask_destination(channel, destination),
-                    expires_at: now + TEST_MESSAGE_TTL_SECS,
+                    expires_at: now + expires_in_secs,
                     created_at: now,
                     revealed_at: None,
                     revealed_by: None,

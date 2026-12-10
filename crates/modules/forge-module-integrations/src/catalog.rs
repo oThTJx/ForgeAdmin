@@ -396,8 +396,7 @@ pub fn catalog() -> &'static [ProviderDef] {
             title_zh: "腾讯云短信",
             title_en: "Tencent SMS",
             description_zh: "通过腾讯云短信应用发送验证码短信。",
-            description_en:
-                "Sends verification-code SMS through a Tencent Cloud SMS application.",
+            description_en: "Sends verification-code SMS through a Tencent Cloud SMS application.",
             probe_mode: "delivery",
             fields: TENCENT_SMS_FIELDS,
         },

@@ -23,7 +23,9 @@ pub enum VerificationServiceError {
     #[error("{0}")]
     RateLimited(String),
     #[error("{0}")]
-    Delivery(String),
+    DeliveryRejected(String),
+    #[error("{0}")]
+    DeliveryUnavailable(String),
     #[error("{0}")]
     Internal(String),
 }
@@ -100,7 +102,7 @@ impl VerificationService {
             .delivery(channel)
             .select_mode(destination.normalized())
             .await
-            .map_err(|error| VerificationServiceError::Delivery(error.to_string()))?;
+            .map_err(delivery_error)?;
         if mode == VerificationDeliveryMode::Test {
             let identity = MemberIdentity::from_destination(&destination)
                 .map_err(VerificationServiceError::Invalid)?;
@@ -139,11 +141,11 @@ impl VerificationService {
         let receipt = match self.delivery(channel).send(&request).await {
             Ok(receipt) => receipt,
             Err(VerificationDeliveryError::OutcomeUnknown(error)) => {
-                return Err(VerificationServiceError::Delivery(error));
+                return Err(VerificationServiceError::DeliveryUnavailable(error));
             }
             Err(error) => {
                 let _ = self.challenges.delete(channel, &key).await;
-                return Err(VerificationServiceError::Delivery(error.to_string()));
+                return Err(delivery_error(error));
             }
         };
         if let Some(request_id) = receipt.provider_request_id.as_deref() {
@@ -300,6 +302,18 @@ fn service_error(error: VerificationError) -> VerificationServiceError {
         }
         VerificationError::RateLimited(message) => VerificationServiceError::RateLimited(message),
         VerificationError::Store(message) => VerificationServiceError::Internal(message),
+    }
+}
+
+fn delivery_error(error: VerificationDeliveryError) -> VerificationServiceError {
+    match error {
+        VerificationDeliveryError::ProviderRejected { code, request_id } => {
+            let request = request_id
+                .map(|request_id| format!(" request_id={request_id}"))
+                .unwrap_or_default();
+            VerificationServiceError::DeliveryRejected(format!("{code}{request}"))
+        }
+        other => VerificationServiceError::DeliveryUnavailable(other.to_string()),
     }
 }
 

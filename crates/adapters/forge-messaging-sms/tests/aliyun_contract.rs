@@ -166,6 +166,27 @@ async fn server_error_is_outcome_unknown_without_retry() {
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn oversized_response_is_rejected_without_buffering_success_claim() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'x'; 70 * 1024]))
+        .mount(&server)
+        .await;
+    let client = AliyunSmsClient::new(
+        config(server.uri()),
+        reqwest::Client::builder().build().unwrap(),
+    )
+    .unwrap();
+
+    let error = client.send(&request("123456")).await.unwrap_err();
+    assert!(matches!(
+        error,
+        VerificationDeliveryError::OutcomeUnknown(_)
+    ));
+}
+
 #[test]
 fn rejects_missing_template_code() {
     let error = AliyunSmsConfig::try_new(
@@ -179,4 +200,11 @@ fn rejects_missing_template_code() {
     )
     .unwrap_err();
     assert!(error.contains("template_code"));
+}
+
+#[test]
+fn debug_redacts_access_key_secret() {
+    let debug = format!("{:?}", config("https://example.com".into()));
+    assert!(!debug.contains("test-access-secret"));
+    assert!(debug.contains("redacted"));
 }

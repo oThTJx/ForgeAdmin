@@ -75,9 +75,18 @@ impl VerificationCodeGenerator for OsVerificationCodeGenerator {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct VerificationSecret {
     key: [u8; 32],
+}
+
+impl std::fmt::Debug for VerificationSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VerificationSecret")
+            .field("key", &"[redacted]")
+            .finish()
+    }
 }
 
 impl VerificationSecret {

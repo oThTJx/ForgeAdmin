@@ -16,6 +16,24 @@ const listMembers = vi.fn(async ({ start = 0, limit = 20 }) => ({
   })),
   total: 60,
 }));
+const getMember = vi.fn(async (id: string) => ({
+  data: {
+    id,
+    mobile: "13800000001",
+    nickname: "Member 1",
+    status: "active",
+    test_only: false,
+  },
+}));
+const setTestOnly = vi.fn(async (id: string, testOnly: boolean) => ({
+  data: {
+    id,
+    mobile: "13800000001",
+    nickname: "Member 1",
+    status: "active",
+    test_only: testOnly,
+  },
+}));
 
 vi.mock("@/forge-client", () => ({
   client: {
@@ -26,8 +44,8 @@ vi.mock("@/forge-client", () => ({
   adminApi: {
     members: {
       list: (query: { start?: number; limit?: number; q?: string }) => listMembers(query),
-      get: async () => ({ data: null }),
-      setTestOnly: async () => ({ data: null }),
+      get: (id: string) => getMember(id),
+      setTestOnly: (id: string, testOnly: boolean) => setTestOnly(id, testOnly),
     },
   },
 }));
@@ -62,6 +80,8 @@ describe("MembersPage", () => {
 
   beforeEach(() => {
     listMembers.mockClear();
+    getMember.mockClear();
+    setTestOnly.mockClear();
   });
 
   it("loads the requested server page instead of paginating only the first page locally", async () => {
@@ -125,4 +145,29 @@ describe("MembersPage", () => {
 
     expect(listMembers).toHaveBeenCalledTimes(1);
   });
+
+  it(
+    "marks a member as test-only from the detail drawer",
+    async () => {
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <MembersPage />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByText("Member 1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark as test-only" }));
+      await waitFor(() => expect(getMember).toHaveBeenCalledWith("member-1"));
+      await waitFor(() =>
+        expect(setTestOnly).toHaveBeenCalledWith("member-1", true),
+      );
+    },
+    15_000,
+  );
 });

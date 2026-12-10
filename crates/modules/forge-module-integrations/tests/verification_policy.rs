@@ -52,6 +52,7 @@ async fn test_inbox_masks_destination_and_encrypts_code() {
             VerificationChannel::Email,
             "member@example.com",
             "123456",
+            120,
             2_000,
         )
         .await
@@ -59,6 +60,7 @@ async fn test_inbox_masks_destination_and_encrypts_code() {
     let listed = inbox.list(1_999).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].destination_masked, "m***@example.com");
+    assert_eq!(listed[0].expires_at, 2_120);
     assert_eq!(inbox.reveal(&id, 1_999, "admin-1").await.unwrap(), "123456");
     assert!(!format!("{listed:?}").contains("123456"));
     assert_ne!(inbox.ciphertext_for_test(&id).await.unwrap(), b"123456");
@@ -73,6 +75,7 @@ async fn expired_test_messages_are_hidden_and_rejected() {
             VerificationChannel::Sms,
             "+8613900000000",
             "654321",
+            300,
             3_000,
         )
         .await
@@ -90,6 +93,7 @@ async fn deleting_by_challenge_consumes_test_message() {
             VerificationChannel::Sms,
             "+8613900000000",
             "111222",
+            300,
             4_000,
         )
         .await

@@ -1,5 +1,6 @@
 use forge_module_messaging_api::{
     select_verification_delivery, VerificationChannel, VerificationDeliveryMode,
+    VerificationRequest,
 };
 
 #[test]
@@ -8,6 +9,20 @@ fn test_mode_selects_test_delivery() {
         select_verification_delivery(true, &[], "member@example.com"),
         VerificationDeliveryMode::Test
     );
+}
+
+#[test]
+fn verification_request_debug_redacts_the_code() {
+    let request = VerificationRequest {
+        channel: VerificationChannel::Sms,
+        challenge_key: "challenge".into(),
+        destination: "+8613900000000".into(),
+        code: "123456".into(),
+        expires_in_secs: 300,
+    };
+    let debug = format!("{request:?}");
+    assert!(!debug.contains("123456"));
+    assert!(debug.contains("[REDACTED]"));
 }
 
 #[test]

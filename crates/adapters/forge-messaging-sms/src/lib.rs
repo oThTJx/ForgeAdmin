@@ -2,6 +2,7 @@
 
 mod aliyun;
 mod clock;
+mod http_body;
 mod tencent;
 
 pub use aliyun::{AliyunSmsClient, AliyunSmsConfig};

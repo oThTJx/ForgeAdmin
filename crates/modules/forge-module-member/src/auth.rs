@@ -259,8 +259,22 @@ fn verification_web_error(error: VerificationServiceError) -> WebError {
         }
         VerificationServiceError::Forbidden(message) => WebError::Forbidden(message),
         VerificationServiceError::RateLimited(message) => WebError::TooManyRequests(message),
-        VerificationServiceError::Delivery(message) => WebError::Unavailable(message),
+        VerificationServiceError::DeliveryRejected(message) => WebError::BadGateway(message),
+        VerificationServiceError::DeliveryUnavailable(message) => WebError::Unavailable(message),
         VerificationServiceError::Internal(message) => WebError::Internal(message),
+    }
+}
+
+#[cfg(test)]
+mod verification_error_tests {
+    use super::*;
+
+    #[test]
+    fn provider_rejection_maps_to_bad_gateway() {
+        let error = verification_web_error(VerificationServiceError::DeliveryRejected(
+            "provider template rejected".into(),
+        ));
+        assert_eq!(error.status(), http::StatusCode::BAD_GATEWAY);
     }
 }
 

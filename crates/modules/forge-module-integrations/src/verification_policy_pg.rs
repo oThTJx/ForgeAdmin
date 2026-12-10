@@ -83,6 +83,7 @@ impl VerificationTestInbox for PgVerificationTestInbox {
         channel: VerificationChannel,
         destination: &str,
         code: &str,
+        expires_in_secs: u64,
         now: u64,
     ) -> Result<String, String> {
         let id = Uuid::new_v4().to_string();
@@ -94,7 +95,7 @@ impl VerificationTestInbox for PgVerificationTestInbox {
             r#"INSERT INTO forge_verification_test_messages
                  (id, challenge_key, channel, destination_masked, code_ciphertext,
                   expires_at, created_at)
-               VALUES ($1, $2, $3, $4, $5, to_timestamp($6 + 300), to_timestamp($6))
+               VALUES ($1, $2, $3, $4, $5, to_timestamp($6 + $7), to_timestamp($6))
                ON CONFLICT (challenge_key) DO UPDATE SET
                  id = EXCLUDED.id,
                  channel = EXCLUDED.channel,
@@ -111,6 +112,7 @@ impl VerificationTestInbox for PgVerificationTestInbox {
         .bind(mask_destination(channel, destination))
         .bind(ciphertext)
         .bind(now as i64)
+        .bind(expires_in_secs as i64)
         .execute(self.db.pool())
         .await
         .map_err(|error| error.to_string())?;
