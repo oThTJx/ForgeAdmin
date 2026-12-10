@@ -1,4 +1,4 @@
-import { ADMIN_SCHEMA_CHECKSUM } from "@/spec";
+import { ADMIN_SCHEMA_CHECKSUM } from "@/spec/checksum";
 import { registeredComponentKeys } from "@/runtime/registry-handle";
 import {
   compareSchemaChecksum,

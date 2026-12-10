@@ -17,7 +17,7 @@ describe("shell manifest", () => {
     expect(source).toContain("export type ShellManifest");
     expect(source).toContain("schemaChecksum");
     expect(source).toContain("componentKeys");
-    expect(source).toContain('from "@/spec"');
+    expect(source).toContain('from "@/spec/checksum"');
     expect(source).toContain('name: "forge-admin-web"');
     expect(source).toContain("ADMIN_SCHEMA_CHECKSUM");
     expect(ADMIN_SCHEMA_CHECKSUM.length).toBeGreaterThan(0);

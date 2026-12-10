@@ -185,6 +185,7 @@ export {
   crmActivitiesResource,
   crmProductsResource,
   crudResources,
+  getCrudResources,
   pageKindByComponentKey,
   pageKind,
   columnLabel,

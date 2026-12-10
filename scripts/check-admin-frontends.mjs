@@ -459,8 +459,11 @@ function checkWeb(schema) {
     if (!manifest.includes("ADMIN_SCHEMA_CHECKSUM")) {
       fail(`${WEB.name} manifest missing ADMIN_SCHEMA_CHECKSUM`);
     }
-    if (!manifest.includes('from "@/spec"')) {
-      fail(`${WEB.name} manifest must import from "@/spec"`);
+    if (
+      !manifest.includes('from "@/spec/checksum"') &&
+      !manifest.includes('from "@/spec"')
+    ) {
+      fail(`${WEB.name} manifest must import checksum from "@/spec/checksum"`);
     }
     if (!manifest.includes(`name: "${WEB.name}"`)) {
       fail(`${WEB.name} manifest name mismatch`);

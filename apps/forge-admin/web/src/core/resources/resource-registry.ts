@@ -145,42 +145,116 @@ function toCrudResource(meta: ResourceMeta): CrudResource {
   };
 }
 
-const derived = deriveResources(
-  adminSchema as AdminSchemaArtifact,
-  RESOURCE_OVERRIDES,
+let cachedCrudResources: Record<string, CrudResource> | null = null;
+
+function buildCrudResources(): Record<string, CrudResource> {
+  const derived = deriveResources(
+    adminSchema as AdminSchemaArtifact,
+    RESOURCE_OVERRIDES,
+  );
+  const bySchemaId: Record<string, CrudResource> = {};
+  for (const meta of derived) {
+    bySchemaId[meta.id] = toCrudResource(meta);
+  }
+  const resources: Record<string, CrudResource> = { ...bySchemaId };
+  for (const [schemaId, menuKey] of Object.entries(SCHEMA_TO_MENU_KEY)) {
+    const resource = bySchemaId[schemaId];
+    if (resource) {
+      resources[menuKey] = { ...resource, key: menuKey, schemaId };
+    }
+  }
+  return resources;
+}
+
+/** First call runs `deriveResources`; later calls reuse the memoized map. */
+export function getCrudResources(): Record<string, CrudResource> {
+  if (!cachedCrudResources) {
+    cachedCrudResources = buildCrudResources();
+  }
+  return cachedCrudResources;
+}
+
+/** Schema id and menu/component aliases → CRUD resource (lazy). */
+export const crudResources: Record<string, CrudResource> = new Proxy(
+  {} as Record<string, CrudResource>,
+  {
+    get(_target, prop) {
+      if (typeof prop !== "string") return undefined;
+      return getCrudResources()[prop];
+    },
+    has(_target, prop) {
+      return typeof prop === "string" && prop in getCrudResources();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getCrudResources());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      if (typeof prop !== "string") return undefined;
+      const value = getCrudResources()[prop];
+      if (value === undefined) return undefined;
+      return {
+        configurable: true,
+        enumerable: true,
+        value,
+        writable: false,
+      };
+    },
+  },
 );
 
-const bySchemaId: Record<string, CrudResource> = {};
-for (const meta of derived) {
-  bySchemaId[meta.id] = toCrudResource(meta);
+function lazyResource(
+  primary: string,
+  fallback?: string,
+): CrudResource {
+  return new Proxy({} as CrudResource, {
+    get(_target, prop) {
+      const map = getCrudResources();
+      const resource = map[primary] ?? (fallback ? map[fallback] : undefined);
+      if (!resource) return undefined;
+      const value = Reflect.get(resource, prop, resource);
+      return typeof value === "function" ? value.bind(resource) : value;
+    },
+    has(_target, prop) {
+      const map = getCrudResources();
+      const resource = map[primary] ?? (fallback ? map[fallback] : undefined);
+      return resource ? prop in resource : false;
+    },
+    ownKeys() {
+      const map = getCrudResources();
+      const resource = map[primary] ?? (fallback ? map[fallback] : undefined);
+      return resource ? Reflect.ownKeys(resource) : [];
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const map = getCrudResources();
+      const resource = map[primary] ?? (fallback ? map[fallback] : undefined);
+      return resource
+        ? Object.getOwnPropertyDescriptor(resource, prop)
+        : undefined;
+    },
+  });
 }
 
-/** Schema id and menu/component aliases → CRUD resource. */
-export const crudResources: Record<string, CrudResource> = { ...bySchemaId };
-for (const [schemaId, menuKey] of Object.entries(SCHEMA_TO_MENU_KEY)) {
-  const resource = bySchemaId[schemaId];
-  if (resource) {
-    crudResources[menuKey] = { ...resource, key: menuKey, schemaId };
-  }
-}
-
-export const usersResource = crudResources["system.users"];
-export const rolesResource = crudResources["system.roles"];
-export const deptsResource = crudResources["system.depts"];
-export const dictTypesResource = crudResources["system.dict_types"];
-export const dictItemsResource = crudResources["system.dict_items"];
-export const paramsResource = crudResources["system.params"];
-export const ordersResource = crudResources["biz.orders"] ?? crudResources.orders;
-export const crmCustomersResource =
-  crudResources["biz.crm.customers"] ?? crudResources.customers;
-export const crmContactsResource =
-  crudResources["biz.crm.contacts"] ?? crudResources.contacts;
-export const crmOpportunitiesResource =
-  crudResources["biz.crm.opportunities"] ?? crudResources.opportunities;
-export const crmActivitiesResource =
-  crudResources["biz.crm.activities"] ?? crudResources.activities;
-export const crmProductsResource =
-  crudResources["biz.crm.products"] ?? crudResources.products;
+export const usersResource = lazyResource("system.users");
+export const rolesResource = lazyResource("system.roles");
+export const deptsResource = lazyResource("system.depts");
+export const dictTypesResource = lazyResource("system.dict_types");
+export const dictItemsResource = lazyResource("system.dict_items");
+export const paramsResource = lazyResource("system.params");
+export const ordersResource = lazyResource("biz.orders", "orders");
+export const crmCustomersResource = lazyResource(
+  "biz.crm.customers",
+  "customers",
+);
+export const crmContactsResource = lazyResource("biz.crm.contacts", "contacts");
+export const crmOpportunitiesResource = lazyResource(
+  "biz.crm.opportunities",
+  "opportunities",
+);
+export const crmActivitiesResource = lazyResource(
+  "biz.crm.activities",
+  "activities",
+);
+export const crmProductsResource = lazyResource("biz.crm.products", "products");
 
 export type PageKind =
   | "crud"
