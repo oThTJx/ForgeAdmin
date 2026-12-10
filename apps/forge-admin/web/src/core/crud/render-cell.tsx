@@ -1,12 +1,7 @@
 import { Space, Tag } from "antd";
 import type { ReactNode } from "react";
-import {
-  editorLabel,
-  formatBytes,
-  formatDateTime,
-  formatNumber,
-  type ColumnDef,
-} from "@/core";
+import { formatBytes, formatDateTime, formatNumber } from "@/core/platform/format";
+import { editorLabel, type ColumnDef } from "@/core/resources/resource-registry";
 import { editorOptionIndex } from "@/core/crud/fields";
 
 type Row = Record<string, unknown>;

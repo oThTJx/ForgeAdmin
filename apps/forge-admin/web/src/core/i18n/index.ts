@@ -1,11 +1,5 @@
-import {
-  detectLocale as detectCoreLocale,
-  dictionaries,
-  isLocale,
-  persistLocale,
-  resolveI18n as resolveCoreI18n,
-  type Locale,
-} from "@/core";
+import { detectLocale as detectCoreLocale, dictionaries, persistLocale, resolveI18n as resolveCoreI18n } from "@/core/platform/i18n";
+import { isLocale, type Locale } from "@/core/platform/types";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 

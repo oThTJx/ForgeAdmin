@@ -1,6 +1,6 @@
 import { Select } from "antd";
 import { useTranslation } from "react-i18next";
-import { editorLabel, type FieldEditor, type SelectOption } from "@/core";
+import { editorLabel, type FieldEditor, type SelectOption } from "@/core/resources/resource-registry";
 import type { FieldBinding } from "./types";
 
 export function editorOptions(editor: FieldEditor | undefined): SelectOption[] {

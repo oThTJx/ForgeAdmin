@@ -1,6 +1,7 @@
 import { App, Button, Popconfirm, Space } from "antd";
 import { useTranslation } from "react-i18next";
-import { hasPermission, ordersResource, useIdentity } from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { hasPermission, ordersResource } from "@/core/resources/resource-registry";
 import { adminApi } from "@/runtime/forge-client";
 import { CrudModalPage } from "@/ui/crud/page";
 

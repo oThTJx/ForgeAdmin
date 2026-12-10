@@ -1,15 +1,10 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import {
-  DIALOG_WIDTHS,
-  hasPermission,
-  newIdempotencyKey,
-  timeAgo,
-  useIdentity,
-  type MessagingCampaignRow,
-  type MessagingDeliveryStats,
-  type MessagingDeptOption,
-  type MessagingRoleOption,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { type MessagingCampaignRow, type MessagingDeliveryStats, type MessagingDeptOption, type MessagingRoleOption } from "@/core/http/admin-api";
+import { newIdempotencyKey } from "@/core/http/idempotency";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { timeAgo } from "@/core/platform/format";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

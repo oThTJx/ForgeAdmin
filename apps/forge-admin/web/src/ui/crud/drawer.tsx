@@ -1,13 +1,7 @@
 import { Button, Form, Modal, Space, Table, type FormInstance } from "antd";
 import type { ReactNode } from "react";
-import {
-  columnLabel,
-  DIALOG_WIDTHS,
-  formColumns,
-  isWideFormEditor,
-  type ColumnDef,
-  type CrudResource,
-} from "@/core";
+import { DIALOG_WIDTHS, isWideFormEditor } from "@/core/platform/dialogs";
+import { columnLabel, formColumns, type ColumnDef, type CrudResource } from "@/core/resources/resource-registry";
 import { EditorField } from "@/core/crud/fields";
 import { renderCrudCell } from "@/core/crud/render-cell";
 import { AdminState } from "@/ui/AdminState";

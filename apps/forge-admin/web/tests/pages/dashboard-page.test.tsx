@@ -27,8 +27,8 @@ const mocks = vi.hoisted(() => ({
   readyRequest: vi.fn(),
 }));
 
-vi.mock("@/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/core")>();
+vi.mock("@/core/auth/identity", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core/auth/identity")>();
   return {
     ...actual,
     useIdentity: () => ({ data: { name: "admin", id: "1" } }),

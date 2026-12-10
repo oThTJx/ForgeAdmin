@@ -5,13 +5,9 @@ import {
   ReloadOutlined,
   RocketOutlined,
 } from "@ant-design/icons";
-import {
-  hasPermission,
-  useIdentity,
-  type JobSchedule,
-  type JobsSnapshot,
-  type JobEnvelope,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/core/platform/types";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
 import {

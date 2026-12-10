@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  AdminApiError,
-  createAdminApiClient,
-  newIdempotencyKey,
-} from "@/core";
+import { createAdminApiClient } from "@/core/http/client";
+import { AdminApiError } from "@/core/http/errors";
+import { newIdempotencyKey } from "@/core/http/idempotency";
 
 function mockFetch(
   handler: (

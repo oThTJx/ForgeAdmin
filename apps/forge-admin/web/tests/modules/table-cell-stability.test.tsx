@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnDef } from "@/core";
+import type { ColumnDef } from "@/core/resources/resource-registry";
 import { editorOptionIndex } from "@/core/crud/fields";
 import { renderCrudCell } from "@/core/crud/render-cell";
 import { labeledColumnTitle } from "@/core/crud/table";

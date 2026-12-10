@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useIdentity } from "@/core";
+import { useIdentity } from "@/core/auth/identity";
 import { bindIdentityAuthApi } from "@/core/auth/identity-query";
 import { markSessionHint, clearSessionHint } from "@/core/auth/session-hint";
 import { ADMIN_QUERY_CLIENT_CONFIG } from "@/runtime/query-client";

@@ -12,7 +12,7 @@ import {
   TextField,
 } from "@/core/crud/fields";
 import { bindCrudComponentKeys, bindCrudHttp } from "@/core/crud/http";
-import type { ColumnDef } from "@/core";
+import type { ColumnDef } from "@/core/resources/resource-registry";
 import i18n from "@/core/i18n";
 import { createAdminApiClient } from "@/core/http/client";
 

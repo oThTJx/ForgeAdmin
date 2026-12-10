@@ -1,12 +1,10 @@
 import { DeleteOutlined, ReloadOutlined } from "@ant-design/icons";
-import {
-  DIALOG_WIDTHS,
-  hasPermission,
-  timeAgo,
-  useIdentity,
-  type MessagingCategoryCount,
-  type NotificationRow,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { type MessagingCategoryCount } from "@/core/http/admin-api";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { timeAgo } from "@/core/platform/format";
+import { type NotificationRow } from "@/core/platform/types";
+import { hasPermission } from "@/core/resources/resource-registry";
 import {
   App,
   AutoComplete,

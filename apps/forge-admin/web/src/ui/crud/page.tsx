@@ -9,30 +9,16 @@ import {
   ProTable,
   type ProColumns,
 } from "@ant-design/pro-components";
-import {
-  buildListQueryString,
-  columnLabel,
-  CRUD_PAGE_SIZE_OPTIONS,
-  crudResources,
-  defaultProTableOptions,
-  DIALOG_WIDTHS,
-  downloadBlob,
-  editorLabel,
-  fileToBase64,
-  filterableColumns,
-  hasPermission,
-  labeledColumnTitle,
-  listFilterValues,
-  listRequestFilters,
-  mapCrudWriteError,
-  newIdempotencyKey,
-  resourcePermissionPrefix,
-  tableColumns,
-  useIdentity,
-  type ColumnDef,
-  type AuditRow,
-  type CrudResource,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { CRUD_PAGE_SIZE_OPTIONS, labeledColumnTitle } from "@/core/crud/table";
+import { newIdempotencyKey } from "@/core/http/idempotency";
+import { downloadBlob, fileToBase64 } from "@/core/platform/browser";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { defaultProTableOptions, mapCrudWriteError } from "@/core/platform/table-ux";
+import { type AuditRow } from "@/core/platform/types";
+import { buildListQueryString } from "@/core/query/filters";
+import { listFilterValues, listRequestFilters } from "@/core/query/list-filters";
+import { columnLabel, crudResources, editorLabel, filterableColumns, hasPermission, resourcePermissionPrefix, tableColumns, type ColumnDef, type CrudResource } from "@/core/resources/resource-registry";
 import {
   App,
   Button,

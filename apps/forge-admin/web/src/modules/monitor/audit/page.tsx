@@ -1,12 +1,10 @@
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import {
-  downloadBlob,
-  formatDateTime,
-  listSchemaResourceIds,
-  permissionParts,
-  type AuditQuery,
-  type AuditRow,
-} from "@/core";
+import { type AuditQuery } from "@/core/http/admin-api";
+import { downloadBlob } from "@/core/platform/browser";
+import { formatDateTime } from "@/core/platform/format";
+import { permissionParts } from "@/core/platform/permissions";
+import { type AuditRow } from "@/core/platform/types";
+import { listSchemaResourceIds } from "@/core/resources/capabilities";
 import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";

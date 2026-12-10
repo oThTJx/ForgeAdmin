@@ -1,6 +1,6 @@
 import { Input } from "antd";
 import { useTranslation } from "react-i18next";
-import type { FieldEditor } from "@/core";
+import type { FieldEditor } from "@/core/resources/resource-registry";
 import type { FieldBinding } from "./types";
 
 export function TextField({

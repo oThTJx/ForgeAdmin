@@ -1,7 +1,8 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { Button } from "antd";
 import { useTranslation } from "react-i18next";
-import { hasPermission, useIdentity } from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { AdminPage } from "@/ui/AdminPage";
 import { DEFAULT_KIND_META, KIND_META, ProviderConsole } from "./ProviderConsole";
 import { useProviderCatalog } from "./useProviderCatalog";

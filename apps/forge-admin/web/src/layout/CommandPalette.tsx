@@ -8,7 +8,7 @@ import {
   SettingOutlined,
 } from "@ant-design/icons";
 import { useAuth } from "@/runtime/auth/auth-provider";
-import type { MenuItem } from "@/core";
+import type { MenuItem } from "@/core/menu/runtime";
 import { Input, Modal, type InputRef } from "antd";
 import { AdminState } from "@/ui/AdminState";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";

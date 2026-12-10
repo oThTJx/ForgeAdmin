@@ -1,16 +1,5 @@
-import {
-  addSavedView,
-  applySavedView,
-  createSavedViewProvider,
-  loadListViews,
-  saveListViews,
-  toggleColumn,
-  type ListViewColumn,
-  type ListViewFilters,
-  type ListViewsState,
-  type SavedListView,
-  type SavedView,
-} from "@/core";
+import { addSavedView, applySavedView, loadListViews, saveListViews, toggleColumn, type ListViewColumn, type ListViewFilters, type ListViewsState, type SavedListView } from "@/core/query/saved-view-state";
+import { createSavedViewProvider, type SavedView } from "@/core/resources/saved-views";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

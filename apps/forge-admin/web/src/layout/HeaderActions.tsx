@@ -12,7 +12,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { useAuth } from "@/runtime/auth/auth-provider";
-import { useIdentity } from "@/core";
+import { useIdentity } from "@/core/auth/identity";
 import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";

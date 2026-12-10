@@ -6,8 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import { HeaderActions } from "../../src/layout/HeaderActions";
 
-vi.mock("@/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/core")>();
+vi.mock("@/core/auth/identity", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core/auth/identity")>();
   return {
     ...actual,
     useIdentity: () => ({ data: { name: "admin", id: "1" } }),

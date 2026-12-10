@@ -3,8 +3,8 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QuerySessionScope } from "../../src/layout/QuerySessionScope";
 
-vi.mock("@/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/core")>();
+vi.mock("@/core/auth/identity", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core/auth/identity")>();
   return {
     ...actual,
     useIdentity: () => ({ data: { id: "user-b" }, isLoading: false }),

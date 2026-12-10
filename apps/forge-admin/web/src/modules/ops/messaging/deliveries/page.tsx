@@ -1,11 +1,9 @@
 import { DownloadOutlined, ReloadOutlined } from "@ant-design/icons";
-import {
-  hasPermission,
-  timeAgo,
-  useIdentity,
-  type MessagingDeliveryRow,
-  type MessagingDeliveryStats,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { type MessagingDeliveryRow, type MessagingDeliveryStats } from "@/core/http/admin-api";
+import { queryPolicy } from "@/core/query/policies";
+import { timeAgo } from "@/core/platform/format";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { App, Button, Select, Space, Statistic, Table, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";
@@ -58,8 +56,8 @@ export default function MessagingDeliveriesPage() {
         limit: 50,
         q: campaignQuery || undefined,
       }),
-    staleTime: 30_000,
-    gcTime: Infinity,
+    staleTime: queryPolicy.page.staleTime,
+    gcTime: queryPolicy.page.gcTime,
     placeholderData: keepPreviousData,
   });
   const [campaignTitles, setCampaignTitles] = useState<Map<string, string>>(new Map());

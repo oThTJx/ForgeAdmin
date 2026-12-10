@@ -1,14 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
-import {
-  fetchMenuTree,
-  flattenMenus,
-  toNavTree,
-  type Locale,
-  type MenuItem,
-  type MenuNode,
-  type NavNode,
-  useIdentity,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { fetchMenuTree, flattenMenus, toNavTree, type MenuItem, type MenuNode, type NavNode } from "@/core/menu/runtime";
+import { type Locale } from "@/core/platform/types";
 import {
   createContext,
   useCallback,

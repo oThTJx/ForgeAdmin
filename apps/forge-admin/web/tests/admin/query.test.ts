@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildListQuery } from "@/core";
+import { buildListQuery } from "@/core/query/filters";
 
 describe("buildListQuery", () => {
   it("emits exact nested Refine filter keys", () => {

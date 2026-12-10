@@ -1,5 +1,5 @@
 import { LockOutlined } from "@ant-design/icons";
-import { useIdentity } from "@/core";
+import { useIdentity } from "@/core/auth/identity";
 import { Alert, Button, Form, Input, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

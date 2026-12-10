@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  addSavedView,
-  applySavedView,
-  loadListViews,
-  validateSavedViewAgainstMeta,
-  type AdminMetaResource,
-} from "@/core";
+import { addSavedView, applySavedView, loadListViews } from "@/core/query/saved-view-state";
+import { type AdminMetaResource } from "@/core/resources/meta-types";
+import { validateSavedViewAgainstMeta } from "@/core/resources/saved-views";
 
 const meta: AdminMetaResource = {
   id: "orders",

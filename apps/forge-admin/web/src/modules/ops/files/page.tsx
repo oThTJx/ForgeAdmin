@@ -1,11 +1,8 @@
 import { DeleteOutlined, DownloadOutlined, InboxOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
-import {
-  downloadBlob,
-  formatBytes,
-  formatDateTime,
-  hasPermission,
-  type FileRow,
-} from "@/core";
+import { downloadBlob } from "@/core/platform/browser";
+import { formatBytes, formatDateTime } from "@/core/platform/format";
+import { type FileRow } from "@/core/platform/types";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { useIdentity } from "@/core/auth/identity";
 import { adminQueryKeys } from "@/core/query/keys";
 import {

@@ -1,18 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createAdminApiClient,
-  createAdminResourceRuntime,
-  createAuthProvider,
-  createAccessProvider,
-  crudResources,
-  dictionaries,
-  filterableColumns,
-  tableColumns,
-  usersResource,
-  rolesResource,
-  ordersResource,
-  crmCustomersResource,
-} from "@/core";
+import { createAccessProvider } from "@/core/access/access";
+import { createAuthProvider } from "@/core/auth/provider";
+import { createAdminApiClient } from "@/core/http/client";
+import { dictionaries } from "@/core/platform/i18n";
+import { crudResources, filterableColumns, tableColumns, usersResource, rolesResource, ordersResource, crmCustomersResource } from "@/core/resources/resource-registry";
+import { createAdminResourceRuntime } from "@/core/resources/runtime";
 
 function lookup(dict: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>((node, part) => {

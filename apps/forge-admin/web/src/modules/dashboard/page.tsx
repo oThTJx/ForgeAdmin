@@ -10,15 +10,9 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import {
-  formatBytes,
-  formatDateTime,
-  formatUptime,
-  percentUsed,
-  type DashboardStats,
-  type MonitorSnapshot,
-  useIdentity,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { formatBytes, formatDateTime, formatUptime, percentUsed } from "@/core/platform/format";
+import { type DashboardStats, type MonitorSnapshot } from "@/core/platform/types";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery } from "@tanstack/react-query";

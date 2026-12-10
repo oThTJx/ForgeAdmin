@@ -24,7 +24,7 @@ import {
 } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DIALOG_WIDTHS } from "@/core";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { AdminPage } from "@/ui/AdminPage";
 import { authApi, client } from "@/runtime/forge-client";
 

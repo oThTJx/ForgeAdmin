@@ -1,13 +1,10 @@
-import {
-  AdminApiError,
-  buildListQueryString,
-  createAccessProvider,
-  createAdminApiClient,
-  createAdminResourceRuntime,
-  createSavedViewProvider,
-  newIdempotencyKey,
-  type AdminApiClient,
-} from "@/core";
+import { createAccessProvider } from "@/core/access/access";
+import { createAdminApiClient, type AdminApiClient } from "@/core/http/client";
+import { AdminApiError } from "@/core/http/errors";
+import { newIdempotencyKey } from "@/core/http/idempotency";
+import { buildListQueryString } from "@/core/query/filters";
+import { createAdminResourceRuntime } from "@/core/resources/runtime";
+import { createSavedViewProvider } from "@/core/resources/saved-views";
 import type {
   ConformanceFactory,
   ConformanceHarness,

@@ -7,7 +7,7 @@ import {
 import { Button, ColorPicker, Drawer, Segmented, Switch, Tabs, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { DIALOG_WIDTHS } from "@/core";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import {
   DEFAULT_PRIMARY,
   useThemeSettings,

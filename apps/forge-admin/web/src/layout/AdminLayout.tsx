@@ -1,4 +1,5 @@
-import { menuTrail, type Locale, type NavNode } from "@/core";
+import { menuTrail, type NavNode } from "@/core/menu/runtime";
+import { type Locale } from "@/core/platform/types";
 import { ProLayout } from "@ant-design/pro-components";
 import { Breadcrumb, Grid, theme } from "antd";
 import {

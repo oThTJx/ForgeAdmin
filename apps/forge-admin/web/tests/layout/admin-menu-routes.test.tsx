@@ -1,6 +1,6 @@
 import { isValidElement } from "react";
 import { describe, expect, it } from "vitest";
-import type { NavNode } from "@/core";
+import type { NavNode } from "@/core/menu/runtime";
 import { toProRoutes } from "../../src/layout/pro-routes";
 
 describe("admin menu routes", () => {

@@ -1,7 +1,7 @@
 import { Select } from "antd";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { permissionParts } from "@/core";
+import { permissionParts } from "@/core/platform/permissions";
 import { usePermissionCodes } from "@/core/crud/use-permission-codes";
 
 export function PermissionCodeField(props: {

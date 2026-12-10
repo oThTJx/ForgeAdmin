@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isWideFormEditor, type ColumnDef, type EditorType } from "@/core";
+import { isWideFormEditor } from "@/core/platform/dialogs";
+import { type ColumnDef, type EditorType } from "@/core/resources/resource-registry";
 
 function column(type: EditorType): ColumnDef {
   return { key: type, editor: { type } };

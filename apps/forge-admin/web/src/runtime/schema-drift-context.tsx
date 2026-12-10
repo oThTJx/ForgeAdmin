@@ -6,10 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  checkRuntimeSchemaDrift,
-  type SchemaDriftStatus,
-} from "@/core";
+import { checkRuntimeSchemaDrift, type SchemaDriftStatus } from "@/core/resources/runtime";
 import { shellManifest } from "@/runtime/manifest";
 import { client } from "@/runtime/forge-client";
 import {

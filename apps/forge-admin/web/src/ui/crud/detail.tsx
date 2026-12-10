@@ -1,12 +1,9 @@
 import { EditOutlined } from "@ant-design/icons";
 import { Button, Descriptions, Space, Table, Tag, Timeline, Typography } from "antd";
-import {
-  columnLabel,
-  DIALOG_WIDTHS,
-  formatDateTime,
-  type AuditRow,
-  type ColumnDef,
-} from "@/core";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { formatDateTime } from "@/core/platform/format";
+import { type AuditRow } from "@/core/platform/types";
+import { columnLabel, type ColumnDef } from "@/core/resources/resource-registry";
 import { renderCrudCell } from "@/core/crud/render-cell";
 import { AdminState } from "@/ui/AdminState";
 import { OverlayShell } from "@/ui/compact";

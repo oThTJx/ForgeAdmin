@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  AdminApiError,
-  checkRuntimeSchemaDrift,
-  compareSchemaChecksum,
-  createAdminApiClient,
-  type AdminApiClient,
-} from "@/core";
+import { createAdminApiClient, type AdminApiClient } from "@/core/http/client";
+import { AdminApiError } from "@/core/http/errors";
+import { checkRuntimeSchemaDrift, compareSchemaChecksum } from "@/core/resources/runtime";
 import { matchSchemaChecksum, shellManifest } from "@/runtime/manifest";
 
 type MetaGet = Pick<AdminApiClient, "get">;

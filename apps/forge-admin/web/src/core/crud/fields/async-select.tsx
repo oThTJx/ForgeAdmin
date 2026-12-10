@@ -1,7 +1,7 @@
 import { Select } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { FieldEditor, SelectOption } from "@/core";
+import type { FieldEditor, SelectOption } from "@/core/resources/resource-registry";
 import { crudHttp } from "@/core/crud/http";
 import { queryPolicy } from "@/core/query/policies";
 import { relationOptionsKey } from "@/core/query/resource-keys";

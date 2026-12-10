@@ -1,4 +1,5 @@
-import { DIALOG_WIDTHS, dictItemsResource, dictTypesResource } from "@/core";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { dictItemsResource, dictTypesResource } from "@/core/resources/resource-registry";
 import { SettingOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, List, Typography } from "antd";
 import { useCallback, useMemo, useState } from "react";

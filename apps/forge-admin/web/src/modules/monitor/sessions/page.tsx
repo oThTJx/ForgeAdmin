@@ -1,10 +1,8 @@
 import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
-import {
-  formatDateTime,
-  hasPermission,
-  useIdentity,
-  type SessionRow,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { formatDateTime } from "@/core/platform/format";
+import { type SessionRow } from "@/core/platform/types";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";

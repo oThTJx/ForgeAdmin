@@ -1,11 +1,6 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import {
-  formatBytes,
-  formatDateTime,
-  formatUptime,
-  percentUsed,
-  type MonitorSnapshot,
-} from "@/core";
+import { formatBytes, formatDateTime, formatUptime, percentUsed } from "@/core/platform/format";
+import { type MonitorSnapshot } from "@/core/platform/types";
 import {
   App,
   Button,

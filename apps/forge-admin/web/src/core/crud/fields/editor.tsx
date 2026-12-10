@@ -1,6 +1,6 @@
 import { Select } from "antd";
 import { useTranslation } from "react-i18next";
-import type { ColumnDef } from "@/core";
+import type { ColumnDef } from "@/core/resources/resource-registry";
 import { crudComponentKeys } from "@/core/crud/http";
 import { AsyncSelectField } from "./async-select";
 import { DataScopeField } from "./data-scope";

@@ -1,9 +1,7 @@
-import {
-  defaultProTableOptions,
-  DIALOG_WIDTHS,
-  hasPermission,
-  useIdentity,
-} from "@/core";
+import { useIdentity } from "@/core/auth/identity";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { defaultProTableOptions } from "@/core/platform/table-ux";
+import { hasPermission } from "@/core/resources/resource-registry";
 import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useProTableCache } from "@/core/query/pro-table";

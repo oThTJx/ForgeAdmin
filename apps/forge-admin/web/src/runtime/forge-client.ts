@@ -1,4 +1,6 @@
-import { createAdminApi, createApiClient, createAuthApi } from "@/core";
+import { createAuthApi } from "@/core/auth/auth-api";
+import { createAdminApi } from "@/core/http/admin-api";
+import { createAdminApiClient as createApiClient } from "@/core/http/client";
 import { bindIdentityAuthApi } from "@/core/auth/identity-query";
 import { bindCrudComponentKeys, bindCrudHttp } from "@/core/crud/http";
 import i18n from "@/core/i18n";

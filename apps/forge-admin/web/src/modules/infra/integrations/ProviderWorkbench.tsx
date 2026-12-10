@@ -20,7 +20,7 @@ import {
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatDateTime } from "@/core";
+import { formatDateTime } from "@/core/platform/format";
 import { adminApi } from "@/runtime/forge-client";
 import {
   buildProviderPayload,

@@ -1,5 +1,5 @@
 import type { MenuNode } from "@/core/menu/model";
-import { DIALOG_WIDTHS } from "@/core";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import {
   Form,
   Input,

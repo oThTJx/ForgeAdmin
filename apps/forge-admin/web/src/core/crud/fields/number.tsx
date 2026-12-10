@@ -1,5 +1,5 @@
 import { InputNumber } from "antd";
-import type { FieldEditor } from "@/core";
+import type { FieldEditor } from "@/core/resources/resource-registry";
 import type { FieldBinding } from "./types";
 
 export function NumberField({
