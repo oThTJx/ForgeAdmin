@@ -93,10 +93,7 @@ import {
 } from "@/core/query/resource-keys";
 import { ListSurfacePending } from "@/ui/list-surface";
 import { tableLoading } from "@/runtime/table-loading";
-import {
-  useCrudList,
-  useInvalidateCrudList,
-} from "./crud/use-crud-list";
+import { useCrudList } from "@/core/crud/use-crud-list";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
 import {
   buildRoleTree,
@@ -720,7 +717,6 @@ function CrudPage({
     mode: "create",
   });
   const [saving, setSaving] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
   const [recycle, setRecycle] = useState<{ open: boolean; loading: boolean; rows: Row[] }>({
     open: false,
     loading: false,
@@ -762,12 +758,6 @@ function CrudPage({
   }, [columns, listViews.visible]);
   const relations = useRelationLabels(resource);
 
-  const [listInput, setListInput] = useState<ResourceListInput>(() => ({
-    page: 1,
-    pageSize: resource.pageSize,
-    filters: { ...(fixedFilters ?? {}) },
-    tree,
-  }));
   const loadList = useCallback(
     async (input: ResourceListInput) => {
       if (tree) {
@@ -802,19 +792,37 @@ function CrudPage({
     },
     [columns, parentField, resource.idField, resource.listPath, tree],
   );
-  const list = useCrudList<Row>({
-    resourceId: resource.schemaId,
-    input: listInput,
-    load: loadList,
-  });
-  const invalidateList = useInvalidateCrudList(resource.schemaId);
-  const listPage = { current: listInput.page, pageSize: listInput.pageSize };
-  const listRows = list.rows;
-  const listTotal = list.total;
-  const listFetching = list.fetching;
-  const listPending = list.initialLoading;
-  const listReady = !list.initialLoading;
-  const listError = list.error;
+  const list = useCrudList<Row>(
+    resource,
+    {
+      page: 1,
+      pageSize: resource.pageSize,
+      filters: { ...(fixedFilters ?? {}) },
+      tree,
+    },
+    loadList,
+  );
+  const {
+    selection: selected,
+    setSelection: setSelected,
+    page: listCurrentPage,
+    pageSize: listPageSize,
+    rows: listRows,
+    total: listTotal,
+    fetching: listFetching,
+    initialLoading: listPending,
+    error: listError,
+    q: listQ,
+    filters: listFilters,
+    sort: listSort,
+    patchInput,
+    setPage,
+    setPageSize,
+    invalidate,
+    refetch,
+  } = list;
+  const listPage = { current: listCurrentPage, pageSize: listPageSize };
+  const listReady = !listPending;
 
   const updateList = useCallback(
     (overrides?: {
@@ -839,32 +847,32 @@ function CrudPage({
         ...(fixedFilters ?? {}),
       };
       listViews.setFilters(filters);
-      setListInput((previous) => ({
-        page: overrides?.current ?? (overrides?.formValues ? 1 : previous.page),
-        pageSize: overrides?.pageSize ?? previous.pageSize,
+      patchInput({
+        page: overrides?.current,
+        pageSize: overrides?.pageSize,
         q,
         filters: queryFilters,
         sort: overrides?.sort,
-        tree,
-      }));
+        formResetPage: Boolean(overrides?.formValues),
+      });
     },
-    [compact, filterForm, fixedFilters, listViews, searchColumns, tree],
+    [compact, filterForm, fixedFilters, listViews, patchInput, searchColumns],
   );
 
   const setListPage = useCallback(
     (next: { current: number; pageSize: number }) => {
-      setListInput((previous) => ({
-        ...previous,
-        page: next.current,
-        pageSize: next.pageSize,
-      }));
+      if (next.pageSize !== listPageSize) {
+        setPageSize(next.pageSize);
+        return;
+      }
+      setPage(next.current);
     },
-    [],
+    [listPageSize, setPage, setPageSize],
   );
 
   const reload = useCallback(() => {
-    void invalidateList();
-  }, [invalidateList]);
+    invalidate();
+  }, [invalidate]);
 
   const openDetails = useCallback(
     async (row: Row) => {
@@ -1146,10 +1154,10 @@ function CrudPage({
     try {
       const blob = await client.blob(
         `${resource.writePath}/export.xlsx${buildListQueryString({
-          q: listInput.q,
-          filters: listInput.filters,
-          sort: listInput.sort?.field,
-          order: listInput.sort?.direction,
+          q: listQ,
+          filters: listFilters,
+          sort: listSort?.field,
+          order: listSort?.direction,
         })}`,
       );
       downloadBlob(blob, `${resource.key}.xlsx`);
@@ -1157,9 +1165,9 @@ function CrudPage({
       message.error((error as Error).message);
     }
   }, [
-    listInput.filters,
-    listInput.q,
-    listInput.sort,
+    listFilters,
+    listQ,
+    listSort,
     message,
     resource.key,
     resource.writePath,
@@ -1332,7 +1340,7 @@ function CrudPage({
         <Button
           type="primary"
           onClick={() => {
-            void list.reload();
+            void refetch();
           }}
         >
           {t("common.retry")}
