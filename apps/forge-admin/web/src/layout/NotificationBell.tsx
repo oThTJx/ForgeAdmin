@@ -1,6 +1,7 @@
 import { BellOutlined } from "@ant-design/icons";
 import { timeAgo, type NotificationRow } from "@/core";
-import { App, Badge, Button, Drawer, Empty, Popover, Tag, Typography } from "antd";
+import { App, Badge, Button, Drawer, Popover, Tag, Typography } from "antd";
+import { AdminState } from "@/ui/AdminState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/runtime/forge-client";
@@ -142,7 +143,7 @@ export function NotificationBell() {
             </button>
           ))
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("notifications.empty")} />
+          <AdminState title={t("notifications.empty")} />
         )}
       </div>
       <div className="fa-notifications-foot">

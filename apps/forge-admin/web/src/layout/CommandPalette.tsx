@@ -9,7 +9,8 @@ import {
 } from "@ant-design/icons";
 import { useAuth } from "@/runtime/auth/auth-provider";
 import type { MenuItem } from "@/core";
-import { Empty, Input, Modal, type InputRef } from "antd";
+import { Input, Modal, type InputRef } from "antd";
+import { AdminState } from "@/ui/AdminState";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "@/runtime/menu-context";
@@ -290,7 +291,7 @@ export function CommandPalette({
             );
           })
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("common.noData")} />
+          <AdminState title={t("common.noData")} />
         )}
       </div>
       <span className="fa-sr-only" aria-live="polite">

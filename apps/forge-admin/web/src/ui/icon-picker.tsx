@@ -3,9 +3,10 @@ import {
   DownOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { Button, Empty, Input, Popover, Segmented, Spin } from "antd";
+import { Button, Input, Popover, Segmented, Spin } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminState } from "@/ui/AdminState";
 import {
   availableIcons,
   ensureIconCollections,
@@ -114,9 +115,8 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
           <Spin size="small" />
         </div>
       ) : names.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={t("menus.iconEmpty", { defaultValue: "No matching icons" })}
+        <AdminState
+          title={t("menus.iconEmpty", { defaultValue: "No matching icons" })}
         />
       ) : (
         <>

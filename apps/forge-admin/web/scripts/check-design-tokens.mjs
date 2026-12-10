@@ -89,11 +89,26 @@ function rules() {
   }
 
   const sourceFiles = walk(SRC).filter((f) => !/\.test\./.test(f));
-  // pages are components (.tsx); helper modules in the same folders are not
+  // Product pages live under src/modules/**/page.tsx (CRUD shells count).
   const pages = sourceFiles.filter(
-    (f) => /\.tsx$/i.test(f) && /src[\\/](pages|admin[\\/]modules)[\\/]/.test(f),
+    (f) =>
+      /src[\\/]modules[\\/].*[\\/]page\.tsx$/i.test(f) ||
+      (/src[\\/](pages|admin[\\/]modules)[\\/]/.test(f) && /\.tsx$/i.test(f)),
   );
-  const pagesWithoutShell = pages.filter((f) => !/AdminPage|AdminState/.test(fs.readFileSync(f, "utf8")));
+  const pagesWithoutShell = pages.filter((f) => {
+    const text = fs.readFileSync(f, "utf8");
+    if (/AdminPage|AdminState|CrudModalPage|CrudDrawerPage|IntegrationsKindPage/.test(text)) {
+      return false;
+    }
+    // channels/mail/sms are one-line re-exports of IntegrationsPage (AdminPage).
+    const reexport = text.match(/export\s*\{[^}]+\}\s*from\s*["']([^"']+)["']/);
+    if (!reexport) return true;
+    const targetTsx = path.resolve(path.dirname(f), `${reexport[1]}.tsx`);
+    if (!fs.existsSync(targetTsx)) return true;
+    return !/AdminPage|AdminState|IntegrationsKindPage/.test(
+      fs.readFileSync(targetTsx, "utf8"),
+    );
+  });
 
   const primarySites = sourceFiles.filter(
     (f) => (fs.readFileSync(f, "utf8").match(/type="primary"/g) ?? []).length >= 2,

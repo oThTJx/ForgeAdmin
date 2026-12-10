@@ -1,7 +1,7 @@
-import { InboxOutlined } from "@ant-design/icons";
-import { Empty, Tag, Typography } from "antd";
+import { Tag, Typography } from "antd";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminState } from "@/ui/AdminState";
 import {
   operationLabelKey,
   statusPresentation,
@@ -160,18 +160,7 @@ export function AiEmptyState({
 }) {
   return (
     <div className="fa-ai-empty">
-      <Empty
-        image={<InboxOutlined className="fa-ai-empty-icon" />}
-        styles={{ image: { height: 44 } }}
-        description={
-          <div className="fa-ai-empty-copy">
-            <strong>{title}</strong>
-            <span>{description}</span>
-          </div>
-        }
-      >
-        {action}
-      </Empty>
+      <AdminState title={title} description={description} action={action} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
-import { Checkbox, Empty, Input, Modal, Space, Tree, Typography } from "antd";
+import { Checkbox, Input, Modal, Space, Tree, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminState } from "@/ui/AdminState";
 
 export type PickerOption = { value: string; label: string };
 
@@ -151,7 +152,7 @@ export function AudiencePickerDialog({
               ))}
             </Checkbox.Group>
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("common.noData")} />
+            <AdminState title={t("common.noData")} />
           )}
         </div>
         <div className="fa-audience-picker-foot">
