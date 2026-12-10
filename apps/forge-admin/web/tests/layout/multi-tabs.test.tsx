@@ -69,7 +69,6 @@ const tabs = [
 vi.mock("@/runtime/tab-context", () => ({
   useTabs: () => ({
     tabs,
-    active: "/dashboard",
     openTab: mocks.openTab,
     closeTab: mocks.closeTab,
     closeOthers: vi.fn(),
@@ -79,6 +78,7 @@ vi.mock("@/runtime/tab-context", () => ({
     reorderTabs: vi.fn(),
     refreshTab: vi.fn(),
   }),
+  useTabActivePath: () => "/dashboard",
 }));
 
 describe("MultiTabs", () => {

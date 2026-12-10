@@ -201,18 +201,184 @@ export function AdminLayout() {
     setMobileNavOpen(false);
   }, [narrowNav]);
 
-  const onCollapse = (value: boolean) => {
-    if (narrowNav) {
-      setMobileNavOpen(!value);
-      return;
-    }
-    setCollapsed(value);
-    try {
-      localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
-    } catch {
-      /* private mode */
-    }
-  };
+  const onCollapse = useCallback(
+    (value: boolean) => {
+      if (narrowNav) {
+        setMobileNavOpen(!value);
+        return;
+      }
+      setCollapsed(value);
+      try {
+        localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
+      } catch {
+        /* private mode */
+      }
+    },
+    [narrowNav],
+  );
+
+  const collapsedButtonRender = useCallback(
+    (nextCollapsed: boolean, defaultDom: ReactNode) => {
+      if (!isValidElement(defaultDom)) return defaultDom;
+      return cloneElement(defaultDom as ReactElement<{ "aria-label"?: string }>, {
+        "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
+      });
+    },
+    [t],
+  );
+
+  const menuProps = useMemo(
+    () => ({
+      motion: MENU_MOTION_OFF,
+      // ProLayout/Ant Menu default to prefix match; pin the exact leaf so
+      // a parent path like `/system/infra/ai` cannot stay selected with
+      // `/system/infra/ai/routes`.
+      selectedKeys: [selectedPath],
+      onMouseEnter: (event: { target: EventTarget }) => {
+        const key = submenuKey(event.target);
+        if (key) preloadMenu(key);
+      },
+    }),
+    [preloadMenu, selectedPath],
+  );
+
+  const layoutLocation = useMemo(
+    () => ({ pathname: selectedPath }),
+    [selectedPath],
+  );
+
+  const layoutToken = useMemo(
+    () => ({
+      bgLayout: "transparent",
+      sider: {
+        colorMenuBackground: "var(--fa-sider-bg)",
+        colorTextMenu: "var(--fa-menu-text)",
+        colorTextMenuSelected: classicSider
+          ? "var(--fa-sider-classic-text-active)"
+          : settings.primary,
+        colorBgMenuItemSelected: "var(--fa-menu-selected-bg)",
+        colorTextMenuTitle: "var(--fa-menu-text)",
+        colorTextMenuItemHover: classicSider
+          ? "var(--fa-sider-classic-text-active)"
+          : settings.primary,
+        colorMenuItemDivider: classicSider
+          ? "var(--fa-sider-classic-border)"
+          : "var(--fa-border)",
+        colorBgMenuItemHover: "var(--fa-sider-item-hover)",
+      },
+      header: {
+        colorBgHeader: "var(--fa-header-bg)",
+        colorHeaderTitle: token.colorText,
+        colorTextMenu: token.colorTextSecondary,
+        colorTextMenuSelected: settings.primary,
+        heightLayoutHeader: 60,
+      },
+      pageContainer: {
+        colorBgPageContainer: "transparent",
+        paddingInlinePageContainerContent: 0,
+        paddingBlockPageContainerContent: 0,
+      },
+    }),
+    [
+      classicSider,
+      settings.primary,
+      token.colorText,
+      token.colorTextSecondary,
+    ],
+  );
+
+  const subMenuItemRender = useCallback(
+    (item: { path?: string | number; icon?: ReactNode; name?: ReactNode }) => {
+      const node = navByTarget.get(String(item.path ?? ""));
+      return (
+        <MenuLeafLabel
+          icon={item.icon}
+          name={item.name}
+          badgeDot={node?.badgeDot}
+          badgeText={node?.badgeText}
+        />
+      );
+    },
+    [navByTarget],
+  );
+
+  const menuItemRender = useCallback(
+    (item: { path?: string; icon?: ReactNode; name?: ReactNode }) => {
+      const path = item.path;
+      const node = path ? navByTarget.get(path) : undefined;
+      const external = typeof path === "string" && /^https?:\/\//i.test(path);
+      return (
+        <a
+          href={path && !path.startsWith("dir:") ? path : undefined}
+          target={external ? "_blank" : undefined}
+          rel={external ? "noopener noreferrer" : undefined}
+          onMouseEnter={() => preload(path)}
+          onFocus={() => preload(path)}
+          onPointerDown={() => preload(path)}
+          onClick={(event) => {
+            if (external) {
+              if (narrowNav) setMobileNavOpen(false);
+              return;
+            }
+            event.preventDefault();
+            if (path && !path.startsWith("dir:")) {
+              openTab(path);
+              if (narrowNav) setMobileNavOpen(false);
+            }
+          }}
+        >
+          <MenuLeafLabel
+            icon={item.icon}
+            name={item.name}
+            badgeDot={node?.badgeDot}
+            badgeText={node?.badgeText}
+          />
+        </a>
+      );
+    },
+    [navByTarget, narrowNav, openTab, preload],
+  );
+
+  const assistantPath = flat?.find(
+    (item) => item.componentKey === "ops.assistant",
+  )?.path;
+
+  const actionsRender = useMemo(
+    () =>
+      isSide
+        ? undefined
+        : () => [
+            <HeaderActions
+              key="actions"
+              compact={compact}
+              onOpenCommand={() => setCommandOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              assistantPath={assistantPath}
+            />,
+          ],
+    [assistantPath, compact, isSide],
+  );
+
+  const menuFooterRender = useCallback(
+    (props?: { collapsed?: boolean }) =>
+      props?.collapsed ? null : (
+        <div className="fa-sider-footer">
+          <span className="fa-sider-footer-label">
+            <i aria-hidden />
+            {t("layout.siderFooter")}
+          </span>
+          <span className="fa-sider-footer-version">{t("layout.version")}</span>
+        </div>
+      ),
+    [t],
+  );
+
+  const onMenuHeaderClick = useCallback(() => {
+    openTab(home);
+    if (narrowNav) setMobileNavOpen(false);
+  }, [home, narrowNav, openTab]);
+
+  const contentStyle = useMemo(() => ({ padding: 0 }), []);
 
   return (
     <div className="fa-shell">
@@ -236,137 +402,20 @@ export function AdminLayout() {
         siderWidth={236}
         collapsed={effectiveCollapsed}
         onCollapse={onCollapse}
-        collapsedButtonRender={(nextCollapsed, defaultDom) => {
-          if (!isValidElement(defaultDom)) return defaultDom;
-          return cloneElement(defaultDom as ReactElement<{ "aria-label"?: string }>, {
-            "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
-          });
-        }}
-        menuProps={{
-          motion: MENU_MOTION_OFF,
-          // ProLayout/Ant Menu default to prefix match; pin the exact leaf so
-          // a parent path like `/system/infra/ai` cannot stay selected with
-          // `/system/infra/ai/routes`.
-          selectedKeys: [selectedPath],
-          onMouseEnter: (event) => {
-            const key = submenuKey(event.target);
-            if (key) preloadMenu(key);
-          },
-        }}
-        location={{ pathname: selectedPath }}
+        collapsedButtonRender={collapsedButtonRender}
+        menuProps={menuProps}
+        location={layoutLocation}
         route={route}
-        token={{
-          bgLayout: "transparent",
-          sider: {
-            colorMenuBackground: "var(--fa-sider-bg)",
-            colorTextMenu: "var(--fa-menu-text)",
-            colorTextMenuSelected: classicSider
-              ? "var(--fa-sider-classic-text-active)"
-              : settings.primary,
-            colorBgMenuItemSelected: "var(--fa-menu-selected-bg)",
-            colorTextMenuTitle: "var(--fa-menu-text)",
-            colorTextMenuItemHover: classicSider
-              ? "var(--fa-sider-classic-text-active)"
-              : settings.primary,
-            colorMenuItemDivider: classicSider
-              ? "var(--fa-sider-classic-border)"
-              : "var(--fa-border)",
-            colorBgMenuItemHover: "var(--fa-sider-item-hover)",
-          },
-          header: {
-            colorBgHeader: "var(--fa-header-bg)",
-            colorHeaderTitle: token.colorText,
-            colorTextMenu: token.colorTextSecondary,
-            colorTextMenuSelected: settings.primary,
-            heightLayoutHeader: 60,
-          },
-          pageContainer: {
-            colorBgPageContainer: "transparent",
-            paddingInlinePageContainerContent: 0,
-            paddingBlockPageContainerContent: 0,
-          },
-        }}
+        token={layoutToken}
         // Same icon-rail for leaves and nested submenu titles so siblings
         // (有下级 / 无下级) share one text column. Nested rows keep an empty
         // slot; only depth-0 routes pass a real glyph via toProRoutes.
-        subMenuItemRender={(item) => {
-          const node = navByTarget.get(String(item.path ?? ""));
-          return (
-            <MenuLeafLabel
-              icon={item.icon}
-              name={item.name}
-              badgeDot={node?.badgeDot}
-              badgeText={node?.badgeText}
-            />
-          );
-        }}
-        menuItemRender={(item) => {
-          const path = item.path;
-          const node = path ? navByTarget.get(path) : undefined;
-          const external =
-            typeof path === "string" && /^https?:\/\//i.test(path);
-          return (
-            <a
-              href={
-                path && !path.startsWith("dir:") ? path : undefined
-              }
-              target={external ? "_blank" : undefined}
-              rel={external ? "noopener noreferrer" : undefined}
-              onMouseEnter={() => preload(path)}
-              onFocus={() => preload(path)}
-              onPointerDown={() => preload(path)}
-              onClick={(event) => {
-                if (external) {
-                  if (narrowNav) setMobileNavOpen(false);
-                  return;
-                }
-                event.preventDefault();
-                if (path && !path.startsWith("dir:")) {
-                  openTab(path);
-                  if (narrowNav) setMobileNavOpen(false);
-                }
-              }}
-            >
-              <MenuLeafLabel
-                icon={item.icon}
-                name={item.name}
-                badgeDot={node?.badgeDot}
-                badgeText={node?.badgeText}
-              />
-            </a>
-          );
-        }}
-        actionsRender={
-          isSide
-            ? undefined
-            : () => [
-                <HeaderActions
-                  key="actions"
-                  compact={compact}
-                  onOpenCommand={() => setCommandOpen(true)}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  assistantPath={
-                    flat?.find((item) => item.componentKey === "ops.assistant")?.path
-                  }
-                />,
-              ]
-        }
-        menuFooterRender={(props) =>
-          props?.collapsed ? null : (
-            <div className="fa-sider-footer">
-              <span className="fa-sider-footer-label">
-                <i aria-hidden />
-                {t("layout.siderFooter")}
-              </span>
-              <span className="fa-sider-footer-version">{t("layout.version")}</span>
-            </div>
-          )
-        }
-        onMenuHeaderClick={() => {
-          openTab(home);
-          if (narrowNav) setMobileNavOpen(false);
-        }}
-        contentStyle={{ padding: 0 }}
+        subMenuItemRender={subMenuItemRender}
+        menuItemRender={menuItemRender}
+        actionsRender={actionsRender}
+        menuFooterRender={menuFooterRender}
+        onMenuHeaderClick={onMenuHeaderClick}
+        contentStyle={contentStyle}
       >
         <div className={`fa-content${isSide ? " is-side" : " is-top"}`}>
           <SchemaDriftBanner />
@@ -414,9 +463,7 @@ export function AdminLayout() {
                 compact={compact}
                 onOpenCommand={() => setCommandOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
-                assistantPath={
-                  flat?.find((item) => item.componentKey === "ops.assistant")?.path
-                }
+                assistantPath={assistantPath}
               />
             </div>
           ) : null}

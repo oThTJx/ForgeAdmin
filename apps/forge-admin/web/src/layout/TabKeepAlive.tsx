@@ -24,7 +24,12 @@ import {
   pruneVisits,
   type TabVisits,
 } from "@/runtime/tab-visits";
-import { TabActiveContext, useTabs, type AppTab } from "@/runtime/tab-context";
+import {
+  TabActiveContext,
+  useTabActivePath,
+  useTabs,
+  type AppTab,
+} from "@/runtime/tab-context";
 import { IframePane } from "./IframePane";
 import { TabErrorBoundary } from "./TabErrorBoundary";
 
@@ -130,7 +135,8 @@ const KeepAlivePane = memo(function KeepAlivePane({
 /** Keep opened tab pages mounted; React Activity suspends inactive ones. */
 export function TabKeepAlive() {
   const { flat, error, loading, reload } = useMenus();
-  const { tabs, active, remountKeys, refreshTab } = useTabs();
+  const { tabs, remountKeys, refreshTab } = useTabs();
+  const active = useTabActivePath();
   const { t } = useTranslation();
   const [visited, setVisited] = useState<TabVisits>(() => []);
 

@@ -37,7 +37,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { MenuIcon } from "@/ui/icon";
 import { resolveI18n } from "@/core/i18n";
-import { useTabs, type AppTab } from "@/runtime/tab-context";
+import { useTabActivePath, useTabs, type AppTab } from "@/runtime/tab-context";
 
 function TabGlyph({ tab, isHome }: { tab: AppTab; isHome: boolean }) {
   if (tab.icon) {
@@ -149,7 +149,6 @@ function SortableTab({
 export function MultiTabs() {
   const {
     tabs: allTabs,
-    active,
     openTab,
     closeTab,
     closeOthers,
@@ -159,6 +158,7 @@ export function MultiTabs() {
     reorderTabs,
     refreshTab,
   } = useTabs();
+  const active = useTabActivePath();
   const tabs = useMemo(
     () => allTabs.filter((tab) => !tab.hidden),
     [allTabs],

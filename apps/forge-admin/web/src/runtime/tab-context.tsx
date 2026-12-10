@@ -40,7 +40,6 @@ export type { AppTab };
 
 type TabCtx = {
   tabs: AppTab[];
-  active: string;
   remountKeys: Record<string, number>;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
@@ -54,7 +53,6 @@ type TabCtx = {
 
 const Ctx = createContext<TabCtx>({
   tabs: [],
-  active: "/dashboard",
   remountKeys: {},
   openTab: () => {},
   closeTab: () => {},
@@ -65,6 +63,9 @@ const Ctx = createContext<TabCtx>({
   reorderTabs: () => {},
   refreshTab: () => {},
 });
+
+/** Path-only context so the shell can ignore active-tab churn. */
+export const TabActivePathContext = createContext("/dashboard");
 
 const OPEN_TABS_KEY = "forge_open_tabs";
 const MAX_RESTORED_TABS = 24;
@@ -92,6 +93,31 @@ function persistTabPaths(tabs: AppTab[]) {
 
 function pathKey(path: string): string {
   return path.split("?")[0] || path;
+}
+
+function sameTabList(left: AppTab[], right: AppTab[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (
+      a.path !== b.path ||
+      a.title !== b.title ||
+      a.component_key !== b.component_key ||
+      a.closable !== b.closable ||
+      a.hidden !== b.hidden ||
+      a.fixed !== b.fixed ||
+      a.keepAlive !== b.keepAlive ||
+      a.iframe !== b.iframe ||
+      a.badgeDot !== b.badgeDot ||
+      a.badgeText !== b.badgeText ||
+      a.icon !== b.icon
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function resolveTab(path: string, flat: FlatMenu[] | null, homePath: string): AppTab | null {
@@ -147,16 +173,15 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const currentPath = useRef(location.pathname);
   currentPath.current = location.pathname;
 
-  const capTabs = useCallback(
-    (next: AppTab[], activePath = location.pathname) =>
-      evictLeastRecentTabs(
-        next,
-        activationOrderRef.current,
-        activePath,
-        MAX_OPEN_TABS,
-      ),
-    [location.pathname],
-  );
+  const capTabs = useCallback((next: AppTab[], activePath?: string) => {
+    const capped = evictLeastRecentTabs(
+      next,
+      activationOrderRef.current,
+      activePath ?? currentPath.current,
+      MAX_OPEN_TABS,
+    );
+    return sameTabList(next, capped) ? next : capped;
+  }, []);
 
   const homePath = useMemo(() => {
     if (tree?.length) {
@@ -206,7 +231,10 @@ export function TabProvider({ children }: { children: ReactNode }) {
     setTabs((previous) => {
       const retained = retainAllowedTabs(previous, allowed);
       const synced = syncTabsMeta(retained, flat, homePath);
-      return capTabs(mergeFixedTabs(synced, fixedTabsFromFlat(flat, homePath)));
+      const next = capTabs(
+        mergeFixedTabs(synced, fixedTabsFromFlat(flat, homePath)),
+      );
+      return sameTabList(previous, next) ? previous : next;
     });
   }, [capTabs, flat, homePath]);
 
@@ -233,8 +261,11 @@ export function TabProvider({ children }: { children: ReactNode }) {
       if (prev.some((t) => t.path === next.path)) return prev;
       const home = homeTab(homePath, flat);
       const base = prev.some((t) => t.path === home.path) ? prev : [home, ...prev];
-      if (base.some((t) => t.path === next.path)) return capTabs(base, next.path);
-      return capTabs([...base, next], next.path);
+      const merged = base.some((t) => t.path === next.path)
+        ? base
+        : [...base, next];
+      const capped = capTabs(merged, next.path);
+      return sameTabList(prev, capped) ? prev : capped;
     });
   }, [capTabs, flat, homePath, location.pathname, location.search, navigate]);
 
@@ -341,7 +372,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       tabs: renderedTabs,
-      active: location.pathname,
       remountKeys,
       openTab,
       closeTab,
@@ -354,7 +384,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
     }),
     [
       renderedTabs,
-      location.pathname,
       remountKeys,
       openTab,
       closeTab,
@@ -367,11 +396,19 @@ export function TabProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <TabActivePathContext.Provider value={location.pathname}>
+      <Ctx.Provider value={value}>{children}</Ctx.Provider>
+    </TabActivePathContext.Provider>
+  );
 }
 
 export function useTabs() {
   return useContext(Ctx);
+}
+
+export function useTabActivePath(): string {
+  return useContext(TabActivePathContext);
 }
 
 /** True inside the tab pane the shell is currently showing; hidden keep-alive panes get false. */

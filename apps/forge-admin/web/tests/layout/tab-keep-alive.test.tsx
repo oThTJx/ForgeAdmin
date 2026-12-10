@@ -86,10 +86,10 @@ vi.mock("@/runtime/tab-context", async () => {
   return {
     useTabs: () => ({
       tabs: tabState.tabs,
-      active: tabState.active,
       remountKeys: {},
       refreshTab: tabState.refreshTab,
     }),
+    useTabActivePath: () => tabState.active,
     TabActiveContext: createContext(true),
   };
 });
