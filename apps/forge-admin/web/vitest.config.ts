@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["tests/**/*.{test,spec}.{ts,tsx}"],
+    setupFiles: ["tests/setup.ts"],
     // Windows dev boxes with the full stack running collect/execute slowly;
     // jsdom + antd mounts regularly exceed the 5s default under full-suite load.
     testTimeout: 30_000,
