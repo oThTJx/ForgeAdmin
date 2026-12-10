@@ -5,7 +5,7 @@ import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { MembersPage } from "../../src/pages/members";
+import MembersPage from "../../src/modules/member/users/page";
 
 const listMembers = vi.fn(async ({ start = 0, limit = 20 }) => ({
   data: Array.from({ length: Math.min(limit, 60 - start) }, (_, index) => ({

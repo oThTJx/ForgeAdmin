@@ -19,7 +19,7 @@ import {
   vi,
 } from "vitest";
 import i18n from "@/core/i18n";
-import { DashboardPage } from "../../src/pages/dashboard";
+import DashboardPage from "../../src/modules/dashboard/page";
 
 const mocks = vi.hoisted(() => ({
   dashboardRequest: vi.fn(),

@@ -32,12 +32,10 @@ if ($hostCargo -match '(?m)^default\s*=\s*\[[^\]]*module-mall') {
     throw "host Cargo.toml: default features must not enable module-mall (base strip)"
 }
 
-# Module UI packaging + generated registry catalog (import only when schema lists keys).
+# Generator still owns schema→component_key activation for feature-gated biz surfaces.
+# Page implementations live under modules/biz/* (filesystem), not in the generator catalog.
 $genSpec = Get-Content -Raw "apps/forge-admin/web/scripts/generate-admin-spec.mjs"
 foreach ($needle in @(
-        'admin/modules/mall/OrderList',
-        'admin/modules/distribution/PlanList',
-        'admin/modules/affiliate/SettlementList',
         '"mall.order"',
         '"distribution.plan"',
         '"affiliate.settlement"',
@@ -50,19 +48,19 @@ foreach ($needle in @(
     }
 }
 
-$mallUi = "apps/forge-admin/web/src/admin/modules/mall/OrderList.tsx"
-$distUi = "apps/forge-admin/web/src/admin/modules/distribution/PlanList.tsx"
-$affUi = "apps/forge-admin/web/src/admin/modules/affiliate/SettlementList.tsx"
+$mallUi = "apps/forge-admin/web/src/modules/biz/mall/page.tsx"
+$distUi = "apps/forge-admin/web/src/modules/biz/distribution/page.tsx"
+$affUi = "apps/forge-admin/web/src/modules/biz/affiliate/page.tsx"
 if (-not (Test-Path $mallUi)) { throw "missing mall module UI: $mallUi" }
 if (-not (Test-Path $distUi)) { throw "missing distribution module UI: $distUi" }
 if (-not (Test-Path $affUi)) { throw "missing affiliate module UI: $affUi" }
 
-# Active committed schema is the base strip artifact — must not import mall/distribution UI.
+# Active committed schema is the base strip artifact — must not activate mall/distribution UI.
 $schemaPath = "apps/forge-admin/web/src/spec/admin-schema.json"
-$registryPath = "apps/forge-admin/web/src/registry.tsx"
+$activeKeysPath = "apps/forge-admin/web/src/spec/active-keys.ts"
 $schema = Get-Content -Raw $schemaPath | ConvertFrom-Json
 $resourceIds = @($schema.resources | ForEach-Object { $_.id })
-$registry = Get-Content -Raw $registryPath
+$activeKeys = Get-Content -Raw $activeKeysPath
 if ($resourceIds -contains "mall.order") {
     throw "committed admin-schema.json unexpectedly contains mall.order (base strip)"
 }
@@ -72,14 +70,14 @@ if ($resourceIds -contains "distribution.plan") {
 if ($resourceIds -contains "affiliate.settlement") {
     throw "committed admin-schema.json unexpectedly contains affiliate.settlement (base strip)"
 }
-if ($registry -match 'admin/modules/mall') {
-    throw "base registry.tsx must not import admin/modules/mall"
+if ($activeKeys -match '"biz\.mall"') {
+    throw "base active-keys.ts must not activate biz.mall"
 }
-if ($registry -match 'admin/modules/distribution') {
-    throw "base registry.tsx must not import admin/modules/distribution"
+if ($activeKeys -match '"biz\.distribution"') {
+    throw "base active-keys.ts must not activate biz.distribution"
 }
-if ($registry -match 'admin/modules/affiliate') {
-    throw "base registry.tsx must not import admin/modules/affiliate"
+if ($activeKeys -match '"biz\.affiliate"') {
+    throw "base active-keys.ts must not activate biz.affiliate"
 }
 
 # Source markers: table / columns / route / component for mall.

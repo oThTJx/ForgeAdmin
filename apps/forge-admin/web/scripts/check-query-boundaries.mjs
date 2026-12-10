@@ -5,7 +5,7 @@ import path from "node:path";
 const root = path.resolve(process.argv[2] ?? "src");
 const sourceExtensions = new Set([".ts", ".tsx"]);
 const directRead = /\b(?:adminApi\.[A-Za-z0-9_$.]+|client\.get)\b/;
-const exceptions = new Set(["pages/login.tsx"]);
+const exceptions = new Set(["app/routes/login.tsx"]);
 
 function filesUnder(directory) {
   if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) return [];

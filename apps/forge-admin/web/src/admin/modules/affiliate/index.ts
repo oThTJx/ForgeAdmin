@@ -1,1 +1,0 @@
-export { AffiliateSettlementList } from "./SettlementList";

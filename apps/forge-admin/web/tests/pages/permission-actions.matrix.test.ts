@@ -43,7 +43,7 @@ const GATES: {
   },
   {
     id: "mall",
-    path: "admin/modules/mall/OrderList.tsx",
+    path: "modules/biz/mall/page.tsx",
     needles: [
       'hasPermission(permissions, "mall.order", "cancel")',
       "allowCancel",
@@ -51,7 +51,7 @@ const GATES: {
   },
   {
     id: "orders",
-    path: "pages/orders.tsx",
+    path: "modules/biz/orders/page.tsx",
     needles: [
       'hasPermission(permissions, "orders", "mark_paid")',
       'hasPermission(permissions, "orders", "cancel")',

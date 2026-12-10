@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dashboardViewData } from "../../src/pages/dashboard-view";
+import { dashboardViewData } from "../../src/modules/dashboard/dashboard-view";
 import type { DashboardStats } from "@/core";
 
 describe("dashboard view data", () => {

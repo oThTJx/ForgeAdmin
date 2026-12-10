@@ -89,20 +89,9 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-ai/src/catalog.rs",
 ];
 
-/** Pages that may exist without a registry import (feature-gated / helpers). */
+/** Legacy pages/ leftovers allowed until the CRUD engine moves into core/ (S5). */
 const PAGE_ALLOWLIST = new Set([
-  "login.tsx",
   "crud-page.tsx",
-  "dashboard-view.ts",
-  // Feature-gated modules: page file ships always; registry entry appears when schema includes the resource.
-  "affiliate.tsx",
-  "mall.tsx",
-  "distribution.tsx",
-  "members.tsx",
-  "assistant.tsx",
-  "kb.tsx",
-  "mcp.tsx",
-  "runs.tsx",
 ]);
 
 /** Registry keys that are shell-owned (not MenuContribution seeds). */

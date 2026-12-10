@@ -1,1 +1,6 @@
-export { CrmContactsPage as default } from "@/pages/crm";
+import { crmContactsResource } from "@/core";
+import { CrudModalPage } from "@/pages/crud-page";
+
+export default function CrmContactsPage() {
+  return <CrudModalPage resource={crmContactsResource} />;
+}

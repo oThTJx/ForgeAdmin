@@ -183,11 +183,21 @@ else {
 }
 foreach ($p in @(
         "apps/forge-admin/web/src/spec",
-        "apps/forge-admin/web/src/admin",
+        "apps/forge-admin/web/src/core",
+        "apps/forge-admin/web/src/modules",
         "apps/forge-admin/web/src/spec/admin-schema.json"
     )) {
     if (-not (Has-TrackedContent $p)) {
         Add-Violation "missing tracked product frontend layer: $p"
+    }
+}
+foreach ($gone in @(
+        "apps/forge-admin/web/src/admin",
+        "apps/forge-admin/web/src/shell",
+        "apps/forge-admin/web/src/registry.tsx"
+    )) {
+    if ((Test-Path $gone) -and (Has-TrackedContent $gone)) {
+        Add-Violation "tracked legacy frontend path must not exist: $gone"
     }
 }
 if ((Test-Path "packages") -and (Has-TrackedContent "packages")) {
@@ -217,7 +227,7 @@ foreach ($h in @($extHits)) {
 }
 
 # 8b) Public product copy must describe Modules, not a deleted Extension world.
-$copyHits = Get-ChildItem "apps/forge-admin/web/src/pages", "apps/forge-admin/web/src/admin/shell/i18n" -Recurse -Include *.ts,*.tsx -ErrorAction SilentlyContinue |
+$copyHits = Get-ChildItem "apps/forge-admin/web/src/modules", "apps/forge-admin/web/src/core/platform/i18n", "apps/forge-admin/web/src/pages" -Recurse -Include *.ts,*.tsx -ErrorAction SilentlyContinue |
     Select-String -Pattern '插件化|写插件|compile-time plugins|plugin-first admin' -ErrorAction SilentlyContinue
 foreach ($h in @($copyHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)

@@ -1,1 +1,0 @@
-export { MallOrderList } from "./OrderList";
