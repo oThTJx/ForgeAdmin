@@ -1,6 +1,14 @@
 import { ClearOutlined, RobotOutlined, SendOutlined } from "@ant-design/icons";
 import { App, Button, Card, Input, Space, Typography } from "antd";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { AdminPage } from "@/ui/AdminPage";
@@ -16,7 +24,7 @@ import { followAssistantEvents } from "./eventStream";
 
 type ChatRole = "user" | "assistant" | "system";
 
-type ChatBubble = {
+export type ChatBubble = {
   id: string;
   role: ChatRole;
   text: string;
@@ -48,12 +56,96 @@ function toolKeyFromPayload(payload: unknown): string {
   return "";
 }
 
+export type AssistantTranscriptProps = {
+  bubbles: ChatBubble[];
+  draftReply: string;
+  youLabel: string;
+  systemLabel: string;
+  botLabel: string;
+  listRef?: RefObject<HTMLDivElement | null>;
+};
+
+/** Memoized transcript so composer keystrokes do not reconcile the bubble list. */
+export const AssistantTranscript = memo(function AssistantTranscript({
+  bubbles,
+  draftReply,
+  youLabel,
+  systemLabel,
+  botLabel,
+  listRef,
+}: AssistantTranscriptProps) {
+  return (
+    <div ref={listRef} style={{ flex: 1, overflow: "auto", maxHeight: 480 }}>
+      {bubbles.map((b) => (
+        <div key={b.id} style={{ marginBottom: 8 }}>
+          <Typography.Text strong>
+            {b.role === "user" ? youLabel : b.role === "system" ? systemLabel : botLabel}
+          </Typography.Text>
+          <div>{b.text}</div>
+        </div>
+      ))}
+      {draftReply ? (
+        <div style={{ marginBottom: 8 }}>
+          <Typography.Text strong>{botLabel}</Typography.Text>
+          <div>{draftReply}</div>
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+export type AssistantComposerProps = {
+  disabled?: boolean;
+  loading?: boolean;
+  placeholder: string;
+  sendLabel: string;
+  onSend: (text: string) => void | Promise<void>;
+};
+
+/** Owns the input state so typing does not re-render the parent transcript. */
+export function AssistantComposer({
+  disabled,
+  loading,
+  placeholder,
+  sendLabel,
+  onSend,
+}: AssistantComposerProps) {
+  const [input, setInput] = useState("");
+
+  const submit = () => {
+    const text = input.trim();
+    if (!text || disabled) return;
+    setInput("");
+    void onSend(text);
+  };
+
+  return (
+    <Space.Compact style={{ width: "100%" }}>
+      <Input
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onPressEnter={submit}
+        placeholder={placeholder}
+        disabled={disabled}
+        prefix={<RobotOutlined />}
+      />
+      <Button
+        type="primary"
+        icon={<SendOutlined />}
+        loading={loading}
+        onClick={submit}
+      >
+        {sendLabel}
+      </Button>
+    </Space.Compact>
+  );
+}
+
 export default function AssistantPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const location = useLocation();
   const [conversationId] = useState(() => `ui-${newId()}`);
-  const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingApproval | null>(null);
@@ -65,12 +157,31 @@ export default function AssistantPage() {
       text: t("assistant.welcome"),
     },
   ]);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const scheduleScrollToBottom = useCallback(() => {
+    if (scrollRafRef.current != null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = listRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [bubbles, busy, draftReply]);
+    scheduleScrollToBottom();
+  }, [bubbles, busy, draftReply, scheduleScrollToBottom]);
+
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current != null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    },
+    [],
+  );
 
   const push = useCallback((role: ChatRole, text: string) => {
     setBubbles((prev) => [...prev, { id: newId(), role, text }]);
@@ -191,13 +302,13 @@ export default function AssistantPage() {
     [conversationId, followRun, location.pathname, message, refreshHistory, t],
   );
 
-  const onSubmit = async () => {
-    const text = input.trim();
-    if (!text || busy) return;
-    setInput("");
-    push("user", text);
-    await send(text);
-  };
+  const onSend = useCallback(
+    async (text: string) => {
+      push("user", text);
+      await send(text);
+    },
+    [push, send],
+  );
 
   const confirmPending = () => {
     if (!pending) return;
@@ -266,69 +377,44 @@ export default function AssistantPage() {
     ]);
   };
 
+  const extras: ReactNode = (
+    <Space>
+      {activeRunId ? (
+        <Button onClick={() => void onCancelRun()}>{t("assistant.cancelRun")}</Button>
+      ) : null}
+      <Button icon={<ClearOutlined />} onClick={clearChat}>
+        {t("assistant.clear")}
+      </Button>
+    </Space>
+  );
+
   return (
-    <AdminPage
-      title={t("assistant.title")}
-      extra={
-        <Space>
-          {activeRunId ? (
-            <Button onClick={() => void onCancelRun()}>{t("assistant.cancelRun")}</Button>
-          ) : null}
-          <Button icon={<ClearOutlined />} onClick={clearChat}>
-            {t("assistant.clear")}
-          </Button>
-        </Space>
-      }
-    >
+    <AdminPage title={t("assistant.title")} extra={extras}>
       <Typography.Paragraph type="secondary">
         {t("assistant.contextHint", { route: location.pathname || "/admin" })}
       </Typography.Paragraph>
       <Card>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 360 }}>
-          <div style={{ flex: 1, overflow: "auto", maxHeight: 480 }}>
-            {bubbles.map((b) => (
-              <div key={b.id} style={{ marginBottom: 8 }}>
-                <Typography.Text strong>
-                  {b.role === "user"
-                    ? t("assistant.you")
-                    : b.role === "system"
-                      ? t("assistant.system")
-                      : t("assistant.bot")}
-                </Typography.Text>
-                <div>{b.text}</div>
-              </div>
-            ))}
-            {draftReply ? (
-              <div style={{ marginBottom: 8 }}>
-                <Typography.Text strong>{t("assistant.bot")}</Typography.Text>
-                <div>{draftReply}</div>
-              </div>
-            ) : null}
-            <div ref={bottomRef} />
-          </div>
+          <AssistantTranscript
+            bubbles={bubbles}
+            draftReply={draftReply}
+            youLabel={t("assistant.you")}
+            systemLabel={t("assistant.system")}
+            botLabel={t("assistant.bot")}
+            listRef={listRef}
+          />
           {pending ? (
             <Button type="primary" onClick={confirmPending} disabled={busy}>
               {t("assistant.confirmOk")}
             </Button>
           ) : null}
-          <Space.Compact style={{ width: "100%" }}>
-            <Input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onPressEnter={() => void onSubmit()}
-              placeholder={t("assistant.placeholder")}
-              disabled={busy}
-              prefix={<RobotOutlined />}
-            />
-            <Button
-              type="primary"
-              icon={<SendOutlined />}
-              loading={busy}
-              onClick={() => void onSubmit()}
-            >
-              {t("assistant.send")}
-            </Button>
-          </Space.Compact>
+          <AssistantComposer
+            disabled={busy}
+            loading={busy}
+            placeholder={t("assistant.placeholder")}
+            sendLabel={t("assistant.send")}
+            onSend={onSend}
+          />
         </div>
       </Card>
     </AdminPage>
