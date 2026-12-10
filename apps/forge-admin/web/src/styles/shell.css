@@ -28,7 +28,7 @@
 }
 
 .fa-page-body:focus-visible {
-  outline: 2px solid var(--fa-primary);
+  outline: var(--fa-focus-outline);
   outline-offset: -2px;
 }
 
@@ -1253,7 +1253,7 @@
 }
 
 .fa-tab-main:focus-visible {
-  outline: 2px solid var(--fa-primary);
+  outline: var(--fa-focus-outline);
   outline-offset: 2px;
 }
 

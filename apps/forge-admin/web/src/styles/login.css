@@ -134,7 +134,7 @@
 }
 
 .fa-login-card .ant-input-affix-wrapper:focus-within {
-  box-shadow: 0 0 0 3px var(--fa-brand-soft);
+  box-shadow: var(--fa-focus-ring);
 }
 
 .fa-login-advanced {

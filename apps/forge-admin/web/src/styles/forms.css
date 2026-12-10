@@ -6,12 +6,20 @@
   color: var(--fa-control-fg);
 }
 
-.ant-btn.ant-btn-primary.ant-btn-color-primary:not(:disabled):not(.ant-btn-dangerous):hover,
-.ant-btn.ant-btn-primary.ant-btn-color-primary:not(:disabled):not(.ant-btn-dangerous):focus-visible {
+.ant-btn.ant-btn-primary.ant-btn-color-primary:not(:disabled):not(.ant-btn-dangerous):hover {
   background: var(--fa-control-bg);
   border-color: var(--fa-control-fg);
   color: var(--fa-control-fg);
   box-shadow: 0 0 0 1px var(--fa-control-fg) inset;
+}
+
+.ant-btn.ant-btn-primary.ant-btn-color-primary:not(:disabled):not(.ant-btn-dangerous):focus-visible {
+  background: var(--fa-control-bg);
+  border-color: var(--fa-control-fg);
+  color: var(--fa-control-fg);
+  /* The inset ring separates a filled control from its background; the outer
+     ring is the app-wide focus indicator. */
+  box-shadow: var(--fa-focus-ring), 0 0 0 1px var(--fa-control-fg) inset;
 }
 
 .ant-btn.ant-btn-primary.ant-btn-color-primary:not(:disabled):not(.ant-btn-dangerous):active {
@@ -218,7 +226,7 @@
 }
 
 .fa-slider-captcha-track:focus-visible {
-  box-shadow: 0 0 0 2px var(--fa-brand-soft);
+  box-shadow: var(--fa-focus-ring);
 }
 
 .fa-slider-captcha.is-failed .fa-slider-captcha-track {

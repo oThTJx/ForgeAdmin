@@ -76,6 +76,11 @@
   --fa-radius-md: 8px;
   --fa-radius-lg: 12px;
   --fa-radius-pill: 999px;
+  /* One focus indicator for the whole app (DESIGN.md: a single visible 2px
+     primary outline). Two forms because some surfaces need an outline and
+     others a shadow ring; both encode the same width and colour. */
+  --fa-focus-ring: 0 0 0 2px var(--fa-primary);
+  --fa-focus-outline: 2px solid var(--fa-primary);
 
   /* Space scale */
   --fa-space-1: 4px;
