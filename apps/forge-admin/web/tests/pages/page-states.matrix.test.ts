@@ -22,7 +22,7 @@ const OPERATOR_PAGES: { id: string; path: string }[] = [
   { id: "messaging-inbox", path: "modules/ops/messaging/inbox/page.tsx" },
   { id: "messaging-deliveries", path: "modules/ops/messaging/deliveries/page.tsx" },
   { id: "runs", path: "modules/ops/runs/page.tsx" },
-  { id: "crud-page", path: "pages/crud-page.tsx" },
+  { id: "crud-page", path: "ui/crud/page.tsx" },
 ];
 
 describe("page states matrix", () => {

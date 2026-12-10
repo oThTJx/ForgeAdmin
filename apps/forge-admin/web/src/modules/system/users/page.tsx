@@ -1,5 +1,5 @@
 import { usersResource } from "@/core";
-import { CrudModalPage } from "@/pages/crud-page";
+import { CrudModalPage } from "@/ui/crud/page";
 
 /**
  * The seeded `admin` account is server-owned (the API answers

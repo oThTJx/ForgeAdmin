@@ -1,5 +1,5 @@
 import { DIALOG_WIDTHS, rolesResource } from "@/core";
-import { CrudDrawerPage } from "@/pages/crud-page";
+import { CrudDrawerPage } from "@/ui/crud/page";
 
 export default function RolesPage() {
   return (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasPermission } from "@/core/resources/resource-registry";
-import { buildRoleTree } from "@/pages/crud/role-tree";
+import { buildRoleTree } from "@/core/crud/role-tree";
 
 describe("hasPermission", () => {
   it("supports prefix wildcards", () => {

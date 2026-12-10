@@ -2,7 +2,7 @@ import { App, Button, Popconfirm, Space } from "antd";
 import { useTranslation } from "react-i18next";
 import { hasPermission, ordersResource, useIdentity } from "@/core";
 import { adminApi } from "@/runtime/forge-client";
-import { CrudModalPage } from "@/pages/crud-page";
+import { CrudModalPage } from "@/ui/crud/page";
 
 export default function OrderList() {
   const { t } = useTranslation();

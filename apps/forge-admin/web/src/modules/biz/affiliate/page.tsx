@@ -1,4 +1,4 @@
-import { CrudModalPage } from "@/pages/crud-page";
+import { CrudModalPage } from "@/ui/crud/page";
 import type { CrudResource } from "@/core/resources/resource-registry";
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildCrudOverflowActions } from "../../src/pages/crud/toolbar-actions";
+import { buildCrudOverflowActions } from "@/core/crud/toolbar-actions";
 
 describe("buildCrudOverflowActions", () => {
   it("keeps create primary and folds excel into secondary", () => {

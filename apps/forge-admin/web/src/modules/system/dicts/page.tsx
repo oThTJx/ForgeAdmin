@@ -7,7 +7,7 @@ import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
 import { client } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/runtime/use-async-resource";
-import { CrudModalPage } from "@/pages/crud-page";
+import { CrudModalPage } from "@/ui/crud/page";
 
 type DictTypeRow = {
   id: string;

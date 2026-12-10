@@ -6,7 +6,7 @@ import {
   buildRoleTree,
   selectableNodeIds,
   type RoleNode,
-} from "@/pages/crud/role-tree";
+} from "@/core/crud/role-tree";
 
 describe("hasPermission", () => {
   it("supports prefix wildcards", () => {
