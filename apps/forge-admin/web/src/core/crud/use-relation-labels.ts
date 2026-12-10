@@ -34,19 +34,31 @@ export function useRelationLabels(resource: CrudResource) {
       };
     }),
   });
+
+  // useQueries returns a fresh array every render; pin on data identity /
+  // updatedAt so the Maps stay referentially stable across parent re-renders.
+  const dataFingerprint = queries
+    .map((query) => `${query.dataUpdatedAt}:${query.fetchStatus}:${query.data === undefined ? "0" : "1"}`)
+    .join("|");
+  const dataRows = useMemo(
+    () => queries.map((query) => query.data),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fingerprint tracks data identity
+    [dataFingerprint],
+  );
+
   return useMemo(
     () =>
       Object.fromEntries(
         entries.map((column, index) => [
           column.key,
           new Map(
-            (queries[index]?.data ?? []).map((option) => [
+            (dataRows[index] ?? []).map((option) => [
               String(option.value),
               option.label ?? String(option.value),
             ]),
           ),
         ]),
       ),
-    [entries, queries],
+    [dataRows, entries],
   );
 }
