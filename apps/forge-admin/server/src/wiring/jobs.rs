@@ -3,11 +3,15 @@
 use crate::config::AppConfig;
 use crate::runtime;
 use crate::worker_host::{build_worker_host, run_worker_host};
+use forge_admin_runtime::SharedAudit;
 use forge_data_postgres::PgDatabase;
 use forge_jobs::{
     JobDefinition, JobHandlerContribution, JobHandlerEntry, JobQueue, PgJobRunStore, ScheduleSpec,
 };
 use forge_kernel::runtime::RuntimeRolePlan;
+use forge_module_storage::{
+    PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, PURGE_DELETED_JOB, REAP_INTENTS_JOB,
+};
 use forge_module_system::SharedUsers;
 use forge_module_task::{
     JobAdminState, PgScheduleStore, PurgeDeadLettersJob, PurgeJobRunsJob, ScheduleStore,
@@ -27,6 +31,7 @@ pub async fn build(
     users: SharedUsers,
     config: &AppConfig,
     job_queue: Arc<dyn JobQueue>,
+    storage: Option<(SharedStorage, SharedAudit)>,
 ) -> Result<JobsBundle, String> {
     let mut has_demo_echo = false;
     let mut has_messaging_redispatch = false;
@@ -204,6 +209,66 @@ pub async fn build(
                     job: AGENT_RUN_RETENTION.into(),
                     cron: "0 3 * * *".into(),
                     payload: serde_json::json!({}),
+                    enabled: true,
+                    timezone: "UTC".into(),
+                    priority: 0,
+                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                    next_fire_at_unix: None,
+                    last_fire_at_unix: None,
+                    last_error: None,
+                })
+                .await;
+        }
+    }
+
+    if let Some((storage, audit)) = storage {
+        handlers.entries.push(JobHandlerEntry {
+            definition: JobDefinition::new(REAP_INTENTS_JOB)
+                .permission("storage.delete")
+                .retryable(false),
+            handler: Arc::new(ReapUploadIntentsJob::new(storage.clone(), audit.clone())),
+        });
+        handlers.entries.push(JobHandlerEntry {
+            definition: JobDefinition::new(PURGE_DELETED_JOB)
+                .permission("storage.delete")
+                .retryable(false),
+            handler: Arc::new(PurgeDeletedFilesJob::new(storage, audit)),
+        });
+        if role_plan.scheduler
+            && !existing_schedules
+                .iter()
+                .any(|schedule| schedule.id == "storage.reap.intents.every-5-minutes")
+        {
+            let _ = schedule_store
+                .save(ScheduleSpec {
+                    id: "storage.reap.intents.every-5-minutes".into(),
+                    job: REAP_INTENTS_JOB.into(),
+                    cron: "*/5 * * * *".into(),
+                    payload: serde_json::json!({}),
+                    enabled: true,
+                    timezone: "UTC".into(),
+                    priority: 0,
+                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                    next_fire_at_unix: None,
+                    last_fire_at_unix: None,
+                    last_error: None,
+                })
+                .await;
+        }
+        if role_plan.scheduler
+            && !existing_schedules
+                .iter()
+                .any(|schedule| schedule.id == "storage.trash.purge.daily")
+        {
+            let _ = schedule_store
+                .save(ScheduleSpec {
+                    id: "storage.trash.purge.daily".into(),
+                    job: PURGE_DELETED_JOB.into(),
+                    cron: "0 4 * * *".into(),
+                    payload: serde_json::json!({
+                        "older_than_secs": 7 * 24 * 3600,
+                        "limit": 100
+                    }),
                     enabled: true,
                     timezone: "UTC".into(),
                     priority: 0,

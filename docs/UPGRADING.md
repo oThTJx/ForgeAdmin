@@ -364,16 +364,29 @@ closed with `tombstoned: restore blocked for run …`. Evidence:
   `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` /
   `FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS` only for hard ceilings.
 - Upload routes: `POST /admin/files/upload-url`,
-  `PUT /files/upload?token=...` for local proxy uploads, and
+  `PUT /files/upload?token=...` for `api_proxy` intents, and
   `POST /admin/files/{intent_id}/complete`.
+- **Breaking — upload-url response:** includes `delivery` (`direct` \|
+  `api_proxy`), `method`, and required `headers`. Clients must PUT bytes to the
+  returned target (absolute URL for direct; Admin-relative for proxy).
+- **Breaking — complete:** idempotent (repeat returns the same file id);
+  `expected_sha256` query is removed (hash comes from the intent). Direct
+  intents may complete from `pending` after the browser PUT.
+- **Breaking — DELETE `/admin/files/{id}`:** soft-deletes metadata; object
+  bytes are purged later by `storage.purge_deleted` (default 7-day retention).
+- List/download are tenant-scoped when tenant mode requires attrs; soft-deleted
+  rows are hidden. Downloads support Range / ETag / RFC 5987 filenames.
 - Completion streams content inspection + hash verification; oversized,
   mismatched, or policy-violating objects are deleted best-effort.
 - Host migration `20-file-storage-backend-identity` records provider and
   fingerprint on files and intents.
 - Host migration `21-file-intent-cleanup-state` adds cleanup lease/error state;
   failed object cleanup keeps the intent for retry.
-- Uploads stream through the Admin API for both local and S3-compatible
-  providers, so browser CORS does not need to expose the storage endpoint.
+- S3 optional fields: `direct_upload` (default false) and `public_endpoint`.
+  When direct upload is enabled, configure bucket CORS for the Admin UI origin.
+  Local storage remains API-proxy only.
+- Scheduled jobs: `storage.reap_upload_intents` (every 5 minutes) and
+  `storage.trash.purge.daily`.
 - Base64 `POST /admin/files` is removed.
 
 ## Realtime (SSE / WebSocket)

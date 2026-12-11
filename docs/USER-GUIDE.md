@@ -180,19 +180,26 @@ partial success.
 
 ## Files
 
-The file area supports metadata listing, upload, and download. Depending on
-deployment and storage driver:
+The file area supports metadata listing, upload, download, and soft delete.
+Depending on deployment and storage driver:
 
-- local storage serves private downloads through the application
-- Local and S3 uploads use expiring, owner-bound, size-bounded API-proxy intents
+- local storage always uploads through the Admin API proxy
+- S3/OSS can use browser direct upload when the provider enables
+  **direct upload** (progress + cancel in the upload dialog); otherwise the
+  same proxy path is used
+- every upload still finishes with a server-side **complete** check (size,
+  type, hash, quota)
+- downloads support resume (Range) and show the original filename
+- deleting a file hides it immediately; storage reclaims the object after a
+  retention window (about 7 days)
 - file size, formats, and image limits come from Admin → File storage → Upload
   policies (global boundary + named purpose policies)
 
 If an upload is rejected, open Upload policies and check the boundary / default
 policy size and format catalog. Product surfaces bind purpose on the server;
 the Files library uses the effective `default` policy and shows dynamic size /
-format hints from `capabilities`.
-before retrying.
+format hints from `capabilities`. For direct-upload network failures, confirm
+bucket CORS and the provider public endpoint before retrying.
 
 ## Messaging
 

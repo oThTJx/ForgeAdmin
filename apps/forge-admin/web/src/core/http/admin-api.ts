@@ -485,20 +485,17 @@ export function createAdminApi(client: AdminApiHttpClient) {
     }) =>
       client.post<{
         intent_id: string;
-        delivery: "api_proxy";
+        delivery: "direct" | "api_proxy";
         url: string;
+        method?: string;
         key: string;
         expires_at: number;
         headers: Record<string, string>;
       }>("/admin/files/upload-url", body),
-    completeUpload: (intentId: string, expectedSha256?: string) => {
-      const qs = expectedSha256
-        ? `?expected_sha256=${encodeURIComponent(expectedSha256)}`
-        : "";
-      return client.post<{ data: FileRow }>(
-        `/admin/files/${encodeURIComponent(intentId)}/complete${qs}`,
-      );
-    },
+    completeUpload: (intentId: string) =>
+      client.post<{ data: FileRow }>(
+        `/admin/files/${encodeURIComponent(intentId)}/complete`,
+      ),
     reaperFiles: () => client.post<{ ok: boolean; purged: number }>("/admin/files/reaper"),
     downloadFile: (id: string) => client.blob(`/admin/files/${encodeURIComponent(id)}/download`),
     deleteFile: (id: string) => client.del<{ ok: boolean }>(`/admin/files/${encodeURIComponent(id)}`),

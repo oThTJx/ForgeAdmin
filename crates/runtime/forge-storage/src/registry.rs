@@ -2,10 +2,11 @@
 
 use forge_contracts::storage::{
     ActiveObjectStore, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
-    ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
+    ObjectStore, ObjectStoreError, ObjectStoreFuture, PresignedUpload, PutObject,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 #[derive(Default)]
 struct RegistryState {
@@ -129,5 +130,35 @@ impl ObjectStore for RegistryFacade {
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         Box::pin(async move { self.0.active()?.store.delete(key).await })
+    }
+
+    fn presign_put<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        content_type: &'a str,
+        expires: Duration,
+    ) -> ObjectStoreFuture<'a, PresignedUpload> {
+        Box::pin(async move {
+            self.0
+                .active()?
+                .store
+                .presign_put(key, content_type, expires)
+                .await
+        })
+    }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            self.0
+                .active()?
+                .store
+                .open_range(key, start, end_inclusive)
+                .await
+        })
     }
 }

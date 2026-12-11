@@ -82,6 +82,11 @@ pub fn upload_policy_migration_fragments() -> Vec<MigrationFragment> {
             "file-inspection-metadata-v3",
             crate::pg_store::FILE_INSPECTION_METADATA_SQL,
         ),
+        MigrationFragment::new(
+            4,
+            "file-delivery-tenant-v4",
+            crate::pg_store::FILE_DELIVERY_TENANT_SQL,
+        ),
     ]
 }
 

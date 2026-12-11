@@ -91,6 +91,11 @@ const ops = {
     unsupportedFormat: "不支持的文件格式",
     fileTooLarge: "文件超出允许大小",
     capabilitiesFailed: "无法加载上传能力配置",
+    uploadCorsHint: "直传失败（网络/CORS）。请检查存储公网端点与桶 CORS 规则。",
+    uploadFailed: "上传失败",
+    uploadProgress: "上传中… {{percent}}%",
+    cancelUpload: "取消上传",
+    uploadCancelled: "已取消上传",
   },
   messaging: {
     inboxTitle: "收件箱",

@@ -1,10 +1,15 @@
 //! Storage HTTP routes: metadata, direct upload intents, streaming bytes.
 
+use crate::download::{
+    attachment_disposition, etag_for, if_none_match_hits, parse_range, RangeRequest,
+};
 use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
-use crate::store::{FileRecord, FileUploadIntent, StorageState, UploadIntentPhase};
+use crate::store::{
+    FileRecord, FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase,
+};
 use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
@@ -13,7 +18,9 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_contracts::storage::{ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError};
+use forge_contracts::storage::{
+    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError,
+};
 use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
@@ -23,6 +30,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
@@ -46,6 +54,31 @@ fn can_access(user: &CurrentUser, rec: &FileRecord) -> bool {
         user.user.permissions.iter().map(|s| s.as_str()),
         "storage.access.all",
     ) || rec.uploaded_by.as_deref() == Some(user.user.id.as_str())
+}
+
+fn visible_in_tenant(rec: &FileRecord, tenant: Option<&str>) -> bool {
+    tenant.map(|tenant| rec.tenant_id == tenant).unwrap_or(true)
+}
+
+pub(crate) fn tenant_attr(
+    user: &CurrentUser,
+    tenant_scoped: bool,
+) -> Result<Option<String>, WebError> {
+    match user.user.attrs.get("tenant") {
+        Some(tenant) if !tenant.trim().is_empty() => Ok(Some(tenant.to_string())),
+        _ if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) fn tenant_scope(
+    user: &CurrentUser,
+    tenant_scoped: bool,
+) -> Result<Option<String>, WebError> {
+    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*") {
+        return Ok(None);
+    }
+    tenant_attr(user, tenant_scoped)
 }
 
 fn backend_ref(provider: &str, fingerprint: &str) -> ObjectBackendRef {
@@ -128,6 +161,7 @@ fn request_body_stream(body: Body) -> ObjectByteStream {
 
 async fn enforce_quota(
     state: &StorageState,
+    tenant_id: &str,
     owner_id: &str,
     additional_bytes: u64,
     quota: u64,
@@ -137,7 +171,7 @@ async fn enforce_quota(
     }
     let used = state
         .store()
-        .owner_usage_bytes(owner_id.to_string())
+        .owner_usage_bytes(tenant_id.to_string(), owner_id.to_string())
         .await
         .map_err(WebError::Internal)?;
     if used.saturating_add(additional_bytes) > quota {
@@ -170,35 +204,12 @@ async fn default_upload_policy(state: &StorageState) -> Result<EffectiveUploadPo
 
 async fn list_files(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
-    let mut rows = state.store().list().await.map_err(WebError::Internal)?;
-    rows.retain(|row| can_access(&user, row));
-    if let Some(query) = params
-        .get("q")
-        .map(|value| value.trim().to_ascii_lowercase())
-    {
-        if !query.is_empty() {
-            rows.retain(|row| {
-                row.name.to_ascii_lowercase().contains(&query)
-                    || row.stored_name.to_ascii_lowercase().contains(&query)
-                    || row
-                        .content_type
-                        .as_deref()
-                        .map(|content_type| content_type.to_ascii_lowercase().contains(&query))
-                        .unwrap_or(false)
-            });
-        }
-    }
-    rows.sort_by(|left, right| {
-        right
-            .created_at_unix
-            .cmp(&left.created_at_unix)
-            .then(left.id.cmp(&right.id))
-    });
-    let total = rows.len() as u64;
+    let state = &http.storage;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let page = params
         .get("page")
         .and_then(|value| value.parse::<u64>().ok())
@@ -209,16 +220,42 @@ async fn list_files(
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(20)
         .clamp(1, 200);
-    let start = ((page - 1) * page_size) as usize;
-    let data: Vec<Value> = rows
+    let search = params
+        .get("q")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let owner_id = if permissions_grant(
+        user.user.permissions.iter().map(|s| s.as_str()),
+        "storage.access.all",
+    ) {
+        None
+    } else {
+        Some(user.user.id.clone())
+    };
+    let page_rows = state
+        .store()
+        .list(crate::FileListQuery {
+            tenant_id: tenant.clone(),
+            owner_id,
+            search,
+            limit: page_size,
+            offset: (page - 1) * page_size,
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    let data: Vec<Value> = page_rows
+        .rows
         .into_iter()
-        .skip(start)
-        .take(page_size as usize)
+        .filter(|row| visible_in_tenant(row, tenant.as_deref()) && can_access(&user, row))
         .map(|row| json!(row))
         .collect();
+    let total = page_rows.total;
+    let usage_tenant = tenant
+        .clone()
+        .unwrap_or_else(|| "default".into());
     let usage = state
         .store()
-        .owner_usage_bytes(user.user.id.clone())
+        .owner_usage_bytes(usage_tenant, user.user.id.clone())
         .await
         .unwrap_or(0);
     let boundary = state
@@ -238,15 +275,34 @@ async fn list_files(
 
 async fn storage_capabilities(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
+    let state = &http.storage;
     let active = state.registry().active().map_err(map_object_err)?;
-    let policy = default_upload_policy(&state).await?;
+    let policy = default_upload_policy(state).await?;
+    let probe_key = ObjectKey::new("forge/probe").map_err(map_object_err)?;
+    let upload_mode = match active
+        .store
+        .presign_put(
+            &probe_key,
+            "application/octet-stream",
+            Duration::from_secs(60),
+        )
+        .await
+    {
+        Ok(_) => "direct",
+        Err(error) => {
+            if !matches!(error, ObjectStoreError::Unsupported(_)) {
+                tracing::warn!(error = %error, "capabilities presign probe failed; reporting api_proxy");
+            }
+            "api_proxy"
+        }
+    };
     Ok(Json(json!({
         "provider": active.backend.provider,
         "backend_fingerprint": active.backend.fingerprint,
-        "upload_mode": "api_proxy",
+        "upload_mode": upload_mode,
         "quota_bytes_per_owner": policy.quota_bytes_per_owner,
         "default_policy": policy,
         "format_catalog": policy_routes::format_catalog_json(),
@@ -264,14 +320,17 @@ struct UploadUrlIn {
 
 async fn create_upload_url(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     payload: Result<Json<UploadUrlIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
     let Json(input) = payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))?;
-    let reserved = state
+    let tenant = tenant_attr(&user, http.tenant_scoped)?.unwrap_or_else(|| "default".into());
+    let reserved = http
+        .storage
         .reserve_upload(
             &user.user.id,
+            &tenant,
             DEFAULT_POLICY_KEY,
             UploadIntentInput {
                 filename: input.filename,
@@ -285,23 +344,23 @@ async fn create_upload_url(
 
     Ok(Json(json!({
         "intent_id": reserved.intent_id,
-        "delivery": "api_proxy",
+        "delivery": reserved.delivery,
+        "method": reserved.method,
         "url": reserved.url,
         "key": reserved.object_key,
         "expires_at": reserved.expires_at_unix,
         "headers": reserved.headers,
-        "expected_sha256": reserved.expected_sha256,
     })))
 }
 
 async fn complete_upload(
     user: CurrentUser,
     Path(intent_id): Path<String>,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     State(audit): State<SharedAudit>,
-    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
+    let state = &http.storage;
     let intent = state
         .store()
         .get_upload_intent(intent_id.clone())
@@ -311,12 +370,36 @@ async fn complete_upload(
     if intent.uploaded_by != user.user.id {
         return Err(WebError::Forbidden("upload_intent_not_owned".into()));
     }
-    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
-        return Err(WebError::BadRequest(
-            "upload intent already completed".into(),
-        ));
+    if let Some(tenant) = tenant_scope(&user, http.tenant_scoped)? {
+        if intent.tenant_id != tenant {
+            return Err(WebError::NotFound);
+        }
     }
-    if intent.phase != UploadIntentPhase::Uploaded {
+    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
+        let Some(file_id) = intent.file_id.clone() else {
+            return Err(WebError::Conflict(
+                "completed upload intent is missing file_id".into(),
+            ));
+        };
+        let record = state
+            .store()
+            .get(file_id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if record.deleted_at_unix.is_some() {
+            return Err(WebError::NotFound);
+        }
+        return Ok(Json(json!({ "data": record })));
+    }
+    let phase_ok = match intent.delivery {
+        UploadDelivery::Direct => matches!(
+            intent.phase,
+            UploadIntentPhase::Pending | UploadIntentPhase::Uploaded
+        ),
+        UploadDelivery::ApiProxy => intent.phase == UploadIntentPhase::Uploaded,
+    };
+    if !phase_ok {
         return Err(WebError::BadRequest(
             "upload intent has not uploaded bytes".into(),
         ));
@@ -374,18 +457,15 @@ async fn complete_upload(
         let _ = objects.delete(&key).await;
         return Err(WebError::BadRequest("uploaded object size mismatch".into()));
     }
-    if let Some(expected) = params
-        .get("expected_sha256")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-    {
-        if !expected.eq_ignore_ascii_case(&inspected.sha256) {
+    if let Some(expected) = intent.expected_sha256.as_deref() {
+        if expected != inspected.sha256 {
             let _ = objects.delete(&key).await;
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
     enforce_quota(
-        &state,
+        state,
+        &intent.tenant_id,
         &user.user.id,
         inspected.size,
         intent.policy.quota_bytes_per_owner,
@@ -409,6 +489,8 @@ async fn complete_upload(
         image_width: inspected.image_width,
         image_height: inspected.image_height,
         image_pixels: inspected.image_pixels,
+        tenant_id: intent.tenant_id.clone(),
+        deleted_at_unix: None,
     };
     if let Err(error) = state
         .store()
@@ -419,11 +501,28 @@ async fn complete_upload(
         )
         .await
     {
-        let _ = objects.delete(&key).await;
         let lower = error.to_lowercase();
         if lower.contains("already") || lower.contains("completed") {
-            return Err(WebError::BadRequest(error));
+            // Another request won the race. Never delete object bytes here —
+            // soft-deleted winners still own the key until purge.
+            let reloaded = state
+                .store()
+                .get_upload_intent(intent_id.clone())
+                .await
+                .map_err(WebError::Internal)?
+                .ok_or(WebError::NotFound)?;
+            if let Some(file_id) = reloaded.file_id {
+                match state.store().get(file_id).await.map_err(WebError::Internal)? {
+                    Some(existing) if existing.deleted_at_unix.is_none() => {
+                        return Ok(Json(json!({ "data": existing })));
+                    }
+                    Some(_) => return Err(WebError::NotFound),
+                    None => return Err(WebError::Conflict(error)),
+                }
+            }
+            return Err(WebError::Conflict(error));
         }
+        let _ = objects.delete(&key).await;
         return Err(WebError::Internal(error));
     }
     append_audit(
@@ -458,6 +557,11 @@ async fn local_upload_proxy(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if intent.delivery != UploadDelivery::ApiProxy {
+        return Err(WebError::BadRequest(
+            "direct upload intent cannot use the API proxy".into(),
+        ));
+    }
     if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
         return Err(WebError::BadRequest(
             "upload intent already completed".into(),
@@ -528,25 +632,43 @@ async fn local_upload_proxy(
 async fn download_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
+    request_headers: HeaderMap,
 ) -> Result<Response, WebError> {
     require_perm(&user, "storage.access")?;
+    let state = &http.storage;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+        return Err(WebError::NotFound);
+    }
     if !can_access(&user, &record) {
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
-    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
-    let objects = state
-        .registry()
-        .resolve(&record_backend(&record))
-        .map_err(map_object_err)?;
-    let read = objects.open(&key).await.map_err(map_object_err)?;
+
+    let etag = etag_for(&record.sha256);
     let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::ACCEPT_RANGES,
+        http::HeaderValue::from_static("bytes"),
+    );
+    headers.insert(
+        http::header::CACHE_CONTROL,
+        http::HeaderValue::from_static("private, max-age=0"),
+    );
+    headers.insert(
+        http::header::X_CONTENT_TYPE_OPTIONS,
+        http::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(http::header::CONTENT_DISPOSITION, attachment_disposition(&record.name));
+    if let Ok(value) = http::HeaderValue::from_str(&etag) {
+        headers.insert(http::header::ETAG, value);
+    }
     let content_type = record
         .content_type
         .clone()
@@ -554,56 +676,95 @@ async fn download_file(
     if let Ok(value) = http::HeaderValue::from_str(&content_type) {
         headers.insert(http::header::CONTENT_TYPE, value);
     }
-    if let Ok(value) = http::HeaderValue::from_str(&read.metadata.size.to_string()) {
-        headers.insert(http::header::CONTENT_LENGTH, value);
+
+    let if_none_match = request_headers
+        .get(http::header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok());
+    if if_none_match_hits(if_none_match, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
     }
-    let disposition = format!("attachment; filename=\"{}\"", ascii_filename(&record.name));
-    if let Ok(value) = http::HeaderValue::from_str(&disposition) {
-        headers.insert(http::header::CONTENT_DISPOSITION, value);
+
+    let size = record.size;
+    let range_header = request_headers
+        .get(http::header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let range = parse_range(range_header, size);
+    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
+    let objects = state
+        .registry()
+        .resolve(&record_backend(&record))
+        .map_err(map_object_err)?;
+
+    match range {
+        RangeRequest::Unsatisfiable => {
+            if let Ok(value) = http::HeaderValue::from_str(&format!("bytes */{size}")) {
+                headers.insert(http::header::CONTENT_RANGE, value);
+            }
+            Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response())
+        }
+        RangeRequest::Full => {
+            let read = objects.open(&key).await.map_err(map_object_err)?;
+            if let Ok(value) = http::HeaderValue::from_str(&read.metadata.size.to_string()) {
+                headers.insert(http::header::CONTENT_LENGTH, value);
+            }
+            let body = Body::from_stream(
+                read.body
+                    .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
+            );
+            Ok((StatusCode::OK, headers, body).into_response())
+        }
+        RangeRequest::Partial { start, end } => {
+            let read = objects
+                .open_range(&key, start, end)
+                .await
+                .map_err(map_object_err)?;
+            let length = end - start + 1;
+            if let Ok(value) = http::HeaderValue::from_str(&length.to_string()) {
+                headers.insert(http::header::CONTENT_LENGTH, value);
+            }
+            if let Ok(value) =
+                http::HeaderValue::from_str(&format!("bytes {start}-{end}/{size}"))
+            {
+                headers.insert(http::header::CONTENT_RANGE, value);
+            }
+            let body = Body::from_stream(
+                read.body
+                    .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
+            );
+            Ok((StatusCode::PARTIAL_CONTENT, headers, body).into_response())
+        }
     }
-    headers.insert(
-        http::header::X_CONTENT_TYPE_OPTIONS,
-        http::HeaderValue::from_static("nosniff"),
-    );
-    let body = Body::from_stream(
-        read.body
-            .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
-    );
-    Ok((StatusCode::OK, headers, body).into_response())
 }
 
 async fn delete_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(state): State<SharedStorage>,
-    State(audit): State<SharedAudit>,
+    State(http): State<StorageHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
+    let state = &http.storage;
+    let audit = &http.audit;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id.clone())
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+        return Err(WebError::NotFound);
+    }
     if !can_access(&user, &record) {
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
-    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
-    let objects = state
-        .registry()
-        .resolve(&record_backend(&record))
-        .map_err(map_object_err)?;
-    match objects.delete(&key).await {
-        Ok(()) | Err(ObjectStoreError::NotFound(_)) => {}
-        Err(error) => return Err(map_object_err(error)),
-    }
+    let now = forge_auth::unix_now();
     state
         .store()
-        .delete(id.clone())
+        .mark_deleted(id.clone(), now)
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &*audit,
+        &**audit,
         Some(&user.user.id),
         "storage.files",
         Some(&id),
@@ -621,56 +782,9 @@ async fn reaper_expired_intents(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
-    let now = forge_auth::unix_now();
-    let expired = state
-        .store()
-        .claim_expired_intents(now, now.saturating_sub(300))
+    let report = crate::jobs::reap_expired_intents(&state)
         .await
         .map_err(WebError::Internal)?;
-    let mut purged = 0usize;
-    let mut objects_deleted = 0usize;
-    let mut object_errors = 0usize;
-    for intent in expired {
-        let key = match ObjectKey::new(intent.object_key.clone()) {
-            Ok(key) => key,
-            Err(_) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, "invalid object key".into())
-                    .await;
-                continue;
-            }
-        };
-        let objects = match state.registry().resolve(&intent_backend(&intent)) {
-            Ok(objects) => objects,
-            Err(_) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, "storage backend unavailable".into())
-                    .await;
-                continue;
-            }
-        };
-        match objects.delete(&key).await {
-            Ok(()) | Err(ObjectStoreError::NotFound(_)) => {
-                if state.store().delete_upload_intent(intent.id).await.is_ok() {
-                    purged += 1;
-                    objects_deleted += 1;
-                } else {
-                    object_errors += 1;
-                }
-            }
-            Err(error) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, error.to_string())
-                    .await;
-            }
-        }
-    }
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -679,36 +793,25 @@ async fn reaper_expired_intents(
         "reaper",
         None,
         Some(json!({
-            "purged_intents": purged,
-            "objects_deleted": objects_deleted,
-            "object_errors": object_errors,
+            "purged_intents": report.intents,
+            "objects_deleted": report.objects_deleted,
+            "object_errors": report.object_errors,
         })),
     )
     .await?;
     Ok(Json(json!({
         "ok": true,
-        "purged": purged,
-        "objects_deleted": objects_deleted,
-        "object_errors": object_errors,
+        "purged": report.intents,
+        "objects_deleted": report.objects_deleted,
+        "object_errors": report.object_errors,
     })))
-}
-
-fn ascii_filename(name: &str) -> String {
-    name.chars()
-        .map(|character| {
-            if character.is_ascii_graphic() && character != '"' && character != '\\' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 #[derive(Clone)]
 pub struct StorageHttpState {
     pub storage: SharedStorage,
     pub audit: SharedAudit,
+    pub tenant_scoped: bool,
 }
 
 impl axum::extract::FromRef<StorageHttpState> for SharedStorage {

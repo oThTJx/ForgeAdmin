@@ -8,6 +8,7 @@ use forge_storage::{
 };
 use futures_util::{stream, StreamExt};
 use std::sync::Arc;
+use std::time::Duration;
 
 fn stream_bytes(chunks: Vec<&'static [u8]>) -> forge_contracts::storage::ObjectByteStream {
     Box::pin(stream::iter(
@@ -260,4 +261,39 @@ async fn stream_error_removes_partial_object() {
         store.head(&key).await,
         Err(ObjectStoreError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn memory_object_store_rejects_presign_by_default() {
+    let store = MemoryObjectStore::new(b"k");
+    let err = store
+        .presign_put(
+            &ObjectKey::new("a.png").unwrap(),
+            "image/png",
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ObjectStoreError::Unsupported(_)));
+}
+
+#[tokio::test]
+async fn memory_object_store_reads_a_byte_range() {
+    let store = MemoryObjectStore::new(b"k");
+    let key = ObjectKey::new("a.bin").unwrap();
+    store
+        .put(PutObject {
+            key: key.clone(),
+            bytes: Bytes::from_static(b"0123456789"),
+            content_type: "application/octet-stream".into(),
+        })
+        .await
+        .unwrap();
+    let mut read = store.open_range(&key, 2, 4).await.unwrap();
+    assert_eq!(read.metadata.size, 3);
+    let mut out = Vec::new();
+    while let Some(chunk) = read.body.next().await {
+        out.extend_from_slice(&chunk.unwrap());
+    }
+    assert_eq!(out, b"234");
 }

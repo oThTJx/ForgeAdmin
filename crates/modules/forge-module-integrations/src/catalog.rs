@@ -206,6 +206,20 @@ const S3_FIELDS: &[FieldSpec] = &[
             "兼容 S3 的服务填写自定义端点；AWS 原生服务可留空。",
             "Optional custom endpoint for S3-compatible services.",
         ),
+    FieldSpec::text("public_endpoint", "浏览器端点", "Public endpoint", false)
+        .control("url")
+        .placeholder("https://cdn.example.com", "https://cdn.example.com")
+        .help(
+            "浏览器可达的预签名端点；与内网 endpoint 不同时填写。",
+            "Browser-reachable endpoint for presigned uploads when it differs from endpoint.",
+        ),
+    FieldSpec::text("direct_upload", "浏览器直传", "Direct upload", false)
+        .control("switch")
+        .default("false")
+        .help(
+            "开启后浏览器直传对象存储；需先配置桶 CORS。",
+            "When enabled, browsers upload directly to object storage; configure bucket CORS first.",
+        ),
     FieldSpec::text("addressing_style", "寻址方式", "Addressing style", true)
         .control("select")
         .options(&["path", "virtual_host"])

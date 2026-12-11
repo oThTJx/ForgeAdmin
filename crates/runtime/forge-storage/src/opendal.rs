@@ -2,10 +2,12 @@
 
 use forge_contracts::storage::{
     now_unix_ms, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
-    ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
+    ObjectStore, ObjectStoreError, ObjectStoreFuture, PresignedUpload, PutObject,
 };
 use futures_util::StreamExt;
 use opendal::{ErrorKind, Operator};
+use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub fn map_opendal_error(error: opendal::Error) -> ObjectStoreError {
     match error.kind() {
@@ -198,6 +200,81 @@ impl ObjectStore for OpendalObjectStore {
                 .delete(key.as_str())
                 .await
                 .map_err(map_opendal_error)
+        })
+    }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            if start > end_inclusive {
+                return Err(ObjectStoreError::Invalid(
+                    "open_range start must be <= end".into(),
+                ));
+            }
+            let metadata = self
+                .operator
+                .stat(key.as_str())
+                .await
+                .map_err(map_opendal_error)?;
+            let reader = self
+                .operator
+                .reader(key.as_str())
+                .await
+                .map_err(map_opendal_error)?;
+            let body = reader
+                .into_bytes_stream(start..=end_inclusive)
+                .await
+                .map_err(map_opendal_error)?
+                .map(|chunk| {
+                    chunk.map_err(|error| {
+                        ObjectStoreError::Unavailable(format!("read object body: {error}"))
+                    })
+                })
+                .boxed();
+            let mut ranged = metadata_from_opendal(&self.backend, key, metadata);
+            ranged.size = end_inclusive.saturating_sub(start).saturating_add(1);
+            Ok(ObjectRead {
+                metadata: ranged,
+                body: Box::pin(body),
+            })
+        })
+    }
+
+    fn presign_put<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        content_type: &'a str,
+        expires: Duration,
+    ) -> ObjectStoreFuture<'a, PresignedUpload> {
+        Box::pin(async move {
+            let request = self
+                .operator
+                .presign_write_options(
+                    key.as_str(),
+                    expires,
+                    opendal::options::WriteOptions {
+                        content_type: Some(content_type.to_string()),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map_err(map_opendal_error)?;
+            let mut headers = BTreeMap::new();
+            for (name, value) in request.header().iter() {
+                if let Ok(value) = value.to_str() {
+                    headers.insert(name.as_str().to_ascii_lowercase(), value.to_string());
+                }
+            }
+            Ok(PresignedUpload {
+                url: request.uri().to_string(),
+                method: request.method().as_str().to_string(),
+                headers,
+                expires_at_unix: now_unix_ms() / 1000 + expires.as_secs(),
+            })
         })
     }
 }

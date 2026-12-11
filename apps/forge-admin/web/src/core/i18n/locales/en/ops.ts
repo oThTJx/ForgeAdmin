@@ -91,6 +91,12 @@ const ops = {
     unsupportedFormat: "Unsupported file format",
     fileTooLarge: "File exceeds the allowed size",
     capabilitiesFailed: "Could not load upload capabilities",
+    uploadCorsHint:
+      "Direct upload failed (network/CORS). Check the storage public endpoint and bucket CORS rules.",
+    uploadFailed: "Upload failed",
+    uploadProgress: "Uploading… {{percent}}%",
+    cancelUpload: "Cancel upload",
+    uploadCancelled: "Upload cancelled",
   },
   messaging: {
     inboxTitle: "Inbox",

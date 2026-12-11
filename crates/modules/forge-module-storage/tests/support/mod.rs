@@ -11,7 +11,20 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 pub fn storage_app(auth: SharedAuth, storage: SharedStorage, audit: SharedAudit) -> Router {
-    let state = StorageHttpState { storage, audit };
+    storage_app_with_tenant(auth, storage, audit, false)
+}
+
+pub fn storage_app_with_tenant(
+    auth: SharedAuth,
+    storage: SharedStorage,
+    audit: SharedAudit,
+    tenant_scoped: bool,
+) -> Router {
+    let state = StorageHttpState {
+        storage,
+        audit,
+        tenant_scoped,
+    };
     let public = storage_public_routes(state.clone());
     let protected = storage_protected_routes(state)
         .router
@@ -59,6 +72,25 @@ pub async fn call_raw(
         builder = builder.header(http::header::CONTENT_TYPE, ct);
     }
     let req = builder.body(Body::from(body)).unwrap();
+    router.clone().oneshot(req).await.unwrap()
+}
+
+#[allow(dead_code)]
+pub async fn call_with_headers(
+    router: &Router,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    extra_headers: &[(&str, &str)],
+) -> Response {
+    let mut builder = Request::builder().method(method).uri(path).header(
+        http::header::COOKIE,
+        format!("{SESSION_COOKIE_NAME}={cookie}"),
+    );
+    for (name, value) in extra_headers {
+        builder = builder.header(*name, *value);
+    }
+    let req = builder.body(Body::empty()).unwrap();
     router.clone().oneshot(req).await.unwrap()
 }
 

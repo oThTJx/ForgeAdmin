@@ -2450,6 +2450,7 @@ dependencies = [
  "forge-auth",
  "forge-contracts",
  "forge-data-postgres",
+ "forge-jobs",
  "forge-kernel",
  "forge-storage",
  "forge-web-axum",

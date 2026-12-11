@@ -7,7 +7,7 @@ mod signed_url;
 
 pub use forge_contracts::storage::{
     now_unix_ms, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
-    ObjectStore, ObjectStoreError, ObjectStoreFuture, ObjectStoreResult, PutObject,
+    ObjectStore, ObjectStoreError, ObjectStoreFuture, ObjectStoreResult, PresignedUpload, PutObject,
 };
 pub use object::{LocalObjectStore, MemoryObjectStore};
 pub use opendal::{map_opendal_error, OpendalObjectStore};

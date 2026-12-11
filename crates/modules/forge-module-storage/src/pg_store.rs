@@ -2,10 +2,12 @@
 #![cfg(feature = "postgres")]
 
 use crate::store::{
-    FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent, UploadIntentPhase,
+    FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore, FileUploadIntent,
+    UploadDelivery, UploadIntentPhase,
 };
 use crate::{EffectiveUploadPolicy, FileFormat};
 use forge_data_postgres::PgDatabase;
+use sqlx::{Postgres, QueryBuilder, Row};
 
 pub const UPLOAD_INTENTS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
@@ -83,6 +85,23 @@ ALTER TABLE forge_files
     ADD COLUMN IF NOT EXISTS image_pixels BIGINT;
 "#;
 
+pub const FILE_DELIVERY_TENANT_SQL: &str = r#"
+ALTER TABLE forge_files ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE forge_files ADD COLUMN IF NOT EXISTS deleted_at_unix BIGINT;
+CREATE INDEX IF NOT EXISTS forge_files_tenant_created_idx
+    ON forge_files (tenant_id, created_at_unix DESC)
+    WHERE deleted_at_unix IS NULL;
+CREATE INDEX IF NOT EXISTS forge_files_owner_created_idx
+    ON forge_files (uploaded_by, created_at_unix DESC)
+    WHERE deleted_at_unix IS NULL;
+ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS expected_sha256 TEXT;
+ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS delivery TEXT NOT NULL DEFAULT 'api_proxy';
+ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS file_id TEXT;
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_tenant_idx
+    ON forge_file_upload_intents (tenant_id, expires_at_unix);
+"#;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
@@ -110,84 +129,6 @@ CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
     ON forge_file_upload_intents (uploaded_by, expires_at_unix);
 "#;
 
-type Row = (
-    String,
-    String,
-    String,
-    i64,
-    Option<String>,
-    String,
-    Option<String>,
-    String,
-    String,
-    i64,
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-    Option<i32>,
-    Option<i32>,
-    Option<i64>,
-);
-
-type IntentRow = (
-    String,
-    String,
-    String,
-    String,
-    i64,
-    String,
-    String,
-    String,
-    i64,
-    Option<i64>,
-    Option<i64>,
-    Option<String>,
-    serde_json::Value,
-    String,
-    Option<i64>,
-    Option<i64>,
-);
-
-fn row_to_record(r: Row) -> FileRecord {
-    let (
-        id,
-        name,
-        stored_name,
-        size,
-        content_type,
-        sha256,
-        uploaded_by,
-        storage_provider,
-        storage_fingerprint,
-        created_at_unix,
-        format,
-        policy_key,
-        policy_revision,
-        image_width,
-        image_height,
-        image_pixels,
-    ) = r;
-    FileRecord {
-        id,
-        name,
-        stored_name,
-        size: size as u64,
-        content_type,
-        sha256,
-        uploaded_by,
-        storage_provider,
-        storage_fingerprint,
-        created_at_unix: created_at_unix as u64,
-        format: format
-            .and_then(|value| serde_json::from_value(serde_json::Value::String(value)).ok()),
-        policy_key,
-        policy_revision: policy_revision.map(|value| value as u64),
-        image_width: image_width.map(|value| value as u32),
-        image_height: image_height.map(|value| value as u32),
-        image_pixels: image_pixels.map(|value| value as u64),
-    }
-}
-
 fn format_to_db(format: Option<FileFormat>) -> Option<String> {
     format.and_then(|value| {
         serde_json::to_value(value)
@@ -196,49 +137,122 @@ fn format_to_db(format: Option<FileFormat>) -> Option<String> {
     })
 }
 
-fn row_to_intent(r: IntentRow) -> FileResult<FileUploadIntent> {
-    let (
-        id,
-        object_key,
-        filename,
-        content_type,
-        expected_size,
-        uploaded_by,
-        storage_provider,
-        storage_fingerprint,
-        expires_at_unix,
-        completed_at_unix,
-        cleanup_attempted_at_unix,
-        cleanup_error,
-        policy_snapshot,
-        phase,
-        upload_lease_until_unix,
-        uploaded_at_unix,
-    ) = r;
+fn escape_ilike(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+fn delivery_to_db(delivery: UploadDelivery) -> &'static str {
+    match delivery {
+        UploadDelivery::ApiProxy => "api_proxy",
+        UploadDelivery::Direct => "direct",
+    }
+}
+
+fn delivery_from_db(delivery: &str) -> FileResult<UploadDelivery> {
+    match delivery {
+        "api_proxy" => Ok(UploadDelivery::ApiProxy),
+        "direct" => Ok(UploadDelivery::Direct),
+        other => Err(format!("unknown upload delivery: {other}")),
+    }
+}
+
+fn record_from_row(row: &sqlx::postgres::PgRow) -> FileResult<FileRecord> {
+    let format: Option<String> = row.try_get("format").map_err(|e| e.to_string())?;
+    Ok(FileRecord {
+        id: row.try_get("id").map_err(|e| e.to_string())?,
+        name: row.try_get("name").map_err(|e| e.to_string())?,
+        stored_name: row.try_get("stored_name").map_err(|e| e.to_string())?,
+        size: row.try_get::<i64, _>("size").map_err(|e| e.to_string())? as u64,
+        content_type: row.try_get("content_type").map_err(|e| e.to_string())?,
+        sha256: row.try_get("sha256").map_err(|e| e.to_string())?,
+        uploaded_by: row.try_get("uploaded_by").map_err(|e| e.to_string())?,
+        storage_provider: row.try_get("storage_provider").map_err(|e| e.to_string())?,
+        storage_fingerprint: row
+            .try_get("storage_fingerprint")
+            .map_err(|e| e.to_string())?,
+        created_at_unix: row
+            .try_get::<i64, _>("created_at_unix")
+            .map_err(|e| e.to_string())? as u64,
+        format: format
+            .and_then(|value| serde_json::from_value(serde_json::Value::String(value)).ok()),
+        policy_key: row.try_get("policy_key").map_err(|e| e.to_string())?,
+        policy_revision: row
+            .try_get::<Option<i64>, _>("policy_revision")
+            .map_err(|e| e.to_string())?
+            .map(|value| value as u64),
+        image_width: row
+            .try_get::<Option<i32>, _>("image_width")
+            .map_err(|e| e.to_string())?
+            .map(|value| value as u32),
+        image_height: row
+            .try_get::<Option<i32>, _>("image_height")
+            .map_err(|e| e.to_string())?
+            .map(|value| value as u32),
+        image_pixels: row
+            .try_get::<Option<i64>, _>("image_pixels")
+            .map_err(|e| e.to_string())?
+            .map(|value| value as u64),
+        tenant_id: row.try_get("tenant_id").map_err(|e| e.to_string())?,
+        deleted_at_unix: row
+            .try_get::<Option<i64>, _>("deleted_at_unix")
+            .map_err(|e| e.to_string())?
+            .map(|value| value as u64),
+    })
+}
+
+fn intent_from_row(row: &sqlx::postgres::PgRow) -> FileResult<FileUploadIntent> {
+    let phase: String = row.try_get("phase").map_err(|e| e.to_string())?;
+    let delivery: String = row.try_get("delivery").map_err(|e| e.to_string())?;
+    let policy_snapshot: serde_json::Value =
+        row.try_get("policy_snapshot").map_err(|e| e.to_string())?;
     Ok(FileUploadIntent {
-        id,
-        object_key,
-        filename,
-        content_type,
-        expected_size: expected_size as u64,
-        uploaded_by,
-        storage_provider,
-        storage_fingerprint,
-        expires_at_unix: expires_at_unix as u64,
-        completed_at_unix: completed_at_unix.map(|v| v as u64),
-        cleanup_attempted_at_unix: cleanup_attempted_at_unix.map(|v| v as u64),
-        cleanup_error,
+        id: row.try_get("id").map_err(|e| e.to_string())?,
+        object_key: row.try_get("object_key").map_err(|e| e.to_string())?,
+        filename: row.try_get("filename").map_err(|e| e.to_string())?,
+        content_type: row.try_get("content_type").map_err(|e| e.to_string())?,
+        expected_size: row
+            .try_get::<i64, _>("expected_size")
+            .map_err(|e| e.to_string())? as u64,
+        expected_sha256: row.try_get("expected_sha256").map_err(|e| e.to_string())?,
+        uploaded_by: row.try_get("uploaded_by").map_err(|e| e.to_string())?,
+        tenant_id: row.try_get("tenant_id").map_err(|e| e.to_string())?,
+        delivery: delivery_from_db(&delivery)?,
+        file_id: row.try_get("file_id").map_err(|e| e.to_string())?,
+        storage_provider: row.try_get("storage_provider").map_err(|e| e.to_string())?,
+        storage_fingerprint: row
+            .try_get("storage_fingerprint")
+            .map_err(|e| e.to_string())?,
+        expires_at_unix: row
+            .try_get::<i64, _>("expires_at_unix")
+            .map_err(|e| e.to_string())? as u64,
+        completed_at_unix: row
+            .try_get::<Option<i64>, _>("completed_at_unix")
+            .map_err(|e| e.to_string())?
+            .map(|v| v as u64),
+        cleanup_attempted_at_unix: row
+            .try_get::<Option<i64>, _>("cleanup_attempted_at_unix")
+            .map_err(|e| e.to_string())?
+            .map(|v| v as u64),
+        cleanup_error: row.try_get("cleanup_error").map_err(|e| e.to_string())?,
         policy: parse_policy_snapshot(policy_snapshot)?,
         phase: phase_from_db(&phase)?,
-        upload_lease_until_unix: upload_lease_until_unix.map(|v| v as u64),
-        uploaded_at_unix: uploaded_at_unix.map(|v| v as u64),
+        upload_lease_until_unix: row
+            .try_get::<Option<i64>, _>("upload_lease_until_unix")
+            .map_err(|e| e.to_string())?
+            .map(|v| v as u64),
+        uploaded_at_unix: row
+            .try_get::<Option<i64>, _>("uploaded_at_unix")
+            .map_err(|e| e.to_string())?
+            .map(|v| v as u64),
     })
 }
 
 const SELECT_COLS: &str =
-    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels";
+    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix";
 
-const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
 
 fn now_unix() -> i64 {
     std::time::SystemTime::now()
@@ -304,20 +318,68 @@ impl PgFileStore {
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(FILE_DELIVERY_TENANT_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 }
 
 impl FileStore for PgFileStore {
-    fn list(&self) -> FileFuture<'_, Vec<FileRecord>> {
+    fn list(&self, query: FileListQuery) -> FileFuture<'_, FilePage> {
         Box::pin(async move {
-            let sql =
-                format!("SELECT {SELECT_COLS} FROM forge_files ORDER BY created_at_unix DESC");
-            let rows = sqlx::query_as::<_, Row>(&sql)
+            let mut count_qb: QueryBuilder<Postgres> =
+                QueryBuilder::new("SELECT COUNT(*) FROM forge_files WHERE deleted_at_unix IS NULL");
+            let mut list_qb: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+                "SELECT {SELECT_COLS} FROM forge_files WHERE deleted_at_unix IS NULL"
+            ));
+            if let Some(tenant_id) = query.tenant_id.as_deref() {
+                count_qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
+                list_qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
+            }
+            if let Some(owner_id) = query.owner_id.as_deref() {
+                count_qb
+                    .push(" AND uploaded_by = ")
+                    .push_bind(owner_id.to_string());
+                list_qb
+                    .push(" AND uploaded_by = ")
+                    .push_bind(owner_id.to_string());
+            }
+            if let Some(search) = query.search.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            {
+                let pattern = format!("%{}%", escape_ilike(search));
+                count_qb
+                    .push(" AND name ILIKE ")
+                    .push_bind(pattern.clone())
+                    .push(" ESCAPE '\\'");
+                list_qb
+                    .push(" AND name ILIKE ")
+                    .push_bind(pattern)
+                    .push(" ESCAPE '\\'");
+            }
+            let total: i64 = count_qb
+                .build_query_scalar()
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            list_qb.push(" ORDER BY created_at_unix DESC, id ASC LIMIT ");
+            list_qb.push_bind(query.limit as i64);
+            list_qb.push(" OFFSET ");
+            list_qb.push_bind(query.offset as i64);
+            let rows = list_qb
+                .build()
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(rows.into_iter().map(row_to_record).collect())
+            let rows = rows
+                .iter()
+                .map(record_from_row)
+                .collect::<FileResult<Vec<_>>>()?;
+            Ok(FilePage {
+                rows,
+                total: total as u64,
+            })
         })
     }
 
@@ -326,8 +388,8 @@ impl FileStore for PgFileStore {
             let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     stored_name = EXCLUDED.stored_name,
@@ -343,7 +405,9 @@ impl FileStore for PgFileStore {
                     policy_revision = EXCLUDED.policy_revision,
                     image_width = EXCLUDED.image_width,
                     image_height = EXCLUDED.image_height,
-                    image_pixels = EXCLUDED.image_pixels",
+                    image_pixels = EXCLUDED.image_pixels,
+                    tenant_id = EXCLUDED.tenant_id,
+                    deleted_at_unix = EXCLUDED.deleted_at_unix",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -361,6 +425,8 @@ impl FileStore for PgFileStore {
             .bind(record.image_width.map(|value| value as i32))
             .bind(record.image_height.map(|value| value as i32))
             .bind(record.image_pixels.map(|value| value as i64))
+            .bind(&record.tenant_id)
+            .bind(record.deleted_at_unix.map(|value| value as i64))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -371,12 +437,12 @@ impl FileStore for PgFileStore {
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>> {
         Box::pin(async move {
             let sql = format!("SELECT {SELECT_COLS} FROM forge_files WHERE id = $1");
-            let row = sqlx::query_as::<_, Row>(&sql)
+            let row = sqlx::query(&sql)
                 .bind(&id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(row.map(row_to_record))
+            row.as_ref().map(record_from_row).transpose()
         })
     }
 
@@ -391,19 +457,67 @@ impl FileStore for PgFileStore {
         })
     }
 
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let updated = sqlx::query(
+                "UPDATE forge_files SET deleted_at_unix = $2
+                 WHERE id = $1 AND deleted_at_unix IS NULL",
+            )
+            .bind(&id)
+            .bind(deleted_at_unix as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            if updated.rows_affected() != 1 {
+                return Err(format!("file not found: {id}"));
+            }
+            Ok(())
+        })
+    }
+
+    fn list_deleted_before(
+        &self,
+        before_unix: u64,
+        limit: u64,
+    ) -> FileFuture<'_, Vec<FileRecord>> {
+        Box::pin(async move {
+            let sql = format!(
+                "SELECT {SELECT_COLS} FROM forge_files
+                 WHERE deleted_at_unix IS NOT NULL AND deleted_at_unix < $1
+                 ORDER BY deleted_at_unix ASC, id ASC
+                 LIMIT $2"
+            );
+            let rows = sqlx::query(&sql)
+                .bind(before_unix as i64)
+                .bind(limit as i64)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            rows.iter().map(record_from_row).collect()
+        })
+    }
+
+    fn purge_file(&self, id: String) -> FileFuture<'_, ()> {
+        self.delete(id)
+    }
+
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_file_upload_intents
-                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+                    (id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
             )
             .bind(&intent.id)
             .bind(&intent.object_key)
             .bind(&intent.filename)
             .bind(&intent.content_type)
             .bind(intent.expected_size as i64)
+            .bind(&intent.expected_sha256)
             .bind(&intent.uploaded_by)
+            .bind(&intent.tenant_id)
+            .bind(delivery_to_db(intent.delivery))
+            .bind(&intent.file_id)
             .bind(&intent.storage_provider)
             .bind(&intent.storage_fingerprint)
             .bind(intent.expires_at_unix as i64)
@@ -427,12 +541,12 @@ impl FileStore for PgFileStore {
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>> {
         Box::pin(async move {
             let sql = format!("SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1");
-            let row = sqlx::query_as::<_, IntentRow>(&sql)
+            let row = sqlx::query(&sql)
                 .bind(&id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            row.map(row_to_intent).transpose()
+            row.as_ref().map(intent_from_row).transpose()
         })
     }
 
@@ -466,7 +580,7 @@ impl FileStore for PgFileStore {
                    )
                  RETURNING {INTENT_COLS}"
             );
-            let row = sqlx::query_as::<_, IntentRow>(&sql)
+            let row = sqlx::query(&sql)
                 .bind(&id)
                 .bind(now_unix as i64)
                 .bind(lease_until_unix as i64)
@@ -474,7 +588,7 @@ impl FileStore for PgFileStore {
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("upload intent cannot be claimed: {id}"))?;
-            row_to_intent(row)
+            intent_from_row(&row)
         })
     }
 
@@ -529,9 +643,11 @@ impl FileStore for PgFileStore {
                         .await
                         .map_err(|e| e.to_string())?;
                     let (used,): (Option<i64>,) = sqlx::query_as(
-                        "SELECT COALESCE(SUM(size), 0) FROM forge_files WHERE uploaded_by = $1",
+                        "SELECT COALESCE(SUM(size), 0) FROM forge_files
+                         WHERE uploaded_by = $1 AND tenant_id = $2 AND deleted_at_unix IS NULL",
                     )
                     .bind(owner)
+                    .bind(&record.tenant_id)
                     .fetch_one(&mut *tx)
                     .await
                     .map_err(|e| e.to_string())?;
@@ -549,8 +665,8 @@ impl FileStore for PgFileStore {
             let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -568,30 +684,34 @@ impl FileStore for PgFileStore {
             .bind(record.image_width.map(|value| value as i32))
             .bind(record.image_height.map(|value| value as i32))
             .bind(record.image_pixels.map(|value| value as i64))
+            .bind(&record.tenant_id)
+            .bind(record.deleted_at_unix.map(|value| value as i64))
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
 
             let updated = sqlx::query(
                 "UPDATE forge_file_upload_intents
-                 SET completed_at_unix = $1, phase = 'completed'
-                 WHERE id = $2 AND completed_at_unix IS NULL AND phase = 'uploaded'",
+                 SET completed_at_unix = $1, phase = 'completed', file_id = $3
+                 WHERE id = $2 AND completed_at_unix IS NULL
+                   AND phase IN ('uploaded', 'pending')",
             )
             .bind(now_unix())
             .bind(&id)
+            .bind(&record.id)
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
 
             if updated.rows_affected() == 0 {
-                let existing = sqlx::query_as::<_, IntentRow>(&format!(
+                let existing = sqlx::query(&format!(
                     "SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1"
                 ))
                 .bind(&id)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(|e| e.to_string())?;
-                let existing = existing.map(row_to_intent).transpose()?;
+                let existing = existing.as_ref().map(intent_from_row).transpose()?;
                 let err = match existing {
                     Some(intent) if intent.completed_at_unix.is_some() => {
                         format!("upload intent already completed: {id}")
@@ -607,12 +727,14 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn owner_usage_bytes(&self, owner_id: String) -> FileFuture<'_, u64> {
+    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64> {
         Box::pin(async move {
             let (sum,): (Option<i64>,) = sqlx::query_as(
-                "SELECT COALESCE(SUM(size), 0) FROM forge_files WHERE uploaded_by = $1",
+                "SELECT COALESCE(SUM(size), 0) FROM forge_files
+                 WHERE uploaded_by = $1 AND tenant_id = $2 AND deleted_at_unix IS NULL",
             )
             .bind(&owner_id)
+            .bind(&tenant_id)
             .fetch_one(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -647,14 +769,14 @@ impl FileStore for PgFileStore {
                  )
                  RETURNING {INTENT_COLS}"
             );
-            let rows = sqlx::query_as::<_, IntentRow>(&sql)
+            let rows = sqlx::query(&sql)
                 .bind(now_unix as i64)
                 .bind(now_unix as i64)
                 .bind(retry_before_unix as i64)
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            rows.into_iter().map(row_to_intent).collect()
+            rows.iter().map(intent_from_row).collect()
         })
     }
 

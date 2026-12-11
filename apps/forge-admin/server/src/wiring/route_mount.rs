@@ -190,6 +190,7 @@ pub fn mount_product_routes(
         let state = StorageHttpState {
             storage,
             audit: input.audit.clone(),
+            tenant_scoped: input.tenant_scoped,
         };
         let public_mounted = forge_module_storage::storage_public_routes(state.clone());
         public = public.merge(public_mounted.router);

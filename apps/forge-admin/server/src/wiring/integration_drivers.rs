@@ -77,11 +77,13 @@ fn positive_timeout(config: &Value, field: &str, default: u64) -> Result<u64, St
     }
 }
 
-pub async fn build_s3_from_vault(
-    store: &Arc<dyn ConnectionStore>,
-    provider_key: &str,
+pub fn s3_config_from_values(
     config: &Value,
-) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
+    access_key_id: Option<String>,
+    secret_access_key: Option<String>,
+    session_token: Option<String>,
+    external_id: Option<String>,
+) -> Result<forge_storage_s3::S3Config, String> {
     let bucket = config
         .get("bucket")
         .and_then(|v| v.as_str())
@@ -97,6 +99,16 @@ pub async fn build_s3_from_vault(
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
+    let public_endpoint = config
+        .get("public_endpoint")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let direct_upload = config
+        .get("direct_upload")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let prefix = config
         .get("prefix")
         .and_then(|v| v.as_str())
@@ -125,18 +137,16 @@ pub async fn build_s3_from_vault(
         .get("allow_http")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let access_key_id = store.secret(provider_key, "access_key_id").await?;
-    let secret_access_key = store.secret(provider_key, "secret_access_key").await?;
-    let session_token = store.secret(provider_key, "session_token").await?;
-    let external_id = store.secret(provider_key, "external_id").await?;
     let role_arn = config
         .get("role_arn")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let s3 = forge_storage_s3::S3Config {
+    Ok(forge_storage_s3::S3Config {
         bucket,
         region,
         endpoint,
+        public_endpoint,
+        direct_upload,
         prefix,
         addressing_style,
         allow_http,
@@ -146,7 +156,25 @@ pub async fn build_s3_from_vault(
         session_token,
         role_arn,
         external_id,
-    };
+    })
+}
+
+pub async fn build_s3_from_vault(
+    store: &Arc<dyn ConnectionStore>,
+    provider_key: &str,
+    config: &Value,
+) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
+    let access_key_id = store.secret(provider_key, "access_key_id").await?;
+    let secret_access_key = store.secret(provider_key, "secret_access_key").await?;
+    let session_token = store.secret(provider_key, "session_token").await?;
+    let external_id = store.secret(provider_key, "external_id").await?;
+    let s3 = s3_config_from_values(
+        config,
+        access_key_id,
+        secret_access_key,
+        session_token,
+        external_id,
+    )?;
     let backend = S3ObjectStore::fingerprint(&s3);
     let store = S3ObjectStore::connect(s3).map_err(|error| error.to_string())?;
     Ok((
@@ -156,6 +184,28 @@ pub async fn build_s3_from_vault(
             fingerprint: backend,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::s3_config_from_values;
+
+    #[test]
+    fn s3_config_reads_public_endpoint_and_direct_upload() {
+        let cfg = serde_json::json!({
+            "bucket": "b",
+            "region": "r",
+            "endpoint": "https://s3.example.com",
+            "public_endpoint": "https://cdn.example.com",
+            "direct_upload": false
+        });
+        let parsed = s3_config_from_values(&cfg, None, None, None, None).unwrap();
+        assert_eq!(
+            parsed.public_endpoint.as_deref(),
+            Some("https://cdn.example.com")
+        );
+        assert!(!parsed.direct_upload);
+    }
 }
 
 pub fn build_local_from_defaults(

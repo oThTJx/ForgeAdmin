@@ -33,6 +33,16 @@ pub struct FileRecord {
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
     pub image_pixels: Option<u64>,
+    pub tenant_id: String,
+    pub deleted_at_unix: Option<u64>,
+}
+
+/// How bytes reach object storage for an upload intent.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadDelivery {
+    ApiProxy,
+    Direct,
 }
 
 /// Pending direct-upload reservation. Object keys are server-generated.
@@ -53,7 +63,11 @@ pub struct FileUploadIntent {
     pub filename: String,
     pub content_type: String,
     pub expected_size: u64,
+    pub expected_sha256: Option<String>,
     pub uploaded_by: String,
+    pub tenant_id: String,
+    pub delivery: UploadDelivery,
+    pub file_id: Option<String>,
     pub storage_provider: String,
     pub storage_fingerprint: String,
     pub expires_at_unix: u64,
@@ -66,14 +80,36 @@ pub struct FileUploadIntent {
     pub uploaded_at_unix: Option<u64>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct FileListQuery {
+    pub tenant_id: Option<String>,
+    pub owner_id: Option<String>,
+    pub search: Option<String>,
+    pub limit: u64,
+    pub offset: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct FilePage {
+    pub rows: Vec<FileRecord>,
+    pub total: u64,
+}
+
 pub type FileResult<T> = Result<T, String>;
 pub type FileFuture<'a, T> = Pin<Box<dyn Future<Output = FileResult<T>> + Send + 'a>>;
 
 pub trait FileStore: Send + Sync {
-    fn list(&self) -> FileFuture<'_, Vec<FileRecord>>;
+    fn list(&self, query: FileListQuery) -> FileFuture<'_, FilePage>;
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()>;
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>>;
     fn delete(&self, id: String) -> FileFuture<'_, ()>;
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()>;
+    fn list_deleted_before(
+        &self,
+        before_unix: u64,
+        limit: u64,
+    ) -> FileFuture<'_, Vec<FileRecord>>;
+    fn purge_file(&self, id: String) -> FileFuture<'_, ()>;
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
     fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()>;
@@ -92,17 +128,8 @@ pub trait FileStore: Send + Sync {
         quota_bytes_per_owner: u64,
     ) -> FileFuture<'_, ()>;
 
-    /// Sum of stored file sizes for an owner (quota accounting).
-    fn owner_usage_bytes(&self, owner_id: String) -> FileFuture<'_, u64> {
-        Box::pin(async move {
-            let rows = self.list().await?;
-            Ok(rows
-                .into_iter()
-                .filter(|r| r.uploaded_by.as_deref() == Some(owner_id.as_str()))
-                .map(|r| r.size)
-                .sum())
-        })
-    }
+    /// Sum of active file sizes for an owner within a tenant (quota accounting).
+    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64>;
 
     /// Claim expired intents for cleanup without dropping the cleanup trail.
     fn claim_expired_intents(
@@ -146,51 +173,6 @@ fn positive_env_u64(name: &str, default: u64) -> Result<u64, String> {
         return Err(format!("{name} must be > 0"));
     }
     Ok(value)
-}
-
-/// Validate an upload and return the normalized extension.
-pub fn validate_upload(
-    name: &str,
-    size: usize,
-    allowed_extensions: &[String],
-    max_bytes: usize,
-) -> Result<String, String> {
-    if size == 0 {
-        return Err("empty file".into());
-    }
-    if size > max_bytes {
-        return Err(format!("file exceeds {max_bytes} bytes"));
-    }
-    let ext = std::path::Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .ok_or_else(|| "file has no extension".to_string())?;
-    if !allowed_extensions.iter().any(|a| a == &ext) {
-        return Err(format!("extension .{ext} is not allowed"));
-    }
-    Ok(ext)
-}
-
-pub fn guess_content_type(ext: &str) -> &'static str {
-    match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "pdf" => "application/pdf",
-        "txt" => "text/plain",
-        "csv" => "text/csv",
-        "json" => "application/json",
-        "zip" => "application/zip",
-        "doc" => "application/msword",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xls" => "application/vnd.ms-excel",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "ppt" => "application/vnd.ms-powerpoint",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        _ => "application/octet-stream",
-    }
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -281,8 +263,51 @@ fn now_unix() -> u64 {
 }
 
 impl FileStore for MemoryFileStore {
-    fn list(&self) -> FileFuture<'_, Vec<FileRecord>> {
-        Box::pin(async move { Ok(self.inner.lock().expect("poison").files.clone()) })
+    fn list(&self, query: FileListQuery) -> FileFuture<'_, FilePage> {
+        Box::pin(async move {
+            let guard = self.inner.lock().expect("poison");
+            let mut rows: Vec<FileRecord> = guard
+                .files
+                .iter()
+                .filter(|row| row.deleted_at_unix.is_none())
+                .filter(|row| {
+                    query
+                        .tenant_id
+                        .as_deref()
+                        .map(|tenant| row.tenant_id == tenant)
+                        .unwrap_or(true)
+                })
+                .filter(|row| {
+                    query
+                        .owner_id
+                        .as_deref()
+                        .map(|owner| row.uploaded_by.as_deref() == Some(owner))
+                        .unwrap_or(true)
+                })
+                .filter(|row| {
+                    query
+                        .search
+                        .as_deref()
+                        .map(|needle| {
+                            row.name
+                                .to_ascii_lowercase()
+                                .contains(&needle.to_ascii_lowercase())
+                        })
+                        .unwrap_or(true)
+                })
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| {
+                b.created_at_unix
+                    .cmp(&a.created_at_unix)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            let total = rows.len() as u64;
+            let offset = query.offset as usize;
+            let limit = query.limit as usize;
+            let rows = rows.into_iter().skip(offset).take(limit).collect();
+            Ok(FilePage { rows, total })
+        })
     }
 
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()> {
@@ -314,6 +339,51 @@ impl FileStore for MemoryFileStore {
                 .retain(|r| r.id != id);
             Ok(())
         })
+    }
+
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            let row = guard
+                .files
+                .iter_mut()
+                .find(|row| row.id == id)
+                .ok_or_else(|| format!("file not found: {id}"))?;
+            row.deleted_at_unix = Some(deleted_at_unix);
+            Ok(())
+        })
+    }
+
+    fn list_deleted_before(
+        &self,
+        before_unix: u64,
+        limit: u64,
+    ) -> FileFuture<'_, Vec<FileRecord>> {
+        Box::pin(async move {
+            let mut rows: Vec<FileRecord> = self
+                .inner
+                .lock()
+                .expect("poison")
+                .files
+                .iter()
+                .filter(|row| {
+                    row.deleted_at_unix
+                        .is_some_and(|deleted| deleted < before_unix)
+                })
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| {
+                a.deleted_at_unix
+                    .cmp(&b.deleted_at_unix)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            rows.truncate(limit as usize);
+            Ok(rows)
+        })
+    }
+
+    fn purge_file(&self, id: String) -> FileFuture<'_, ()> {
+        self.delete(id)
     }
 
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()> {
@@ -438,8 +508,12 @@ impl FileStore for MemoryFileStore {
             {
                 return Err(format!("upload intent already completed: {id}"));
             }
-            if guard.intents[idx].phase != UploadIntentPhase::Uploaded {
-                return Err(format!("upload intent is not uploaded: {id}"));
+            let phase = guard.intents[idx].phase;
+            if !matches!(
+                phase,
+                UploadIntentPhase::Uploaded | UploadIntentPhase::Pending
+            ) {
+                return Err(format!("upload intent is not ready to complete: {id}"));
             }
             if guard.files.iter().any(|f| f.id == record.id) {
                 return Err(format!("file already exists: {}", record.id));
@@ -449,7 +523,11 @@ impl FileStore for MemoryFileStore {
                     let used = guard
                         .files
                         .iter()
-                        .filter(|file| file.uploaded_by.as_deref() == Some(owner))
+                        .filter(|file| {
+                            file.deleted_at_unix.is_none()
+                                && file.tenant_id == record.tenant_id
+                                && file.uploaded_by.as_deref() == Some(owner)
+                        })
                         .map(|file| file.size)
                         .sum::<u64>();
                     if used.saturating_add(record.size) > quota_bytes_per_owner {
@@ -462,8 +540,28 @@ impl FileStore for MemoryFileStore {
             }
             guard.intents[idx].completed_at_unix = Some(now_unix());
             guard.intents[idx].phase = UploadIntentPhase::Completed;
+            guard.intents[idx].file_id = Some(record.id.clone());
             guard.files.push(record);
             Ok(())
+        })
+    }
+
+    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64> {
+        Box::pin(async move {
+            let used = self
+                .inner
+                .lock()
+                .expect("poison")
+                .files
+                .iter()
+                .filter(|row| {
+                    row.deleted_at_unix.is_none()
+                        && row.tenant_id == tenant_id
+                        && row.uploaded_by.as_deref() == Some(owner_id.as_str())
+                })
+                .map(|row| row.size)
+                .sum();
+            Ok(used)
         })
     }
 
@@ -524,19 +622,6 @@ impl FileStore for MemoryFileStore {
 mod tests {
     use super::*;
 
-    fn exts() -> Vec<String> {
-        vec!["png".into(), "pdf".into()]
-    }
-
-    #[test]
-    fn validates_extension_and_size() {
-        assert_eq!(validate_upload("a.PNG", 10, &exts(), 100).unwrap(), "png");
-        assert!(validate_upload("a.exe", 10, &exts(), 100).is_err());
-        assert!(validate_upload("noext", 10, &exts(), 100).is_err());
-        assert!(validate_upload("a.png", 0, &exts(), 100).is_err());
-        assert!(validate_upload("a.png", 101, &exts(), 100).is_err());
-    }
-
     #[test]
     fn hash_is_stable_hex() {
         let h = sha256_hex(b"abc");
@@ -565,6 +650,8 @@ mod tests {
             image_width: Some(1),
             image_height: Some(1),
             image_pixels: Some(1),
+            tenant_id: "default".into(),
+            deleted_at_unix: None,
         };
         store.insert(rec.clone()).await.unwrap();
         assert_eq!(store.get("f1".into()).await.unwrap().unwrap().name, "a.png");

@@ -95,8 +95,10 @@ export type PolicySettingsResponse = {
   };
 };
 
+export type UploadDelivery = "direct" | "api_proxy";
+
 export type StorageCapabilities = {
-  upload_mode: "api_proxy";
+  upload_mode: UploadDelivery;
   provider?: string;
   backend_fingerprint?: string;
   quota_bytes_per_owner: number;

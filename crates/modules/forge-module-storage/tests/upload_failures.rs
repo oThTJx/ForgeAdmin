@@ -12,15 +12,18 @@ use forge_contracts::storage::{
     ObjectStoreFuture, PutObject,
 };
 use forge_kernel::core::AttrMap;
+use forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal};
+use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     FileRecord, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-    SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
+    PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, StorageConfig, StorageState,
+    UploadIntentPhase,
 };
 use forge_storage::ObjectStoreRegistry;
 use futures_util::StreamExt;
 use http::StatusCode;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use support::{body_json, call, storage_app};
@@ -139,6 +142,7 @@ struct Fixture {
     metadata: Arc<MemoryFileStore>,
     audit: Arc<MemoryAuditLog>,
     session: String,
+    storage: SharedStorage,
 }
 
 async fn fixture(quota: u64) -> Fixture {
@@ -195,13 +199,14 @@ async fn fixture(quota: u64) -> Fixture {
         registry,
         b"upload-test-key".to_vec(),
     ));
-    let router = storage_app(auth, storage, audit);
+    let router = storage_app(auth, storage.clone(), audit);
     Fixture {
         router,
         objects,
         metadata,
         audit: audit_log,
         session,
+        storage,
     }
 }
 
@@ -223,6 +228,8 @@ fn sample_record(id: &str, key: &str) -> FileRecord {
         image_width: None,
         image_height: None,
         image_pixels: None,
+        tenant_id: "default".into(),
+        deleted_at_unix: None,
     }
 }
 
@@ -233,7 +240,11 @@ fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadInt
         filename: "file.txt".into(),
         content_type: "text/plain".into(),
         expected_size: size,
+        expected_sha256: None,
         uploaded_by: "u1".into(),
+        tenant_id: "default".into(),
+        delivery: forge_module_storage::UploadDelivery::ApiProxy,
+        file_id: None,
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         expires_at_unix,
@@ -279,12 +290,14 @@ async fn delete_missing_object_still_removes_metadata_and_audits() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(fixture
+    let row = fixture
         .metadata
         .get("orphan".into())
         .await
         .unwrap()
-        .is_none());
+        .expect("soft delete keeps the metadata row");
+    assert!(row.deleted_at_unix.is_some());
+    assert!(fixture.objects.deletes.lock().unwrap().is_empty());
     assert!(fixture
         .audit
         .list_recent(10)
@@ -353,37 +366,103 @@ async fn size_mismatch_on_complete_deletes_object() {
 }
 
 #[tokio::test]
-async fn hash_mismatch_query_rejected() {
-    let fixture = fixture(0).await;
-    fixture
-        .metadata
+async fn repeated_complete_returns_the_same_record() {
+    let fx = fixture(0).await;
+    fx.metadata
         .create_upload_intent(intent(
-            "hash",
-            "uploads/hash.txt",
-            4,
+            "idem",
+            "uploads/idem.txt",
+            5,
             forge_auth::unix_now() + 600,
         ))
         .await
         .unwrap();
-    fixture
-        .objects
+    fx.objects
         .put(PutObject {
-            key: ObjectKey::new("uploads/hash.txt").unwrap(),
-            bytes: b"data".to_vec().into(),
+            key: ObjectKey::new("uploads/idem.txt").unwrap(),
+            bytes: b"hello".to_vec().into(),
             content_type: "text/plain".into(),
         })
         .await
         .unwrap();
-    mark_uploaded(&fixture, "hash").await;
+    mark_uploaded(&fx, "idem").await;
+    let path = "/admin/files/idem/complete";
+    let first = body_json(call(&fx.router, "POST", path, &fx.session, Value::Null).await).await;
+    let second = call(&fx.router, "POST", path, &fx.session, Value::Null).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
+}
+
+#[tokio::test]
+async fn completed_soft_deleted_intent_does_not_delete_object() {
+    let fx = fixture(0).await;
+    let key = "uploads/soft.txt";
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new(key).unwrap(),
+            bytes: b"hello".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    let mut seeded = intent("soft", key, 5, forge_auth::unix_now() + 600);
+    seeded.phase = UploadIntentPhase::Completed;
+    seeded.completed_at_unix = Some(forge_auth::unix_now());
+    seeded.file_id = Some("file-soft".into());
+    fx.metadata.create_upload_intent(seeded).await.unwrap();
+    let mut row = sample_record("file-soft", key);
+    row.size = 5;
+    row.sha256 = forge_module_storage::sha256_hex(b"hello");
+    row.content_type = Some("text/plain".into());
+    row.deleted_at_unix = Some(forge_auth::unix_now());
+    fx.metadata.insert(row).await.unwrap();
+
     let response = call(
-        &fixture.router,
+        &fx.router,
         "POST",
-        "/admin/files/hash/complete?expected_sha256=deadbeef",
-        &fixture.session,
+        "/admin/files/soft/complete",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(
+        fx.objects.deletes.lock().unwrap().is_empty(),
+        "soft-deleted completion must keep object bytes for purge"
+    );
+    assert!(fx.objects.head(&ObjectKey::new(key).unwrap()).await.is_ok());
+}
+
+#[tokio::test]
+async fn declared_sha256_mismatch_deletes_object() {
+    let fx = fixture(0).await;
+    let mut seeded = intent("sha", "uploads/sha.txt", 5, forge_auth::unix_now() + 600);
+    seeded.expected_sha256 = Some("0".repeat(64));
+    fx.metadata.create_upload_intent(seeded).await.unwrap();
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/sha.txt").unwrap(),
+            bytes: b"hello".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    mark_uploaded(&fx, "sha").await;
+    let response = call(
+        &fx.router,
+        "POST",
+        "/admin/files/sha/complete",
+        &fx.session,
         Value::Null,
     )
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(fx
+        .objects
+        .deletes
+        .lock()
+        .unwrap()
+        .contains(&"uploads/sha.txt".into()));
 }
 
 #[tokio::test]
@@ -470,4 +549,87 @@ async fn reaper_retains_intent_when_object_cleanup_fails() {
         .expect("intent retained");
     assert!(retained.cleanup_attempted_at_unix.is_some());
     assert!(retained.cleanup_error.is_some());
+}
+
+#[tokio::test]
+async fn purge_job_removes_soft_deleted_objects_and_rows() {
+    let fx = fixture(0).await;
+    let id = "deleted-1";
+    let key = ObjectKey::new("objects/deleted.png").unwrap();
+    let mut record = sample_record(id, "objects/deleted.png");
+    record.deleted_at_unix = Some(forge_auth::unix_now() - 8 * 24 * 3600);
+    fx.metadata.insert(record).await.unwrap();
+    fx.objects
+        .put(PutObject {
+            key: key.clone(),
+            bytes: b"payload".to_vec().into(),
+            content_type: "image/png".into(),
+        })
+        .await
+        .unwrap();
+    let jc = JobContext {
+        execution: ExecutionContext::new(),
+        job_id: "1".into(),
+        attempt: 1,
+    };
+    let principal = JobPrincipal::anonymous();
+    let audit: SharedAudit = fx.audit.clone();
+    let job = PurgeDeletedFilesJob::new(fx.storage.clone(), audit);
+    job.invoke(JobInvokeContext {
+        job: &jc,
+        principal: &principal,
+        payload: json!({"limit": 10}),
+    })
+    .await
+    .unwrap();
+    assert!(fx.objects.head(&key).await.is_err());
+    assert!(fx.metadata.get(id.into()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn reaper_job_purges_expired_intents() {
+    let fx = fixture(0).await;
+    fx.metadata
+        .create_upload_intent(intent(
+            "exp",
+            "uploads/exp.txt",
+            3,
+            forge_auth::unix_now() - 10,
+        ))
+        .await
+        .unwrap();
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/exp.txt").unwrap(),
+            bytes: b"abc".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    let jc = JobContext {
+        execution: ExecutionContext::new(),
+        job_id: "1".into(),
+        attempt: 1,
+    };
+    let principal = JobPrincipal::anonymous();
+    let audit: SharedAudit = fx.audit.clone();
+    ReapUploadIntentsJob::new(fx.storage.clone(), audit)
+        .invoke(JobInvokeContext {
+            job: &jc,
+            principal: &principal,
+            payload: json!({}),
+        })
+        .await
+        .unwrap();
+    assert!(fx
+        .objects
+        .head(&ObjectKey::new("uploads/exp.txt").unwrap())
+        .await
+        .is_err());
+    assert!(fx
+        .metadata
+        .get_upload_intent("exp".into())
+        .await
+        .unwrap()
+        .is_none());
 }

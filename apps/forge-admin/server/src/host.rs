@@ -739,6 +739,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .await
         .map_err(|e| format!("start modules: {e}"))?;
 
+    let storage = wiring::storage::build(
+        &config,
+        &db,
+        object_registry.clone(),
+        config.storage_upload_signing_key.clone(),
+    )
+    .await?;
     let mut jobs = wiring::jobs::build(
         &db,
         &role_plan,
@@ -746,6 +753,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         users_dyn.clone(),
         &config,
         shared_job_queue.clone(),
+        Some((storage.clone(), audit.clone())),
     )
     .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
@@ -760,13 +768,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     if let Some(slot) = &assistant_slot {
         crate::assistant_host::start(db.clone(), slot.clone(), &mut jobs.role_runtime);
     }
-    let storage = wiring::storage::build(
-        &config,
-        &db,
-        object_registry.clone(),
-        config.storage_upload_signing_key.clone(),
-    )
-    .await?;
 
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
     // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
