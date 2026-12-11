@@ -581,7 +581,8 @@ impl UnifiedModelGateway {
                 "route has no budget policy",
             )
         })?;
-        let policy = self.snapshot().budget_policies.by_id.get(id).ok_or_else(|| {
+        let snapshot = self.snapshot();
+        let policy = snapshot.budget_policies.by_id.get(id).ok_or_else(|| {
             AiError::new(
                 error_codes::AI_BUDGET_EXCEEDED,
                 format!("budget policy `{id}` missing"),
