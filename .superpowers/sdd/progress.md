@@ -10,9 +10,9 @@ Spec: docs/superpowers/specs/2026-12-10-sms-email-outbound-design.md
 - sqlx tuple FromRow max 16 cols → CampRow/DelRow use `#[derive(sqlx::FromRow)]` + sqlx `derive` feature.
 - Task 7: no-queue hosts keep sync fan-out; with queue, publish returns `queued` and `messaging.fanout` drains snapshots.
 - Task 8: manual retry resets to pending (attempts=0); queue enqueues deliver; no-queue leaves pending for sweeper/`deliver_once`.
+- Task 9: marketing unsubscribe_url is a placeholder until Task 11.
 
 ## Tasks
-- Task 1–7: complete
-- Task 8: complete (pending commit)
-- Checkpoint 5–8: next
-- Task 9: after checkpoint
+- Task 1–8: complete (checkpoint 5–8 green)
+- Task 9: complete (pending commit)
+- Task 10: next

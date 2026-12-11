@@ -12,6 +12,10 @@ use crate::idempotency::{
 use crate::inbox::{InboxRecord, InboxStore};
 use crate::link::validate_in_app_link;
 use crate::suppress::SuppressionStore;
+use crate::templates::{
+    campaign_email_payload_async, rendered_email_json, TemplateService,
+};
+use forge_module_messaging_api::TemplateCatalog;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
@@ -80,6 +84,7 @@ pub struct MessagingService {
     sms: Arc<dyn SmsTransport>,
     idempotency: Arc<dyn IdempotencyStore>,
     snapshot: Arc<dyn RecipientSnapshotStore>,
+    templates: Arc<dyn TemplateCatalog>,
 }
 
 pub struct MessagingServiceDeps {
@@ -94,6 +99,7 @@ pub struct MessagingServiceDeps {
     pub sms: Arc<dyn SmsTransport>,
     pub idempotency: Arc<dyn IdempotencyStore>,
     pub snapshot: Arc<dyn RecipientSnapshotStore>,
+    pub templates: Arc<dyn TemplateCatalog>,
 }
 
 impl MessagingService {
@@ -110,6 +116,7 @@ impl MessagingService {
             sms: deps.sms,
             idempotency: deps.idempotency,
             snapshot: deps.snapshot,
+            templates: deps.templates,
         }
     }
 
@@ -139,6 +146,7 @@ impl MessagingService {
             sms,
             idempotency: Arc::new(MemoryIdempotencyStore::new()),
             snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
+            templates: Arc::new(TemplateService::seeded_memory()),
         })
     }
 
@@ -668,12 +676,27 @@ impl MessagingService {
                 let address = self.resolve_address(ch, user_id).await?;
                 let channel = channel_name(ch);
                 let delivery_id = deterministic_delivery_id(campaign_id, user_id, channel);
-                let payload = json!({
-                    "title": camp.title,
-                    "body": camp.body,
-                    "channel": channel,
-                    "address": address,
-                });
+                let (title, body, payload) = if ch == Channel::Email {
+                    let rendered =
+                        campaign_email_payload_async(&camp, self.templates.as_ref()).await?;
+                    let payload = rendered_email_json(&rendered, address.as_deref());
+                    (
+                        rendered.subject.clone().unwrap_or_else(|| camp.title.clone()),
+                        rendered.text.clone(),
+                        payload,
+                    )
+                } else {
+                    (
+                        camp.title.clone(),
+                        camp.body.clone(),
+                        json!({
+                            "title": camp.title,
+                            "body": camp.body,
+                            "channel": channel,
+                            "address": address,
+                        }),
+                    )
+                };
                 let inserted = self
                     .campaigns
                     .insert_delivery_if_absent(DeliveryRecord {
@@ -687,8 +710,8 @@ impl MessagingService {
                         error: None,
                         attempts: 0,
                         updated_at_unix: now,
-                        title: Some(camp.title.clone()),
-                        body: Some(camp.body.clone()),
+                        title: Some(title.clone()),
+                        body: Some(body.clone()),
                         payload_json: Some(payload),
                         provider: None,
                         provider_message_id: None,
@@ -706,8 +729,8 @@ impl MessagingService {
                         "messaging.deliver",
                         json!({
                             "delivery_id": delivery_id,
-                            "title": camp.title,
-                            "body": camp.body,
+                            "title": title,
+                            "body": body,
                         }),
                     );
                     envelope.unique_key = Some(format!("delivery:{delivery_id}"));
@@ -717,7 +740,7 @@ impl MessagingService {
                         .map_err(|e| ApiError::Internal(e.to_string()))?;
                 } else if let Some(addr) = address.as_deref().filter(|s| !s.trim().is_empty()) {
                     // Sync fallback when no queue is bound.
-                    match self.deliver_message(ch, addr, &camp.title, &camp.body).await {
+                    match self.deliver_message(ch, addr, &title, &body).await {
                         Ok(_) => {
                             self.campaigns
                                 .finish_delivery(

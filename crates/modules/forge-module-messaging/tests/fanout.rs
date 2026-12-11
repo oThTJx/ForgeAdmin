@@ -161,6 +161,7 @@ fn harness_with_recipients(n: usize) -> Harness {
         sms: Arc::new(support::TestSmsTransport),
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
+        templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
     }));
     Harness {
         svc,

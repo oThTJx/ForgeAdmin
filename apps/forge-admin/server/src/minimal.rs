@@ -211,6 +211,9 @@ fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
         snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(Arc::new(
             forge_module_messaging::MemoryRecipientSnapshotStore::new(),
         )),
+        templates: forge_module_messaging::TemplateCatalogSlot(Arc::new(
+            forge_module_messaging::TemplateService::seeded_memory(),
+        )),
     }
 }
 

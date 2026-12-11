@@ -31,6 +31,7 @@ pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn Contr
         slots.job_queue.clone(),
         slots.idempotency.clone(),
         slots.snapshot.clone(),
+        slots.templates.clone(),
     )
 }
 

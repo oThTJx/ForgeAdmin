@@ -263,6 +263,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             Arc::new(forge_module_messaging::PgIdempotencyStore::new(db.clone()));
         let messaging_snapshot: Arc<dyn forge_module_messaging::RecipientSnapshotStore> =
             Arc::new(forge_module_messaging::PgRecipientSnapshotStore::new(db.clone()));
+        let messaging_templates: Arc<dyn forge_module_messaging_api::TemplateCatalog> =
+            Arc::new(forge_module_messaging::TemplateService::new(Arc::new(
+                forge_module_messaging::PgTemplateStore::new(db.clone()),
+            )));
         let publisher = Arc::new(MessagingService::new(
             forge_module_messaging::MessagingServiceDeps {
                 inbox: inbox_store.clone(),
@@ -276,6 +280,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 sms: sms_driver.clone(),
                 idempotency: messaging_idempotency.clone(),
                 snapshot: messaging_snapshot.clone(),
+                templates: messaging_templates.clone(),
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
@@ -294,6 +299,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     messaging_idempotency,
                 ),
                 snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(messaging_snapshot),
+                templates: forge_module_messaging::TemplateCatalogSlot(messaging_templates),
             }),
             Some((
                 inbox_store.clone(),
