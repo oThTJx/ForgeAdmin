@@ -3,8 +3,9 @@
 use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter};
 use crate::inbox::{InboxFilter, InboxStore};
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
+use crate::unsubscribe::{OptoutStore, UnsubscribeSigner};
 use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{AuditEntry, SharedAudit};
@@ -14,8 +15,8 @@ use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
     NotifyRequest,
 };
-use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
-use http::{HeaderMap, Method};
+use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
+use http::{header, HeaderMap, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -917,4 +918,143 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route("/admin/messaging/notify", post(notify_user))
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+/// Public unsubscribe endpoints (no auth). GET never writes; POST records opt-out.
+#[derive(Clone)]
+pub struct MessagingPublicState {
+    pub signer: Option<Arc<UnsubscribeSigner>>,
+    pub optouts: Arc<dyn OptoutStore>,
+}
+
+impl axum::extract::FromRef<MessagingPublicState> for Option<Arc<UnsubscribeSigner>> {
+    fn from_ref(state: &MessagingPublicState) -> Self {
+        state.signer.clone()
+    }
+}
+
+impl axum::extract::FromRef<MessagingPublicState> for Arc<dyn OptoutStore> {
+    fn from_ref(state: &MessagingPublicState) -> Self {
+        state.optouts.clone()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UnsubscribeQuery {
+    token: Option<String>,
+}
+
+fn html_escape(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn unsubscribe_confirm_page(token: &str, channel: &str) -> String {
+    let token = html_escape(token);
+    let channel = html_escape(channel);
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Unsubscribe</title>
+<style>
+body{{font-family:system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1a1a1a}}
+main{{max-width:28rem;margin:4rem auto;padding:1.5rem;background:#fff;border:1px solid #e5e7eb}}
+h1{{font-size:1.25rem;margin:0 0 .75rem}}
+p{{margin:0 0 1rem;line-height:1.5}}
+button{{appearance:none;border:0;background:#111;color:#fff;padding:.65rem 1rem;cursor:pointer}}
+</style>
+</head>
+<body>
+<main>
+<h1>Unsubscribe</h1>
+<p>Stop marketing messages on channel <strong>{channel}</strong>.</p>
+<form method="post" action="/messaging/unsubscribe?token={token}">
+<button type="submit">Confirm unsubscribe</button>
+</form>
+</main>
+</body>
+</html>"#
+    )
+}
+
+async fn unsubscribe_get(
+    State(state): State<MessagingPublicState>,
+    Query(query): Query<UnsubscribeQuery>,
+) -> Result<Response, WebError> {
+    let Some(signer) = state.signer.as_ref() else {
+        return Err(WebError::Unavailable(
+            "unsubscribe is not configured".into(),
+        ));
+    };
+    let token = query
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("token required".into()))?;
+    let claims = signer
+        .verify(token)
+        .map_err(|e| WebError::BadRequest(e))?;
+    Ok(Html(unsubscribe_confirm_page(token, claims.channel.as_str())).into_response())
+}
+
+async fn unsubscribe_post(
+    State(state): State<MessagingPublicState>,
+    Query(query): Query<UnsubscribeQuery>,
+) -> Result<Response, WebError> {
+    let Some(signer) = state.signer.as_ref() else {
+        return Err(WebError::Unavailable(
+            "unsubscribe is not configured".into(),
+        ));
+    };
+    let token = query
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("token required".into()))?;
+    let claims = signer
+        .verify(token)
+        .map_err(|e| WebError::BadRequest(e))?;
+    let now = unix_now();
+    state
+        .optouts
+        .put(&claims.user_id, claims.channel, "unsubscribe", now)
+        .await
+        .map_err(WebError::Internal)?;
+    tracing::info!(
+        user_id = %claims.user_id,
+        channel = %claims.channel.as_str(),
+        source = "unsubscribe",
+        "messaging opt-out recorded"
+    );
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "ok",
+    )
+        .into_response())
+}
+
+pub fn public_route_catalog() -> RouteCatalog {
+    RouteCatalog::new()
+        .route(Method::GET, "/messaging/unsubscribe")
+        .route(Method::POST, "/messaging/unsubscribe")
+}
+
+pub fn public_routes(state: MessagingPublicState) -> PublicRouterContribution {
+    let catalog = public_route_catalog();
+    let router = Router::new()
+        .route(
+            "/messaging/unsubscribe",
+            get(unsubscribe_get).post(unsubscribe_post),
+        )
+        .with_state(state);
+    PublicRouterContribution::new(router, catalog)
 }

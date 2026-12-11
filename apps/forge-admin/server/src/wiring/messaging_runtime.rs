@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub struct MessagingRuntime {
     pub templates: Arc<dyn TemplateCatalog>,
     pub policy: Option<Arc<MessagingPolicy>>,
+    pub optouts: Arc<dyn OptoutStore>,
+    pub signer: Option<Arc<UnsubscribeSigner>>,
 }
 
 impl MessagingRuntime {
@@ -23,17 +25,20 @@ impl MessagingRuntime {
         let store = Arc::new(PgTemplateStore::new(db.clone()));
         Self {
             templates: Arc::new(TemplateService::new(store)),
-            policy: Some(Arc::new(MessagingPolicy::new(signer, optouts))),
+            policy: Some(Arc::new(MessagingPolicy::new(signer.clone(), optouts.clone()))),
+            optouts,
+            signer,
         }
     }
 
     pub fn seeded_memory() -> Self {
+        let optouts: Arc<dyn OptoutStore> =
+            Arc::new(forge_module_messaging::MemoryOptoutStore::new());
         Self {
             templates: Arc::new(TemplateService::seeded_memory()),
-            policy: Some(Arc::new(MessagingPolicy::new(
-                None,
-                Arc::new(forge_module_messaging::MemoryOptoutStore::new()),
-            ))),
+            policy: Some(Arc::new(MessagingPolicy::new(None, optouts.clone()))),
+            optouts,
+            signer: None,
         }
     }
 }

@@ -3,7 +3,7 @@
 use forge_web_axum::OpenApiBuilder;
 use http::Method;
 
-use crate::openapi::common::protected;
+use crate::openapi::common::{protected, public_op};
 
 /// Messaging inbox / campaign / delivery routes (core module).
 pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
@@ -248,5 +248,25 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "messaging.campaign.send",
             )
             .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/messaging/unsubscribe",
+            public_op(
+                "unsubscribeConfirmPage",
+                "Show marketing unsubscribe confirmation (no write)",
+                "messaging",
+            )
+            .response("200", "HTML confirmation form (no write)"),
+        )
+        .operation(
+            Method::POST,
+            "/messaging/unsubscribe",
+            public_op(
+                "unsubscribeConfirm",
+                "Record marketing opt-out (RFC 8058)",
+                "messaging",
+            )
+            .response("200", "text/plain ok"),
         )
 }

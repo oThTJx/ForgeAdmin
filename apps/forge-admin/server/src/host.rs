@@ -896,6 +896,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             storage: Some(storage),
             job_admin: Some(jobs.job_admin),
             messaging: messaging_http,
+            messaging_public: messaging_enabled.then(|| {
+                forge_module_messaging::MessagingPublicState {
+                    signer: messaging_runtime.signer.clone(),
+                    optouts: messaging_runtime.optouts.clone(),
+                }
+            }),
             integrations: integrations_http,
             realtime: Some(crate::http::RealtimeState {
                 hub: realtime_hub,

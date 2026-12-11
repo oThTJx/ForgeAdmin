@@ -46,8 +46,9 @@ pub use templates::{
     MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
 };
 pub use routes::{
-    protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
-    SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
+    protected_routes as messaging_protected_routes, public_route_catalog as messaging_public_route_catalog,
+    public_routes as messaging_public_routes, require_audience_scope, MessagingHttpState,
+    MessagingPublicState, SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
 };
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
