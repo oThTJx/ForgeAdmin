@@ -5,10 +5,10 @@ use forge_module_integrations_api::{
     MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    payment_public_routes, DefaultPaymentService, MemoryPaymentStore, PaymentBindingRecord,
-    PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
-    PaymentMethodRuntime, PaymentPublicState, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore,
-    PaymentWebhookService,
+    payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter, MemoryPaymentStore,
+    PaymentBindingRecord, PaymentBindingRuntime, PaymentClock, PaymentIdGenerator,
+    PaymentMethodRecord, PaymentMethodRuntime, PaymentPublicState, PaymentRateLimits,
+    PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot,
@@ -238,6 +238,7 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
                     trust_keys: Vec::new(),
                 },
                 verifier: Arc::new(NativeAdapter(trade)),
+                refund_verifier: None,
             }],
         ))
         .await
@@ -287,6 +288,20 @@ async fn body_json(response: axum::response::Response) -> Value {
         .await
         .unwrap();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn refund_webhook_without_verifier_returns_not_found() {
+    let (router, _) = fixture().await;
+    let response = router
+        .oneshot(request(
+            "POST",
+            "/webhooks/payment/wechat/binding-public/refund",
+            json!({"id": "refund-evt-1"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -361,4 +376,90 @@ async fn native_payment_route_creates_qr_and_callback_settles_once() {
             .status,
         PaymentAttemptStatus::Paid
     );
+}
+
+#[tokio::test]
+async fn callback_route_returns_429_when_rate_limited() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "binding-public".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    store.upsert_binding(binding.clone()).await.unwrap();
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            vec![],
+            vec![PaymentBindingRuntime {
+                binding,
+                context: forge_module_payment_api::NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "binding-public".into(),
+                    provider: ProviderKey::wechat(),
+                    application: application(),
+                    merchant: merchant(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NativeAdapter(TradeNo::default())),
+                refund_verifier: None,
+            }],
+        ))
+        .await
+        .unwrap();
+    let payer_auth = Arc::new(PayerAuth);
+    let service = Arc::new(DefaultPaymentService::new(
+        store.clone(),
+        runtime.clone(),
+        payer_auth.clone(),
+        Arc::new(PayableResolverRegistry::new(vec![Arc::new(OrdersResolver)]).unwrap()),
+        Arc::new(FixedClock),
+        Arc::new(SequentialIds(AtomicU64::new(1))),
+    ));
+    let webhooks = Arc::new(
+        PaymentWebhookService::new(
+            store,
+            runtime,
+            Arc::new(FixedClock),
+            Arc::new(SequentialIds(AtomicU64::new(20))),
+        )
+        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(FixedClock))))
+        .with_rate_limits(PaymentRateLimits {
+            create_per_minute: 10,
+            refund_per_minute: 5,
+            webhook_per_minute: 1,
+        }),
+    );
+    let router = payment_public_routes(PaymentPublicState {
+        service,
+        webhooks,
+        payer_auth,
+    })
+    .router;
+    let first = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/webhooks/payment/wechat/binding-public",
+            json!({"id": "evt-1"}),
+        ))
+        .await
+        .unwrap();
+    assert_ne!(first.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
+    let second = router
+        .oneshot(request(
+            "POST",
+            "/webhooks/payment/wechat/binding-public",
+            json!({"id": "evt-2"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(second.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
 }

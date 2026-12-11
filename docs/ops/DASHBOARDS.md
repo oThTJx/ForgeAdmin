@@ -29,7 +29,20 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 3. **Jobs** — `forge_domain_events_total{kind="job",outcome="enqueued"}` rate; outcome split incl. `dead_lettered` and `lease_lost`; `kind="job"` failures; dead-letter page
 4. **Scheduler lag** — `forge_jobs_schedule_lag_seconds`; `kind="schedule",outcome="fired"` rate vs cron expectation; `misfire_skipped` and `error` rates; admin `scheduler_failures` table
 5. **Messaging** — campaign send; delivery failures `kind="delivery"`
-6. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`
+6. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`; domain panels below
+
+### Payments panels
+
+| Panel | PromQL / source |
+|-------|-----------------|
+| Create / reuse | `rate(forge_domain_events_total{kind="payment"}[5m])` by `outcome` (`created`, `idempotent_replay`, `active_attempt_reused`, `unknown`, `provider_error`, `expired`) |
+| Callbacks | `rate(forge_domain_events_total{kind="payment_callback"}[5m])` by `outcome` (`accepted`, `rejected`, `duplicate`, `late_paid`) |
+| Reconcile | `rate(forge_domain_events_total{kind="payment_reconcile"}[5m])` by `outcome` (`converged`, `expired`, `order_not_found`, `retry`) |
+| Refunds | `rate(forge_domain_events_total{kind="payment_refund"}[5m])` by `outcome` |
+| Settlement | `rate(forge_domain_events_total{kind="payment_settlement"}[5m])` by `outcome` (`applied`, `already_applied`, `retry`, `conflict`) |
+| Rate limits | `rate(forge_domain_events_total{kind="payment_rate_limit",outcome="blocked"}[5m])` |
+| Signature / decrypt failures | `rate(forge_domain_failures_total{kind="webhook"}[5m])` |
+| Stuck inventory | Admin `GET /admin/payment-health` (`pending_over_35m`, `unknown_over_15m`, `refund_pending_over_30m`, `notifications_last_hour`) |
 
 ## Alert thresholds (defaults)
 
@@ -44,6 +57,10 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | Scheduler lag | `kind="schedule",outcome="error"` > 0 for 10m, or no `fired` when due schedules exist | high |
 | Delivery fail | `kind="delivery"` +10 /5m | high |
 | Webhook reject | `kind="webhook"` +20 /5m (after deploy noise) | high |
+| Webhook verify burst | `kind="webhook"` +60 /min sustained 5m | high |
+| Payment settlement conflict | `kind="payment_settlement",outcome="conflict"` > 0 for 5m | high |
+| Payment rate limited | `kind="payment_rate_limit",outcome="blocked"` +50 /5m | medium |
+| Stuck payments | `/admin/payment-health` pending/unknown/refund pending > 0 for 15m | high |
 | Worker dead | Probe file mtime age > idle+30s (`FORGE_WORKER_PROBE_PATH`) | critical |
 | Object store | `/ready` `checks.object_store=false` for 2m | critical |
 

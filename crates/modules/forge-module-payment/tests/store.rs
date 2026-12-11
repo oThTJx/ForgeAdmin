@@ -1,11 +1,14 @@
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
     CreateAttemptResult, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
-    PaymentStore,
+    PaymentNotificationRecord, PaymentRefundRecord, PaymentStore,
 };
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId, PaymentScene,
+    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentNotificationId, PaymentNotificationStatus, PaymentRefundId, PaymentRefundStatus,
+    PaymentScene,
 };
+use serde_json::json;
 
 fn fixture_attempt() -> PaymentAttemptRecord {
     PaymentAttemptRecord {
@@ -147,4 +150,80 @@ async fn binding_ids_cannot_be_taken_over_by_another_tenant() {
         .unwrap_err();
 
     assert!(err.contains("PAYMENT_TENANT_CONFLICT"));
+}
+
+#[tokio::test]
+async fn payment_health_counts_stuck_rows() {
+    let store = MemoryPaymentStore::new();
+    let mut pending = fixture_attempt();
+    pending.id = PaymentAttemptId::new("pending-1");
+    pending.out_trade_no = "pay-pending".into();
+    pending.idempotency_key = "idem-pending".into();
+    pending.status = PaymentAttemptStatus::Pending;
+    pending.created_at_unix = 100;
+    store.create_attempt(pending).await.unwrap();
+
+    let mut unknown = fixture_attempt();
+    unknown.id = PaymentAttemptId::new("unknown-1");
+    unknown.out_trade_no = "pay-unknown".into();
+    unknown.idempotency_key = "idem-unknown".into();
+    unknown.payable_id = "order-2".into();
+    unknown.status = PaymentAttemptStatus::Unknown;
+    unknown.created_at_unix = 2_000;
+    store.create_attempt(unknown).await.unwrap();
+
+    let mut paid = fixture_attempt();
+    paid.id = PaymentAttemptId::new("paid-1");
+    paid.out_trade_no = "pay-paid".into();
+    paid.idempotency_key = "idem-paid".into();
+    paid.payable_id = "order-3".into();
+    paid.status = PaymentAttemptStatus::Paid;
+    paid.created_at_unix = 50;
+    store.create_attempt(paid).await.unwrap();
+
+    store
+        .create_refund(PaymentRefundRecord {
+            id: PaymentRefundId::new("refund-1"),
+            tenant_id: "acme".into(),
+            attempt_id: PaymentAttemptId::new("paid-1"),
+            out_refund_no: "refund-trade-1".into(),
+            amount_minor: 10,
+            currency: "CNY".into(),
+            status: PaymentRefundStatus::Pending,
+            provider_refund_id: None,
+            idempotency_key: "ridem-1".into(),
+            request_sha256: "rhash".into(),
+            failure_code: None,
+            failure_message: None,
+            created_at_unix: 100,
+            updated_at_unix: 100,
+        })
+        .await
+        .unwrap();
+
+    store
+        .create_notification(PaymentNotificationRecord {
+            id: PaymentNotificationId::new("n1"),
+            tenant_id: "acme".into(),
+            binding_id: PaymentBindingId::new("binding-1"),
+            attempt_id: None,
+            provider_event_id: "evt-1".into(),
+            event_type: "paid".into(),
+            payload_sha256: "phash".into(),
+            sanitized_payload_json: json!({}),
+            status: PaymentNotificationStatus::Verified,
+            error_code: None,
+            error_message: None,
+            verified_at_unix: Some(2_950),
+            processed_at_unix: None,
+            created_at_unix: 2_950,
+        })
+        .await
+        .unwrap();
+
+    let health = store.payment_health("acme", 3_000).await.unwrap();
+    assert_eq!(health.pending_over_35m, 1);
+    assert_eq!(health.unknown_over_15m, 1);
+    assert_eq!(health.refund_pending_over_30m, 1);
+    assert_eq!(health.notifications_last_hour, 1);
 }

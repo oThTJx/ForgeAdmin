@@ -129,3 +129,75 @@ async fn duplicate_settlement_is_acknowledged_once() {
     assert_eq!(first, SettlementOutcome::Applied);
     assert_eq!(second, SettlementOutcome::AlreadyApplied);
 }
+
+struct ConflictDb {
+    amount_minor: i64,
+    fetch_count: Mutex<usize>,
+}
+
+impl Executor for ConflictDb {
+    fn execute<'a>(
+        &'a self,
+        statement: Statement,
+    ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>> {
+        Box::pin(async move {
+            if statement.sql.starts_with("UPDATE orders") {
+                return Ok(ExecutionResult { rows_affected: 0 });
+            }
+            if statement
+                .sql
+                .starts_with("INSERT INTO orders_status_history")
+            {
+                return Ok(ExecutionResult { rows_affected: 1 });
+            }
+            Err(forge_data::DataError::Message(format!(
+                "unsupported execute: {}",
+                statement.sql
+            )))
+        })
+    }
+
+    fn fetch_one<'a>(
+        &'a self,
+        statement: Statement,
+    ) -> Pin<Box<dyn Future<Output = DataResult<Option<Row>>> + Send + 'a>> {
+        Box::pin(async move {
+            if !statement.sql.contains("FROM orders") {
+                return Ok(None);
+            }
+            let n = {
+                let mut guard = self.fetch_count.lock().unwrap();
+                *guard += 1;
+                *guard
+            };
+            // 1: settlement pre-check, 2: mark_paid status read, 3+: post-update re-read.
+            let status = if n >= 3 { "cancelled" } else { "draft" };
+            let mut row = Row::default();
+            row.insert("id", Value::String("o1".into()));
+            row.insert("owner_id", Value::String("member-a".into()));
+            row.insert("tenant_id", Value::String("acme".into()));
+            row.insert("status", Value::String(status.into()));
+            row.insert("deleted", Value::Bool(false));
+            row.insert("amount_minor", Value::I64(self.amount_minor));
+            row.insert("currency", Value::String("CNY".into()));
+            Ok(Some(row))
+        })
+    }
+
+    fn fetch_all<'a>(
+        &'a self,
+        _statement: Statement,
+    ) -> Pin<Box<dyn Future<Output = DataResult<Vec<Row>>> + Send + 'a>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+#[tokio::test]
+async fn zero_row_update_for_non_paid_order_is_conflict() {
+    let sink = OrdersSettlementSink::new(Arc::new(ConflictDb {
+        amount_minor: 100,
+        fetch_count: Mutex::new(0),
+    }));
+    let err = sink.payment_settled(settlement(100)).await.unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_CONFLICT");
+}

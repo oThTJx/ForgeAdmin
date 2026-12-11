@@ -9,16 +9,18 @@ use forge_module_payment::{
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PaymentAdapter, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId,
-    PaymentContext, PaymentError, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier,
-    PaymentQuery, PaymentQueryResult, PaymentScene, RawNotification, VerifiedNotification,
+    PaymentClose, PaymentContext, PaymentError, PaymentFuture, PaymentMethodId,
+    PaymentNotificationVerifier, PaymentQuery, PaymentQueryResult, PaymentScene, RawNotification,
+    VerifiedNotification,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-struct FixedClock;
+struct ClockAt(u64);
 
-impl PaymentClock for FixedClock {
+impl PaymentClock for ClockAt {
     fn now_unix(&self) -> u64 {
-        200
+        self.0
     }
 }
 
@@ -26,6 +28,9 @@ struct QueryAdapter {
     amount_minor: Option<i64>,
     currency: Option<String>,
     status: PaymentAttemptStatus,
+    close_calls: Arc<AtomicUsize>,
+    close_error: Option<PaymentError>,
+    query_error: Option<PaymentError>,
 }
 
 impl PaymentAdapter for QueryAdapter {
@@ -38,7 +43,7 @@ impl PaymentAdapter for QueryAdapter {
             create_order: false,
             query_order: true,
             verify_notification: false,
-            close_order: false,
+            close_order: true,
             create_refund: false,
             query_refund: false,
         }
@@ -49,18 +54,40 @@ impl PaymentAdapter for QueryAdapter {
         _context: &'a PaymentContext,
         _request: &'a PaymentQuery,
     ) -> PaymentFuture<'a, PaymentQueryResult> {
+        let error = self.query_error.clone();
+        let amount_minor = self.amount_minor;
+        let currency = self.currency.clone();
+        let status = self.status;
         Box::pin(async move {
+            if let Some(error) = error {
+                return Err(error);
+            }
             Ok(PaymentQueryResult {
                 provider_trade_no: Some("wx-trade-1".into()),
-                amount_minor: self.amount_minor,
-                currency: self.currency.clone(),
-                status: self.status,
-                trade_state: if self.status == PaymentAttemptStatus::Paid {
+                amount_minor,
+                currency,
+                status,
+                trade_state: if status == PaymentAttemptStatus::Paid {
                     "SUCCESS".into()
                 } else {
                     "UNKNOWN".into()
                 },
             })
+        })
+    }
+
+    fn close_order<'a>(
+        &'a self,
+        _context: &'a PaymentContext,
+        _request: &'a PaymentClose,
+    ) -> PaymentFuture<'a, ()> {
+        self.close_calls.fetch_add(1, Ordering::SeqCst);
+        let error = self.close_error.clone();
+        Box::pin(async move {
+            if let Some(error) = error {
+                return Err(error);
+            }
+            Ok(())
         })
     }
 }
@@ -134,6 +161,13 @@ fn method() -> PaymentMethodRecord {
 }
 
 fn attempt() -> PaymentAttemptRecord {
+    attempt_with_expiry(PaymentAttemptStatus::Unknown, None)
+}
+
+fn attempt_with_expiry(
+    status: PaymentAttemptStatus,
+    expires_at_unix: Option<u64>,
+) -> PaymentAttemptRecord {
     PaymentAttemptRecord {
         id: PaymentAttemptId::new("pay-1"),
         tenant_id: "acme".into(),
@@ -150,14 +184,14 @@ fn attempt() -> PaymentAttemptRecord {
         out_trade_no: "trade-1".into(),
         amount_minor: 100,
         currency: "CNY".into(),
-        status: PaymentAttemptStatus::Unknown,
+        status,
         idempotency_key: "idem-1".into(),
         request_sha256: "hash-1".into(),
         provider_trade_no: None,
         client_action_json: None,
         failure_code: None,
         failure_message: None,
-        expires_at_unix: None,
+        expires_at_unix,
         paid_at_unix: None,
         created_at_unix: 1,
         updated_at_unix: 1,
@@ -169,10 +203,73 @@ async fn fixture(
     currency: Option<&str>,
     status: PaymentAttemptStatus,
 ) -> (Arc<MemoryPaymentStore>, PaymentReconciler, PaymentRuntime) {
+    fixture_with(
+        amount_minor,
+        currency,
+        status,
+        attempt(),
+        None,
+        Arc::new(AtomicUsize::new(0)),
+    )
+    .await
+}
+
+async fn fixture_with(
+    amount_minor: Option<i64>,
+    currency: Option<&str>,
+    status: PaymentAttemptStatus,
+    attempt: PaymentAttemptRecord,
+    close_error: Option<PaymentError>,
+    close_calls: Arc<AtomicUsize>,
+) -> (Arc<MemoryPaymentStore>, PaymentReconciler, PaymentRuntime) {
+    fixture_full(
+        amount_minor,
+        currency,
+        status,
+        attempt,
+        close_error,
+        close_calls,
+        None,
+    )
+    .await
+}
+
+async fn fixture_full(
+    amount_minor: Option<i64>,
+    currency: Option<&str>,
+    status: PaymentAttemptStatus,
+    attempt: PaymentAttemptRecord,
+    close_error: Option<PaymentError>,
+    close_calls: Arc<AtomicUsize>,
+    query_error: Option<PaymentError>,
+) -> (Arc<MemoryPaymentStore>, PaymentReconciler, PaymentRuntime) {
+    fixture_at(
+        amount_minor,
+        currency,
+        status,
+        attempt,
+        close_error,
+        close_calls,
+        query_error,
+        200,
+    )
+    .await
+}
+
+async fn fixture_at(
+    amount_minor: Option<i64>,
+    currency: Option<&str>,
+    status: PaymentAttemptStatus,
+    attempt: PaymentAttemptRecord,
+    close_error: Option<PaymentError>,
+    close_calls: Arc<AtomicUsize>,
+    query_error: Option<PaymentError>,
+    now_unix: u64,
+) -> (Arc<MemoryPaymentStore>, PaymentReconciler, PaymentRuntime) {
     let store = Arc::new(MemoryPaymentStore::new());
     store.upsert_binding(binding()).await.unwrap();
     store.upsert_method(method()).await.unwrap();
-    store.create_attempt(attempt()).await.unwrap();
+    store.create_attempt(attempt).await.unwrap();
     let app = application();
     let merchant = merchant();
     let runtime = PaymentRuntime::empty();
@@ -199,6 +296,9 @@ async fn fixture(
                     amount_minor,
                     currency: currency.map(str::to_string),
                     status,
+                    close_calls,
+                    close_error,
+                    query_error,
                 }),
             }],
             vec![PaymentBindingRuntime {
@@ -214,6 +314,7 @@ async fn fixture(
                     trust_keys: Vec::new(),
                 },
                 verifier: Arc::new(NoopVerifier),
+                refund_verifier: None,
             }],
         ))
         .await
@@ -221,7 +322,7 @@ async fn fixture(
     let reconciler = PaymentReconciler::with_clock(
         store.clone(),
         Arc::new(runtime.clone()),
-        Arc::new(FixedClock),
+        Arc::new(ClockAt(now_unix)),
     );
     (store, reconciler, runtime)
 }
@@ -275,5 +376,163 @@ async fn query_missing_currency_does_not_settle() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+    assert!(store.outbox_events().await.is_empty());
+}
+
+#[tokio::test]
+async fn expired_pending_attempt_is_closed_and_marked_expired() {
+    let close_calls = Arc::new(AtomicUsize::new(0));
+    let (store, reconciler, _) = fixture_with(
+        Some(100),
+        Some("CNY"),
+        PaymentAttemptStatus::Pending,
+        attempt_with_expiry(PaymentAttemptStatus::Pending, Some(100)),
+        None,
+        close_calls.clone(),
+    )
+    .await;
+    let result = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap();
+    assert_eq!(result.attempt.status, PaymentAttemptStatus::Expired);
+    assert_eq!(close_calls.load(Ordering::SeqCst), 1);
+    assert!(store.outbox_events().await.is_empty());
+}
+
+#[tokio::test]
+async fn paid_provider_result_wins_over_expiry() {
+    let close_calls = Arc::new(AtomicUsize::new(0));
+    let (store, reconciler, _) = fixture_with(
+        Some(100),
+        Some("CNY"),
+        PaymentAttemptStatus::Paid,
+        attempt_with_expiry(PaymentAttemptStatus::Pending, Some(100)),
+        None,
+        close_calls.clone(),
+    )
+    .await;
+    let result = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap();
+    assert_eq!(result.attempt.status, PaymentAttemptStatus::Paid);
+    assert_eq!(close_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(store.outbox_events().await.len(), 2);
+}
+
+#[tokio::test]
+async fn close_failure_keeps_attempt_pending() {
+    let close_calls = Arc::new(AtomicUsize::new(0));
+    let (store, reconciler, _) = fixture_with(
+        Some(100),
+        Some("CNY"),
+        PaymentAttemptStatus::Pending,
+        attempt_with_expiry(PaymentAttemptStatus::Pending, Some(100)),
+        Some(PaymentError::ProviderUnavailable("close failed".into())),
+        close_calls.clone(),
+    )
+    .await;
+    let err = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_PROVIDER_UNAVAILABLE");
+    assert_eq!(close_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("pay-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Pending
+    );
+}
+
+#[tokio::test]
+async fn paid_query_with_amount_mismatch_is_not_closed() {
+    let close_calls = Arc::new(AtomicUsize::new(0));
+    let (store, reconciler, _) = fixture_with(
+        Some(99),
+        Some("CNY"),
+        PaymentAttemptStatus::Paid,
+        attempt_with_expiry(PaymentAttemptStatus::Pending, Some(100)),
+        None,
+        close_calls.clone(),
+    )
+    .await;
+    let err = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+    assert_eq!(close_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("pay-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Pending
+    );
+}
+
+#[tokio::test]
+async fn order_not_found_before_grace_keeps_unknown() {
+    let mut record = attempt_with_expiry(PaymentAttemptStatus::Unknown, None);
+    record.created_at_unix = 900;
+    let (store, reconciler, _) = fixture_at(
+        Some(100),
+        Some("CNY"),
+        PaymentAttemptStatus::Unknown,
+        record,
+        None,
+        Arc::new(AtomicUsize::new(0)),
+        Some(PaymentError::OrderNotFound("ORDER_NOT_EXIST".into())),
+        1_000,
+    )
+    .await;
+    let err = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_ORDER_NOT_FOUND");
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("pay-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Unknown
+    );
+}
+
+#[tokio::test]
+async fn order_not_found_after_grace_expires() {
+    let mut record = attempt_with_expiry(PaymentAttemptStatus::Unknown, None);
+    record.created_at_unix = 100;
+    let (store, reconciler, _) = fixture_at(
+        Some(100),
+        Some("CNY"),
+        PaymentAttemptStatus::Unknown,
+        record,
+        None,
+        Arc::new(AtomicUsize::new(0)),
+        Some(PaymentError::OrderNotFound("ORDER_NOT_EXIST".into())),
+        1_000,
+    )
+    .await;
+    let result = reconciler
+        .reconcile("acme", &PaymentAttemptId::new("pay-1"))
+        .await
+        .unwrap();
+    assert_eq!(result.attempt.status, PaymentAttemptStatus::Expired);
+    assert_eq!(
+        result.attempt.failure_code.as_deref(),
+        Some("PAYMENT_ORDER_NOT_FOUND")
+    );
     assert!(store.outbox_events().await.is_empty());
 }

@@ -22,6 +22,8 @@ pub struct PaymentBindingRuntime {
     pub binding: PaymentBindingRecord,
     pub context: NotificationContext,
     pub verifier: Arc<dyn PaymentNotificationVerifier>,
+    pub refund_verifier:
+        Option<Arc<dyn forge_module_payment_api::PaymentRefundNotificationVerifier>>,
 }
 
 #[derive(Clone)]
@@ -311,6 +313,39 @@ impl PaymentRuntimeLoader {
         if application.provider != method.provider || merchant.provider != method.provider {
             return invalid("method provider does not match its application and merchant");
         }
+        if method.enabled {
+            let context = NotificationContext {
+                tenant_id: binding.tenant_id.clone(),
+                binding_id: binding.id.as_str().into(),
+                binding_public_id: binding.public_id.clone(),
+                provider: method.provider.clone(),
+                application: application.clone(),
+                merchant: merchant.clone(),
+                config_version: application.config_version.max(merchant.config_version),
+                trust_keys: integration.trust_keys.clone(),
+            };
+            let runtime = self
+                .factories
+                .require(&method.provider)?
+                .build(&context, &[method.scene])
+                .await?;
+            let adapter = runtime
+                .adapters
+                .iter()
+                .find(|adapter| adapter.scene() == method.scene)
+                .ok_or_else(|| {
+                    PaymentError::UnsupportedScene(format!(
+                        "provider factory did not build {}",
+                        method.scene.as_str()
+                    ))
+                })?;
+            let caps = adapter.capabilities();
+            if !caps.query_order || !caps.close_order {
+                return invalid(
+                    "enabled payment method requires query_order and close_order",
+                );
+            }
+        }
         Ok(())
     }
 
@@ -407,12 +442,19 @@ impl PaymentRuntimeLoader {
             if provider_runtime.verifier.provider() != context.provider {
                 return invalid("provider factory returned a mismatched verifier");
             }
+            if let Some(refund_verifier) = provider_runtime.refund_verifier.as_ref() {
+                if refund_verifier.provider() != context.provider {
+                    return invalid("provider factory returned a mismatched refund verifier");
+                }
+            }
             let verifier = provider_runtime.verifier.clone();
+            let refund_verifier = provider_runtime.refund_verifier.clone();
             provider_runtimes.insert(binding.id.as_str().to_string(), provider_runtime);
             binding_runtimes.push(PaymentBindingRuntime {
                 binding: binding.clone(),
                 context,
                 verifier,
+                refund_verifier,
             });
         }
 
@@ -460,6 +502,15 @@ impl PaymentRuntimeLoader {
                 }
                 continue;
             };
+            if method.enabled {
+                let caps = adapter.capabilities();
+                if !caps.query_order || !caps.close_order {
+                    return invalid(format!(
+                        "enabled payment method `{}` requires query_order and close_order",
+                        method.id
+                    ));
+                }
+            }
             let context = PaymentContext {
                 tenant_id: tenant_id.into(),
                 binding_id: method.binding_id.as_str().into(),

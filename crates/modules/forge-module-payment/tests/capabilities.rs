@@ -11,9 +11,10 @@ use forge_module_payment::{
     PaymentWebhookService,
 };
 use forge_module_payment_api::{
-    ClientContext, CreatePaymentInput, CreateRefundInput, PayerCredential, PaymentAttemptId,
-    PaymentAttemptView, PaymentFuture, PaymentMethodView, PaymentPayerAuth, PaymentPrincipal,
-    PaymentRefundId, PaymentRefundView, PaymentResult, PaymentService, SettlementSinkRegistry,
+    ClientContext, CreatePaymentInput, CreateRefundInput, PayerCredential, PaymentAttemptDetail,
+    PaymentAttemptId, PaymentAttemptView, PaymentFuture, PaymentMethodView, PaymentOperatorService,
+    PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId, PaymentRefundView,
+    PaymentResult, PaymentService, SettlementSinkRegistry,
 };
 use std::sync::Arc;
 
@@ -117,6 +118,33 @@ impl PaymentService for Service {
     }
 }
 
+struct Operator;
+impl PaymentOperatorService for Operator {
+    fn attempt_detail<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _attempt_id: &'a PaymentAttemptId,
+    ) -> PaymentFuture<'a, PaymentAttemptDetail> {
+        Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+    }
+
+    fn refund_as_operator<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _input: CreateRefundInput,
+    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+        Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+    }
+
+    fn refund_detail<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _refund_id: &'a PaymentRefundId,
+    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+        Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+    }
+}
+
 #[test]
 fn module_contributes_atomic_payment_capabilities() {
     let store = Arc::new(MemoryPaymentStore::new());
@@ -139,6 +167,7 @@ fn module_contributes_atomic_payment_capabilities() {
         recovery,
         jobs: jobs as Arc<dyn JobQueue>,
         service: Arc::new(Service),
+        operator: Arc::new(Operator),
         webhooks: Arc::new(PaymentWebhookService::new(
             store.clone(),
             runtime,

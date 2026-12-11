@@ -131,6 +131,8 @@ fn order_request() -> PaymentOrderRequest {
             return_url: None,
         },
         return_url: None,
+        timeout_minutes: Some(30),
+        expires_at_unix: None,
     }
 }
 
@@ -149,6 +151,7 @@ async fn page_and_wap_return_signed_redirect_urls() {
                 assert!(!params["sign"].is_empty());
                 let biz: serde_json::Value = serde_json::from_str(&params["biz_content"]).unwrap();
                 assert_eq!(biz["total_amount"], "1.99");
+                assert_eq!(biz["timeout_express"], "30m");
             }
             other => panic!("unexpected action: {other:?}"),
         }
@@ -244,6 +247,25 @@ async fn query_maps_success_amount_and_status() {
     .unwrap();
     assert_eq!(result.status, forge_module_payment_api::PaymentStatus::Paid);
     assert_eq!(result.amount_minor, Some(199));
+}
+
+#[tokio::test]
+async fn trade_not_exist_query_maps_to_order_not_found() {
+    let err = adapter(
+        PaymentScene::AlipayPage,
+        "alipay_trade_query_response",
+        r#"{"code":"40004","sub_code":"ACQ.TRADE_NOT_EXIST","msg":"Business Failed"}"#,
+    )
+    .query_order(
+        &fixture_context(PaymentScene::AlipayPage),
+        &PaymentQuery {
+            out_trade_no: Some("trade-1".into()),
+            provider_trade_no: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_ORDER_NOT_FOUND");
 }
 
 #[tokio::test]

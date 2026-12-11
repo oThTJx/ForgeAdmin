@@ -8,7 +8,8 @@ use forge_module_integrations_api::{
 };
 use forge_module_payment_api::{
     ClientContext, ClientType, PaymentAction, PaymentAdapter, PaymentClose, PaymentContext,
-    PaymentNotificationVerifier, PaymentOrderRequest, PaymentQuery, PaymentScene, RawNotification,
+    PaymentNotificationVerifier, PaymentOrderRequest, PaymentQuery,
+    PaymentRefundNotificationVerifier, PaymentScene, RawNotification, RefundRequest,
 };
 use forge_payment_wechat::{WechatCredentials, WechatNativeAdapter};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,6 +23,7 @@ use wxpay_rs::{WxPayClient, WxPayConfig, WxPayError, WxPayResult};
 enum MockReply {
     Success(&'static str),
     Timeout,
+    ApiError(&'static str),
 }
 
 struct MockHttp {
@@ -42,6 +44,14 @@ impl MockHttp {
     fn timeout() -> Arc<Self> {
         Arc::new(Self {
             reply: MockReply::Timeout,
+            requests: AtomicUsize::new(0),
+            body: Mutex::new(String::new()),
+        })
+    }
+
+    fn api_error(code: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            reply: MockReply::ApiError(code),
             requests: AtomicUsize::new(0),
             body: Mutex::new(String::new()),
         })
@@ -72,9 +82,13 @@ impl MockHttp {
     fn complete(&self, body: &str) -> WxPayResult<HttpResponse> {
         self.requests.fetch_add(1, Ordering::SeqCst);
         *self.body.lock().unwrap() = body.to_string();
-        match self.reply {
+        match &self.reply {
             MockReply::Success(body) => Ok(self.response(body)),
             MockReply::Timeout => Err(WxPayError::Timeout),
+            MockReply::ApiError(code) => Err(WxPayError::ApiError {
+                code: (*code).into(),
+                message: "not found".into(),
+            }),
         }
     }
 }
@@ -194,6 +208,7 @@ where
     WechatNativeAdapter::from_client_for_scene(
         Arc::new(client),
         "https://example.com/webhooks/payment/wechat/binding-public",
+        "https://example.com/webhooks/payment/wechat/binding-public/refund",
         scene,
     )
 }
@@ -328,6 +343,8 @@ fn order_request(amount_minor: i64) -> PaymentOrderRequest {
             return_url: None,
         },
         return_url: None,
+        timeout_minutes: Some(30),
+        expires_at_unix: Some(1_900),
     }
 }
 
@@ -417,6 +434,7 @@ async fn native_create_maps_code_url_and_signed_server_request() {
         body["notify_url"],
         "https://example.com/webhooks/payment/wechat/binding-public"
     );
+    assert_eq!(body["time_expire"], "1970-01-01T00:31:40Z");
 }
 
 #[tokio::test]
@@ -578,6 +596,7 @@ fn credentials_debug_redacts_secret_material() {
         private_key_pem: b"secret-private-key".to_vec(),
         cert_serial: "CERT-1".into(),
         notify_url: "https://example.com/notify".into(),
+        refund_notify_url: "https://example.com/notify/refund".into(),
         platform_certificates: vec![b"certificate".to_vec()],
         platform_public_keys: vec![("key-1".into(), b"public-key".to_vec())],
     };
@@ -676,6 +695,172 @@ async fn stale_callback_is_rejected_before_acceptance() {
     .unwrap_err();
 
     assert_eq!(err.code(), "PAYMENT_SIGNATURE_INVALID");
+}
+
+fn refund_notification(
+    mchid: &str,
+    refund_status: &str,
+    refund: u64,
+    total: u64,
+    timestamp: i64,
+) -> (RawNotification, String) {
+    let key = "0123456789abcdef0123456789abcdef";
+    let cipher = Aes256Gcm::new_from_slice(key.as_bytes()).unwrap();
+    let nonce = b"nonce1234567";
+    let plaintext = serde_json::json!({
+        "mchid": mchid,
+        "out_trade_no": "trade-1",
+        "transaction_id": "wx-trade-1",
+        "out_refund_no": "refund_1",
+        "refund_id": "wx-refund-1",
+        "refund_status": refund_status,
+        "amount": {
+            "total": total,
+            "refund": refund,
+            "payer_total": total,
+            "payer_refund": refund
+        }
+    })
+    .to_string();
+    let ciphertext = cipher
+        .encrypt(
+            &Nonce::from(*nonce),
+            Payload {
+                msg: plaintext.as_bytes(),
+                aad: b"refund",
+            },
+        )
+        .unwrap();
+    let body = serde_json::json!({
+        "id": "EV-REFUND-1",
+        "create_time": "2026-12-10T10:00:00+08:00",
+        "event_type": format!("REFUND.{refund_status}"),
+        "resource": {
+            "algorithm": "AEAD_AES_256_GCM",
+            "ciphertext": base64::engine::general_purpose::STANDARD.encode(ciphertext),
+            "associated_data": "refund",
+            "nonce": "nonce1234567"
+        }
+    })
+    .to_string();
+    (
+        RawNotification {
+            headers: vec![
+                ("wechatpay-timestamp".into(), timestamp.to_string()),
+                ("wechatpay-nonce".into(), "signature-nonce".into()),
+                ("wechatpay-serial".into(), "PUB_KEY_ID_1".into()),
+                ("wechatpay-signature".into(), "signature".into()),
+            ],
+            query: Default::default(),
+            body: body.as_bytes().to_vec(),
+            received_at_unix: timestamp.max(0) as u64,
+        },
+        body,
+    )
+}
+
+#[tokio::test]
+async fn refund_notification_is_verified_and_normalized() {
+    let timestamp = get_timestamp();
+    let (raw, body) = refund_notification("mch-1", "SUCCESS", 100, 100, timestamp);
+    let message = format!("{timestamp}\nsignature-nonce\n{body}\n");
+    let adapter = adapter_with_verifier(
+        MockHttp::success("{}"),
+        ExactNotificationVerifier {
+            message,
+            serial: "PUB_KEY_ID_1".into(),
+        },
+    )
+    .await;
+    let verified = PaymentRefundNotificationVerifier::verify_refund_notification(
+        &adapter,
+        &fixture_context(PaymentScene::WechatNative).notification_context(),
+        raw,
+    )
+    .await
+    .unwrap();
+    assert_eq!(verified.out_refund_no, "refund_1");
+    assert_eq!(verified.refund_status, "SUCCESS");
+    assert_eq!(verified.amount_minor, 100);
+    assert_eq!(verified.total_amount_minor, 100);
+}
+
+#[tokio::test]
+async fn refund_notification_with_inconsistent_amount_is_rejected() {
+    let timestamp = get_timestamp();
+    let (raw, body) = refund_notification("mch-1", "SUCCESS", 101, 100, timestamp);
+    let message = format!("{timestamp}\nsignature-nonce\n{body}\n");
+    let adapter = adapter_with_verifier(
+        MockHttp::success("{}"),
+        ExactNotificationVerifier {
+            message,
+            serial: "PUB_KEY_ID_1".into(),
+        },
+    )
+    .await;
+    let err = PaymentRefundNotificationVerifier::verify_refund_notification(
+        &adapter,
+        &fixture_context(PaymentScene::WechatNative).notification_context(),
+        raw,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_PROVIDER_REJECTED");
+}
+
+#[tokio::test]
+async fn create_refund_includes_refund_notify_url() {
+    let http = MockHttp::success(
+        r#"{
+            "refund_id":"wx-refund-1",
+            "out_refund_no":"refund_1",
+            "transaction_id":"wx-trade-1",
+            "out_trade_no":"trade-1",
+            "channel":"ORIGINAL",
+            "user_received_account":"支付用户零钱",
+            "success_time":null,
+            "create_time":"2026-12-10T10:00:00+08:00",
+            "status":"PROCESSING",
+            "amount":{"total":199,"refund":100,"payer_total":199,"payer_refund":100,"currency":"CNY"}
+        }"#,
+    );
+    let adapter = adapter(http.clone()).await;
+    adapter
+        .create_refund(
+            &fixture_context(PaymentScene::WechatNative),
+            &RefundRequest {
+                out_trade_no: "trade-1".into(),
+                out_refund_no: "refund_1".into(),
+                amount_minor: 100,
+                original_amount_minor: 199,
+                currency: "CNY".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_str(&http.body.lock().unwrap()).unwrap();
+    assert_eq!(
+        body["notify_url"],
+        "https://example.com/webhooks/payment/wechat/binding-public/refund"
+    );
+}
+
+#[tokio::test]
+async fn order_not_exist_query_maps_to_order_not_found() {
+    let http = MockHttp::api_error("ORDER_NOT_EXIST");
+    let adapter = adapter(http).await;
+    let err = adapter
+        .query_order(
+            &fixture_context(PaymentScene::WechatNative),
+            &PaymentQuery {
+                out_trade_no: Some("trade-1".into()),
+                provider_trade_no: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_ORDER_NOT_FOUND");
 }
 
 #[tokio::test]

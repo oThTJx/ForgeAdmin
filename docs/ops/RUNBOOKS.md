@@ -70,6 +70,54 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | **Remediate** | Fix provider secret; clock skew; wait for outbox relay if enqueue-request is pending; Admin notification redrive (direct enqueue with `payment:redrive:{notification_id}`) only when the outbox row is missing; never bypass verify in prod |
 | **Verify** | Replay fixture once → mark_paid; second replay idempotent; Jobs → Runs shows `payment.settled` after relay |
 
+## Stuck payment (pending / unknown)
+
+| | |
+|--|--|
+| **Diagnose** | `GET /admin/payment-health`; attempt detail; reconcile job runs; provider query |
+| **Remediate** | Admin reconcile on the attempt; if past TTL expect close→`expired`; do not manually mark paid |
+| **Verify** | Health counters drop; attempt reaches terminal status |
+
+## Refund pending / abnormal
+
+| | |
+|--|--|
+| **Diagnose** | Refund detail + provider refund query; refund notify route `/webhooks/payment/{provider}/{binding}/refund` |
+| **Remediate** | Wait for refund notify or refund reconcile job; ABNORMAL→SUCCESS is recorded as `payment_refund/recovered` |
+| **Verify** | Refund `succeeded`/`failed`; attempt derived status updated |
+
+## Late paid after expiry
+
+| | |
+|--|--|
+| **Diagnose** | Callback returns 409; notification `Rejected`; metric `payment_callback/late_paid` |
+| **Remediate** | Manual ops review + operator refund path if money moved; never auto-settle expired attempts from late callbacks |
+| **Verify** | No new `payment.settled` outbox row for that attempt |
+
+## Settlement conflict
+
+| | |
+|--|--|
+| **Diagnose** | `payment_settlement/conflict`; order status after 0-row `mark_paid` |
+| **Remediate** | Inspect order lifecycle; fix concurrent cancel/paid race; replay only when order is still payable or already paid |
+| **Verify** | Job no longer dead-letters on conflict after order state is consistent |
+
+## Payment rate-limit block
+
+| | |
+|--|--|
+| **Diagnose** | HTTP 429 / `PAYMENT_RATE_LIMITED`; `payment_rate_limit/blocked` |
+| **Remediate** | Back off client/provider retries; confirm limiter store healthy (503 = fail closed); webhook limit is 6000/min per binding |
+| **Verify** | Traffic resumes under limit; no open fail-open path |
+
+## Payment migration preflight
+
+| | |
+|--|--|
+| **Diagnose** | Host migrate includes payment fragment 7 `payment-rate-limits` |
+| **Remediate** | Run migrations before enabling rate-limited create/refund/webhook paths in a new environment |
+| **Verify** | `\d payment_rate_limits` exists; create/refund/webhook succeed under limit |
+
 ## Tenant
 
 | | |

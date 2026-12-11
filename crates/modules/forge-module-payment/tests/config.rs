@@ -26,7 +26,26 @@ impl PaymentAdapter for NoopAdapter {
     fn capabilities(&self) -> AdapterCapabilities {
         AdapterCapabilities {
             create_order: false,
-            query_order: false,
+            query_order: true,
+            verify_notification: false,
+            close_order: true,
+            create_refund: false,
+            query_refund: false,
+        }
+    }
+}
+
+struct NoCloseAdapter(PaymentScene);
+
+impl PaymentAdapter for NoCloseAdapter {
+    fn scene(&self) -> PaymentScene {
+        self.0
+    }
+
+    fn capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            create_order: true,
+            query_order: true,
             verify_notification: false,
             close_order: false,
             create_refund: false,
@@ -56,6 +75,32 @@ impl PaymentProviderFactory for NoopFactory {
                     .map(|scene| Arc::new(NoopAdapter(*scene)) as Arc<dyn PaymentAdapter>)
                     .collect(),
                 verifier: Arc::new(NoopVerifier),
+                refund_verifier: None,
+            })
+        })
+    }
+}
+
+struct NoCloseFactory;
+
+impl PaymentProviderFactory for NoCloseFactory {
+    fn provider(&self) -> ProviderKey {
+        ProviderKey::wechat()
+    }
+
+    fn build<'a>(
+        &'a self,
+        _context: &'a NotificationContext,
+        _scenes: &'a [PaymentScene],
+    ) -> PaymentFuture<'a, PaymentProviderRuntime> {
+        Box::pin(async {
+            Ok(PaymentProviderRuntime {
+                adapters: _scenes
+                    .iter()
+                    .map(|scene| Arc::new(NoCloseAdapter(*scene)) as Arc<dyn PaymentAdapter>)
+                    .collect(),
+                verifier: Arc::new(NoopVerifier),
+                refund_verifier: None,
             })
         })
     }
@@ -201,6 +246,7 @@ fn valid_snapshot(generation: u64) -> PaymentRuntimeSnapshot {
             binding,
             context: notification_context(),
             verifier: Arc::new(NoopVerifier),
+            refund_verifier: None,
         }],
     )
 }
@@ -398,6 +444,24 @@ async fn enabled_method_requires_an_enabled_binding() {
 
     let err = loader
         .validate_method(&disabled_binding, &method())
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
+}
+
+#[tokio::test]
+async fn enabled_method_requires_query_and_close() {
+    let loader = PaymentRuntimeLoader::new(
+        Arc::new(MemoryPaymentStore::new()),
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(
+            PaymentProviderFactoryRegistry::new(vec![Arc::new(NoCloseFactory)]).unwrap(),
+        ),
+    );
+
+    let err = loader
+        .validate_method(&binding(), &method())
         .await
         .unwrap_err();
 

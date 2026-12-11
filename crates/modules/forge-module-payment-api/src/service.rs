@@ -1,7 +1,8 @@
 use crate::{
-    ClientContext, CreatePaymentInput, PayableRef, PayableSnapshot, PaymentAttemptId,
-    PaymentAttemptView, PaymentError, PaymentFuture, PaymentMethodView, PaymentPrincipal,
-    PaymentRefundId, PaymentRefundStatus, PaymentResult, VerifiedSettlement,
+    ClientContext, CreatePaymentInput, PayableRef, PayableSnapshot, PaymentAttemptDetail,
+    PaymentAttemptId, PaymentAttemptView, PaymentError, PaymentFuture, PaymentMethodView,
+    PaymentPrincipal, PaymentRefundDetail, PaymentRefundId, PaymentRefundStatus, PaymentResult,
+    VerifiedSettlement,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -149,4 +150,24 @@ pub trait PaymentService: Send + Sync {
         principal: &'a PaymentPrincipal,
         refund_id: &'a PaymentRefundId,
     ) -> PaymentFuture<'a, PaymentRefundView>;
+}
+
+pub trait PaymentOperatorService: Send + Sync {
+    fn attempt_detail<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        attempt_id: &'a PaymentAttemptId,
+    ) -> PaymentFuture<'a, PaymentAttemptDetail>;
+
+    fn refund_as_operator<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        input: CreateRefundInput,
+    ) -> PaymentFuture<'a, PaymentRefundDetail>;
+
+    fn refund_detail<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        refund_id: &'a PaymentRefundId,
+    ) -> PaymentFuture<'a, PaymentRefundDetail>;
 }

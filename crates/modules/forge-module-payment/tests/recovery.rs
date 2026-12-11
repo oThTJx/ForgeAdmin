@@ -150,3 +150,50 @@ async fn pending_refunds_are_requeued_for_reconciliation() {
     assert_eq!(report.refunds_recovered, 0);
     assert_eq!(queue.len().await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn expired_attempts_are_requeued() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    let mut pending = attempt("pay_expired", PaymentAttemptStatus::Pending, 100);
+    pending.expires_at_unix = Some(100);
+    store.create_attempt(pending).await.unwrap();
+    let queue = Arc::new(MemoryJobQueue::new());
+    let recovery = PaymentRecovery::with_clock(store.clone(), queue.clone(), Arc::new(Clock));
+
+    recovery.recover(300, 100).await.unwrap();
+
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("pay_expired"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Pending
+    );
+    assert_eq!(queue.len().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn submitting_attempt_past_expiry_is_scanned() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    let mut submitting = attempt("pay_submitting", PaymentAttemptStatus::Submitting, 100);
+    submitting.expires_at_unix = Some(100);
+    store.create_attempt(submitting).await.unwrap();
+    let queue = Arc::new(MemoryJobQueue::new());
+    let recovery = PaymentRecovery::with_clock(store.clone(), queue.clone(), Arc::new(Clock));
+
+    // older_than larger than now so the stale-submitting loop does not also match.
+    recovery.recover(2_000, 100).await.unwrap();
+
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("pay_submitting"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Unknown
+    );
+    assert_eq!(queue.len().await.unwrap(), 1);
+}

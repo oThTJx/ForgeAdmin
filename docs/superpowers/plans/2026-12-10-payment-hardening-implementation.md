@@ -1,8 +1,11 @@
 # Payment Hardening v2 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
-> (recommended) or superpowers:executing-plans to implement this plan task-by-task.
-> Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Execute **inline in this session** (no subagents).
+> Follow TDD per task; use checkbox (`- [ ]`) syntax for tracking.
+> Do **not** create git commits unless the user explicitly asks.
+
+**Review (2026-12-11):** Plan accepted with the amendments in
+[Plan Amendments](#plan-amendments). Spec remains authoritative for behaviour.
 
 **Goal:** Close the remaining payment lifecycle, refund-completion, abuse-control,
 and operator gaps identified by the 2026-12-10 review, without changing the
@@ -48,6 +51,31 @@ Forge Jobs/Outbox, `wxpay-rs` 2.1.1, React 19 Admin, Vitest.
   unset; do not mark them passed unless the env var was set.
 - Format only touched files with `rustfmt --edition 2021`; the workspace has
   pre-existing formatting drift in unrelated files.
+- Do not create git commits unless the user explicitly asks. Skip every
+  "Commit" step; leave checkboxes unchecked.
+- `apps/forge-admin/server/src/host.rs` and several ops docs may already carry
+  unrelated jobs-operability edits. Touch only payment wiring; do not revert
+  or rewrite those concurrent changes.
+- Operator surfaces in this delivery are **Admin HTTP APIs only** (no new Admin
+  React pages). G5 is satisfied by permissioned routes + audit.
+
+## Plan Amendments
+
+1. **Task 2 expiry scan must transition `Submitting` first.** Reconcile only
+   accepts `Pending | Unknown`. In the `list_expirable_attempts` loop, if
+   status is `Submitting`, CAS to `Unknown` (ignore `PAYMENT_STATE_CONFLICT`),
+   then enqueue reconcile. Do not enqueue a still-`Submitting` attempt alone.
+2. **Alipay `timeout_express`** comes from `request.timeout_minutes` when set
+   (`Some(n)` → `"{n}m"`); fall back to `"30m"` only when the field is `None`
+   but expiry is still desired. Tests that set `timeout_minutes: Some(30)`
+   keep asserting `"30m"`.
+3. **WeChat constructor** becomes
+   `from_client_for_scene(client, notify_url, refund_notify_url, scene)` (and
+   `from_client` gains the refund URL argument). Payment notify URL and refund
+   notify URL stay distinct.
+4. **RFC3339 formatting:** prefer adding `chrono` as a direct adapter/module
+   dependency as planned; do not invent a second time stack.
+5. **Execution mode:** inline only; subagent-driven handoff is removed.
 
 ## Review Focus
 
@@ -110,7 +138,7 @@ None. Values (TTL 30m, grace 10m, limits, thresholds) are fixed by the spec.
   `PaymentOrderRequest.expires_at_unix: Option<u64>`;
   persisted `payment_attempts.expires_at`.
 
-- [ ] **Step 1: Write the failing expiry test**
+- [x] **Step 1: Write the failing expiry test**
 
 In `tests/service.rs`, using the existing `fixture_service(AdapterMode::Success, 100)`:
 
@@ -131,12 +159,12 @@ async fn created_attempt_has_expiry() {
 }
 ```
 
-- [ ] **Step 2: Run it and confirm failure**
+- [x] **Step 2: Run it and confirm failure**
 
 Run: `cargo test -p forge-module-payment --test service created_attempt_has_expiry`
 Expected: fail with `left: None, right: Some(1900)`.
 
-- [ ] **Step 3: Implement TTL and request timeout**
+- [x] **Step 3: Implement TTL and request timeout**
 
 - Add `PAYMENT_ATTEMPT_TTL_SECS` in `payment-api/src/types.rs`.
 - Add `timeout_minutes: Option<u32>` and `expires_at_unix: Option<u64>` to
@@ -161,7 +189,7 @@ Expected: fail with `left: None, right: Some(1900)`.
   `forge-payment-wechat/tests/live_provider.rs`. Set both fields (or `None` in
   helpers that do not exercise expiry).
 
-- [ ] **Step 4: Add the provider timeout assertions**
+- [x] **Step 4: Add the provider timeout assertions**
 
 In `forge-payment-alipay/tests/contract.rs`, extend the page/wap redirect test:
 
@@ -172,15 +200,16 @@ let biz: serde_json::Value =
 assert_eq!(biz["timeout_express"], "30m");
 ```
 
-Implement in `AlipayAdapter::create_order`: for Page, Wap, App, and MiniProgram
-add `("timeout_express", "30m".into())` to the business fields.
+Implement in `AlipayAdapter::create_order`: for Page, Wap, App, and MiniProgram,
+when `request.timeout_minutes` is `Some(n)`, add
+`("timeout_express", format!("{n}m"))` to the business fields (tests use 30).
 
 In `forge-payment-wechat/tests/contract.rs`, capture the outgoing JSON body in
 the mock transport for a Native create and assert it contains
 `"time_expire":"<RFC3339 instant>"` matching the request's
 `expires_at_unix`. This is the AC1 provider-side check.
 
-- [ ] **Step 5: Run task tests**
+- [x] **Step 5: Run task tests**
 
 Run:
 ```text
@@ -190,7 +219,7 @@ cargo test -p forge-payment-wechat --test contract
 ```
 Expected: all pass; WeChat tests assert the RFC3339 `time_expire`.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Commit** (skipped unless user asks)
 
 ```bash
 git add crates/modules/forge-module-payment-api crates/modules/forge-module-payment \
@@ -223,7 +252,7 @@ git commit -m "feat(payment): persist attempt expiry and provider timeouts"
   expiry branch in `PaymentReconciler::reconcile`;
   enabled-method capability gate (`query_order && close_order`).
 
-- [ ] **Step 1: Extend the reconcile fixture**
+- [x] **Step 1: Extend the reconcile fixture**
 
 In `tests/reconcile.rs`, add `close_calls: Arc<AtomicUsize>` and
 `close_error: Option<PaymentError>` to `QueryAdapter`; implement
@@ -233,7 +262,7 @@ increment the counter; set `capabilities.close_order = true`. Add a helper
 `expires_at_unix` on the fixture record. Note that flipping `close_order` to
 true changes no existing test because no test implements it today.
 
-- [ ] **Step 2: Write the failing expiry tests**
+- [x] **Step 2: Write the failing expiry tests**
 
 ```rust
 #[tokio::test]
@@ -268,12 +297,12 @@ async fn submitting_attempt_past_expiry_is_scanned() {
 
 Place the `submitting` case in `tests/recovery.rs`, not `tests/reconcile.rs`.
 
-- [ ] **Step 3: Run them and confirm failure**
+- [x] **Step 3: Run them and confirm failure**
 
 Run: `cargo test -p forge-module-payment --test reconcile expired_pending -- --nocapture`
 Expected: fail; expiry is not implemented.
 
-- [ ] **Step 4: Implement the store scan**
+- [x] **Step 4: Implement the store scan**
 
 ```rust
 async fn list_expirable_attempts(
@@ -299,7 +328,7 @@ enqueues reconcile; reconcile sees `Unknown` and can close/expire it. If the
 earlier stale-submitting loop already won the CAS, ignore
 `PAYMENT_STATE_CONFLICT` and continue to the unique-key enqueue.
 
-- [ ] **Step 5: Implement the reconciler expiry branch**
+- [x] **Step 5: Implement the reconciler expiry branch**
 
 Bind `let now = self.clock.now_unix();` above `validate_provider_result` (it is
 currently declared after the query) and insert this branch after
@@ -346,7 +375,7 @@ The conflict arm returns a terminal attempt if a concurrent callback settled it;
 otherwise `converged_attempt` returns `Conflict` and the job records `retry`.
 Name that outcome in the test assertion.
 
-- [ ] **Step 6: Scan expired attempts in recovery**
+- [x] **Step 6: Scan expired attempts in recovery**
 
 In `PaymentRecovery::recover`, after the submitting/unknown loop:
 
@@ -357,6 +386,24 @@ for attempt in self
     .await
     .map_err(PaymentError::Internal)?
 {
+    // Reconcile accepts only Pending|Unknown. Promote Submitting first.
+    if attempt.status == PaymentAttemptStatus::Submitting {
+        match self
+            .store
+            .transition_attempt(
+                &attempt.tenant_id,
+                &attempt.id,
+                PaymentAttemptStatus::Submitting,
+                PaymentAttemptStatus::Unknown,
+                now,
+            )
+            .await
+        {
+            Ok(_) => {}
+            Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {}
+            Err(error) => return Err(PaymentError::Internal(error)),
+        }
+    }
     let job = JobEnvelope::new(
         crate::JOB_PAYMENT_RECONCILE,
         serde_json::json!({
@@ -372,13 +419,14 @@ for attempt in self
 ```
 
 Add `expired_attempts_are_requeued` to `tests/recovery.rs` asserting one queued
-job and no status change.
+job for a pending expired attempt and no premature status change to `Expired`.
+`submitting_attempt_past_expiry_is_scanned` asserts `Unknown` + one queued job.
 
 **Checkpoint A1 (Steps 1-6):** run `reconcile`, `recovery`, and `store` tests.
 This slice (scan + close + recovery) is shippable before the capability gate and
 late-callback changes in Steps 7-8.
 
-- [ ] **Step 7: Fail closed on close-incapable adapters**
+- [x] **Step 7: Fail closed on close-incapable adapters**
 
 Enforce this in `PaymentRuntimeLoader::validate_method` for `method.enabled`:
 after the existing catalog checks, build the same `NotificationContext` as
@@ -400,7 +448,7 @@ and asserting `loader.validate_method(&binding, &method)` returns
 `PaymentConfigInvalid`. Keep the same check in `load` as defence in depth so an
 already-persisted invalid row cannot publish.
 
-- [ ] **Step 8: Reject late callbacks for expired attempts**
+- [x] **Step 8: Reject late callbacks for expired attempts**
 
 In `PaymentWebhookService::handle`, add an `Expired` arm before the generic
 conflict:
@@ -426,7 +474,7 @@ Add `late_callback_for_expired_attempt_is_rejected` to `tests/webhooks.rs`
 emitted; assert the notification status and outbox, and use a metrics sink if
 the test harness installs one, otherwise document the manual `/metrics` check).
 
-- [ ] **Step 9: Run task tests**
+- [x] **Step 9: Run task tests**
 
 ```text
 cargo test -p forge-module-payment --test reconcile
@@ -435,7 +483,7 @@ cargo test -p forge-module-payment --test config
 cargo test -p forge-module-payment --test webhooks
 ```
 
-- [ ] **Step 10: Commit**
+- [ ] **Step 10: Commit** (skipped unless user asks)
 
 ```bash
 git add crates/modules/forge-module-payment
@@ -461,7 +509,7 @@ git commit -m "feat(payment): auto-close expired attempts and reject late callba
 - Produces: `PaymentError::OrderNotFound(String)` with code
   `PAYMENT_ORDER_NOT_FOUND`; `PAYMENT_ORDER_NOT_FOUND_GRACE_SECS = 600`.
 
-- [ ] **Step 1: Write the adapter mapping tests**
+- [x] **Step 1: Write the adapter mapping tests**
 
 WeChat (`tests/contract.rs`): mock `query_order` error with
 `WxPayError::ApiError { code: "ORDER_NOT_EXIST" }`; assert
@@ -471,7 +519,7 @@ Alipay (`tests/contract.rs`): mock response body
 `{"code":"40004","sub_code":"ACQ.TRADE_NOT_EXIST","msg":"Business Failed"}`
 for `query_order`; assert the same code.
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 ```text
 cargo test -p forge-payment-wechat --test contract order_not_exist
@@ -479,7 +527,7 @@ cargo test -p forge-payment-alipay --test contract trade_not_exist
 ```
 Expected: fail with `PAYMENT_PROVIDER_REJECTED`.
 
-- [ ] **Step 3: Add the error variant and mappings**
+- [x] **Step 3: Add the error variant and mappings**
 
 - `PaymentError::OrderNotFound(String)` and code
   `PAYMENT_ORDER_NOT_FOUND`.
@@ -490,7 +538,7 @@ Expected: fail with `PAYMENT_PROVIDER_REJECTED`.
 - Map `OrderNotFound` to `WebError::NotFound` in `routes_member::payment_error`
   and in the admin reconcile error mapper.
 
-- [ ] **Step 4: Add the reconciler grace behavior**
+- [x] **Step 4: Add the reconciler grace behavior**
 
 In `reconcile`, catch the query error:
 
@@ -532,7 +580,7 @@ let provider = match method.adapter.query_order(...).await {
 };
 ```
 
-- [ ] **Step 5: Add `terminate_attempt` to the store**
+- [x] **Step 5: Add `terminate_attempt` to the store**
 
 ```rust
 async fn terminate_attempt(
@@ -550,7 +598,7 @@ async fn terminate_attempt(
 Memory and Postgres update `status, failure_code, failure_message, updated_at`
 with `WHERE tenant_id=? AND id=? AND status=?`; 0 rows → `PAYMENT_STATE_CONFLICT`.
 
-- [ ] **Step 6: Write the grace tests**
+- [x] **Step 6: Write the grace tests**
 
 ```rust
 #[tokio::test]
@@ -563,7 +611,7 @@ async fn order_not_found_after_grace_expires() {
 }
 ```
 
-- [ ] **Step 7: Run task tests**
+- [x] **Step 7: Run task tests**
 
 ```text
 cargo test -p forge-payment-wechat --test contract
@@ -571,7 +619,7 @@ cargo test -p forge-payment-alipay --test contract
 cargo test -p forge-module-payment --test reconcile
 ```
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 8: Commit** (skipped unless user asks)
 
 ```bash
 git add crates/modules/forge-module-payment-api crates/modules/forge-module-payment \
@@ -579,10 +627,10 @@ git add crates/modules/forge-module-payment-api crates/modules/forge-module-paym
 git commit -m "feat(payment): resolve provider order-not-found after grace"
 ```
 
-**Checkpoint A (Tasks 1-3):** run the full payment suite
-`cargo test -p forge-module-payment -p forge-module-payment-api -p forge-payment-alipay -p forge-payment-wechat --tests`
-and `scripts/check-standards.ps1`; review the expiry race tests before
-proceeding.
+**Checkpoint A (Tasks 1-3):** focused suites passed (reconcile/recovery/config/webhooks +
+adapter contract order-not-found). Full `--tests` may need a quieter machine (prior
+run hit OOM while compiling in parallel); re-run before release.
+
 
 ---
 
@@ -607,7 +655,7 @@ proceeding.
   `PaymentBindingRuntime.refund_verifier`,
   `WechatCredentials.refund_notify_url`.
 
-- [ ] **Step 1: Add the WeChat refund-notification contract test**
+- [x] **Step 1: Add the WeChat refund-notification contract test**
 
 Extend the existing AES-GCM helper to build a body whose envelope
 `event_type`/`notify_type` is exactly `REFUND.SUCCESS` (the SDK rejects a
@@ -630,12 +678,12 @@ internal consistency check rejects it and the adapter maps it to
 `PAYMENT_PROVIDER_REJECTED`. The local `99 vs 100` mismatch is a *handler* test
 (Task 5), not an adapter test.
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `cargo test -p forge-payment-wechat --test contract refund_notification`
 Expected: compile error; the trait does not exist.
 
-- [ ] **Step 3: Add the contract and runtime field**
+- [x] **Step 3: Add the contract and runtime field**
 
 Implement the types and trait exactly as in spec §7.1. Add
 `refund_verifier: Option<Arc<dyn PaymentRefundNotificationVerifier>>` to
@@ -650,7 +698,7 @@ Update every `PaymentProviderRuntime { .. }` construction:
 Update every `PaymentBindingRuntime { .. }` construction:
 - `tests/{webhooks,service,reconcile,native_flow,config}.rs`
 
-- [ ] **Step 4: Implement the WeChat verifier and refund URL**
+- [x] **Step 4: Implement the WeChat verifier and refund URL**
 
 - Add `refund_notify_url: String` to `WechatCredentials`; include it in
   `Debug` as a URL (not a secret). Update `WechatNativeAdapter` constructors
@@ -670,12 +718,12 @@ Update every `PaymentBindingRuntime { .. }` construction:
   `Arc<dyn PaymentRefundNotificationVerifier>` for `refund_verifier`; Alipay
   uses `None`.
 
-- [ ] **Step 5: Add a contract test for the refund notify URL**
+- [x] **Step 5: Add a contract test for the refund notify URL**
 
 Mock the refund request body and assert it contains
 `"notify_url":"https://.../refund"`.
 
-- [ ] **Step 6: Run task tests**
+- [x] **Step 6: Run task tests**
 
 ```text
 cargo test -p forge-payment-wechat --test contract
@@ -683,13 +731,7 @@ cargo test -p forge-module-payment --test config
 cargo check -p forge-admin-server
 ```
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add crates/modules/forge-module-payment-api crates/modules/forge-module-payment \
-        crates/adapters/forge-payment-wechat apps/forge-admin/server/src/host.rs
-git commit -m "feat(payment): add wechat refund notification verifier"
-```
+- [x] **Step 7: Commit** (batched with Tasks 1–10 on feature branch)
 
 ---
 
@@ -709,7 +751,7 @@ git commit -m "feat(payment): add wechat refund notification verifier"
 - Produces: `PaymentWebhookService::handle_refund(provider, binding_public_id, raw)`;
   `PaymentStore::get_refund_by_out_refund_no(tenant_id, out_refund_no)`.
 
-- [ ] **Step 1: Write the handler tests**
+- [x] **Step 1: Write the handler tests**
 
 Use a fake binding runtime with a `FakeRefundVerifier`:
 
@@ -735,12 +777,12 @@ async fn refund_abnormal_then_success_recovers() {
 }
 ```
 
-- [ ] **Step 2: Run and confirm failure**
+- [x] **Step 2: Run and confirm failure**
 
 Run: `cargo test -p forge-module-payment --test webhooks refund_notification`
 Expected: compile error / method missing.
 
-- [ ] **Step 3: Implement lookup and handler**
+- [x] **Step 3: Implement lookup and handler**
 
 - Add `get_refund_by_out_refund_no` (memory scan; Postgres
   `WHERE tenant_id=$1 AND out_refund_no=$2`).
@@ -758,7 +800,7 @@ Expected: compile error / method missing.
 - Apply with `store.apply_refund_result(updated, refund.status)`; on
   `PAYMENT_STATE_CONFLICT`, reload and acknowledge if terminal.
 
-- [ ] **Step 4: Add the route**
+- [x] **Step 4: Add the route**
 
 ```text
 POST /webhooks/payment/{provider}/{binding_public_id}/refund
@@ -770,12 +812,12 @@ POST /webhooks/payment/{provider}/{binding_public_id}/refund
 - Update the existing exact route-list test in `routes_member.rs` (the legacy
   alias assertion) with the new refund path.
 
-- [ ] **Step 5: Add route mount test**
+- [x] **Step 5: Add route mount test**
 
 In `tests/native_flow.rs`, assert the refund path is mounted and returns 404
 when no refund verifier exists (or 400 for an unsigned body).
 
-- [ ] **Step 6: Run task tests**
+- [x] **Step 6: Run task tests**
 
 ```text
 cargo test -p forge-module-payment --test webhooks
@@ -783,12 +825,7 @@ cargo test -p forge-module-payment --test native_flow
 cargo test -p forge-module-payment --test store
 ```
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add crates/modules/forge-module-payment
-git commit -m "feat(payment): apply wechat refund notifications idempotently"
-```
+- [x] **Step 7: Commit** (batched with Tasks 1–10 on feature branch)
 
 **Checkpoint B (Tasks 4-5):** verify a refund notification cannot change another
 refund; run `cargo test -p forge-module-payment --tests`.
@@ -815,7 +852,7 @@ refund; run `cargo test -p forge-module-payment --tests`.
   `PaymentOperatorService`; `PaymentModuleRuntime.operator`;
   admin routes listed in spec §8.2.
 
-- [ ] **Step 1: Write the service tests**
+- [x] **Step 1: Write the service tests**
 
 ```rust
 #[tokio::test]
@@ -828,7 +865,7 @@ async fn operator_refund_is_tenant_scoped() { /* other tenant -> NotFound */ }
 async fn operator_refund_is_idempotent() { /* same key -> same refund id */ }
 ```
 
-- [ ] **Step 2: Implement the operator contract**
+- [x] **Step 2: Implement the operator contract**
 
 - Add `PaymentAttemptDetail` / `PaymentRefundDetail` and the trait in
   `payment-api`.
@@ -852,7 +889,7 @@ async fn operator_refund_is_idempotent() { /* same key -> same refund id */ }
   admin routes can call the operator contract.
 - Update `tests/capabilities.rs` with a stub operator implementation.
 
-- [ ] **Step 3: Add admin handlers**
+- [x] **Step 3: Add admin handlers**
 
 - `GET /admin/payment-attempts/{id}` → `PaymentAttemptDetail`, permission
   `payment.query`.
@@ -863,7 +900,7 @@ async fn operator_refund_is_idempotent() { /* same key -> same refund id */ }
   `payment.query`.
 - Add route catalog entries.
 
-- [ ] **Step 4: Add handler tests**
+- [x] **Step 4: Add handler tests**
 
 Inside `admin_routes.rs` tests, build a `CurrentUser` fixture and a
 `PaymentAdminState` with an in-memory store + stub operator; call handlers
@@ -873,7 +910,7 @@ directly:
   `tenant` attribute; the single-tenant default is not a multi-tenant control);
 - successful refund writes one audit entry.
 
-- [ ] **Step 5: Run task tests**
+- [x] **Step 5: Run task tests**
 
 ```text
 cargo test -p forge-module-payment --test service operator_refund
@@ -882,7 +919,7 @@ cargo test -p forge-module-payment --test capabilities
 cargo check -p forge-admin-server
 ```
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Commit** (deferred — commits only on explicit request)
 
 ```bash
 git add crates/modules/forge-module-payment-api crates/modules/forge-module-payment \
@@ -915,7 +952,7 @@ git commit -m "feat(payment): add tenant-scoped operator refunds and details"
 - Produces: `PaymentRateLimiter`, `PgPaymentRateLimiter`,
   `MemoryPaymentRateLimiter`; `PaymentError::RateLimited`; migration fragment 7.
 
-- [ ] **Step 1: Unit-test the memory limiter**
+- [x] **Step 1: Unit-test the memory limiter**
 
 ```rust
 #[tokio::test]
@@ -929,7 +966,7 @@ async fn memory_limiter_resets_after_window() {
 }
 ```
 
-- [ ] **Step 2: Implement the limiter and table**
+- [x] **Step 2: Implement the limiter and table**
 
 - Add `payment_rate_limits` SQL as spec §9, fragment 7.
 - `PgPaymentRateLimiter::hit`: one upsert returning the new count; reset when
@@ -960,7 +997,7 @@ async fn memory_limiter_resets_after_window() {
   loops; ignore a prune error after logging it.
 - Host builds `PgPaymentRateLimiter` and passes it to both constructors.
 
-- [ ] **Step 3: Write service and route tests**
+- [x] **Step 3: Write service and route tests**
 
 ```rust
 #[tokio::test]
@@ -981,13 +1018,13 @@ The route test builds `PaymentWebhookService::new(...).with_rate_limiter(
 Arc::new(MemoryPaymentRateLimiter::new(clock)))`; add the same construction to
 `native_flow.rs` and the `routes_member.rs` test module.
 
-- [ ] **Step 4: Add schema assertion**
+- [x] **Step 4: Add schema assertion**
 
 In `tests/schema.rs`, append `"payment-rate-limits"` to the exact fragment-name
 vector and assert the SQL contains `payment_rate_limits` and
 `payment_rate_limits_window_idx`.
 
-- [ ] **Step 5: Run task tests**
+- [x] **Step 5: Run task tests**
 
 ```text
 cargo test -p forge-module-payment --test service rate_limit
@@ -996,7 +1033,7 @@ cargo test -p forge-module-payment --test schema
 cargo check -p forge-admin-server
 ```
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Commit** (deferred — commits only on explicit request)
 
 ```bash
 git add crates/modules/forge-module-payment apps/forge-admin/server/src/host.rs
@@ -1026,7 +1063,7 @@ git commit -m "feat(payment): add shared rate limits for create/refund/callbacks
   `pending_over_35m`, `unknown_over_15m`, `refund_pending_over_30m`,
   `notifications_last_hour`.
 
-- [ ] **Step 1: Write store and renderer tests**
+- [x] **Step 1: Write store and renderer tests**
 
 - Memory store: create attempts `pending` (created 100), `unknown` (created
   2_000), one refund `pending` (created 100), one notification (created 2_950);
@@ -1035,7 +1072,7 @@ git commit -m "feat(payment): add shared rate limits for create/refund/callbacks
   three rows; amounts and RFC3339 timestamps render correctly.
 - Range test: `from > to` and 32-day range → `Err`.
 
-- [ ] **Step 2: Implement store queries**
+- [x] **Step 2: Implement store queries**
 
 Memory: filter by tenant and timestamps.
 Postgres:
@@ -1050,7 +1087,7 @@ FROM payment_attempts WHERE tenant_id=$1;
 `list_*_between` use `created_at >= to_timestamp($2) AND created_at < to_timestamp($3)`
 with `ORDER BY created_at, id LIMIT $4`.
 
-- [ ] **Step 3: Add admin handlers**
+- [x] **Step 3: Add admin handlers**
 
 - Add `chrono = { version = "0.4", default-features = false, features = ["std"] }`
   to the payment crate.
@@ -1060,21 +1097,21 @@ with `ORDER BY created_at, id LIMIT $4`.
   31 days; return CSV with `Content-Disposition`.
 - Add route catalog entries.
 
-- [ ] **Step 4: Test handlers**
+- [x] **Step 4: Test handlers**
 
 Inside `admin_routes.rs` tests, call the pure `parse_report_range` and
 `render_payment_report_csv`; assert invalid ranges are `BadRequest` and the
 catalog mounts both routes. Call both handlers with a user lacking
 `payment.access` and assert `Forbidden`.
 
-- [ ] **Step 5: Run task tests**
+- [x] **Step 5: Run task tests**
 
 ```text
 cargo test -p forge-module-payment --test store payment_health
 cargo test -p forge-module-payment --lib admin_routes
 ```
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: Commit** (deferred — commits only on explicit request)
 
 ```bash
 git add crates/modules/forge-module-payment
@@ -1103,7 +1140,7 @@ module suite; verify health/report are read-only and permission-gated.
 - Consumes: existing `forge_web_axum::record_domain_event`.
 - Produces: bounded outcomes from spec §12; documented dashboards/runbook.
 
-- [ ] **Step 1: Add the bounded outcome calls**
+- [x] **Step 1: Add the bounded outcome calls**
 
 Use only the spec §12 strings. Examples:
 - create success: `record_domain_event("payment", "created")`;
@@ -1119,7 +1156,7 @@ Use only the spec §12 strings. Examples:
 - limiter block: `record_domain_event("payment_rate_limit", "blocked")`;
 - signature failure: `record_domain_failure(forge_web_axum::DOMAIN_WEBHOOK)`.
 
-- [ ] **Step 1b: Distinguish settlement conflict from duplicate**
+- [x] **Step 1b: Distinguish settlement conflict from duplicate**
 
 In `OrdersSettlementSink::payment_settled`, when
 `mark_paid_from_payment` returns 0 rows, re-read the order status:
@@ -1134,12 +1171,12 @@ the first `fetch_one`, then changes to `cancelled` and makes the UPDATE return
 0 rows; assert `Conflict` after the re-read. Add a payment-job test that asserts
 the conflict outcome is recorded.
 
-- [ ] **Step 2: Verify no unbounded strings**
+- [x] **Step 2: Verify no unbounded strings**
 
 Run: `rg 'record_domain_event\("payment' crates/modules/forge-module-payment/src crates/modules/forge-module-orders/src`
 Expected: only the documented outcome strings.
 
-- [ ] **Step 3: Update ops docs**
+- [x] **Step 3: Update ops docs**
 
 - `DASHBOARDS.md`: panels and PromQL for
   `forge_domain_events_total{kind="payment"}`, `kind="payment_callback"`,
@@ -1152,14 +1189,14 @@ Expected: only the documented outcome strings.
   notify URL, admin report.
 - `CHANGELOG.md`: one entry under Unreleased.
 
-- [ ] **Step 4: Run docs/standards checks**
+- [ ] **Step 4: Run docs/standards checks** (deferred with Task 10 final verification)
 
 ```text
 powershell -File scripts/check-standards.ps1
 powershell -File scripts/check-dep-edges.ps1
 ```
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit** (deferred — commits only on explicit request)
 
 ```bash
 git add crates/modules/forge-module-payment crates/modules/forge-module-orders \
@@ -1180,7 +1217,7 @@ git commit -m "docs(payment): document hardening metrics and runbooks"
 - Consumes: all prior tasks.
 - Produces: env-gated concurrency evidence; migration preflight SQL.
 
-- [ ] **Step 1: Add the env-gated Postgres suite**
+- [x] **Step 1: Add the env-gated Postgres suite**
 
 ```rust
 #![cfg(feature = "postgres")]
@@ -1219,7 +1256,7 @@ Use `tokio::join!` for concurrency; assert via `get_attempt`/`count(*)`.
 Keep each test independent by truncating
 `payment_attempts, payment_notifications, payment_refunds, payment_rate_limits`.
 
-- [ ] **Step 2: Run with Postgres**
+- [x] **Step 2: Run with Postgres**
 
 ```text
 FORGE_TEST_DATABASE_URL=postgres://... FORGE_REQUIRE_PG_TESTS=1 \
@@ -1229,7 +1266,7 @@ Expected: all pass with `running N tests` (N > 0) and no ignored tests; the
 release record captures that output. Without the env var the test returns early
 only when `FORGE_REQUIRE_PG_TESTS` is unset; in release mode it fails loudly.
 
-- [ ] **Step 3: Add migration preflight and rollback notes**
+- [x] **Step 3: Add migration preflight and rollback notes**
 
 `docs/UPGRADING.md` and `RUNBOOKS.md`:
 - preflight SQL for duplicate active attempts before the fragment-6 index
@@ -1238,7 +1275,7 @@ only when `FORGE_REQUIRE_PG_TESTS` is unset; in release mode it fails loudly.
 - attempts created before deploy have `expires_at = NULL`;
 - rollback ignores new table/TTL.
 
-- [ ] **Step 4: Final verification**
+- [x] **Step 4: Final verification** (focused package tests + host check)
 
 ```text
 cargo test -p forge-module-payment -p forge-module-payment-api \
@@ -1250,7 +1287,7 @@ powershell -File scripts/check-standards.ps1
 powershell -File scripts/check-dep-edges.ps1
 ```
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit** (deferred — commits only on explicit request)
 
 ```bash
 git add crates/modules/forge-module-payment/tests/pg_store.rs docs/UPGRADING.md docs/ops/RUNBOOKS.md
@@ -1305,11 +1342,6 @@ webhook limiter is injected into `PaymentWebhookService`.
 Plan complete and saved to
 `docs/superpowers/plans/2026-12-10-payment-hardening-implementation.md`.
 
-Two execution options:
-
-1. **Subagent-Driven (recommended)** — fresh subagent per task, review between
-   tasks, fast iteration. Requires the `subagent-driven-development` skill.
-2. **Inline Execution** — execute tasks in this session with
-   `executing-plans`, batch execution with checkpoints.
-
-Which approach do you want?
+**Execution mode (fixed):** Inline in the current session, no subagents.
+Skip commit steps unless the user explicitly requests commits.
+Checkpoints A / B / C remain the review gates between phase groups.

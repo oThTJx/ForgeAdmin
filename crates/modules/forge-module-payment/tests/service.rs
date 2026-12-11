@@ -3,18 +3,18 @@ use forge_module_integrations_api::{
     MerchantCredential, MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    DefaultPaymentService, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
-    PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
-    PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore,
-    UuidPaymentIdGenerator,
+    DefaultPaymentService, MemoryPaymentRateLimiter, MemoryPaymentStore, PaymentAttemptRecord,
+    PaymentBindingRecord, PaymentBindingRuntime, PaymentClock, PaymentIdGenerator,
+    PaymentMethodRecord, PaymentMethodRuntime, PaymentRateLimiter, PaymentRuntime,
+    PaymentRuntimeSnapshot, PaymentStore, UuidPaymentIdGenerator,
 };
 use forge_module_payment_api::{
     CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
     PayableSnapshot, PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus,
     PaymentBindingId, PaymentContext, PaymentError, PaymentFuture, PaymentMethodId,
-    PaymentNotificationVerifier, PaymentOrderRequest, PaymentOrderResult, PaymentPayerAuth,
-    PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentRefundStatus, PaymentScene,
-    PaymentService, RawNotification, RefundQuery, RefundRequest, RefundResult,
+    PaymentNotificationVerifier, PaymentOperatorService, PaymentOrderRequest, PaymentOrderResult,
+    PaymentPayerAuth, PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentRefundStatus,
+    PaymentScene, PaymentService, RawNotification, RefundQuery, RefundRequest, RefundResult,
     VerifiedNotification,
 };
 use sha2::{Digest, Sha256};
@@ -75,6 +75,17 @@ enum AdapterMode {
 struct FakeAdapter {
     mode: AdapterMode,
     scene: PaymentScene,
+    create_calls: Arc<AtomicU64>,
+}
+
+impl FakeAdapter {
+    fn new(mode: AdapterMode, scene: PaymentScene) -> Self {
+        Self {
+            mode,
+            scene,
+            create_calls: Arc::new(AtomicU64::new(0)),
+        }
+    }
 }
 
 impl PaymentAdapter for FakeAdapter {
@@ -99,6 +110,7 @@ impl PaymentAdapter for FakeAdapter {
         request: &'a PaymentOrderRequest,
     ) -> PaymentFuture<'a, PaymentOrderResult> {
         Box::pin(async move {
+            self.create_calls.fetch_add(1, Ordering::SeqCst);
             match self.mode {
                 AdapterMode::Success | AdapterMode::RefundUnavailable => Ok(PaymentOrderResult {
                     provider_trade_no: Some("wx-trade-1".into()),
@@ -287,7 +299,7 @@ async fn fixture_service_parts_with_options(
                 config_version: 1,
                 trust_keys: Vec::new(),
             },
-            adapter: Arc::new(FakeAdapter { mode, scene }),
+            adapter: Arc::new(FakeAdapter::new(mode, scene)),
         });
     }
     let runtime = Arc::new(PaymentRuntime::empty());
@@ -309,6 +321,7 @@ async fn fixture_service_parts_with_options(
                     trust_keys: Vec::new(),
                 },
                 verifier: Arc::new(NoopVerifier),
+                refund_verifier: None,
             }],
         ))
         .await
@@ -328,6 +341,27 @@ async fn fixture_service_parts_with_options(
         Arc::new(SequentialIds(AtomicU64::new(1))),
     );
     (service, store)
+}
+
+struct FailingLimiter;
+
+impl PaymentRateLimiter for FailingLimiter {
+    fn hit<'a>(
+        &'a self,
+        _key: &'a str,
+        _limit: u32,
+        _window_secs: u64,
+    ) -> PaymentFuture<'a, bool> {
+        Box::pin(async {
+            Err(PaymentError::Unavailable(
+                "rate limiter store unavailable".into(),
+            ))
+        })
+    }
+
+    fn prune_before<'a>(&'a self, _cutoff_unix: u64, _limit: u64) -> PaymentFuture<'a, u64> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPaymentService {
@@ -366,6 +400,21 @@ async fn service_uses_payable_amount() {
         .unwrap();
     assert_eq!(result.amount_minor, 100);
     assert_eq!(result.status, PaymentAttemptStatus::Pending);
+}
+
+#[tokio::test]
+async fn created_attempt_has_expiry() {
+    let (service, store) = fixture_service_parts(AdapterMode::Success, 100).await;
+    let result = service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap();
+    let attempt = store
+        .get_attempt("acme", &result.attempt_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(attempt.expires_at_unix, Some(100 + 1_800));
 }
 
 #[tokio::test]
@@ -824,4 +873,190 @@ async fn closing_an_already_paid_attempt_returns_its_terminal_state() {
         .await
         .unwrap();
     assert_eq!(view.status, PaymentAttemptStatus::Paid);
+}
+
+#[tokio::test]
+async fn operator_refund_does_not_require_payer_ownership() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let foreign = PaymentPrincipal {
+        tenant_id: "acme".into(),
+        payer_id: "member-b".into(),
+    };
+    let err = service
+        .refund(
+            &foreign,
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 40,
+                idempotency_key: "op-owner-c".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PaymentError::NotFound));
+
+    let refund = service
+        .refund_as_operator(
+            "acme",
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 40,
+                idempotency_key: "op-owner".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(refund.amount_minor, 40);
+}
+
+#[tokio::test]
+async fn operator_refund_is_tenant_scoped() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let err = service
+        .refund_as_operator(
+            "globex",
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 40,
+                idempotency_key: "op-tenant".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PaymentError::NotFound));
+}
+
+#[tokio::test]
+async fn operator_refund_is_idempotent() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let input = CreateRefundInput {
+        attempt_id,
+        amount_minor: 40,
+        idempotency_key: "op-idem".into(),
+        reason: Some("ops".into()),
+    };
+    let first = service
+        .refund_as_operator("acme", input.clone())
+        .await
+        .unwrap();
+    let second = service.refund_as_operator("acme", input).await.unwrap();
+    assert_eq!(first.id, second.id);
+}
+
+#[tokio::test]
+async fn create_is_rate_limited_per_payer() {
+    let (service, _) = fixture_service_parts(AdapterMode::Success, 100).await;
+    let service = service.with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(
+        FixedClock,
+    ))));
+    for i in 0..10 {
+        let mut input = fixture_input("pm_wechat_native");
+        input.payable.payable_id = format!("order-{i}");
+        input.idempotency_key = format!("idem-{i}");
+        service
+            .create_payment(&fixture_principal(), input)
+            .await
+            .unwrap();
+    }
+    let mut input = fixture_input("pm_wechat_native");
+    input.payable.payable_id = "order-11".into();
+    input.idempotency_key = "idem-11".into();
+    let err = service
+        .create_payment(&fixture_principal(), input)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_RATE_LIMITED");
+}
+
+#[tokio::test]
+async fn limiter_store_failure_fails_closed() {
+    let adapter = FakeAdapter::new(AdapterMode::Success, PaymentScene::WechatNative);
+    let create_calls = adapter.create_calls.clone();
+    let store = Arc::new(MemoryPaymentStore::new());
+    let integration_snapshot = integration_fixture();
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "binding-public-1".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    store.upsert_binding(binding.clone()).await.unwrap();
+    let method = PaymentMethodRecord {
+        id: PaymentMethodId::new("pm_wechat_native"),
+        tenant_id: "acme".into(),
+        binding_id: PaymentBindingId::new("binding-1"),
+        provider: ProviderKey::wechat(),
+        scene: PaymentScene::WechatNative,
+        display_name: "native".into(),
+        allowed_return_urls: Vec::new(),
+        enabled: true,
+        config_version: 1,
+    };
+    store.upsert_method(method.clone()).await.unwrap();
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            vec![PaymentMethodRuntime {
+                method,
+                binding: binding.clone(),
+                context: PaymentContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "binding-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    scene: PaymentScene::WechatNative,
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    merchant_key_version_id: "merchant-1:1".into(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                adapter: Arc::new(adapter),
+            }],
+            vec![PaymentBindingRuntime {
+                binding,
+                context: forge_module_payment_api::NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "binding-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NoopVerifier),
+                refund_verifier: None,
+            }],
+        ))
+        .await
+        .unwrap();
+    let service = DefaultPaymentService::new(
+        store,
+        runtime,
+        Arc::new(NoopPayerAuth),
+        Arc::new(
+            PayableResolverRegistry::new(vec![Arc::new(OrdersResolver {
+                amount_minor: 100,
+                payable: true,
+            })])
+            .unwrap(),
+        ),
+        Arc::new(FixedClock),
+        Arc::new(SequentialIds(AtomicU64::new(1))),
+    )
+    .with_rate_limiter(Arc::new(FailingLimiter));
+    let err = service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_UNAVAILABLE");
+    assert_eq!(create_calls.load(Ordering::SeqCst), 0);
 }

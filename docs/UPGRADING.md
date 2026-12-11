@@ -39,6 +39,28 @@ append `job.enqueue_requested` via the payment store. The host listener turns
 those events into `JobQueue::enqueue_with` using the required `unique_key`.
 Admin redrive and recovery may still enqueue directly.
 
+## Payment hardening fragments 6–7
+
+`forge.module.payment` fragment **6** (`payment-active-attempts`) adds a partial
+unique index so one payable keeps a single live attempt. Preflight before
+applying:
+
+```sql
+SELECT tenant_id, source, payable_id, count(*)
+  FROM payment_attempts
+ WHERE status IN ('created', 'submitting', 'pending', 'unknown')
+ GROUP BY 1, 2, 3
+HAVING count(*) > 1;
+```
+
+Resolve duplicates (keep the newest, expire/close the rest) until the query is
+empty, then migrate.
+
+Fragment **7** (`payment-rate-limits`) creates `payment_rate_limits` only; it is
+non-destructive. Attempts created before TTL hardening may still have
+`expires_at IS NULL` and are ignored by expiry scan until rewritten. Rollback
+leaves the new table and TTL column values in place (safe to ignore).
+
 ## Rehearsal (Task 33)
 
 Before promoting a build that touches migrations or durable formats, run:

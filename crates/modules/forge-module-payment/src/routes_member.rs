@@ -267,12 +267,48 @@ async fn payment_callback(
     }
 }
 
+async fn payment_refund_callback(
+    State(state): State<PaymentPublicState>,
+    Path((provider, binding_public_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(query): Query<BTreeMap<String, String>>,
+    body: Bytes,
+) -> Result<Response, WebError> {
+    let mut raw_headers = Vec::new();
+    for name in headers.keys() {
+        for value in headers.get_all(name).iter() {
+            let value = value
+                .to_str()
+                .map_err(|_| WebError::BadRequest("invalid callback header".into()))?;
+            raw_headers.push((name.as_str().to_string(), value.to_string()));
+        }
+    }
+    state
+        .webhooks
+        .handle_refund(
+            &provider,
+            &binding_public_id,
+            RawNotification {
+                headers: raw_headers,
+                query,
+                body: body.to_vec(),
+                received_at_unix: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0),
+            },
+        )
+        .await
+        .map_err(payment_error)?;
+    Ok(Json(json!({ "code": "SUCCESS", "message": "成功" })).into_response())
+}
+
 fn payment_error(error: PaymentError) -> WebError {
     let code = error.code();
     match error {
         PaymentError::Unauthorized(_) => WebError::Unauthorized("payment unauthorized".into()),
         PaymentError::Forbidden(_) => WebError::Forbidden("payment forbidden".into()),
-        PaymentError::NotFound => WebError::NotFound,
+        PaymentError::NotFound | PaymentError::OrderNotFound(_) => WebError::NotFound,
         PaymentError::InvalidRequest(message)
         | PaymentError::UnsupportedScene(message)
         | PaymentError::UnsupportedCapability(message) => WebError::BadRequest(message),
@@ -281,7 +317,9 @@ fn payment_error(error: PaymentError) -> WebError {
         | PaymentError::MerchantMismatch(_) => WebError::Conflict(code.into()),
         PaymentError::SignatureInvalid(_) => WebError::Unauthorized(code.into()),
         PaymentError::ProviderRejected(_) => WebError::BadRequest(code.into()),
-        PaymentError::ProviderUnavailable(_)
+        PaymentError::RateLimited(_) => WebError::TooManyRequests(code.into()),
+        PaymentError::Unavailable(_)
+        | PaymentError::ProviderUnavailable(_)
         | PaymentError::PaymentConfigInvalid(_)
         | PaymentError::PaymentConfigUnavailable(_) => WebError::Unavailable(code.into()),
         PaymentError::TimeoutUnknown(_) => WebError::Conflict(code.into()),
@@ -304,6 +342,10 @@ pub fn public_route_catalog() -> RouteCatalog {
             Method::POST,
             "/webhooks/payment/{provider}/{binding_public_id}",
         )
+        .route(
+            Method::POST,
+            "/webhooks/payment/{provider}/{binding_public_id}/refund",
+        )
 }
 
 pub fn public_routes(state: PaymentPublicState) -> PublicRouterContribution {
@@ -318,6 +360,10 @@ pub fn public_routes(state: PaymentPublicState) -> PublicRouterContribution {
         .route(
             "/webhooks/payment/{provider}/{binding_public_id}",
             post(payment_callback),
+        )
+        .route(
+            "/webhooks/payment/{provider}/{binding_public_id}/refund",
+            post(payment_refund_callback),
         )
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(state);
@@ -488,10 +534,12 @@ mod tests {
             "/member/payments/{attempt_id}/refunds",
             "/member/refunds/{refund_id}",
             "/webhooks/payment/{provider}/{binding_public_id}",
+            "/webhooks/payment/{provider}/{binding_public_id}/refund",
         ]
         .into_iter()
         .collect();
         assert!(paths.contains(&"/webhooks/payment/{provider}/{binding_public_id}"));
+        assert!(paths.contains(&"/webhooks/payment/{provider}/{binding_public_id}/refund"));
         assert!(!paths.contains(&"/member/payments/intent"));
         assert!(!paths.contains(&"/webhooks/payment/wechat_pay"));
     }

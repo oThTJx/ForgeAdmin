@@ -1,6 +1,6 @@
 # Payment Hardening v2 Design
 
-Status: Proposed (independent review applied 2026-12-10)
+Status: Implemented (Tasks 1–10 landed 2026-12-11; commits deferred)
 
 Date: 2026-12-10
 

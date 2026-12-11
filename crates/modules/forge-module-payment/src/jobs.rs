@@ -58,16 +58,24 @@ impl JobHandler for PaymentSettlementJob {
                     JobError::Message(error.to_string())
                 })?;
             let outcome = sink.payment_settled(event).await.map_err(|error| {
-                forge_web_axum::record_domain_event("payment_settlement", "retry");
+                if matches!(error, PaymentError::Conflict(_)) {
+                    forge_web_axum::record_domain_event("payment_settlement", "conflict");
+                } else {
+                    forge_web_axum::record_domain_event("payment_settlement", "retry");
+                }
                 JobError::Message(error.code().to_string())
             })?;
-            forge_web_axum::record_domain_event("payment_settlement", "applied");
-            Ok(json!({
-                "status": match outcome {
-                    SettlementOutcome::Applied => "applied",
-                    SettlementOutcome::AlreadyApplied => "already_applied",
+            let status = match outcome {
+                SettlementOutcome::Applied => {
+                    forge_web_axum::record_domain_event("payment_settlement", "applied");
+                    "applied"
                 }
-            }))
+                SettlementOutcome::AlreadyApplied => {
+                    forge_web_axum::record_domain_event("payment_settlement", "already_applied");
+                    "already_applied"
+                }
+            };
+            Ok(json!({ "status": status }))
         })
     }
 }
@@ -143,11 +151,14 @@ impl JobHandler for PaymentRefundJob {
                 .reconciler
                 .reconcile_refund(&tenant_id, &refund_id)
                 .await
-                .map_err(|error| {
-                    forge_web_axum::record_domain_event("payment_refund", "retry");
-                    JobError::Message(error.code().into())
-                })?;
-            forge_web_axum::record_domain_event("payment_refund", "reconciled");
+                .map_err(|error| JobError::Message(error.code().into()))?;
+            let outcome = match refund.status {
+                forge_module_payment_api::PaymentRefundStatus::Succeeded => "succeeded",
+                forge_module_payment_api::PaymentRefundStatus::Failed
+                | forge_module_payment_api::PaymentRefundStatus::Closed => "failed",
+                _ => "pending",
+            };
+            forge_web_axum::record_domain_event("payment_refund", outcome);
             Ok(json!({
                 "refund_id": refund.id.as_str(),
                 "status": refund.status.as_str(),

@@ -284,9 +284,12 @@ impl PaymentAdapter for AlipayAdapter {
                 ));
             }
             let total_amount = minor_to_decimal(request.amount_minor)?;
+            let timeout_express = request
+                .timeout_minutes
+                .map(|minutes| format!("{minutes}m"));
             let action = match self.scene {
                 PaymentScene::AlipayPage => {
-                    let fields = vec![
+                    let mut fields = vec![
                         ("out_trade_no", request.out_trade_no.clone()),
                         ("total_amount", total_amount),
                         ("subject", request.description.clone()),
@@ -294,6 +297,9 @@ impl PaymentAdapter for AlipayAdapter {
                         ("qr_pay_mode", "4".into()),
                         ("qrcode_width", "120".into()),
                     ];
+                    if let Some(timeout) = timeout_express.clone() {
+                        fields.push(("timeout_express", timeout));
+                    }
                     let extra = request
                         .return_url
                         .clone()
@@ -306,12 +312,15 @@ impl PaymentAdapter for AlipayAdapter {
                     }
                 }
                 PaymentScene::AlipayWap => {
-                    let fields = vec![
+                    let mut fields = vec![
                         ("out_trade_no", request.out_trade_no.clone()),
                         ("total_amount", total_amount),
                         ("subject", request.description.clone()),
                         ("product_code", "QUICK_WAP_WAY".into()),
                     ];
+                    if let Some(timeout) = timeout_express.clone() {
+                        fields.push(("timeout_express", timeout));
+                    }
                     let extra = request
                         .return_url
                         .clone()
@@ -324,15 +333,16 @@ impl PaymentAdapter for AlipayAdapter {
                     }
                 }
                 PaymentScene::AlipayApp => {
-                    let form = self.signed_form(
-                        "alipay.trade.app.pay",
-                        [
-                            ("out_trade_no", request.out_trade_no.clone()),
-                            ("total_amount", total_amount),
-                            ("subject", request.description.clone()),
-                            ("product_code", "QUICK_MSECURITY_PAY".into()),
-                        ],
-                    )?;
+                    let mut fields = vec![
+                        ("out_trade_no", request.out_trade_no.clone()),
+                        ("total_amount", total_amount),
+                        ("subject", request.description.clone()),
+                        ("product_code", "QUICK_MSECURITY_PAY".into()),
+                    ];
+                    if let Some(timeout) = timeout_express.clone() {
+                        fields.push(("timeout_express", timeout));
+                    }
+                    let form = self.signed_form("alipay.trade.app.pay", fields)?;
                     PaymentAction::AppOrder {
                         // The Alipay APP SDK expects the signed order string, not a
                         // gateway URL. Prefixing the gateway makes the client SDK
@@ -343,15 +353,19 @@ impl PaymentAdapter for AlipayAdapter {
                     }
                 }
                 PaymentScene::AlipayMiniProgram => {
+                    let mut fields = vec![
+                        ("out_trade_no", request.out_trade_no.clone()),
+                        ("total_amount", total_amount),
+                        ("subject", request.description.clone()),
+                    ];
+                    if let Some(timeout) = timeout_express {
+                        fields.push(("timeout_express", timeout));
+                    }
                     let value = self
                         .post(
                             "alipay.trade.create",
                             "alipay_trade_create_response",
-                            [
-                                ("out_trade_no", request.out_trade_no.clone()),
-                                ("total_amount", total_amount),
-                                ("subject", request.description.clone()),
-                            ],
+                            fields,
                         )
                         .await?;
                     let response = response_node(&value, "alipay_trade_create_response")?;
@@ -688,10 +702,15 @@ fn require_alipay_success(response: &Value) -> Result<(), PaymentError> {
         .and_then(Value::as_str)
         .unwrap_or("UNKNOWN");
     if code == "10000" {
-        Ok(())
-    } else {
-        Err(PaymentError::ProviderRejected(code.into()))
+        return Ok(());
     }
+    let sub_code = response.get("sub_code").and_then(Value::as_str);
+    if sub_code == Some("ACQ.TRADE_NOT_EXIST") {
+        return Err(PaymentError::OrderNotFound(
+            sub_code.unwrap_or("ACQ.TRADE_NOT_EXIST").into(),
+        ));
+    }
+    Err(PaymentError::ProviderRejected(code.into()))
 }
 
 fn append_query(base: &str, form: &[(String, String)]) -> Result<String, PaymentError> {

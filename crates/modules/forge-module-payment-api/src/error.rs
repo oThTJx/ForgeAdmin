@@ -42,6 +42,12 @@ pub enum PaymentError {
     ProviderUnavailable(String),
     #[error("payment outcome unknown: {0}")]
     TimeoutUnknown(String),
+    #[error("payment order not found: {0}")]
+    OrderNotFound(String),
+    #[error("payment rate limited: {0}")]
+    RateLimited(String),
+    #[error("payment unavailable: {0}")]
+    Unavailable(String),
     #[error("payment internal error: {0}")]
     Internal(String),
 }
@@ -67,6 +73,9 @@ impl PaymentError {
             Self::ProviderRejected(_) => "PAYMENT_PROVIDER_REJECTED",
             Self::ProviderUnavailable(_) => "PAYMENT_PROVIDER_UNAVAILABLE",
             Self::TimeoutUnknown(_) => "PAYMENT_TIMEOUT_UNKNOWN",
+            Self::OrderNotFound(_) => "PAYMENT_ORDER_NOT_FOUND",
+            Self::RateLimited(_) => "PAYMENT_RATE_LIMITED",
+            Self::Unavailable(_) => "PAYMENT_UNAVAILABLE",
             Self::Internal(_) => "PAYMENT_INTERNAL",
         }
     }

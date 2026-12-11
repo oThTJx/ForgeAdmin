@@ -164,11 +164,41 @@ impl PaymentSettlementSink for OrdersSettlementSink {
             )
             .await
             .map_err(PaymentError::Internal)?;
-            Ok(if updated > 0 {
-                SettlementOutcome::Applied
-            } else {
-                SettlementOutcome::AlreadyApplied
-            })
+            if updated > 0 {
+                return Ok(SettlementOutcome::Applied);
+            }
+            let latest = self
+                .db
+                .fetch_one(Statement::new(
+                    "SELECT status FROM orders WHERE id = $1 AND tenant_id = $2",
+                    vec![
+                        Value::String(event.payable_id.clone()),
+                        Value::String(event.tenant_id.clone()),
+                    ],
+                ))
+                .await
+                .map_err(|error| PaymentError::Internal(error.to_string()))?
+                .ok_or(PaymentError::NotFound)?;
+            let latest_status = latest
+                .get("status")
+                .and_then(|value| match value {
+                    Value::String(value) => Some(value.as_str()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if latest_status == "paid" {
+                return Ok(SettlementOutcome::AlreadyApplied);
+            }
+            tracing::error!(
+                order_id = %event.payable_id,
+                tenant_id = %event.tenant_id,
+                status = latest_status,
+                "payment settlement update matched zero rows for a non-paid order"
+            );
+            Err(PaymentError::Conflict(format!(
+                "order `{}` settlement conflict in status `{latest_status}`",
+                event.payable_id
+            )))
         })
     }
 }
