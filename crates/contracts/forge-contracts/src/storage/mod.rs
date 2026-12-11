@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 pub type ObjectStoreFuture<'a, T> = Pin<Box<dyn Future<Output = ObjectStoreResult<T>> + Send + 'a>>;
@@ -124,6 +124,15 @@ pub struct ObjectRead {
     pub body: ObjectByteStream,
 }
 
+/// Browser-facing signed upload target produced by `ObjectStore::presign_put`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresignedUpload {
+    pub url: String,
+    pub method: String,
+    pub headers: BTreeMap<String, String>,
+    pub expires_at_unix: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectBackendRef {
     pub provider: String,
@@ -149,6 +158,24 @@ pub trait ObjectStore: Send + Sync {
     fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead>;
     fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata>;
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()>;
+
+    fn presign_put<'a>(
+        &'a self,
+        _key: &'a ObjectKey,
+        _content_type: &'a str,
+        _expires: Duration,
+    ) -> ObjectStoreFuture<'a, PresignedUpload> {
+        Box::pin(async { Err(ObjectStoreError::Unsupported("presign_put".into())) })
+    }
+
+    fn open_range<'a>(
+        &'a self,
+        _key: &'a ObjectKey,
+        _start: u64,
+        _end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async { Err(ObjectStoreError::Unsupported("open_range".into())) })
+    }
 }
 
 pub fn now_unix_ms() -> u64 {

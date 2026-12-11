@@ -200,4 +200,45 @@ impl ObjectStore for OpendalObjectStore {
                 .map_err(map_opendal_error)
         })
     }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            if start > end_inclusive {
+                return Err(ObjectStoreError::Invalid(
+                    "open_range start must be <= end".into(),
+                ));
+            }
+            let metadata = self
+                .operator
+                .stat(key.as_str())
+                .await
+                .map_err(map_opendal_error)?;
+            let reader = self
+                .operator
+                .reader(key.as_str())
+                .await
+                .map_err(map_opendal_error)?;
+            let body = reader
+                .into_bytes_stream(start..=end_inclusive)
+                .await
+                .map_err(map_opendal_error)?
+                .map(|chunk| {
+                    chunk.map_err(|error| {
+                        ObjectStoreError::Unavailable(format!("read object body: {error}"))
+                    })
+                })
+                .boxed();
+            let mut ranged = metadata_from_opendal(&self.backend, key, metadata);
+            ranged.size = end_inclusive.saturating_sub(start).saturating_add(1);
+            Ok(ObjectRead {
+                metadata: ranged,
+                body: Box::pin(body),
+            })
+        })
+    }
 }

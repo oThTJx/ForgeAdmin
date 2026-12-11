@@ -103,6 +103,40 @@ impl ObjectStore for MemoryObjectStore {
                 .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
         })
     }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            if start > end_inclusive {
+                return Err(ObjectStoreError::Invalid(
+                    "open_range start must be <= end".into(),
+                ));
+            }
+            let (mut metadata, bytes) = self
+                .inner
+                .lock()
+                .expect("poison")
+                .get(key.as_str())
+                .cloned()
+                .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))?;
+            let len = bytes.len() as u64;
+            if end_inclusive >= len {
+                return Err(ObjectStoreError::Invalid(format!(
+                    "open_range end {end_inclusive} out of bounds for size {len}"
+                )));
+            }
+            let start_usize = start as usize;
+            let end_usize = end_inclusive as usize;
+            let slice = bytes.slice(start_usize..=end_usize);
+            metadata.size = slice.len() as u64;
+            let body = Box::pin(futures_util::stream::once(async move { Ok(slice) }));
+            Ok(ObjectRead { metadata, body })
+        })
+    }
 }
 
 /// Local filesystem object store backed by OpenDAL FS.
@@ -227,6 +261,23 @@ impl ObjectStore for LocalObjectStore {
                 self.remove_metadata(key).await;
             }
             result
+        })
+    }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            let mut read = self.inner.open_range(key, start, end_inclusive).await?;
+            if let Some(metadata) = self.read_metadata(key).await {
+                let mut ranged = metadata;
+                ranged.size = end_inclusive.saturating_sub(start).saturating_add(1);
+                read.metadata = ranged;
+            }
+            Ok(read)
         })
     }
 }
