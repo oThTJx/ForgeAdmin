@@ -203,20 +203,18 @@ impl IntegrationsRuntime {
                 self.email_verification.replace(transport);
             }
             "aliyun_sms" => {
-                let driver =
-                    aliyun_sms_from_vault(&self.store, provider_key, &row.config_json).await?;
-                self.sms_verification.replace(Arc::new(driver));
-                self.sms.replace(Arc::new(DisabledSmsTransport::new(
-                    "generic SMS campaigns require an explicit campaign template contract",
-                )));
+                let driver = Arc::new(
+                    aliyun_sms_from_vault(&self.store, provider_key, &row.config_json).await?,
+                );
+                self.sms_verification.replace(driver.clone());
+                self.sms.replace(driver);
             }
             "tencent_sms" => {
-                let driver =
-                    tencent_sms_from_vault(&self.store, provider_key, &row.config_json).await?;
-                self.sms_verification.replace(Arc::new(driver));
-                self.sms.replace(Arc::new(DisabledSmsTransport::new(
-                    "generic SMS campaigns require an explicit campaign template contract",
-                )));
+                let driver = Arc::new(
+                    tencent_sms_from_vault(&self.store, provider_key, &row.config_json).await?,
+                );
+                self.sms_verification.replace(driver.clone());
+                self.sms.replace(driver);
             }
             _ => {}
         }

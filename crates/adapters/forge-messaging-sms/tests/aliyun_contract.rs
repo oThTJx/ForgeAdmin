@@ -1,6 +1,7 @@
-use forge_messaging_sms::{AliyunSmsClient, AliyunSmsConfig};
+use forge_messaging_sms::{classify_aliyun, AliyunSmsClient, AliyunSmsConfig};
 use forge_module_messaging_api::{
-    VerificationChannel, VerificationDelivery, VerificationDeliveryError, VerificationRequest,
+    SendErrorClass, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
+    VerificationRequest,
 };
 use serde_json::Value;
 use std::time::Duration;
@@ -186,6 +187,46 @@ async fn oversized_response_is_rejected_without_buffering_success_claim() {
         error,
         VerificationDeliveryError::OutcomeUnknown(_)
     ));
+}
+
+#[test]
+fn keyed_params_reach_aliyun() {
+    let body = AliyunSmsClient::new(
+        config("https://example.com".into()),
+        reqwest::Client::new(),
+    )
+    .unwrap()
+    .request_body_for("SMS_900", &[("code".into(), "654321".into())])
+    .unwrap();
+    let outer: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(outer["TemplateCode"], "SMS_900");
+    let params: Value = serde_json::from_str(
+        outer["TemplateParam"]
+            .as_str()
+            .expect("TemplateParam string"),
+    )
+    .unwrap();
+    assert_eq!(params["code"], "654321");
+}
+
+#[test]
+fn classification_precedence() {
+    assert_eq!(
+        classify_aliyun("isv.BUSINESS_LIMIT_CONTROL", Some(200), true).class,
+        SendErrorClass::RateLimited
+    );
+    assert_eq!(
+        classify_aliyun("", Some(502), true).class,
+        SendErrorClass::Transient
+    );
+    assert_eq!(
+        classify_aliyun("", None, false).class,
+        SendErrorClass::Transient
+    );
+    assert_eq!(
+        classify_aliyun("", None, true).class,
+        SendErrorClass::UnknownOutcome
+    );
 }
 
 #[test]

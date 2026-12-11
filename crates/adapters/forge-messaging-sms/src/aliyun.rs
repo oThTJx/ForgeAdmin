@@ -113,17 +113,49 @@ impl AliyunSmsClient {
             return Err("aliyun sms received a non-sms channel".into());
         }
         validate_phone(&request.destination)?;
-        let params = serde_json::to_string(&json!({
-            self.config.template_param_key.clone(): request.code.clone()
-        }))
-        .map_err(|error| format!("aliyun_sms template params: {error}"))?;
+        let params = [(
+            self.config.template_param_key.clone(),
+            request.code.clone(),
+        )];
+        self.request_body_for_destination(
+            &request.destination,
+            &self.config.template_code,
+            &params,
+            None,
+        )
+        .map_err(|error| error.message)
+    }
+
+    /// Build a SendSms JSON body with keyed template params (campaign + tests).
+    pub fn request_body_for(
+        &self,
+        template_code: &str,
+        params: &[(String, String)],
+    ) -> Result<Vec<u8>, SendError> {
+        self.request_body_for_destination("+8613900000000", template_code, params, None)
+    }
+
+    fn request_body_for_destination(
+        &self,
+        to: &str,
+        template_code: &str,
+        params: &[(String, String)],
+        sign_name: Option<&str>,
+    ) -> Result<Vec<u8>, SendError> {
+        validate_phone(to).map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
+        let mut map = serde_json::Map::new();
+        for (key, value) in params {
+            map.insert(key.clone(), json!(value));
+        }
+        let params_json = serde_json::to_string(&map)
+            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
         serde_json::to_vec(&json!({
-            "PhoneNumbers": request.destination,
-            "SignName": self.config.sign_name,
-            "TemplateCode": self.config.template_code,
-            "TemplateParam": params,
+            "PhoneNumbers": to,
+            "SignName": sign_name.unwrap_or(self.config.sign_name.as_str()),
+            "TemplateCode": template_code,
+            "TemplateParam": params_json,
         }))
-        .map_err(|error| format!("aliyun_sms body: {error}"))
+        .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))
     }
 
     fn signed_request(
@@ -361,36 +393,35 @@ impl SmsTransport for AliyunSmsClient {
 
     fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
-            let params_stream = serde_json::to_string(
-                &message
-                    .params
-                    .iter()
-                    .map(|(key, value)| (key.clone(), json!(value)))
-                    .collect::<serde_json::Map<String, serde_json::Value>>(),
-            )
-            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
-            let body = serde_json::to_vec(&json!({
-                "PhoneNumbers": message.to,
-                "SignName": message.sign_name.clone().unwrap_or_else(|| self.config.sign_name.clone()),
-                "TemplateCode": message.template_code,
-                "TemplateParam": params_stream,
-            }))
-            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
+            let body = self.request_body_for_destination(
+                &message.to,
+                &message.template_code,
+                &message.params,
+                message.sign_name.as_deref(),
+            )?;
             let now = utc_timestamp(unix_now());
             let nonce = Uuid::new_v4().simple().to_string();
             let request = self
                 .signed_request(&body, &now, &nonce)
                 .map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
-            let response = self.http.execute(request).await.map_err(|error| {
-                SendError::new(
-                    SendErrorClass::UnknownOutcome,
-                    format!("aliyun transport: {error}"),
-                )
-            })?;
+            let response = match self.http.execute(request).await {
+                Ok(response) => response,
+                Err(error) => {
+                    let mut classified =
+                        classify_aliyun("", None, !error.is_connect());
+                    classified.message = format!("aliyun transport: {error}");
+                    return Err(classified);
+                }
+            };
             let status = response.status();
-            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
-                .await
-                .map_err(|error| SendError::new(SendErrorClass::UnknownOutcome, error))?;
+            let bytes = match bounded_body(response, MAX_RESPONSE_BYTES).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    let mut classified = classify_aliyun("", None, true);
+                    classified.message = error;
+                    return Err(classified);
+                }
+            };
             let payload: AliyunResponse =
                 serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
                     code: if status.is_success() {
@@ -402,29 +433,65 @@ impl SmsTransport for AliyunSmsClient {
                     request_id: None,
                     biz_id: None,
                 });
-            let class = classify_aliyun_code(&payload.code, Some(status.as_u16()));
-            if status.is_server_error() || !status.is_success() || payload.code != "OK" {
-                return Err(SendError {
-                    class,
-                    code: Some(payload.code),
-                    message: payload.message,
-                    retry_after: None,
-                });
+            if payload.code == "OK" && status.is_success() {
+                return Ok(DeliveryReceipt::accepted(
+                    payload.biz_id.or(payload.request_id),
+                ));
             }
-            Ok(DeliveryReceipt::accepted(payload.biz_id.or(payload.request_id)))
+            let mut error = classify_aliyun(&payload.code, Some(status.as_u16()), true);
+            error.code = Some(payload.code);
+            if !payload.message.is_empty() {
+                error.message = payload.message;
+            }
+            Err(error)
         })
     }
 }
 
-pub(crate) fn classify_aliyun_code(code: &str, status: Option<u16>) -> SendErrorClass {
-    if code.contains("BUSINESS_LIMIT")
-        || code.contains("AMOUNT_NOT_ENOUGH")
-        || code.contains("DAY_LIMIT")
+/// Classify an Aliyun SMS outcome. `wrote_request` is true when bytes may have
+/// reached the provider (ambiguous on transport failure after write).
+pub fn classify_aliyun(code: &str, status: Option<u16>, wrote_request: bool) -> SendError {
+    if !code.is_empty()
+        && code != "OK"
+        && (code.contains("BUSINESS_LIMIT")
+            || code.contains("AMOUNT_NOT_ENOUGH")
+            || code.contains("DAY_LIMIT")
+            || code.contains("Throttling")
+            || code.contains("LIMIT_CONTROL"))
     {
-        return SendErrorClass::RateLimited;
+        return SendError::new(
+            SendErrorClass::RateLimited,
+            format!("aliyun rate limited: {code}"),
+        )
+        .with_code(code);
     }
-    if matches!(status, Some(value) if value >= 500) {
-        return SendErrorClass::Transient;
+    if !code.is_empty() && code != "OK" && !code.starts_with("HTTP_") {
+        let class = match status {
+            Some(s) if (500..600).contains(&s) => SendErrorClass::Transient,
+            Some(s) if (400..500).contains(&s) => SendErrorClass::Permanent,
+            _ => SendErrorClass::Permanent,
+        };
+        return SendError::new(class, format!("aliyun rejected: {code}")).with_code(code);
     }
-    SendErrorClass::Permanent
+    match status {
+        Some(s) if (500..600).contains(&s) => {
+            SendError::new(SendErrorClass::Transient, format!("aliyun HTTP {s}"))
+        }
+        Some(s) if (400..500).contains(&s) => {
+            SendError::new(SendErrorClass::Permanent, format!("aliyun HTTP {s}"))
+        }
+        Some(_) => SendError::new(
+            SendErrorClass::Permanent,
+            format!("aliyun rejected: {code}"),
+        ),
+        None if wrote_request => SendError::new(
+            SendErrorClass::UnknownOutcome,
+            "aliyun transport failed after request may have been written",
+        ),
+        None => SendError::new(
+            SendErrorClass::Transient,
+            "aliyun transport failed before request write",
+        ),
+    }
 }
+
