@@ -18,13 +18,18 @@ pub use campaign::{
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
     SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5,
 };
-pub use idempotency::{SCHEMA_SQL_V6, SCHEMA_SQL_V7};
+pub use idempotency::{
+    payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, JOB_IDEMPOTENCY_GC,
+    SCHEMA_SQL_V6, SCHEMA_SQL_V7, SCOPE_CAMPAIGN, SCOPE_NOTIFY,
+};
 pub use channels::{
     AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
     LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients, mask_address,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
-pub use inbox::{InboxCategoryCount, InboxFilter, InboxRecord, InboxStore, MemoryInboxStore};
+pub use inbox::{
+    InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
+};
 pub use publisher::{MessagingService, MessagingServiceDeps, FANOUT_CHUNK_SIZE};
 pub use routes::{
     protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
@@ -36,6 +41,8 @@ pub use suppress::{
 
 #[cfg(feature = "postgres")]
 pub use campaign::{PgCampaignStore, PgRecipientSnapshotStore};
+#[cfg(feature = "postgres")]
+pub use idempotency::PgIdempotencyStore;
 #[cfg(feature = "postgres")]
 pub use inbox::PgInboxStore;
 #[cfg(feature = "postgres")]
@@ -93,6 +100,10 @@ pub struct RecipientDirectorySlot(pub Arc<dyn RecipientDirectory>);
 /// Host-built opt-out / suppression list.
 #[derive(Clone)]
 pub struct SuppressionStoreSlot(pub Arc<dyn SuppressionStore>);
+
+/// Host-built durable notify/campaign idempotency ledger.
+#[derive(Clone)]
+pub struct IdempotencyStoreSlot(pub Arc<dyn IdempotencyStore>);
 
 /// Optional job queue for channel fan-out (inserted by host when available).
 #[derive(Clone)]
@@ -278,6 +289,7 @@ pub struct MessagingModule {
     suppressions: Arc<dyn SuppressionStore>,
     #[allow(dead_code)]
     publisher: Arc<MessagingService>,
+    idempotency: Arc<dyn IdempotencyStore>,
     email: Arc<dyn EmailTransport>,
     sms: Arc<dyn SmsTransport>,
 }
@@ -303,6 +315,33 @@ impl MessagingModule {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
     ) -> Self {
+        Self::from_deps(
+            inbox,
+            campaigns,
+            audience,
+            recipients,
+            suppressions,
+            hub,
+            queue,
+            email,
+            sms,
+            Arc::new(MemoryIdempotencyStore::new()),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_deps(
+        inbox: Arc<dyn InboxStore>,
+        campaigns: Arc<dyn CampaignStore>,
+        audience: Arc<dyn AudienceResolver>,
+        recipients: Arc<dyn RecipientDirectory>,
+        suppressions: Arc<dyn SuppressionStore>,
+        hub: Arc<RealtimeHub>,
+        queue: Option<Arc<dyn forge_jobs::JobQueue>>,
+        email: Arc<dyn EmailTransport>,
+        sms: Arc<dyn SmsTransport>,
+        idempotency: Arc<dyn IdempotencyStore>,
+    ) -> Self {
         let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
             inbox: inbox.clone(),
             campaigns: campaigns.clone(),
@@ -313,12 +352,14 @@ impl MessagingModule {
             queue,
             email: email.clone(),
             sms: sms.clone(),
+            idempotency: idempotency.clone(),
         }));
         Self {
             inbox,
             campaigns,
             suppressions,
             publisher,
+            idempotency,
             email,
             sms,
         }
@@ -335,8 +376,9 @@ pub fn build(
     email: EmailTransportSlot,
     sms: SmsTransportSlot,
     job_queue: JobQueueSlot,
+    idempotency: IdempotencyStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
-    Ok(Arc::new(MessagingModule::from_parts(
+    Ok(Arc::new(MessagingModule::from_deps(
         inbox.0,
         campaigns.0,
         audience.0,
@@ -346,6 +388,7 @@ pub fn build(
         job_queue.0,
         email.0,
         sms.0,
+        idempotency.0,
     )))
 }
 
@@ -376,14 +419,21 @@ impl ContributedModule for MessagingModule {
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
-            jobs: JobHandlerContribution::single(
-                jobs::deliver_definition(),
-                Arc::new(jobs::DeliverJob::new(
-                    self.campaigns.clone(),
-                    self.email.clone(),
-                    self.sms.clone(),
-                )),
-            ),
+            jobs: {
+                let mut jobs = JobHandlerContribution::single(
+                    jobs::deliver_definition(),
+                    Arc::new(jobs::DeliverJob::new(
+                        self.campaigns.clone(),
+                        self.email.clone(),
+                        self.sms.clone(),
+                    )),
+                );
+                jobs.merge(JobHandlerContribution::single(
+                    jobs::idempotency_gc_definition(),
+                    Arc::new(jobs::IdempotencyGcJob::new(self.idempotency.clone())),
+                ));
+                jobs
+            },
             ..ModuleContributions::default()
         })
     }

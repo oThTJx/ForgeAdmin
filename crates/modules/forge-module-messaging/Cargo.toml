@@ -29,6 +29,7 @@ tracing = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 bytes = { workspace = true }
 http = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",

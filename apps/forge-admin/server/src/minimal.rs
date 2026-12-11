@@ -205,6 +205,9 @@ fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
             forge_module_messaging::DisabledSmsTransport::default(),
         )),
         job_queue: JobQueueSlot(Some(queue)),
+        idempotency: forge_module_messaging::IdempotencyStoreSlot(Arc::new(
+            forge_module_messaging::MemoryIdempotencyStore::new(),
+        )),
     }
 }
 

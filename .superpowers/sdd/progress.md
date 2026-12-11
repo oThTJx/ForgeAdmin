@@ -14,5 +14,6 @@ Spec: docs/superpowers/specs/2026-12-10-sms-email-outbound-design.md
 - Task 2: complete (commit 8624ab9f)
 - Task 3: complete (commit 31f17cd2)
 - Task 4: complete (commit ec161ed5)
-- Task 5: complete (pending commit)
-- Task 6: next
+- Task 5: complete (commit 53d2bfed)
+- Task 6: complete (pending commit)
+- Task 7: next

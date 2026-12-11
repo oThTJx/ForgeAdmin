@@ -1,11 +1,14 @@
-//! Async channel delivery job.
+//! Async channel delivery + idempotency GC jobs.
 
 use crate::campaign::CampaignStore;
+use crate::idempotency::{IdempotencyStore, JOB_IDEMPOTENCY_GC};
 use forge_jobs::{JobDefinition, JobHandler, JobInvokeContext};
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const IDEMPOTENCY_RETENTION_SECS: u64 = 30 * 24 * 60 * 60;
 
 fn unix_now() -> u64 {
     SystemTime::now()
@@ -147,6 +150,38 @@ impl JobHandler for DeliverJob {
                     Err(forge_jobs::JobError::Message(e.to_string()))
                 }
             }
+        })
+    }
+}
+
+pub fn idempotency_gc_definition() -> JobDefinition {
+    JobDefinition::new(JOB_IDEMPOTENCY_GC)
+        .permission("messaging.delivery.read")
+        .max_attempts(1)
+        .retryable(false)
+}
+
+pub struct IdempotencyGcJob {
+    store: Arc<dyn IdempotencyStore>,
+}
+
+impl IdempotencyGcJob {
+    pub fn new(store: Arc<dyn IdempotencyStore>) -> Self {
+        Self { store }
+    }
+}
+
+impl JobHandler for IdempotencyGcJob {
+    fn invoke<'a>(&'a self, _ctx: JobInvokeContext<'a>) -> forge_jobs::JobFuture<'a> {
+        Box::pin(async move {
+            let now = unix_now();
+            let cutoff = now.saturating_sub(IDEMPOTENCY_RETENTION_SECS);
+            let purged = self
+                .store
+                .purge_before(cutoff)
+                .await
+                .map_err(forge_jobs::JobError::Message)?;
+            Ok(json!({ "purged": purged, "cutoff": cutoff }))
         })
     }
 }
