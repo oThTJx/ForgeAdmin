@@ -611,7 +611,10 @@ impl AdminPlane {
                 (None, _) => 1,
                 (Some(existing), Some(v)) if existing.version == v => v + 1,
                 (Some(_), Some(_)) => {
-                    return Err(AiError::invalid_request("optimistic version conflict"));
+                    return Err(AiError::new(
+                        error_codes::AI_VERSION_CONFLICT,
+                        "optimistic version conflict",
+                    ));
                 }
                 (Some(existing), None) => existing.version + 1,
             };

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
@@ -72,7 +73,32 @@ fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
 }
 
 fn map_ai(err: AiError) -> WebError {
+    if err.code() == forge_module_ai_api::error_codes::AI_VERSION_CONFLICT {
+        return WebError::Conflict("version_conflict".into());
+    }
     WebError::BadRequest(err.message().to_string())
+}
+
+fn parse_if_match_value(raw: Option<&str>) -> Result<Option<u64>, WebError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let raw = raw.trim();
+    if raw == "*" {
+        return Ok(None);
+    }
+    let raw = raw.trim_matches('"');
+    raw.parse::<u64>()
+        .map(Some)
+        .map_err(|_| WebError::BadRequest("invalid If-Match".into()))
+}
+
+fn check_version(current: Option<u64>, expected: Option<u64>) -> Result<(), WebError> {
+    match expected {
+        None => Ok(()),
+        Some(expected) if current == Some(expected) => Ok(()),
+        Some(_) => Err(WebError::Conflict("version_conflict".into())),
+    }
 }
 
 async fn audit(
@@ -370,10 +396,22 @@ async fn upsert_route(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
+    headers: http::HeaderMap,
     Json(body): Json<RouteDefinition>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<axum::response::Response, WebError> {
     require_perm(&user, "ai.route.write")?;
     let key = body.key.as_str().to_string();
+    let expected = parse_if_match_value(
+        headers
+            .get("if-match")
+            .and_then(|value| value.to_str().ok()),
+    )?;
+    let current = plane
+        .list_routes()
+        .into_iter()
+        .find(|route| route.key.as_str() == key && route.tenant_id == body.tenant_id)
+        .map(|route| route.version);
+    check_version(current, expected)?;
     plane.upsert_route(body.clone()).await.map_err(map_ai)?;
     audit(
         &audit_sink,
@@ -383,7 +421,14 @@ async fn upsert_route(
         json!({ "fields": ["targets", "requirements"] }),
     )
     .await?;
-    Ok(Json(json!({ "item": body })))
+    let mut response = axum::http::HeaderMap::new();
+    response.insert(
+        "etag",
+        format!("\"{}\"", body.version)
+            .parse()
+            .map_err(|_| WebError::BadRequest("invalid etag".into()))?,
+    );
+    Ok((response, Json(json!({ "item": body }))).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -829,7 +874,7 @@ pub fn build_http_state(input: AiModuleBuildInput) -> Result<AiHttpState, AiErro
             #[cfg(feature = "postgres")]
             store: input.store,
             credential_pool: input.credential_pool,
-        prompts: None,
+            prompts: None,
         });
         if let Some(seed) = input.bootstrap {
             if seed.contains_secret_material() {
@@ -848,4 +893,31 @@ pub fn build_http_state(input: AiModuleBuildInput) -> Result<AiHttpState, AiErro
         plane,
         audit: input.audit,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn if_match_requires_the_current_version() {
+        assert_eq!(check_version(Some(2), Some(2)).unwrap(), ());
+        assert!(matches!(
+            check_version(Some(2), Some(3)),
+            Err(WebError::Conflict(_))
+        ));
+        assert!(matches!(
+            check_version(None, Some(1)),
+            Err(WebError::Conflict(_))
+        ));
+        assert_eq!(check_version(Some(2), None).unwrap(), ());
+    }
+
+    #[test]
+    fn if_match_parses_quoted_and_star_values() {
+        assert_eq!(parse_if_match_value(Some("*")).unwrap(), None);
+        assert_eq!(parse_if_match_value(Some("\"3\"")).unwrap(), Some(3));
+        assert_eq!(parse_if_match_value(Some("4")).unwrap(), Some(4));
+        assert!(parse_if_match_value(Some("abc")).is_err());
+    }
 }

@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use forge_agent::{
     AgentApprovalPolicy, AgentMessage, IdempotencySupport, MemoryModelAttemptStore, ModelFuture,
@@ -52,7 +53,6 @@ fn test_authority_with_tools(
     }
 }
 
-
 fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> forge_assistant::TurnInput {
     forge_assistant::TurnInput {
         authority,
@@ -64,7 +64,6 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> forge_assistan
         append_user: true,
     }
 }
-
 
 struct ScriptedModel {
     rounds: std::sync::Mutex<Vec<ModelResponse>>,
@@ -1164,10 +1163,7 @@ async fn resumable_query_excludes_terminal_and_live_lease() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let resumable = store
-        .list_resumable_runs(now, 0, 32)
-        .await
-        .expect("list");
+    let resumable = store.list_resumable_runs(now, 0, 32).await.expect("list");
     assert!(
         resumable.contains(&paused.run_id),
         "approved awaiting-tools run must be resumable: {resumable:?}"
@@ -1223,7 +1219,12 @@ async fn orphaned_awaiting_tools_resumes() {
         },
     ]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
-    let svc = turn_service(model, tools, store.clone(), Arc::new(MemoryAuditSink::new()));
+    let svc = turn_service(
+        model,
+        tools,
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
         .start_turn(input(authority.clone(), "conv-orphan", "refund"))
@@ -1419,4 +1420,102 @@ async fn retention_sweep_tombstones_due_terminal_runs() {
         "messages for tombstoned run must be gone"
     );
     assert!(store.list_due_terminal(100, 10).await.unwrap().is_empty());
+}
+
+struct SlowHandler;
+
+impl ToolHandler for SlowHandler {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(json!({ "ok": true }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn outcome_unknown_commits_terminal_and_clears_active() {
+    let schema = ToolSchema::from_parts(
+        "slow.tool",
+        "fixture slow tool",
+        json!({"type":"object","properties":{},"additionalProperties":false}),
+        None,
+        ToolOrigin::BuiltIn {
+            name: "slow.tool".into(),
+        },
+        AgentApprovalPolicy::None,
+        "slow.tool",
+        "ReadOnly",
+        "LocalKey",
+    );
+    let mut tools = ToolRegistry::new();
+    tools.register(
+        ToolDefinition::from_schema(schema.clone(), "slow.tool", IdempotencySupport::Unsupported),
+        Arc::new(SlowHandler),
+    );
+
+    let call = pending(&schema, 1, "slow-1");
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant_with_calls("calling", vec![call.clone()]),
+        tool_calls: vec![call],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let mut svc = turn_service(
+        model,
+        tools,
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    svc.limits.tool_timeout = Duration::from_millis(10);
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["slow.tool"]);
+    let accept = svc
+        .start_turn(input(authority, "conv-outcome-unknown", "go"))
+        .await
+        .expect("turn");
+    assert_eq!(accept.status, AgentRunStatus::OutcomeUnknown);
+
+    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let thread = store
+        .load_thread("u1", &scope, Audience::Operator, &accept.conversation_id)
+        .await
+        .unwrap()
+        .expect("thread");
+    assert!(
+        thread.active_run_id.is_none(),
+        "outcome_unknown must clear active_run_id"
+    );
+
+    let events = store
+        .events_after("u1", &scope, &accept.run_id, 0, 100)
+        .await
+        .unwrap();
+    let terminals: Vec<_> = events
+        .iter()
+        .filter(|ev| {
+            matches!(
+                ev.kind,
+                AssistantRunEventKind::RunFinished
+                    | AssistantRunEventKind::RunCancelled
+                    | AssistantRunEventKind::RunFailed { .. }
+            )
+        })
+        .collect();
+    assert_eq!(terminals.len(), 1, "exactly one terminal event");
+    assert!(matches!(
+        &terminals[0].kind,
+        AssistantRunEventKind::RunFailed { code, .. } if code == "outcome_unknown"
+    ));
+    assert!(
+        store
+            .list_resumable_runs(0, 0, 100)
+            .await
+            .unwrap()
+            .is_empty(),
+        "automatic recovery must not select outcome_unknown"
+    );
 }

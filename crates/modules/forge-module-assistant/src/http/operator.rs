@@ -269,13 +269,7 @@ pub async fn list_conversations(
         .operator
         .turns
         .store
-        .list_threads(
-            &scope,
-            &auth.actor_user_id,
-            auth.audience,
-            limit,
-            q.before,
-        )
+        .list_threads(&scope, &auth.actor_user_id, auth.audience, limit, q.before)
         .await
         .map_err(map_store_err)?;
     let next_before = if items.len() == limit {
@@ -348,12 +342,7 @@ pub async fn delete_conversation(
         .operator
         .turns
         .store
-        .delete_thread(
-            &scope,
-            &auth.actor_user_id,
-            auth.audience,
-            &conversation_id,
-        )
+        .delete_thread(&scope, &auth.actor_user_id, auth.audience, &conversation_id)
         .await
         .map_err(map_store_err)?;
     Ok(Json(json!({ "ok": true })))
@@ -578,13 +567,33 @@ fn wants_sse(headers: &http::HeaderMap) -> bool {
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdleAction {
+    None,
+    Ping,
+    Timeout,
+}
+
+const SSE_PING_POLLS: u32 = 75;
+/// 15 minutes at the 200 ms poll cadence, matching the approval TTL.
+const SSE_TIMEOUT_POLLS: u32 = 4_500;
+
+fn idle_action(idle_polls: u32) -> IdleAction {
+    if idle_polls >= SSE_TIMEOUT_POLLS {
+        IdleAction::Timeout
+    } else if idle_polls > 0 && idle_polls % SSE_PING_POLLS == 0 {
+        IdleAction::Ping
+    } else {
+        IdleAction::None
+    }
+}
+
 fn is_terminal_kind(kind: &AssistantRunEventKind) -> bool {
     matches!(
         kind,
         AssistantRunEventKind::RunFinished
             | AssistantRunEventKind::RunCancelled
             | AssistantRunEventKind::RunFailed { .. }
-            | AssistantRunEventKind::ApprovalRequired { .. }
     )
 }
 
@@ -637,13 +646,13 @@ pub async fn list_events(
         after: u64,
         pending: VecDeque<Event>,
         done: bool,
-        ticks: u32,
+        idle_polls: u32,
     }
     let initial = SseState {
         after,
         pending: VecDeque::new(),
         done: false,
-        ticks: 0,
+        idle_polls: 0,
     };
     let run_id_stream = run_id.clone();
     let stream = unfold(initial, move |mut st| {
@@ -655,15 +664,15 @@ pub async fn list_events(
             if let Some(ev) = st.pending.pop_front() {
                 return Some((Ok::<Event, Infallible>(ev), st));
             }
-            if st.done || st.ticks > 1_500 {
+            if st.done {
                 return None;
             }
-            st.ticks = st.ticks.saturating_add(1);
             match store
                 .events_after(&actor, &scope, &run_id, st.after, 100)
                 .await
             {
                 Ok(batch) if !batch.is_empty() => {
+                    st.idle_polls = 0;
                     for ev in batch {
                         if ev.seq > st.after + 1 {
                             st.done = true;
@@ -693,8 +702,26 @@ pub async fn list_events(
                     Some((Ok(first), st))
                 }
                 Ok(_) => {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    Some((Ok(Event::default().comment("ping")), st))
+                    st.idle_polls = st.idle_polls.saturating_add(1);
+                    match idle_action(st.idle_polls) {
+                        IdleAction::Timeout => {
+                            st.done = true;
+                            Some((
+                                Ok(Event::default()
+                                    .event("error")
+                                    .data(r#"{"code":"stream_timeout"}"#.to_string())),
+                                st,
+                            ))
+                        }
+                        IdleAction::Ping => Some((
+                            Ok(Event::default().event("ping").data("{}".to_string())),
+                            st,
+                        )),
+                        IdleAction::None => {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            Some((Ok(Event::default().comment("ping")), st))
+                        }
+                    }
                 }
                 Err(err) => {
                     st.done = true;
@@ -890,4 +917,31 @@ pub fn operator_routes(slot: AssistantRuntimeSlot) -> RouterContribution {
         .route("/admin/assistant/runs/{run_id}/abandon", post(abandon_run))
         .with_state(slot);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approval_required_is_not_a_terminal_sse_frame() {
+        let kind = AssistantRunEventKind::ApprovalRequired {
+            tool_call_key: "k".into(),
+            origin: forge_contracts::agent::ToolOrigin::BuiltIn { name: "x".into() },
+            effect: forge_contracts::capability::EffectClass::Mutating,
+            summary: "s".into(),
+            arguments_preview: json!({}),
+            expires_at_unix: 0,
+        };
+        assert!(!is_terminal_kind(&kind));
+    }
+
+    #[test]
+    fn idle_sse_emits_ping_then_stream_timeout() {
+        assert_eq!(idle_action(0), IdleAction::None);
+        assert_eq!(idle_action(74), IdleAction::None);
+        assert_eq!(idle_action(75), IdleAction::Ping);
+        assert_eq!(idle_action(4_499), IdleAction::None);
+        assert_eq!(idle_action(4_500), IdleAction::Timeout);
+    }
 }

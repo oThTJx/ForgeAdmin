@@ -244,12 +244,7 @@ impl AssistantTurnService {
         if let Some(ctid) = client_turn_id.as_deref() {
             if let Some(existing) = self
                 .store
-                .lookup_turn_dedupe(
-                    &scope_key,
-                    &authority.actor_user_id,
-                    &conversation_id,
-                    ctid,
-                )
+                .lookup_turn_dedupe(&scope_key, &authority.actor_user_id, &conversation_id, ctid)
                 .await?
             {
                 let status = self
@@ -328,10 +323,7 @@ impl AssistantTurnService {
         if !append_user {
             // Drop trailing assistant/tool rows so the model sees history ending
             // at the last user message (regenerate semantics).
-            while prior
-                .last()
-                .is_some_and(|m| m.role != AgentRole::User)
-            {
+            while prior.last().is_some_and(|m| m.role != AgentRole::User) {
                 prior.pop();
             }
         }
@@ -811,34 +803,32 @@ impl AssistantTurnService {
             };
 
             if let Some(kind) = terminal {
-                if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
-                    if let Some((_ver, final_state)) = self
+                if let Some((_ver, final_state)) = self
+                    .store
+                    .load_run_state(&actor_user_id, &scope_key, run_id)
+                    .await?
+                {
+                    let meta = AssistantRunMetadata::load_from(&final_state)
+                        .map_err(AssistantTurnError::Invalid)?;
+                    if let Some(mut thread) = self
                         .store
-                        .load_run_state(&actor_user_id, &scope_key, run_id)
+                        .load_thread(
+                            &actor_user_id,
+                            &scope_key,
+                            meta.audience,
+                            &final_state.conversation_id,
+                        )
                         .await?
                     {
-                        let meta = AssistantRunMetadata::load_from(&final_state)
-                            .map_err(AssistantTurnError::Invalid)?;
-                        if let Some(mut thread) = self
+                        let written = self
                             .store
-                            .load_thread(
-                                &actor_user_id,
-                                &scope_key,
-                                meta.audience,
-                                &final_state.conversation_id,
-                            )
-                            .await?
-                        {
-                            let written = self
-                                .store
-                                .commit_terminal(&mut thread, &final_state, kind.clone())
-                                .await?;
-                            if let Some(outcome) = terminal_outcome_label(&kind) {
-                                self.record_terminal_outcome(run_id, outcome, written);
-                            }
-                            if written {
-                                self.observe_cost_from_state(&final_state);
-                            }
+                            .commit_terminal(&mut thread, &final_state, kind.clone())
+                            .await?;
+                        if let Some(outcome) = terminal_outcome_label(&kind) {
+                            self.record_terminal_outcome(run_id, outcome, written);
+                        }
+                        if written {
+                            self.observe_cost_from_state(&final_state);
                         }
                     }
                 }

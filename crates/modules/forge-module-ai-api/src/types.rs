@@ -768,6 +768,7 @@ impl AiError {
 
 pub mod error_codes {
     pub const AI_INVALID_REQUEST: &str = "AI_INVALID_REQUEST";
+    pub const AI_VERSION_CONFLICT: &str = "AI_VERSION_CONFLICT";
     pub const AI_ROUTE_NOT_FOUND: &str = "AI_ROUTE_NOT_FOUND";
     pub const AI_ROUTE_KIND_MISMATCH: &str = "AI_ROUTE_KIND_MISMATCH";
     pub const AI_NO_ELIGIBLE_DEPLOYMENT: &str = "AI_NO_ELIGIBLE_DEPLOYMENT";

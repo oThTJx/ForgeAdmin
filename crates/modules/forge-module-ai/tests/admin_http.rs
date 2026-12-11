@@ -333,3 +333,48 @@ async fn write_emits_audit_without_secret_values() {
     let blob: String = entries.iter().map(|e| e.to_json().to_string()).collect();
     assert!(!blob.contains("super-secret-key"));
 }
+
+#[tokio::test]
+async fn route_put_requires_matching_if_match_and_returns_etag() {
+    let module = build(build_input()).unwrap();
+    let contrib = module.contribute().unwrap();
+    let router = contrib.protected_routes.router;
+    let user = user_with(&["ai.route.read", "ai.route.write"]);
+
+    let listed = router
+        .clone()
+        .oneshot(request_with_user(
+            "GET",
+            "/admin/ai/routes",
+            &user,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+    let body = json_body(listed).await;
+    let item = body["items"]
+        .as_array()
+        .and_then(|items| items.first())
+        .expect("seeded route");
+    let key = item["key"].as_str().expect("route key");
+    let uri = format!("/admin/ai/routes/{key}");
+
+    let mut stale = request_with_user("PUT", &uri, &user, Body::from(item.to_string()));
+    stale
+        .headers_mut()
+        .insert("if-match", "\"999999\"".parse().unwrap());
+    let res = router.clone().oneshot(stale).await.unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+
+    let version = item["version"].as_u64().expect("route version");
+    let mut ok = request_with_user("PUT", &uri, &user, Body::from(item.to_string()));
+    ok.headers_mut()
+        .insert("if-match", format!("\"{version}\"").parse().unwrap());
+    let res = router.oneshot(ok).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get("etag").and_then(|v| v.to_str().ok()),
+        Some(format!("\"{version}\"").as_str())
+    );
+}
