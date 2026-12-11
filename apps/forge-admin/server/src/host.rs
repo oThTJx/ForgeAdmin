@@ -308,7 +308,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 recipients: RecipientDirectorySlot(recipients),
                 suppressions: SuppressionStoreSlot(suppressions.clone()),
                 hub: RealtimeHubSlot(realtime_hub.clone()),
-                email: EmailTransportSlot(email_driver),
+                email: EmailTransportSlot(email_driver.clone()),
                 sms: SmsTransportSlot(sms_driver),
                 job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
                 idempotency: forge_module_messaging::IdempotencyStoreSlot(
@@ -822,6 +822,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 publisher,
                 suppressions,
                 audit: audit.clone(),
+                template_store: messaging_runtime.template_store.clone(),
+                email: email_driver.clone(),
+                optouts: messaging_runtime.optouts.clone(),
+                test_send_limiter: Arc::new(forge_module_messaging::TestSendLimiter::new()),
             }
         });
     let integrations_http =

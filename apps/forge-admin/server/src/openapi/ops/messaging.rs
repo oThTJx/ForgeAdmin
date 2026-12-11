@@ -269,4 +269,48 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .response("200", "text/plain ok"),
         )
+        .operation(
+            Method::POST,
+            "/admin/messaging/templates/{id}/preview",
+            protected(
+                "previewMessagingTemplate",
+                "Preview a messaging template",
+                "messaging",
+                "messaging.template.read",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/templates/{id}/test-send",
+            protected(
+                "testSendMessagingTemplate",
+                "Test-send a messaging template",
+                "messaging",
+                "messaging.template.test_send",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/optouts",
+            protected(
+                "listMessagingOptouts",
+                "List messaging opt-outs",
+                "messaging",
+                "messaging.optout.manage",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/optouts/{user_id}/{channel}/revoke",
+            protected(
+                "revokeMessagingOptout",
+                "Revoke a messaging opt-out",
+                "messaging",
+                "messaging.optout.manage",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
 }

@@ -43,12 +43,13 @@ pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
 pub use templates::{
     campaign_email_payload, campaign_email_payload_async, rendered_email_json, seed_templates,
-    MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
+    validate_template, MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
 };
 pub use routes::{
     protected_routes as messaging_protected_routes, public_route_catalog as messaging_public_route_catalog,
     public_routes as messaging_public_routes, require_audience_scope, MessagingHttpState,
     MessagingPublicState, SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
+    TestSendLimiter,
 };
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
@@ -72,10 +73,13 @@ pub use templates::PgTemplateStore;
 pub use unsubscribe::PgOptoutStore;
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec,
-    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
+    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
+    MigrationFragment, PermissionContribution, ResourceDataProvider, ResourceProviderContribution,
+    TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_data::{Executor, SharedExecutor};
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
@@ -88,6 +92,26 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = forge_module_messaging_api::MODULE_ID;
+pub const TEMPLATES_RESOURCE_ID: &str = "messaging.templates";
+
+const TEMPLATES_COLUMNS: &[&str] = &[
+    "id",
+    "template_key",
+    "channel",
+    "locale",
+    "category",
+    "intent",
+    "subject",
+    "text_body",
+    "html_body",
+    "variables",
+    "sms_mapping",
+    "enabled",
+    "version",
+    "updated_by",
+    "updated_at",
+    "created_at",
+];
 
 /// Escape LIKE/ILIKE wildcards so operator search stays literal.
 pub(crate) fn escape_like_pattern(raw: &str) -> String {
@@ -164,6 +188,10 @@ fn permission_codes() -> Vec<&'static str> {
         "messaging.campaign.audience_all",
         "messaging.delivery.read",
         "messaging.suppression.manage",
+        "messaging.template.read",
+        "messaging.template.manage",
+        "messaging.template.test_send",
+        "messaging.optout.manage",
     ]
 }
 
@@ -280,7 +308,71 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             1,
             MODULE_ID,
         ),
+        MenuSeed {
+            id: "ops.messaging.templates".into(),
+            parent_id: Some("ops.messaging".into()),
+            title: "模板".into(),
+            title_i18n: i18n_map("模板", "Templates"),
+            path: Some("/ops/messaging/templates".into()),
+            component_key: Some("ops.messaging.templates".into()),
+            permission: Some("messaging.template.read".into()),
+            menu_type: "menu".into(),
+            sort: 4,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:file-text-line".into()),
+            ..MenuSeed::default()
+        },
+        button_seed(
+            "ops.messaging.templates",
+            "messaging.template.manage",
+            "管理模板",
+            "Manage templates",
+            1,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.templates",
+            "messaging.template.test_send",
+            "测试发送",
+            "Test send",
+            2,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.templates",
+            "messaging.optout.manage",
+            "管理退订",
+            "Manage opt-outs",
+            3,
+            MODULE_ID,
+        ),
     ]
+}
+
+pub fn templates_resource_definition() -> AdminResourceSpec {
+    AdminResourceSpec::new(TEMPLATES_RESOURCE_ID, "messaging.template.read")
+        .owner(MODULE_ID)
+        .entries(["admin"])
+        .optimistic_lock("version")
+        .require_audit()
+        .action(AdminActionSpec::record("create").permission("messaging.template.manage"))
+        .action(AdminActionSpec::record("update").permission("messaging.template.manage"))
+        .action(AdminActionSpec::record("delete").permission("messaging.template.manage"))
+        .field(AdminFieldSpec::text("id").required().read_only())
+        .field(AdminFieldSpec::text("template_key").required())
+        .field(AdminFieldSpec::text("channel").required())
+        .field(AdminFieldSpec::text("locale").required())
+        .field(AdminFieldSpec::text("category").required())
+        .field(AdminFieldSpec::text("intent").required())
+        .field(AdminFieldSpec::text("subject"))
+        .field(AdminFieldSpec::text("text_body").required())
+        .field(AdminFieldSpec::text("html_body"))
+        .field(AdminFieldSpec::json("variables"))
+        .field(AdminFieldSpec::json("sms_mapping"))
+        .field(AdminFieldSpec::bool("enabled"))
+        .field(AdminFieldSpec::text("updated_by").read_only())
+        .field(AdminFieldSpec::int("updated_at").read_only())
+        .field(AdminFieldSpec::int("created_at").read_only())
 }
 
 pub fn resource_definitions() -> Vec<AdminResourceSpec> {
@@ -309,7 +401,26 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("status").read_only())
         .field(AdminFieldSpec::text("error").read_only())
         .field(AdminFieldSpec::int("attempts").read_only());
-    vec![inbox, campaigns, deliveries]
+    vec![inbox, campaigns, deliveries, templates_resource_definition()]
+}
+
+pub fn build_templates_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
+    Arc::new(
+        TableResourceProvider::new(
+            db,
+            "messaging_templates",
+            "id",
+            TEMPLATES_COLUMNS.iter().copied(),
+        )
+        .with_column_types([
+            ("variables", ColumnType::Json),
+            ("sms_mapping", ColumnType::Json),
+            ("enabled", ColumnType::Bool),
+            ("version", ColumnType::Int),
+            ("updated_at", ColumnType::Int),
+            ("created_at", ColumnType::Int),
+        ]),
+    )
 }
 
 pub struct MessagingModule {
@@ -326,6 +437,7 @@ pub struct MessagingModule {
     email: Arc<dyn EmailTransport>,
     #[allow(dead_code)]
     sms: Arc<dyn SmsTransport>,
+    executor: Option<Arc<dyn Executor>>,
 }
 
 impl MessagingModule {
@@ -362,6 +474,7 @@ impl MessagingModule {
             Arc::new(MemoryIdempotencyStore::new()),
             Arc::new(MemoryRecipientSnapshotStore::new()),
             Arc::new(TemplateService::seeded_memory()),
+            None,
         )
     }
 
@@ -379,6 +492,7 @@ impl MessagingModule {
         idempotency: Arc<dyn IdempotencyStore>,
         snapshot: Arc<dyn RecipientSnapshotStore>,
         templates: Arc<dyn forge_module_messaging_api::TemplateCatalog>,
+        executor: Option<Arc<dyn Executor>>,
     ) -> Self {
         let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
             inbox: inbox.clone(),
@@ -403,6 +517,7 @@ impl MessagingModule {
             idempotency,
             email,
             sms,
+            executor,
         }
     }
 }
@@ -420,6 +535,7 @@ pub fn build(
     idempotency: IdempotencyStoreSlot,
     snapshot: RecipientSnapshotStoreSlot,
     templates: TemplateCatalogSlot,
+    executor: SharedExecutor,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(MessagingModule::from_deps(
         inbox.0,
@@ -434,6 +550,7 @@ pub fn build(
         idempotency.0,
         snapshot.0,
         templates.0,
+        Some(executor.0),
     )))
 }
 
@@ -459,11 +576,22 @@ impl Module for MessagingModule {
 
 impl ContributedModule for MessagingModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let providers = self
+            .executor
+            .as_ref()
+            .map(|db| {
+                ResourceProviderContribution::single(
+                    TEMPLATES_RESOURCE_ID,
+                    build_templates_provider(db.clone()),
+                )
+            })
+            .unwrap_or_default();
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
+            providers,
             jobs: {
                 let mut jobs = JobHandlerContribution::single(
                     jobs::deliver_definition(),

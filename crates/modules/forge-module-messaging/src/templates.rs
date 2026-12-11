@@ -3,7 +3,7 @@
 use crate::render::render_template;
 use forge_module_messaging_api::{
     ApiError, Channel, MessageCategory, MessageIntent, MessageLocale, MessageTemplate,
-    RenderedMessage, TemplateCatalog, TemplateFuture,
+    RenderedMessage, SmsOptOut, TemplateCatalog, TemplateFuture,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -43,6 +43,7 @@ pub trait TemplateStore: Send + Sync {
         channel: Channel,
         locale: MessageLocale,
     ) -> TemplateStoreFuture<'a, Option<MessageTemplate>>;
+    fn get_by_id<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, Option<MessageTemplate>>;
     fn list<'a>(&'a self) -> TemplateStoreFuture<'a, Vec<MessageTemplate>>;
     fn upsert<'a>(&'a self, row: MessageTemplate) -> TemplateStoreFuture<'a, MessageTemplate>;
     fn delete<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, bool>;
@@ -84,6 +85,17 @@ impl TemplateStore for MemoryTemplateStore {
         Box::pin(async move { Ok(found) })
     }
 
+    fn get_by_id<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
+        let found = self
+            .rows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|row| row.id == id)
+            .cloned();
+        Box::pin(async move { Ok(found) })
+    }
+
     fn list<'a>(&'a self) -> TemplateStoreFuture<'a, Vec<MessageTemplate>> {
         let rows = self.rows.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Box::pin(async move { Ok(rows) })
@@ -121,6 +133,48 @@ impl TemplateService {
     pub fn seeded_memory() -> Self {
         Self::new(std::sync::Arc::new(MemoryTemplateStore::seeded()))
     }
+
+    pub fn store(&self) -> &std::sync::Arc<dyn TemplateStore> {
+        &self.store
+    }
+}
+
+/// Structural checks before preview / test-send (and Admin write gates).
+pub fn validate_template(template: &MessageTemplate) -> Result<(), ApiError> {
+    if template.html_body.as_ref().is_some_and(|h| !h.trim().is_empty())
+        && template.text_body.trim().is_empty()
+    {
+        return Err(ApiError::Invalid(
+            "html_body requires a non-empty text_body".into(),
+        ));
+    }
+    if template.intent.is_marketing() && template.channel == Channel::Email {
+        if !template.variables.iter().any(|v| v == "unsubscribe_url") {
+            return Err(ApiError::Invalid(
+                "marketing email templates require unsubscribe_url variable".into(),
+            ));
+        }
+    }
+    if template.intent.is_marketing() && template.channel == Channel::Sms {
+        let Some(mapping) = template.sms_mapping.as_ref() else {
+            return Err(ApiError::Invalid(
+                "marketing SMS templates require sms_mapping".into(),
+            ));
+        };
+        if mapping.opt_out.is_none() {
+            return Err(ApiError::Invalid(
+                "marketing SMS mapping requires opt_out (Link or CarrierKeyword)".into(),
+            ));
+        }
+        if let Some(SmsOptOut::Link { param_key }) = &mapping.opt_out {
+            if param_key.trim().is_empty() {
+                return Err(ApiError::Invalid(
+                    "marketing SMS Link opt_out requires param_key".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl TemplateCatalog for TemplateService {
@@ -491,6 +545,24 @@ mod pg {
                 .bind(key)
                 .bind(channel_str(channel))
                 .bind(locale.as_str())
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(row.and_then(map_row))
+            })
+        }
+
+        fn get_by_id<'a>(
+            &'a self,
+            id: &'a str,
+        ) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
+            Box::pin(async move {
+                let row = sqlx::query_as::<_, Row>(
+                    "SELECT id, template_key, channel, locale, category, intent, subject,
+                            text_body, html_body, variables, sms_mapping, enabled, version
+                     FROM messaging_templates WHERE id = $1",
+                )
+                .bind(id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

@@ -11,9 +11,9 @@ use forge_auth::{AuthSession, CurrentUser, SessionRecord, UserAccount, UserStatu
 use forge_kernel::core::{AttrMap, Identity};
 use forge_module_messaging::{
     messaging_protected_routes, CampaignRecord, CampaignStore, DeliveryRecord,
-    EmptyRecipientDirectory, InboxRecord, InboxStore,
-    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingHttpState,
-    MessagingService, RealtimeHub, StaticAudienceResolver,
+    EmptyRecipientDirectory, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore,
+    MemoryOptoutStore, MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
+    StaticAudienceResolver, TemplateService, TestSendLimiter,
 };
 use forge_module_messaging_api::MessagePublisher;
 use serde_json::{json, Value};
@@ -63,6 +63,7 @@ struct Harness {
     inbox: Arc<MemoryInboxStore>,
     campaigns: Arc<MemoryCampaignStore>,
     audit: Arc<MemoryAuditLog>,
+    template_store: Arc<dyn forge_module_messaging::TemplateStore>,
     router: axum::Router,
 }
 
@@ -84,18 +85,24 @@ fn harness() -> Harness {
         Arc::new(support::TestEmailTransport),
         Arc::new(support::TestSmsTransport),
     ));
+    let template_service = Arc::new(TemplateService::seeded_memory());
     let state = MessagingHttpState {
         inbox: inbox.clone(),
         campaigns: campaigns.clone(),
         publisher,
         suppressions,
         audit: audit.clone() as SharedAudit,
+        template_store: template_service.store().clone(),
+        email: Arc::new(support::TestEmailTransport),
+        optouts: Arc::new(MemoryOptoutStore::new()),
+        test_send_limiter: Arc::new(TestSendLimiter::new()),
     };
     let router = messaging_protected_routes(state).router;
     Harness {
         inbox,
         campaigns,
         audit,
+        template_store: template_service.store().clone(),
         router,
     }
 }
@@ -425,4 +432,100 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn preview_and_test_send_are_gated() {
+    let h = harness();
+    let templates = h.template_store.list().await.unwrap();
+    let email = templates
+        .into_iter()
+        .find(|t| t.channel == forge_module_messaging_api::Channel::Email)
+        .expect("seeded email template");
+    let uri = format!("/admin/messaging/templates/{}/preview", email.id);
+    let denied = user_with(&["messaging.campaign.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "POST",
+            &uri,
+            Some(&denied),
+            json!({ "variables": { "code": "1", "ttl_minutes": "5" } }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    let reader = user_with(&["messaging.template.read"]);
+    let mut vars = json!({ "variables": {} });
+    for key in &email.variables {
+        vars["variables"][key] = json!("x");
+    }
+    let res = h
+        .router
+        .clone()
+        .oneshot(request("POST", &uri, Some(&reader), vars.clone()))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let send_uri = format!("/admin/messaging/templates/{}/test-send", email.id);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "POST",
+            &send_uri,
+            Some(&reader),
+            json!({
+                "destination": "ops@example.com",
+                "variables": vars["variables"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+    let sender = user_with(&["messaging.template.test_send"]);
+    for _ in 0..5 {
+        let res = h
+            .router
+            .clone()
+            .oneshot(request(
+                "POST",
+                &send_uri,
+                Some(&sender),
+                json!({
+                    "destination": "ops@example.com",
+                    "variables": vars["variables"],
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "POST",
+            &send_uri,
+            Some(&sender),
+            json!({
+                "destination": "ops@example.com",
+                "variables": vars["variables"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[test]
+fn templates_resource_is_audited_and_versioned() {
+    let spec = forge_module_messaging::templates_resource_definition();
+    assert_eq!(spec.id, "messaging.templates");
+    assert_eq!(spec.version_field.as_deref(), Some("version"));
+    assert!(spec.capabilities.audit);
 }

@@ -2,7 +2,8 @@
 
 use forge_data_postgres::PgDatabase;
 use forge_module_messaging::{
-    MessagingPolicy, OptoutStore, PgTemplateStore, TemplateService, UnsubscribeSigner,
+    MessagingPolicy, OptoutStore, PgTemplateStore, TemplateService, TemplateStore,
+    UnsubscribeSigner,
 };
 use forge_module_messaging_api::TemplateCatalog;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct MessagingRuntime {
     pub templates: Arc<dyn TemplateCatalog>,
+    pub template_store: Arc<dyn TemplateStore>,
     pub policy: Option<Arc<MessagingPolicy>>,
     pub optouts: Arc<dyn OptoutStore>,
     pub signer: Option<Arc<UnsubscribeSigner>>,
@@ -22,9 +24,11 @@ impl MessagingRuntime {
         signer: Option<Arc<UnsubscribeSigner>>,
         optouts: Arc<dyn OptoutStore>,
     ) -> Self {
-        let store = Arc::new(PgTemplateStore::new(db.clone()));
+        let store: Arc<dyn TemplateStore> = Arc::new(PgTemplateStore::new(db.clone()));
+        let service = Arc::new(TemplateService::new(store.clone()));
         Self {
-            templates: Arc::new(TemplateService::new(store)),
+            templates: service,
+            template_store: store,
             policy: Some(Arc::new(MessagingPolicy::new(signer.clone(), optouts.clone()))),
             optouts,
             signer,
@@ -32,10 +36,12 @@ impl MessagingRuntime {
     }
 
     pub fn seeded_memory() -> Self {
+        let service = Arc::new(TemplateService::seeded_memory());
         let optouts: Arc<dyn OptoutStore> =
             Arc::new(forge_module_messaging::MemoryOptoutStore::new());
         Self {
-            templates: Arc::new(TemplateService::seeded_memory()),
+            template_store: service.store().clone(),
+            templates: service,
             policy: Some(Arc::new(MessagingPolicy::new(None, optouts.clone()))),
             optouts,
             signer: None,
