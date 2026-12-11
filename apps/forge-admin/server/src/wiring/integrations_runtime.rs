@@ -9,8 +9,8 @@ use forge_messaging_smtp::SmtpEmailTransport;
 use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{
-    EmailTransport, SmsMessage, SmsTransport, VerificationChannel, VerificationDelivery,
-    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
+    EmailTransport, SmsMessage, SmsTransport, TemplateCatalog, VerificationChannel,
+    VerificationDelivery, VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use forge_secret::SecretStore;
 use forge_storage::ObjectStoreRegistry;
@@ -29,6 +29,7 @@ pub struct IntegrationsRuntime {
     pub objects: Arc<ObjectStoreRegistry>,
     pub storage_defaults: StorageRuntimeDefaults,
     pub secrets: Arc<dyn SecretStore>,
+    pub templates: Arc<dyn TemplateCatalog>,
 }
 
 impl IntegrationsRuntime {
@@ -38,6 +39,7 @@ impl IntegrationsRuntime {
         sms: Arc<dyn SmsTransport>,
         storage_defaults: StorageRuntimeDefaults,
         objects: Arc<ObjectStoreRegistry>,
+        templates: Arc<dyn TemplateCatalog>,
     ) -> Arc<Self> {
         Self::with_secrets(
             store,
@@ -46,6 +48,7 @@ impl IntegrationsRuntime {
             storage_defaults,
             objects,
             empty_platform_secrets(),
+            templates,
         )
     }
 
@@ -56,6 +59,7 @@ impl IntegrationsRuntime {
         storage_defaults: StorageRuntimeDefaults,
         objects: Arc<ObjectStoreRegistry>,
         secrets: Arc<dyn SecretStore>,
+        templates: Arc<dyn TemplateCatalog>,
     ) -> Arc<Self> {
         Self::with_verification_secrets(
             store,
@@ -72,6 +76,7 @@ impl IntegrationsRuntime {
             storage_defaults,
             objects,
             secrets,
+            templates,
         )
     }
 
@@ -85,6 +90,7 @@ impl IntegrationsRuntime {
         storage_defaults: StorageRuntimeDefaults,
         objects: Arc<ObjectStoreRegistry>,
         secrets: Arc<dyn SecretStore>,
+        templates: Arc<dyn TemplateCatalog>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store,
@@ -95,6 +101,7 @@ impl IntegrationsRuntime {
             objects,
             storage_defaults,
             secrets,
+            templates,
         })
     }
 
@@ -197,7 +204,7 @@ impl IntegrationsRuntime {
         match provider_key {
             "smtp" => {
                 let config = smtp_from_row(&row.config_json, &self.store, provider_key).await?;
-                let transport = SmtpEmailTransport::shared(&config)
+                let transport = SmtpEmailTransport::shared(&config, self.templates.clone())
                     .map_err(|error| format!("smtp apply: {error}"))?;
                 self.email.replace(transport.clone());
                 self.email_verification.replace(transport);

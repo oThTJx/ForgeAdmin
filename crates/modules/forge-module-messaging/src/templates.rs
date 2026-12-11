@@ -183,9 +183,9 @@ pub fn seed_templates() -> Vec<MessageTemplate> {
                 "<p>您的验证码是 <strong>{{code}}</strong>，{{ttl_minutes}} 分钟内有效。</p>",
             ),
             MessageLocale::En => (
-                "Code {{code}}",
-                "Your verification code is {{code}}. It expires in {{ttl_minutes}} minutes.",
-                "<p>Your verification code is <strong>{{code}}</strong>. It expires in {{ttl_minutes}} minutes.</p>",
+                "Your Forge verification code",
+                "Your Forge verification code is {{code}}. It expires in {{ttl_minutes}} minutes.",
+                "<p>Your Forge verification code is <strong>{{code}}</strong>. It expires in {{ttl_minutes}} minutes.</p>",
             ),
         };
         rows.push(tpl(

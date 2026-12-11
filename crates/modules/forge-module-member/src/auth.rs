@@ -164,6 +164,8 @@ async fn me(
 struct VerificationSendIn {
     channel: VerificationChannel,
     destination: String,
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 async fn verification_send(
@@ -174,9 +176,15 @@ async fn verification_send(
     Json(body): Json<VerificationSendIn>,
 ) -> Result<Json<Value>, WebError> {
     let ip = client_address.resolve(&headers, peer);
+    let locale = match body.locale.as_deref() {
+        None | Some("") => forge_module_messaging_api::MessageLocale::default(),
+        Some(raw) => forge_module_messaging_api::MessageLocale::parse(raw).ok_or_else(|| {
+            WebError::BadRequest(format!("unknown locale '{raw}' (expected zh|en)"))
+        })?,
+    };
     let result = verification
         .0
-        .send(body.channel, &body.destination, &ip)
+        .send(body.channel, &body.destination, &ip, locale)
         .await
         .map_err(verification_web_error)?;
     Ok(Json(json!({

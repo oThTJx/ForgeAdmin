@@ -2039,6 +2039,7 @@ dependencies = [
 name = "forge-messaging-smtp"
 version = "0.1.0"
 dependencies = [
+ "forge-module-messaging",
  "forge-module-messaging-api",
  "lettre",
  "tokio",

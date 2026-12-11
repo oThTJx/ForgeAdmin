@@ -37,6 +37,7 @@ fn harness() -> (
         defaults,
         registry,
         empty_platform_secrets(),
+        Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
     );
     (runtime, store, root)
 }

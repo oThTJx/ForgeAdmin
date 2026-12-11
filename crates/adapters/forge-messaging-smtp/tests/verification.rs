@@ -1,7 +1,9 @@
 use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
 use forge_module_messaging_api::{
-    EmailMessage, ListUnsubscribe, SendErrorClass,
+    EmailMessage, ListUnsubscribe, MessageLocale, SendErrorClass, VerificationChannel,
+    VerificationRequest,
 };
+use std::sync::Arc;
 use std::time::Duration;
 
 fn transport() -> SmtpEmailTransport {
@@ -17,7 +19,33 @@ fn transport() -> SmtpEmailTransport {
         connection_timeout: Duration::from_secs(10),
         timeout: Duration::from_secs(20),
     };
-    SmtpEmailTransport::try_new(&config).unwrap()
+    let templates = Arc::new(forge_module_messaging::TemplateService::seeded_memory());
+    SmtpEmailTransport::try_new(&config, templates).unwrap()
+}
+
+fn req(locale: MessageLocale, code: &str) -> VerificationRequest {
+    VerificationRequest {
+        channel: VerificationChannel::Email,
+        challenge_key: "c1".into(),
+        destination: "member@example.com".into(),
+        code: code.into(),
+        expires_in_secs: 300,
+        locale,
+    }
+}
+
+#[tokio::test]
+async fn verification_mail_is_localized_html_text() {
+    let t = transport();
+    let s = String::from_utf8(
+        t.build_verification_message(&req(MessageLocale::En, "123456"))
+            .await
+            .unwrap()
+            .formatted(),
+    )
+    .unwrap();
+    assert!(s.contains("Your Forge verification code"));
+    assert!(s.contains("text/html"));
 }
 
 fn base() -> EmailMessage {
@@ -84,7 +112,8 @@ fn smtp_config_has_bounded_timeouts_and_optional_reply_to() {
         connection_timeout: Duration::from_secs(10),
         timeout: Duration::from_secs(20),
     };
-    assert!(SmtpEmailTransport::try_new(&config).is_ok());
+    let templates = Arc::new(forge_module_messaging::TemplateService::seeded_memory());
+    assert!(SmtpEmailTransport::try_new(&config, templates).is_ok());
 }
 
 #[test]

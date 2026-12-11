@@ -84,6 +84,7 @@ impl VerificationService {
         channel: VerificationChannel,
         raw_destination: &str,
         client_ip: &str,
+        locale: forge_module_messaging_api::MessageLocale,
     ) -> Result<VerificationSendResult, VerificationServiceError> {
         let destination =
             VerificationDestination::parse(channel, raw_destination).map_err(service_error)?;
@@ -137,7 +138,7 @@ impl VerificationService {
             destination: destination.normalized().to_string(),
             code,
             expires_in_secs: 300,
-            locale: forge_module_messaging_api::MessageLocale::default(),
+            locale,
         };
         let receipt = match self.delivery(channel).send(&request).await {
             Ok(receipt) => receipt,
