@@ -318,10 +318,7 @@ impl JobWorker {
             finished_at: None,
             duration_ms: None,
             error: None,
-            trace_id: envelope
-                .trace_context
-                .as_ref()
-                .map(|t| t.trace_id.clone()),
+            trace_id: envelope.trace_context.as_ref().map(|t| t.trace_id.clone()),
             schedule_id: envelope.schedule_id.clone(),
         };
         if let Err(err) = store.start(run).await {
@@ -516,7 +513,7 @@ impl JobWorker {
                         "job timeout"
                     );
                     return self
-                        .record_failure(claim, envelope, &registered.def, message)
+                        .record_failure(claim, envelope, &registered.def, deliveries, message)
                         .await;
                 }
             },
@@ -593,7 +590,7 @@ impl JobWorker {
                     error = %message,
                     "job failed"
                 );
-                self.record_failure(claim, envelope, &registered.def, message)
+                self.record_failure(claim, envelope, &registered.def, deliveries, message)
                     .await
             }
             Some(Err(panic)) => {
@@ -608,7 +605,7 @@ impl JobWorker {
                     error = %message,
                     "job panicked; worker stays alive"
                 );
-                self.record_failure(claim, envelope, &registered.def, message)
+                self.record_failure(claim, envelope, &registered.def, deliveries, message)
                     .await
             }
             None => {
@@ -627,6 +624,7 @@ impl JobWorker {
         claim: Claim,
         envelope: JobEnvelope,
         def: &JobDefinition,
+        deliveries: u32,
         message: String,
     ) -> JobOutcome {
         let retry = def.retryable && envelope.attempt < def.max_attempts;
@@ -643,7 +641,7 @@ impl JobWorker {
             job = %envelope.name,
             schedule_id = %envelope.schedule_id.as_deref().unwrap_or_default(),
             attempt = envelope.attempt,
-            deliveries = envelope.deliveries,
+            deliveries,
             retry,
             error = %message,
             "job failure recorded"

@@ -69,7 +69,9 @@ async fn list_runs(
         })
         .await
         .map_err(|e| WebError::Internal(e.to_string()))?;
-    Ok(Json(json!({ "data": { "total": list.total, "items": list.items } })))
+    Ok(Json(
+        json!({ "data": { "total": list.total, "items": list.items } }),
+    ))
 }
 
 async fn get_run(
@@ -339,11 +341,6 @@ async fn list_schedules(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.access")?;
     let rows = admin.schedules.list().await.map_err(WebError::Internal)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let _ = now;
     let data: Vec<Value> = rows.into_iter().map(|s| schedule_json(&s)).collect();
     let total = data.len();
     Ok(Json(json!({ "data": data, "total": total })))

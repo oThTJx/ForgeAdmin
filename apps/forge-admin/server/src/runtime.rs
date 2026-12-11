@@ -234,6 +234,10 @@ pub(crate) async fn process_schedule_tick(
                     .await
                 {
                     tracing::error!(schedule_id = %spec.id, error = %error, "schedule advance failed");
+                    let _ = schedule_store.release_due(&spec.id, &due.lease_token).await;
+                    let _ = schedule_store
+                        .record_error(&spec.id, &format!("advance failed: {error}"))
+                        .await;
                     job_admin.push_scheduler_failure(
                         spec.id.clone(),
                         format!("advance failed: {error}"),
@@ -341,7 +345,12 @@ mod scheduler_tests {
         let mut spec = schedule("every-minute", true);
         spec.next_fire_at_unix = Some(now);
         store.save(spec).await.unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 1);
@@ -359,7 +368,12 @@ mod scheduler_tests {
         let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
         let store = Arc::new(MemoryScheduleStore::new());
         store.save(schedule("paused", false)).await.unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, 1_704_067_230).await);
         assert_eq!(queue.len().await.unwrap(), 0);
@@ -397,7 +411,12 @@ mod scheduler_tests {
     async fn list_failure_is_visible_and_forces_retry() {
         let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
         let store = Arc::new(FailingStore);
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(
             !process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, 1_704_067_230).await,
@@ -465,7 +484,12 @@ mod scheduler_tests {
             .save(due_spec("missed", now - 180, MisfirePolicy::CatchUpOnce))
             .await
             .unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 1);
@@ -484,7 +508,12 @@ mod scheduler_tests {
             .save(due_spec("skip", now - 180, MisfirePolicy::Skip))
             .await
             .unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 0);
@@ -529,7 +558,12 @@ mod scheduler_tests {
         spec.cron = "not a cron".into();
         spec.next_fire_at_unix = Some(now);
         store.save(spec).await.unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 0);
@@ -547,7 +581,12 @@ mod scheduler_tests {
             .save(due_spec("refire", now, MisfirePolicy::CatchUpOnce))
             .await
             .unwrap();
-        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 1);
@@ -569,8 +608,12 @@ mod scheduler_tests {
             .await
             .unwrap();
         let replica_b = store.clone();
-        let admin_a =
-            JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone(), Arc::new(MemoryJobRunStore::new()));
+        let admin_a = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+            Arc::new(MemoryJobRunStore::new()),
+        );
         let admin_b = JobAdminState::new(
             queue.clone(),
             Arc::new(JobRegistry::new()),

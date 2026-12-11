@@ -614,10 +614,7 @@ impl JobQueue for PgJobQueue {
             .fetch_optional(self.db.pool())
             .await
             .map_err(map_sqlx)?;
-            Ok(age
-                .and_then(|(v,)| v)
-                .unwrap_or(0.0)
-                .max(0.0))
+            Ok(age.and_then(|(v,)| v).unwrap_or(0.0).max(0.0))
         })
     }
 
@@ -738,6 +735,7 @@ impl PgJobRunStore {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors the explicit SQL column order
     fn map_row(
         id: String,
         job_id: String,
@@ -761,9 +759,8 @@ impl PgJobRunStore {
             attempt: attempt as u32,
             delivery: delivery as u32,
             worker_id,
-            status: JobRunStatus::parse(&status).ok_or_else(|| {
-                JobError::Message(format!("unknown job run status: {status}"))
-            })?,
+            status: JobRunStatus::parse(&status)
+                .ok_or_else(|| JobError::Message(format!("unknown job run status: {status}")))?,
             scheduled_for: scheduled_for.map(|v| v as u64),
             started_at: started_at as u64,
             finished_at: finished_at.map(|v| v as u64),

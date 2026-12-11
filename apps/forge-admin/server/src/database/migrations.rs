@@ -119,6 +119,12 @@ CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
 DROP TABLE IF EXISTS forge_job_schedule_fires;
 "#;
 
+const JOBS_SCHEDULE_REBASELINE_SQL: &str = r#"
+ALTER TABLE forge_job_schedules
+  ADD COLUMN IF NOT EXISTS needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE;
+UPDATE forge_job_schedules SET needs_rebaseline = TRUE;
+"#;
+
 const JOBS_RUN_HISTORY_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_job_runs (
     id TEXT PRIMARY KEY,
@@ -284,10 +290,11 @@ fn host_migrations() -> Vec<Migration> {
             "jobs-durable-schedules",
             JOBS_DURABLE_SCHEDULES_SQL.to_string(),
         ),
+        Migration::new(27, "jobs-run-history", JOBS_RUN_HISTORY_SQL.to_string()),
         Migration::new(
-            27,
-            "jobs-run-history",
-            JOBS_RUN_HISTORY_SQL.to_string(),
+            28,
+            "jobs-schedule-rebaseline-marker",
+            JOBS_SCHEDULE_REBASELINE_SQL.to_string(),
         ),
     ];
     migrations
@@ -414,9 +421,9 @@ mod tests {
         assert_eq!(versions, sorted, "host versions must ascend and be unique");
 
         let last = migrations.last().expect("host ledger is never empty");
-        assert_eq!(last.version, 27);
-        assert_eq!(last.name, "jobs-run-history");
-        assert!(last.up_sql.contains("CREATE TABLE IF NOT EXISTS forge_job_runs"));
+        assert_eq!(last.version, 28);
+        assert_eq!(last.name, "jobs-schedule-rebaseline-marker");
+        assert!(last.up_sql.contains("needs_rebaseline BOOLEAN"));
 
         let schedules = migrations
             .iter()
@@ -426,6 +433,12 @@ mod tests {
         assert!(schedules
             .up_sql
             .contains("DROP TABLE IF EXISTS forge_job_schedule_fires"));
+
+        let run_history = migrations
+            .iter()
+            .find(|m| m.version == 27)
+            .expect("migration 27 must stay in the ledger");
+        assert_eq!(run_history.name, "jobs-run-history");
 
         let frozen = migrations
             .iter()
@@ -611,6 +624,7 @@ mod db_tests {
             "leased_until",
             "lease_token",
             "misfire_policy",
+            "needs_rebaseline",
         ] {
             let exists: bool = sqlx::query_scalar(
                 "SELECT EXISTS (

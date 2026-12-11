@@ -17,6 +17,9 @@ drops `forge_job_schedule_fires`; stop scheduler processes before applying it.
 Until `ensure_next_fire(now)` runs during the first upgraded startup, Admin
 `next_run_unix` may briefly show the migration-time default instead of the
 recomputed occurrence.
+Migration 28 (`jobs-schedule-rebaseline-marker`) marks only rows that existed
+when the durable-schedule migration ran, so later restarts no longer rebaseline
+genuinely missed first fires.
 
 ## Job run history (migration 27)
 

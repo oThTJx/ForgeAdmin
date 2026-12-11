@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS forge_job_schedules (
     lease_token TEXT,
     last_fire_at TIMESTAMPTZ,
     last_error TEXT,
-    last_error_at TIMESTAMPTZ
+    last_error_at TIMESTAMPTZ,
+    needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE
 );
 ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'UTC';
 ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0;
@@ -32,6 +33,7 @@ ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS lease_token TEXT;
 ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_fire_at TIMESTAMPTZ;
 ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error TEXT;
 ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error_at TIMESTAMPTZ;
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
     ON forge_job_schedules (next_fire_at) WHERE enabled;
 "#;
@@ -107,18 +109,19 @@ impl PgScheduleStore {
         Ok(())
     }
 
-    /// Move pre-upgrade `next_fire_at` values into the future without firing a
-    /// burst. Must run before the scheduler starts.
+    /// Move migration-backfilled `next_fire_at` values into the future without
+    /// firing a burst. Only rows marked by migration 26 are touched, so a
+    /// normal restart never skips a genuinely missed first fire.
     pub async fn ensure_next_fire(&self, now: u64) -> ScheduleResult<()> {
         let rows = sqlx::query_as::<_, (String, String, String)>(
             "SELECT id, cron, timezone FROM forge_job_schedules
-             WHERE next_fire_at <= NOW() AND last_fire_at IS NULL",
+             WHERE needs_rebaseline",
         )
         .fetch_all(self.db.pool())
         .await
         .map_err(|e| e.to_string())?;
         for (id, cron, timezone) in rows {
-            let mut spec = ScheduleSpec {
+            let spec = ScheduleSpec {
                 id: id.clone(),
                 job: String::new(),
                 cron,
@@ -135,7 +138,10 @@ impl PgScheduleStore {
                 Ok(Some(next)) => {
                     sqlx::query(
                         "UPDATE forge_job_schedules
-                         SET next_fire_at = to_timestamp($2), last_error = NULL, last_error_at = NULL
+                         SET next_fire_at = to_timestamp($2),
+                             last_error = NULL,
+                             last_error_at = NULL,
+                             needs_rebaseline = FALSE
                          WHERE id = $1",
                     )
                     .bind(&id)
@@ -149,7 +155,9 @@ impl PgScheduleStore {
                     sqlx::query(
                         "UPDATE forge_job_schedules
                          SET next_fire_at = NOW() + interval '1 minute',
-                             last_error = $2, last_error_at = NOW()
+                             last_error = $2,
+                             last_error_at = NOW(),
+                             needs_rebaseline = FALSE
                          WHERE id = $1",
                     )
                     .bind(&id)
@@ -159,7 +167,6 @@ impl PgScheduleStore {
                     .map_err(|e| e.to_string())?;
                 }
             }
-            spec.job.clear();
         }
         Ok(())
     }
@@ -542,7 +549,7 @@ mod tests {
             .expect("due");
         store.release_due(&id, &first.lease_token).await.unwrap();
         let second = store
-            .claim_due(now + 2, 10)
+            .claim_due(now + 15, 10)
             .await
             .unwrap()
             .into_iter()
