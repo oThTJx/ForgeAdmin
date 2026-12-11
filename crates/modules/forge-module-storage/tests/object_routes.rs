@@ -22,7 +22,7 @@ use http::StatusCode;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use support::{body_bytes, body_json, call, storage_app};
+use support::{body_bytes, body_json, call, storage_app, storage_app_with_tenant};
 
 #[derive(Default)]
 struct FakeObjectStore {
@@ -219,6 +219,16 @@ async fn fixture() -> Fixture {
 }
 
 fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord {
+    record_in("default", id, key, provider, fingerprint)
+}
+
+fn record_in(
+    tenant: &str,
+    id: &str,
+    key: &str,
+    provider: &str,
+    fingerprint: &str,
+) -> FileRecord {
     FileRecord {
         id: id.into(),
         name: "a.png".into(),
@@ -236,8 +246,94 @@ fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord 
         image_width: Some(1),
         image_height: Some(1),
         image_pixels: Some(1),
-        tenant_id: "default".into(),
+        tenant_id: tenant.into(),
         deleted_at_unix: None,
+    }
+}
+
+async fn put_object(objects: &FakeObjectStore, key: &str, bytes: &[u8], content_type: &str) {
+    objects
+        .put(PutObject {
+            key: ObjectKey::new(key).unwrap(),
+            bytes: bytes.to_vec().into(),
+            content_type: content_type.into(),
+        })
+        .await
+        .unwrap();
+}
+
+async fn tenant_fixture() -> Fixture {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions);
+    let password = service.hash_password("secret").unwrap();
+    let mut alice_attrs = AttrMap::new();
+    alice_attrs.insert("tenant", "tenant-a");
+    let mut bob_attrs = AttrMap::new();
+    bob_attrs.insert("tenant", "tenant-b");
+    users
+        .upsert(UserAccount {
+            id: "alice".into(),
+            username: "alice".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec![
+                "storage.access".into(),
+                "storage.access.all".into(),
+                "storage.upload".into(),
+                "storage.delete".into(),
+            ],
+            perm_version: 1,
+            deleted: false,
+            attrs: alice_attrs,
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .unwrap();
+    users
+        .upsert(UserAccount {
+            id: "bob".into(),
+            username: "bob".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec!["storage.access".into(), "storage.upload".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs: bob_attrs,
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let session = auth.login("alice", "secret").await.unwrap().session_id;
+    let other_session = auth.login("bob", "secret").await.unwrap().session_id;
+    let objects = FakeObjectStore::new();
+    let metadata = MemoryFileStore::shared();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata.clone(),
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let router = storage_app_with_tenant(auth, storage, audit, true);
+    Fixture {
+        router,
+        objects,
+        metadata,
+        session,
+        other_session,
     }
 }
 
@@ -351,15 +447,7 @@ async fn download_rejects_backend_fingerprint_mismatch() {
 async fn delete_uses_recorded_backend_after_authz() {
     let fixture = fixture().await;
     let key = "del-1.png";
-    fixture
-        .objects
-        .put(PutObject {
-            key: ObjectKey::new(key).unwrap(),
-            bytes: b"x".to_vec().into(),
-            content_type: "image/png".into(),
-        })
-        .await
-        .unwrap();
+    put_object(&fixture.objects, key, b"x", "image/png").await;
     fixture
         .metadata
         .insert(record("f-del", key, "local", "local:test"))
@@ -386,7 +474,82 @@ async fn delete_uses_recorded_backend_after_authz() {
     )
     .await;
     assert_eq!(ok.status(), StatusCode::OK);
-    assert_eq!(fixture.objects.delete_count(), 1);
+    assert_eq!(fixture.objects.delete_count(), 0);
+    let row = fixture.metadata.get("f-del".into()).await.unwrap().unwrap();
+    assert!(row.deleted_at_unix.is_some());
+}
+
+#[tokio::test]
+async fn access_all_does_not_cross_tenants() {
+    let fx = tenant_fixture().await;
+    fx.metadata
+        .insert(record_in(
+            "tenant-a",
+            "f-a",
+            "uploads/f-a.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    fx.metadata
+        .insert(record_in(
+            "tenant-b",
+            "f-b",
+            "uploads/f-b.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    let list = body_json(call(&fx.router, "GET", "/admin/files", &fx.session, Value::Null).await)
+        .await;
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["data"][0]["id"], "f-a");
+    let denied = call(
+        &fx.router,
+        "GET",
+        "/admin/files/f-b/download",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn delete_is_soft_and_hides_the_file() {
+    let fx = fixture().await;
+    put_object(&fx.objects, "uploads/f1.png", b"payload", "image/png").await;
+    fx.metadata
+        .insert(record("f1", "uploads/f1.png", "local", "local:test"))
+        .await
+        .unwrap();
+    let deleted = call(
+        &fx.router,
+        "DELETE",
+        "/admin/files/f1",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::OK);
+    let row = fx.metadata.get("f1".into()).await.unwrap().unwrap();
+    assert!(row.deleted_at_unix.is_some());
+    assert_eq!(
+        fx.objects.delete_count(),
+        0,
+        "soft delete must not touch the object"
+    );
+    let download = call(
+        &fx.router,
+        "GET",
+        "/admin/files/f1/download",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(download.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

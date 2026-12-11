@@ -53,6 +53,10 @@ fn can_access(user: &CurrentUser, rec: &FileRecord) -> bool {
     ) || rec.uploaded_by.as_deref() == Some(user.user.id.as_str())
 }
 
+fn visible_in_tenant(rec: &FileRecord, tenant: Option<&str>) -> bool {
+    tenant.map(|tenant| rec.tenant_id == tenant).unwrap_or(true)
+}
+
 pub(crate) fn tenant_attr(
     user: &CurrentUser,
     tenant_scoped: bool,
@@ -197,10 +201,12 @@ async fn default_upload_policy(state: &StorageState) -> Result<EffectiveUploadPo
 
 async fn list_files(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
+    let state = &http.storage;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let page = params
         .get("page")
         .and_then(|value| value.parse::<u64>().ok())
@@ -226,7 +232,7 @@ async fn list_files(
     let page_rows = state
         .store()
         .list(crate::FileListQuery {
-            tenant_id: None,
+            tenant_id: tenant.clone(),
             owner_id,
             search,
             limit: page_size,
@@ -237,13 +243,16 @@ async fn list_files(
     let data: Vec<Value> = page_rows
         .rows
         .into_iter()
-        .filter(|row| can_access(&user, row))
+        .filter(|row| visible_in_tenant(row, tenant.as_deref()) && can_access(&user, row))
         .map(|row| json!(row))
         .collect();
     let total = page_rows.total;
+    let usage_tenant = tenant
+        .clone()
+        .unwrap_or_else(|| "default".into());
     let usage = state
         .store()
-        .owner_usage_bytes("default".into(), user.user.id.clone())
+        .owner_usage_bytes(usage_tenant, user.user.id.clone())
         .await
         .unwrap_or(0);
     let boundary = state
@@ -622,15 +631,20 @@ async fn local_upload_proxy(
 async fn download_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
 ) -> Result<Response, WebError> {
     require_perm(&user, "storage.access")?;
+    let state = &http.storage;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+        return Err(WebError::NotFound);
+    }
     if !can_access(&user, &record) {
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
@@ -669,35 +683,32 @@ async fn download_file(
 async fn delete_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(state): State<SharedStorage>,
-    State(audit): State<SharedAudit>,
+    State(http): State<StorageHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
+    let state = &http.storage;
+    let audit = &http.audit;
+    let tenant = tenant_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id.clone())
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+        return Err(WebError::NotFound);
+    }
     if !can_access(&user, &record) {
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
-    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
-    let objects = state
-        .registry()
-        .resolve(&record_backend(&record))
-        .map_err(map_object_err)?;
-    match objects.delete(&key).await {
-        Ok(()) | Err(ObjectStoreError::NotFound(_)) => {}
-        Err(error) => return Err(map_object_err(error)),
-    }
+    let now = forge_auth::unix_now();
     state
         .store()
-        .delete(id.clone())
+        .mark_deleted(id.clone(), now)
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &*audit,
+        &**audit,
         Some(&user.user.id),
         "storage.files",
         Some(&id),

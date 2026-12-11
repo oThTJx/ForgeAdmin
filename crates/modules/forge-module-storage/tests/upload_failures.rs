@@ -285,12 +285,14 @@ async fn delete_missing_object_still_removes_metadata_and_audits() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(fixture
+    let row = fixture
         .metadata
         .get("orphan".into())
         .await
         .unwrap()
-        .is_none());
+        .expect("soft delete keeps the metadata row");
+    assert!(row.deleted_at_unix.is_some());
+    assert!(fixture.objects.deletes.lock().unwrap().is_empty());
     assert!(fixture
         .audit
         .list_recent(10)
