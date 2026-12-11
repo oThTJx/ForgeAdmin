@@ -200,12 +200,22 @@ The messaging Module can expose:
 
 - an operator inbox
 - campaigns and audience targeting
-- delivery jobs
+- message templates (email + SMS mapping) with preview / test-send
+- delivery jobs and suppressions
 - channel configuration and delivery status
 
+Channel pickers reflect live capability: unconfigured SMTP/SMS is disabled with
+a reason and cannot be published. Choose a locale for templated email. When SMS
+is selected, pick a messaging template that has `sms_mapping` for that intent
+and supply params; marketing SMS also requires an opt-out mode (carrier keyword
+or per-recipient link).
+
 Campaign delivery is asynchronous. A successful submit means the work was
-accepted, not necessarily delivered to every recipient. Use delivery status and
-job history for the final result.
+**Accepted** (已受理), not that every recipient was delivered. Statuses include
+`sent`, `failed`, `skipped` (for example suppressed / opted-out marketing), and
+`uncertain` (ambiguous provider outcome or crashed lease — use manual retry;
+automatic retry does not re-send uncertain rows). Transactional mail still
+reaches users who opted out of marketing.
 
 ## Integrations and AI configuration
 
@@ -236,9 +246,10 @@ off. Test delivery never calls the provider and never returns the code from a
 public API; authorized operators can reveal it from the audited test inbox.
 Only members explicitly marked **test-only** can authenticate with a test code.
 
-Aliyun and Tencent SMS require approved verification templates. SMTP requires
-STARTTLS or implicit TLS; plaintext SMTP is not offered. Generic SMS campaigns
-remain unavailable until a separate campaign-template contract is configured.
+Aliyun and Tencent SMS require approved verification templates for codes.
+Campaign SMS mappings are configured on messaging templates, not on the
+verification template fields in the integrations vault. SMTP requires STARTTLS
+or implicit TLS; plaintext SMTP is not offered.
 
 Payment configuration lives under **Infrastructure → Payment configuration**
 and uses the same application record as channel/login. Enter each provider

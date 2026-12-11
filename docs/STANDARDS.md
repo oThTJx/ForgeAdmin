@@ -171,7 +171,7 @@ registries and downcast access are forbidden.
 1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`app → layout → ui → runtime → core → spec`；页面在 `src/modules/<域>/<页>/{meta.ts,page.tsx}`。依赖方向由 `dependency-cruiser`（`pnpm --filter forge-admin-web run check:layers`）以 **error** 强制。
 2. 资源定义在 `web/src/core` / `web/src/spec`；页面不维护平行 `resources.ts`。
 3. `component_key` 必须在对应 `meta.ts` 声明，并由 `src/runtime/registry.ts` 经 glob + schema 激活。未启用模块的 UI 不得被导入。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
-4. 文案：`web/src/core/i18n/locales/{en,zh}/*.ts`（按域拆分后合并），EN/ZH 键对齐。
+4. 文案：运行时入口 `web/src/core/platform/i18n`；词典按域拆分于 `web/src/core/i18n/locales/{en,zh}/*.ts` 后合并，EN/ZH 键对齐。
 5. API：`credentials: "include"`；401 由 `@/core` HTTP 客户端统一回登录。
 6. 导出 `src/runtime/manifest.ts`（`schemaChecksum` + `componentKeys`）。
 7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`pnpm --filter forge-admin-web run check:layers`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。

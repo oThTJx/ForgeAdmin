@@ -456,9 +456,16 @@ impl SmsTransport for TencentSmsClient {
                 classified.message = format!("tencent send status {}", send_status.code);
                 return Err(classified);
             }
-            Ok(DeliveryReceipt::accepted(
-                payload.response.request_id.clone(),
-            ))
+            let provider_id = payload.response.request_id.clone();
+            tracing::info!(
+                channel = "sms",
+                provider = "tencent_sms",
+                to = %crate::mask_phone(&message.to),
+                template_code = %message.template_code,
+                provider_id = provider_id.as_deref().unwrap_or(""),
+                "messaging deliver"
+            );
+            Ok(DeliveryReceipt::accepted(provider_id))
         })
     }
 }

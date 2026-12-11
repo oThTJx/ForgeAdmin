@@ -140,16 +140,36 @@ closed if the configured backend no longer matches.
 
 ## Messaging and integrations
 
-SMTP is enabled when `FORGE_SMTP_HOST` is set:
+SMTP may be bootstrapped from env before the first Admin vault apply. After a
+vault save, the active `smtp` connection (including `from_name`) is
+authoritative; env values only seed the pre-apply default.
 
 | Variable | Required | Notes |
 |----------|----------|-------|
-| `FORGE_SMTP_HOST` | with SMTP | SMTP server |
+| `FORGE_SMTP_HOST` | with SMTP bootstrap | SMTP server |
 | `FORGE_SMTP_PORT` | when host is set | SMTP port |
 | `FORGE_SMTP_FROM` | when host is set | Sender address |
+| `FORGE_SMTP_FROM_NAME` | No | Display name seed for env-bootstrap SMTP only |
 | `FORGE_SMTP_TLS` | No | `starttls` or `wrapper` (implicit TLS); plaintext SMTP is rejected |
 | `FORGE_SMTP_USER` | No | Must be paired with password |
 | `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
+| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | off loopback when marketing email is configured | HMAC key for public unsubscribe tokens; loopback may mint an ephemeral key with a warning |
+| `FORGE_PUBLIC_URL` | with unsubscribe key off loopback | Absolute HTTPS origin used to build unsubscribe links |
+
+Startup fails closed off loopback when marketing email is configured and either
+`FORGE_MESSAGING_UNSUBSCRIBE_KEY` or `FORGE_PUBLIC_URL` is missing.
+
+Channel capability truth comes from the live drivers: unconfigured email/SMS is
+reported as disabled with a reason, and campaign publish rejects that channel.
+Campaign SMS uses messaging templates (`sms_mapping` / opt-out mode), not the
+integrations verification `template_code` / `template_id`.
+
+Delivery statuses include `pending`, `sending`, `sent`, `failed`, `skipped`, and
+`uncertain`. Ambiguous provider outcomes and crashed leases become `uncertain`
+(UI: Accepted / 已受理 for provider-accepted sends; `uncertain` is never auto-
+retried — use manual retry). Logs/metrics carry `channel`, `provider`, `intent`,
+`outcome`, `error_class`, `template_key`, `locale`, duration, and provider id;
+never a verification code, full address, token, or header signature.
 
 Verification-code security and channel test controls:
 

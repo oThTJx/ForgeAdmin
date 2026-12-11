@@ -337,6 +337,7 @@ impl EmailTransport for SmtpEmailTransport {
                 channel = "email",
                 provider = "smtp",
                 to = %mask_email(&message.to),
+                provider_id = provider_message_id.as_deref().unwrap_or(""),
                 "messaging deliver"
             );
             Ok(DeliveryReceipt::accepted(provider_message_id))

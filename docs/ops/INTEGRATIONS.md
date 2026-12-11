@@ -174,10 +174,17 @@ Test inbox rows are masked and stored encrypted. Listing uses
 `GET /admin/integrations/test-messages`; revealing a code requires
 `integrations.verification_test.reveal` and is audited.
 
-Aliyun and Tencent SMS require approved verification template IDs. Generic SMS
-campaigns stay disabled until a separate campaign-template contract exists.
+Aliyun and Tencent SMS require approved verification template IDs for member
+verification codes. Campaign / marketing SMS uses messaging templates
+(`ops.messaging.templates`) with per-template `sms_mapping` and opt-out mode;
+the integrations vault `template_code` / `template_id` remain verification
+defaults only. Without a mapping for the campaign intent, SMS stays
+unselectable and publish rejects the channel.
+
 SMTP verification requires STARTTLS or implicit TLS; plaintext SMTP is not
-available.
+available. Marketing email needs `FORGE_MESSAGING_UNSUBSCRIBE_KEY` and
+`FORGE_PUBLIC_URL` off loopback so List-Unsubscribe one-click tokens verify;
+GET `/messaging/unsubscribe` never writes, POST is idempotent.
 
 ## CORS
 
@@ -190,8 +197,11 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 | `FORGE_VERIFICATION_PEPPER` | required off loopback | HMAC key for verification destinations/codes and test-inbox encryption |
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
-| `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base used to build provider callback URLs |
+| `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base for provider callbacks and messaging unsubscribe links |
+| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | required off loopback with marketing email | HMAC key for public unsubscribe tokens |
 | `FORGE_PAYMENT_LIVE` | off | Explicit opt-in for live provider tests; never enable in ordinary CI |
 
-Also: `FORGE_SMTP_*`, `FORGE_STORAGE_LOCAL_ROOT`,
-`FORGE_STORAGE_UPLOAD_SIGNING_KEY`, and `FORGE_INTEGRATIONS_PEPPER`.
+Also: `FORGE_SMTP_*` (including optional `FORGE_SMTP_FROM_NAME` bootstrap),
+`FORGE_STORAGE_LOCAL_ROOT`, `FORGE_STORAGE_UPLOAD_SIGNING_KEY`, and
+`FORGE_INTEGRATIONS_PEPPER`. Ledger fragment 10 drops unused
+`forge_sms_templates` (campaign templates live in messaging).

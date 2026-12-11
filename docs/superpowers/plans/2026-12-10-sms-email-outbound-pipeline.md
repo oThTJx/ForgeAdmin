@@ -631,9 +631,9 @@ async fn link_mode_injects_per_recipient_url() {
 **Interfaces:**
 - Produces: operator-facing docs for unsubscribe env (`FORGE_MESSAGING_UNSUBSCRIBE_KEY`, `FORGE_PUBLIC_URL`), capability truth, `uncertain` / Accepted copy; metric/log dimensions per spec §15.
 
-- [ ] **Step 1: Checklist against spec §19** — each doc path listed above has a concrete diff or an explicit “N/A” note in the commit message.
-- [ ] **Step 2: Grep gates** — `rg "src/core/platform/i18n" docs/STANDARDS.md`; `rg "FORGE_MESSAGING_UNSUBSCRIBE_KEY" docs/CONFIGURATION.md .env.example`; confirm no full-address log formats remain in messaging transports.
-- [ ] **Step 3: Commit** — `docs(messaging): outbound pipeline ops notes and standards i18n path`
+- [x] **Step 1: Checklist against spec §19** — each doc path listed above has a concrete diff or an explicit “N/A” note in the commit message.
+- [x] **Step 2: Grep gates** — `rg "src/core/platform/i18n" docs/STANDARDS.md`; `rg "FORGE_MESSAGING_UNSUBSCRIBE_KEY" docs/CONFIGURATION.md .env.example`; confirm no full-address log formats remain in messaging transports.
+- [x] **Step 3: Commit** — `docs(messaging): outbound pipeline ops notes and standards i18n path`
 
 ### Checkpoint: final
 

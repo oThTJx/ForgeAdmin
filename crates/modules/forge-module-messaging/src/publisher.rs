@@ -1079,16 +1079,40 @@ impl MessagingService {
             return Ok(());
         }
 
-        let intent = if let Some(campaign_id) = row.campaign_id.as_deref() {
+        let campaign = if let Some(campaign_id) = row.campaign_id.as_deref() {
             self.campaigns
                 .get_campaign(campaign_id)
                 .await
                 .map_err(ApiError::Internal)?
-                .map(|c| MessageCategory::parse(&c.category).intent())
-                .unwrap_or(MessageIntent::Transactional)
         } else {
-            MessageIntent::Transactional
+            None
         };
+        let intent = campaign
+            .as_ref()
+            .map(|c| MessageCategory::parse(&c.category).intent())
+            .unwrap_or(MessageIntent::Transactional);
+        let template_key = row
+            .payload_json
+            .as_ref()
+            .and_then(|v| {
+                v.get("sms_template_key")
+                    .or_else(|| v.get("template_key"))
+                    .and_then(|x| x.as_str())
+            })
+            .or_else(|| campaign.as_ref().and_then(|c| c.sms_template_key.as_deref()))
+            .unwrap_or("");
+        let locale = campaign
+            .as_ref()
+            .map(|c| c.locale.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                row.payload_json
+                    .as_ref()
+                    .and_then(|v| v.get("locale"))
+                    .and_then(|x| x.as_str())
+            })
+            .unwrap_or("");
+        let started = std::time::Instant::now();
         if let Some(policy) = &self.policy {
             match policy
                 .policy_check(channel, &row.user_id, address, intent, now)
@@ -1203,38 +1227,58 @@ impl MessagingService {
             .await
         };
 
+        let duration_ms = started.elapsed().as_millis() as u64;
+        let intent_label = match intent {
+            MessageIntent::Marketing => "marketing",
+            MessageIntent::Transactional => "transactional",
+        };
+        let provider = sender.driver.as_str();
         match send_result {
             Ok(receipt) => {
+                let provider_id = receipt.provider_message_id.clone();
                 self.campaigns
                     .finish_delivery(
                         delivery_id,
                         "sent",
                         None,
-                        Some(sender.driver),
+                        Some(sender.driver.clone()),
                         receipt.provider_message_id,
                         attempts,
                         unix_now(),
                     )
                     .await
                     .map_err(ApiError::Internal)?;
+                tracing::info!(
+                    channel = %channel_name(channel),
+                    provider,
+                    intent = intent_label,
+                    outcome = "sent",
+                    error_class = "",
+                    template_key,
+                    locale,
+                    duration_ms,
+                    provider_id = provider_id.as_deref().unwrap_or(""),
+                    "messaging deliver"
+                );
                 Ok(())
             }
             Err(e) => {
                 let class = e.class.as_str();
-                match e.class {
+                let outcome = match e.class {
                     SendErrorClass::Permanent | SendErrorClass::Disabled => {
                         self.campaigns
                             .finish_delivery(
                                 delivery_id,
                                 "failed",
                                 Some(class.into()),
-                                Some(sender.driver),
+                                Some(sender.driver.clone()),
                                 None,
                                 attempts,
                                 unix_now(),
                             )
                             .await
                             .map_err(ApiError::Internal)?;
+                        "failed"
                     }
                     SendErrorClass::UnknownOutcome => {
                         self.campaigns
@@ -1242,13 +1286,14 @@ impl MessagingService {
                                 delivery_id,
                                 "uncertain",
                                 Some(class.into()),
-                                Some(sender.driver),
+                                Some(sender.driver.clone()),
                                 None,
                                 attempts,
                                 unix_now(),
                             )
                             .await
                             .map_err(ApiError::Internal)?;
+                        "uncertain"
                     }
                     SendErrorClass::Transient | SendErrorClass::RateLimited => {
                         if attempts >= Self::MAX_DELIVERY_ATTEMPTS {
@@ -1257,13 +1302,14 @@ impl MessagingService {
                                     delivery_id,
                                     "failed",
                                     Some(class.into()),
-                                    Some(sender.driver),
+                                    Some(sender.driver.clone()),
                                     None,
                                     attempts,
                                     unix_now(),
                                 )
                                 .await
                                 .map_err(ApiError::Internal)?;
+                            "failed"
                         } else {
                             let delay = e
                                 .retry_after
@@ -1279,9 +1325,21 @@ impl MessagingService {
                                 )
                                 .await
                                 .map_err(ApiError::Internal)?;
+                            "deferred"
                         }
                     }
-                }
+                };
+                tracing::warn!(
+                    channel = %channel_name(channel),
+                    provider,
+                    intent = intent_label,
+                    outcome,
+                    error_class = class,
+                    template_key,
+                    locale,
+                    duration_ms,
+                    "messaging deliver"
+                );
                 forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
                 Ok(())
             }

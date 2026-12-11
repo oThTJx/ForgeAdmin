@@ -434,9 +434,16 @@ impl SmsTransport for AliyunSmsClient {
                     biz_id: None,
                 });
             if payload.code == "OK" && status.is_success() {
-                return Ok(DeliveryReceipt::accepted(
-                    payload.biz_id.or(payload.request_id),
-                ));
+                let provider_id = payload.biz_id.or(payload.request_id);
+                tracing::info!(
+                    channel = "sms",
+                    provider = "aliyun_sms",
+                    to = %crate::mask_phone(&message.to),
+                    template_code = %message.template_code,
+                    provider_id = provider_id.as_deref().unwrap_or(""),
+                    "messaging deliver"
+                );
+                return Ok(DeliveryReceipt::accepted(provider_id));
             }
             let mut error = classify_aliyun(&payload.code, Some(status.as_u16()), true);
             error.code = Some(payload.code);

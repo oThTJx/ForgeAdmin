@@ -6,6 +6,13 @@
 
 ### Added
 
+- SMS/email outbound campaign pipeline: asynchronous fan-out, idempotent
+  notify keys, templated email (locale + multipart SMTP compliance headers),
+  template-driven campaign SMS (`sms_mapping` / opt-out), signed public
+  unsubscribe (`FORGE_MESSAGING_UNSUBSCRIBE_KEY` + `FORGE_PUBLIC_URL`),
+  consent/quiet-hour policy, delivery statuses including `uncertain`, Admin
+  template workbench with capability-truthful channel pickers, and
+  integrations ledger fragment 10 dropping unused `forge_sms_templates`.
 - Jobs execution safety: claim-token fencing (`lease_token` / `lease_lost`),
   delivery counting with a pre-handler dead-letter cap, active-scoped
   `unique_key`, durable schedule `next_fire_at` with catch-up/skip policy,

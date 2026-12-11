@@ -201,6 +201,30 @@ rate-limit semantics, and the absence of compatibility routes/tables. Live
 Aliyun, Tencent, and SMTP delivery must use dedicated test credentials and
 recipients and be reported separately.
 
+## Outbound campaign messaging gates
+
+Run these before closing SMS/email campaign pipeline, template, consent, or
+Admin UI changes:
+
+```powershell
+cargo test -p forge-module-messaging-api -p forge-module-messaging `
+  -p forge-messaging-smtp -p forge-messaging-sms -p forge-module-member `
+  -p forge-module-integrations -p forge-admin-server
+pnpm --filter forge-admin-web run lint
+pnpm --filter forge-admin-web run typecheck
+pnpm --filter forge-admin-web run test
+pnpm --filter forge-admin-web run build
+pnpm --filter forge-admin-web run check:layers
+node scripts/check-admin-frontends.mjs
+powershell -File scripts/check-standards.ps1
+powershell -File scripts/check-dep-edges.ps1
+```
+
+Focused suites: `--test sms_marketing`, `--test fanout`, `--test consent`,
+`--test delivery_pipeline`, `--test unsubscribe_http`, `--test templates`, and
+web `tests/messaging/`. Confirm transports never log full addresses, codes, or
+unsubscribe tokens.
+
 ## Payment architecture gates
 
 Run the focused provider and domain suites before closing payment changes:
