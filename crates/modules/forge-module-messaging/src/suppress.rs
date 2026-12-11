@@ -66,13 +66,18 @@ impl SuppressionStore for MemorySuppressionStore {
 
     fn add<'a>(&'a self, row: SuppressionRecord) -> SuppressFuture<'a, ()> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let address = normalize_suppression_address(&row.channel, &row.address);
         if let Some(existing) = g
             .iter_mut()
-            .find(|r| r.channel == row.channel && r.address.eq_ignore_ascii_case(&row.address))
+            .find(|r| {
+                r.channel == row.channel
+                    && normalize_suppression_address(&r.channel, &r.address)
+                        .eq_ignore_ascii_case(&address)
+            })
         {
-            *existing = row;
+            *existing = SuppressionRecord { address, ..row };
         } else {
-            g.push(row);
+            g.push(SuppressionRecord { address, ..row });
         }
         Box::pin(async { Ok(()) })
     }
@@ -86,13 +91,33 @@ impl SuppressionStore for MemorySuppressionStore {
     }
 
     fn is_suppressed<'a>(&'a self, channel: &'a str, address: &'a str) -> SuppressFuture<'a, bool> {
+        let address = normalize_suppression_address(channel, address);
         let found = self
             .inner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .any(|r| r.channel == channel && r.address.eq_ignore_ascii_case(address));
+            .any(|r| {
+                r.channel == channel
+                    && normalize_suppression_address(&r.channel, &r.address)
+                        .eq_ignore_ascii_case(&address)
+            });
         Box::pin(async move { Ok(found) })
+    }
+}
+
+/// One normalization for suppression writes and lookups; otherwise an operator
+/// can suppress `+86 139-0000-1111` and still send to `+861390001111`.
+pub fn normalize_suppression_address(channel: &str, address: &str) -> String {
+    let parsed = match channel {
+        "email" => Some(forge_module_messaging_api::Channel::Email),
+        "sms" => Some(forge_module_messaging_api::Channel::Sms),
+        _ => None,
+    };
+    match parsed {
+        Some(channel) => forge_module_messaging_api::normalize_address(channel, address)
+            .unwrap_or_else(|_| address.trim().to_string()),
+        None => address.trim().to_string(),
     }
 }
 
@@ -188,12 +213,13 @@ mod pg {
 
         fn add<'a>(&'a self, row: SuppressionRecord) -> SuppressFuture<'a, ()> {
             Box::pin(async move {
+                let address = super::normalize_suppression_address(&row.channel, &row.address);
                 sqlx::query(
                     "DELETE FROM messaging_suppressions
                      WHERE channel = $1 AND lower(address) = lower($2)",
                 )
                 .bind(&row.channel)
-                .bind(&row.address)
+                .bind(&address)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -204,7 +230,7 @@ mod pg {
                 )
                 .bind(&row.id)
                 .bind(&row.channel)
-                .bind(&row.address)
+                .bind(&address)
                 .bind(&row.reason)
                 .bind(&row.created_by)
                 .bind(row.created_at_unix as i64)
@@ -233,6 +259,7 @@ mod pg {
             address: &'a str,
         ) -> SuppressFuture<'a, bool> {
             Box::pin(async move {
+                let address = super::normalize_suppression_address(channel, address);
                 let (n,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FROM messaging_suppressions
                      WHERE channel = $1 AND lower(address) = lower($2)",

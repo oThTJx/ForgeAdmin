@@ -243,17 +243,17 @@ impl VerificationDelivery for AliyunSmsClient {
             let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
                 .await
                 .map_err(VerificationDeliveryError::OutcomeUnknown)?;
-            let payload: AliyunResponse =
-                serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
-                    code: if status.is_success() {
-                        "OK".into()
-                    } else {
-                        format!("HTTP_{}", status.as_u16())
-                    },
-                    message: String::from_utf8_lossy(&bytes).into_owned(),
-                    request_id: None,
-                    biz_id: None,
-                });
+            // Never synthesize "OK": a 2xx we cannot parse may or may not have
+            // sent, so it is an unknown outcome rather than a delivery.
+            let payload: AliyunResponse = match serde_json::from_slice(&bytes) {
+                Ok(payload) => payload,
+                Err(_) => {
+                    return Err(VerificationDeliveryError::OutcomeUnknown(format!(
+                        "aliyun returned an unparseable response (HTTP {})",
+                        status.as_u16()
+                    )));
+                }
+            };
             if status.is_server_error() {
                 return Err(VerificationDeliveryError::OutcomeUnknown(format!(
                     "aliyun HTTP {status}: {}",
@@ -422,17 +422,29 @@ impl SmsTransport for AliyunSmsClient {
                     return Err(classified);
                 }
             };
-            let payload: AliyunResponse =
-                serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
-                    code: if status.is_success() {
-                        "OK".into()
+            // A 2xx we cannot parse may or may not have sent: unknown outcome,
+            // never a delivery.
+            let payload: AliyunResponse = match serde_json::from_slice(&bytes) {
+                Ok(payload) => payload,
+                Err(_) => {
+                    let class = if status.is_success() {
+                        SendErrorClass::UnknownOutcome
+                    } else if status.is_server_error() {
+                        SendErrorClass::Transient
                     } else {
-                        format!("HTTP_{}", status.as_u16())
-                    },
-                    message: String::from_utf8_lossy(&bytes).into_owned(),
-                    request_id: None,
-                    biz_id: None,
-                });
+                        SendErrorClass::Permanent
+                    };
+                    let mut error = SendError::new(
+                        class,
+                        format!(
+                            "aliyun returned an unparseable response (HTTP {})",
+                            status.as_u16()
+                        ),
+                    );
+                    error.code = Some(format!("UNPARSEABLE_{}", status.as_u16()));
+                    return Err(error);
+                }
+            };
             if payload.code == "OK" && status.is_success() {
                 let provider_id = payload.biz_id.or(payload.request_id);
                 tracing::info!(
@@ -501,4 +513,3 @@ pub fn classify_aliyun(code: &str, status: Option<u16>, wrote_request: bool) -> 
         ),
     }
 }
-

@@ -1,4 +1,4 @@
-//! Suppression / consent: skipped send + audit (Task 18).
+﻿//! Suppression / consent: skipped send + audit (Task 18).
 
 mod support;
 
@@ -11,7 +11,7 @@ use forge_module_messaging::{
     SuppressionRecord, SuppressionStore,
 };
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessagePublisher, RecipientContact,
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
 };
 use std::sync::Arc;
 
@@ -77,7 +77,7 @@ async fn suppressed_recipient_is_skipped() {
             body: "Body".into(),
             level: "info".into(),
             link: None,
-            category: None,
+            category: Some(MessageCategory::Ops),
             audience: Audience::Users {
                 ids: vec!["u1".into()],
             },
@@ -195,7 +195,7 @@ async fn retry_respects_opt_out_added_after_failure() {
             body: "Body".into(),
             level: "info".into(),
             link: None,
-            category: None,
+            category: Some(MessageCategory::Ops),
             audience: Audience::Users {
                 ids: vec!["u1".into()],
             },
@@ -238,4 +238,24 @@ async fn retry_respects_opt_out_added_after_failure() {
     );
     let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
     assert_eq!(row.status, "failed");
+}
+
+#[tokio::test]
+async fn suppression_matches_address_formatting_variants() {
+    let store = MemorySuppressionStore::new();
+    store
+        .add(SuppressionRecord {
+            id: "s1".into(),
+            channel: "sms".into(),
+            address: "+86 139-0000-1111".into(),
+            reason: Some("manual".into()),
+            created_by: Some("admin".into()),
+            created_at_unix: 1,
+            source: "admin".into(),
+        })
+        .await
+        .unwrap();
+    assert!(store.is_suppressed("sms", "+8613900001111").await.unwrap());
+    assert!(store.is_suppressed("sms", "+86 139 0000 1111").await.unwrap());
+    assert!(!store.is_suppressed("sms", "+861390002222").await.unwrap());
 }
