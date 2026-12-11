@@ -4,6 +4,7 @@
 mod download;
 mod format;
 mod inspection;
+mod jobs;
 mod policy;
 mod policy_routes;
 mod policy_store;
@@ -19,6 +20,9 @@ mod pg_store;
 
 pub use format::{format_catalog, FileFormat, FormatDescriptor, FormatKind};
 pub use inspection::{inspect_upload_stream, InspectedFile, InspectionError};
+pub use jobs::{
+    PurgeDeletedFilesJob, ReapUploadIntentsJob, PURGE_DELETED_JOB, REAP_INTENTS_JOB,
+};
 pub use policy::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     PolicyValidationError, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,

@@ -12,15 +12,18 @@ use forge_contracts::storage::{
     ObjectStoreFuture, PutObject,
 };
 use forge_kernel::core::AttrMap;
+use forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal};
+use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     FileRecord, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-    SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
+    PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, StorageConfig, StorageState,
+    UploadIntentPhase,
 };
 use forge_storage::ObjectStoreRegistry;
 use futures_util::StreamExt;
 use http::StatusCode;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use support::{body_json, call, storage_app};
@@ -139,6 +142,7 @@ struct Fixture {
     metadata: Arc<MemoryFileStore>,
     audit: Arc<MemoryAuditLog>,
     session: String,
+    storage: SharedStorage,
 }
 
 async fn fixture(quota: u64) -> Fixture {
@@ -195,13 +199,14 @@ async fn fixture(quota: u64) -> Fixture {
         registry,
         b"upload-test-key".to_vec(),
     ));
-    let router = storage_app(auth, storage, audit);
+    let router = storage_app(auth, storage.clone(), audit);
     Fixture {
         router,
         objects,
         metadata,
         audit: audit_log,
         session,
+        storage,
     }
 }
 
@@ -504,4 +509,87 @@ async fn reaper_retains_intent_when_object_cleanup_fails() {
         .expect("intent retained");
     assert!(retained.cleanup_attempted_at_unix.is_some());
     assert!(retained.cleanup_error.is_some());
+}
+
+#[tokio::test]
+async fn purge_job_removes_soft_deleted_objects_and_rows() {
+    let fx = fixture(0).await;
+    let id = "deleted-1";
+    let key = ObjectKey::new("objects/deleted.png").unwrap();
+    let mut record = sample_record(id, "objects/deleted.png");
+    record.deleted_at_unix = Some(forge_auth::unix_now() - 8 * 24 * 3600);
+    fx.metadata.insert(record).await.unwrap();
+    fx.objects
+        .put(PutObject {
+            key: key.clone(),
+            bytes: b"payload".to_vec().into(),
+            content_type: "image/png".into(),
+        })
+        .await
+        .unwrap();
+    let jc = JobContext {
+        execution: ExecutionContext::new(),
+        job_id: "1".into(),
+        attempt: 1,
+    };
+    let principal = JobPrincipal::anonymous();
+    let audit: SharedAudit = fx.audit.clone();
+    let job = PurgeDeletedFilesJob::new(fx.storage.clone(), audit);
+    job.invoke(JobInvokeContext {
+        job: &jc,
+        principal: &principal,
+        payload: json!({"limit": 10}),
+    })
+    .await
+    .unwrap();
+    assert!(fx.objects.head(&key).await.is_err());
+    assert!(fx.metadata.get(id.into()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn reaper_job_purges_expired_intents() {
+    let fx = fixture(0).await;
+    fx.metadata
+        .create_upload_intent(intent(
+            "exp",
+            "uploads/exp.txt",
+            3,
+            forge_auth::unix_now() - 10,
+        ))
+        .await
+        .unwrap();
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/exp.txt").unwrap(),
+            bytes: b"abc".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    let jc = JobContext {
+        execution: ExecutionContext::new(),
+        job_id: "1".into(),
+        attempt: 1,
+    };
+    let principal = JobPrincipal::anonymous();
+    let audit: SharedAudit = fx.audit.clone();
+    ReapUploadIntentsJob::new(fx.storage.clone(), audit)
+        .invoke(JobInvokeContext {
+            job: &jc,
+            principal: &principal,
+            payload: json!({}),
+        })
+        .await
+        .unwrap();
+    assert!(fx
+        .objects
+        .head(&ObjectKey::new("uploads/exp.txt").unwrap())
+        .await
+        .is_err());
+    assert!(fx
+        .metadata
+        .get_upload_intent("exp".into())
+        .await
+        .unwrap()
+        .is_none());
 }

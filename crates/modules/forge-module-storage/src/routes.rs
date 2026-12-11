@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{
-    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStore, ObjectStoreError,
+    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError,
 };
 use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
@@ -784,56 +784,9 @@ async fn reaper_expired_intents(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
-    let now = forge_auth::unix_now();
-    let expired = state
-        .store()
-        .claim_expired_intents(now, now.saturating_sub(300))
+    let report = crate::jobs::reap_expired_intents(&state)
         .await
         .map_err(WebError::Internal)?;
-    let mut purged = 0usize;
-    let mut objects_deleted = 0usize;
-    let mut object_errors = 0usize;
-    for intent in expired {
-        let key = match ObjectKey::new(intent.object_key.clone()) {
-            Ok(key) => key,
-            Err(_) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, "invalid object key".into())
-                    .await;
-                continue;
-            }
-        };
-        let objects = match state.registry().resolve(&intent_backend(&intent)) {
-            Ok(objects) => objects,
-            Err(_) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, "storage backend unavailable".into())
-                    .await;
-                continue;
-            }
-        };
-        match objects.delete(&key).await {
-            Ok(()) | Err(ObjectStoreError::NotFound(_)) => {
-                if state.store().delete_upload_intent(intent.id).await.is_ok() {
-                    purged += 1;
-                    objects_deleted += 1;
-                } else {
-                    object_errors += 1;
-                }
-            }
-            Err(error) => {
-                object_errors += 1;
-                let _ = state
-                    .store()
-                    .record_intent_cleanup_error(intent.id, error.to_string())
-                    .await;
-            }
-        }
-    }
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -842,17 +795,17 @@ async fn reaper_expired_intents(
         "reaper",
         None,
         Some(json!({
-            "purged_intents": purged,
-            "objects_deleted": objects_deleted,
-            "object_errors": object_errors,
+            "purged_intents": report.intents,
+            "objects_deleted": report.objects_deleted,
+            "object_errors": report.object_errors,
         })),
     )
     .await?;
     Ok(Json(json!({
         "ok": true,
-        "purged": purged,
-        "objects_deleted": objects_deleted,
-        "object_errors": object_errors,
+        "purged": report.intents,
+        "objects_deleted": report.objects_deleted,
+        "object_errors": report.object_errors,
     })))
 }
 
