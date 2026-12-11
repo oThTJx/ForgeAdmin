@@ -16,13 +16,15 @@ use forge_module_storage::{
     FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig,
     StorageState,
 };
-use forge_storage::ObjectStoreRegistry;
+use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use futures_util::StreamExt;
 use http::StatusCode;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use support::{body_bytes, body_json, call, storage_app, storage_app_with_tenant};
+use support::{
+    body_bytes, body_json, call, call_with_headers, storage_app, storage_app_with_tenant,
+};
 
 #[derive(Default)]
 struct FakeObjectStore {
@@ -751,4 +753,127 @@ async fn download_sets_nosniff_and_attachment() {
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .starts_with("attachment;"));
+}
+
+async fn memory_download_fixture() -> (Router, String, Arc<MemoryFileStore>) {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions);
+    let password = service.hash_password("secret").unwrap();
+    users
+        .upsert(UserAccount {
+            id: "alice".into(),
+            username: "alice".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec![
+                "storage.access".into(),
+                "storage.upload".into(),
+                "storage.delete".into(),
+            ],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let session = auth.login("alice", "secret").await.unwrap().session_id;
+    let objects = Arc::new(MemoryObjectStore::new(b"range-key".to_vec()));
+    let metadata = MemoryFileStore::shared();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata.clone(),
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let router = storage_app(auth, storage, audit);
+    let key = "range.bin";
+    objects
+        .put(PutObject {
+            key: ObjectKey::new(key).unwrap(),
+            bytes: b"0123456789".to_vec().into(),
+            content_type: "application/octet-stream".into(),
+        })
+        .await
+        .unwrap();
+    let mut row = record("f-range", key, "local", "local:test");
+    row.name = "报告.pdf".into();
+    row.size = 10;
+    row.sha256 = forge_module_storage::sha256_hex(b"0123456789");
+    row.content_type = Some("application/octet-stream".into());
+    metadata.insert(row).await.unwrap();
+    (router, session, metadata)
+}
+
+#[tokio::test]
+async fn download_supports_range_etag_and_unicode_filename() {
+    let (router, session, _) = memory_download_fixture().await;
+    let partial = call_with_headers(
+        &router,
+        "GET",
+        "/admin/files/f-range/download",
+        &session,
+        &[("range", "bytes=2-4")],
+    )
+    .await;
+    assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        partial
+            .headers()
+            .get(http::header::CONTENT_RANGE)
+            .and_then(|value| value.to_str().ok()),
+        Some("bytes 2-4/10")
+    );
+    assert_eq!(body_bytes(partial).await, b"234");
+
+    let unsatisfiable = call_with_headers(
+        &router,
+        "GET",
+        "/admin/files/f-range/download",
+        &session,
+        &[("range", "bytes=20-")],
+    )
+    .await;
+    assert_eq!(unsatisfiable.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    let etag = format!("\"{}\"", forge_module_storage::sha256_hex(b"0123456789"));
+    let not_modified = call_with_headers(
+        &router,
+        "GET",
+        "/admin/files/f-range/download",
+        &session,
+        &[("if-none-match", &etag)],
+    )
+    .await;
+    assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+
+    let full = call(
+        &router,
+        "GET",
+        "/admin/files/f-range/download",
+        &session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(full.status(), StatusCode::OK);
+    let disposition = full
+        .headers()
+        .get(http::header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(disposition.contains("filename*=UTF-8''"));
 }

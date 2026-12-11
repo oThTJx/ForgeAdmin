@@ -1,5 +1,8 @@
 //! Storage HTTP routes: metadata, direct upload intents, streaming bytes.
 
+use crate::download::{
+    attachment_disposition, etag_for, if_none_match_hits, parse_range, RangeRequest,
+};
 use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
@@ -8,7 +11,6 @@ use crate::store::{
     FileRecord, FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase,
 };
 use crate::FileFormat;
-use std::time::Duration;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -28,6 +30,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
@@ -632,6 +635,7 @@ async fn download_file(
     user: CurrentUser,
     Path(id): Path<String>,
     State(http): State<StorageHttpState>,
+    request_headers: HeaderMap,
 ) -> Result<Response, WebError> {
     require_perm(&user, "storage.access")?;
     let state = &http.storage;
@@ -648,13 +652,25 @@ async fn download_file(
     if !can_access(&user, &record) {
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
-    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
-    let objects = state
-        .registry()
-        .resolve(&record_backend(&record))
-        .map_err(map_object_err)?;
-    let read = objects.open(&key).await.map_err(map_object_err)?;
+
+    let etag = etag_for(&record.sha256);
     let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::ACCEPT_RANGES,
+        http::HeaderValue::from_static("bytes"),
+    );
+    headers.insert(
+        http::header::CACHE_CONTROL,
+        http::HeaderValue::from_static("private, max-age=0"),
+    );
+    headers.insert(
+        http::header::X_CONTENT_TYPE_OPTIONS,
+        http::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(http::header::CONTENT_DISPOSITION, attachment_disposition(&record.name));
+    if let Ok(value) = http::HeaderValue::from_str(&etag) {
+        headers.insert(http::header::ETAG, value);
+    }
     let content_type = record
         .content_type
         .clone()
@@ -662,22 +678,64 @@ async fn download_file(
     if let Ok(value) = http::HeaderValue::from_str(&content_type) {
         headers.insert(http::header::CONTENT_TYPE, value);
     }
-    if let Ok(value) = http::HeaderValue::from_str(&read.metadata.size.to_string()) {
-        headers.insert(http::header::CONTENT_LENGTH, value);
+
+    let if_none_match = request_headers
+        .get(http::header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok());
+    if if_none_match_hits(if_none_match, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
     }
-    let disposition = format!("attachment; filename=\"{}\"", ascii_filename(&record.name));
-    if let Ok(value) = http::HeaderValue::from_str(&disposition) {
-        headers.insert(http::header::CONTENT_DISPOSITION, value);
+
+    let size = record.size;
+    let range_header = request_headers
+        .get(http::header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let range = parse_range(range_header, size);
+    let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
+    let objects = state
+        .registry()
+        .resolve(&record_backend(&record))
+        .map_err(map_object_err)?;
+
+    match range {
+        RangeRequest::Unsatisfiable => {
+            if let Ok(value) = http::HeaderValue::from_str(&format!("bytes */{size}")) {
+                headers.insert(http::header::CONTENT_RANGE, value);
+            }
+            Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response())
+        }
+        RangeRequest::Full => {
+            let read = objects.open(&key).await.map_err(map_object_err)?;
+            if let Ok(value) = http::HeaderValue::from_str(&read.metadata.size.to_string()) {
+                headers.insert(http::header::CONTENT_LENGTH, value);
+            }
+            let body = Body::from_stream(
+                read.body
+                    .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
+            );
+            Ok((StatusCode::OK, headers, body).into_response())
+        }
+        RangeRequest::Partial { start, end } => {
+            let read = objects
+                .open_range(&key, start, end)
+                .await
+                .map_err(map_object_err)?;
+            let length = end - start + 1;
+            if let Ok(value) = http::HeaderValue::from_str(&length.to_string()) {
+                headers.insert(http::header::CONTENT_LENGTH, value);
+            }
+            if let Ok(value) =
+                http::HeaderValue::from_str(&format!("bytes {start}-{end}/{size}"))
+            {
+                headers.insert(http::header::CONTENT_RANGE, value);
+            }
+            let body = Body::from_stream(
+                read.body
+                    .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
+            );
+            Ok((StatusCode::PARTIAL_CONTENT, headers, body).into_response())
+        }
     }
-    headers.insert(
-        http::header::X_CONTENT_TYPE_OPTIONS,
-        http::HeaderValue::from_static("nosniff"),
-    );
-    let body = Body::from_stream(
-        read.body
-            .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
-    );
-    Ok((StatusCode::OK, headers, body).into_response())
 }
 
 async fn delete_file(
@@ -796,18 +854,6 @@ async fn reaper_expired_intents(
         "objects_deleted": objects_deleted,
         "object_errors": object_errors,
     })))
-}
-
-fn ascii_filename(name: &str) -> String {
-    name.chars()
-        .map(|character| {
-            if character.is_ascii_graphic() && character != '"' && character != '\\' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 #[derive(Clone)]

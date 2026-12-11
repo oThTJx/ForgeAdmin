@@ -1,6 +1,7 @@
 //! File storage Module: metadata-backed direct uploads, provider/fingerprint
 //! routing, streaming download, and local or S3/OSS-compatible bytes.
 
+mod download;
 mod format;
 mod inspection;
 mod policy;

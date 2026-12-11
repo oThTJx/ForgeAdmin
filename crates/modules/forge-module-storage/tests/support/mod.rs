@@ -75,6 +75,25 @@ pub async fn call_raw(
     router.clone().oneshot(req).await.unwrap()
 }
 
+#[allow(dead_code)]
+pub async fn call_with_headers(
+    router: &Router,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    extra_headers: &[(&str, &str)],
+) -> Response {
+    let mut builder = Request::builder().method(method).uri(path).header(
+        http::header::COOKIE,
+        format!("{SESSION_COOKIE_NAME}={cookie}"),
+    );
+    for (name, value) in extra_headers {
+        builder = builder.header(*name, *value);
+    }
+    let req = builder.body(Body::empty()).unwrap();
+    router.clone().oneshot(req).await.unwrap()
+}
+
 pub async fn body_json(response: Response) -> Value {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
