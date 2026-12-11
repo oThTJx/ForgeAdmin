@@ -19,14 +19,16 @@ each can be approved and implemented on its own.
 
 **Execution baseline (2026-12-11):** AI Plans A–D are on `master` (merged).
 `OutcomeUnknown` terminalize + B11/B12 contracts landed after the merge.
-Checkpoint F (PostgreSQL + process kill + SSE reconnect) is still open; B11
-live provider probe remains a stub; Plan C2 (Phase 2 deepening) is planned
-only. Treat plan checkboxes as implementation history, not a re-run queue.
+Connection test no longer claims auth success from secret presence (egress
+URL check only; live provider probe still skipped). Checkpoint F (PostgreSQL
++ process kill + SSE reconnect) is still open; Plan C2 (Phase 2 deepening)
+is planned only. Treat plan checkboxes as implementation history, not a
+re-run queue.
 
 | Order | Track | Spec | Plan | Status |
 |---|---|---|---|---|
 | P0 | Truthful kernel | [design](specs/2026-12-10-ai-assistant-hardening-design.md) | [Plan A](plans/2026-12-10-ai-assistant-hardening-phase0.md) | **Implemented (merged)** - Checkpoint F open |
-| P1 | Governed capabilities | same design, §9 | [Plan B](plans/2026-12-10-ai-assistant-governance.md) | **Implemented (merged)** - B11 live probe remains |
+| P1 | Governed capabilities | same design, §9 | [Plan B](plans/2026-12-10-ai-assistant-governance.md) | **Implemented (merged)** - live provider probe still skipped |
 | P2 | Product surface | same design, §5.10, §9 | [Plan C](plans/2026-12-10-ai-assistant-experience.md) | **Implemented (merged)** - Phase 2b in Plan C2 |
 | P3 | Operational excellence | same design, §7, §9 | [Plan D](plans/2026-12-10-ai-assistant-operations.md) | **Implemented (merged)** - SLO wiring pending |
 
@@ -42,8 +44,9 @@ They are deliberately separate review units; do not merge them into one branch.
 - **OutcomeUnknown:** fixed — terminal `RunFailed` is written, `active_run_id`
   is cleared, and explicit reconcile/recover still works.
 - **B11/B12:** B12 (`id`/`Last-Event-ID`/`gap`/`ping`/`stream_timeout`) landed;
-  B11 landed `If-Match`/`ETag`/typed `version_conflict`. The live provider probe
-  in `POST /connections/{id}/test` remains a documented stub.
+  B11 landed `If-Match`/`ETag`/typed `version_conflict`. Connection test reports
+  honest skip for auth/generation and validates egress URL only; live provider
+  I/O probe remains future work.
 - **Phase 2 deepening:** store seams, LISTEN streams, partial unique index, KB
   status, search/profile, and message parts have tasks in
   [Plan C2](plans/2026-12-11-ai-assistant-phase2b.md).

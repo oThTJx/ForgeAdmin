@@ -10,8 +10,8 @@ use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_model::{
-    CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy,
-    RouteDefinition, RouteResolver, SnapshotStore,
+    validate_base_url, CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential,
+    RateLimitPolicy, RouteDefinition, RouteResolver, SnapshotStore,
 };
 use forge_module_ai_api::{AiError, AiGateway, OperationKind, RouteKey};
 use forge_secret::{credential_vault_ref, SecretStore};
@@ -312,31 +312,63 @@ async fn test_connection(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.test")?;
-    let exists = plane.list_connections().iter().any(|c| c.id == id);
-    if !exists {
-        return Err(WebError::BadRequest("unknown connection".into()));
-    }
+    let conn = plane
+        .list_connections()
+        .into_iter()
+        .find(|c| c.id == id)
+        .ok_or_else(|| WebError::BadRequest("unknown connection".into()))?;
     let creds = plane.list_credentials(&id).await.map_err(map_ai)?;
     let with_secret = creds.iter().filter(|c| c.secret_present).count();
-    let auth_ok = with_secret > 0;
-    audit(&audit_sink, &user, "ai.connection.test", &id, json!({})).await?;
-    // V1: authentication = secret present on at least one enabled credential.
-    // model_list / generation require live provider I/O and stay explicitly incomplete.
+
+    // Spec §5.7: never claim authentication success from secret presence alone.
+    // Live provider auth / model_list / generation remain explicitly skipped until
+    // a bounded live probe is wired; egress URL validation is the only active check.
+    let egress = match validate_base_url(&conn.base_url, false) {
+        Ok(_) => json!({
+            "ok": true,
+            "skipped": false,
+            "base_url": conn.base_url,
+        }),
+        Err(err) => json!({
+            "ok": false,
+            "skipped": false,
+            "base_url": conn.base_url,
+            "code": err.code(),
+            "reason": err.message(),
+        }),
+    };
+
+    audit(
+        &audit_sink,
+        &user,
+        "ai.connection.test",
+        &id,
+        json!({
+            "egress_ok": egress.get("ok").and_then(|v| v.as_bool()),
+            "secrets_present": with_secret,
+            "credential_count": creds.len(),
+        }),
+    )
+    .await?;
+
     Ok(Json(json!({
         "authentication": {
-            "ok": auth_ok,
+            "ok": Value::Null,
+            "skipped": true,
+            "reason": "live authentication probe not enabled; secret presence is not treated as success",
             "credential_count": creds.len(),
             "secrets_present": with_secret,
         },
+        "egress": egress,
         "model_list": {
-            "ok": false,
+            "ok": Value::Null,
             "skipped": true,
-            "reason": "live model discovery not enabled in V1 admin test",
+            "reason": "live model discovery not enabled",
         },
         "generation": {
-            "ok": false,
+            "ok": Value::Null,
             "skipped": true,
-            "reason": "live generation probe not enabled in V1 admin test",
+            "reason": "live generation probe not enabled",
         },
     })))
 }

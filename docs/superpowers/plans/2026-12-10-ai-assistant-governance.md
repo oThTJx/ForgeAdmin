@@ -608,8 +608,11 @@ baseline.
 - Covered by `crates/modules/forge-module-ai/tests/admin_http.rs`
   (`route_put_requires_matching_if_match_and_returns_etag`) and the
   `if_match_*` unit tests.
-- **Open:** `POST /admin/ai/connections/{id}/test` still reports the V1
-  authentication-only probe; a bounded live provider probe is not implemented.
+- `POST /admin/ai/connections/{id}/test` no longer claims
+  `authentication.ok` from secret presence (spec §5.7). It returns
+  `authentication: { ok: null, skipped: true, … }`, runs egress
+  `validate_base_url` as `egress.ok`, and keeps `model_list` /
+  `generation` skipped until a bounded live provider probe exists.
 
 ### B12 — Server SSE contract
 

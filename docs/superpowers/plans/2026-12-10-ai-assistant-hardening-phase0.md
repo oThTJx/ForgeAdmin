@@ -32,7 +32,8 @@ Vitest.
   reconcile/abandon remains.
 - B11 (`If-Match` / `ETag` / `version_conflict`) and B12 (SSE `id` /
   `Last-Event-ID` / `gap` / `ping` / `stream_timeout`, approval non-terminal)
-  are landed. Live `POST /connections/{id}/test` provider probe remains a stub.
+  are landed. `POST /connections/{id}/test` no longer claims auth from secret
+  presence; egress URL is validated; live provider I/O probe remains skipped.
 - Checkpoint E is the memory walking skeleton; **Checkpoint F** (PostgreSQL +
   process kill + SSE `?after=` reconnect) is still the open P0 release gate.
   Do **not** treat `apps/forge-admin/server/tests/assistant_runtime.rs` as F —
@@ -1128,7 +1129,7 @@ Expected: PASS.
 | Conformance gating for routing/realtime/media | Requires seed/admin changes and conformance fixtures |
 | Approval TOCTOU revalidation + guardrails | Larger contract change; Phase 1 plan |
 | KB tenant/UTF-8/citations | Phase 1 plan |
-| Admin tenant scoping / MCP schema / live connection probe | Phase 1 (B11 ETag landed; live probe still open) |
+| Admin tenant scoping / MCP schema / live provider I/O probe | Phase 1+ (ETag + honest connection test landed; live I/O still skipped) |
 | Retention jobs/backup tombstone replay/eval CI | Phase 1/ops plan |
 | Turn idempotency (`client_turn_id`) | Phase 1 plan |
 

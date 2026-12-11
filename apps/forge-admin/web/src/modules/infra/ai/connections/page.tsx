@@ -108,7 +108,19 @@ export default function ConnectionsPage() {
 
   const testMutation = useMutation({
     mutationFn: (id: string) => aiAdminApi.testConnection(id),
-    onSuccess: () => message.success(t("ai.testOk")),
+    onSuccess: (res) => {
+      const egress = res?.egress as { ok?: boolean | null } | undefined;
+      const auth = res?.authentication as { skipped?: boolean } | undefined;
+      if (egress?.ok === false) {
+        message.error(t("ai.testEgressFail"));
+        return;
+      }
+      if (egress?.ok === true && auth?.skipped) {
+        message.success(t("ai.testEgressOkSkippedAuth"));
+        return;
+      }
+      message.info(t("ai.testSkipped"));
+    },
     onError: (err: Error) => message.error(err.message || t("ai.testFail")),
   });
 

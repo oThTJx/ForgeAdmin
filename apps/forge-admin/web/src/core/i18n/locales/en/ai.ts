@@ -236,6 +236,10 @@ const ai = {
     test: "Test",
     testOk: "Test succeeded",
     testFail: "Test failed",
+    testEgressOkSkippedAuth:
+      "Egress URL valid; live authentication probe skipped (secret presence is not success)",
+    testEgressFail: "Egress URL validation failed",
+    testSkipped: "Probe skipped (no live provider call)",
     configured: "Configured",
     unset: "Not set",
     displayName: "Display name",
