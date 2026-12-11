@@ -44,11 +44,11 @@ describe("buildPages", () => {
 });
 
 describe("registry module", () => {
-  it("discovers all 44 page modules and activates the profile's keys", async () => {
+  it("discovers all 45 page modules and activates the profile's keys", async () => {
     const registry = await import("@/runtime/registry");
-    expect(registry.declared.size).toBe(44);
+    expect(registry.declared.size).toBe(45);
     expect(registry.pages.size).toBeGreaterThanOrEqual(40);
-    expect(registry.pages.size).toBeLessThanOrEqual(44);
+    expect(registry.pages.size).toBeLessThanOrEqual(45);
   });
 
   it("exposes lazy components and preloaders for every active key", async () => {

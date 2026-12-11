@@ -133,16 +133,34 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
         Arc::new(PgCampaignStore::new(db.clone()));
     let realtime_hub = Arc::new(RealtimeHub::new());
+    let unsubscribe_signer = wiring::messaging_runtime::resolve_unsubscribe_signer(
+        config.messaging_unsubscribe_key.as_deref(),
+        config.public_url.as_deref(),
+        loopback,
+    )?;
+    let optouts: Arc<dyn forge_module_messaging::OptoutStore> =
+        Arc::new(forge_module_messaging::PgOptoutStore::new(db.clone()));
+    let messaging_runtime = wiring::messaging_runtime::MessagingRuntime::new(
+        &db,
+        unsubscribe_signer,
+        optouts,
+    );
 
     let email0: Arc<dyn EmailTransport> = match &config.smtp {
-        Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
-            .map_err(|e| format!("smtp transport: {e}"))?,
+        Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(
+            smtp,
+            messaging_runtime.templates.clone(),
+        )
+        .map_err(|e| format!("smtp transport: {e}"))?,
         None => Arc::new(LogEmailTransport),
     };
     let email_verification_live: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
         match &config.smtp {
-            Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
-                .map_err(|e| format!("smtp verification transport: {e}"))?,
+            Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(
+                smtp,
+                messaging_runtime.templates.clone(),
+            )
+            .map_err(|e| format!("smtp verification transport: {e}"))?,
             None => Arc::new(
                 wiring::verification_delivery::DisabledVerificationDelivery::new(
                     forge_module_messaging_api::VerificationChannel::Email,
@@ -196,6 +214,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             storage_defaults,
             object_registry.clone(),
             platform_secrets.clone(),
+            messaging_runtime.templates.clone(),
         );
         integrations_runtime = Some(runtime.clone());
         let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
@@ -259,6 +278,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         ));
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
+        let messaging_idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
+            Arc::new(forge_module_messaging::PgIdempotencyStore::new(db.clone()));
+        let messaging_snapshot: Arc<dyn forge_module_messaging::RecipientSnapshotStore> =
+            Arc::new(forge_module_messaging::PgRecipientSnapshotStore::new(db.clone()));
         let publisher = Arc::new(MessagingService::new(
             forge_module_messaging::MessagingServiceDeps {
                 inbox: inbox_store.clone(),
@@ -270,6 +293,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 queue: Some(shared_job_queue.clone()),
                 email: email_driver.clone(),
                 sms: sms_driver.clone(),
+                idempotency: messaging_idempotency.clone(),
+                snapshot: messaging_snapshot.clone(),
+                templates: messaging_runtime.templates.clone(),
+                template_store: messaging_runtime.template_store.clone(),
+                policy: messaging_runtime.policy.clone(),
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
@@ -281,9 +309,20 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 recipients: RecipientDirectorySlot(recipients),
                 suppressions: SuppressionStoreSlot(suppressions.clone()),
                 hub: RealtimeHubSlot(realtime_hub.clone()),
-                email: EmailTransportSlot(email_driver),
+                email: EmailTransportSlot(email_driver.clone()),
                 sms: SmsTransportSlot(sms_driver),
                 job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
+                idempotency: forge_module_messaging::IdempotencyStoreSlot(
+                    messaging_idempotency,
+                ),
+                snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(messaging_snapshot),
+                templates: forge_module_messaging::TemplateCatalogSlot(
+                    messaging_runtime.templates.clone(),
+                ),
+                template_store: forge_module_messaging::TemplateStoreSlot(
+                    messaging_runtime.template_store.clone(),
+                ),
+                policy: messaging_runtime.policy.clone(),
             }),
             Some((
                 inbox_store.clone(),
@@ -788,6 +827,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 publisher,
                 suppressions,
                 audit: audit.clone(),
+                template_store: messaging_runtime.template_store.clone(),
+                email: email_driver.clone(),
+                optouts: messaging_runtime.optouts.clone(),
+                test_send_limiter: Arc::new(forge_module_messaging::TestSendLimiter::new()),
             }
         });
     let integrations_http =
@@ -862,6 +905,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             storage: Some(storage),
             job_admin: Some(jobs.job_admin),
             messaging: messaging_http,
+            messaging_public: messaging_enabled.then(|| {
+                forge_module_messaging::MessagingPublicState {
+                    signer: messaging_runtime.signer.clone(),
+                    optouts: messaging_runtime.optouts.clone(),
+                }
+            }),
             integrations: integrations_http,
             realtime: Some(crate::http::RealtimeState {
                 hub: realtime_hub,

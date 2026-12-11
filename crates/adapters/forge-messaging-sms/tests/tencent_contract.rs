@@ -1,6 +1,7 @@
-use forge_messaging_sms::{TencentSmsClient, TencentSmsConfig};
+use forge_messaging_sms::{classify_tencent, TencentSmsClient, TencentSmsConfig};
 use forge_module_messaging_api::{
-    VerificationChannel, VerificationDelivery, VerificationDeliveryError, VerificationRequest,
+    SendErrorClass, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
+    VerificationRequest,
 };
 use serde_json::Value;
 use std::time::Duration;
@@ -186,6 +187,46 @@ async fn server_error_is_outcome_unknown_without_retry() {
         VerificationDeliveryError::OutcomeUnknown(_)
     ));
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[test]
+fn ordered_params_reach_tencent() {
+    let body = TencentSmsClient::new(
+        config("https://example.com".into()),
+        reqwest::Client::new(),
+    )
+    .unwrap()
+    .request_body_for(
+        "900001",
+        &[
+            ("unused_a".into(), "111".into()),
+            ("unused_b".into(), "222".into()),
+        ],
+    )
+    .unwrap();
+    let s = String::from_utf8(body).unwrap();
+    assert!(s.contains("\"TemplateId\":\"900001\""));
+    assert!(s.contains("\"TemplateParamSet\":[\"111\",\"222\"]"));
+}
+
+#[test]
+fn classification_precedence() {
+    assert_eq!(
+        classify_tencent("", Some(502), true).class,
+        SendErrorClass::Transient
+    );
+    assert_eq!(
+        classify_tencent("", None, false).class,
+        SendErrorClass::Transient
+    );
+    assert_eq!(
+        classify_tencent("", None, true).class,
+        SendErrorClass::UnknownOutcome
+    );
+    assert_eq!(
+        classify_tencent("LimitExceeded.PhoneNumberDailyLimit", Some(200), true).class,
+        SendErrorClass::RateLimited
+    );
 }
 
 #[test]

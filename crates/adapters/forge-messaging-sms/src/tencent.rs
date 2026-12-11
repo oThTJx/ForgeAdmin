@@ -115,16 +115,43 @@ impl TencentSmsClient {
             return Err("tencent sms received a non-sms channel".into());
         }
         validate_phone(&request.destination)?;
-        let mut params = vec![String::new(); self.config.template_param_index + 1];
-        params[self.config.template_param_index] = request.code.clone();
+        let mut params = vec![(String::new(), String::new()); self.config.template_param_index + 1];
+        params[self.config.template_param_index] = ("code".into(), request.code.clone());
+        self.request_body_for_destination(
+            &request.destination,
+            &self.config.template_id,
+            &params,
+            None,
+        )
+        .map_err(|error| error.message)
+    }
+
+    /// Build a SendSms JSON body with params in mapping order (campaign + tests).
+    pub fn request_body_for(
+        &self,
+        template_code: &str,
+        params: &[(String, String)],
+    ) -> Result<Vec<u8>, SendError> {
+        self.request_body_for_destination("+8613900000000", template_code, params, None)
+    }
+
+    fn request_body_for_destination(
+        &self,
+        to: &str,
+        template_code: &str,
+        params: &[(String, String)],
+        sign_name: Option<&str>,
+    ) -> Result<Vec<u8>, SendError> {
+        validate_phone(to).map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
+        let values: Vec<&str> = params.iter().map(|(_, value)| value.as_str()).collect();
         serde_json::to_vec(&json!({
-            "PhoneNumberSet": [request.destination],
+            "PhoneNumberSet": [to],
             "SmsSdkAppId": self.config.sdk_app_id,
-            "SignName": self.config.sign_name,
-            "TemplateId": self.config.template_id,
-            "TemplateParamSet": params,
+            "SignName": sign_name.unwrap_or(self.config.sign_name.as_str()),
+            "TemplateId": template_code,
+            "TemplateParamSet": values,
         }))
-        .map_err(|error| format!("tencent_sms body: {error}"))
+        .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))
     }
 
     fn signed_request(&self, body: &[u8], timestamp: u64) -> Result<reqwest::Request, String> {
@@ -369,33 +396,34 @@ impl SmsTransport for TencentSmsClient {
 
     fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
-            let params: Vec<String> = message
-                .params
-                .iter()
-                .map(|(_, value)| value.clone())
-                .collect();
-            let body = serde_json::to_vec(&json!({
-                "PhoneNumberSet": [message.to],
-                "SmsSdkAppId": self.config.sdk_app_id,
-                "SignName": message.sign_name.clone().unwrap_or_else(|| self.config.sign_name.clone()),
-                "TemplateId": message.template_code,
-                "TemplateParamSet": params,
-            }))
-            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
+            let body = self.request_body_for_destination(
+                &message.to,
+                &message.template_code,
+                &message.params,
+                message.sign_name.as_deref(),
+            )?;
             let timestamp = unix_now();
             let request = self
                 .signed_request(&body, timestamp)
                 .map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
-            let response = self.http.execute(request).await.map_err(|error| {
-                SendError::new(
-                    SendErrorClass::UnknownOutcome,
-                    format!("tencent transport: {error}"),
-                )
-            })?;
+            let response = match self.http.execute(request).await {
+                Ok(response) => response,
+                Err(error) => {
+                    let mut classified =
+                        classify_tencent("", None, !error.is_connect());
+                    classified.message = format!("tencent transport: {error}");
+                    return Err(classified);
+                }
+            };
             let status = response.status();
-            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
-                .await
-                .map_err(|error| SendError::new(SendErrorClass::UnknownOutcome, error))?;
+            let bytes = match bounded_body(response, MAX_RESPONSE_BYTES).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    let mut classified = classify_tencent("", None, true);
+                    classified.message = error;
+                    return Err(classified);
+                }
+            };
             let payload: TencentEnvelope =
                 serde_json::from_slice(&bytes).unwrap_or_else(|_| TencentEnvelope {
                     response: TencentResponse {
@@ -407,49 +435,80 @@ impl SmsTransport for TencentSmsClient {
                         send_status_set: Vec::new(),
                     },
                 });
-            if status.is_server_error() {
-                return Err(SendError::new(
-                    SendErrorClass::Transient,
-                    format!("tencent HTTP {status}"),
-                ));
-            }
             if let Some(error) = payload.response.error {
-                let class = classify_tencent_code(&error.code, Some(status.as_u16()));
-                return Err(SendError {
-                    class,
-                    code: Some(error.code),
-                    message: error.message,
-                    retry_after: None,
-                });
+                let mut classified =
+                    classify_tencent(&error.code, Some(status.as_u16()), true);
+                classified.code = Some(error.code);
+                if !error.message.is_empty() {
+                    classified.message = error.message;
+                }
+                return Err(classified);
             }
-            let Some(status) = payload.response.send_status_set.first() else {
+            let Some(send_status) = payload.response.send_status_set.first() else {
                 return Err(SendError::new(
                     SendErrorClass::UnknownOutcome,
                     "tencent response contained no send status",
                 ));
             };
-            if status.code != "Ok" {
-                let class = classify_tencent_code(&status.code, None);
-                return Err(SendError {
-                    class,
-                    code: Some(status.code.clone()),
-                    message: format!("tencent send status {}", status.code),
-                    retry_after: None,
-                });
+            if send_status.code != "Ok" {
+                let mut classified = classify_tencent(&send_status.code, Some(status.as_u16()), true);
+                classified.code = Some(send_status.code.clone());
+                classified.message = format!("tencent send status {}", send_status.code);
+                return Err(classified);
             }
-            Ok(DeliveryReceipt::accepted(
-                payload.response.request_id.clone(),
-            ))
+            let provider_id = payload.response.request_id.clone();
+            tracing::info!(
+                channel = "sms",
+                provider = "tencent_sms",
+                to = %crate::mask_phone(&message.to),
+                template_code = %message.template_code,
+                provider_id = provider_id.as_deref().unwrap_or(""),
+                "messaging deliver"
+            );
+            Ok(DeliveryReceipt::accepted(provider_id))
         })
     }
 }
 
-pub(crate) fn classify_tencent_code(code: &str, status: Option<u16>) -> SendErrorClass {
-    if code.starts_with("LimitExceeded") || code.contains("FrequencyLimit") {
-        return SendErrorClass::RateLimited;
+/// Classify a Tencent SMS outcome. `wrote_request` is true when bytes may have
+/// reached the provider (ambiguous on transport failure after write).
+pub fn classify_tencent(code: &str, status: Option<u16>, wrote_request: bool) -> SendError {
+    if !code.is_empty()
+        && code != "Ok"
+        && (code.starts_with("LimitExceeded") || code.contains("FrequencyLimit"))
+    {
+        return SendError::new(
+            SendErrorClass::RateLimited,
+            format!("tencent rate limited: {code}"),
+        )
+        .with_code(code);
     }
-    if matches!(status, Some(value) if value >= 500) {
-        return SendErrorClass::Transient;
+    if !code.is_empty() && code != "Ok" && !code.starts_with("HTTP_") {
+        let class = match status {
+            Some(s) if (500..600).contains(&s) => SendErrorClass::Transient,
+            Some(s) if (400..500).contains(&s) => SendErrorClass::Permanent,
+            _ => SendErrorClass::Permanent,
+        };
+        return SendError::new(class, format!("tencent rejected: {code}")).with_code(code);
     }
-    SendErrorClass::Permanent
+    match status {
+        Some(s) if (500..600).contains(&s) => {
+            SendError::new(SendErrorClass::Transient, format!("tencent HTTP {s}"))
+        }
+        Some(s) if (400..500).contains(&s) => {
+            SendError::new(SendErrorClass::Permanent, format!("tencent HTTP {s}"))
+        }
+        Some(_) => SendError::new(
+            SendErrorClass::Permanent,
+            format!("tencent rejected: {code}"),
+        ),
+        None if wrote_request => SendError::new(
+            SendErrorClass::UnknownOutcome,
+            "tencent transport failed after request may have been written",
+        ),
+        None => SendError::new(
+            SendErrorClass::Transient,
+            "tencent transport failed before request write",
+        ),
+    }
 }

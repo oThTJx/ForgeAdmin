@@ -2039,10 +2039,12 @@ dependencies = [
 name = "forge-messaging-smtp"
 version = "0.1.0"
 dependencies = [
+ "forge-module-messaging",
  "forge-module-messaging-api",
  "lettre",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -2332,6 +2334,7 @@ name = "forge-module-messaging"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
  "forge-assembly",
@@ -2343,9 +2346,11 @@ dependencies = [
  "forge-kernel",
  "forge-module-messaging-api",
  "forge-web-axum",
+ "hmac 0.12.1",
  "http",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tokio",
  "tower 0.5.3",

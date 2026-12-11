@@ -4,6 +4,12 @@ use forge_module_member::verification::{
     VerificationCodeGenerator, VerificationDestination, VerificationRateLimitStore,
     VerificationSecret,
 };
+use forge_module_member::{verification_service::VerificationService, MemoryMemberStore};
+use forge_module_messaging_api::{
+    MessageLocale, VerificationDelivery, VerificationDeliveryMode, VerificationDeliveryReceipt,
+    VerificationFuture, VerificationRequest,
+};
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn normalizes_email_and_sms_destinations() {
@@ -179,4 +185,59 @@ async fn rate_limit_store_enforces_shared_key_window() {
         .unwrap_err();
     assert!(error.to_string().contains("rate limited"));
     store.hit("send:sms:member", 2, 600, 4_601).await.unwrap();
+}
+
+struct CapturingDelivery {
+    channel: VerificationChannel,
+    locale: Mutex<Option<MessageLocale>>,
+}
+
+impl VerificationDelivery for CapturingDelivery {
+    fn channel(&self) -> VerificationChannel {
+        self.channel
+    }
+
+    fn send<'a>(
+        &'a self,
+        request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
+        *self.locale.lock().unwrap() = Some(request.locale);
+        Box::pin(async {
+            Ok(VerificationDeliveryReceipt {
+                mode: VerificationDeliveryMode::Live,
+                provider_request_id: Some("cap-1".into()),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn member_forwards_locale() {
+    let email = Arc::new(CapturingDelivery {
+        channel: VerificationChannel::Email,
+        locale: Mutex::new(None),
+    });
+    let sms = Arc::new(CapturingDelivery {
+        channel: VerificationChannel::Sms,
+        locale: Mutex::new(None),
+    });
+    let service = VerificationService::new(
+        VerificationSecret::new(b"locale-test-pepper"),
+        Arc::new(MemoryVerificationChallengeStore::new()),
+        Arc::new(MemoryVerificationRateLimitStore::new()),
+        email.clone(),
+        sms,
+        Arc::new(MemoryMemberStore::new()),
+    )
+    .with_generator(Arc::new(OsVerificationCodeGenerator));
+    service
+        .send(
+            VerificationChannel::Email,
+            "member@example.com",
+            "127.0.0.1",
+            MessageLocale::En,
+        )
+        .await
+        .unwrap();
+    assert_eq!(*email.locale.lock().unwrap(), Some(MessageLocale::En));
 }

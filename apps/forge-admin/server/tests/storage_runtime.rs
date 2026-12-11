@@ -49,6 +49,7 @@ async fn storage_apply_failure_keeps_previous_registry_active() {
         defaults,
         registry.clone(),
         empty_platform_secrets(),
+        Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
     );
 
     let result = runtime.after_save("s3").await;
@@ -98,6 +99,7 @@ async fn storage_probe_failure_keeps_previous_registry_active() {
         defaults,
         registry.clone(),
         empty_platform_secrets(),
+        Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
     );
 
     let result = runtime.after_save("s3").await;
@@ -131,6 +133,7 @@ async fn disabling_last_storage_provider_is_rejected_and_keeps_local_active() {
         defaults,
         registry.clone(),
         empty_platform_secrets(),
+        Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
     );
 
     let result = runtime.after_save("local").await;

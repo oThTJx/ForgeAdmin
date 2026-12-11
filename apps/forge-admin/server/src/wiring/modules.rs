@@ -174,6 +174,11 @@ pub struct MessagingAssembleSlots {
     pub sms: forge_module_messaging::SmsTransportSlot,
     /// Shared job queue (same instance host workers use). Required by messaging seam.
     pub job_queue: forge_module_messaging::JobQueueSlot,
+    pub idempotency: forge_module_messaging::IdempotencyStoreSlot,
+    pub snapshot: forge_module_messaging::RecipientSnapshotStoreSlot,
+    pub templates: forge_module_messaging::TemplateCatalogSlot,
+    pub template_store: forge_module_messaging::TemplateStoreSlot,
+    pub policy: Option<std::sync::Arc<forge_module_messaging::MessagingPolicy>>,
 }
 
 /// Optional integrations vault when forge.module.integrations is enabled.

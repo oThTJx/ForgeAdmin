@@ -64,7 +64,10 @@ fn req(audience: Audience) -> CampaignRequest {
         category: None,
         audience,
         channels: vec![Channel::InApp],
-        draft_id: None, locale: None,
+        draft_id: None,
+        locale: None,
+        sms_template_key: None,
+        sms_params: Default::default(),
     }
 }
 

@@ -97,6 +97,8 @@ const common = {
       upload: "上传",
       chat: "使用助手",
       share: "共享",
+      send: "发送",
+      test_send: "试发",
     },
     scope: {
       all: "全部数据",

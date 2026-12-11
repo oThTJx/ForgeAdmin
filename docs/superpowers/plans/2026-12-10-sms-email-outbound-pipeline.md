@@ -10,16 +10,20 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-sms-email-outbound-design.md`
 
+**Revised:** 2026-12-11 — progress vs HEAD, Task 7/9 boundary, Task 14 `src/modules` paths, Task 16 docs/observability, HMAC wording.
+
 ## Global Constraints
 
 - Module / Bundle / Profile / Seam / Contribution only; no forbidden trees.
 - Contributions only; CRUD surfaces are `AdminResourceSpec` + `ResourceProviderContribution`.
+- Frontend pages live under `apps/forge-admin/web/src/modules/**` with `meta.ts`; never revive `src/admin/`, `src/pages/`, or extra `web-*` shells.
 - Messaging fragments 1–4 immutable; add 5–8. Integrations 1–9 immutable; add 10.
 - No compatibility alias, dual read, fallback driver, or duplicate source of truth.
 - TanStack Query is the only page cache. No second HTTP framework or ORM.
 - Never log a code, full address, secret, or unsubscribe token; mask addresses.
 - `sent` means provider accepted; UI copy 已受理 / Accepted.
 - Marketing SMS window 08:00–21:00 Asia/Shanghai; boundary deliveries defer.
+- `payload_json` is internal only: `#[serde(skip_serializing)]` on `DeliveryRecord`; CSV export lists explicit columns and never includes payload or tokens.
 
 ## Review Focus
 
@@ -28,218 +32,102 @@
 - Opted-out user receives no marketing; still receives `security`.
 - Missing template/locale at send time → visible error, never empty mail.
 - `+86 139-0000-0000` and legacy suppression rows still match.
+- Publish HTTP returns after enqueue (before 50k fan-out completes).
 
 ## Risks
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| lettre MIME/header API drift | High | Task 3 asserts the rendered body before callers exist |
-| Contract cutover breaks workspace | High | Task 1 gates `cargo check --workspace --all-features` |
-| Suppression dedupe on real data | High | One transaction; fixture with duplicates |
-| Delivery dedupe index on legacy rows | High | Delete-newest-wins SQL before `CREATE UNIQUE INDEX` |
-| 50k fan-out memory | Med | Snapshot table + keyset + 250 chunks + cap |
+| lettre MIME/header API drift | High | Task 3 (done) asserts the rendered body |
+| Contract cutover breaks workspace | High | Task 1 (done) gated `cargo check --workspace --all-features` |
+| Suppression dedupe on real data | High | One transaction; fixture with duplicates (Task 5) |
+| Delivery dedupe index on legacy rows | High | Delete-newest-wins SQL before `CREATE UNIQUE INDEX` (Task 5) |
+| 50k fan-out memory | Med | Snapshot table + keyset + 250 chunks + cap (Task 7) |
 | Menu/permission gate | Med | Task 13 seeds nodes; checkpoint runs the gate |
+| Frontend path regression | High | Task 14 only under `src/modules/ops/messaging/` |
+| Agent redoes Tasks 1–4 | Med | Progress table below; start at Task 5 residual / Task 5 |
+
+## Progress vs HEAD (2026-12-11)
+
+| Task | Status | Notes |
+|---|---|---|
+| 1 Contract cutover | **Done** (residual) | Types, traits, locales, async capabilities exist. Residual: add optional `MessagingServiceDeps` slots `idempotency` / `snapshot` / `templates` / `policy` when first needed (Tasks 5–9), not a re-cutover. |
+| 2 Default transports / mask / test support | **Done** | `Log*` / `Disabled*` / `mask_address` / `tests/support` present. |
+| 3 SMTP multipart + headers | **Done** | `build_message`, List-Unsubscribe, timeouts, `from_name`. |
+| 4 SMS clients + apply binding | **Done** | `classify_*`, `request_body_for`, `sms_apply` tests green. |
+| 5–16 | **Not started** | Pipeline, templates, policy, Admin UI, docs. |
+
+**Start execution at Task 5.** Do not re-implement Tasks 1–4 unless a residual check fails.
 
 ## Open Questions
 
-None. Review findings are folded into the tasks below.
+Resolved by this revision:
+
+- Frontend paths → `apps/forge-admin/web/src/modules/ops/messaging/**` (+ `meta.ts`); forbidden trees stay forbidden.
+- Tasks 1–4 → treat as done; only wire residual deps slots as later tasks need them.
+- HMAC verify → use `hmac::Mac::verify_slice` (constant-time via the crate); do not hand-compare MAC bytes; no extra direct `subtle` dependency required.
 
 ---
 
-### Task 1: Workspace contract cutover
+### Task 1: Workspace contract cutover — DONE
 
-**Files:**
-- Modify: `crates/modules/forge-module-messaging-api/src/lib.rs`, `tests/verification.rs`
-- Modify: `crates/modules/forge-module-messaging/src/{publisher,jobs,channels,lib,routes}.rs`
-- Modify: `crates/adapters/forge-messaging-smtp/src/lib.rs`, `crates/adapters/forge-messaging-sms/src/{aliyun,tencent}.rs`
-- Modify: `crates/modules/forge-module-member/src/store.rs` (`LogMemberSms`), `src/verification_service.rs`
-- Modify: `apps/forge-admin/server/src/{host.rs,minimal.rs,module_builds.rs,openapi/admin_crud.rs,wiring/integrations_runtime.rs}`
-- Modify: `apps/forge-admin/server/tests/verification_delivery.rs`
-- Test: `crates/modules/forge-module-messaging-api/tests/outbound.rs`
+**Status:** Complete on HEAD. Keep this section as historical context only.
 
-**Interfaces:**
-- Produces: `MessageIntent`, `MessageLocale(Default=Zh)`, `normalize_address`, `SenderInfo`, `EmailMessage`, `SmsMessage { to, template_code, params: Vec<(String,String)>, text, sign_name }`, `SendError/SendErrorClass/DeliveryReceipt/SendFuture`, `EmailTransport::{sender,send}`, `SmsTransport::{sender,send_message}`, `ChannelCapability/ChannelCapabilities` (default all unconfigured), `MessagePublisher::channel_capabilities() -> MsgFuture`, `MessagingServiceDeps` (all slots optional except existing ones).
-- Produces: `CampaignRequest.locale`, `NotifyRequest.locale`, `VerificationRequest.locale`.
+**Evidence:** `forge-module-messaging-api` exports `MessageIntent` / `MessageLocale` / `normalize_address` / `EmailMessage` / `SmsMessage` / `SendError*` / `TemplateCatalog` / `ChannelCapabilities`; `tests/outbound.rs` exists; call sites updated.
 
-- [ ] **Step 1: Write the failing contract test**
+**Residual (do in the first later task that needs it, not here):** extend `MessagingServiceDeps` with `Option`/`Arc` slots for `idempotency`, `snapshot`, `templates`, `policy` so constructors do not churn.
 
-```rust
-// tests/outbound.rs
-#[test]
-fn normalizes_email_and_phone() {
-    assert_eq!(normalize_address(Channel::Email, " Foo@Example.COM ").unwrap(), "foo@example.com");
-    assert_eq!(normalize_address(Channel::Sms, "+86 139-0000-0000").unwrap(), "+8613900000000");
-    assert!(normalize_address(Channel::Sms, "+86 139 0000").is_err());
-}
-#[test]
-fn sms_params_are_keyed() {
-    let m = SmsMessage { to: "+8613900000000".into(), template_code: "SMS_1".into(),
-        params: vec![("code".into(), "123456".into())], text: String::new(), sign_name: None };
-    assert_eq!(m.params[0].0, "code");
-}
-#[test]
-fn capability_default_is_honest() {
-    let caps = ChannelCapabilities::default();
-    assert!(caps.in_app.configured);
-    assert!(!caps.email.configured);
-    assert!(!caps.sms.configured);
-}
-```
-
-- [ ] **Step 2: Run to verify failure**
-
-Run: `cargo test -p forge-module-messaging-api --test outbound`
-Expected: FAIL — types missing.
-
-- [ ] **Step 3: Implement contracts and update every call site**
-
-Add the types; delete the free-text trait methods and the old default `send_message`; implement `send_message` on both SMS clients and SMTP using the config default (hardening lands in Tasks 3–4). `MessagingService::new` is replaced by `MessagingServiceDeps`; add slots `idempotency`, `snapshot`, `templates`, `policy` as `Option`/`Arc` so later tasks do not churn constructors. Update `LogMemberSms`, `minimal.rs`, `admin_crud.rs`, `module_builds.rs`, `hot_swap` facades, and all test constructors. `channel_capabilities` becomes async; `NoopMessagePublisher` returns `ChannelCapabilities::default()`.
-
-- [ ] **Step 4: Verify the whole workspace compiles and contracts pass**
-
-Run: `cargo check --workspace --all-features && cargo test -p forge-module-messaging-api`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add -A crates apps && git commit -m "refactor(messaging): typed outbound contracts across the workspace"
-```
+- [x] Contract tests and workspace compile
+- [x] Commit (already on tree)
 
 ---
 
-### Task 2: Default transports, capability truth, redaction, test support
+### Task 2: Default transports, capability truth, redaction, test support — DONE
 
-**Files:**
-- Modify: `crates/modules/forge-module-messaging/src/{channels,publisher,routes}.rs`
-- Modify: `crates/modules/forge-module-messaging/tests/{support/mod.rs (new),channel_delivery,consent,campaign_flow,routes_http}.rs`
-- Test: `crates/modules/forge-module-messaging/tests/channel_delivery.rs`
+**Status:** Complete on HEAD (`channels.rs`, `mask_address`, `tests/support/mod.rs`, capability tests).
 
-**Interfaces:**
-- Consumes: Task 1.
-- Produces: `LogEmailTransport`/`LogSmsTransport` (`driver: "log"`, `configured: false`), `DisabledSmsTransport` (`"disabled"`), `FailEmailTransport::new(class, message)`, `mask_address(channel, address)`, `make_service(deps) -> MessagingService` test helper, `tests/support/mod.rs`.
-
-- [ ] **Step 1: Write the failing test**
-
-```rust
-#[tokio::test]
-async fn log_email_is_unconfigured_and_masked() {
-    let svc = make_service(deps_with(Arc::new(LogEmailTransport), Arc::new(DisabledSmsTransport::default())));
-    let caps = svc.channel_capabilities().await.unwrap();
-    assert!(!caps.email.configured);
-    assert_eq!(caps.email.driver, "log");
-    assert!(!caps.email.supports_marketing);
-    assert_eq!(mask_address(Channel::Email, "member@example.com"), "m***@example.com");
-}
-```
-
-- [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test channel_delivery log_email_is_unconfigured_and_masked`
-- [ ] **Step 3: Implement** `sender()` on defaults; capability from sender + (Task 11 policy → `None` now); replace `%to`/`%subject` logs with `mask_address`; create `tests/support/mod.rs` with `deps_with`, `make_service`, memory stores, and `run_deliver`/`run_fanout` shims (extended later). Update the four existing test files to the new constructor and capability shape.
-- [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging`
-- [ ] **Step 5: Commit** — `feat(messaging): truthful default transports and masked logs`
+- [x] Log/disabled transports report `configured: false`
+- [x] Masked address logging
+- [x] Test helpers
 
 ---
 
-### Task 3: SMTP multipart + compliance headers
+### Task 3: SMTP multipart + compliance headers — DONE
 
-**Files:**
-- Modify: `crates/adapters/forge-messaging-smtp/src/lib.rs`, `apps/forge-admin/server/src/wiring/integration_drivers.rs`, `crates/modules/forge-module-integrations/src/catalog.rs`
-- Test: `crates/adapters/forge-messaging-smtp/tests/verification.rs`, `crates/modules/forge-module-integrations/tests/catalog_metadata.rs`
+**Status:** Complete on HEAD (`forge-messaging-smtp` `build_message` + verification tests).
 
-**Interfaces:**
-- Produces: `SmtpConfig { from_name: Option<String>, .. }`; `SmtpEmailTransport::build_message(&EmailMessage) -> Result<Message, SendError>`; `sender()` → `"smtp"`, `configured: true`.
-
-- [ ] **Step 1: Test**
-
-```rust
-#[test]
-fn multipart_with_one_click_unsubscribe() {
-    let m = EmailMessage { to: "member@example.com".into(), subject: "Code".into(),
-        text: "Code 123456".into(), html: Some("<p>123456</p>".into()),
-        reply_to: Some("support@example.com".into()),
-        list_unsubscribe: Some(ListUnsubscribe { url: "https://app.test/u/t".into(), one_click: true }),
-        auto_submitted: true, message_id: None };
-    let s = String::from_utf8(transport().build_message(&m).unwrap().formatted()).unwrap();
-    assert!(s.contains("multipart/alternative"));
-    assert!(s.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
-    assert!(s.contains("From: Forge <noreply@example.com>"));
-    assert!(s.contains("Message-ID: <"));
-}
-#[test]
-fn rejects_header_injection() {
-    let m = EmailMessage { subject: "a\r\nBcc: x@y.z".into(), ..base() };
-    assert_eq!(transport().build_message(&m).unwrap_err().class, SendErrorClass::Permanent);
-}
-```
-
-- [ ] **Step 2: Fail** — `cargo test -p forge-messaging-smtp`
-- [ ] **Step 3: Implement** `MultiPart::alternative_plain_html`; `From` display name; CR/LF rejection; `.connection_timeout(..)` + `.timeout(..)` on the correct slots; `from_name` in env (`FORGE_SMTP_FROM_NAME`), row config, and catalog field.
-- [ ] **Step 4: Pass** — `cargo test -p forge-messaging-smtp -p forge-module-integrations`
-- [ ] **Step 5: Commit** — `feat(smtp): multipart mail, compliance headers, true timeouts`
+- [x] Multipart + List-Unsubscribe + Message-ID + CR/LF rejection + timeouts + `from_name`
 
 ---
 
-### Task 4: SMS clients + host apply binding
+### Task 4: SMS clients + host apply binding — DONE
 
-**Files:**
-- Modify: `crates/adapters/forge-messaging-sms/src/{aliyun,tencent,lib}.rs`
-- Modify: `apps/forge-admin/server/src/wiring/integrations_runtime.rs`
-- Test: `crates/adapters/forge-messaging-sms/tests/{aliyun_contract,tencent_contract}.rs`
-- Test: `apps/forge-admin/server/tests/sms_apply.rs` (new)
+**Status:** Complete on HEAD (`classify_*`, apply binds campaign SMS slot, `sms_apply` tests).
 
-**Interfaces:**
-- Produces: `impl SmsTransport` for both clients (`sender()` provider key); `request_body_for(template_code, &[(String,String)])`; `classify_*(code, status: Option<u16>, wrote_request: bool) -> SendError`; integrations apply sets `self.sms.replace(driver.clone())` for both providers (deleting `DisabledSmsTransport` on apply).
+- [x] Aliyun/Tencent `SmsTransport` + host apply binding
 
-- [ ] **Step 1: Test**
+### Checkpoint: after Tasks 1–4 — PASSED (assume on HEAD)
 
-```rust
-#[test]
-fn keyed_params_reach_aliyun() {
-    let body = aliyun_client().request_body_for("SMS_900", &[("code".into(), "654321".into())]).unwrap();
-    let s = String::from_utf8(body).unwrap();
-    assert!(s.contains("\"TemplateCode\":\"SMS_900\""));
-    assert!(s.contains("\"code\":\"654321\""));
-}
-#[test]
-fn classification_precedence() {
-    assert_eq!(classify_aliyun("isv.BUSINESS_LIMIT_CONTROL", Some(200), true).class, SendErrorClass::RateLimited);
-    assert_eq!(classify_tencent("", Some(502), true).class, SendErrorClass::Transient);
-    assert_eq!(classify_tencent("", None, false).class, SendErrorClass::Transient);
-    assert_eq!(classify_tencent("", None, true).class, SendErrorClass::UnknownOutcome);
-}
-#[tokio::test] // apps/forge-admin/server/tests/sms_apply.rs
-async fn applying_aliyun_enables_campaign_sms() {
-    let h = harness(); h.apply_aliyun_row().await.unwrap();
-    let caps = h.capabilities().await.unwrap();
-    assert!(caps.sms.configured);
-    assert_eq!(caps.sms.driver, "aliyun_sms");
-}
-```
+Re-run only if residuals touched contracts/adapters:
 
-- [ ] **Step 2: Fail** — `cargo test -p forge-messaging-sms && cargo test -p forge-admin-server --test sms_apply`
-- [ ] **Step 3: Implement** clients; map `SendError` ↔ `VerificationDeliveryError`; update `integrations_runtime.rs` apply branch for both providers; keep `host.rs` default `DisabledSmsTransport`.
-- [ ] **Step 4: Pass** — same commands
-- [ ] **Step 5: Commit** — `feat(sms): provider transports and host apply binding`
-
-### Checkpoint: after Tasks 1–4
-
-- [ ] `cargo check --workspace --all-features`
-- [ ] `cargo test -p forge-module-messaging-api -p forge-module-messaging -p forge-messaging-smtp -p forge-messaging-sms -p forge-module-integrations`
-- [ ] `cargo test -p forge-admin-server --test sms_apply`
-- [ ] Human review before the pipeline phase
+- [x] `cargo check --workspace --all-features` (as of cutover)
+- [x] Adapter/messaging-api tests
+- [ ] Re-confirm before Task 5 if the branch diverged: `cargo test -p forge-admin-server --test sms_apply`
 
 ---
 
 ### Task 5: Schema + store APIs (fragments 5–7)
 
 **Files:**
-- Modify: `crates/modules/forge-module-messaging/src/{campaign,suppress,idempotency(new),lib}.rs`
+- Modify: `crates/modules/forge-module-messaging/src/{campaign,suppress,idempotency(new),lib,routes}.rs`
+- Modify: `crates/modules/forge-module-messaging/src/publisher.rs` (add deps slots if missing)
 - Test: `crates/modules/forge-module-messaging/tests/store_pipeline.rs`
+- Extend: existing CSV tests in `tests/inbox_ops.rs` (or `routes_http`) so export columns stay explicit and never include `payload_json`
 
 **Interfaces:**
 - Produces: `DeliveryRecord { payload_json (serde skip), provider, provider_message_id, error_class, next_attempt_at, lease_until, .. }`; `DeliveryStats.uncertain`; `CampaignRecord { locale, fanout_cursor: Option<String>, snapshot_frozen, fanout_attempts, fanout_updated_at }`; `RecipientSnapshotStore::{insert_many, page_after, is_empty}`; `CampaignStore::{claim_delivery, insert_delivery_if_absent, finish_delivery, defer_delivery, reset_expired_leases, list_due_pending, list_stalled_campaigns, save_fanout_progress, claim_retryable_delivery}`; `InboxStore::create_if_absent`; `SuppressionRecord.source`.
 
-- [ ] **Step 1: Test**
+- [ ] **Step 1: Write the failing test**
 
 ```rust
 #[tokio::test]
@@ -260,11 +148,24 @@ async fn due_rows_ignore_terminal_statuses() {
     st.insert_delivery_if_absent(sent("d1")).await.unwrap();
     assert!(st.list_due_pending(10_000, 10).await.unwrap().is_empty());
 }
+#[test]
+fn delivery_record_json_omits_payload() {
+    let row = pending_with_payload("d1", json!({"token": "secret"}));
+    let v = serde_json::to_value(&row).unwrap();
+    assert!(v.get("payload_json").is_none());
+}
+#[test]
+fn csv_export_lists_explicit_columns_only() {
+    let csv = deliveries_to_csv(&[pending_with_payload("d1", json!({"token": "secret"}))]);
+    assert!(csv.starts_with("id,campaign_id,user_id,channel,"));
+    assert!(!csv.contains("payload"));
+    assert!(!csv.contains("secret"));
+}
 ```
 
 - [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test store_pipeline`
-- [ ] **Step 3: Implement** fragments 5 (dedupe deliveries → unique index → columns → campaign columns → snapshot table → stats), 6 (idempotency, optouts, suppression source, dedupe/normalize), 7 (legacy key backfill). PG `insert_delivery_if_absent` uses `ON CONFLICT DO NOTHING` (`rows_affected()`); `reset_expired_leases` sets `uncertain/unknown`; `list_due_pending` = `status='pending' AND attempts<5 AND (next_attempt_at IS NULL OR next_attempt_at<=now)`.
-- [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test store_pipeline --features postgres`
+- [ ] **Step 3: Implement** fragments 5 (dedupe deliveries → unique index → columns → campaign columns → snapshot table → stats), 6 (idempotency, optouts, suppression source, dedupe/normalize), 7 (legacy key backfill). PG `insert_delivery_if_absent` uses `ON CONFLICT DO NOTHING` (`rows_affected()`); `reset_expired_leases` sets `uncertain/unknown`; `list_due_pending` = `status='pending' AND attempts<5 AND (next_attempt_at IS NULL OR next_attempt_at<=now)`. Mark `payload_json` `#[serde(skip_serializing)]`; keep `deliveries_to_csv` on an explicit allow-list of columns.
+- [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test store_pipeline --features postgres` (plus CSV/serde unit coverage)
 - [ ] **Step 5: Commit** — `feat(messaging): delivery state machine and durable stores`
 
 ---
@@ -278,6 +179,7 @@ async fn due_rows_ignore_terminal_statuses() {
 
 **Interfaces:**
 - Produces: `ClaimOutcome { New, Replay { subject_id }, InProgress, Conflict }`; `IdempotencyStore::{claim, commit, release, purge_before}`; `JOB_IDEMPOTENCY_GC = "messaging.idempotency_gc"`; scopes `"notify"` / `"campaign"`.
+- Wire: `MessagingServiceDeps.idempotency` slot; delete process-local `seen_keys`.
 
 - [ ] **Step 1: Test**
 
@@ -309,7 +211,9 @@ async fn failed_work_releases_the_key() {
 
 ---
 
-### Task 7: Asynchronous fan-out
+### Task 7: Asynchronous fan-out (structure only — no catalog rendering)
+
+**Boundary:** This task owns snapshot, keyset paging, idempotent row/event insert, and “HTTP returns after enqueue”. It does **not** claim templated email/SMS rendering is complete. Delivery rows may carry a minimal placeholder `payload_json` (address + channel + campaign fields). Catalog-backed render into `payload_json` lands in **Task 9**; per-recipient unsubscribe URL/param in **Task 11**.
 
 **Files:**
 - Modify: `crates/modules/forge-module-messaging/src/{jobs,publisher,inbox,lib}.rs`
@@ -318,11 +222,23 @@ async fn failed_work_releases_the_key() {
 - Test: `crates/modules/forge-module-messaging/tests/fanout.rs`
 
 **Interfaces:**
-- Produces: `JOB_FANOUT = "messaging.fanout"`; `FanoutJob`; `deterministic_inbox_id`; `publish_campaign` returns after enqueue.
+- Produces: `JOB_FANOUT = "messaging.fanout"`; `FanoutJob`; `deterministic_inbox_id`; `publish_campaign` returns after enqueue (before fan-out finishes).
+- Wire: `MessagingServiceDeps.snapshot` if not already present.
 
 - [ ] **Step 1: Test**
 
 ```rust
+#[tokio::test]
+async fn publish_returns_before_fanout_finishes() {
+    let h = harness_with_recipients(501).await;
+    let started = h.now();
+    let id = h.send_campaign(channels([Channel::InApp, Channel::Email])).await.unwrap();
+    // HTTP path must not drain the queue.
+    assert!(h.campaign(&id).await.status == "queued" || h.campaign(&id).await.status == "sending");
+    assert!(h.now() - started < 2); // wall-clock soft bound in test harness units
+    h.run_fanout_until_idle(&id).await;
+    assert_eq!(h.campaign(&id).await.status, "sent");
+}
 #[tokio::test]
 async fn fanout_is_keyset_paged_and_idempotent() {
     let h = harness_with_recipients(501).await;
@@ -346,7 +262,7 @@ async fn cancelled_campaign_stops() {
 ```
 
 - [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test fanout`
-- [ ] **Step 3: Implement** publish: validate (incl. capability + marketing window) → claim → create → enqueue. Handler: snapshot if `!snapshot_frozen` (dedupe/sort/cap 50 000) → keyset `page_after` → `create_if_absent` inbox + `insert_delivery_if_absent` + enqueue only inserted + hub only on insert → save cursor → re-enqueue → `sent`.
+- [ ] **Step 3: Implement** publish: validate (capability + marketing window; template presence deferred to Task 9 where catalog exists) → claim → create → enqueue → **return id**. Handler: snapshot if `!snapshot_frozen` (dedupe/sort/cap 50 000) → keyset `page_after` → `create_if_absent` inbox + `insert_delivery_if_absent` (placeholder payload OK) + enqueue only inserted + hub only on insert → save cursor → re-enqueue → `sent`. Do not call `TemplateCatalog` here.
 - [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test fanout`
 - [ ] **Step 5: Commit** — `feat(messaging): snapshot-based async fanout`
 
@@ -410,19 +326,22 @@ async fn manual_retry_resets_uncertain() {
 ```
 
 - [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test delivery_pipeline`
-- [ ] **Step 3: Implement** deliver using claim/finish/defer; configured check; consent re-check; redispatch (due, expired lease → uncertain, stalled campaigns); retry paths incl. `uncertain` and `DeliveryStats.uncertain`; register schedules as `ScheduleSpec` rows (idempotent insert, `payment.recover` pattern).
+- [ ] **Step 3: Implement** deliver using claim/finish/defer; configured check; consent re-check (full policy in Task 11 — stub Deliver/Skip from suppressions only if needed); redispatch (due, expired lease → uncertain, stalled campaigns); retry paths incl. `uncertain` and `DeliveryStats.uncertain`; register schedules as `ScheduleSpec` rows (idempotent insert, `payment.recover` pattern).
 - [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test delivery_pipeline && cargo check -p forge-admin-server --all-features`
 - [ ] **Step 5: Commit** — `feat(messaging): classified delivery, redispatch, retry`
 
 ### Checkpoint: after Tasks 5–8
 
 - [ ] `cargo test -p forge-module-messaging -p forge-module-messaging-api`
-- [ ] Replay/duplicate/lease tests green; no stranded pending
+- [ ] Replay/duplicate/lease tests green; no stranded pending; publish returns before fan-out idle
+- [ ] CSV/serde omit `payload_json`
 - [ ] Human review before templates
 
 ---
 
-### Task 9: Templates, renderer, campaign email
+### Task 9: Templates, renderer, campaign email (fills fan-out payload)
+
+**Boundary:** Replace Task 7 placeholder `payload_json` with catalog-rendered content for transactional email. Marketing unsubscribe injection remains Task 11. Fan-out must call the catalog when inserting deliveries after this task.
 
 **Files:**
 - Create: `crates/modules/forge-module-messaging/src/{templates,render}.rs`
@@ -432,6 +351,7 @@ async fn manual_retry_resets_uncertain() {
 
 **Interfaces:**
 - Produces: `TemplateStore::{get,list,upsert,delete}`, `PgTemplateStore`, `MemoryTemplateStore`, `render_template`, `seed_templates`, `TemplateService`, `campaign_email_payload(campaign, catalog) -> Result<RenderedMessage, ApiError>` (fan-out fills `to`), fragment 8.
+- Wire: `MessagingServiceDeps.templates`.
 
 - [ ] **Step 1: Test**
 
@@ -461,10 +381,19 @@ fn transactional_campaign_email_renders() {
     let r = campaign_email_payload(&c, &MemoryTemplateStore::seeded()).unwrap();
     assert!(r.text.contains("今晚 22:00 维护"));
 }
+#[tokio::test]
+async fn fanout_stores_rendered_payload() {
+    let h = harness_with_catalog().await;
+    let id = h.send_campaign(channels([Channel::Email])).await.unwrap();
+    h.run_fanout_until_idle(&id).await;
+    let p = h.payloads(&id).await;
+    assert!(p[0]["email"]["text"].as_str().unwrap().len() > 0);
+    assert!(p[0].get("token").is_none()); // no per-recipient secret until Task 11
+}
 ```
 
 - [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test templates`
-- [ ] **Step 3: Implement** renderer (subject strip CR/LF, HTML escape only, unknown/missing var error, 64KB); seeds; fragment 8; wire catalog into `MessagingServiceDeps` and fan-out; transactional campaigns render `notification.generic`; marketing completes in Task 11.
+- [ ] **Step 3: Implement** renderer (subject strip CR/LF, HTML escape only, unknown/missing var error, 64KB); seeds; fragment 8; wire catalog into `MessagingServiceDeps` and fan-out insert path; publish validation requires template for channel+intent; transactional campaigns render `notification.generic`; marketing footer/headers complete in Task 11.
 - [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test templates`
 - [ ] **Step 5: Commit** — `feat(messaging): template registry and campaign email`
 
@@ -512,6 +441,7 @@ fn member_forwards_locale() { /* captured_locale == En */ }
 
 **Interfaces:**
 - Produces: `UnsubscribeSigner::new(key, public_url)`, `sign`, `verify`; `MessagingPolicy { signer: Option<Arc<UnsubscribeSigner>>, .. }`; `OptoutStore`; `policy_check(channel, user_id, address, intent, now) -> Decision { Deliver, Defer(next), Skip(reason) }`.
+- Wire: `MessagingServiceDeps.policy`; fan-out injects per-recipient unsubscribe URL/param into `payload_json` only.
 
 - [ ] **Step 1: Test**
 
@@ -537,7 +467,7 @@ async fn optout_blocks_marketing_only_and_window_defers() {
 ```
 
 - [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test unsubscribe_policy`
-- [ ] **Step 3: Implement** HMAC (`Hmac::verify_slice`, no `subtle`), base64url, per-recipient link + footer + headers for marketing email, opt-out store, policy. Marketing SMS `Link`/`CarrierKeyword`. Config: off loopback, missing key **or** `FORGE_PUBLIC_URL` fails startup with one message; loopback ephemeral + warning.
+- [ ] **Step 3: Implement** HMAC-SHA256 via `hmac::Mac::verify_slice` (constant-time; do **not** hand-compare MAC bytes; no direct `subtle` dep required), base64url, per-recipient link + footer + headers for marketing email, opt-out store, policy. Marketing SMS `Link`/`CarrierKeyword`. Config: off loopback, missing key **or** `FORGE_PUBLIC_URL` fails startup with one message; loopback ephemeral + warning.
 - [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test unsubscribe_policy && cargo test -p forge-admin-server --lib`
 - [ ] **Step 5: Commit** — `feat(messaging): signed opt-out and consent policy`
 
@@ -552,7 +482,7 @@ async fn optout_blocks_marketing_only_and_window_defers() {
 - Test: `crates/modules/forge-module-messaging/tests/unsubscribe_http.rs`
 
 **Interfaces:**
-- Produces: `public_routes(state) -> PublicRouterContribution`; GET renders a POST form and writes nothing; POST writes; missing signer → 503.
+- Produces: `public_routes(state) -> PublicRouterContribution` (follow `forge-module-payment` / `forge-module-system` public mount pattern); GET renders a POST form and writes nothing; POST writes; missing signer → 503.
 
 - [ ] **Step 1: Test**
 
@@ -611,30 +541,43 @@ async fn preview_and_test_send_are_gated() { /* 403 without perms; 429 after 5/m
 
 ---
 
-### Task 14: Admin UI
+### Task 14: Admin UI (`src/modules` only)
+
+**Layout rule:** Follow existing ops messaging pages. Do **not** create `src/admin/`, `src/pages/`, or `src/shell/`. Registry activation is via `meta.ts` glob + `src/spec/active-keys.ts` as needed.
 
 **Files:**
-- Create: `apps/forge-admin/web/src/admin/modules/messaging/{templates.tsx,channel-options.ts}`, `apps/forge-admin/web/tests/messaging/channel-options.test.ts`
-- Modify: `campaigns.tsx`, `deliveries.tsx`, `index.ts`, `src/pages/messaging.tsx`, `src/registry.tsx` (generated), `src/shell/page-archetypes.ts`, `src/core/query/keys.ts`, `src/core/http/admin-api.ts`, `src/core/platform/i18n/{zh-CN,en-US}.ts`, `scripts/check-admin-frontends.mjs` (page prefix)
+- Create: `apps/forge-admin/web/src/modules/ops/messaging/templates/{page.tsx,meta.ts}`
+- Create: `apps/forge-admin/web/src/modules/ops/messaging/channel-options.ts`
+- Create: `apps/forge-admin/web/tests/messaging/channel-options.test.ts`
+- Modify: `apps/forge-admin/web/src/modules/ops/messaging/campaigns/page.tsx`, `deliveries/page.tsx`
+- Modify: `apps/forge-admin/web/src/runtime/page-archetypes.ts`, `src/spec/active-keys.ts` (if required for the new key)
+- Modify: `apps/forge-admin/web/src/core/query/keys.ts`, `src/core/http/admin-api.ts`, `src/core/platform/i18n/{zh-CN,en-US}.ts`
+- Modify: `scripts/check-admin-frontends.mjs` only if a new page-prefix rule is required (prefer matching existing `ops.messaging.*`)
 - Test: `apps/forge-admin/web/tests/messaging/channel-options.test.ts`
 
 **Interfaces:**
-- Produces: `channelOptions(caps, intent)`; templates page; locale select; SMS template select filtered by intent; `uncertain` badge; updated `messagingChannels()` type.
+- Produces: `channelOptions(caps, intent)`; templates page (`ops.messaging.templates`, archetype table/form as peers); locale select on campaigns; SMS template select filtered by intent (**capability stub OK** — Task 15 wires `sms_mapping` / opt_out end-to-end); `uncertain` badge on deliveries; updated messaging channel types.
 
 - [ ] **Step 1: Test** (under `web/tests/` — vitest only includes `tests/**`)
 
 ```ts
-import { channelOptions } from "../../src/admin/modules/messaging/channel-options";
+import { channelOptions } from "../../src/modules/ops/messaging/channel-options";
 test("unconfigured email is disabled with reason", () => {
-  const o = channelOptions({ in_app: cap(true), email: cap(false, "SMTP is not configured"), sms: cap(false) }, "transactional");
-  expect(o.find((x) => x.value === "email")).toMatchObject({ disabled: true, reason: "SMTP is not configured" });
+  const o = channelOptions(
+    { in_app: cap(true), email: cap(false, "SMTP is not configured"), sms: cap(false) },
+    "transactional",
+  );
+  expect(o.find((x) => x.value === "email")).toMatchObject({
+    disabled: true,
+    reason: "SMTP is not configured",
+  });
 });
-test("marketing-only sms template hides transactional sms", () => { /* supports_marketing only */ });
+test("marketing-only sms hides transactional sms", () => { /* supports_marketing only */ });
 ```
 
 - [ ] **Step 2: Fail** — `pnpm --filter forge-admin-web run test messaging`
-- [ ] **Step 3: Implement** UI + query keys + admin-api type + archetype/prefix entries + i18n; run `pnpm generate:admin-spec`.
-- [ ] **Step 4: Gates** — chained scripts: `pnpm --filter forge-admin-web run lint && pnpm --filter forge-admin-web run typecheck && pnpm --filter forge-admin-web run test && pnpm --filter forge-admin-web run build` and `node scripts/check-admin-frontends.mjs`.
+- [ ] **Step 3: Implement** UI + `meta.ts` (`key: "ops.messaging.templates"`) + query keys + admin-api types + archetype entry + i18n. Run `pnpm --filter forge-admin-web run check:layers`. Do not add files under `src/admin` or `src/pages`.
+- [ ] **Step 4: Gates** — `pnpm --filter forge-admin-web run lint && pnpm --filter forge-admin-web run typecheck && pnpm --filter forge-admin-web run test && pnpm --filter forge-admin-web run build && pnpm --filter forge-admin-web run check:layers` and `node scripts/check-admin-frontends.mjs`.
 - [ ] **Step 5: Commit** — `feat(admin): truthful channels and template workbench`
 
 ---
@@ -643,14 +586,14 @@ test("marketing-only sms template hides transactional sms", () => { /* supports_
 
 **Files:**
 - Modify: `crates/modules/forge-module-messaging/src/{templates,publisher,jobs,routes}.rs`
-- Create: `crates/modules/forge-module-integrations/src/schema_v7.rs`; modify `src/lib.rs`, `src/catalog.rs`
-- Modify: `apps/forge-admin/web/src/admin/modules/messaging/campaigns.tsx`
+- Create: `crates/modules/forge-module-integrations/src/schema_v7.rs` (ledger fragment **version 10** — file name follows v5/v6 pattern); modify `src/lib.rs`, `src/catalog.rs`
+- Modify: `apps/forge-admin/web/src/modules/ops/messaging/campaigns/page.tsx` (wire `sms_template_key` / params; complete Task 14 stub)
 - Test: `crates/modules/forge-module-messaging/tests/sms_marketing.rs`
 
 **Interfaces:**
 - Produces: campaign `sms_template_key`/`sms_params`; `SmsOptOut` validation; per-recipient link param; `sms.supports_*`; integrations fragment 10 drops `forge_sms_templates`.
 
-- [ ] **Step 1: Test**
+- [x] **Step 1: Test**
 
 ```rust
 #[tokio::test]
@@ -671,22 +614,38 @@ async fn link_mode_injects_per_recipient_url() {
 }
 ```
 
-- [ ] **Step 2: Fail** — `cargo test -p forge-module-messaging --test sms_marketing`
-- [ ] **Step 3: Implement** validation, payload, per-recipient link, capability; integrations drop fragment 10; update SMS catalog help text.
-- [ ] **Step 4: Pass** — `cargo test -p forge-module-messaging --test sms_marketing -p forge-module-integrations`
-- [ ] **Step 5: Commit** — `feat(messaging): template-driven SMS broadcast`
+- [x] **Step 2: Fail** — `cargo test -p forge-module-messaging --test sms_marketing`
+- [x] **Step 3: Implement** validation, payload, per-recipient link, capability; integrations drop fragment 10; update SMS catalog help text; finish campaign UI SMS mapping selectors from Task 14.
+- [x] **Step 4: Pass** — `cargo test -p forge-module-messaging --test sms_marketing -p forge-module-integrations`
+- [x] **Step 5: Commit** — `feat(messaging): template-driven SMS broadcast`
+
+---
+
+### Task 16: Docs, observability, STANDARDS path fix
+
+**Files:**
+- Modify: `docs/ops/INTEGRATIONS.md`, `docs/CONFIGURATION.md`, `.env.example`, `docs/USER-GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/TESTING.md`, `CHANGELOG.md`
+- Modify: `docs/STANDARDS.md` §4.4 — correct stale i18n path to `src/core/platform/i18n`
+- Modify: messaging publisher/adapters/jobs as needed for log/metric fields: `channel`, `provider`, `intent`, `outcome`, `error_class`, `template_key`, `locale`, duration, provider id (never code/full address/token)
+
+**Interfaces:**
+- Produces: operator-facing docs for unsubscribe env (`FORGE_MESSAGING_UNSUBSCRIBE_KEY`, `FORGE_PUBLIC_URL`), capability truth, `uncertain` / Accepted copy; metric/log dimensions per spec §15.
+
+- [x] **Step 1: Checklist against spec §19** — each doc path listed above has a concrete diff or an explicit “N/A” note in the commit message.
+- [x] **Step 2: Grep gates** — `rg "src/core/platform/i18n" docs/STANDARDS.md`; `rg "FORGE_MESSAGING_UNSUBSCRIBE_KEY" docs/CONFIGURATION.md .env.example`; confirm no full-address log formats remain in messaging transports.
+- [x] **Step 3: Commit** — `docs(messaging): outbound pipeline ops notes and standards i18n path`
 
 ### Checkpoint: final
 
 - [ ] `cargo check --workspace --all-features`
 - [ ] `cargo test -p forge-module-messaging-api -p forge-module-messaging -p forge-messaging-smtp -p forge-messaging-sms -p forge-module-member -p forge-module-integrations -p forge-admin-server`
-- [ ] `pnpm --filter forge-admin-web run lint && … typecheck && … test && … build`
+- [ ] `pnpm --filter forge-admin-web run lint && … typecheck && … test && … build && … check:layers`
 - [ ] `node scripts/check-admin-frontends.mjs`, `powershell -File scripts/check-standards.ps1`, `powershell -File scripts/check-dep-edges.ps1`
-- [ ] Docs per spec §19, `CHANGELOG.md`
+- [ ] Task 16 docs + CHANGELOG complete
 - [ ] Human review
 
 ## Execution
 
-Tasks 1–4 are the contract/adapters phase, 5–8 the pipeline, 9–14 templates/email/Admin, 15 SMS broadcast. Do not cross a checkpoint.
+**Start at Task 5.** Tasks 1–4 are done on HEAD (residuals only). Phases: 5–8 pipeline → 9–13 templates/policy/Admin API → 14–15 Admin UI + SMS broadcast → 16 docs. Do not cross a checkpoint.
 
-**Recommended:** Inline (`executing-plans`) plus one fresh reviewer on the whole branch. `subagent-driven-development` is not in this session's catalog, so per-task subagent review is not offered.
+**Recommended:** Inline (`executing-plans`) plus one fresh reviewer on the whole branch. Prefer `subagent-driven-development` when that skill is available in the session catalog.

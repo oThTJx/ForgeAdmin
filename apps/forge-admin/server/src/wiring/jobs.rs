@@ -27,11 +27,19 @@ pub async fn build(
     job_queue: Arc<dyn JobQueue>,
 ) -> Result<JobsBundle, String> {
     let mut has_demo_echo = false;
+    let mut has_messaging_redispatch = false;
+    let mut has_messaging_idempotency_gc = false;
     #[cfg(feature = "module-payment")]
     let mut has_payment_recovery = false;
     for JobHandlerEntry { definition, .. } in &handlers.entries {
         if definition.name == "demo.echo" {
             has_demo_echo = true;
+        }
+        if definition.name == forge_module_messaging::JOB_REDISPATCH {
+            has_messaging_redispatch = true;
+        }
+        if definition.name == forge_module_messaging::JOB_IDEMPOTENCY_GC {
+            has_messaging_idempotency_gc = true;
         }
         #[cfg(feature = "module-payment")]
         if definition.name == forge_module_payment::JOB_PAYMENT_RECOVER {
@@ -80,6 +88,50 @@ pub async fn build(
                     "older_than_secs": 300,
                     "limit": 100
                 }),
+                enabled: true,
+                timezone: "UTC".into(),
+                priority: 0,
+                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                next_fire_at_unix: None,
+                last_fire_at_unix: None,
+                last_error: None,
+            })
+            .await;
+    }
+    if role_plan.scheduler
+        && has_messaging_redispatch
+        && !existing_schedules
+            .iter()
+            .any(|schedule| schedule.id == "messaging.redispatch.every-minute")
+    {
+        let _ = schedule_store
+            .save(ScheduleSpec {
+                id: "messaging.redispatch.every-minute".into(),
+                job: forge_module_messaging::JOB_REDISPATCH.into(),
+                cron: "* * * * *".into(),
+                payload: serde_json::json!({}),
+                enabled: true,
+                timezone: "UTC".into(),
+                priority: 0,
+                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                next_fire_at_unix: None,
+                last_fire_at_unix: None,
+                last_error: None,
+            })
+            .await;
+    }
+    if role_plan.scheduler
+        && has_messaging_idempotency_gc
+        && !existing_schedules
+            .iter()
+            .any(|schedule| schedule.id == "messaging.idempotency_gc.daily")
+    {
+        let _ = schedule_store
+            .save(ScheduleSpec {
+                id: "messaging.idempotency_gc.daily".into(),
+                job: forge_module_messaging::JOB_IDEMPOTENCY_GC.into(),
+                cron: "0 4 * * *".into(),
+                payload: serde_json::json!({}),
                 enabled: true,
                 timezone: "UTC".into(),
                 priority: 0,

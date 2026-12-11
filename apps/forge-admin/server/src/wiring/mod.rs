@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod mcp_contrib;
 pub mod menu_owners;
 pub mod menu_seeds_fixture;
+pub mod messaging_runtime;
 pub mod modules;
 pub mod outbox;
 pub mod providers;

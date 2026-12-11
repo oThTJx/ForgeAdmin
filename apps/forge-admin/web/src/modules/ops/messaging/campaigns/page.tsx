@@ -4,7 +4,7 @@ import { type MessagingCampaignRow, type MessagingDeliveryStats, type MessagingD
 import { newIdempotencyKey } from "@/core/http/idempotency";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { timeAgo } from "@/core/platform/format";
-import { hasPermission } from "@/core/resources/resource-registry";
+import { hasPermission, messagingTemplatesResource } from "@/core/resources/resource-registry";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,8 +35,17 @@ import { tableLoading } from "@/runtime/table-loading";
 import { useAsyncResource } from "@/runtime/use-async-resource";
 import { useTabs } from "@/runtime/tab-context";
 import { AudiencePickerDialog, type DeptNode, type PickerOption } from "../AudiencePicker";
+import {
+  channelOptions,
+  type ChannelCapabilitiesView,
+  type MessageIntentView,
+} from "../channel-options";
 
 const CATEGORIES = ["announce", "system", "ops", "biz", "security"] as const;
+
+function categoryIntent(category?: string): MessageIntentView {
+  return category === "announce" ? "marketing" : "transactional";
+}
 const STATUS_VALUES = ["draft", "queued", "sending", "sent", "failed", "cancelled"] as const;
 const STATUS_COLOR: Record<string, string> = {
   draft: "default",
@@ -57,6 +66,7 @@ type CampaignForm = {
   level?: string;
   link?: string;
   category?: string;
+  locale?: string;
   audienceKind: AudienceKind;
   userIds?: string[];
   userIdsRaw?: string;
@@ -65,6 +75,8 @@ type CampaignForm = {
   deptIds?: string[];
   deptIdsRaw?: string;
   channels: string[];
+  smsTemplateKey?: string;
+  smsParamsJson?: string;
 };
 
 type SuppressionRow = {
@@ -128,6 +140,8 @@ export default function MessagingCampaignsPage() {
   const [suppressForm] = Form.useForm<{ channel: string; address: string; reason?: string }>();
   const idempotencyKeyRef = useRef(newIdempotencyKey());
   const audienceKind = Form.useWatch("audienceKind", form);
+  const watchedCategory = Form.useWatch("category", form);
+  const watchedChannels = (Form.useWatch("channels", form) as string[] | undefined) ?? [];
   const watchedField =
     audienceKind === "users" ? "userIds" : audienceKind === "roles" ? "roleIds" : "deptIds";
   const selectedAudienceIds = (Form.useWatch(watchedField, form) as string[] | undefined) ?? [];
@@ -166,8 +180,77 @@ export default function MessagingCampaignsPage() {
     queryFn: () => adminApi.messagingSuppressions({ start: 0, limit: 50 }),
     ...queryPolicy.reference,
   });
-  const smsEnabled = channelsQuery.data?.data?.sms !== false;
-  const smsDisabledReason = channelsQuery.data?.data?.sms_disabled_reason ?? null;
+  const campaignIntent = categoryIntent(watchedCategory);
+  const smsTemplatesQuery = useQuery({
+    queryKey: ["messaging", "sms-templates", campaignIntent],
+    enabled: open && watchedChannels.includes("sms"),
+    queryFn: async () => {
+      const res = await adminApi.listResource(messagingTemplatesResource, {
+        start: 0,
+        limit: 200,
+        filters: {
+          channel: "sms",
+          intent: campaignIntent,
+          enabled: true,
+        },
+      });
+      return (res.data ?? []).filter((row) => {
+        const mapping = row.sms_mapping;
+        if (mapping == null || mapping === "") return false;
+        if (campaignIntent !== "marketing") return true;
+        if (typeof mapping === "string") {
+          try {
+            const parsed = JSON.parse(mapping) as { opt_out?: unknown };
+            return parsed.opt_out != null;
+          } catch {
+            return false;
+          }
+        }
+        if (typeof mapping === "object" && !Array.isArray(mapping)) {
+          return (mapping as { opt_out?: unknown }).opt_out != null;
+        }
+        return false;
+      });
+    },
+    ...queryPolicy.reference,
+  });
+  const smsTemplateOptions = useMemo(
+    () =>
+      (smsTemplatesQuery.data ?? []).map((row) => {
+        const key = String(row.template_key ?? row.id ?? "");
+        return { value: key, label: key };
+      }).filter((option) => option.value),
+    [smsTemplatesQuery.data],
+  );
+  const channelCaps = channelsQuery.data?.data as ChannelCapabilitiesView | undefined;
+  const channelSelectOptions = useMemo(() => {
+    if (!channelCaps) {
+      return [
+        {
+          value: "in_app",
+          label: t("messaging.channelValues.in_app"),
+          disabled: false,
+        },
+      ];
+    }
+    return channelOptions(channelCaps, categoryIntent(watchedCategory)).map((option) => ({
+      value: option.value,
+      disabled: option.disabled,
+      label: option.reason
+        ? t("messaging.channelDisabledReason", {
+            label: t(option.labelKey),
+            reason: option.reason,
+          })
+        : t(option.labelKey),
+    }));
+  }, [channelCaps, t, watchedCategory]);
+  const channelDisabledHints = useMemo(
+    () =>
+      channelSelectOptions
+        .filter((option) => option.disabled)
+        .map((option) => option.label),
+    [channelSelectOptions],
+  );
   const suppressions = (suppressionsQuery.data?.data ?? []) as SuppressionRow[];
   const refreshSuppressions = useCallback(async () => {
     await queryClient.invalidateQueries({
@@ -278,6 +361,7 @@ export default function MessagingCampaignsPage() {
         level: row.level || "info",
         link: row.link ?? undefined,
         category: row.category || "announce",
+        locale: row.locale || "zh",
         audienceKind: kind,
         userIds: kind === "users" ? ids : undefined,
         userIdsRaw: kind === "users" ? ids.join(",") : undefined,
@@ -286,13 +370,20 @@ export default function MessagingCampaignsPage() {
         deptIds: kind === "depts" ? ids : undefined,
         deptIdsRaw: kind === "depts" ? ids.join(",") : undefined,
         channels: row.channels_json?.length ? row.channels_json : ["in_app"],
+        smsTemplateKey: row.sms_template_key ?? undefined,
+        smsParamsJson: row.sms_params_json
+          ? JSON.stringify(row.sms_params_json, null, 2)
+          : '{\n  "content": ""\n}',
       });
     } else {
       form.setFieldsValue({
         level: "info",
         category: "announce",
+        locale: "zh",
         audienceKind: canScopeAll ? "all" : "users",
         channels: ["in_app"],
+        smsTemplateKey: "notification.broadcast",
+        smsParamsJson: '{\n  "content": ""\n}',
       });
     }
     setOpen(true);
@@ -336,14 +427,36 @@ export default function MessagingCampaignsPage() {
     return true;
   };
 
-  const baseBody = (values: CampaignForm) => ({
-    title: values.title,
-    body: values.body,
-    level: values.level || "info",
-    link: values.link || undefined,
-    category: values.category || "announce",
-    channels: values.channels?.length ? values.channels : ["in_app"],
-  });
+  const parseSmsParams = (raw?: string): Record<string, string> | undefined => {
+    if (!raw?.trim()) return undefined;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(t("messaging.variablesJsonInvalid"));
+    }
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      out[key] = String(value ?? "");
+    }
+    return out;
+  };
+
+  const baseBody = (values: CampaignForm) => {
+    const channels = values.channels?.length ? values.channels : ["in_app"];
+    const smsSelected = channels.includes("sms");
+    return {
+      title: values.title,
+      body: values.body,
+      level: values.level || "info",
+      link: values.link || undefined,
+      category: values.category || "announce",
+      locale: values.locale || "zh",
+      channels,
+      sms_template_key: smsSelected
+        ? values.smsTemplateKey || undefined
+        : undefined,
+      sms_params: smsSelected ? parseSmsParams(values.smsParamsJson) : undefined,
+    };
+  };
 
   const preview = async () => {
     const values = await form.validateFields();
@@ -432,7 +545,7 @@ export default function MessagingCampaignsPage() {
             },
             idempotencyKeyRef.current,
           );
-          message.success(t("messaging.sent"));
+          message.success(t("messaging.accepted"));
           setOpen(false);
           form.resetFields();
           setDraftId(null);
@@ -610,6 +723,7 @@ export default function MessagingCampaignsPage() {
         <Statistic title={t("messaging.statFailed")} value={stats.failed} />
         <Statistic title={t("messaging.statPending")} value={stats.pending} />
         <Statistic title={t("messaging.statSkipped")} value={stats.skipped} />
+        <Statistic title={t("messaging.statUncertain")} value={stats.uncertain ?? 0} />
       </div>
     );
   };
@@ -924,6 +1038,11 @@ export default function MessagingCampaignsPage() {
                   .map((ch) => t(`messaging.channelValues.${ch}`, { defaultValue: ch }))
                   .join(" / ") || "—"}
               </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.locale")}>
+                {t(`messaging.localeValues.${detail.locale || "zh"}`, {
+                  defaultValue: detail.locale || "zh",
+                })}
+              </Descriptions.Item>
               <Descriptions.Item label={t("messaging.createdAt")}>
                 {new Date(detail.created_at_unix * 1000).toLocaleString(i18n.language)}
               </Descriptions.Item>
@@ -1000,6 +1119,38 @@ export default function MessagingCampaignsPage() {
                 value: category,
                 label: t(`messaging.categoryValues.${category}`),
               }))}
+              onChange={(category) => {
+                const allowed = new Set(
+                  channelOptions(
+                    channelCaps ?? {
+                      in_app: {
+                        configured: true,
+                        supports_transactional: true,
+                        supports_marketing: true,
+                      },
+                      email: { configured: false },
+                      sms: { configured: false },
+                    },
+                    categoryIntent(category),
+                  )
+                    .filter((option) => !option.disabled)
+                    .map((option) => option.value),
+                );
+                const next = watchedChannels.filter((channel) =>
+                  allowed.has(channel as "in_app" | "email" | "sms"),
+                );
+                form.setFieldsValue({
+                  channels: next.length ? next : ["in_app"],
+                });
+              }}
+            />
+          </Form.Item>
+          <Form.Item name="locale" label={t("messaging.locale")} rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: "zh", label: t("messaging.localeValues.zh") },
+                { value: "en", label: t("messaging.localeValues.en") },
+              ]}
             />
           </Form.Item>
           <Form.Item name="title" label={t("messaging.title")} rules={[{ required: true }]}>
@@ -1029,22 +1180,41 @@ export default function MessagingCampaignsPage() {
           </Form.Item>
           {renderAudienceEditor()}
           <Form.Item name="channels" label={t("messaging.channels")}>
-            <Select
-              mode="multiple"
-              options={[
-                { value: "in_app", label: t("messaging.channelValues.in_app") },
-                { value: "email", label: t("messaging.channelValues.email") },
-                ...(smsEnabled
-                  ? [{ value: "sms", label: t("messaging.channelValues.sms") }]
-                  : []),
-              ]}
-            />
+            <Select mode="multiple" options={channelSelectOptions} />
           </Form.Item>
-          {!smsEnabled && smsDisabledReason ? (
+          {watchedChannels.includes("sms") ? (
+            <>
+              <Form.Item
+                name="smsTemplateKey"
+                label={t("messaging.smsTemplateKey")}
+                rules={[{ required: true }]}
+              >
+                <Select
+                  showSearch
+                  loading={smsTemplatesQuery.isFetching}
+                  options={smsTemplateOptions}
+                  placeholder={t("messaging.smsTemplateKey")}
+                  notFoundContent={
+                    smsTemplatesQuery.isFetching
+                      ? undefined
+                      : t("messaging.smsTemplateEmpty")
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                name="smsParamsJson"
+                label={t("messaging.smsParamsJson")}
+                rules={[{ required: true }]}
+              >
+                <Input.TextArea rows={4} />
+              </Form.Item>
+            </>
+          ) : null}
+          {channelDisabledHints.length ? (
             <Alert
               type="info"
               showIcon
-              message={t("messaging.smsDisabled", { reason: smsDisabledReason })}
+              message={channelDisabledHints.join(" · ")}
             />
           ) : null}
           {previewText ? <p className="fa-muted">{previewText}</p> : null}

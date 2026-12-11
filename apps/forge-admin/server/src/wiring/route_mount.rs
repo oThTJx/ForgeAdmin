@@ -51,6 +51,7 @@ pub struct RouteMountInput {
     pub storage: Option<SharedStorage>,
     pub job_admin: Option<SharedJobAdmin>,
     pub messaging: Option<MessagingHttpState>,
+    pub messaging_public: Option<forge_module_messaging::MessagingPublicState>,
     pub integrations: Option<IntegrationsHttpState>,
     pub realtime: Option<crate::http::RealtimeState>,
     #[cfg(feature = "member")]
@@ -205,6 +206,12 @@ pub fn mount_product_routes(
         });
         protected = protected.merge(mounted.router);
         protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(messaging_public) = input.messaging_public {
+        let mounted = forge_module_messaging::messaging_public_routes(messaging_public);
+        public = public.merge(mounted.router);
+        public_catalog.merge(mounted.catalog);
     }
 
     if let Some(messaging) = input.messaging {

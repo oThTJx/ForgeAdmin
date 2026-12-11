@@ -70,7 +70,7 @@ async fn disabled_sms_keeps_its_reason() {
 }
 
 #[tokio::test]
-async fn configured_driver_is_transactional_only_until_policy_exists() {
+async fn configured_driver_reflects_seeded_templates_and_signer() {
     let svc = service(
         std::sync::Arc::new(support::TestEmailTransport),
         std::sync::Arc::new(support::TestSmsTransport),
@@ -78,8 +78,12 @@ async fn configured_driver_is_transactional_only_until_policy_exists() {
     let caps = svc.channel_capabilities().await.unwrap();
     assert!(caps.email.configured);
     assert!(caps.email.supports_transactional);
+    // Seeded marketing email exists, but marketing requires a signer/policy.
     assert!(!caps.email.supports_marketing);
     assert!(caps.sms.configured);
+    // Seeded SMS templates have no provider mapping yet.
+    assert!(!caps.sms.supports_transactional);
+    assert!(!caps.sms.supports_marketing);
 }
 
 #[test]

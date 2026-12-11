@@ -4,11 +4,14 @@
 //! Without those vars the host keeps the in-module log transport.
 
 use forge_module_messaging_api::{
-    DeliveryReceipt, EmailMessage, EmailTransport, SendError, SendErrorClass, SendFuture,
-    SenderInfo, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
-    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
+    Channel, DeliveryReceipt, EmailMessage, EmailTransport, MessageLocale, SendError,
+    SendErrorClass, SendFuture, SenderInfo, TemplateCatalog, VerificationChannel,
+    VerificationDelivery, VerificationDeliveryError, VerificationDeliveryReceipt,
+    VerificationFuture, VerificationRequest,
 };
-use lettre::message::{header::ContentType, Mailbox, Message};
+use std::collections::BTreeMap;
+use lettre::message::header::{HeaderName, HeaderValue};
+use lettre::message::{Mailbox, Message, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
@@ -42,6 +45,8 @@ pub struct SmtpConfig {
     pub username: Option<String>,
     pub password: Option<String>,
     pub from: String,
+    /// Display name for the From header (vault/`FORGE_SMTP_FROM_NAME`).
+    pub from_name: Option<String>,
     pub tls: SmtpTls,
     pub reply_to: Option<Mailbox>,
     pub connection_timeout: Duration,
@@ -57,6 +62,7 @@ impl std::fmt::Debug for SmtpConfig {
             .field("username", &self.username)
             .field("password", &self.password.as_ref().map(|_| "[redacted]"))
             .field("from", &self.from)
+            .field("from_name", &self.from_name)
             .field("tls", &self.tls)
             .field("reply_to", &self.reply_to)
             .field("connection_timeout", &self.connection_timeout)
@@ -114,12 +120,17 @@ impl SmtpConfig {
                 "FORGE_SMTP_USER and FORGE_SMTP_PASSWORD must both be set or both omitted".into(),
             );
         }
+        let from_name = std::env::var("FORGE_SMTP_FROM_NAME")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         Ok(Some(Self {
             host,
             port,
             username,
             password,
             from,
+            from_name,
             tls,
             reply_to: None,
             connection_timeout: Duration::from_secs(10),
@@ -133,15 +144,24 @@ pub struct SmtpEmailTransport {
     mailer: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
     reply_to: Option<Mailbox>,
+    from_domain: String,
     timeout: Duration,
+    templates: Arc<dyn TemplateCatalog>,
 }
 
 impl SmtpEmailTransport {
-    pub fn try_new(cfg: &SmtpConfig) -> Result<Self, String> {
-        let from: Mailbox = cfg
+    pub fn try_new(cfg: &SmtpConfig, templates: Arc<dyn TemplateCatalog>) -> Result<Self, String> {
+        let parsed: Mailbox = cfg
             .from
             .parse()
             .map_err(|e| format!("FORGE_SMTP_FROM parse: {e}"))?;
+        if let Some(name) = &cfg.from_name {
+            if name.chars().any(|c| c == '\r' || c == '\n') {
+                return Err("FORGE_SMTP_FROM_NAME contains CR/LF".into());
+            }
+        }
+        let from = Mailbox::new(cfg.from_name.clone(), parsed.email.clone());
+        let from_domain = parsed.email.domain().to_string();
         let mut builder = match cfg.tls {
             SmtpTls::StartTls => {
                 let tls = TlsParameters::new(cfg.host.clone())
@@ -163,43 +183,134 @@ impl SmtpEmailTransport {
         if let (Some(user), Some(pass)) = (cfg.username.as_ref(), cfg.password.as_ref()) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }
+        // lettre builder slot = SMTP I/O / connection timeout
         builder = builder.timeout(Some(cfg.connection_timeout));
         Ok(Self {
             mailer: builder.build(),
             from,
             reply_to: cfg.reply_to.clone(),
+            from_domain,
             timeout: cfg.timeout,
+            templates,
         })
     }
 
-    pub fn shared(cfg: &SmtpConfig) -> Result<Arc<Self>, String> {
-        Ok(Arc::new(Self::try_new(cfg)?))
+    pub fn shared(cfg: &SmtpConfig, templates: Arc<dyn TemplateCatalog>) -> Result<Arc<Self>, String> {
+        Ok(Arc::new(Self::try_new(cfg, templates)?))
     }
 
-    fn build_verification_message(&self, request: &VerificationRequest) -> Result<Message, String> {
+    /// Build a lettre [`Message`] from the typed outbound contract (no network I/O).
+    pub fn build_message(&self, message: &EmailMessage) -> Result<Message, SendError> {
+        reject_crlf("to", &message.to)?;
+        reject_crlf("subject", &message.subject)?;
+        if let Some(reply_to) = &message.reply_to {
+            reject_crlf("reply_to", reply_to)?;
+        }
+        if let Some(list) = &message.list_unsubscribe {
+            reject_crlf("list_unsubscribe.url", &list.url)?;
+        }
+        if let Some(message_id) = &message.message_id {
+            reject_crlf("message_id", message_id)?;
+        }
+
+        let to_mb: Mailbox = message.to.parse().map_err(|e| {
+            SendError::new(SendErrorClass::Permanent, format!("email to address: {e}"))
+        })?;
+
+        let message_id = match &message.message_id {
+            Some(id) if id.starts_with('<') && id.ends_with('>') => id.clone(),
+            Some(id) => format!("<{id}>"),
+            None => format!("<{}@{}>", uuid::Uuid::new_v4(), self.from_domain),
+        };
+
+        let mut builder = Message::builder()
+            .from(self.from.clone())
+            .to(to_mb)
+            .subject(message.subject.clone())
+            .date_now()
+            .message_id(Some(message_id));
+
+        let reply_to = message
+            .reply_to
+            .as_deref()
+            .map(|raw| {
+                raw.parse::<Mailbox>().map_err(|e| {
+                    SendError::new(SendErrorClass::Permanent, format!("reply_to: {e}"))
+                })
+            })
+            .transpose()?
+            .or_else(|| self.reply_to.clone());
+        if let Some(reply_to) = reply_to {
+            builder = builder.reply_to(reply_to);
+        }
+
+        let mut email = if let Some(html) = &message.html {
+            builder.multipart(MultiPart::alternative_plain_html(
+                message.text.clone(),
+                html.clone(),
+            ))
+        } else {
+            builder.singlepart(SinglePart::plain(message.text.clone()))
+        }
+        .map_err(|e| SendError::new(SendErrorClass::Permanent, format!("build email: {e}")))?;
+
+        if let Some(list) = &message.list_unsubscribe {
+            email.headers_mut().insert_raw(HeaderValue::new(
+                HeaderName::new_from_ascii_str("List-Unsubscribe"),
+                format!("<{}>", list.url),
+            ));
+            if list.one_click {
+                email.headers_mut().insert_raw(HeaderValue::new(
+                    HeaderName::new_from_ascii_str("List-Unsubscribe-Post"),
+                    "List-Unsubscribe=One-Click".into(),
+                ));
+            }
+        }
+        if message.auto_submitted {
+            email.headers_mut().insert_raw(HeaderValue::new(
+                HeaderName::new_from_ascii_str("Auto-Submitted"),
+                "auto-generated".into(),
+            ));
+        }
+        Ok(email)
+    }
+
+    /// Render `verification.code` via the bound [`TemplateCatalog`] (no network I/O).
+    pub async fn build_verification_message(
+        &self,
+        request: &VerificationRequest,
+    ) -> Result<Message, String> {
         if request.channel != VerificationChannel::Email {
             return Err("smtp received a non-email channel".into());
         }
-        let to: Mailbox = request
-            .destination
-            .parse()
-            .map_err(|error| format!("verification email destination: {error}"))?;
-        let mut builder = Message::builder()
-            .from(self.from.clone())
-            .to(to)
-            .subject("Forge verification code")
-            .date_now()
-            .message_id(None);
-        if let Some(reply_to) = self.reply_to.clone() {
-            builder = builder.reply_to(reply_to);
-        }
-        builder
-            .header(ContentType::TEXT_PLAIN)
-            .body(format!(
-                "Your Forge verification code is {}. It expires in {} seconds.",
-                request.code, request.expires_in_secs
-            ))
-            .map_err(|error| format!("build verification email: {error}"))
+        let ttl_minutes = request.expires_in_secs.div_ceil(60).max(1).to_string();
+        let mut vars = BTreeMap::new();
+        vars.insert("code".into(), request.code.clone());
+        vars.insert("ttl_minutes".into(), ttl_minutes);
+        let locale = if matches!(request.locale, MessageLocale::En | MessageLocale::Zh) {
+            request.locale
+        } else {
+            MessageLocale::Zh
+        };
+        let rendered = self
+            .templates
+            .render("verification.code", Channel::Email, locale, &vars)
+            .await
+            .map_err(|e| e.to_string())?;
+        let message = EmailMessage {
+            to: request.destination.clone(),
+            subject: rendered
+                .subject
+                .unwrap_or_else(|| "Forge verification code".into()),
+            text: rendered.text,
+            html: rendered.html,
+            reply_to: None,
+            list_unsubscribe: None,
+            auto_submitted: true,
+            message_id: None,
+        };
+        self.build_message(&message)
+            .map_err(|error| error.message)
     }
 }
 
@@ -210,31 +321,26 @@ impl EmailTransport for SmtpEmailTransport {
 
     fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
-            let to_mb: Mailbox = message
-                .to
-                .parse()
-                .map_err(|e| {
-                    SendError::new(SendErrorClass::Permanent, format!("email to address: {e}"))
-                })?;
-            let email = Message::builder()
-                .from(self.from.clone())
-                .to(to_mb)
-                .subject(message.subject.clone())
-                .header(ContentType::TEXT_PLAIN)
-                .body(message.text.clone())
-                .map_err(|e| {
-                    SendError::new(SendErrorClass::Permanent, format!("build email: {e}"))
-                })?;
+            let email = self.build_message(message)?;
+            let provider_message_id = email
+                .headers()
+                .get_raw("Message-ID")
+                .map(str::to_string);
+            // overall request timeout (separate from lettre connection/I/O timeout)
             tokio::time::timeout(self.timeout, self.mailer.send(email))
                 .await
                 .map_err(|_| {
                     SendError::new(SendErrorClass::UnknownOutcome, "smtp send timed out")
                 })?
-                .map_err(|e| {
-                    SendError::new(SendErrorClass::UnknownOutcome, format!("smtp send: {e}"))
-                })?;
-            tracing::info!(channel = "email", to = "***", driver = "smtp", "messaging deliver");
-            Ok(DeliveryReceipt::accepted(None))
+                .map_err(classify_smtp_error)?;
+            tracing::info!(
+                channel = "email",
+                provider = "smtp",
+                to = %mask_email(&message.to),
+                provider_id = provider_message_id.as_deref().unwrap_or(""),
+                "messaging deliver"
+            );
+            Ok(DeliveryReceipt::accepted(provider_message_id))
         })
     }
 }
@@ -249,13 +355,16 @@ impl VerificationDelivery for SmtpEmailTransport {
         request: &'a VerificationRequest,
     ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
         Box::pin(async move {
-            let email = self.build_verification_message(request).map_err(|error| {
-                if error.contains("destination") {
-                    VerificationDeliveryError::InvalidDestination(error)
-                } else {
-                    VerificationDeliveryError::InvalidConfiguration(error)
-                }
-            })?;
+            let email = self
+                .build_verification_message(request)
+                .await
+                .map_err(|error| {
+                    if error.contains("destination") || error.contains("to address") {
+                        VerificationDeliveryError::InvalidDestination(error)
+                    } else {
+                        VerificationDeliveryError::InvalidConfiguration(error)
+                    }
+                })?;
             tokio::time::timeout(self.timeout, self.mailer.send(email))
                 .await
                 .map_err(|_| {
@@ -264,15 +373,58 @@ impl VerificationDelivery for SmtpEmailTransport {
                     )
                 })?
                 .map_err(|error| {
-                    VerificationDeliveryError::OutcomeUnknown(format!(
-                        "smtp verification send: {error}"
-                    ))
+                    let classified = classify_smtp_error(error);
+                    match classified.class {
+                        SendErrorClass::Permanent => VerificationDeliveryError::ProviderRejected {
+                            code: classified
+                                .code
+                                .unwrap_or_else(|| "smtp_permanent".into()),
+                            request_id: None,
+                        },
+                        SendErrorClass::Transient | SendErrorClass::RateLimited => {
+                            VerificationDeliveryError::ProviderUnavailable(classified.message)
+                        }
+                        _ => VerificationDeliveryError::OutcomeUnknown(classified.message),
+                    }
                 })?;
             Ok(VerificationDeliveryReceipt {
                 mode: forge_module_messaging_api::VerificationDeliveryMode::Live,
                 provider_request_id: None,
             })
         })
+    }
+}
+
+fn reject_crlf(label: &str, value: &str) -> Result<(), SendError> {
+    if value.chars().any(|c| c == '\r' || c == '\n') {
+        Err(SendError::new(
+            SendErrorClass::Permanent,
+            format!("{label} contains CR/LF"),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn classify_smtp_error(error: lettre::transport::smtp::Error) -> SendError {
+    if error.is_permanent() {
+        SendError::new(SendErrorClass::Permanent, format!("smtp send: {error}"))
+    } else if error.is_transient() {
+        SendError::new(SendErrorClass::Transient, format!("smtp send: {error}"))
+    } else {
+        SendError::new(
+            SendErrorClass::UnknownOutcome,
+            format!("smtp send: {error}"),
+        )
+    }
+}
+
+fn mask_email(address: &str) -> String {
+    match address.split_once('@') {
+        Some((user, domain)) => {
+            format!("{}***@{}", user.chars().next().unwrap_or('*'), domain)
+        }
+        None => "***".into(),
     }
 }
 
@@ -287,36 +439,40 @@ mod tests {
         assert!(SmtpTls::parse("bogus").is_err());
     }
 
-    #[test]
-    fn verification_message_has_required_headers_and_private_code() {
+    #[tokio::test]
+    async fn verification_message_has_required_headers_and_private_code() {
         let config = SmtpConfig {
             host: "smtp.example.com".into(),
             port: 587,
             username: None,
             password: None,
             from: "noreply@example.com".into(),
+            from_name: None,
             tls: SmtpTls::StartTls,
             reply_to: Some("support@example.com".parse().unwrap()),
             connection_timeout: Duration::from_secs(10),
             timeout: Duration::from_secs(20),
         };
-        let transport = SmtpEmailTransport::try_new(&config).unwrap();
+        let templates = Arc::new(forge_module_messaging::TemplateService::seeded_memory());
+        let transport = SmtpEmailTransport::try_new(&config, templates).unwrap();
         let request = forge_module_messaging_api::VerificationRequest {
             channel: forge_module_messaging_api::VerificationChannel::Email,
             challenge_key: "challenge-1".into(),
             destination: "member@example.com".into(),
             code: "123456".into(),
             expires_in_secs: 300,
-            locale: forge_module_messaging_api::MessageLocale::default(),
+            locale: forge_module_messaging_api::MessageLocale::En,
         };
-        let message = transport.build_verification_message(&request).unwrap();
+        let message = transport.build_verification_message(&request).await.unwrap();
         let rendered = String::from_utf8(message.formatted()).unwrap();
         assert!(rendered.contains("To: member@example.com"));
         assert!(rendered.contains("From: noreply@example.com"));
         assert!(rendered.contains("Reply-To: support@example.com"));
-        assert!(rendered.contains("Subject: Forge verification code"));
+        assert!(rendered.contains("Your Forge verification code"));
+        assert!(rendered.contains("text/html"));
         assert!(rendered.contains("Message-ID: <"));
         assert!(rendered.contains("Date: "));
         assert!(rendered.contains("123456"));
+        assert!(rendered.contains("Auto-Submitted: auto-generated"));
     }
 }

@@ -2,9 +2,13 @@
 
 use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter};
 use crate::inbox::{InboxFilter, InboxStore};
+use crate::render::render_template;
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
+use crate::templates::{validate_template, TemplateStore};
+use crate::unsubscribe::{OptoutStore, UnsubscribeSigner};
+use forge_module_messaging_api::{EmailMessage, EmailTransport};
 use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{AuditEntry, SharedAudit};
@@ -14,8 +18,10 @@ use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
     NotifyRequest,
 };
-use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
-use http::{HeaderMap, Method};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
+use http::{header, HeaderMap, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -270,6 +276,10 @@ struct CampaignIn {
     #[serde(default)]
     locale: Option<String>,
     #[serde(default)]
+    sms_template_key: Option<String>,
+    #[serde(default)]
+    sms_params: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
     idempotency_key: Option<String>,
 }
 
@@ -356,6 +366,8 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
         channels,
         draft_id: input.draft_id,
         locale,
+        sms_template_key: input.sms_template_key,
+        sms_params: input.sms_params,
     })
 }
 
@@ -511,6 +523,7 @@ async fn add_suppression(
         reason: input.reason,
         created_by: Some(user.user.id.clone()),
         created_at_unix: unix_now(),
+        source: "admin".into(),
     };
     store.add(row.clone()).await.map_err(WebError::Internal)?;
     let _ = audit
@@ -826,6 +839,32 @@ async fn notify_user(
     Ok(Json(json!({ "data": { "id": id } })))
 }
 
+/// Per-process test-send rate limit (5 / operator / minute).
+#[derive(Default)]
+pub struct TestSendLimiter {
+    hits: Mutex<HashMap<String, Vec<u64>>>,
+}
+
+impl TestSendLimiter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn check(&self, operator_id: &str, now: u64) -> Result<(), WebError> {
+        let mut guard = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let window_start = now.saturating_sub(60);
+        let entry = guard.entry(operator_id.to_string()).or_default();
+        entry.retain(|ts| *ts > window_start);
+        if entry.len() >= 5 {
+            return Err(WebError::TooManyRequests(
+                "test-send limited to 5 per minute".into(),
+            ));
+        }
+        entry.push(now);
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub struct MessagingHttpState {
     pub inbox: SharedInbox,
@@ -833,6 +872,10 @@ pub struct MessagingHttpState {
     pub publisher: SharedPublisher,
     pub suppressions: SharedSuppressions,
     pub audit: SharedAudit,
+    pub template_store: Arc<dyn TemplateStore>,
+    pub email: Arc<dyn EmailTransport>,
+    pub optouts: Arc<dyn OptoutStore>,
+    pub test_send_limiter: Arc<TestSendLimiter>,
 }
 
 macro_rules! msg_from_ref {
@@ -849,6 +892,10 @@ msg_from_ref!(campaigns, SharedCampaigns);
 msg_from_ref!(publisher, SharedPublisher);
 msg_from_ref!(suppressions, SharedSuppressions);
 msg_from_ref!(audit, SharedAudit);
+msg_from_ref!(template_store, Arc<dyn TemplateStore>);
+msg_from_ref!(email, Arc<dyn EmailTransport>);
+msg_from_ref!(optouts, Arc<dyn OptoutStore>);
+msg_from_ref!(test_send_limiter, Arc<TestSendLimiter>);
 
 /// Protected messaging routes (state already applied).
 pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
@@ -874,7 +921,14 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route(Method::GET, "/admin/messaging/deliveries")
         .route(Method::GET, "/admin/messaging/deliveries/export")
         .route(Method::POST, "/admin/messaging/deliveries/retry")
-        .route(Method::POST, "/admin/messaging/notify");
+        .route(Method::POST, "/admin/messaging/notify")
+        .route(Method::POST, "/admin/messaging/templates/{id}/preview")
+        .route(Method::POST, "/admin/messaging/templates/{id}/test-send")
+        .route(Method::GET, "/admin/messaging/optouts")
+        .route(
+            Method::POST,
+            "/admin/messaging/optouts/{user_id}/{channel}/revoke",
+        );
     let router = Router::new()
         .route("/admin/messaging/inbox", get(list_inbox))
         .route("/admin/messaging/inbox/read", post(mark_read))
@@ -914,6 +968,278 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
             post(retry_deliveries_route),
         )
         .route("/admin/messaging/notify", post(notify_user))
+        .route(
+            "/admin/messaging/templates/{id}/preview",
+            post(preview_template),
+        )
+        .route(
+            "/admin/messaging/templates/{id}/test-send",
+            post(test_send_template),
+        )
+        .route("/admin/messaging/optouts", get(list_optouts))
+        .route(
+            "/admin/messaging/optouts/{user_id}/{channel}/revoke",
+            post(revoke_optout),
+        )
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[derive(Debug, Deserialize)]
+struct TemplatePreviewIn {
+    #[serde(default)]
+    variables: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TemplateTestSendIn {
+    destination: String,
+    #[serde(default)]
+    variables: BTreeMap<String, String>,
+}
+
+async fn preview_template(
+    user: CurrentUser,
+    State(store): State<Arc<dyn TemplateStore>>,
+    Path(id): Path<String>,
+    Json(body): Json<TemplatePreviewIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.template.read")?;
+    let template = store
+        .get_by_id(&id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    validate_template(&template).map_err(map_api)?;
+    let rendered = render_template(&template, &body.variables).map_err(map_api)?;
+    Ok(Json(json!({
+        "subject": rendered.subject,
+        "text": rendered.text,
+        "html": rendered.html,
+        "sms_mapping": rendered.sms_mapping,
+    })))
+}
+
+async fn test_send_template(
+    user: CurrentUser,
+    State(store): State<Arc<dyn TemplateStore>>,
+    State(email): State<Arc<dyn EmailTransport>>,
+    State(limiter): State<Arc<TestSendLimiter>>,
+    State(audit): State<SharedAudit>,
+    Path(id): Path<String>,
+    Json(body): Json<TemplateTestSendIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.template.test_send")?;
+    limiter.check(&user.user.id, unix_now())?;
+    let template = store
+        .get_by_id(&id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    validate_template(&template).map_err(map_api)?;
+    if template.channel != Channel::Email {
+        return Err(WebError::BadRequest(
+            "test-send currently supports email templates only".into(),
+        ));
+    }
+    let rendered = render_template(&template, &body.variables).map_err(map_api)?;
+    let subject = format!(
+        "[TEST] {}",
+        rendered.subject.unwrap_or_else(|| template.template_key.clone())
+    );
+    email
+        .send(&EmailMessage {
+            to: body.destination.clone(),
+            subject,
+            text: rendered.text,
+            html: rendered.html,
+            reply_to: None,
+            list_unsubscribe: None,
+            auto_submitted: true,
+            message_id: None,
+        })
+        .await
+        .map_err(|e| WebError::BadGateway(e.to_string()))?;
+    audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.templates",
+            Some(id.clone()),
+            "test_send",
+            None,
+            Some(json!({ "destination_masked": true })),
+        ))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn list_optouts(
+    user: CurrentUser,
+    State(_optouts): State<Arc<dyn OptoutStore>>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.optout.manage")?;
+    // Listing is deferred to Admin resource work; return empty page for now.
+    Ok(Json(json!({ "data": [], "total": 0 })))
+}
+
+async fn revoke_optout(
+    user: CurrentUser,
+    State(optouts): State<Arc<dyn OptoutStore>>,
+    Path((user_id, channel)): Path<(String, String)>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "messaging.optout.manage")?;
+    let channel = match channel.as_str() {
+        "email" => Channel::Email,
+        "sms" => Channel::Sms,
+        other => {
+            return Err(WebError::BadRequest(format!(
+                "unknown channel '{other}' (expected email|sms)"
+            )))
+        }
+    };
+    let removed = optouts
+        .revoke(&user_id, channel)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true, "removed": removed })))
+}
+
+/// Public unsubscribe endpoints (no auth). GET never writes; POST records opt-out.
+#[derive(Clone)]
+pub struct MessagingPublicState {
+    pub signer: Option<Arc<UnsubscribeSigner>>,
+    pub optouts: Arc<dyn OptoutStore>,
+}
+
+impl axum::extract::FromRef<MessagingPublicState> for Option<Arc<UnsubscribeSigner>> {
+    fn from_ref(state: &MessagingPublicState) -> Self {
+        state.signer.clone()
+    }
+}
+
+impl axum::extract::FromRef<MessagingPublicState> for Arc<dyn OptoutStore> {
+    fn from_ref(state: &MessagingPublicState) -> Self {
+        state.optouts.clone()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UnsubscribeQuery {
+    token: Option<String>,
+}
+
+fn html_escape(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn unsubscribe_confirm_page(token: &str, channel: &str) -> String {
+    let token = html_escape(token);
+    let channel = html_escape(channel);
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Unsubscribe</title>
+<style>
+body{{font-family:system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1a1a1a}}
+main{{max-width:28rem;margin:4rem auto;padding:1.5rem;background:#fff;border:1px solid #e5e7eb}}
+h1{{font-size:1.25rem;margin:0 0 .75rem}}
+p{{margin:0 0 1rem;line-height:1.5}}
+button{{appearance:none;border:0;background:#111;color:#fff;padding:.65rem 1rem;cursor:pointer}}
+</style>
+</head>
+<body>
+<main>
+<h1>Unsubscribe</h1>
+<p>Stop marketing messages on channel <strong>{channel}</strong>.</p>
+<form method="post" action="/messaging/unsubscribe?token={token}">
+<button type="submit">Confirm unsubscribe</button>
+</form>
+</main>
+</body>
+</html>"#
+    )
+}
+
+async fn unsubscribe_get(
+    State(state): State<MessagingPublicState>,
+    Query(query): Query<UnsubscribeQuery>,
+) -> Result<Response, WebError> {
+    let Some(signer) = state.signer.as_ref() else {
+        return Err(WebError::Unavailable(
+            "unsubscribe is not configured".into(),
+        ));
+    };
+    let token = query
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("token required".into()))?;
+    let claims = signer
+        .verify(token)
+        .map_err(|e| WebError::BadRequest(e))?;
+    Ok(Html(unsubscribe_confirm_page(token, claims.channel.as_str())).into_response())
+}
+
+async fn unsubscribe_post(
+    State(state): State<MessagingPublicState>,
+    Query(query): Query<UnsubscribeQuery>,
+) -> Result<Response, WebError> {
+    let Some(signer) = state.signer.as_ref() else {
+        return Err(WebError::Unavailable(
+            "unsubscribe is not configured".into(),
+        ));
+    };
+    let token = query
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("token required".into()))?;
+    let claims = signer
+        .verify(token)
+        .map_err(|e| WebError::BadRequest(e))?;
+    let now = unix_now();
+    state
+        .optouts
+        .put(&claims.user_id, claims.channel, "unsubscribe", now)
+        .await
+        .map_err(WebError::Internal)?;
+    tracing::info!(
+        user_id = %claims.user_id,
+        channel = %claims.channel.as_str(),
+        source = "unsubscribe",
+        "messaging opt-out recorded"
+    );
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "ok",
+    )
+        .into_response())
+}
+
+pub fn public_route_catalog() -> RouteCatalog {
+    RouteCatalog::new()
+        .route(Method::GET, "/messaging/unsubscribe")
+        .route(Method::POST, "/messaging/unsubscribe")
+}
+
+pub fn public_routes(state: MessagingPublicState) -> PublicRouterContribution {
+    let catalog = public_route_catalog();
+    let router = Router::new()
+        .route(
+            "/messaging/unsubscribe",
+            get(unsubscribe_get).post(unsubscribe_post),
+        )
+        .with_state(state);
+    PublicRouterContribution::new(router, catalog)
 }

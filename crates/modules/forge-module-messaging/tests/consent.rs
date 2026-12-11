@@ -1,4 +1,4 @@
-﻿//! Suppression / consent: skipped send + audit (Task 18).
+//! Suppression / consent: skipped send + audit (Task 18).
 
 mod support;
 
@@ -42,6 +42,7 @@ async fn suppressed_recipient_is_skipped() {
             reason: Some("opt-out".into()),
             created_by: Some("admin".into()),
             created_at_unix: 1,
+            source: "admin".into(),
         })
         .await
         .unwrap();
@@ -81,7 +82,10 @@ async fn suppressed_recipient_is_skipped() {
                 ids: vec!["u1".into()],
             },
             channels: vec![Channel::Email],
-            draft_id: None, locale: None,
+            draft_id: None,
+            locale: None,
+            sms_template_key: None,
+            sms_params: Default::default(),
         },
     )
     .await
@@ -111,6 +115,7 @@ async fn suppression_add_remove_and_audit() {
             reason: Some("stop".into()),
             created_by: Some("ops".into()),
             created_at_unix: 10,
+            source: "admin".into(),
         })
         .await
         .unwrap();
@@ -175,7 +180,10 @@ async fn retry_respects_opt_out_added_after_failure() {
         suppressions.clone(),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp down")),
+        Arc::new(FailEmailTransport::new(
+            forge_module_messaging_api::SendErrorClass::Permanent,
+            "smtp down",
+        )),
         Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("consent-retry-optout-0001").unwrap();
@@ -192,7 +200,10 @@ async fn retry_respects_opt_out_added_after_failure() {
                 ids: vec!["u1".into()],
             },
             channels: vec![Channel::Email],
-            draft_id: None, locale: None,
+            draft_id: None,
+            locale: None,
+            sms_template_key: None,
+            sms_params: Default::default(),
         },
     )
     .await
@@ -212,6 +223,7 @@ async fn retry_respects_opt_out_added_after_failure() {
             reason: Some("opt-out".into()),
             created_by: Some("u1".into()),
             created_at_unix: 2,
+            source: "admin".into(),
         })
         .await
         .unwrap();

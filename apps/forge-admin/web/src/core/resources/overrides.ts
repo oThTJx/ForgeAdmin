@@ -45,6 +45,7 @@ export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
   "messaging.inbox": "messaging",
   "messaging.campaigns": "messaging",
   "messaging.deliveries": "messaging",
+  "messaging.templates": "messaging",
   "storage.files": "files",
   "task.jobs": "jobs",
   "task.schedules": "jobs",
@@ -71,6 +72,7 @@ export const SCHEMA_TO_MENU_KEY: Record<string, string> = {
   "task.jobs": "ops.jobs",
   "task.schedules": "ops.jobs",
   "storage.files": "ops.files",
+  "messaging.templates": "ops.messaging.templates",
 };
 
 const TECH_FIELDS = ["id", "version", "deleted", "owner_id", "dept_id", "attrs", "perm_version"];
@@ -337,6 +339,21 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       address: { labelKey: "messaging.address" },
       error: { labelKey: "messaging.error" },
       attempts: { labelKey: "messaging.attempts" },
+    },
+  },
+  "messaging.templates": {
+    titleKey: "messaging.templatesTitle",
+    untranslated: [...TECH_FIELDS, "sms_mapping", "variables", "html_body"],
+    fields: {
+      template_key: { labelKey: "messaging.templateKey" },
+      channel: { labelKey: "messaging.channel" },
+      locale: { labelKey: "messaging.locale" },
+      category: { labelKey: "messaging.category" },
+      intent: { labelKey: "messaging.intent" },
+      subject: { labelKey: "messaging.subject" },
+      text_body: { labelKey: "messaging.textBody" },
+      html_body: { labelKey: "messaging.htmlBody" },
+      enabled: { labelKey: "messaging.enabled" },
     },
   },
   "system.monitor": {
