@@ -8,10 +8,10 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Symptom** | Backlog grows; dead letters; schedules miss fires |
-| **Diagnose** | Admin → 任务（backlog / scheduler failures / dead letters）; `forge_domain_events_total{kind="job"}` / `{kind="schedule"}` and `forge_domain_failures_total{kind="job"}`; worker logs (`job_id`, `name`, `attempt`, `deliveries`, `lease_lost`); `JobQueue` stats via `/ready` `checks.job_queue` |
+| **Symptom** | Backlog grows; dead letters; schedules miss fires; job failed / stuck |
+| **Diagnose** | Admin → 任务 → Runs tab or `GET /admin/jobs/runs?job_id=&name=&status=` (inspect `error`, `delivery`, `lease_lost`, `duration_ms`, `worker_id`); backlog / scheduler failures / dead letters; `forge_jobs_oldest_pending_seconds` and `forge_jobs_schedule_lag_seconds`; `forge_domain_events_total{kind="job"}` / `{kind="schedule"}`; worker logs (`job_id`, `name`, `attempt`, `deliveries`); `/ready` `checks.job_queue` |
 | **Remediate** | Requeue dead letter only after fixing the handler; `lease_lost` means another worker reclaimed the job — do not retry the old claim; fix handler permission; restart `--role worker`; purge only after root-cause. A scheduler enqueue failure releases its claim and keeps `next_fire_at`, so the same fire retries; repeated `claim failed` means the DB or schedule lease is unhealthy, not the cron expression |
-| **Verify** | Enqueue `demo.echo`; recent list shows success; scheduler failures stop growing; dead-letter count drops |
+| **Verify** | Enqueue `demo.echo`; Runs tab shows `succeeded`; scheduler failures stop growing; dead-letter count drops; oldest-pending gauge returns near zero |
 
 ### Claim and schedule semantics
 
@@ -65,10 +65,10 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Symptom** | Orders not `paid`; webhook 401/409; duplicate settlement |
-| **Diagnose** | Payment operations page; `payment_attempts`, `payment_notifications`, `payment_refunds`; provider query reconciliation; signature/freshness logs; counter `forge_domain_failures_total{kind="webhook"}` |
-| **Remediate** | Fix provider secret; clock skew; redrive event; never bypass verify in prod |
-| **Verify** | Replay fixture once → mark_paid; second replay idempotent |
+| **Symptom** | Orders not `paid`; webhook 401/409; duplicate settlement; settlement job missing after Paid |
+| **Diagnose** | Payment operations page; `payment_attempts` / notifications / refunds; `forge_outbox` for `payment.settled` and `job.enqueue_requested` (pending rows mean relay has not drained yet); signature/freshness logs; `forge_domain_failures_total{kind="webhook"}` |
+| **Remediate** | Fix provider secret; clock skew; wait for outbox relay if enqueue-request is pending; Admin notification redrive (direct enqueue with `payment:redrive:{notification_id}`) only when the outbox row is missing; never bypass verify in prod |
+| **Verify** | Replay fixture once → mark_paid; second replay idempotent; Jobs → Runs shows `payment.settled` after relay |
 
 ## Tenant
 

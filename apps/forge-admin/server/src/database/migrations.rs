@@ -119,6 +119,31 @@ CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
 DROP TABLE IF EXISTS forge_job_schedule_fires;
 "#;
 
+const JOBS_RUN_HISTORY_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_job_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    attempt INT NOT NULL DEFAULT 0,
+    delivery INT NOT NULL DEFAULT 1,
+    worker_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    scheduled_for TIMESTAMPTZ,
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ,
+    duration_ms BIGINT,
+    error TEXT,
+    trace_id TEXT,
+    schedule_id TEXT
+);
+CREATE INDEX IF NOT EXISTS forge_job_runs_job_id_idx ON forge_job_runs (job_id);
+CREATE INDEX IF NOT EXISTS forge_job_runs_status_started_idx
+  ON forge_job_runs (status, started_at DESC);
+CREATE INDEX IF NOT EXISTS forge_job_runs_finished_idx
+  ON forge_job_runs (finished_at)
+  WHERE finished_at IS NOT NULL;
+"#;
+
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
@@ -259,6 +284,11 @@ fn host_migrations() -> Vec<Migration> {
             "jobs-durable-schedules",
             JOBS_DURABLE_SCHEDULES_SQL.to_string(),
         ),
+        Migration::new(
+            27,
+            "jobs-run-history",
+            JOBS_RUN_HISTORY_SQL.to_string(),
+        ),
     ];
     migrations
 }
@@ -373,9 +403,9 @@ mod tests {
     use super::host_migrations;
 
     /// The host ledger is append-only: versions ascend without duplicates, and
-    /// the durable-schedules migration is the newest row.
+    /// the run-history migration is the newest row.
     #[test]
-    fn host_ledger_is_append_only_and_ends_with_durable_schedules() {
+    fn host_ledger_is_append_only_and_ends_with_job_run_history() {
         let migrations = host_migrations();
         let versions: Vec<i64> = migrations.iter().map(|m| m.version).collect();
         let mut sorted = versions.clone();
@@ -384,9 +414,16 @@ mod tests {
         assert_eq!(versions, sorted, "host versions must ascend and be unique");
 
         let last = migrations.last().expect("host ledger is never empty");
-        assert_eq!(last.version, 26);
-        assert_eq!(last.name, "jobs-durable-schedules");
-        assert!(last
+        assert_eq!(last.version, 27);
+        assert_eq!(last.name, "jobs-run-history");
+        assert!(last.up_sql.contains("CREATE TABLE IF NOT EXISTS forge_job_runs"));
+
+        let schedules = migrations
+            .iter()
+            .find(|m| m.version == 26)
+            .expect("migration 26 must stay in the ledger");
+        assert_eq!(schedules.name, "jobs-durable-schedules");
+        assert!(schedules
             .up_sql
             .contains("DROP TABLE IF EXISTS forge_job_schedule_fires"));
 

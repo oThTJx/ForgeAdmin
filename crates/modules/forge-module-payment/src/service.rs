@@ -1,7 +1,8 @@
 use crate::model::{PaymentAttemptRecord, PaymentMethodRecord};
 use crate::store::{CreateAttemptResult, PaymentStore};
 use crate::PaymentRuntime;
-use forge_jobs::{EnqueueOptions, JobEnvelope, JobQueue};
+use forge_events::EventEnvelope;
+use forge_jobs::{enqueue_requested_event, JobEnqueueRequest};
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
     PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentClose, PaymentError,
@@ -59,7 +60,6 @@ pub struct DefaultPaymentService {
     resolvers: Arc<PayableResolverRegistry>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
-    jobs: Option<Arc<dyn JobQueue>>,
 }
 
 impl DefaultPaymentService {
@@ -78,13 +78,7 @@ impl DefaultPaymentService {
             resolvers,
             clock,
             ids,
-            jobs: None,
         }
-    }
-
-    pub fn with_job_queue(mut self, jobs: Arc<dyn JobQueue>) -> Self {
-        self.jobs = Some(jobs);
-        self
     }
 
     fn method_view(method: &PaymentMethodRecord) -> PaymentMethodView {
@@ -381,6 +375,7 @@ impl PaymentService for DefaultPaymentService {
                                 Some("PAYMENT_AMOUNT_MISMATCH"),
                                 Some("provider result amount mismatch"),
                                 self.clock.now_unix(),
+                            None,
                             )
                             .await;
                         return Err(PaymentError::AmountMismatch(
@@ -398,6 +393,7 @@ impl PaymentService for DefaultPaymentService {
                             None,
                             None,
                             self.clock.now_unix(),
+                            None,
                         )
                         .await
                         .map_err(PaymentError::Internal)?;
@@ -405,6 +401,7 @@ impl PaymentService for DefaultPaymentService {
                     Ok(Self::attempt_result(updated))
                 }
                 Err(PaymentError::TimeoutUnknown(message)) => {
+                    let enqueue = reconcile_enqueue_event(&attempt)?;
                     let updated = self
                         .store
                         .finish_attempt_submission(
@@ -416,14 +413,15 @@ impl PaymentService for DefaultPaymentService {
                             Some("PAYMENT_TIMEOUT_UNKNOWN"),
                             Some(&message),
                             self.clock.now_unix(),
+                            Some(enqueue),
                         )
                         .await
                         .map_err(PaymentError::Internal)?;
-                    enqueue_reconcile(self.jobs.as_ref(), &updated).await;
                     forge_web_axum::record_domain_event("payment", "unknown");
                     Ok(Self::attempt_result(updated))
                 }
                 Err(PaymentError::ProviderUnavailable(message)) => {
+                    let enqueue = reconcile_enqueue_event(&attempt)?;
                     let updated = self
                         .store
                         .finish_attempt_submission(
@@ -435,10 +433,10 @@ impl PaymentService for DefaultPaymentService {
                             Some("PAYMENT_PROVIDER_UNAVAILABLE"),
                             Some(&message),
                             self.clock.now_unix(),
+                            Some(enqueue),
                         )
                         .await
                         .map_err(PaymentError::Internal)?;
-                    enqueue_reconcile(self.jobs.as_ref(), &updated).await;
                     forge_web_axum::record_domain_event("payment", "unknown");
                     Ok(Self::attempt_result(updated))
                 }
@@ -455,6 +453,7 @@ impl PaymentService for DefaultPaymentService {
                             Some(error.code()),
                             Some(&error.to_string()),
                             self.clock.now_unix(),
+                            None,
                         )
                         .await;
                     Err(error)
@@ -768,9 +767,15 @@ impl PaymentService for DefaultPaymentService {
                     updated.failure_message = Some(error.to_string());
                 }
             }
+            let enqueue = matches!(
+                updated.status,
+                PaymentRefundStatus::Pending | PaymentRefundStatus::Unknown
+            )
+            .then(|| refund_enqueue_event(&updated))
+            .transpose()?;
             let updated = self
                 .store
-                .apply_refund_result(updated, PaymentRefundStatus::Submitting)
+                .apply_refund_result(updated, PaymentRefundStatus::Submitting, enqueue)
                 .await
                 .map_err(PaymentError::Internal)?;
             let outcome = match updated.status {
@@ -782,12 +787,6 @@ impl PaymentService for DefaultPaymentService {
                 PaymentRefundStatus::Created | PaymentRefundStatus::Submitting => "submitting",
             };
             forge_web_axum::record_domain_event("payment_refund", outcome);
-            if matches!(
-                updated.status,
-                PaymentRefundStatus::Pending | PaymentRefundStatus::Unknown
-            ) {
-                enqueue_refund_reconcile(self.jobs.as_ref(), &updated).await;
-            }
             if let Some(error) = result_error {
                 return Err(error);
             }
@@ -867,7 +866,7 @@ impl PaymentService for DefaultPaymentService {
             updated.updated_at_unix = self.clock.now_unix();
             let updated = self
                 .store
-                .apply_refund_result(updated.clone(), expected_status)
+                .apply_refund_result(updated.clone(), expected_status, None)
                 .await
                 .map_err(PaymentError::Internal)?;
             Ok(Self::refund_view(updated))
@@ -875,49 +874,40 @@ impl PaymentService for DefaultPaymentService {
     }
 }
 
-async fn enqueue_reconcile(jobs: Option<&Arc<dyn JobQueue>>, attempt: &PaymentAttemptRecord) {
-    let Some(jobs) = jobs else {
-        return;
-    };
-    let envelope = JobEnvelope::new(
-        crate::JOB_PAYMENT_RECONCILE,
-        serde_json::json!({
+fn reconcile_enqueue_event(attempt: &PaymentAttemptRecord) -> Result<EventEnvelope, PaymentError> {
+    enqueue_requested_event(JobEnqueueRequest {
+        name: crate::JOB_PAYMENT_RECONCILE.into(),
+        payload: serde_json::json!({
             "tenant_id": &attempt.tenant_id,
             "attempt_id": attempt.id.as_str(),
         }),
-    );
-    let options = EnqueueOptions::new().unique_key(format!("payment:reconcile:{}", attempt.id));
-    if let Err(error) = jobs.enqueue_with(envelope, options).await {
-        tracing::error!(
-            error = %error,
-            attempt_id = attempt.id.as_str(),
-            "failed to enqueue payment reconciliation"
-        );
-    }
+        unique_key: format!("payment:reconcile:{}", attempt.id),
+        priority: 0,
+        available_at_ms: None,
+        actor: None,
+        trace_context: None,
+        schedule_id: None,
+        enqueue_id: None,
+    })
+    .map_err(|error| PaymentError::Internal(error.to_string()))
 }
 
-async fn enqueue_refund_reconcile(
-    jobs: Option<&Arc<dyn JobQueue>>,
-    refund: &crate::PaymentRefundRecord,
-) {
-    let Some(jobs) = jobs else {
-        return;
-    };
-    let envelope = JobEnvelope::new(
-        crate::JOB_PAYMENT_REFUND,
-        serde_json::json!({
+fn refund_enqueue_event(refund: &crate::PaymentRefundRecord) -> Result<EventEnvelope, PaymentError> {
+    enqueue_requested_event(JobEnqueueRequest {
+        name: crate::JOB_PAYMENT_REFUND.into(),
+        payload: serde_json::json!({
             "tenant_id": &refund.tenant_id,
             "refund_id": refund.id.as_str(),
         }),
-    );
-    let options = EnqueueOptions::new().unique_key(format!("payment:refund:{}", refund.id));
-    if let Err(error) = jobs.enqueue_with(envelope, options).await {
-        tracing::error!(
-            error = %error,
-            refund_id = refund.id.as_str(),
-            "failed to enqueue payment refund reconciliation"
-        );
-    }
+        unique_key: format!("payment:refund:{}", refund.id),
+        priority: 0,
+        available_at_ms: None,
+        actor: None,
+        trace_context: None,
+        schedule_id: None,
+        enqueue_id: None,
+    })
+    .map_err(|error| PaymentError::Internal(error.to_string()))
 }
 
 fn validate_attempt_runtime_identity(

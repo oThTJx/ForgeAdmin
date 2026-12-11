@@ -121,6 +121,7 @@ pub trait PaymentStore: Send + Sync {
         transition: AttemptTransition,
         provider_trade_no: &str,
         settlement_event: EventEnvelope,
+        enqueue_event: EventEnvelope,
     ) -> Result<PaymentAttemptRecord, String>;
     async fn finish_attempt_submission(
         &self,
@@ -132,6 +133,7 @@ pub trait PaymentStore: Send + Sync {
         failure_code: Option<&str>,
         failure_message: Option<&str>,
         updated_at_unix: u64,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentAttemptRecord, String>;
 
     async fn create_notification(
@@ -159,6 +161,7 @@ pub trait PaymentStore: Send + Sync {
         notification: PaymentNotificationRecord,
         transition: Option<AttemptTransition>,
         settlement_event: Option<EventEnvelope>,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<CreateNotificationResult, String>;
 
     async fn create_refund(
@@ -195,5 +198,11 @@ pub trait PaymentStore: Send + Sync {
         &self,
         refund: PaymentRefundRecord,
         expected_status: PaymentRefundStatus,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentRefundRecord, String>;
+
+    /// Durable outbox append for transactional job enqueue (Plan C).
+    /// Prefer folding into `finish_attempt_submission` / `apply_refund_result`
+    /// when the producer already holds a business write.
+    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String>;
 }

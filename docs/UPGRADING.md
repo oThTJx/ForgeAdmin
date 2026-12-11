@@ -18,6 +18,24 @@ Until `ensure_next_fire(now)` runs during the first upgraded startup, Admin
 `next_run_unix` may briefly show the migration-time default instead of the
 recomputed occurrence.
 
+## Job run history (migration 27)
+
+Host migration `jobs-run-history` adds `forge_job_runs` plus indexes on
+`(job_id)`, `(status, started_at DESC)`, and partial `(finished_at)`. The change
+is additive: no downtime beyond a brief `CREATE INDEX` lock. Workers write one
+row per successful claim; Admin `GET /admin/jobs/runs` reads it. Retention job
+`task.purge_job_runs` (default schedule `task.job_runs.retention.daily`) deletes
+finished rows older than seven days and never deletes `running` rows.
+
+## Transactional job enqueue (Plan C)
+
+No new host migration. Requires outbox migration `12-transactional-outbox`
+already applied. Payment settle dual-writes `payment.settled` (domain) and
+`job.enqueue_requested` (queue) in one transaction; reconcile/refund happy paths
+append `job.enqueue_requested` via the payment store. The host listener turns
+those events into `JobQueue::enqueue_with` using the required `unique_key`.
+Admin redrive and recovery may still enqueue directly.
+
 ## Rehearsal (Task 33)
 
 Before promoting a build that touches migrations or durable formats, run:

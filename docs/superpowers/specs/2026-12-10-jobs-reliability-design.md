@@ -514,7 +514,7 @@ RETURNING j.*;
 |---|---|---|
 | A | durable scheduler + delivery/fencing | `plans/2026-12-10-jobs-execution-safety.md` |
 | B | run history + metrics + Admin | 后续独立 plan |
-| C | transactional enqueue | 后续独立 plan |
+| C | transactional enqueue | `plans/2026-12-10-jobs-transactional-enqueue.md` |
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|

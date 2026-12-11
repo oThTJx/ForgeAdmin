@@ -29,6 +29,31 @@ fn map_error(error: sqlx::Error) -> String {
     error.to_string()
 }
 
+async fn insert_outbox_event(
+    tx: &mut sqlx::PgConnection,
+    event: &EventEnvelope,
+) -> Result<(), String> {
+    sqlx::query(
+        r#"INSERT INTO forge_outbox
+             (id, name, version, occurred_at_ms, actor, trace_context,
+              payload, attempt, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+           ON CONFLICT (id) DO NOTHING"#,
+    )
+    .bind(&event.id)
+    .bind(&event.name)
+    .bind(event.version as i32)
+    .bind(event.occurred_at_ms as i64)
+    .bind(&event.actor)
+    .bind(serde_json::to_value(&event.trace_context).map_err(|error| error.to_string())?)
+    .bind(&event.payload)
+    .bind(event.attempt as i32)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_error)?;
+    Ok(())
+}
+
 fn attempt_from_row(row: PgRow) -> Result<PaymentAttemptRecord, String> {
     Ok(PaymentAttemptRecord {
         id: PaymentAttemptId::new(row.try_get::<String, _>("id").map_err(map_error)?),
@@ -654,6 +679,7 @@ impl PaymentStore for PgPaymentStore {
         transition: AttemptTransition,
         provider_trade_no: &str,
         settlement_event: EventEnvelope,
+        enqueue_event: EventEnvelope,
     ) -> Result<PaymentAttemptRecord, String> {
         let mut tx = self.db.pool().begin().await.map_err(map_error)?;
         let updated = sqlx::query(
@@ -679,27 +705,8 @@ impl PaymentStore for PgPaymentStore {
             tx.rollback().await.map_err(map_error)?;
             return Err("PAYMENT_STATE_CONFLICT: reconcile expected state mismatch".into());
         }
-        sqlx::query(
-            r#"INSERT INTO forge_outbox
-                 (id, name, version, occurred_at_ms, actor, trace_context,
-                  payload, attempt, status)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-               ON CONFLICT (id) DO NOTHING"#,
-        )
-        .bind(&settlement_event.id)
-        .bind(&settlement_event.name)
-        .bind(settlement_event.version as i32)
-        .bind(settlement_event.occurred_at_ms as i64)
-        .bind(&settlement_event.actor)
-        .bind(
-            serde_json::to_value(&settlement_event.trace_context)
-                .map_err(|error| error.to_string())?,
-        )
-        .bind(&settlement_event.payload)
-        .bind(settlement_event.attempt as i32)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_error)?;
+        insert_outbox_event(&mut *tx, &settlement_event).await?;
+        insert_outbox_event(&mut *tx, &enqueue_event).await?;
         tx.commit().await.map_err(map_error)?;
         self.get_attempt(tenant_id, &transition.attempt_id)
             .await?
@@ -716,11 +723,13 @@ impl PaymentStore for PgPaymentStore {
         failure_code: Option<&str>,
         failure_message: Option<&str>,
         updated_at_unix: u64,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentAttemptRecord, String> {
         let action = action
             .map(serde_json::to_value)
             .transpose()
             .map_err(|error| error.to_string())?;
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
         let result = sqlx::query(
             r#"UPDATE payment_attempts
                   SET status = $3, provider_trade_no = $4, client_action_json = $5,
@@ -736,12 +745,17 @@ impl PaymentStore for PgPaymentStore {
         .bind(failure_code)
         .bind(failure_message)
         .bind(updated_at_unix as i64)
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
         .map_err(map_error)?;
         if result.rows_affected() == 0 {
+            tx.rollback().await.map_err(map_error)?;
             return Err("PAYMENT_STATE_CONFLICT: expected submitting".into());
         }
+        if let Some(event) = enqueue_event {
+            insert_outbox_event(&mut *tx, &event).await?;
+        }
+        tx.commit().await.map_err(map_error)?;
         self.get_attempt(tenant_id, attempt_id)
             .await?
             .ok_or_else(|| "PAYMENT_NOT_FOUND: updated attempt vanished".into())
@@ -868,6 +882,7 @@ impl PaymentStore for PgPaymentStore {
         notification: PaymentNotificationRecord,
         transition: Option<AttemptTransition>,
         settlement_event: Option<EventEnvelope>,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<CreateNotificationResult, String> {
         let mut tx = self.db.pool().begin().await.map_err(map_error)?;
         let inserted = sqlx::query(
@@ -943,24 +958,10 @@ impl PaymentStore for PgPaymentStore {
             }
         }
         if let Some(event) = settlement_event {
-            sqlx::query(
-                r#"INSERT INTO forge_outbox
-                     (id, name, version, occurred_at_ms, actor, trace_context,
-                      payload, attempt, status)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-                   ON CONFLICT (id) DO NOTHING"#,
-            )
-            .bind(&event.id)
-            .bind(&event.name)
-            .bind(event.version as i32)
-            .bind(event.occurred_at_ms as i64)
-            .bind(&event.actor)
-            .bind(serde_json::to_value(&event.trace_context).map_err(|error| error.to_string())?)
-            .bind(&event.payload)
-            .bind(event.attempt as i32)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_error)?;
+            insert_outbox_event(&mut *tx, &event).await?;
+        }
+        if let Some(event) = enqueue_event {
+            insert_outbox_event(&mut *tx, &event).await?;
         }
         tx.commit().await.map_err(map_error)?;
         Ok(CreateNotificationResult::Created(notification))
@@ -1181,6 +1182,7 @@ impl PaymentStore for PgPaymentStore {
         &self,
         refund: PaymentRefundRecord,
         expected_status: PaymentRefundStatus,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentRefundRecord, String> {
         let mut tx = self.db.pool().begin().await.map_err(map_error)?;
         let (attempt_amount,): (i64,) = sqlx::query_as(
@@ -1252,9 +1254,19 @@ impl PaymentStore for PgPaymentStore {
         .execute(&mut *tx)
         .await
         .map_err(map_error)?;
+        if let Some(event) = enqueue_event {
+            insert_outbox_event(&mut *tx, &event).await?;
+        }
         tx.commit().await.map_err(map_error)?;
         self.get_refund(&refund.tenant_id, &refund.id)
             .await?
             .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())
+    }
+
+    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String> {
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        insert_outbox_event(&mut *tx, &event).await?;
+        tx.commit().await.map_err(map_error)?;
+        Ok(())
     }
 }

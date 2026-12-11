@@ -12,8 +12,8 @@ each can be approved and implemented on its own.
 | Order | Track | Spec | Plan | Status |
 |---|---|---|---|---|
 | A | Durable scheduler + delivery fencing | [design](specs/2026-12-10-jobs-reliability-design.md) | [plan](plans/2026-12-10-jobs-execution-safety.md) | **Implemented** — claim/delivery fencing, durable `next_fire_at`, migrations 25/26; Pg integration probes remain opt-in |
-| B | Job run history + operability | same design, §9 | to be written after A | Planned |
-| C | Transactional enqueue via outbox | same design, §10 | to be written after A | Planned |
+| B | Job run history + operability | same design, §9 | [plan](plans/2026-12-10-jobs-operability.md) | **Implemented** — `forge_job_runs` + mig 27, Admin runs API/UI, metrics, `task.purge_job_runs`; Pg run probes remain opt-in |
+| C | Transactional enqueue via outbox | same design, §10 | [plan](plans/2026-12-10-jobs-transactional-enqueue.md) | **Implemented** — `job.enqueue_requested` listener; payment settle/reconcile/refund first batch |
 
 ## Current Program (2026-12-10, parallel track B) — AI assistant hardening
 

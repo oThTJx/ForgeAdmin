@@ -159,6 +159,21 @@ export type JobEnvelope = {
   [key: string]: unknown;
 };
 
+export type JobRun = {
+  id: string;
+  job_id: string;
+  name: string;
+  attempt: number;
+  delivery: number;
+  worker_id: string;
+  status: string;
+  started_at: number;
+  finished_at?: number | null;
+  duration_ms?: number | null;
+  error?: string | null;
+  schedule_id?: string | null;
+};
+
 export type JobQueueBacklog = {
   pending: number;
   running: number;

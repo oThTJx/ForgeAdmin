@@ -117,9 +117,9 @@ async fn retryable_failure_requeues_until_max_attempts() {
     }
     assert_eq!(attempts.load(Ordering::SeqCst), 3);
     assert_eq!(outcomes.len(), 3);
-    assert!(outcomes
-        .iter()
-        .all(|o| matches!(o, JobOutcome::Failed { .. })));
+    assert!(matches!(outcomes[0], JobOutcome::Failed { .. }));
+    assert!(matches!(outcomes[1], JobOutcome::Failed { .. }));
+    assert!(matches!(outcomes[2], JobOutcome::DeadLettered { .. }));
     assert_eq!(queue.len().await.unwrap(), 0);
 }
 
@@ -142,7 +142,7 @@ async fn non_retryable_failure_is_terminal() {
         .await
         .expect("enqueue");
     let outcome = worker.run_once(&principal).await.expect("one");
-    assert!(matches!(outcome, JobOutcome::Failed { .. }));
+    assert!(matches!(outcome, JobOutcome::DeadLettered { .. }));
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert_eq!(queue.len().await.unwrap(), 0);
 }

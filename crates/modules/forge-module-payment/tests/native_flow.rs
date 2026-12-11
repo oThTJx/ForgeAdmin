@@ -331,7 +331,12 @@ async fn native_payment_route_creates_qr_and_callback_settles_once() {
         .await
         .unwrap();
     assert_eq!(again.status(), axum::http::StatusCode::OK);
-    assert_eq!(store.outbox_events().await.len(), 1);
+    let events = store.outbox_events().await;
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().any(|e| e.name == "payment.settled"));
+    assert!(events
+        .iter()
+        .any(|e| e.name == forge_jobs::TOPIC_JOB_ENQUEUE_REQUESTED));
 
     let payment = router
         .oneshot(request(

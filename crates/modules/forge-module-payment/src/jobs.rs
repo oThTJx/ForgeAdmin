@@ -1,4 +1,8 @@
-use forge_jobs::{JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext};
+use forge_events::EventEnvelope;
+use forge_jobs::{
+    enqueue_requested_event, JobDefinition, JobEnqueueRequest, JobError, JobFuture, JobHandler,
+    JobInvokeContext,
+};
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentError, PaymentRefundId, PaymentSettlementSink, SettlementOutcome,
     SettlementSinkRegistry, VerifiedNotification, VerifiedSettlement,
@@ -10,6 +14,22 @@ pub const JOB_PAYMENT_SETTLED: &str = "payment.settled";
 pub const JOB_PAYMENT_RECONCILE: &str = "payment.reconcile";
 pub const JOB_PAYMENT_REFUND: &str = "payment.refund";
 pub const JOB_PAYMENT_RECOVER: &str = "payment.recover";
+
+/// Build the transactional enqueue companion for a `payment.settled` domain event.
+pub fn settlement_job_enqueue_event(settlement: &EventEnvelope) -> Result<EventEnvelope, String> {
+    enqueue_requested_event(JobEnqueueRequest {
+        name: JOB_PAYMENT_SETTLED.into(),
+        payload: settlement.payload.clone(),
+        unique_key: format!("payment.settled:{}", settlement.id),
+        priority: 0,
+        available_at_ms: None,
+        actor: None,
+        trace_context: None,
+        schedule_id: None,
+        enqueue_id: None,
+    })
+    .map_err(|error| error.to_string())
+}
 
 pub struct PaymentSettlementJob {
     sinks: Arc<SettlementSinkRegistry>,

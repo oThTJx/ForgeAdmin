@@ -7,6 +7,7 @@ import type {
   FileRow,
   ImportResult,
   JobEnvelope,
+  JobRun,
   JobsSnapshot,
   ListEnvelope,
   LoginLogRow,
@@ -397,6 +398,26 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     jobs: () => client.get<{ data: JobsSnapshot }>("/admin/jobs"),
+    jobRuns: (query?: {
+      status?: string;
+      name?: string;
+      job_id?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (query?.status) qs.set("status", query.status);
+      if (query?.name) qs.set("name", query.name);
+      if (query?.job_id) qs.set("job_id", query.job_id);
+      if (query?.limit != null) qs.set("limit", String(query.limit));
+      if (query?.offset != null) qs.set("offset", String(query.offset));
+      const suffix = qs.toString() ? `?${qs}` : "";
+      return client.get<{ data: { total: number; items: JobRun[] } }>(
+        `/admin/jobs/runs${suffix}`,
+      );
+    },
+    jobRun: (id: string) =>
+      client.get<{ data: JobRun }>(`/admin/jobs/runs/${encodeURIComponent(id)}`),
     enqueueJob: (name: string, payload: unknown = {}) =>
       client.post<{ data: JobEnvelope }>("/admin/jobs", { name, payload }),
     createSchedule: (body: {

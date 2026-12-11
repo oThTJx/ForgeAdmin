@@ -22,8 +22,9 @@ pub use config::{
     PaymentRuntimeSnapshot,
 };
 pub use jobs::{
-    PaymentReconcileJob, PaymentRecoveryJob, PaymentRefundJob, PaymentSettlementJob,
-    JOB_PAYMENT_RECONCILE, JOB_PAYMENT_RECOVER, JOB_PAYMENT_REFUND, JOB_PAYMENT_SETTLED,
+    settlement_job_enqueue_event, PaymentReconcileJob, PaymentRecoveryJob, PaymentRefundJob,
+    PaymentSettlementJob, JOB_PAYMENT_RECONCILE, JOB_PAYMENT_RECOVER, JOB_PAYMENT_REFUND,
+    JOB_PAYMENT_SETTLED,
 };
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,

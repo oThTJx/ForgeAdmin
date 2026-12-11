@@ -267,9 +267,15 @@ impl PaymentWebhookService {
             Some((transition, event)) => (transition, Some(event)),
             None => (None, None),
         };
+        let enqueue = match &event {
+            Some(settlement) => Some(
+                crate::settlement_job_enqueue_event(settlement).map_err(PaymentError::Internal)?,
+            ),
+            None => None,
+        };
         match self
             .store
-            .apply_notification(notification, transition, event)
+            .apply_notification(notification, transition, event, enqueue)
             .await
             .map_err(PaymentError::Internal)?
         {

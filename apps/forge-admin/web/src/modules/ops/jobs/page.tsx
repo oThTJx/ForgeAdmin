@@ -6,7 +6,12 @@ import {
   RocketOutlined,
 } from "@ant-design/icons";
 import { useIdentity } from "@/core/auth/identity";
-import { type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/core/platform/types";
+import {
+  type JobSchedule,
+  type JobsSnapshot,
+  type JobEnvelope,
+  type JobRun,
+} from "@/core/platform/types";
 import { hasPermission } from "@/core/resources/resource-registry";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
@@ -32,6 +37,155 @@ import { tableLoading } from "@/runtime/table-loading";
 import { useAsyncResource } from "@/runtime/use-async-resource";
 
 type EnqueueForm = { name: string; payload?: string };
+
+function formatUnix(secs?: number | null) {
+  if (secs == null || secs <= 0) return "-";
+  return new Date(secs * 1000).toLocaleString();
+}
+
+function JobRunsPanel() {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [status, setStatus] = useState<string | undefined>();
+  const [name, setName] = useState("");
+  const [nameFilter, setNameFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [detail, setDetail] = useState<JobRun | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const limit = 20;
+  const resource = useAsyncResource(
+    ["jobs", "runs", status ?? "", nameFilter, offset],
+    useCallback(
+      async () =>
+        (
+          await adminApi.jobRuns({
+            status: status || undefined,
+            name: nameFilter || undefined,
+            limit,
+            offset,
+          })
+        ).data,
+      [status, nameFilter, offset],
+    ),
+    { total: 0, items: [] as JobRun[] },
+    { onError: (text) => message.error(text) },
+  );
+  const data = resource.data;
+
+  const openDetail = async (row: JobRun) => {
+    setDetail(row);
+    setDetailLoading(true);
+    try {
+      const res = await adminApi.jobRun(row.id);
+      setDetail(res.data);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  return (
+    <Card variant="borderless" className="fa-card">
+      <Space style={{ marginBottom: 12 }} wrap>
+        <Select
+          allowClear
+          placeholder={t("jobs.status")}
+          style={{ width: 180 }}
+          value={status}
+          onChange={(value) => {
+            setStatus(value);
+            setOffset(0);
+          }}
+          options={[
+            { value: "running", label: "running" },
+            { value: "succeeded", label: "succeeded" },
+            { value: "failed", label: "failed" },
+            { value: "dead", label: "dead" },
+            { value: "cancelled", label: "cancelled" },
+            { value: "lease_lost", label: "lease_lost" },
+          ]}
+        />
+        <Input.Search
+          allowClear
+          placeholder={t("jobs.job")}
+          style={{ width: 220 }}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onSearch={(value) => {
+            setNameFilter(value.trim());
+            setOffset(0);
+          }}
+        />
+        <Button onClick={() => void resource.reload()}>{t("common.refresh")}</Button>
+      </Space>
+      <Table<JobRun>
+        rowKey="id"
+        loading={tableLoading(
+          resource.loading,
+          resource.initialLoading && data.items.length === 0,
+        )}
+        dataSource={data.items}
+        onRow={(row) => ({
+          onClick: () => void openDetail(row),
+          style: { cursor: "pointer" },
+        })}
+        pagination={{
+          current: Math.floor(offset / limit) + 1,
+          pageSize: limit,
+          total: data.total,
+          onChange: (page) => setOffset((page - 1) * limit),
+        }}
+        columns={[
+          { title: t("jobs.job"), dataIndex: "name" },
+          { title: t("jobs.status"), dataIndex: "status", width: 120 },
+          { title: t("jobs.delivery"), dataIndex: "delivery", width: 100 },
+          { title: t("jobs.attempt"), dataIndex: "attempt", width: 100 },
+          { title: t("jobs.worker"), dataIndex: "worker_id", ellipsis: true },
+          {
+            title: t("jobs.startedAt"),
+            dataIndex: "started_at",
+            width: 180,
+            render: (v?: number) => formatUnix(v),
+          },
+          {
+            title: t("jobs.duration"),
+            dataIndex: "duration_ms",
+            width: 120,
+            render: (v?: number | null) => (v == null ? "-" : `${v}ms`),
+          },
+          {
+            title: t("jobs.scheduleId"),
+            dataIndex: "schedule_id",
+            ellipsis: true,
+            render: (v?: string | null) => v ?? "-",
+          },
+          {
+            title: t("common.message"),
+            dataIndex: "error",
+            ellipsis: true,
+            render: (v?: string | null) => v ?? "-",
+          },
+        ]}
+      />
+      <Modal
+        open={!!detail}
+        title={detail?.id}
+        footer={null}
+        onCancel={() => setDetail(null)}
+        width={640}
+      >
+        {detailLoading ? (
+          <ListSurfacePending />
+        ) : detail ? (
+          <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+            {JSON.stringify(detail, null, 2)}
+          </pre>
+        ) : null}
+      </Modal>
+    </Card>
+  );
+}
 
 const EMPTY_SNAPSHOT: JobsSnapshot = {
   definitions: [],
@@ -327,6 +481,11 @@ export default function JobsPage() {
           />
         </Card>
       ),
+    },
+    {
+      key: "runs",
+      label: t("jobs.runs"),
+      children: <JobRunsPanel />,
     },
     {
       key: "dead",

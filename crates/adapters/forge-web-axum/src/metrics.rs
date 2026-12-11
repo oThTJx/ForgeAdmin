@@ -31,6 +31,50 @@ pub fn record_domain_event(kind: &str, outcome: &str) {
     }
 }
 
+/// Record a job enqueue when Metrics is installed. Callers must pass a bounded
+/// `job` label (registered name or `"unknown"`).
+pub fn record_job_enqueued(job: &str) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.record_job_enqueued(job);
+    }
+}
+
+/// Record a job start when Metrics is installed. Callers must pass a bounded
+/// `job` label (registered name or `"unknown"`).
+pub fn record_job_started(job: &str) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.record_job_started(job);
+    }
+}
+
+/// Record a job finish when Metrics is installed.
+pub fn record_job_finished(job: &str, outcome: &str, duration: Duration) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.record_job_finished(job, outcome, duration);
+    }
+}
+
+/// Publish queue backlog gauges when Metrics is installed.
+pub fn set_jobs_backlog(pending: u64, running: u64, delayed: u64, dead: u64) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.set_jobs_backlog(pending, running, delayed, dead);
+    }
+}
+
+/// Publish oldest-pending age when Metrics is installed.
+pub fn set_oldest_pending_seconds(secs: f64) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.set_oldest_pending_seconds(secs);
+    }
+}
+
+/// Publish schedule lag for a known schedule id when Metrics is installed.
+pub fn set_schedule_lag_seconds(schedule_id: &str, lag: f64) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.set_schedule_lag_seconds(schedule_id, lag);
+    }
+}
+
 /// Fixed histogram buckets in seconds.
 pub const BUCKETS: [f64; 11] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
@@ -74,6 +118,12 @@ pub const DOMAIN_JOB: &str = "job";
 pub const DOMAIN_SCHEDULE: &str = "schedule";
 pub const DOMAIN_WEBHOOK: &str = "webhook";
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct JobOutcomeKey {
+    job: String,
+    outcome: String,
+}
+
 /// Process-wide request metrics.
 pub struct Metrics {
     started: Instant,
@@ -82,6 +132,13 @@ pub struct Metrics {
     capability_calls: Mutex<BTreeMap<CapabilityKey, u64>>,
     domain_failures: Mutex<BTreeMap<String, u64>>,
     domain_events: Mutex<BTreeMap<(String, String), u64>>,
+    job_enqueued: Mutex<BTreeMap<String, u64>>,
+    job_started: Mutex<BTreeMap<String, u64>>,
+    job_finished: Mutex<BTreeMap<JobOutcomeKey, u64>>,
+    job_duration: Mutex<BTreeMap<String, Series>>,
+    jobs_backlog: Mutex<BTreeMap<String, u64>>,
+    oldest_pending_seconds: Mutex<f64>,
+    schedule_lag_seconds: Mutex<BTreeMap<String, f64>>,
 }
 
 impl Default for Metrics {
@@ -104,7 +161,107 @@ impl Metrics {
                 (DOMAIN_WEBHOOK.into(), 0),
             ])),
             domain_events: Mutex::new(BTreeMap::new()),
+            job_enqueued: Mutex::new(BTreeMap::new()),
+            job_started: Mutex::new(BTreeMap::new()),
+            job_finished: Mutex::new(BTreeMap::new()),
+            job_duration: Mutex::new(BTreeMap::new()),
+            jobs_backlog: Mutex::new(BTreeMap::from([
+                ("pending".into(), 0),
+                ("running".into(), 0),
+                ("delayed".into(), 0),
+                ("dead".into(), 0),
+            ])),
+            oldest_pending_seconds: Mutex::new(0.0),
+            schedule_lag_seconds: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    fn bounded_job_label(job: &str) -> String {
+        let trimmed = job.trim();
+        if trimmed.is_empty() || trimmed.contains('{') || trimmed.contains('"') {
+            "unknown".into()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    fn bounded_schedule_label(schedule_id: &str) -> Option<String> {
+        let trimmed = schedule_id.trim();
+        if trimmed.is_empty() || trimmed.contains('{') || trimmed.contains('"') {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+
+    pub fn record_job_enqueued(&self, job: &str) {
+        let job = Self::bounded_job_label(job);
+        let mut guard = self.job_enqueued.lock().unwrap_or_else(|e| e.into_inner());
+        *guard.entry(job).or_insert(0) += 1;
+    }
+
+    pub fn record_job_started(&self, job: &str) {
+        let job = Self::bounded_job_label(job);
+        let mut guard = self.job_started.lock().unwrap_or_else(|e| e.into_inner());
+        *guard.entry(job).or_insert(0) += 1;
+    }
+
+    pub fn record_job_finished(&self, job: &str, outcome: &str, duration: Duration) {
+        let job = Self::bounded_job_label(job);
+        let outcome = if outcome.trim().is_empty() {
+            "unknown".into()
+        } else {
+            outcome.trim().to_string()
+        };
+        {
+            let mut guard = self
+                .job_finished
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *guard
+                .entry(JobOutcomeKey {
+                    job: job.clone(),
+                    outcome,
+                })
+                .or_insert(0) += 1;
+        }
+        let seconds = duration.as_secs_f64();
+        let mut guard = self
+            .job_duration
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let series = guard.entry(job).or_default();
+        series.count += 1;
+        series.sum_seconds += seconds;
+        if let Some(i) = BUCKETS.iter().position(|bound| seconds <= *bound) {
+            series.buckets[i] += 1;
+        }
+    }
+
+    pub fn set_jobs_backlog(&self, pending: u64, running: u64, delayed: u64, dead: u64) {
+        let mut guard = self.jobs_backlog.lock().unwrap_or_else(|e| e.into_inner());
+        guard.insert("pending".into(), pending);
+        guard.insert("running".into(), running);
+        guard.insert("delayed".into(), delayed);
+        guard.insert("dead".into(), dead);
+    }
+
+    pub fn set_oldest_pending_seconds(&self, secs: f64) {
+        *self
+            .oldest_pending_seconds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = secs.max(0.0);
+    }
+
+    pub fn set_schedule_lag_seconds(&self, schedule_id: &str, lag: f64) {
+        let Some(id) = Self::bounded_schedule_label(schedule_id) else {
+            return;
+        };
+        let mut guard = self
+            .schedule_lag_seconds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.insert(id, lag.max(0.0));
     }
 
     /// Increment a domain failure counter (`login` / `delivery` / `job` / `webhook`).
@@ -240,6 +397,104 @@ impl Metrics {
             );
         }
 
+        out.push_str("# HELP forge_jobs_enqueued_total Jobs accepted onto the queue\n");
+        out.push_str("# TYPE forge_jobs_enqueued_total counter\n");
+        let enqueued = self.job_enqueued.lock().unwrap_or_else(|e| e.into_inner());
+        for (job, count) in enqueued.iter() {
+            let _ = writeln!(
+                out,
+                "forge_jobs_enqueued_total{{job=\"{}\"}} {}",
+                escape(job),
+                count
+            );
+        }
+        out.push_str("# HELP forge_jobs_started_total Job deliveries started\n");
+        out.push_str("# TYPE forge_jobs_started_total counter\n");
+        let started = self.job_started.lock().unwrap_or_else(|e| e.into_inner());
+        for (job, count) in started.iter() {
+            let _ = writeln!(
+                out,
+                "forge_jobs_started_total{{job=\"{}\"}} {}",
+                escape(job),
+                count
+            );
+        }
+        out.push_str("# HELP forge_jobs_finished_total Job deliveries finished\n");
+        out.push_str("# TYPE forge_jobs_finished_total counter\n");
+        let finished = self.job_finished.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, count) in finished.iter() {
+            let _ = writeln!(
+                out,
+                "forge_jobs_finished_total{{job=\"{}\",outcome=\"{}\"}} {}",
+                escape(&key.job),
+                escape(&key.outcome),
+                count
+            );
+        }
+        out.push_str("# HELP forge_jobs_duration_seconds Job handler duration\n");
+        out.push_str("# TYPE forge_jobs_duration_seconds histogram\n");
+        let durations = self.job_duration.lock().unwrap_or_else(|e| e.into_inner());
+        for (job, series) in durations.iter() {
+            let mut cumulative = 0u64;
+            for (i, bound) in BUCKETS.iter().enumerate() {
+                cumulative += series.buckets[i];
+                let _ = writeln!(
+                    out,
+                    "forge_jobs_duration_seconds_bucket{{job=\"{}\",le=\"{bound}\"}} {cumulative}",
+                    escape(job)
+                );
+            }
+            let _ = writeln!(
+                out,
+                "forge_jobs_duration_seconds_bucket{{job=\"{}\",le=\"+Inf\"}} {}",
+                escape(job),
+                series.count
+            );
+            let _ = writeln!(
+                out,
+                "forge_jobs_duration_seconds_sum{{job=\"{}\"}} {:.6}",
+                escape(job),
+                series.sum_seconds
+            );
+            let _ = writeln!(
+                out,
+                "forge_jobs_duration_seconds_count{{job=\"{}\"}} {}",
+                escape(job),
+                series.count
+            );
+        }
+        out.push_str("# HELP forge_jobs_backlog Queue depth by state\n");
+        out.push_str("# TYPE forge_jobs_backlog gauge\n");
+        let backlog = self.jobs_backlog.lock().unwrap_or_else(|e| e.into_inner());
+        for (state, count) in backlog.iter() {
+            let _ = writeln!(
+                out,
+                "forge_jobs_backlog{{state=\"{}\"}} {}",
+                escape(state),
+                count
+            );
+        }
+        out.push_str("# HELP forge_jobs_oldest_pending_seconds Age of oldest due pending job\n");
+        out.push_str("# TYPE forge_jobs_oldest_pending_seconds gauge\n");
+        let oldest = *self
+            .oldest_pending_seconds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _ = writeln!(out, "forge_jobs_oldest_pending_seconds {oldest:.3}");
+        out.push_str("# HELP forge_jobs_schedule_lag_seconds Overdue seconds for known schedules\n");
+        out.push_str("# TYPE forge_jobs_schedule_lag_seconds gauge\n");
+        let lags = self
+            .schedule_lag_seconds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (schedule_id, lag) in lags.iter() {
+            let _ = writeln!(
+                out,
+                "forge_jobs_schedule_lag_seconds{{schedule_id=\"{}\"}} {lag:.3}",
+                escape(schedule_id)
+            );
+        }
+
         out.push_str(
             "# HELP forge_http_request_duration_seconds HTTP request latency\n\
              # TYPE forge_http_request_duration_seconds histogram\n",
@@ -339,5 +594,15 @@ mod tests {
         assert!(text.contains("forge_domain_events_total{kind=\"payment\",outcome=\"created\"} 2"));
         assert!(text
             .contains("forge_domain_events_total{kind=\"payment\",outcome=\"provider_error\"} 1"));
+    }
+
+    #[test]
+    fn jobs_metrics_collapse_unsafe_job_label() {
+        let metrics = Metrics::new();
+        metrics.record_job_finished("not\"registered", "succeeded", Duration::from_millis(3));
+        let text = metrics.render();
+        assert!(text.contains("job=\"unknown\""));
+        assert!(!text.contains("not\\\"registered"));
+        assert!(text.contains("forge_jobs_finished_total{job=\"unknown\",outcome=\"succeeded\"} 1"));
     }
 }

@@ -4,12 +4,14 @@ use crate::config::AppConfig;
 use crate::runtime;
 use crate::worker_host::{build_worker_host, run_worker_host};
 use forge_data_postgres::PgDatabase;
-use forge_jobs::{JobDefinition, JobHandlerContribution, JobHandlerEntry, JobQueue, ScheduleSpec};
+use forge_jobs::{
+    JobDefinition, JobHandlerContribution, JobHandlerEntry, JobQueue, PgJobRunStore, ScheduleSpec,
+};
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
 use forge_module_task::{
-    JobAdminState, PgScheduleStore, PurgeDeadLettersJob, ScheduleStore, SharedJobAdmin,
-    RETENTION_JOB_NAME,
+    JobAdminState, PgScheduleStore, PurgeDeadLettersJob, PurgeJobRunsJob, ScheduleStore,
+    SharedJobAdmin, RETENTION_JOB_NAME, RUN_RETENTION_JOB_NAME,
 };
 use std::sync::Arc;
 
@@ -143,6 +145,11 @@ pub async fn build(
             .await;
     }
 
+    let job_runs = Arc::new(PgJobRunStore::new(db.clone()));
+    if let Err(error) = job_runs.ensure_schema().await {
+        tracing::warn!(error = %error, "job run schema ensure failed; migration 27 may be pending");
+    }
+
     let mut handlers = handlers;
     handlers.entries.push(JobHandlerEntry {
         definition: JobDefinition::new(RETENTION_JOB_NAME)
@@ -150,15 +157,42 @@ pub async fn build(
             .retryable(false),
         handler: Arc::new(PurgeDeadLettersJob::new(job_queue.clone())),
     });
+    handlers.entries.push(JobHandlerEntry {
+        definition: JobDefinition::new(RUN_RETENTION_JOB_NAME)
+            .permission("task.enqueue")
+            .retryable(false),
+        handler: Arc::new(PurgeJobRunsJob::new(job_runs.clone())),
+    });
+    if role_plan.scheduler
+        && !existing_schedules
+            .iter()
+            .any(|schedule| schedule.id == "task.job_runs.retention.daily")
+    {
+        let _ = schedule_store
+            .save(ScheduleSpec {
+                id: "task.job_runs.retention.daily".into(),
+                job: RUN_RETENTION_JOB_NAME.into(),
+                cron: "15 3 * * *".into(),
+                payload: serde_json::json!({ "older_than_secs": 7 * 24 * 3600 }),
+                enabled: true,
+                timezone: "UTC".into(),
+                priority: 0,
+                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                next_fire_at_unix: None,
+                last_fire_at_unix: None,
+                last_error: None,
+            })
+            .await;
+    }
 
     #[cfg(feature = "agent-run")]
     {
-        use crate::ops::{PurgeAgentRunsJob, SharedRunStore, RUN_RETENTION_JOB_NAME};
+        use crate::ops::{PurgeAgentRunsJob, SharedRunStore, RUN_RETENTION_JOB_NAME as AGENT_RUN_RETENTION};
         use forge_run::{PgRunStore, RunLifecycleStore};
         let run_store = PgRunStore::shared(db);
         let shared = SharedRunStore::new(run_store as Arc<dyn RunLifecycleStore>);
         handlers.entries.push(JobHandlerEntry {
-            definition: JobDefinition::new(RUN_RETENTION_JOB_NAME)
+            definition: JobDefinition::new(AGENT_RUN_RETENTION)
                 .permission("runs.create")
                 .retryable(false),
             handler: Arc::new(PurgeAgentRunsJob::new(shared)),
@@ -167,7 +201,7 @@ pub async fn build(
             let _ = schedule_store
                 .save(ScheduleSpec {
                     id: "agent.runs.retention.daily".into(),
-                    job: RUN_RETENTION_JOB_NAME.into(),
+                    job: AGENT_RUN_RETENTION.into(),
                     cron: "0 3 * * *".into(),
                     payload: serde_json::json!({}),
                     enabled: true,
@@ -182,12 +216,13 @@ pub async fn build(
         }
     }
 
-    let host = build_worker_host(handlers, job_queue.clone(), config)?;
+    let host = build_worker_host(handlers, job_queue.clone(), job_runs.clone(), config)?;
     let registry = Arc::clone(&host.registry);
     let job_admin = Arc::new(JobAdminState::new(
         job_queue.clone(),
         registry,
         schedule_store.clone(),
+        job_runs.clone(),
     ));
     let mut role_runtime = runtime::RoleRuntime::default();
     if role_plan.workers {
