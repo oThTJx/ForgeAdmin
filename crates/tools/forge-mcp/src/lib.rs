@@ -7,7 +7,8 @@
 use forge_admin_runtime::{
     build_admin_schema, mcp_admin_tools, notes_resource, AdminError, AdminPrincipal,
     AdminResourceSpec, AdminRuntime, AdminSchemaArtifact, AuditEntry, AuditSink, MemoryAuditLog,
-    MemoryJsonStore, MemoryNotesStore, PermissionPolicy, RecordId, UserQuery, MCP_ADMIN_TOOL_NAMES,
+    MemoryJsonStore, MemoryNotesStore, McpListQueryArgs, PermissionPolicy, RecordId,
+    MCP_ADMIN_TOOL_NAMES,
 };
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -88,8 +89,18 @@ impl FixtureServer {
         let store = Arc::new(MemoryNotesStore::new());
         store.insert("n1", "alice", "Alice note", false);
         store.insert("o1", "ops", "Ops note", false);
+        Self::from_notes_runtime(store, actor_id, permissions, PermissionPolicy::new())
+    }
+
+    /// Notes fixture with a caller-supplied store and policy (pagination / tenant tests).
+    pub fn from_notes_runtime(
+        store: Arc<MemoryNotesStore>,
+        actor_id: impl Into<String>,
+        permissions: &[&str],
+        policy: PermissionPolicy,
+    ) -> Self {
         let audit = Arc::new(MemoryAuditLog::default());
-        let mut runtime = AdminRuntime::new(PermissionPolicy::new()).with_audit(audit.clone());
+        let mut runtime = AdminRuntime::new(policy).with_audit(audit.clone());
         let notes = notes_resource();
         let orders = AdminResourceSpec::new("orders", "orders.access").text_fields(["id", "title"]);
         runtime
@@ -206,8 +217,13 @@ impl FixtureServer {
                 ))
             }
             "admin.query_records" => {
-                let resource = required_str(&arguments, "resource")?;
-                match self.runtime.list(actor, UserQuery::new(&resource)).await {
+                let args = McpListQueryArgs::parse(&arguments).map_err(|e| match e {
+                    AdminError::BadRequest(msg) => CallError::invalid_params(msg),
+                    other => CallError::failed(other.to_string()),
+                })?;
+                let resource = args.resource.clone();
+                let query = args.into_user_query();
+                match self.runtime.list(actor, query).await {
                     Ok(page) => {
                         self.audit_decision(
                             actor,
@@ -218,6 +234,8 @@ impl FixtureServer {
                             user_agent,
                         )
                         .await;
+                        // `list` already ran AdminPolicy::project_record — expose
+                        // projected fields only (never a raw unprojected row).
                         let items: Vec<Value> = page
                             .items
                             .iter()

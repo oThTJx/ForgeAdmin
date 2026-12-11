@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use forge_data_postgres::PgDatabase;
 use forge_model::{
-    AdapterRegistry, CredentialPool, InMemoryAdmissionController, ModelGatewayBuilder,
-    RateLimitPolicy, SnapshotStore, UnifiedModelGateway,
+    shared_prompt_store, AdapterRegistry, CredentialPool, InMemoryAdmissionController,
+    ModelGatewayBuilder, RateLimitPolicy, SharedPromptStore, SnapshotStore, UnifiedModelGateway,
 };
 use forge_module_ai::{
     apply_if_control_plane_empty, AdminPlane, AdminPlaneOptions, AiBootstrapSeed,
@@ -23,6 +23,8 @@ pub struct AiRuntime {
     pub plane: SharedAdminPlane,
     pub store: ControlPlaneStore,
     pub credential_pool: Arc<CredentialPool>,
+    pub prompts: SharedPromptStore,
+    pub invocations: Arc<dyn forge_model::InvocationSink>,
     pub bootstrap: Option<AiBootstrapSeed>,
 }
 
@@ -37,6 +39,7 @@ pub fn build(
     let snapshot = SnapshotStore::empty();
     let store = ControlPlaneStore::new(db.clone());
     let credential_pool = Arc::new(CredentialPool::new(Arc::clone(&secrets)));
+    let prompts = shared_prompt_store();
 
     let mut adapters = AdapterRegistry::new();
     forge_model_providers::register_builtins(&mut adapters)
@@ -60,7 +63,8 @@ pub fn build(
             .credentials(Arc::clone(&credential_pool))
             .admission(admission)
             .budget(budget as Arc<dyn forge_model::BudgetLedger>)
-            .invocations(invocations as Arc<dyn forge_model::InvocationSink>)
+            .prompts(Arc::clone(&prompts))
+            .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
             .media_jobs(media_jobs as Arc<dyn forge_model::MediaJobSink>)
             .build()
             .map_err(|e| format!("ai gateway build: {e}"))?,
@@ -71,6 +75,7 @@ pub fn build(
         secrets,
         store: Some(store.clone()),
         credential_pool: Some(Arc::clone(&credential_pool)),
+        prompts: Some(Arc::clone(&prompts)),
     });
 
     Ok(AiRuntime {
@@ -79,6 +84,8 @@ pub fn build(
         plane,
         store,
         credential_pool,
+        prompts,
+        invocations: invocations as Arc<dyn forge_model::InvocationSink>,
         bootstrap,
     })
 }
@@ -106,6 +113,18 @@ impl AiRuntime {
             self.credential_pool
                 .upsert(cred)
                 .map_err(|e| format!("ai credential pool: {e}"))?;
+        }
+        let loaded = self
+            .store
+            .load_prompt_store()
+            .await
+            .map_err(|e| format!("ai prompt store load: {e}"))?;
+        {
+            let mut guard = self
+                .prompts
+                .write()
+                .map_err(|_| "ai prompt store lock poisoned".to_string())?;
+            *guard = loaded;
         }
         Ok(())
     }

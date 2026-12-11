@@ -112,6 +112,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
         tools: vec![],
         params: Default::default(),
         provider_options: serde_json::Value::Null,
+    prompt_vars: Default::default(),
     });
     let call = AdapterCall {
         connection: &connection,
@@ -120,6 +121,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
         credential: &credential,
         request: &request,
         deadline: None,
+        params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
         meta: Default::default(),
     };
     let _ = adapter.invoke(call).await.unwrap();
@@ -132,6 +134,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await

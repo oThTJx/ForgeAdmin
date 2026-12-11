@@ -3,8 +3,8 @@
 #![cfg(feature = "kb")]
 
 use forge_assistant::{
-    content_version, load_profiles_from_toml, Audience, DocAudience, DocsToolSource, TenantScope,
-    ToolCall, ToolExecutionContext, ToolSource, ToolSourceError,
+    content_version, load_profiles_from_toml, project_tool_result_payload, Audience, DocAudience,
+    DocsToolSource, TenantScope, ToolCall, ToolExecutionContext, ToolSource, ToolSourceError,
 };
 use forge_contracts::agent::ToolCallKey;
 use forge_contracts::capability::EffectClass;
@@ -76,7 +76,7 @@ async fn customer_cannot_see_operator_sop() {
 
     let hits = docs
         .kb
-        .search("refund", forge_assistant::Audience::Customer, 10);
+        .search("refund", forge_assistant::Audience::Customer, "", 10);
     assert!(
         hits.iter().all(|h| h.path != "docs/kb/sop-operator.md"),
         "operator SOP leaked: {hits:?}"
@@ -85,7 +85,7 @@ async fn customer_cannot_see_operator_sop() {
 
     let faq = docs
         .kb
-        .search("orders", forge_assistant::Audience::Customer, 10);
+        .search("orders", forge_assistant::Audience::Customer, "", 10);
     assert_eq!(faq.len(), 1);
     assert_eq!(faq[0].path, "docs/kb/faq-public.md");
     assert!(!faq[0].version.is_empty());
@@ -114,6 +114,74 @@ async fn public_faq_returns_path_and_version() {
     assert_eq!(hits[0]["path"], "docs/kb/faq-public.md");
     assert_eq!(hits[0]["version"], indexed.version);
     assert_eq!(out.value["data_only"], true);
+    let citations = out.value["citations"].as_array().unwrap();
+    assert_eq!(citations.len(), 1);
+    assert_eq!(citations[0]["path"], "docs/kb/faq-public.md");
+    assert_eq!(out.value["status"], "ok");
+    assert!(out.value.get("debug").is_none());
+}
+
+#[tokio::test]
+async fn docs_search_emits_two_citations_and_event_projection_strips_debug() {
+    let docs = DocsToolSource::new(Default::default());
+    docs.index(
+        "docs/kb/a.md",
+        "## A\nrefund policy alpha",
+        DocAudience::Public,
+    );
+    docs.index(
+        "docs/kb/b.md",
+        "## B\nrefund policy beta",
+        DocAudience::Public,
+    );
+    let out = docs
+        .invoke(
+            exec_ctx(Audience::Operator),
+            ToolCall {
+                name: "docs.search".into(),
+                arguments: json!({"query": "refund"}),
+            },
+        )
+        .await
+        .unwrap();
+    let citations = out.value["citations"].as_array().unwrap();
+    assert_eq!(citations.len(), 2);
+
+    let mut dirty = out.value.clone();
+    dirty
+        .as_object_mut()
+        .unwrap()
+        .insert("debug".into(), json!({"api_key": "secret"}));
+    let projected = project_tool_result_payload(dirty);
+    assert_eq!(projected["citations"].as_array().unwrap().len(), 2);
+    assert!(projected.get("debug").is_none());
+    assert!(projected.get("untrusted_envelope").is_none());
+    assert!(projected.get("hits").is_none());
+    assert_eq!(projected["status"], "ok");
+}
+
+#[test]
+fn failed_tool_projection_clears_citations() {
+    let projected = project_tool_result_payload(json!({
+        "tool": "docs.search",
+        "status": "failed",
+        "error": "boom",
+        "citations": [{"path": "x", "version": "1", "snippet": "s", "char_offset": 0}],
+        "debug": {"raw": true},
+    }));
+    assert_eq!(projected["status"], "failed");
+    assert_eq!(projected["citations"].as_array().unwrap().len(), 0);
+    assert!(projected.get("debug").is_none());
+}
+
+#[test]
+fn tool_result_without_citations_renders_empty_array() {
+    let projected = project_tool_result_payload(json!({
+        "tool": "echo",
+        "summary": "ok",
+    }));
+    assert_eq!(projected["citations"], json!([]));
+    assert_eq!(projected["status"], "ok");
 }
 
 #[tokio::test]
@@ -201,14 +269,14 @@ async fn reindex_drops_stale_version() {
 
     let hits = docs
         .kb
-        .search("bbb", forge_assistant::Audience::Customer, 10);
+        .search("bbb", forge_assistant::Audience::Customer, "", 10);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].version, v2.version);
     assert!(!hits.iter().any(|h| h.version == v1.version));
 
     let stale = docs
         .kb
-        .search("aaa", forge_assistant::Audience::Customer, 10);
+        .search("aaa", forge_assistant::Audience::Customer, "", 10);
     assert!(
         stale.is_empty(),
         "stale content still searchable: {stale:?}"
@@ -225,7 +293,7 @@ fn operator_can_see_operator_sop() {
     );
     let hits = docs
         .kb
-        .search("refund", forge_assistant::Audience::Operator, 10);
+        .search("refund", forge_assistant::Audience::Operator, "", 10);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].path, "docs/kb/sop-operator.md");
     let _ = operator_profile();

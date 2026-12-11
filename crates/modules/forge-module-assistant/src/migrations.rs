@@ -2,7 +2,10 @@
 
 use forge_admin_runtime::MigrationFragment;
 
-use forge_assistant::{ASSISTANT_AGENT_SCHEMA_SQL, ASSISTANT_RETENTION_SCHEMA_SQL};
+use forge_assistant::{
+    ASSISTANT_AGENT_SCHEMA_SQL, ASSISTANT_FEEDBACK_SCHEMA_SQL, ASSISTANT_RETENTION_SCHEMA_SQL,
+    ASSISTANT_THREAD_LIST_SCHEMA_SQL, ASSISTANT_TURN_DEDUPE_SCHEMA_SQL,
+};
 
 /// Remap legacy Host-owned assistant/KB menu rows onto this Module.
 pub const MENU_OWNER_REMAP_SQL: &str = r#"
@@ -55,5 +58,25 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
             ASSISTANT_RETENTION_SCHEMA_SQL,
         ),
         MigrationFragment::new(7, "assistant-run-seq", ASSISTANT_RUN_SEQ_SQL),
+        MigrationFragment::new(
+            8,
+            "assistant-kb-tenant",
+            forge_assistant::PG_KB_TENANT_MIGRATION_SQL,
+        ),
+        MigrationFragment::new(
+            9,
+            "assistant-turn-dedupe",
+            ASSISTANT_TURN_DEDUPE_SCHEMA_SQL,
+        ),
+        MigrationFragment::new(
+            10,
+            "assistant-thread-list",
+            ASSISTANT_THREAD_LIST_SCHEMA_SQL,
+        ),
+        MigrationFragment::new(
+            11,
+            "assistant-feedback",
+            ASSISTANT_FEEDBACK_SCHEMA_SQL,
+        ),
     ]
 }

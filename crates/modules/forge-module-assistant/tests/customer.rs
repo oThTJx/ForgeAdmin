@@ -63,6 +63,7 @@ tools = []
         operator: OperatorRuntimeState {
             turns: Arc::clone(&turns),
             profile: operator,
+            invocations: None,
         },
         customer: Some(CustomerRuntimeState {
             turns,

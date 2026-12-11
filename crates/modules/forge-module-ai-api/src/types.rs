@@ -1,5 +1,7 @@
 //! Stable AI gateway DTOs and error codes.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -282,6 +284,9 @@ pub struct ChatRequest {
     pub params: CommonParams,
     #[serde(default)]
     pub provider_options: Value,
+    /// Variables for the route-bound prompt template. Never forwarded to providers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompt_vars: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

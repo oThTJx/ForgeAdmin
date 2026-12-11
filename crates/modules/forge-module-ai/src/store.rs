@@ -7,7 +7,8 @@ use forge_data_postgres::PgDatabase;
 use forge_model::{
     AdmissionPolicyRecord, AttemptRecord, BudgetLease, BudgetLedger, BudgetPolicyRecord,
     BudgetRequest, ControlPlaneCandidate, InvocationFinish, InvocationSink, InvocationStart,
-    MediaJobSink, ModelDeployment, PromptRecord, ProviderConnection, ProviderCredential,
+    MediaJobSink, ModelDeployment, PromptDefinition, PromptFragment, PromptRecord, PromptStatus,
+    PromptStore, PromptVariable, PromptVersion, ProviderConnection, ProviderCredential,
     RateLimitPolicy, RouteDefinition, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
@@ -872,6 +873,84 @@ impl ControlPlaneStore {
         Ok(out)
     }
 
+    /// Hydrate the gateway [`PromptStore`] from durable prompt tables.
+    pub async fn load_prompt_store(&self) -> StoreResult<PromptStore> {
+        let rows = sqlx::query(
+            r#"SELECT prompt_key, owner, locale, variables, output_schema, active_version
+               FROM forge_ai_prompt"#,
+        )
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(map_db)?;
+        let mut store = PromptStore::new();
+        for row in rows {
+            let key: String = row.get("prompt_key");
+            let owner: String = row.get("owner");
+            let locale: Option<String> = row.try_get("locale").unwrap_or(None);
+            let variables: Vec<PromptVariable> =
+                serde_json::from_value(row.get("variables")).unwrap_or_default();
+            let output_schema: Option<Value> = row.try_get("output_schema").unwrap_or(None);
+            let active_version: Option<String> = row.get("active_version");
+            store.upsert_definition(PromptDefinition {
+                key: key.clone(),
+                owner: owner.clone(),
+                locale: locale.clone(),
+                variables: variables.clone(),
+                output_schema: output_schema.clone(),
+                active_version: None,
+                allow_extra: false,
+            });
+
+            let version_rows = sqlx::query(
+                r#"SELECT version_id, status, messages, fragments, content_hash, created_by,
+                          output_schema, published_at_unix_ms
+                   FROM forge_ai_prompt_version
+                   WHERE prompt_key=$1"#,
+            )
+            .bind(&key)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
+            for v in version_rows {
+                let status_raw: String = v.get("status");
+                let version_id: String = v.get("version_id");
+                let published_at = v
+                    .try_get::<Option<i64>, _>("published_at_unix_ms")
+                    .unwrap_or(None)
+                    .map(|ms| ms as u64)
+                    .unwrap_or(0);
+                let draft = PromptVersion {
+                    prompt_key: key.clone(),
+                    version: version_id.clone(),
+                    status: PromptStatus::Draft,
+                    messages: serde_json::from_value(v.get("messages")).map_err(|e| {
+                        AiError::invalid_request(format!("prompt messages decode: {e}"))
+                    })?,
+                    fragments: serde_json::from_value(v.get("fragments"))
+                        .unwrap_or_else(|_| Vec::<PromptFragment>::new()),
+                    content_hash: v.get("content_hash"),
+                    created_by: v.get("created_by"),
+                    output_schema: v.try_get("output_schema").unwrap_or(None),
+                    published_at_unix_ms: None,
+                };
+                store.put_draft(draft)?;
+                if status_raw == "published" {
+                    store.publish(&key, &version_id, published_at)?;
+                }
+            }
+            store.upsert_definition(PromptDefinition {
+                key,
+                owner,
+                locale,
+                variables,
+                output_schema,
+                active_version,
+                allow_extra: false,
+            });
+        }
+        Ok(store)
+    }
+
     pub async fn load_credentials(&self) -> StoreResult<Vec<ProviderCredential>> {
         let rows = sqlx::query(
             r#"SELECT id, connection_id, label, secret_ref, priority, weight, enabled, limits
@@ -1297,6 +1376,31 @@ impl InvocationSink for PgInvocationSink {
             .await
             .map_err(map_db)?;
             Ok(())
+        };
+        futures_executor_block_on(fut)
+    }
+
+    fn lookup(&self, invocation_id: &str) -> Option<InvocationFinish> {
+        let pool = self.db.pool().clone();
+        let id = invocation_id.to_string();
+        let fut = async move {
+            let row = sqlx::query(
+                r#"SELECT invocation_id, status, error_code, cost_micros, finish_reason
+                     FROM forge_ai_invocation
+                    WHERE invocation_id = $1
+                      AND finished_at_unix_ms IS NOT NULL"#,
+            )
+            .bind(&id)
+            .fetch_optional(&pool)
+            .await
+            .ok()??;
+            Some(InvocationFinish {
+                invocation_id: row.get::<String, _>("invocation_id"),
+                status: row.get::<String, _>("status"),
+                error_code: row.get::<Option<String>, _>("error_code"),
+                cost_micros: row.get::<i64, _>("cost_micros") as u64,
+                finish_reason: row.get::<Option<String>, _>("finish_reason"),
+            })
         };
         futures_executor_block_on(fut)
     }

@@ -114,6 +114,7 @@ fn multi_call_history_preserves_ids() {
     assert_eq!(prefix.len(), 1);
     assert_eq!(prefix[0].provider_call_id, "c1");
 
+    assert_eq!(state.tool_calls_used, 0);
     state
         .tool_execution_ledger
         .mark_inflight(c1.tool_call_key.as_str())
@@ -125,6 +126,7 @@ fn multi_call_history_preserves_ids() {
     state
         .apply_tool_results(vec![(c1.tool_call_key.as_str().into(), "ok".into())])
         .unwrap();
+    assert_eq!(state.tool_calls_used, 1);
     assert_eq!(state.status, AgentRunStatus::AwaitingApproval);
 
     state

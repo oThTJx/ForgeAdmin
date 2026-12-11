@@ -170,6 +170,8 @@ pub struct StartTurnBody {
     pub message: String,
     #[serde(default)]
     pub context: Option<AssistantPageContext>,
+    #[serde(default)]
+    pub client_turn_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,6 +266,8 @@ pub async fn start_turn(
             message: body.message,
             page_context: body.context,
             system_prompt: customer.profile.instructions.clone(),
+            client_turn_id: body.client_turn_id,
+            append_user: true,
         })
         .await
         .map_err(map_turn_err)?;

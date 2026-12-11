@@ -13,7 +13,7 @@ use forge_module_ai_api::{
 use futures_util::Stream;
 
 use crate::credential::CredentialLease;
-use crate::snapshot::{EndpointBinding, ModelDeployment, ProviderConnection};
+use crate::snapshot::{EndpointBinding, ModelDeployment, ParameterOverrides, ProviderConnection};
 
 #[derive(Clone, Copy, Default)]
 pub struct AdapterCallMeta<'a> {
@@ -30,6 +30,8 @@ pub struct AdapterCall<'a> {
     pub credential: &'a CredentialLease,
     pub request: &'a ModelRequest,
     pub deadline: Option<Duration>,
+    /// Route/target overrides applied after request params, before deployment defaults.
+    pub params: &'a ParameterOverrides,
     pub meta: AdapterCallMeta<'a>,
 }
 

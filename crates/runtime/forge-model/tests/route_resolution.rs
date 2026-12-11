@@ -139,6 +139,7 @@ fn tenant_route_wins_over_global() {
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     };
@@ -180,6 +181,7 @@ fn missing_route_and_kind_mismatch() {
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -243,6 +245,7 @@ fn tools_required_excludes_plain_model_and_preserves_order() {
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -280,6 +283,7 @@ fn embedding_route_only_accepts_embedding_deployments() {
             requirements: RouteRequirements::default(),
             params: ParameterOverrides::default(),
             admission: None,
+            budget_policy_id: None,
             version: 1,
             tenant_id: None,
         });
@@ -306,6 +310,7 @@ fn embedding_route_only_accepts_embedding_deployments() {
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -343,6 +348,7 @@ fn invoke_ignores_streaming_capability_stream_requires_it() {
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -396,6 +402,7 @@ fn duplicate_targets_rejected_at_snapshot_build() {
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -404,4 +411,257 @@ fn duplicate_targets_rejected_at_snapshot_build() {
         err,
         forge_model::SnapshotError::DuplicateTarget(_)
     ));
+}
+
+
+#[test]
+fn conformance_gate_excludes_contract_first_by_default() {
+    let store = SnapshotStore::empty();
+    let mut candidate = base_candidate();
+    candidate.deployments.insert(
+        "chat_cf".into(),
+        ModelDeployment {
+            id: "chat_cf".into(),
+            alias: "chat_cf".into(),
+            connection_id: "openai".into(),
+            upstream_model: "gpt-cf".into(),
+            operation: OperationKind::Chat,
+            enabled: true,
+            endpoint: EndpointBinding {
+                adapter_id: AdapterId::new("openai_chat"),
+                endpoint_path: "/chat/completions".into(),
+                method: HttpMethod::Post,
+                stream_path: None,
+            },
+            capabilities: OperationCapabilities {
+                tools: false,
+                json_schema: false,
+                streaming: false,
+                vision: false,
+                context_window: 8_000,
+                max_output_tokens: 1024,
+                embedding_dimensions: None,
+                rerank_max_docs: None,
+            },
+            billing: BillingScheme::Tokens {
+                input_per_million: 0.1,
+                output_per_million: 0.2,
+                cached_input_per_million: None,
+            },
+            default_params: ParameterOverrides::default(),
+            conformance: ConformanceState::ContractFirst,
+        },
+    );
+    candidate.routes.insert_global(RouteDefinition {
+        key: RouteKey::parse("support.cf").unwrap(),
+        owner: "platform".into(),
+        operation: OperationKind::Chat,
+        targets: vec![RouteTarget {
+            deployment_id: "chat_cf".into(),
+            enabled: true,
+            param_overrides: ParameterOverrides::default(),
+        }],
+        prompt_binding: None,
+        requirements: RouteRequirements::default(),
+        params: ParameterOverrides::default(),
+        admission: None,
+        budget_policy_id: None,
+        version: 1,
+        tenant_id: None,
+    });
+    let snap = store.build_and_publish(candidate).unwrap();
+    let err = RouteResolver::resolve(
+        &snap,
+        &RouteContext {
+            route: RouteKey::parse("support.cf").unwrap(),
+            request_operation: OperationKind::Chat,
+            tenant_id: None,
+            streaming: false,
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err, RouteResolveError::NoEligible(_)));
+}
+
+#[test]
+fn conformance_gate_allow_contract_first() {
+    let store = SnapshotStore::empty();
+    let mut candidate = base_candidate();
+    candidate.deployments.insert(
+        "chat_cf".into(),
+        ModelDeployment {
+            id: "chat_cf".into(),
+            alias: "chat_cf".into(),
+            connection_id: "openai".into(),
+            upstream_model: "gpt-cf".into(),
+            operation: OperationKind::Chat,
+            enabled: true,
+            endpoint: EndpointBinding {
+                adapter_id: AdapterId::new("openai_chat"),
+                endpoint_path: "/chat/completions".into(),
+                method: HttpMethod::Post,
+                stream_path: None,
+            },
+            capabilities: OperationCapabilities {
+                tools: false,
+                json_schema: false,
+                streaming: false,
+                vision: false,
+                context_window: 8_000,
+                max_output_tokens: 1024,
+                embedding_dimensions: None,
+                rerank_max_docs: None,
+            },
+            billing: BillingScheme::Tokens {
+                input_per_million: 0.1,
+                output_per_million: 0.2,
+                cached_input_per_million: None,
+            },
+            default_params: ParameterOverrides::default(),
+            conformance: ConformanceState::ContractFirst,
+        },
+    );
+    candidate.routes.insert_global(RouteDefinition {
+        key: RouteKey::parse("support.cf").unwrap(),
+        owner: "platform".into(),
+        operation: OperationKind::Chat,
+        targets: vec![RouteTarget {
+            deployment_id: "chat_cf".into(),
+            enabled: true,
+            param_overrides: ParameterOverrides::default(),
+        }],
+        prompt_binding: None,
+        requirements: RouteRequirements {
+            allow_contract_first: true,
+            ..Default::default()
+        },
+        params: ParameterOverrides::default(),
+        admission: None,
+        budget_policy_id: None,
+        version: 1,
+        tenant_id: None,
+    });
+    let snap = store.build_and_publish(candidate).unwrap();
+    let resolved = RouteResolver::resolve(
+        &snap,
+        &RouteContext {
+            route: RouteKey::parse("support.cf").unwrap(),
+            request_operation: OperationKind::Chat,
+            tenant_id: None,
+            streaming: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(resolved.ordered_targets[0].deployment.id, "chat_cf");
+}
+
+#[test]
+fn video_requires_passed_even_with_allow_contract_first() {
+    let store = SnapshotStore::empty();
+    let mut candidate = base_candidate();
+    candidate.deployments.insert(
+        "video_cf".into(),
+        ModelDeployment {
+            id: "video_cf".into(),
+            alias: "video_cf".into(),
+            connection_id: "openai".into(),
+            upstream_model: "sora".into(),
+            operation: OperationKind::VideoGeneration,
+            enabled: true,
+            endpoint: EndpointBinding {
+                adapter_id: AdapterId::new("openai_video"),
+                endpoint_path: "/videos".into(),
+                method: HttpMethod::Post,
+                stream_path: None,
+            },
+            capabilities: OperationCapabilities::default(),
+            billing: BillingScheme::Tokens {
+                input_per_million: 1.0,
+                output_per_million: 1.0,
+                cached_input_per_million: None,
+            },
+            default_params: ParameterOverrides::default(),
+            conformance: ConformanceState::ContractFirst,
+        },
+    );
+    candidate.routes.insert_global(RouteDefinition {
+        key: RouteKey::parse("media.video").unwrap(),
+        owner: "platform".into(),
+        operation: OperationKind::VideoGeneration,
+        targets: vec![RouteTarget {
+            deployment_id: "video_cf".into(),
+            enabled: true,
+            param_overrides: ParameterOverrides::default(),
+        }],
+        prompt_binding: None,
+        requirements: RouteRequirements {
+            allow_contract_first: true,
+            ..Default::default()
+        },
+        params: ParameterOverrides::default(),
+        admission: None,
+        budget_policy_id: None,
+        version: 1,
+        tenant_id: None,
+    });
+    let snap = store.build_and_publish(candidate).unwrap();
+    let err = RouteResolver::resolve(
+        &snap,
+        &RouteContext {
+            route: RouteKey::parse("media.video").unwrap(),
+            request_operation: OperationKind::VideoGeneration,
+            tenant_id: None,
+            streaming: false,
+        },
+    )
+    .unwrap_err();
+    match err {
+        RouteResolveError::Ai(e) => assert_eq!(e.code(), "AI_UNSUPPORTED_OPERATION"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn param_overrides_merge_route_then_target() {
+    let store = SnapshotStore::empty();
+    let mut candidate = base_candidate();
+    candidate.routes.insert_global(RouteDefinition {
+        key: RouteKey::parse("support.params").unwrap(),
+        owner: "platform".into(),
+        operation: OperationKind::Chat,
+        targets: vec![RouteTarget {
+            deployment_id: "chat_plain".into(),
+            enabled: true,
+            param_overrides: ParameterOverrides {
+                temperature: Some(0.2),
+                max_output_tokens: None,
+                extra: None,
+            },
+        }],
+        prompt_binding: None,
+        requirements: RouteRequirements::default(),
+        params: ParameterOverrides {
+            temperature: Some(0.9),
+            max_output_tokens: Some(64),
+            extra: None,
+        },
+        admission: None,
+        budget_policy_id: None,
+        version: 1,
+        tenant_id: None,
+    });
+    let snap = store.build_and_publish(candidate).unwrap();
+    let resolved = RouteResolver::resolve(
+        &snap,
+        &RouteContext {
+            route: RouteKey::parse("support.params").unwrap(),
+            request_operation: OperationKind::Chat,
+            tenant_id: None,
+            streaming: false,
+        },
+    )
+    .unwrap();
+    let o = &resolved.ordered_targets[0].param_overrides;
+    assert_eq!(o.temperature, Some(0.2));
+    assert_eq!(o.max_output_tokens, Some(64));
 }

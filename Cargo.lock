@@ -1810,8 +1810,11 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "forge-admin-runtime",
+ "forge-agent",
+ "forge-assistant",
  "forge-contracts",
  "forge-jobs",
+ "futures-util",
  "serde_json",
  "tokio",
  "uuid",
@@ -2064,6 +2067,7 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -2154,7 +2158,9 @@ dependencies = [
  "forge-contracts",
  "forge-data",
  "forge-data-postgres",
+ "forge-jobs",
  "forge-kernel",
+ "forge-model",
  "forge-module-ai-api",
  "forge-web-axum",
  "futures-util",

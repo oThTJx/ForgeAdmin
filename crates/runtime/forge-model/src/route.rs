@@ -6,7 +6,8 @@ use forge_module_ai_api::{AiError, OperationKind, RouteKey};
 use serde::{Deserialize, Serialize};
 
 use crate::snapshot::{
-    ControlPlaneSnapshot, ModelDeployment, OperationCapabilities, ParameterOverrides,
+    ConformanceState, ControlPlaneSnapshot, ModelDeployment, OperationCapabilities,
+    ParameterOverrides,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -20,6 +21,10 @@ pub struct RouteRequirements {
     pub streaming: bool,
     #[serde(default)]
     pub vision: bool,
+    /// When true, `ContractFirst` deployments are eligible (chat/text only).
+    /// Realtime/media still require [`ConformanceState::Passed`].
+    #[serde(default)]
+    pub allow_contract_first: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_context_window: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,6 +178,13 @@ impl RouteResolver {
             if deployment.operation != definition.operation {
                 continue;
             }
+            if !conformance_eligible(
+                deployment.conformance,
+                definition.operation,
+                requirements.allow_contract_first,
+            ) {
+                continue;
+            }
             if !capabilities_satisfy(&deployment.capabilities, &requirements, ctx.streaming) {
                 continue;
             }
@@ -183,6 +195,18 @@ impl RouteResolver {
         }
 
         if ordered.is_empty() {
+            if requires_passed_conformance(definition.operation)
+                && definition.targets.iter().any(|t| {
+                    snapshot
+                        .deployments
+                        .get(&t.deployment_id)
+                        .is_some_and(|d| d.conformance != ConformanceState::Passed)
+                })
+            {
+                return Err(RouteResolveError::Ai(AiError::unsupported_operation(
+                    definition.operation,
+                )));
+            }
             return Err(RouteResolveError::NoEligible(
                 ctx.route.as_str().to_string(),
             ));
@@ -217,6 +241,32 @@ fn lookup_route<'a>(
         }
     }
     snapshot.routes.global.get(key)
+}
+
+fn requires_passed_conformance(op: OperationKind) -> bool {
+    matches!(
+        op,
+        OperationKind::ImageGeneration
+            | OperationKind::VideoGeneration
+            | OperationKind::SpeechToText
+            | OperationKind::TextToSpeech
+            | OperationKind::Realtime
+    )
+}
+
+fn conformance_eligible(
+    state: ConformanceState,
+    operation: OperationKind,
+    allow_contract_first: bool,
+) -> bool {
+    if requires_passed_conformance(operation) {
+        return state == ConformanceState::Passed;
+    }
+    match state {
+        ConformanceState::Passed => true,
+        ConformanceState::ContractFirst => allow_contract_first,
+        ConformanceState::Unknown | ConformanceState::Failed => false,
+    }
 }
 
 fn capabilities_satisfy(

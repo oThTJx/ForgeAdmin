@@ -127,6 +127,7 @@ pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("conf-user", ["tools.echo"]),
+        guardrails: Default::default(),
     };
     let events = MemoryEventSink::new();
     let outcome = driver
@@ -187,6 +188,7 @@ pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("conf-user", ["tools.noop"]),
+        guardrails: Default::default(),
     };
     let done = driver2
         .drive(

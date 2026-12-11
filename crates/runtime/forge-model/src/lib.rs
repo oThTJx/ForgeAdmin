@@ -9,11 +9,13 @@ mod admission;
 mod billing;
 mod budget;
 mod credential;
+mod egress;
 mod gateway;
 mod persistence;
 mod preset;
 mod profile_ai;
 mod prompt;
+mod retry;
 mod route;
 mod snapshot;
 
@@ -32,6 +34,7 @@ pub use credential::{
     CredentialContext, CredentialHealth, CredentialLease, CredentialLimits, CredentialPool,
     ProviderCredential, SelectReason, SelectedCredential,
 };
+pub use egress::{is_blocked_egress_ip, parse_host_ip, validate_base_url};
 pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
 pub use persistence::{
     AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink,
@@ -43,9 +46,11 @@ pub use preset::{
 };
 pub use profile_ai::{load_ai_profile, load_ai_profile_value, AiProfileError, AiProfileSection};
 pub use prompt::{
-    compile_prompt, prompt_ref, CompiledPrompt, PromptDefinition, PromptFragment,
-    PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType, PromptVariable, PromptVersion,
+    compile_prompt, prompt_ref, shared_prompt_store, CompiledPrompt, PromptDefinition,
+    PromptFragment, PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType,
+    PromptVariable, PromptVersion, SharedPromptStore,
 };
+pub use retry::{classify_provider_error, classify_with_idempotency, RetryClass};
 pub use route::{
     PromptBinding, ResolvedRoute, ResolvedTarget, RouteCatalog, RouteContext, RouteDefinition,
     RouteRequirements, RouteResolveError, RouteResolver, RouteTarget,
@@ -55,5 +60,5 @@ pub use snapshot::{
     BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, ControlPlaneSnapshot,
     EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
     PromptCatalog, PromptRecord, ProviderConnection, SharedControlPlane, SnapshotError,
-    SnapshotStore,
+    SnapshotStore, EMPTY_PARAMETER_OVERRIDES,
 };

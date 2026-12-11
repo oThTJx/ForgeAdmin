@@ -88,9 +88,40 @@ async fn private_loopback_rejected_unless_test_policy() {
     let strict = GuardedHttpClient::new(EgressPolicy::default()).unwrap();
     assert!(strict.validate_base_url("http://localhost:8080").is_err());
     assert!(strict.validate_base_url("http://10.0.0.5").is_err());
+    assert!(strict.validate_base_url("http://0x7f000001").is_err());
+    assert!(strict.validate_base_url("http://[::ffff:127.0.0.1]").is_err());
 
     let test = GuardedHttpClient::with_test_policy().unwrap();
     assert!(test.validate_base_url("http://127.0.0.1:8080").is_ok());
+}
+
+#[tokio::test]
+async fn dns_resolver_rejects_names_resolving_to_loopback() {
+    use forge_model_providers::http::GuardedDnsResolver;
+    use reqwest::dns::{Name, Resolve};
+
+    let resolver = GuardedDnsResolver {
+        allow_private: false,
+    };
+    let name: Name = "localhost".parse().expect("name");
+    match resolver.resolve(name).await {
+        Ok(_) => panic!("localhost must be rejected by guarded DNS"),
+        Err(err) => assert!(
+            err.to_string().contains("private/loopback"),
+            "unexpected: {err}"
+        ),
+    }
+
+    // When public DNS is available, localtest.me → 127.0.0.1 must also fail.
+    if let Ok(name) = "localtest.me".parse::<Name>() {
+        match resolver.resolve(name).await {
+            Err(e) => assert!(
+                e.to_string().contains("private/loopback"),
+                "unexpected: {e}"
+            ),
+            Ok(_) => panic!("localtest.me resolved to a non-blocked address"),
+        }
+    }
 }
 
 #[tokio::test]

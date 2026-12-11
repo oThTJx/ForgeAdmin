@@ -8,7 +8,8 @@ use forge_agent::{
     ToolHandler, ToolOrigin, ToolRegistry, ToolSchema,
 };
 use forge_assistant::{
-    load_profiles_from_toml, AssistantTurnService, MemoryAssistantAgentStore, MemoryAuditSink,
+    load_profiles_from_toml, AssistantAgentStore, AssistantTurnService, Audience,
+    MemoryAssistantAgentStore, MemoryAuditSink,
 };
 use forge_auth::{
     auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
@@ -98,6 +99,18 @@ async fn boot_with_permissions(
     Arc<AtomicUsize>,
     tokio::task::JoinHandle<()>,
 ) {
+    boot_with_store(Arc::new(MemoryAssistantAgentStore::new()), permissions).await
+}
+
+async fn boot_with_store(
+    store: Arc<MemoryAssistantAgentStore>,
+    permissions: Vec<String>,
+) -> (
+    SocketAddr,
+    String,
+    Arc<AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
     let hits = Arc::new(AtomicUsize::new(0));
     let schema = ToolSchema::from_parts(
         "docs.search",
@@ -155,7 +168,7 @@ async fn boot_with_permissions(
     let turns = Arc::new(AssistantTurnService::new(
         model,
         tools,
-        Arc::new(MemoryAssistantAgentStore::new()),
+        store as Arc<dyn AssistantAgentStore>,
         Arc::new(MemoryAuditSink::new()),
         Arc::new(MemoryModelAttemptStore::new()),
     ));
@@ -178,7 +191,11 @@ handoff_queue = "ops"
     .unwrap();
 
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
-        operator: OperatorRuntimeState { turns, profile },
+        operator: OperatorRuntimeState {
+            turns,
+            profile,
+            invocations: None,
+        },
         customer: None,
         kb: None,
     });
@@ -292,6 +309,269 @@ async fn start_turn_returns_run_and_old_chat_absent() {
 }
 
 #[tokio::test]
+async fn conversation_routes_list_rename_delete_and_run_summary() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let (addr, sid, _hits, _h) = boot_with_store(Arc::clone(&store), vec![
+        "assistant.chat".into(),
+        "docs.search".into(),
+    ])
+    .await;
+    let client = reqwest::Client::new();
+    let cookie = format!("{SESSION_COOKIE_NAME}={sid}");
+
+    let unauth = client
+        .get(format!("http://{addr}/admin/assistant/conversations"))
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        unauth.status() == StatusCode::UNAUTHORIZED || unauth.status() == StatusCode::FORBIDDEN,
+        "{}",
+        unauth.status()
+    );
+
+    let (addr_forbidden, sid_forbidden, _h2, _j2) =
+        boot_with_permissions(vec!["docs.search".into()]).await;
+    let forbidden = client
+        .get(format!("http://{addr_forbidden}/admin/assistant/conversations"))
+        .header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={sid_forbidden}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    for (cid, at) in [("c-a", 100u64), ("c-b", 200)] {
+        store
+            .upsert_thread(forge_assistant::AssistantThread {
+                conversation_id: cid.into(),
+                actor_user_id: "u1".into(),
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                scope_key: scope.clone(),
+                audience: Audience::Operator,
+                summary: format!("sum-{cid}"),
+                active_run_id: None,
+                version: 1,
+                deleted_at_unix: None,
+                updated_at_unix: at,
+            })
+            .await
+            .unwrap();
+        store.set_thread_updated_at(&scope, "u1", Audience::Operator, cid, at);
+    }
+
+    let list = client
+        .get(format!("http://{addr}/admin/assistant/conversations?limit=10"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(list.status(), StatusCode::OK);
+    let list_body: Value = list.json().await.unwrap();
+    let items = list_body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["conversation_id"], "c-b");
+
+    let bad_rename = client
+        .patch(format!("http://{addr}/admin/assistant/conversations/c-b"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"summary": ""}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_rename.status(), StatusCode::BAD_REQUEST);
+
+    let rename = client
+        .patch(format!("http://{addr}/admin/assistant/conversations/c-b"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"summary": "renamed"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rename.status(), StatusCode::OK);
+
+    let del = client
+        .delete(format!("http://{addr}/admin/assistant/conversations/c-a"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+    let del2 = client
+        .delete(format!("http://{addr}/admin/assistant/conversations/c-a"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(del2.status(), StatusCode::OK);
+
+    let tombstoned = client
+        .get(format!("http://{addr}/admin/assistant/conversations/c-a"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tombstoned.status(), StatusCode::NOT_FOUND);
+
+    let mut state = forge_agent::AgentRunState::new("run-sum", "c-b", "hi", vec![]);
+    state.metadata.insert(
+        "last_invocation_id".into(),
+        json!("inv-missing"),
+    );
+    store
+        .save_run_state(
+            &scope,
+            "u1",
+            &forge_contracts::capability::TenantScope::SingleTenant,
+            &state,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let summary = client
+        .get(format!("http://{addr}/admin/assistant/runs/run-sum"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(summary.status(), StatusCode::OK);
+    let sum_body: Value = summary.json().await.unwrap();
+    assert_eq!(sum_body["run_id"], "run-sum");
+    assert!(sum_body["cost_micros"].is_null());
+
+    let foreign = client
+        .get(format!("http://{addr}/admin/assistant/runs/no-such"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let (addr, sid, hits, _h) = boot_with_store(
+        Arc::clone(&store),
+        vec!["assistant.chat".into(), "docs.search".into()],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let cookie = format!("{SESSION_COOKIE_NAME}={sid}");
+
+    let start = client
+        .post(format!(
+            "http://{addr}/admin/assistant/conversations/c-regen/turns"
+        ))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"message": "regen me"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(start.status(), StatusCode::OK);
+    let started: Value = start.json().await.unwrap();
+    let first_run = started["run_id"].as_str().unwrap().to_string();
+
+    let mut hist_body = json!({});
+    for _ in 0..50 {
+        let hist = client
+            .get(format!("http://{addr}/admin/assistant/conversations/c-regen"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        hist_body = hist.json().await.unwrap();
+        let done = hist_body["active_run_id"].is_null() || hist_body["active_run_status"] == "done";
+        if done && hits.load(Ordering::SeqCst) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let msgs = hist_body["messages"].as_array().cloned().unwrap_or_default();
+    let user_before = msgs.iter().filter(|m| m["role"] == "user").count();
+    assert!(user_before >= 1);
+
+    let regen = client
+        .post(format!(
+            "http://{addr}/admin/assistant/conversations/c-regen/regenerate"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(regen.status(), StatusCode::OK);
+    let regen_body: Value = regen.json().await.unwrap();
+    let second_run = regen_body["run_id"].as_str().unwrap().to_string();
+    assert_ne!(first_run, second_run);
+
+    // Seed a conversation with an active run to prove regenerate returns 409.
+    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let mut active = store
+        .upsert_thread(forge_assistant::AssistantThread {
+            conversation_id: "c-active".into(),
+            actor_user_id: "u1".into(),
+            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            scope_key: scope.clone(),
+            audience: Audience::Operator,
+            summary: String::new(),
+            active_run_id: None,
+            version: 1,
+            deleted_at_unix: None,
+            updated_at_unix: 1,
+        })
+        .await
+        .unwrap();
+    store
+        .append_message(
+            forge_assistant::AssistantMessage {
+                conversation_id: "c-active".into(),
+                scope_key: scope.clone(),
+                actor_user_id: "u1".into(),
+                message_seq: 1,
+                role: forge_agent::AgentRole::User,
+                payload: serde_json::to_value(forge_agent::AgentMessage::user("held")).unwrap(),
+                run_id: None,
+                at_unix: 1,
+            },
+            1,
+        )
+        .await
+        .unwrap();
+    store
+        .claim_active_run(&mut active, "run-held", 1)
+        .await
+        .unwrap();
+
+    let conflict = client
+        .post(format!(
+            "http://{addr}/admin/assistant/conversations/c-active/regenerate"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+
+    for _ in 0..50 {
+        let hist = client
+            .get(format!("http://{addr}/admin/assistant/conversations/c-regen"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        hist_body = hist.json().await.unwrap();
+        if hist_body["active_run_id"].is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let msgs_after = hist_body["messages"].as_array().cloned().unwrap_or_default();
+    let user_after = msgs_after.iter().filter(|m| m["role"] == "user").count();
+    assert_eq!(user_after, user_before);
+}
+
+#[tokio::test]
 async fn reconcile_and_abandon_require_review_permission() {
     let (addr, sid, _hits, _h) = boot_with_permissions(vec!["assistant.chat".into()]).await;
     let client = reqwest::Client::new();
@@ -312,4 +592,106 @@ async fn reconcile_and_abandon_require_review_permission() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
     }
+}
+
+#[tokio::test]
+async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let (addr, sid, hits, _h) = boot_with_store(
+        Arc::clone(&store),
+        vec!["assistant.chat".into(), "docs.search".into()],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let cookie = format!("{SESSION_COOKIE_NAME}={sid}");
+
+    let start = client
+        .post(format!(
+            "http://{addr}/admin/assistant/conversations/c-fb/turns"
+        ))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"message": "rate me"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(start.status(), StatusCode::OK);
+    let started: Value = start.json().await.unwrap();
+    let run_id = started["run_id"].as_str().unwrap().to_string();
+
+    for _ in 0..50 {
+        if hits.load(Ordering::SeqCst) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    let first = client
+        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"rating": 1, "comment": "good"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        first.status(),
+        StatusCode::OK,
+        "{}",
+        first.text().await.unwrap()
+    );
+    let body: Value = first.json().await.unwrap();
+    assert_eq!(body["rating"], 1);
+    assert_eq!(body["comment"], "good");
+
+    let second = client
+        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"rating": -1, "comment": "changed"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::OK);
+    let body2: Value = second.json().await.unwrap();
+    assert_eq!(body2["rating"], -1);
+
+    let got = client
+        .get(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(got.status(), StatusCode::OK);
+    let mine: Value = got.json().await.unwrap();
+    assert_eq!(mine["rating"], -1);
+
+    let export = store
+        .list_feedback_eval_rows("single-tenant", 10)
+        .await
+        .unwrap();
+    assert_eq!(export.len(), 1);
+    assert_eq!(export[0].rating, -1);
+    let encoded = serde_json::to_value(&export[0]).unwrap();
+    assert!(encoded.get("prompt").is_none());
+    assert!(encoded.get("system").is_none());
+    assert!(encoded.get("secret").is_none());
+    assert!(encoded.get("api_key").is_none());
+    assert!(encoded.get("input_summary").is_some());
+    assert!(encoded.get("output_summary").is_some());
+
+    let bad = client
+        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"rating": 0}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    let missing = client
+        .post(format!("http://{addr}/admin/assistant/runs/no-such/feedback"))
+        .header(header::COOKIE, &cookie)
+        .json(&json!({"rating": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }

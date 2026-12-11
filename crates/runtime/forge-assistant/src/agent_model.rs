@@ -157,6 +157,7 @@ pub fn to_chat_request(request: &ModelRequest) -> AgentContractResult<ChatReques
         tools,
         params: CommonParams::default(),
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     })
 }
 
@@ -262,7 +263,9 @@ fn map_completed(
                         input_tokens: response.usage.input_tokens,
                         output_tokens: response.usage.output_tokens,
                     },
-                    raw: None,
+                    raw: Some(json!({
+                        "invocation_id": response.invocation_id,
+                    })),
                 })
             }
             other => Err(AgentContractError::Failed(format!(

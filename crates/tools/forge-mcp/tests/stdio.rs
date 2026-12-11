@@ -1,9 +1,13 @@
 //! MCP stdio / library contract for the four frozen Admin meta tools.
 
-use forge_admin_runtime::AuditSink;
+use forge_admin_runtime::{
+    AdminPrincipal, AuditSink, MemoryNotesStore, PermissionPolicy, MAX_LIST_PAGE_SIZE,
+};
+use forge_kernel::core::AttrMap;
 use forge_mcp::{encode_message, handle_rpc, try_decode_message, FixtureServer, HttpMcpProxy};
 use serde_json::json;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -100,6 +104,122 @@ async fn allowed_notes_query_returns_items() {
     let text = out["content"][0]["text"].as_str().expect("text");
     let body: serde_json::Value = serde_json::from_str(text).expect("json body");
     assert!(!body["items"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn query_records_honors_page_q_and_hides_fields() {
+    let store = Arc::new(MemoryNotesStore::new());
+    for i in 1..=12 {
+        store.insert_with_attrs(
+            format!("n{i}"),
+            "alice",
+            if i == 7 {
+                "needle-hit"
+            } else {
+                "other note"
+            },
+            false,
+            &[("tenant_id", "tenant-a")],
+        );
+    }
+    store.insert_with_attrs(
+        "tb",
+        "bob",
+        "tenant b note",
+        false,
+        &[("tenant_id", "tenant-b")],
+    );
+    let mut server = FixtureServer::from_notes_runtime(
+        store,
+        "alice",
+        &["notes.access"],
+        PermissionPolicy::new().enforce_tenant("tenant_id"),
+    );
+    server.actor = AdminPrincipal::new("alice", ["notes.access"]).with_attrs(
+        AttrMap::new()
+            .set("data_scope", "all")
+            .set("tenant", "tenant-a"),
+    );
+
+    let listed = server.tools_list();
+    let query_tool = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "admin.query_records")
+        .expect("query tool");
+    assert_eq!(
+        query_tool["inputSchema"]["properties"]["page_size"]["maximum"],
+        MAX_LIST_PAGE_SIZE
+    );
+
+    let out = server
+        .tools_call(
+            "admin.query_records",
+            json!({
+                "resource": "notes",
+                "page": 2,
+                "page_size": 5,
+            }),
+        )
+        .await
+        .expect("paged query");
+    let body: serde_json::Value =
+        serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["items"].as_array().unwrap().len(), 5);
+    assert_eq!(body["total"], 12, "tenant-b row must be excluded");
+
+    let out = server
+        .tools_call(
+            "admin.query_records",
+            json!({ "resource": "notes", "q": "needle" }),
+        )
+        .await
+        .expect("search");
+    let body: serde_json::Value =
+        serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body["items"][0]["id"], "n7");
+
+    let out = server
+        .tools_call(
+            "admin.get_record",
+            json!({ "resource": "notes", "id": "n1" }),
+        )
+        .await
+        .expect("get");
+    let body: serde_json::Value =
+        serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(body["data"].get("vault_hint").is_none());
+    assert!(body["data"].get("title").is_some());
+
+    let tenant_b = AdminPrincipal::new("bob", ["notes.access"]).with_attrs(
+        AttrMap::new()
+            .set("data_scope", "all")
+            .set("tenant", "tenant-b"),
+    );
+    let out = server
+        .tools_call_with(
+            &tenant_b,
+            "admin.query_records",
+            json!({ "resource": "notes" }),
+            None,
+            None,
+        )
+        .await
+        .expect("tenant-b query");
+    let body: serde_json::Value =
+        serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["items"][0]["id"], "tb");
+    assert!(
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["id"] != "n1"),
+        "tenant-b must not see tenant-a rows"
+    );
 }
 
 #[tokio::test]

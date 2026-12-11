@@ -124,6 +124,7 @@ impl TranslationAdapter {
             credential: call.credential,
             request: &model_request,
             deadline: call.deadline,
+            params: call.params,
             meta: call.meta,
         };
         let outcome = self.chat.invoke(chat_call).await?;
@@ -257,6 +258,7 @@ fn build_chat_bridge_request(request: &TranslationRequest, prompt: &PromptRef) -
             ..Default::default()
         },
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     }
 }
 

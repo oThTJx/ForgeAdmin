@@ -144,6 +144,7 @@ async fn maps_tool_calls_and_usage() {
         }],
         params: Default::default(),
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     });
     let outcome = adapter
         .invoke(AdapterCall {
@@ -153,6 +154,7 @@ async fn maps_tool_calls_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -199,6 +201,7 @@ async fn rejects_reserved_provider_option_overrides() {
         tools: vec![],
         params: Default::default(),
         provider_options: json!({ "model": "evil" }),
+    prompt_vars: Default::default(),
     });
     let err = adapter
         .invoke(AdapterCall {
@@ -208,6 +211,7 @@ async fn rejects_reserved_provider_option_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -225,6 +229,7 @@ async fn rejects_reserved_provider_option_overrides() {
             tools: vec![],
             params: Default::default(),
             provider_options: json!({ key: true }),
+        prompt_vars: Default::default(),
         });
         let err = adapter
             .invoke(AdapterCall {
@@ -234,6 +239,7 @@ async fn rejects_reserved_provider_option_overrides() {
                 credential: &credential,
                 request: &request,
                 deadline: None,
+                params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
                 meta: Default::default(),
             })
             .await
@@ -275,6 +281,7 @@ async fn stream_finishes_with_usage() {
         tools: vec![],
         params: Default::default(),
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     });
     let mut stream = adapter
         .stream(AdapterCall {
@@ -284,6 +291,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await

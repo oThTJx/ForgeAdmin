@@ -110,9 +110,9 @@ impl KbGateway {
         limit: usize,
     ) -> Result<Vec<DocHit>, String> {
         match &self.store {
-            KbStore::Memory(docs) => Ok(docs.kb.search(query, audience, limit)),
+            KbStore::Memory(docs) => Ok(docs.kb.search(query, audience, "", limit)),
             KbStore::Pg(docs) => docs
-                .search(query, audience, limit)
+                .search(query, audience, "", limit)
                 .await
                 .map_err(|e| e.to_string()),
         }

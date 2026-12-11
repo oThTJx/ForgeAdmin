@@ -1821,6 +1821,7 @@ impl MemoryNotesStore {
             "title": title.into(),
             "published": published,
             "internal_score": 0,
+            "vault_hint": "server-secret",
         });
         if let Some(obj) = row.as_object_mut() {
             for (k, v) in extra {
@@ -1893,7 +1894,7 @@ fn field_delta(before: &Value, after: &Value) -> Value {
 
 /// Standard `notes` resource definition.
 pub fn notes_resource() -> AdminResourceSpec {
-    AdminResourceSpec::new("notes", "notes.access")
+    let mut spec = AdminResourceSpec::new("notes", "notes.access")
         .named_action("create", "notes.create")
         .named_action("update", "notes.update")
         .named_action("delete", "notes.delete")
@@ -1905,8 +1906,14 @@ pub fn notes_resource() -> AdminResourceSpec {
             "published",
             "internal_score",
             "site",
+            "vault_hint",
+            "tenant_id",
         ])
         .with_field_kind("published", FieldKind::Bool)
         .with_field_kind("internal_score", FieldKind::Int)
-        .field_read_permission("internal_score", "notes.field.internal_score")
+        .field_read_permission("internal_score", "notes.field.internal_score");
+    if let Some(field) = spec.fields.iter_mut().find(|f| f.key == "vault_hint") {
+        *field = forge_contracts::admin::FieldSpec::text("vault_hint").hidden();
+    }
+    spec
 }

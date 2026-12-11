@@ -16,6 +16,10 @@ fn migration_fragments_contain_remap_fts_agent_and_drop() {
             "assistant-drop-legacy-conversation",
             "assistant-retention-tombstone",
             "assistant-run-seq",
+            "assistant-kb-tenant",
+            "assistant-turn-dedupe",
+            "assistant-thread-list",
+            "assistant-feedback",
         ]
     );
     assert!(contrib.fragments.iter().all(|f| f.module_id == MODULE_ID));
@@ -23,6 +27,10 @@ fn migration_fragments_contain_remap_fts_agent_and_drop() {
     assert_eq!(contrib.fragments[4].local_version, 5);
     assert_eq!(contrib.fragments[5].local_version, 6);
     assert_eq!(contrib.fragments[6].local_version, 7);
+    assert_eq!(contrib.fragments[7].local_version, 8);
+    assert_eq!(contrib.fragments[8].local_version, 9);
+    assert_eq!(contrib.fragments[9].local_version, 10);
+    assert_eq!(contrib.fragments[10].local_version, 11);
 }
 
 #[test]
@@ -70,6 +78,30 @@ fn retention_tombstone_is_additive_and_content_free() {
     assert!(sql.contains("actor_user_id"));
     assert!(!sql.contains("payload"));
     assert!(!sql.contains("message"));
+}
+
+#[test]
+fn turn_dedupe_is_additive() {
+    let sql = &migration_fragments()[8].up_sql;
+    assert!(sql.contains("CREATE TABLE IF NOT EXISTS assistant_turn_dedupe"));
+    assert!(sql.contains("client_turn_id"));
+    assert!(sql.contains("PRIMARY KEY"));
+}
+
+#[test]
+fn thread_list_adds_deleted_at_unix() {
+    let sql = &migration_fragments()[9].up_sql;
+    assert!(sql.contains("deleted_at_unix"));
+    assert!(sql.contains("assistant_thread_list_idx"));
+    assert!(sql.contains("ADD COLUMN IF NOT EXISTS"));
+}
+
+#[test]
+fn feedback_table_is_unique_per_run_actor() {
+    let sql = &migration_fragments()[10].up_sql;
+    assert!(sql.contains("CREATE TABLE IF NOT EXISTS assistant_feedback"));
+    assert!(sql.contains("PRIMARY KEY (run_id, actor_user_id)"));
+    assert!(sql.contains("rating SMALLINT"));
 }
 
 #[test]

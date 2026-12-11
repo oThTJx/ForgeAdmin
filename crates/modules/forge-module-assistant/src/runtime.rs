@@ -16,6 +16,8 @@ use forge_data_postgres::PgDatabase;
 use forge_module_ai_api::AiGateway;
 
 use crate::audit_adapter::AdminAssistantAuditAdapter;
+use crate::cost_lookup::InvocationCostLookup;
+use crate::metrics_telemetry::MetricsTelemetry;
 
 use crate::config::{knowledge_enabled, knowledge_section, resolve_kb_index_path};
 use crate::http::kb::KbGateway;
@@ -38,6 +40,8 @@ impl From<String> for AssistantStartupError {
 pub struct OperatorRuntimeState {
     pub turns: Arc<AssistantTurnService>,
     pub profile: AssistantProfile,
+    /// Optional model invocation ledger for run-summary cost projection.
+    pub invocations: Option<Arc<dyn forge_model::InvocationSink>>,
 }
 
 /// Customer turn handles published after deferred initialize.
@@ -142,8 +146,12 @@ impl AssistantRuntimeSlot {
         let pid = std::process::id();
         for run_id in &report.resumable {
             let owner = format!("recovery:{pid}:{run_id}");
-            if let Err(err) = self.wake_run(run_id, &owner).await {
-                tracing::warn!(run_id = %run_id, error = %err, "recovery resume skipped");
+            match self.wake_run(run_id, &owner).await {
+                Ok(()) => state.operator.turns.record_recovery("resumed"),
+                Err(err) => {
+                    state.operator.turns.record_recovery("failed");
+                    tracing::warn!(run_id = %run_id, error = %err, "recovery resume skipped");
+                }
             }
         }
         Ok(report)
@@ -171,6 +179,7 @@ impl AssistantRuntimeSlot {
         gateway: Arc<dyn AiGateway>,
         catalog: &'a CapabilityCatalog,
         audit: Arc<dyn AuditSink>,
+        invocations: Option<Arc<dyn forge_model::InvocationSink>>,
     ) -> Pin<Box<dyn Future<Output = Result<(), AssistantStartupError>> + Send + 'a>> {
         Box::pin(async move {
             if self.inner.state.get().is_some() {
@@ -276,13 +285,20 @@ impl AssistantRuntimeSlot {
             ));
             let store = Arc::new(PgAssistantAgentStore::new(db));
             let attempts: Arc<dyn ModelAttemptStore> = store.clone();
-            let turns = Arc::new(AssistantTurnService::new(
+            let mut turns = AssistantTurnService::new(
                 agent_model,
                 tools,
                 store,
                 Arc::new(AdminAssistantAuditAdapter::new(audit)),
                 attempts,
-            ));
+            );
+            if let Some(telem) = MetricsTelemetry::from_installed() {
+                turns = turns.with_telemetry(Arc::new(telem));
+            }
+            if let Some(sink) = invocations.as_ref() {
+                turns = turns.with_cost_lookup(Arc::new(InvocationCostLookup::new(Arc::clone(sink))));
+            }
+            let turns = Arc::new(turns);
 
             let customer =
                 profiles
@@ -298,6 +314,7 @@ impl AssistantRuntimeSlot {
                 operator: OperatorRuntimeState {
                     turns,
                     profile: operator,
+                    invocations,
                 },
                 customer,
                 kb,

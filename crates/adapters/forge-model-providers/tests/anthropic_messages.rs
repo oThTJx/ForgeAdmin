@@ -172,6 +172,7 @@ async fn maps_system_images_tools_and_usage() {
             ..Default::default()
         },
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     });
 
     let outcome = adapter
@@ -182,6 +183,7 @@ async fn maps_system_images_tools_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -237,6 +239,7 @@ async fn stream_emits_text_and_final_usage() {
         tools: vec![],
         params: Default::default(),
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     });
     let mut stream = adapter
         .stream(AdapterCall {
@@ -246,6 +249,7 @@ async fn stream_emits_text_and_final_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -286,6 +290,7 @@ async fn rejects_reserved_overrides() {
         tools: vec![],
         params: Default::default(),
         provider_options: json!({"messages": []}),
+    prompt_vars: Default::default(),
     });
     let err = adapter
         .invoke(AdapterCall {
@@ -295,6 +300,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await

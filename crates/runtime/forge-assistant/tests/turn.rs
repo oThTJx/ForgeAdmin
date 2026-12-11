@@ -60,6 +60,8 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> forge_assistan
         message: msg.into(),
         page_context: None,
         system_prompt: "test-system".into(),
+        client_turn_id: None,
+        append_user: true,
     }
 }
 
@@ -213,6 +215,8 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
                 selection: None,
             }),
             system_prompt: "test-system".into(),
+            client_turn_id: None,
+            append_user: true,
         })
         .await
         .expect("turn");
@@ -1064,6 +1068,8 @@ async fn run_page_context_user_role_case() {
                 selection: None,
             }),
             system_prompt: "test-system".into(),
+            client_turn_id: None,
+            append_user: true,
         })
         .await
         .unwrap();
@@ -1321,9 +1327,96 @@ async fn turn_model_request_carries_profile_instructions() {
         message: "hi".into(),
         page_context: None,
         system_prompt: "PROFILE_INSTRUCTIONS".into(),
+        client_turn_id: None,
+        append_user: true,
     })
     .await
     .expect("turn");
     let system = model.last_system.lock().expect("poison").clone();
     assert_eq!(system.as_deref(), Some("PROFILE_INSTRUCTIONS"));
+}
+
+#[tokio::test]
+async fn accept_turn_dedupes_on_client_turn_id() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant("ok"),
+        tool_calls: vec![],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let svc = turn_service(
+        model,
+        ToolRegistry::new(),
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
+    let mut first = input(authority.clone(), "dedupe-conv", "hello");
+    first.client_turn_id = Some("ct-1".into());
+    let a1 = svc.accept_turn(first).await.expect("first accept");
+
+    // Active run would normally conflict; same client_turn_id must replay.
+    let mut second = input(authority, "dedupe-conv", "hello again");
+    second.client_turn_id = Some("ct-1".into());
+    let a2 = svc.accept_turn(second).await.expect("dedupe accept");
+    assert_eq!(a1.run_id, a2.run_id);
+    assert!(store.resolve_run(&a1.run_id).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn retention_sweep_tombstones_due_terminal_runs() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant("done"),
+        tool_calls: vec![],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let svc = turn_service(
+        model,
+        ToolRegistry::new(),
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
+    let scope = authority.tenant.scope_key();
+    let accept = svc
+        .start_turn(input(authority.clone(), "ret-conv", "hi"))
+        .await
+        .expect("turn");
+    assert_eq!(accept.status, AgentRunStatus::Done);
+    store.set_run_updated_at(&accept.run_id, 1);
+
+    let due = store.list_due_terminal(100, 10).await.expect("due");
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].1.run_id, accept.run_id);
+
+    store
+        .retain_terminal("u1", &scope, &accept.run_id, true)
+        .await
+        .expect("retain");
+    assert!(store.has_tombstone(&accept.run_id).await.unwrap());
+    let loaded = store
+        .load_run_state("u1", &scope, &accept.run_id)
+        .await
+        .unwrap()
+        .expect("cleared shell remains");
+    assert!(loaded.1.messages.is_empty());
+    let msgs = store
+        .load_recent_messages("u1", &scope, "ret-conv", 50)
+        .await
+        .unwrap();
+    assert!(
+        msgs.iter()
+            .all(|m| m.run_id.as_deref() != Some(accept.run_id.as_str())),
+        "messages for tombstoned run must be gone"
+    );
+    assert!(store.list_due_terminal(100, 10).await.unwrap().is_empty());
 }

@@ -88,7 +88,9 @@ impl AiBootstrapSeed {
                     cached_input_per_million: None,
                 },
                 default_params: ParameterOverrides::default(),
-                conformance: ConformanceState::ContractFirst,
+                // Production routes require Passed; ContractFirst is only for
+                // explicit fixture routes with allow_contract_first.
+                conformance: ConformanceState::Passed,
             }],
             routes: vec![
                 RouteDefinition {

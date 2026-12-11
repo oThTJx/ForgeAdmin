@@ -61,6 +61,11 @@ pub trait InvocationSink: Send + Sync {
     fn start(&self, start: InvocationStart) -> Result<(), AiError>;
     fn record_attempt(&self, attempt: AttemptRecord) -> Result<(), AiError>;
     fn finish(&self, finish: InvocationFinish) -> Result<(), AiError>;
+    /// Lookup a finished invocation for operator run summaries (Plan C Task C2).
+    fn lookup(&self, invocation_id: &str) -> Option<InvocationFinish> {
+        let _ = invocation_id;
+        None
+    }
 }
 
 pub trait MediaJobSink: Send + Sync {
@@ -162,6 +167,10 @@ impl InvocationSink for MemoryInvocationSink {
         }
         state.finishes.insert(finish.invocation_id.clone(), finish);
         Ok(())
+    }
+
+    fn lookup(&self, invocation_id: &str) -> Option<InvocationFinish> {
+        self.finish_of(invocation_id)
     }
 }
 

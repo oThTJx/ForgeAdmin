@@ -20,6 +20,8 @@ forge-auth = { workspace = true, features = ["web"] }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true }
+forge-jobs = { workspace = true }
+forge-model = { workspace = true }
 axum = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }

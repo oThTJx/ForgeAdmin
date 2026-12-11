@@ -160,6 +160,7 @@ async fn maps_instructions_input_tools_and_structured_output() {
             ..Default::default()
         },
         provider_options: json!({"openai.previous_response_id": "resp_prev"}),
+    prompt_vars: Default::default(),
     });
 
     let outcome = adapter
@@ -170,6 +171,7 @@ async fn maps_instructions_input_tools_and_structured_output() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -222,6 +224,7 @@ async fn stream_finishes_with_usage() {
         tools: vec![],
         params: Default::default(),
         provider_options: Value::Null,
+    prompt_vars: Default::default(),
     });
     let mut stream = adapter
         .stream(AdapterCall {
@@ -231,6 +234,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -271,6 +275,7 @@ async fn rejects_reserved_overrides() {
         tools: vec![],
         params: Default::default(),
         provider_options: json!({"input": []}),
+    prompt_vars: Default::default(),
     });
     let err = adapter
         .invoke(AdapterCall {
@@ -280,6 +285,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await

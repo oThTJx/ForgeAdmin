@@ -1,14 +1,18 @@
 //! Guarded HTTP client for provider adapters (no redirects, bounded bodies).
 
+use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use forge_model::{is_blocked_egress_ip, validate_base_url as validate_egress_base_url};
 use forge_module_ai_api::{error_codes, AiError, ProviderFeedback};
 use forge_secret::SecretString;
 use futures_util::Stream;
 use futures_util::StreamExt;
 use http::HeaderMap;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::Value;
 use url::Url;
@@ -42,6 +46,40 @@ impl std::fmt::Debug for RedactedHeader {
     }
 }
 
+/// Resolves once, rejects blocked addresses, and returns the pinned set.
+///
+/// Public for harness coverage of connect-time SSRF checks.
+pub struct GuardedDnsResolver {
+    pub allow_private: bool,
+}
+
+impl Resolve for GuardedDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        let allow_private = self.allow_private;
+        Box::pin(async move {
+            let lookup = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?;
+            let mut addrs: Vec<SocketAddr> = lookup.collect();
+            if !allow_private {
+                for addr in &addrs {
+                    if is_blocked_egress_ip(addr.ip()) {
+                        return Err(format!(
+                            "private/loopback host `{host}` is not allowed after DNS"
+                        )
+                        .into());
+                    }
+                }
+            }
+            // Stable order for pin determinism.
+            addrs.sort_by_key(|a| (a.ip().to_string(), a.port()));
+            let iter: Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct GuardedHttpClient {
     client: Client,
@@ -50,9 +88,13 @@ pub struct GuardedHttpClient {
 
 impl GuardedHttpClient {
     pub fn new(policy: EgressPolicy) -> Result<Self, AiError> {
+        let resolver = Arc::new(GuardedDnsResolver {
+            allow_private: policy.allow_private,
+        });
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(DEFAULT_TIMEOUT)
+            .dns_resolver(resolver)
             .build()
             .map_err(|e| AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, e.to_string()))?;
         Ok(Self { client, policy })
@@ -65,30 +107,7 @@ impl GuardedHttpClient {
     }
 
     pub fn validate_base_url(&self, base_url: &str) -> Result<Url, AiError> {
-        let url = Url::parse(base_url).map_err(|e| {
-            AiError::new(
-                error_codes::AI_INVALID_REQUEST,
-                format!("invalid base url: {e}"),
-            )
-        })?;
-        match url.scheme() {
-            "http" | "https" => {}
-            other => {
-                return Err(AiError::new(
-                    error_codes::AI_INVALID_REQUEST,
-                    format!("unsupported url scheme `{other}`"),
-                ));
-            }
-        }
-        if let Some(host) = url.host_str() {
-            if !self.policy.allow_private && is_private_or_loopback(host) {
-                return Err(AiError::new(
-                    error_codes::AI_INVALID_REQUEST,
-                    format!("private/loopback host `{host}` is not allowed"),
-                ));
-            }
-        }
-        Ok(url)
+        validate_egress_base_url(base_url, self.policy.allow_private)
     }
 
     pub async fn post_json(
@@ -289,26 +308,27 @@ fn header_u64(headers: &HeaderMap, names: &[&str]) -> Option<u64> {
 
 fn map_reqwest_error(err: reqwest::Error) -> AiError {
     if err.is_timeout() {
-        AiError::new(
+        return AiError::new(
             error_codes::AI_DEADLINE_EXCEEDED,
             "provider request timed out",
-        )
-    } else {
-        AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, err.to_string())
+        );
     }
+    if error_chain_contains(&err, "private/loopback") {
+        return AiError::new(
+            error_codes::AI_INVALID_REQUEST,
+            "private/loopback host is not allowed after DNS",
+        );
+    }
+    AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, err.to_string())
 }
 
-fn is_private_or_loopback(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
-            }
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
-        };
+fn error_chain_contains(err: &dyn std::error::Error, needle: &str) -> bool {
+    let mut current: Option<&dyn std::error::Error> = Some(err);
+    while let Some(e) = current {
+        if e.to_string().contains(needle) {
+            return true;
+        }
+        current = e.source();
     }
     false
 }

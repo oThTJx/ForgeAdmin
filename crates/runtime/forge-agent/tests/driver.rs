@@ -13,8 +13,9 @@ use forge_agent::{
     ToolHandler, ToolOrigin, ToolRegistry, ToolSchema, AGENT_RUN_FORMAT,
 };
 use forge_contracts::agent::{
-    AgentContractError, AgentContractResult, AgentEffect, AgentRole, AgentRunStore,
+    AgentContractError, AgentContractResult, AgentEffect, AgentRole, AgentRunStatus, AgentRunStore,
 };
+use std::time::Duration;
 use forge_kernel::core::Cancellation;
 use futures_util::stream;
 use serde_json::{json, Value};
@@ -220,6 +221,7 @@ async fn multi_round_driver_preserves_tool_history() {
         attempts: attempts.clone(),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("u1", ["read.orders", "read.customers", "read.order_items"]),
+        guardrails: Default::default(),
     };
     let events = MemoryEventSink::new();
     let cancel = Cancellation::new();
@@ -333,6 +335,7 @@ async fn write_pauses_for_approval_then_executes_once() {
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("u1", ["write.note"]),
+        guardrails: Default::default(),
     };
     let events = MemoryEventSink::new();
     let cancel = Cancellation::new();
@@ -416,6 +419,7 @@ async fn max_tool_calls_fails_closed() {
             ..DriverLimits::default()
         },
         principal: AgentPrincipal::new("u1", ["echo"]),
+        guardrails: Default::default(),
     };
     let outcome = driver
         .drive(
@@ -428,14 +432,12 @@ async fn max_tool_calls_fails_closed() {
         )
         .await
         .unwrap();
-    assert!(matches!(
-        outcome,
-        DriverOutcome::Failed {
-            code,
-            ..
-        } if code == "MAX_TOOL_CALLS"
-    ));
+    assert_eq!(outcome, DriverOutcome::Cancelled);
+    let (_, state) = store.load_versioned("run-m").await.unwrap().unwrap();
+    assert_eq!(state.status, forge_contracts::agent::AgentRunStatus::Cancelled);
+    assert_eq!(state.failure_message.as_deref(), Some("max_tool_calls"));
     assert!(hits.load(Ordering::SeqCst) <= 2);
+    assert_eq!(state.tool_calls_used, 2);
 }
 
 struct FailingRunControl;
@@ -473,6 +475,7 @@ async fn durable_cancel_lookup_error_stops_driver() {
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("u1", std::iter::empty::<&str>()),
+        guardrails: Default::default(),
     };
 
     let err = driver
@@ -507,6 +510,7 @@ async fn flaky_control_does_not_cancel() {
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
         principal: AgentPrincipal::new("u1", std::iter::empty::<&str>()),
+        guardrails: Default::default(),
     };
     let outcome = driver
         .drive(
@@ -523,4 +527,256 @@ async fn flaky_control_does_not_cancel() {
         .expect("drive");
     assert_eq!(outcome, DriverOutcome::Finished);
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
+}
+
+struct SleepingHandler {
+    delay: Duration,
+}
+
+impl ToolHandler for SleepingHandler {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
+        let delay = self.delay;
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            Ok(json!({ "slept": true }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn limits_tool_timeout_yields_tool_unknown() {
+    let echo = tool_schema("echo");
+    let mut registry = ToolRegistry::new();
+    registry.register(
+        ToolDefinition::from_schema(echo.clone(), "echo", IdempotencySupport::LocalKey),
+        Arc::new(SleepingHandler {
+            delay: Duration::from_secs(1),
+        }),
+    );
+    let model = Arc::new(ScriptedModel::new(vec![response_with_calls(
+        "t1",
+        vec![pending(&echo, 1, "e1", json!({}))],
+    )]));
+    let store = MemoryAgentRunStore::new();
+    let state = AgentRunState::new("run-to", "c", "x", vec![echo]);
+    store.save_versioned(&state, None).await.unwrap();
+    let driver = AgentDriver {
+        model,
+        tools: registry,
+        approvals: forge_agent::ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits {
+            tool_timeout: Duration::from_millis(50),
+            ..DriverLimits::default()
+        },
+        principal: AgentPrincipal::new("u1", ["echo"]),
+        guardrails: Default::default(),
+    };
+    let outcome = driver
+        .drive(
+            &store,
+            "run-to",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &MemoryEventSink::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        DriverOutcome::OutcomeUnknown { code } if code == "TOOL_TIMEOUT"
+    ));
+    let (_, state) = store.load_versioned("run-to").await.unwrap().unwrap();
+    assert_eq!(state.status, AgentRunStatus::OutcomeUnknown);
+}
+
+#[tokio::test]
+async fn limits_persisted_tool_calls_used_blocks_execution() {
+    let echo = tool_schema("echo");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let mut registry = ToolRegistry::new();
+    registry.register(
+        ToolDefinition::from_schema(echo.clone(), "echo", IdempotencySupport::LocalKey),
+        Arc::new(CountingHandler {
+            name: "echo".into(),
+            hits: Arc::clone(&hits),
+        }),
+    );
+    let call = pending(&echo, 1, "e1", json!({}));
+    let model = Arc::new(ScriptedModel::new(vec![response_with_calls(
+        "t1",
+        vec![call.clone()],
+    )]));
+    let store = MemoryAgentRunStore::new();
+    let mut state = AgentRunState::new("run-used", "c", "x", vec![echo]);
+    // Simulate a restarted driver that already burned the budget.
+    state.tool_calls_used = 32;
+    store.save_versioned(&state, None).await.unwrap();
+    let driver = AgentDriver {
+        model,
+        tools: registry,
+        approvals: forge_agent::ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits {
+            max_tool_calls: 32,
+            ..DriverLimits::default()
+        },
+        principal: AgentPrincipal::new("u1", ["echo"]),
+        guardrails: Default::default(),
+    };
+    let outcome = driver
+        .drive(
+            &store,
+            "run-used",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &MemoryEventSink::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, DriverOutcome::Cancelled);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let (_, state) = store.load_versioned("run-used").await.unwrap().unwrap();
+    assert_eq!(state.status, AgentRunStatus::Cancelled);
+    assert_eq!(state.failure_message.as_deref(), Some("max_tool_calls"));
+}
+
+#[tokio::test]
+async fn limits_run_deadline_cancels_before_model() {
+    let model = Arc::new(ScriptedModel::new(vec![response_with_calls("never", vec![])]));
+    let store = MemoryAgentRunStore::new();
+    let mut state = AgentRunState::new("run-dl", "c", "x", vec![]);
+    state.run_deadline_unix = Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+            .saturating_sub(1),
+    );
+    store.save_versioned(&state, None).await.unwrap();
+    let driver = AgentDriver {
+        model: model.clone(),
+        tools: ToolRegistry::new(),
+        approvals: forge_agent::ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal: AgentPrincipal::new("u1", std::iter::empty::<&str>()),
+        guardrails: Default::default(),
+    };
+    let outcome = driver
+        .drive(
+            &store,
+            "run-dl",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &MemoryEventSink::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, DriverOutcome::Cancelled);
+    assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+    let (_, state) = store.load_versioned("run-dl").await.unwrap().unwrap();
+    assert_eq!(state.status, AgentRunStatus::Cancelled);
+    assert_eq!(state.failure_message.as_deref(), Some("run_timeout"));
+}
+
+#[tokio::test]
+async fn approve_then_live_schema_change_is_approval_stale() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let schema_v1 = ToolSchema::from_parts(
+        "transfer",
+        "transfer",
+        json!({"type":"object","properties":{"amount":{"type":"integer"}},"additionalProperties":false}),
+        None,
+        ToolOrigin::BuiltIn { name: "transfer".into() },
+        forge_contracts::agent::AgentApprovalPolicy::ConfirmByActor,
+        "tools.transfer",
+        "mutating",
+        "supported",
+    );
+    let mut schema_v1 = schema_v1;
+    schema_v1.fingerprint.schema_hash = "h1".into();
+    let pending = PendingToolCall {
+        tool_call_key: ToolCallKey::new(1, "c1"),
+        provider_call_id: "c1".into(),
+        name: "transfer".into(),
+        arguments: json!({"amount": 1}),
+        schema_hash: "h1".into(),
+        approval: forge_contracts::agent::AgentApprovalPolicy::ConfirmByActor,
+        origin: ToolOrigin::BuiltIn { name: "transfer".into() },
+    };
+    let mut state = AgentRunState::new("run-stale", "c", "pay", vec![schema_v1.clone()]);
+    state
+        .apply_model_response(ModelResponse {
+            message: forge_agent::AgentMessage::assistant("tool"),
+            tool_calls: vec![pending.clone()],
+            usage: TokenUsage::default(),
+            raw: None,
+        })
+        .unwrap();
+    let approved = reduce(
+        &state,
+        AgentTransition::Approve {
+            tool_call_key: pending.tool_call_key.clone(),
+            reviewer_id: "reviewer".into(),
+        },
+    )
+    .unwrap();
+
+    let mut schema_v2 = schema_v1.clone();
+    schema_v2.fingerprint.schema_hash = "h2".into();
+    let mut reg = ToolRegistry::new();
+    reg.register(
+        ToolDefinition::from_schema(
+            schema_v2,
+            "tools.transfer",
+            IdempotencySupport::LocalKey,
+        ),
+        Arc::new(CountingHits { hits: hits.clone() }),
+    );
+
+    let store = MemoryAgentRunStore::new();
+    store.save_versioned(&approved.next_state, None).await.unwrap();
+    let driver = AgentDriver {
+        model: Arc::new(ScriptedModel::new(vec![])),
+        tools: reg,
+        approvals: forge_agent::ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal: AgentPrincipal::new("alice", ["tools.transfer"]),
+        guardrails: Default::default(),
+    };
+    let _ = driver
+        .drive(
+            &store,
+            "run-stale",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &MemoryEventSink::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let (_, final_state) = store.load_versioned("run-stale").await.unwrap().unwrap();
+    assert!(final_state.messages.iter().any(|m| {
+        m.role == AgentRole::Tool && (m.content.contains("APPROVAL_STALE") || m.content.contains("schema"))
+    }));
+}
+
+struct CountingHits {
+    hits: Arc<AtomicUsize>,
+}
+
+impl ToolHandler for CountingHits {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
+        let hits = self.hits.clone();
+        Box::pin(async move {
+            hits.fetch_add(1, Ordering::SeqCst);
+            Ok(Value::String("executed".into()))
+        })
+    }
 }

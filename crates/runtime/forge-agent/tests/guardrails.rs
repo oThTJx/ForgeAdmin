@@ -70,3 +70,20 @@ fn conversation_memory_and_handoff() {
     let handoff = Handoff::new("researcher", "writer", "draft ready");
     assert_eq!(handoff.to_agent, "writer");
 }
+
+#[test]
+fn wrap_untrusted_delimits_payload() {
+    let wrapped = forge_agent::wrap_untrusted("kb", &json!({"path":"a.md"}));
+    assert!(wrapped.starts_with("[UNTRUSTED kb]"));
+    assert!(wrapped.ends_with("[/UNTRUSTED]"));
+    assert!(wrapped.contains("a.md"));
+    assert!(!wrapped.contains('\u{0000}'));
+}
+
+#[test]
+fn deny_substring_rejects_empty_needle() {
+    match DenySubstring::try_new("x", GuardrailKind::Input, "  ") {
+        Ok(_) => panic!("empty needle must fail"),
+        Err(err) => assert!(err.to_string().contains("non-empty")),
+    }
+}

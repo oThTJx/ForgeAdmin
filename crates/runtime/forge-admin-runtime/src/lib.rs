@@ -91,6 +91,7 @@ pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryReques
 pub use relation::{belongs_to_labeled, has_many_writable, RelationDataProvider, RelationLoadPlan};
 pub use resource::{
     FieldKind, ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir, UserQuery,
+    MAX_LIST_PAGE_SIZE,
 };
 pub use saved_view::{
     project_saved_view, validate_saved_view_query, MemorySavedViewStore, SavedView,
@@ -103,7 +104,9 @@ pub use schema_export::{
     AdminSchemaArtifact,
 };
 pub use sql::{ColumnType, TableResourceProvider};
-pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
+pub use tools::{
+    mcp_admin_tools, McpListQueryArgs, McpSortArg, McpToolSpec, MCP_ADMIN_TOOL_NAMES,
+};
 pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 pub use validation::{
     export_fields, import_fields, project_for_view, validate_create, validate_create_record,

@@ -33,7 +33,7 @@ async fn postgres_docs_source_filters_audience_and_removes_stale_version() {
         .expect("index operator");
 
     let customer = source
-        .search("refund", forge_assistant::Audience::Customer, 10)
+        .search("refund", forge_assistant::Audience::Customer, "", 10)
         .await
         .expect("search");
     assert!(customer
@@ -49,7 +49,7 @@ async fn postgres_docs_source_filters_audience_and_removes_stale_version() {
         .await
         .expect("reindex");
     let stale = source
-        .search("shipment", forge_assistant::Audience::Customer, 10)
+        .search("shipment", forge_assistant::Audience::Customer, "", 10)
         .await
         .expect("stale search");
     assert!(stale.is_empty(), "{stale:?}");
