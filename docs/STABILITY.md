@@ -113,16 +113,17 @@ Cache is never authority for identity, permissions, user status, or sessions.
 
 | Surface | Level | Notes |
 |---------|-------|-------|
-| `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / upload DTOs) | **Stable-intent** | Keys are server-generated; uploads use signed, bounded API-proxy intents |
-| `forge-storage` OpenDAL local/memory adapters | **Experimental** | Local is the first-boot default |
+| `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / upload DTOs) | **Stable-intent** | Keys are server-generated; `presign_put` / `open_range` default Unsupported |
+| `forge-storage` OpenDAL local/memory adapters | **Experimental** | Local is the first-boot default; local uploads stay `api_proxy` |
 | Host messaging SMTP (`forge-messaging-smtp`) | **Experimental** | Opt-in via `FORGE_SMTP_HOST` + `FORGE_SMTP_FROM`; else log transport |
-| `forge-storage-s3` OpenDAL S3 adapter | **Adapter** | Path/virtual-host addressing, ambient/static/assume-role credentials |
-| Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes stream through provider identity/fingerprint resolution |
+| `forge-storage-s3` OpenDAL S3 adapter | **Adapter** | Path/virtual-host addressing; optional `direct_upload` + `public_endpoint` |
+| Admin file routes + upload intents | **Experimental** | Delivery `direct \| api_proxy`; complete is authoritative and idempotent; soft delete + scheduled purge |
 
 S3/OSS-compatible storage is configured at runtime in Admin → File storage.
 Upload size/format/quota/intent TTL are Admin-managed upload policies; deployment
 envelopes use `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` and
-`FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS`.
+`FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS`. Upload delivery is negotiated per
+backend capability (`GET /admin/files/capabilities` → `upload_mode`).
 
 ## Named seeders (experimental)
 

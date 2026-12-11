@@ -138,6 +138,39 @@ region, path/virtual-host addressing, and credential mode are persisted in
 Admin → File storage. File records retain their provider identity and fail
 closed if the configured backend no longer matches.
 
+### Direct upload (S3/OSS)
+
+Optional S3 provider fields (Admin → File storage → provider form):
+
+| Field | Default | Notes |
+|-------|---------|-------|
+| `direct_upload` | `false` | When true and the backend can presign PUT, `upload-url` returns `delivery: "direct"` |
+| `public_endpoint` | unset | Browser-reachable endpoint used only for presign; leave empty to reuse the configured endpoint |
+
+Local storage always uses `api_proxy` (`PUT /files/upload?token=...`). Direct
+uploads still call `POST /admin/files/{intent_id}/complete` as the sole
+authority for size, type, hash, and quota. Presigned PUT TTL follows the Admin
+upload-intent TTL (boundary). Soft-deleted files stay hidden for **7 days**
+before the `storage.purge_deleted` job removes object bytes and metadata.
+
+Bucket CORS example when `direct_upload` is on (origins must match the Admin
+UI origin):
+
+```json
+[{
+  "AllowedOrigins": ["https://admin.example.com"],
+  "AllowedMethods": ["PUT"],
+  "AllowedHeaders": ["content-type"],
+  "ExposeHeaders": ["ETag"],
+  "MaxAgeSeconds": 3000
+}]
+```
+
+Complete still runs through the Admin API and is subject to the host HTTP
+timeout (commonly ~30s). Prefer declaring `expected_sha256` on large direct
+uploads so complete can verify without a full re-download when the backend
+supports it.
+
 ## Messaging and integrations
 
 SMTP may be bootstrapped from env before the first Admin vault apply. After a

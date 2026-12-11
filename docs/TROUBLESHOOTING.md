@@ -149,6 +149,10 @@ the conversation — do not start a second turn.
 |---------|-------|
 | `413` on upload | Admin upload boundary / named policy max size, deployment envelope `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES`, and reverse-proxy body limit |
 | Upload format rejected | Admin upload boundary / named policy allowed formats (format catalog) |
+| Direct upload fails with CORS / network hint | Bucket CORS (`PUT` + `content-type`), Admin UI origin, and S3 `public_endpoint` / `direct_upload`; or turn direct upload off to force API proxy |
+| Complete times out after a large direct PUT | Host HTTP timeout (~30s) still applies to complete; declare `expected_sha256` on the intent or raise proxy timeouts |
+| Soft-deleted file still in object storage | Expected until `storage.purge_deleted` runs (default 7-day retention) |
+| Cross-tenant file 404 with `access.all` | Tenant attrs still scope listing/download; `*` bypasses tenant filter |
 | WebSocket upgrade rejected | Origin allowlist, proxy Upgrade/Connection headers, and same-origin host |
 | SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
 | `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |
