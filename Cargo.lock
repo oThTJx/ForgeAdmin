@@ -2334,6 +2334,7 @@ name = "forge-module-messaging"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
+ "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
  "forge-assembly",
@@ -2345,6 +2346,7 @@ dependencies = [
  "forge-kernel",
  "forge-module-messaging-api",
  "forge-web-axum",
+ "hmac 0.12.1",
  "http",
  "serde",
  "serde_json",

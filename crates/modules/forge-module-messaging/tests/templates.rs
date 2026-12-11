@@ -142,6 +142,7 @@ async fn fanout_stores_rendered_payload() {
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(TemplateService::seeded_memory()),
+        policy: None,
     }));
     let key = IdempotencyKey::new("template-fanout-key-0001").unwrap();
     let id = svc

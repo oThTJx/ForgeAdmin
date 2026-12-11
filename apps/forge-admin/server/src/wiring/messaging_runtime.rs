@@ -1,7 +1,9 @@
 //! Host-owned messaging catalog / policy holders (outbound pipeline).
 
 use forge_data_postgres::PgDatabase;
-use forge_module_messaging::{PgTemplateStore, TemplateService};
+use forge_module_messaging::{
+    MessagingPolicy, OptoutStore, PgTemplateStore, TemplateService, UnsubscribeSigner,
+};
 use forge_module_messaging_api::TemplateCatalog;
 use std::sync::Arc;
 
@@ -9,19 +11,60 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct MessagingRuntime {
     pub templates: Arc<dyn TemplateCatalog>,
+    pub policy: Option<Arc<MessagingPolicy>>,
 }
 
 impl MessagingRuntime {
-    pub fn new(db: &PgDatabase) -> Self {
+    pub fn new(
+        db: &PgDatabase,
+        signer: Option<Arc<UnsubscribeSigner>>,
+        optouts: Arc<dyn OptoutStore>,
+    ) -> Self {
         let store = Arc::new(PgTemplateStore::new(db.clone()));
         Self {
             templates: Arc::new(TemplateService::new(store)),
+            policy: Some(Arc::new(MessagingPolicy::new(signer, optouts))),
         }
     }
 
     pub fn seeded_memory() -> Self {
         Self {
             templates: Arc::new(TemplateService::seeded_memory()),
+            policy: Some(Arc::new(MessagingPolicy::new(
+                None,
+                Arc::new(forge_module_messaging::MemoryOptoutStore::new()),
+            ))),
         }
+    }
+}
+
+/// Resolve unsubscribe signer from env.
+///
+/// Loopback: missing key/url → ephemeral signer + warning.
+/// Non-loopback: both `FORGE_MESSAGING_UNSUBSCRIBE_KEY` and `FORGE_PUBLIC_URL` required.
+pub fn resolve_unsubscribe_signer(
+    key: Option<&str>,
+    public_url: Option<&str>,
+    loopback: bool,
+) -> Result<Arc<UnsubscribeSigner>, String> {
+    let key_raw = key.map(str::trim).filter(|s| !s.is_empty());
+    let url_raw = public_url.map(str::trim).filter(|s| !s.is_empty());
+    match (key_raw, url_raw) {
+        (Some(secret), Some(url)) => {
+            let key = UnsubscribeSigner::key_from_secret(secret.as_bytes());
+            Ok(Arc::new(UnsubscribeSigner::new(key, url.to_string())))
+        }
+        _ if loopback => {
+            tracing::warn!(
+                "FORGE_MESSAGING_UNSUBSCRIBE_KEY / FORGE_PUBLIC_URL unset; using ephemeral loopback signer (dev only)"
+            );
+            let key = UnsubscribeSigner::key_from_secret(b"forge-dev-unsubscribe-key");
+            let url = url_raw.unwrap_or("http://127.0.0.1").to_string();
+            Ok(Arc::new(UnsubscribeSigner::new(key, url)))
+        }
+        _ => Err(
+            "FORGE_MESSAGING_UNSUBSCRIBE_KEY and FORGE_PUBLIC_URL are required for non-loopback binds"
+                .into(),
+        ),
     }
 }

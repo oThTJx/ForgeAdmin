@@ -133,7 +133,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
         Arc::new(PgCampaignStore::new(db.clone()));
     let realtime_hub = Arc::new(RealtimeHub::new());
-    let messaging_runtime = wiring::messaging_runtime::MessagingRuntime::new(db);
+    let unsubscribe_signer = wiring::messaging_runtime::resolve_unsubscribe_signer(
+        config.messaging_unsubscribe_key.as_deref(),
+        config.public_url.as_deref(),
+        loopback,
+    )?;
+    let optouts: Arc<dyn forge_module_messaging::OptoutStore> =
+        Arc::new(forge_module_messaging::PgOptoutStore::new(db.clone()));
+    let messaging_runtime = wiring::messaging_runtime::MessagingRuntime::new(
+        &db,
+        Some(unsubscribe_signer),
+        optouts,
+    );
 
     let email0: Arc<dyn EmailTransport> = match &config.smtp {
         Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(
@@ -285,6 +296,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 idempotency: messaging_idempotency.clone(),
                 snapshot: messaging_snapshot.clone(),
                 templates: messaging_runtime.templates.clone(),
+                policy: messaging_runtime.policy.clone(),
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();

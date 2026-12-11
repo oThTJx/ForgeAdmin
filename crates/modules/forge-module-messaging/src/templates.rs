@@ -315,6 +315,7 @@ fn tpl(
 
 fn campaign_email_vars(
     campaign: &crate::campaign::CampaignRecord,
+    unsubscribe_url: Option<&str>,
 ) -> (MessageIntent, MessageLocale, &'static str, BTreeMap<String, String>) {
     let category = MessageCategory::parse(&campaign.category);
     let intent = category.intent();
@@ -327,10 +328,11 @@ fn campaign_email_vars(
     vars.insert("title".into(), campaign.title.clone());
     vars.insert("body".into(), campaign.body.clone());
     if intent.is_marketing() {
-        // Task 11 fills the real signed URL; placeholder keeps render valid.
         vars.insert(
             "unsubscribe_url".into(),
-            "https://example.invalid/unsubscribe".into(),
+            unsubscribe_url
+                .unwrap_or("https://example.invalid/unsubscribe")
+                .to_string(),
         );
     }
     (intent, locale, key, vars)
@@ -341,7 +343,7 @@ pub fn campaign_email_payload(
     campaign: &crate::campaign::CampaignRecord,
     store: &MemoryTemplateStore,
 ) -> Result<RenderedMessage, ApiError> {
-    let (_intent, locale, key, vars) = campaign_email_vars(campaign);
+    let (_intent, locale, key, vars) = campaign_email_vars(campaign, None);
     let rows = store.rows.lock().unwrap_or_else(|e| e.into_inner());
     let template = rows
         .iter()
@@ -371,19 +373,26 @@ pub fn campaign_email_payload(
 pub async fn campaign_email_payload_async(
     campaign: &crate::campaign::CampaignRecord,
     catalog: &dyn TemplateCatalog,
+    unsubscribe_url: Option<&str>,
 ) -> Result<RenderedMessage, ApiError> {
-    let (_intent, locale, key, vars) = campaign_email_vars(campaign);
+    let (_intent, locale, key, vars) = campaign_email_vars(campaign, unsubscribe_url);
     catalog.render(key, Channel::Email, locale, &vars).await
 }
 
-pub fn rendered_email_json(rendered: &RenderedMessage, address: Option<&str>) -> serde_json::Value {
+pub fn rendered_email_json(
+    rendered: &RenderedMessage,
+    address: Option<&str>,
+    unsubscribe_url: Option<&str>,
+) -> serde_json::Value {
     json!({
         "email": {
             "subject": rendered.subject,
             "text": rendered.text,
             "html": rendered.html,
+            "list_unsubscribe": unsubscribe_url,
         },
         "address": address,
+        "unsubscribe_url": unsubscribe_url,
     })
 }
 

@@ -13,6 +13,7 @@ mod render;
 mod routes;
 mod suppress;
 mod templates;
+mod unsubscribe;
 
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
@@ -51,6 +52,10 @@ pub use routes::{
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
 };
+pub use unsubscribe::{
+    marketing_sms_window_open, next_marketing_sms_open, Decision, MemoryOptoutStore,
+    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner,
+};
 
 #[cfg(feature = "postgres")]
 pub use campaign::{PgCampaignStore, PgRecipientSnapshotStore};
@@ -62,6 +67,8 @@ pub use inbox::PgInboxStore;
 pub use suppress::PgSuppressionStore;
 #[cfg(feature = "postgres")]
 pub use templates::PgTemplateStore;
+#[cfg(feature = "postgres")]
+pub use unsubscribe::PgOptoutStore;
 
 use forge_admin_runtime::{
     button_seed, i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec,
@@ -385,6 +392,7 @@ impl MessagingModule {
             idempotency: idempotency.clone(),
             snapshot,
             templates,
+            policy: None,
         }));
         Self {
             inbox,

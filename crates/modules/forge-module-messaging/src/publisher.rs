@@ -15,14 +15,15 @@ use crate::suppress::SuppressionStore;
 use crate::templates::{
     campaign_email_payload_async, rendered_email_json, TemplateService,
 };
+use crate::unsubscribe::{Decision, MessagingPolicy};
 use forge_module_messaging_api::TemplateCatalog;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
-    ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, MessageCategory,
-    MessagePublisher, MsgFuture, NotifyRequest, RecipientDirectory, RetryOutcome, SendError,
-    SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
+    ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
+    MessageCategory, MessageIntent, MessagePublisher, MsgFuture, NotifyRequest, RecipientDirectory,
+    RetryOutcome, SendError, SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -85,6 +86,7 @@ pub struct MessagingService {
     idempotency: Arc<dyn IdempotencyStore>,
     snapshot: Arc<dyn RecipientSnapshotStore>,
     templates: Arc<dyn TemplateCatalog>,
+    policy: Option<Arc<MessagingPolicy>>,
 }
 
 pub struct MessagingServiceDeps {
@@ -100,6 +102,7 @@ pub struct MessagingServiceDeps {
     pub idempotency: Arc<dyn IdempotencyStore>,
     pub snapshot: Arc<dyn RecipientSnapshotStore>,
     pub templates: Arc<dyn TemplateCatalog>,
+    pub policy: Option<Arc<MessagingPolicy>>,
 }
 
 impl MessagingService {
@@ -117,6 +120,7 @@ impl MessagingService {
             idempotency: deps.idempotency,
             snapshot: deps.snapshot,
             templates: deps.templates,
+            policy: deps.policy,
         }
     }
 
@@ -147,6 +151,7 @@ impl MessagingService {
             idempotency: Arc::new(MemoryIdempotencyStore::new()),
             snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
             templates: Arc::new(TemplateService::seeded_memory()),
+            policy: None,
         })
     }
 
@@ -325,7 +330,15 @@ impl MessagingService {
         }
 
         let result = self
-            .deliver_message(ch, &address, title, body)
+            .deliver_message(
+                ch,
+                &address,
+                title,
+                body,
+                None,
+                None,
+                MessageIntent::Transactional,
+            )
             .await
             .map(|_| ());
         match result {
@@ -368,17 +381,28 @@ impl MessagingService {
         address: &str,
         title: &str,
         body: &str,
+        html: Option<&str>,
+        unsubscribe_url: Option<&str>,
+        intent: MessageIntent,
     ) -> Result<forge_module_messaging_api::DeliveryReceipt, SendError> {
         match ch {
             Channel::InApp => Ok(forge_module_messaging_api::DeliveryReceipt::accepted(None)),
             Channel::Email => {
+                let list_unsubscribe = if intent.is_marketing() {
+                    unsubscribe_url.map(|url| ListUnsubscribe {
+                        url: url.to_string(),
+                        one_click: true,
+                    })
+                } else {
+                    None
+                };
                 let message = EmailMessage {
                     to: address.to_string(),
                     subject: title.to_string(),
                     text: body.to_string(),
-                    html: None,
+                    html: html.map(str::to_string),
                     reply_to: None,
-                    list_unsubscribe: None,
+                    list_unsubscribe,
                     auto_submitted: false,
                     message_id: None,
                 };
@@ -676,10 +700,28 @@ impl MessagingService {
                 let address = self.resolve_address(ch, user_id).await?;
                 let channel = channel_name(ch);
                 let delivery_id = deterministic_delivery_id(campaign_id, user_id, channel);
+                let intent = MessageCategory::parse(&camp.category).intent();
+                let unsubscribe_url = if intent.is_marketing() {
+                    self.policy.as_ref().and_then(|p| {
+                        p.signer
+                            .as_ref()
+                            .map(|s| s.unsubscribe_url(user_id, ch))
+                    })
+                } else {
+                    None
+                };
                 let (title, body, payload) = if ch == Channel::Email {
-                    let rendered =
-                        campaign_email_payload_async(&camp, self.templates.as_ref()).await?;
-                    let payload = rendered_email_json(&rendered, address.as_deref());
+                    let rendered = campaign_email_payload_async(
+                        &camp,
+                        self.templates.as_ref(),
+                        unsubscribe_url.as_deref(),
+                    )
+                    .await?;
+                    let payload = rendered_email_json(
+                        &rendered,
+                        address.as_deref(),
+                        unsubscribe_url.as_deref(),
+                    );
                     (
                         rendered.subject.clone().unwrap_or_else(|| camp.title.clone()),
                         rendered.text.clone(),
@@ -694,9 +736,15 @@ impl MessagingService {
                             "body": camp.body,
                             "channel": channel,
                             "address": address,
+                            "unsubscribe_url": unsubscribe_url,
                         }),
                     )
                 };
+                let html = payload
+                    .get("email")
+                    .and_then(|v| v.get("html"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
                 let inserted = self
                     .campaigns
                     .insert_delivery_if_absent(DeliveryRecord {
@@ -740,7 +788,18 @@ impl MessagingService {
                         .map_err(|e| ApiError::Internal(e.to_string()))?;
                 } else if let Some(addr) = address.as_deref().filter(|s| !s.trim().is_empty()) {
                     // Sync fallback when no queue is bound.
-                    match self.deliver_message(ch, addr, &title, &body).await {
+                    match self
+                        .deliver_message(
+                            ch,
+                            addr,
+                            &title,
+                            &body,
+                            html.as_deref(),
+                            unsubscribe_url.as_deref(),
+                            intent,
+                        )
+                        .await
+                    {
                         Ok(_) => {
                             self.campaigns
                                 .finish_delivery(
@@ -901,6 +960,54 @@ impl MessagingService {
             return Ok(());
         }
 
+        let intent = if let Some(campaign_id) = row.campaign_id.as_deref() {
+            self.campaigns
+                .get_campaign(campaign_id)
+                .await
+                .map_err(ApiError::Internal)?
+                .map(|c| MessageCategory::parse(&c.category).intent())
+                .unwrap_or(MessageIntent::Transactional)
+        } else {
+            MessageIntent::Transactional
+        };
+        if let Some(policy) = &self.policy {
+            match policy
+                .policy_check(channel, &row.user_id, address, intent, now)
+                .await
+                .map_err(ApiError::Internal)?
+            {
+                Decision::Skip(_) => {
+                    self.campaigns
+                        .finish_delivery(
+                            delivery_id,
+                            "skipped",
+                            None,
+                            None,
+                            None,
+                            attempts,
+                            now,
+                        )
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    return Ok(());
+                }
+                Decision::Defer(next) => {
+                    self.campaigns
+                        .defer_delivery(
+                            delivery_id,
+                            next,
+                            Some("quiet_hours".into()),
+                            attempts.saturating_sub(1),
+                            now,
+                        )
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    return Ok(());
+                }
+                Decision::Deliver => {}
+            }
+        }
+
         let title = row
             .title
             .clone()
@@ -908,6 +1015,14 @@ impl MessagingService {
                 row.payload_json
                     .as_ref()
                     .and_then(|v| v.get("title"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .or_else(|| {
+                row.payload_json
+                    .as_ref()
+                    .and_then(|v| v.get("email"))
+                    .and_then(|v| v.get("subject"))
                     .and_then(|v| v.as_str())
                     .map(str::to_string)
             })
@@ -922,9 +1037,44 @@ impl MessagingService {
                     .and_then(|v| v.as_str())
                     .map(str::to_string)
             })
+            .or_else(|| {
+                row.payload_json
+                    .as_ref()
+                    .and_then(|v| v.get("email"))
+                    .and_then(|v| v.get("text"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
             .unwrap_or_default();
+        let html = row
+            .payload_json
+            .as_ref()
+            .and_then(|v| v.get("email"))
+            .and_then(|v| v.get("html"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let unsubscribe_url = row
+            .payload_json
+            .as_ref()
+            .and_then(|v| {
+                v.get("unsubscribe_url")
+                    .or_else(|| v.pointer("/email/list_unsubscribe"))
+            })
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
 
-        match self.deliver_message(channel, address, &title, &body).await {
+        match self
+            .deliver_message(
+                channel,
+                address,
+                &title,
+                &body,
+                html.as_deref(),
+                unsubscribe_url.as_deref(),
+                intent,
+            )
+            .await
+        {
             Ok(receipt) => {
                 self.campaigns
                     .finish_delivery(
@@ -1314,6 +1464,23 @@ impl MessagePublisher for MessagingService {
                 } else {
                     req.channels.clone()
                 };
+                let intent = req
+                    .category
+                    .unwrap_or(MessageCategory::Announce)
+                    .intent();
+                if let Some(policy) = &self.policy {
+                    policy
+                        .require_signer_for_marketing_email(&channels, intent)
+                        .map_err(ApiError::Invalid)?;
+                    if intent.is_marketing()
+                        && channels.contains(&Channel::Sms)
+                        && !crate::unsubscribe::marketing_sms_window_open(unix_now())
+                    {
+                        return Err(ApiError::Invalid(
+                            "marketing SMS is only allowed 08:00–21:00 Asia/Shanghai".into(),
+                        ));
+                    }
+                }
 
                 // Sync path still resolves up-front so empty audiences fail closed
                 // before a durable campaign row is created.

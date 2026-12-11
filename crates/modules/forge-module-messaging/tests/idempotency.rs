@@ -108,6 +108,7 @@ fn harness_ok() -> NotifyHarness {
         idempotency: store.clone(),
         snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
+        policy: None,
     });
     NotifyHarness { store, svc }
 }
@@ -129,6 +130,7 @@ fn harness_failing_inbox() -> NotifyHarness {
         idempotency: store.clone(),
         snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
+        policy: None,
     });
     NotifyHarness { store, svc }
 }
