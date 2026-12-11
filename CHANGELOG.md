@@ -73,6 +73,12 @@
 
 ### Changed
 
+- Admin messaging deliveries default to masked `address` / `error` on
+  `GET /admin/messaging/deliveries` and CSV export (`address_redacted` /
+  `error_redacted` headers). Escape with `include_address=1` plus
+  `messaging.delivery.pii`. Campaign detail now returns read-time
+  `progress` + derived `truth` (`accepted` / `partial` / `in_flight` /
+  `failed`); no persisted outcome field.
 - Member self-service routes `/member/auth/{me,profile,verification/bind,logout}`
   now require ADR-029 `MemberPrincipal` (Bearer-only middleware). Disabled
   members can no longer call `logout` to revoke their own token (middleware

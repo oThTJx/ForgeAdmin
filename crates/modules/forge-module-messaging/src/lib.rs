@@ -29,9 +29,10 @@ pub use idempotency::{
 };
 // JOB_IDEMPOTENCY_GC is also re-exported for host schedule wiring.
 pub use channels::{
-    mask_address, AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, KindDispatchDirectory, LogEmailTransport, LogSmsTransport,
-    MapRecipientDirectory, RateLimitedEmailTransport, SharedRecipients,
+    mask_address, mask_delivery_address, mask_error, AttrRecipientDirectory,
+    DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport, KindDispatchDirectory,
+    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, RateLimitedEmailTransport,
+    SharedRecipients,
 };
 pub use member_routes::{
     member_routes as messaging_member_routes, MessagingMemberState, SharedPreferences,
@@ -207,6 +208,7 @@ fn permission_codes() -> Vec<&'static str> {
         "messaging.campaign.audience_dept",
         "messaging.campaign.audience_all",
         "messaging.delivery.read",
+        "messaging.delivery.pii",
         "messaging.suppression.manage",
         "messaging.template.read",
         "messaging.template.manage",
@@ -322,10 +324,18 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         ),
         button_seed(
             "ops.messaging.deliveries",
+            "messaging.delivery.pii",
+            "查看投递明文地址",
+            "View delivery PII",
+            1,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.deliveries",
             "messaging.suppression.manage",
             "管理退订名单",
             "Manage suppressions",
-            1,
+            2,
             MODULE_ID,
         ),
         MenuSeed {

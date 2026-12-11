@@ -552,3 +552,174 @@ fn templates_resource_is_audited_and_versioned() {
     assert_eq!(spec.version_field.as_deref(), Some("version"));
     assert!(spec.capabilities.audit);
 }
+
+fn sample_delivery(status: &str) -> DeliveryRecord {
+    DeliveryRecord {
+        id: format!("d-{status}"),
+        campaign_id: Some("c-progress".into()),
+        notification_id: None,
+        user_id: "u1".into(),
+        recipient_kind: "operator".into(),
+        channel: "email".into(),
+        address: Some("alice@example.com".into()),
+        status: status.into(),
+        error: Some("smtp failed for alice@example.com".into()),
+        attempts: 1,
+        updated_at_unix: 100,
+        title: Some("Hi".into()),
+        body: Some("Body".into()),
+        payload_json: None,
+        provider: None,
+        provider_message_id: None,
+        error_class: None,
+        next_attempt_at: None,
+        lease_until: None,
+    }
+}
+
+#[tokio::test]
+async fn campaign_progress_is_in_flight_while_deliveries_are_pending() {
+    let h = harness();
+    h.campaigns
+        .save_campaign(CampaignRecord {
+            id: "c-progress".into(),
+            title: "Progress".into(),
+            body: "Body".into(),
+            level: "info".into(),
+            link: None,
+            audience_kind: "all".into(),
+            audience_json: json!({}),
+            channels_json: json!(["email"]),
+            status: "sending".into(),
+            created_by: Some("u1".into()),
+            created_at_unix: 1,
+            sent_at_unix: None,
+            recipient_kind: "operator".into(),
+            category: "announce".into(),
+            idempotency_key: None,
+            locale: "zh".into(),
+            fanout_cursor: None,
+            snapshot_frozen: false,
+            fanout_attempts: 0,
+            fanout_updated_at: None,
+            sms_template_key: None,
+            sms_params_json: json!({}),
+        })
+        .await
+        .unwrap();
+    h.campaigns
+        .save_delivery(sample_delivery("pending"))
+        .await
+        .unwrap();
+    h.campaigns
+        .save_delivery({
+            let mut row = sample_delivery("sent");
+            row.id = "d-sent".into();
+            row.address = Some("bob@example.com".into());
+            row.error = None;
+            row
+        })
+        .await
+        .unwrap();
+
+    let reader = user_with(&["messaging.campaign.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/campaigns/c-progress",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    assert_eq!(body["truth"], json!("in_flight"));
+    assert_eq!(body["progress"]["pending"], json!(1));
+    assert_eq!(body["progress"]["sent"], json!(1));
+    assert_eq!(body["progress"]["sending"], json!(0));
+}
+
+#[tokio::test]
+async fn deliveries_address_and_error_are_masked_without_pii_permission() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    let row = &body["data"][0];
+    assert_eq!(row["address"], json!("a***@example.com"));
+    assert_ne!(row["error"], json!("smtp failed for alice@example.com"));
+    assert!(!row["error"].as_str().unwrap_or("").contains("alice@example.com"));
+}
+
+#[tokio::test]
+async fn deliveries_address_is_plaintext_with_pii_permission() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read", "messaging.delivery.pii"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries?include_address=1",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    let row = &body["data"][0];
+    assert_eq!(row["address"], json!("alice@example.com"));
+    assert_eq!(row["error"], json!("smtp failed for alice@example.com"));
+}
+
+#[tokio::test]
+async fn export_header_lists_redacted_columns() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries/export",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    let header = csv.lines().next().unwrap();
+    assert!(header.contains("address_redacted"));
+    assert!(header.contains("error_redacted"));
+    assert!(!header.split(',').any(|c| c == "address"));
+    assert!(!csv.contains("alice@example.com"));
+}

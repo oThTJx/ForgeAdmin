@@ -105,6 +105,7 @@ pub struct DeliveryRecord {
 pub struct DeliveryStats {
     pub total: u64,
     pub pending: u64,
+    pub sending: u64,
     pub sent: u64,
     pub failed: u64,
     pub skipped: u64,
@@ -115,13 +116,39 @@ impl DeliveryStats {
     fn record(&mut self, status: &str) {
         self.total += 1;
         match status {
-            "pending" => self.pending += 1,
+            "pending" | "queued" => self.pending += 1,
+            "sending" => self.sending += 1,
             "sent" => self.sent += 1,
             "failed" => self.failed += 1,
             "skipped" => self.skipped += 1,
             "uncertain" => self.uncertain += 1,
             _ => {}
         }
+    }
+
+    /// Read-time delivery truth (never persisted).
+    pub fn truth(self) -> &'static str {
+        if self.pending > 0 || self.sending > 0 {
+            "in_flight"
+        } else if self.failed > 0 && self.sent > 0 {
+            "partial"
+        } else if self.failed > 0 {
+            "failed"
+        } else {
+            "accepted"
+        }
+    }
+
+    /// Progress counters exposed on campaign detail (computed at read time).
+    pub fn progress_json(self) -> serde_json::Value {
+        serde_json::json!({
+            "pending": self.pending,
+            "sending": self.sending,
+            "sent": self.sent,
+            "failed": self.failed,
+            "skipped": self.skipped,
+            "uncertain": self.uncertain,
+        })
     }
 }
 
@@ -1481,7 +1508,8 @@ mod pg {
             campaign_id: Option<&'a str>,
         ) -> CampaignFuture<'a, DeliveryStats> {
             Box::pin(async move {
-                let (total, pending, sent, failed, skipped, uncertain): (
+                let (total, pending, sending, sent, failed, skipped, uncertain): (
+                    i64,
                     i64,
                     i64,
                     i64,
@@ -1490,7 +1518,8 @@ mod pg {
                     i64,
                 ) = sqlx::query_as(
                     "SELECT COUNT(*),
-                                COUNT(*) FILTER (WHERE status = 'pending'),
+                                COUNT(*) FILTER (WHERE status IN ('pending', 'queued')),
+                                COUNT(*) FILTER (WHERE status = 'sending'),
                                 COUNT(*) FILTER (WHERE status = 'sent'),
                                 COUNT(*) FILTER (WHERE status = 'failed'),
                                 COUNT(*) FILTER (WHERE status = 'skipped'),
@@ -1505,6 +1534,7 @@ mod pg {
                 Ok(DeliveryStats {
                     total: total.max(0) as u64,
                     pending: pending.max(0) as u64,
+                    sending: sending.max(0) as u64,
                     sent: sent.max(0) as u64,
                     failed: failed.max(0) as u64,
                     skipped: skipped.max(0) as u64,
@@ -1526,10 +1556,11 @@ mod pg {
                 if campaign_ids.is_empty() {
                     return Ok(out);
                 }
-                let rows: Vec<(String, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+                let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
                     "SELECT campaign_id,
                             COUNT(*),
-                            COUNT(*) FILTER (WHERE status = 'pending'),
+                            COUNT(*) FILTER (WHERE status IN ('pending', 'queued')),
+                            COUNT(*) FILTER (WHERE status = 'sending'),
                             COUNT(*) FILTER (WHERE status = 'sent'),
                             COUNT(*) FILTER (WHERE status = 'failed'),
                             COUNT(*) FILTER (WHERE status = 'skipped'),
@@ -1542,12 +1573,13 @@ mod pg {
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
-                for (id, total, pending, sent, failed, skipped, uncertain) in rows {
+                for (id, total, pending, sending, sent, failed, skipped, uncertain) in rows {
                     out.insert(
                         id,
                         DeliveryStats {
                             total: total.max(0) as u64,
                             pending: pending.max(0) as u64,
+                            sending: sending.max(0) as u64,
                             sent: sent.max(0) as u64,
                             failed: failed.max(0) as u64,
                             skipped: skipped.max(0) as u64,

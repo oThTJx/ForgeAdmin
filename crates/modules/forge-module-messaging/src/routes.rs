@@ -1,6 +1,7 @@
 //! Inbox + campaign HTTP routes.
 
-use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter};
+use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter, DeliveryRecord};
+use crate::channels::{mask_delivery_address, mask_error};
 use crate::inbox::{InboxFilter, InboxStore};
 use crate::render::render_template;
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
@@ -686,7 +687,33 @@ async fn get_campaign(
         .delivery_stats(Some(&id))
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": row, "stats": stats })))
+    Ok(Json(json!({
+        "data": row,
+        "stats": stats,
+        "progress": stats.progress_json(),
+        "truth": stats.truth(),
+    })))
+}
+
+fn want_plaintext_pii(user: &CurrentUser, params: &BTreeMap<String, String>) -> bool {
+    matches!(params.get("include_address").map(String::as_str), Some("1" | "true"))
+        && has_perm(user, "messaging.delivery.pii")
+}
+
+fn delivery_json(row: &DeliveryRecord, plaintext: bool) -> Value {
+    let mut value = serde_json::to_value(row).unwrap_or_else(|_| json!({}));
+    if plaintext {
+        return value;
+    }
+    if let Some(object) = value.as_object_mut() {
+        if let Some(address) = row.address.as_deref() {
+            object.insert("address".into(), json!(mask_delivery_address(address)));
+        }
+        if let Some(error) = row.error.as_deref() {
+            object.insert("error".into(), json!(mask_error(error)));
+        }
+    }
+    value
 }
 
 async fn list_deliveries(
@@ -711,8 +738,10 @@ async fn list_deliveries(
         .list_deliveries(filter)
         .await
         .map_err(WebError::Internal)?;
+    let plaintext = want_plaintext_pii(&user, &params);
+    let data: Vec<Value> = rows.iter().map(|row| delivery_json(row, plaintext)).collect();
     Ok(Json(
-        json!({ "data": rows, "total": total, "stats": stats }),
+        json!({ "data": data, "total": total, "stats": stats }),
     ))
 }
 
@@ -818,20 +847,42 @@ fn csv_escape(raw: &str) -> String {
     }
 }
 
-fn deliveries_to_csv(rows: &[crate::campaign::DeliveryRecord]) -> String {
-    let mut out = String::from(
-        "id,campaign_id,user_id,channel,address,status,error,attempts,updated_at_unix\n",
-    );
+fn deliveries_to_csv(rows: &[DeliveryRecord], plaintext: bool) -> String {
+    // When masked, header names themselves list the redacted columns.
+    let header = if plaintext {
+        "id,campaign_id,user_id,channel,address,status,error,attempts,updated_at_unix\n"
+    } else {
+        "id,campaign_id,user_id,channel,address_redacted,status,error_redacted,attempts,updated_at_unix\n"
+    };
+    let mut out = String::from(header);
     for row in rows {
+        let address = row.address.as_deref().unwrap_or("");
+        let error = row.error.as_deref().unwrap_or("");
+        let (address_out, error_out) = if plaintext {
+            (address.to_string(), error.to_string())
+        } else {
+            (
+                if address.is_empty() {
+                    String::new()
+                } else {
+                    mask_delivery_address(address)
+                },
+                if error.is_empty() {
+                    String::new()
+                } else {
+                    mask_error(error)
+                },
+            )
+        };
         out.push_str(&format!(
             "{},{},{},{},{},{},{},{},{}\n",
             csv_escape(&row.id),
             csv_escape(row.campaign_id.as_deref().unwrap_or("")),
             csv_escape(&row.user_id),
             csv_escape(&row.channel),
-            csv_escape(row.address.as_deref().unwrap_or("")),
+            csv_escape(&address_out),
             csv_escape(&row.status),
-            csv_escape(row.error.as_deref().unwrap_or("")),
+            csv_escape(&error_out),
             row.attempts,
             row.updated_at_unix,
         ));
@@ -858,7 +909,8 @@ async fn export_deliveries(
         .await
         .map_err(WebError::Internal)?;
     let row_count = rows.len();
-    let csv = deliveries_to_csv(&rows);
+    let plaintext = want_plaintext_pii(&user, &params);
+    let csv = deliveries_to_csv(&rows, plaintext);
     let _ = audit
         .append(AuditEntry::new(
             Some(user.user.id.clone()),
@@ -870,6 +922,7 @@ async fn export_deliveries(
                 "rows": row_count,
                 "campaign_id": params.get("campaign_id"),
                 "status": params.get("status"),
+                "include_address": plaintext,
             })),
         ))
         .await;
