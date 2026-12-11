@@ -73,6 +73,10 @@
 
 ### Changed
 
+- Member self-service routes `/member/auth/{me,profile,verification/bind,logout}`
+  now require ADR-029 `MemberPrincipal` (Bearer-only middleware). Disabled
+  members can no longer call `logout` to revoke their own token (middleware
+  returns empty-body 401 before the handler).
 - Upload policies are Admin-managed (global boundary + named purpose policies,
   format catalog, content inspection). Deployment envelopes are
   `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` and

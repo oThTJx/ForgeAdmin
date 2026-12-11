@@ -10,14 +10,15 @@ pub mod verification_service;
 mod pg_store;
 
 pub use auth::{
-    assert_member_active, protected_routes as member_protected_routes,
-    public_routes as member_public_routes, ClientAddressResolver, DefaultClientAddressResolver,
-    MemberProtectedState, MemberPublicState,
+    assert_member_active, authenticated_routes as member_authenticated_routes,
+    protected_routes as member_protected_routes, public_routes as member_public_routes,
+    ClientAddressResolver, DefaultClientAddressResolver, MemberAuthHttpState,
+    MemberProtectedState, MemberPublicState, MembersSessionResolver,
 };
 pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
     oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore, SharedMembers,
-    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
+    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot, DevWeChatLogin,
 };
 pub use verification_service::{
     VerificationSendResult, VerificationService, VerificationServiceError, VerificationServiceSlot,
@@ -115,6 +116,11 @@ impl MemberModule {
             .provides("member.auth")
             .provides("payer.auth")
             .requires("integrations.vault")
+    }
+
+    /// Build the ADR-029 session resolver for host `member_session_required`.
+    pub fn resolver(members: SharedMembers) -> Arc<dyn forge_auth::MemberSessionResolver> {
+        Arc::new(MembersSessionResolver::new(members))
     }
 }
 

@@ -868,21 +868,30 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 },
             );
     #[cfg(feature = "member")]
-    let (member_public, member_protected) = match member_route_parts {
-        Some((members, wechat, verification, client_address)) => (
-            Some(forge_module_member::MemberPublicState {
-                members: members.clone(),
-                wechat,
-                verification,
-                client_address,
-            }),
-            Some(forge_module_member::MemberProtectedState {
-                members,
-                audit: audit.clone(),
-            }),
-        ),
-        None => (None, None),
-    };
+    let (member_public, member_authenticated, member_protected, member_auth) =
+        match member_route_parts {
+            Some((members, wechat, verification, client_address)) => (
+                Some(forge_module_member::MemberPublicState {
+                    members: members.clone(),
+                    wechat,
+                    verification: verification.clone(),
+                    client_address: client_address.clone(),
+                }),
+                Some(forge_module_member::MemberAuthHttpState {
+                    members: members.clone(),
+                    verification,
+                    client_address,
+                }),
+                Some(forge_module_member::MemberProtectedState {
+                    members: members.clone(),
+                    audit: audit.clone(),
+                }),
+                Some(forge_auth::MemberAuthState {
+                    resolver: forge_module_member::MemberModule::resolver(members),
+                }),
+            ),
+            None => (None, None, None, None),
+        };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
     let objects = object_registry.facade();
@@ -941,6 +950,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             #[cfg(feature = "member")]
             member_public,
             #[cfg(feature = "member")]
+            member_authenticated,
+            #[cfg(feature = "member")]
             member_protected,
             #[cfg(feature = "mcp-http")]
             mcp: Some(crate::http::mcp::McpHttpState {
@@ -962,7 +973,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         protected_catalog: mounted.protected_catalog,
         member_routes: mounted.member,
         member_catalog: mounted.member_catalog,
-        // Task 4 wires MemberSessionResolver; empty member_routes OK without it.
+        #[cfg(feature = "member")]
+        member_auth,
+        #[cfg(not(feature = "member"))]
         member_auth: None,
         objects,
         job_queue: shared_job_queue,
