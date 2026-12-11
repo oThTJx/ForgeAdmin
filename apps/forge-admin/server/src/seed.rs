@@ -9,6 +9,7 @@
 use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
 use forge_kernel::core::AttrMap;
 use forge_module_messaging::{InboxFilter, InboxRecord, InboxStore};
+use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
 use forge_module_system::{
     CatalogStore, DataScope, DeptRecord, RoleRecord, RoleStatus, UserProfileExtra, SCOPE_ATTR,
@@ -244,14 +245,14 @@ async fn ensure_welcome_message(inbox: Option<&dyn InboxStore>) -> Result<(), St
     // when `AdminSeeder` v2 re-runs.
     let (existing, _, _) = store
         .page(
-            ADMIN_USER_ID,
+            &Recipient::operator(ADMIN_USER_ID),
             InboxFilter::page(0, 1).with_search(WELCOME_TITLE),
         )
         .await?;
     if !existing.is_empty() {
         return Ok(());
     }
-    let mut record = InboxRecord::new(ADMIN_USER_ID, WELCOME_TITLE, WELCOME_BODY, now_unix())
+    let mut record = InboxRecord::new(&Recipient::operator(ADMIN_USER_ID), WELCOME_TITLE, WELCOME_BODY, now_unix())
         .with_level("success")
         .with_link("/");
     record.source_module = Some(WELCOME_SOURCE.into());
@@ -676,7 +677,7 @@ mod tests {
         .await
         .expect("first seed");
         let (rows, total, _) = inbox
-            .page(ADMIN_USER_ID, InboxFilter::page(0, 10))
+            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
             .await
             .unwrap();
         assert_eq!(total, 1, "one welcome notice");
@@ -686,7 +687,7 @@ mod tests {
         // The operator reads it, then `AdminSeeder` v2 re-runs on the next boot:
         // an unread count of zero must not be read as "no welcome message yet".
         inbox
-            .mark_all_read(ADMIN_USER_ID, now_unix())
+            .mark_all_read(&Recipient::operator(ADMIN_USER_ID), now_unix())
             .await
             .unwrap();
         seed_admin(
@@ -699,7 +700,7 @@ mod tests {
         .await
         .expect("re-run");
         let (_, total, unread) = inbox
-            .page(ADMIN_USER_ID, InboxFilter::page(0, 10))
+            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
             .await
             .unwrap();
         assert_eq!(total, 1, "re-run must not duplicate the welcome notice");
@@ -709,7 +710,7 @@ mod tests {
         let legacy_inbox = MemoryInboxStore::new();
         legacy_inbox
             .create(InboxRecord::new(
-                ADMIN_USER_ID,
+                &Recipient::operator(ADMIN_USER_ID),
                 WELCOME_TITLE,
                 WELCOME_BODY,
                 now_unix(),
@@ -726,7 +727,7 @@ mod tests {
         .await
         .expect("legacy inbox seed");
         let (_, total, _) = legacy_inbox
-            .page(ADMIN_USER_ID, InboxFilter::page(0, 10))
+            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
             .await
             .unwrap();
         assert_eq!(total, 1, "a legacy welcome row is not duplicated either");

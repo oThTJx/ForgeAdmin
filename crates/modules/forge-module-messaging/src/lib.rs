@@ -18,9 +18,8 @@ mod unsubscribe;
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
     CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
-    SCHEMA_SQL_V9,
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
-    SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5,
+    SCHEMA_SQL, SCHEMA_SQL_V11, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5, SCHEMA_SQL_V9,
 };
 pub use idempotency::{
     payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, JOB_IDEMPOTENCY_GC,
@@ -37,8 +36,8 @@ pub use inbox::{
     InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
 };
 pub use publisher::{
-    deterministic_delivery_id, deterministic_inbox_id, MessagingService, MessagingServiceDeps,
-    FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
+    delivery_scope_key, deterministic_delivery_id, deterministic_inbox_id, MessagingService,
+    MessagingServiceDeps, FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
 };
 pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
@@ -58,7 +57,7 @@ pub use suppress::{
 };
 pub use unsubscribe::{
     marketing_sms_window_open, next_marketing_sms_open, Decision, MemoryOptoutStore,
-    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner,
+    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner, SCHEMA_SQL_V12,
 };
 
 #[cfg(feature = "postgres")]
@@ -181,6 +180,8 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(8, "messaging-templates", SCHEMA_SQL_V8),
         MigrationFragment::new(9, "messaging-campaign-sms-mapping", SCHEMA_SQL_V9),
         MigrationFragment::new(10, "messaging-templates-bootstrap", schema_sql_v10()),
+        MigrationFragment::new(11, "messaging-recipient-kind", SCHEMA_SQL_V11),
+        MigrationFragment::new(12, "messaging-optouts-recipient-kind", SCHEMA_SQL_V12),
     ]
 }
 

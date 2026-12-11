@@ -2,7 +2,7 @@ use base64::Engine;
 use forge_module_messaging::{
     Decision, MemoryOptoutStore, MessagingPolicy, UnsubscribeSigner,
 };
-use forge_module_messaging_api::{Channel, MessageIntent};
+use forge_module_messaging_api::{RecipientKind, Channel, MessageIntent};
 use std::sync::Arc;
 
 #[test]
@@ -38,14 +38,14 @@ impl Harness {
     async fn optout(&self, user_id: &str, channel: Channel) {
         self.policy
             .optouts
-            .put(user_id, channel, "unsubscribe", unix_now())
+            .put(RecipientKind::Operator, user_id, channel, "unsubscribe", unix_now())
             .await
             .unwrap();
     }
 
     async fn decide(&self, user_id: &str, channel: Channel, intent: MessageIntent) -> Decision {
         self.policy
-            .policy_check(channel, user_id, "addr@example.com", intent, self.policy.clock())
+            .policy_check(channel, RecipientKind::Operator, user_id, "addr@example.com", intent, self.policy.clock())
             .await
             .unwrap()
     }

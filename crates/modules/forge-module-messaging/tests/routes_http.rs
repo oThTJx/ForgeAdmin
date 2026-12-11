@@ -15,7 +15,7 @@ use forge_module_messaging::{
     MemoryOptoutStore, MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
     StaticAudienceResolver, TemplateService, TestSendLimiter,
 };
-use forge_module_messaging_api::MessagePublisher;
+use forge_module_messaging_api::{MessagePublisher, Recipient};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -175,8 +175,8 @@ async fn inbox_requires_auth_and_read_permission() {
 #[tokio::test]
 async fn inbox_delete_requires_manage_and_is_self_scoped() {
     let h = harness();
-    let mine = InboxRecord::new("u1", "mine", "body", 10);
-    let their = InboxRecord::new("u2", "theirs", "body", 11);
+    let mine = InboxRecord::new(&Recipient::operator("u1"), "mine", "body", 10);
+    let their = InboxRecord::new(&Recipient::operator("u2"), "theirs", "body", 11);
     let mine_id = mine.id.clone();
     let their_id = their.id.clone();
     h.inbox.create(mine).await.unwrap();
@@ -225,13 +225,13 @@ async fn inbox_delete_requires_manage_and_is_self_scoped() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (mine_rows, _, _) = h
         .inbox
-        .page("u1", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert!(mine_rows.is_empty());
     let (their_rows, _, _) = h
         .inbox
-        .page("u2", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u2"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert_eq!(their_rows.len(), 1);
@@ -240,12 +240,12 @@ async fn inbox_delete_requires_manage_and_is_self_scoped() {
 #[tokio::test]
 async fn inbox_clear_read_keeps_unread() {
     let h = harness();
-    let unread = InboxRecord::new("u1", "unread", "body", 10);
-    let read = InboxRecord::new("u1", "read", "body", 11);
+    let unread = InboxRecord::new(&Recipient::operator("u1"), "unread", "body", 10);
+    let read = InboxRecord::new(&Recipient::operator("u1"), "read", "body", 11);
     let read_id = read.id.clone();
     h.inbox.create(unread).await.unwrap();
     h.inbox.create(read).await.unwrap();
-    h.inbox.mark_read("u1", &[read_id], 20).await.unwrap();
+    h.inbox.mark_read(&Recipient::operator("u1"), &[read_id], 20).await.unwrap();
 
     let manager = user_with(&["messaging.inbox.read", "messaging.inbox.manage"]);
     let res = h
@@ -263,7 +263,7 @@ async fn inbox_clear_read_keeps_unread() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (rows, total, _) = h
         .inbox
-        .page("u1", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert_eq!(total, 1);
@@ -311,6 +311,7 @@ async fn retry_writes_an_audit_entry() {
             campaign_id: Some("c1".into()),
             notification_id: None,
             user_id: "u1".into(),
+            recipient_kind: "operator".into(),
             channel: "email".into(),
             address: Some("u1@example.com".into()),
             status: "failed".into(),
@@ -367,6 +368,7 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
             created_by: Some("u2".into()),
             created_at_unix: 1,
             sent_at_unix: None,
+            recipient_kind: "operator".into(),
             category: "announce".into(),
             idempotency_key: None,
             locale: "zh".into(),

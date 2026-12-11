@@ -32,6 +32,9 @@ pub struct CampaignRecord {
     pub created_by: Option<String>,
     pub created_at_unix: u64,
     pub sent_at_unix: Option<u64>,
+    /// Audience identity namespace for this campaign (operator | member).
+    #[serde(default = "default_operator_kind")]
+    pub recipient_kind: String,
     /// Inbox category the fan-out lands in (system / security / ops / biz / announce).
     #[serde(default = "default_campaign_category")]
     pub category: String,
@@ -59,12 +62,18 @@ pub struct CampaignRecord {
     pub sms_params_json: Value,
 }
 
+fn default_operator_kind() -> String {
+    "operator".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeliveryRecord {
     pub id: String,
     pub campaign_id: Option<String>,
     pub notification_id: Option<String>,
     pub user_id: String,
+    #[serde(default = "default_operator_kind")]
+    pub recipient_kind: String,
     pub channel: String,
     pub address: Option<String>,
     pub status: String,
@@ -927,6 +936,27 @@ ALTER TABLE messaging_campaigns
     ADD COLUMN IF NOT EXISTS sms_params_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 "#;
 
+/// Ledger fragment v11 — recipient_kind on campaigns / recipients / deliveries.
+pub const SCHEMA_SQL_V11: &str = r#"
+ALTER TABLE messaging_campaigns
+    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
+ALTER TABLE messaging_campaign_recipients
+    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
+ALTER TABLE messaging_campaign_recipients
+    DROP CONSTRAINT IF EXISTS messaging_campaign_recipients_pkey;
+ALTER TABLE messaging_campaign_recipients
+    ADD PRIMARY KEY (campaign_id, recipient_kind, user_id);
+
+ALTER TABLE messaging_deliveries
+    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
+DROP INDEX IF EXISTS messaging_deliveries_scope_idx;
+CREATE UNIQUE INDEX messaging_deliveries_scope_idx
+    ON messaging_deliveries (campaign_id, recipient_kind, user_id, channel)
+    WHERE campaign_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messaging_deliveries_kind_status_idx
+    ON messaging_deliveries (recipient_kind, campaign_id, status);
+"#;
+
 #[cfg(feature = "postgres")]
 pub use pg::{PgCampaignStore, PgRecipientSnapshotStore};
 
@@ -967,8 +997,9 @@ mod pg {
 
     const CAMP_SELECT: &str = "SELECT id, title, body, level, link, audience_kind, audience_json,
                             channels_json, status, created_by, created_at, sent_at,
-                            idempotency_key, category, locale, fanout_cursor, snapshot_frozen,
-                            fanout_attempts, fanout_updated_at, sms_template_key, sms_params_json
+                            recipient_kind, idempotency_key, category, locale, fanout_cursor,
+                            snapshot_frozen, fanout_attempts, fanout_updated_at,
+                            sms_template_key, sms_params_json
                      FROM messaging_campaigns";
 
     #[derive(sqlx::FromRow)]
@@ -985,6 +1016,7 @@ mod pg {
         created_by: Option<String>,
         created_at: i64,
         sent_at: Option<i64>,
+        recipient_kind: String,
         idempotency_key: Option<String>,
         category: String,
         locale: String,
@@ -1010,6 +1042,7 @@ mod pg {
             created_by: r.created_by,
             created_at_unix: r.created_at.max(0) as u64,
             sent_at_unix: r.sent_at.map(|v| v.max(0) as u64),
+            recipient_kind: r.recipient_kind,
             idempotency_key: r.idempotency_key,
             category: r.category,
             locale: r.locale,
@@ -1022,9 +1055,10 @@ mod pg {
         }
     }
 
-    const DEL_SELECT: &str = "SELECT id, campaign_id, notification_id, user_id, channel, address,
-                            status, error, attempts, updated_at, title, body, payload_json,
-                            provider, provider_message_id, error_class, next_attempt_at, lease_until
+    const DEL_SELECT: &str = "SELECT id, campaign_id, notification_id, user_id, recipient_kind,
+                            channel, address, status, error, attempts, updated_at, title, body,
+                            payload_json, provider, provider_message_id, error_class,
+                            next_attempt_at, lease_until
                      FROM messaging_deliveries";
 
     #[derive(sqlx::FromRow)]
@@ -1033,6 +1067,7 @@ mod pg {
         campaign_id: Option<String>,
         notification_id: Option<String>,
         user_id: String,
+        recipient_kind: String,
         channel: String,
         address: Option<String>,
         status: String,
@@ -1055,6 +1090,7 @@ mod pg {
             campaign_id: r.campaign_id,
             notification_id: r.notification_id,
             user_id: r.user_id,
+            recipient_kind: r.recipient_kind,
             channel: r.channel,
             address: r.address,
             status: r.status,
@@ -1082,8 +1118,9 @@ mod pg {
                 let mut inserted = 0u64;
                 for user_id in user_ids {
                     let result = sqlx::query(
-                        "INSERT INTO messaging_campaign_recipients (campaign_id, user_id)
-                         VALUES ($1, $2)
+                        "INSERT INTO messaging_campaign_recipients
+                           (campaign_id, recipient_kind, user_id)
+                         VALUES ($1, 'operator', $2)
                          ON CONFLICT DO NOTHING",
                     )
                     .bind(campaign_id)
@@ -1140,10 +1177,10 @@ mod pg {
                 sqlx::query(
                     "INSERT INTO messaging_campaigns
                        (id, title, body, level, link, audience_kind, audience_json,
-                        channels_json, status, created_by, created_at, sent_at,
+                        channels_json, status, created_by, created_at, sent_at, recipient_kind,
                         idempotency_key, category, locale, fanout_cursor, snapshot_frozen,
                         fanout_attempts, fanout_updated_at, sms_template_key, sms_params_json)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
                      ON CONFLICT (id) DO UPDATE SET
                        title = EXCLUDED.title,
                        body = EXCLUDED.body,
@@ -1154,6 +1191,7 @@ mod pg {
                        channels_json = EXCLUDED.channels_json,
                        status = EXCLUDED.status,
                        sent_at = EXCLUDED.sent_at,
+                       recipient_kind = EXCLUDED.recipient_kind,
                        category = EXCLUDED.category,
                        locale = EXCLUDED.locale,
                        fanout_cursor = EXCLUDED.fanout_cursor,
@@ -1176,6 +1214,7 @@ mod pg {
                 .bind(&row.created_by)
                 .bind(row.created_at_unix as i64)
                 .bind(row.sent_at_unix.map(|v| v as i64))
+                .bind(&row.recipient_kind)
                 .bind(&row.idempotency_key)
                 .bind(&row.category)
                 .bind(&row.locale)
@@ -1268,14 +1307,15 @@ mod pg {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO messaging_deliveries
-                       (id, campaign_id, notification_id, user_id, channel, address,
+                       (id, campaign_id, notification_id, user_id, recipient_kind, channel, address,
                         status, error, attempts, updated_at, title, body, payload_json,
                         provider, provider_message_id, error_class, next_attempt_at, lease_until)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                      ON CONFLICT (id) DO UPDATE SET
                        campaign_id = EXCLUDED.campaign_id,
                        notification_id = EXCLUDED.notification_id,
                        user_id = EXCLUDED.user_id,
+                       recipient_kind = EXCLUDED.recipient_kind,
                        channel = EXCLUDED.channel,
                        address = EXCLUDED.address,
                        status = EXCLUDED.status,
@@ -1295,6 +1335,7 @@ mod pg {
                 .bind(&row.campaign_id)
                 .bind(&row.notification_id)
                 .bind(&row.user_id)
+                .bind(&row.recipient_kind)
                 .bind(&row.channel)
                 .bind(&row.address)
                 .bind(&row.status)
@@ -1525,16 +1566,17 @@ mod pg {
             Box::pin(async move {
                 let result = sqlx::query(
                     "INSERT INTO messaging_deliveries
-                       (id, campaign_id, notification_id, user_id, channel, address,
+                       (id, campaign_id, notification_id, user_id, recipient_kind, channel, address,
                         status, error, attempts, updated_at, title, body, payload_json,
                         provider, provider_message_id, error_class, next_attempt_at, lease_until)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                      ON CONFLICT DO NOTHING",
                 )
                 .bind(&row.id)
                 .bind(&row.campaign_id)
                 .bind(&row.notification_id)
                 .bind(&row.user_id)
+                .bind(&row.recipient_kind)
                 .bind(&row.channel)
                 .bind(&row.address)
                 .bind(&row.status)

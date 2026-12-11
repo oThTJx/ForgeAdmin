@@ -57,6 +57,7 @@ fn campaign(category: MessageCategory, title: &str, body: &str) -> CampaignRecor
         created_by: None,
         created_at_unix: 1,
         sent_at_unix: None,
+        recipient_kind: "operator".into(),
         category: category.as_str().into(),
         idempotency_key: None,
         locale: "zh".into(),

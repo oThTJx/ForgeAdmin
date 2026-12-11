@@ -14,7 +14,8 @@ use forge_module_messaging::{
     RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, Recipient,
+    RecipientContact,
 };
 
 fn ctx() -> ModuleContext {
@@ -101,7 +102,7 @@ impl Harness {
             let uid = format!("u{i:03}");
             let (page, _, _) = self
                 .inbox
-                .page(&uid, InboxFilter::page(0, 20))
+                .page(&Recipient::operator(&uid), InboxFilter::page(0, 20))
                 .await
                 .unwrap();
             total += page
@@ -260,6 +261,6 @@ async fn sync_path_without_queue_still_completes() {
         .await
         .unwrap();
     assert_eq!(campaigns.get_campaign(&id).await.unwrap().unwrap().status, "sent");
-    let (page, _, _) = inbox.page("a", InboxFilter::page(0, 10)).await.unwrap();
+    let (page, _, _) = inbox.page(&Recipient::operator("a"), InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(page.len(), 1);
 }

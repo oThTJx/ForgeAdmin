@@ -24,8 +24,8 @@ use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
     MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-    RecipientDirectory, RetryOutcome, SendError, SendErrorClass, SenderInfo, SmsMessage,
-    SmsTransport,
+    Recipient, RecipientDirectory, RecipientKind, RetryOutcome, SendError, SendErrorClass,
+    SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -40,10 +40,31 @@ pub const FANOUT_PAGE_SIZE: u64 = 250;
 pub const MAX_SNAPSHOT_RECIPIENTS: usize = 50_000;
 const PREVIEW_SAMPLE: usize = 10;
 
+/// Scope key distinguishing operator vs member deliveries for the same id string.
+pub fn delivery_scope_key(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+) -> String {
+    format!("{}\0{}\0{}", kind.as_str(), campaign_id, recipient_id)
+}
+
 /// Stable inbox id so fan-out chunk replays never duplicate rows.
-pub fn deterministic_inbox_id(campaign_id: &str, user_id: &str) -> String {
+pub fn deterministic_inbox_id(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+) -> String {
     use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(format!("inbox|{campaign_id}|{user_id}").as_bytes());
+    let digest = Sha256::digest(
+        format!(
+            "campaign\0{}\0{}\0{}",
+            kind.as_str(),
+            campaign_id,
+            recipient_id
+        )
+        .as_bytes(),
+    );
     format!(
         "n{}",
         digest
@@ -54,11 +75,24 @@ pub fn deterministic_inbox_id(campaign_id: &str, user_id: &str) -> String {
     )
 }
 
-/// Stable delivery id for `(campaign, user, channel)` scope inserts.
-pub fn deterministic_delivery_id(campaign_id: &str, user_id: &str, channel: &str) -> String {
+/// Stable delivery id for `(campaign, kind, user, channel)` scope inserts.
+pub fn deterministic_delivery_id(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+    channel: &str,
+) -> String {
     use sha2::{Digest, Sha256};
-    let digest =
-        Sha256::digest(format!("delivery|{campaign_id}|{user_id}|{channel}").as_bytes());
+    let digest = Sha256::digest(
+        format!(
+            "delivery\0{}\0{}\0{}\0{}",
+            kind.as_str(),
+            campaign_id,
+            recipient_id,
+            channel
+        )
+        .as_bytes(),
+    );
     format!(
         "d{}",
         digest
@@ -217,6 +251,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: "operator".into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -245,6 +280,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: "operator".into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -284,6 +320,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: "operator".into(),
                     channel: channel_name(ch).into(),
                     address: Some(address),
                     status: "skipped".into(),
@@ -310,6 +347,7 @@ impl MessagingService {
                 campaign_id,
                 notification_id,
                 user_id: user_id.into(),
+                recipient_kind: "operator".into(),
                 channel: channel_name(ch).into(),
                 address: Some(address.clone()),
                 status: "pending".into(),
@@ -552,6 +590,7 @@ impl MessagingService {
             created_by,
             created_at_unix: now,
             sent_at_unix: None,
+            recipient_kind: "operator".into(),
             category: req
                 .category
                 .unwrap_or(MessageCategory::Announce)
@@ -806,8 +845,9 @@ impl MessagingService {
             let mut note_id = None;
             if channels.contains(&Channel::InApp) {
                 let row = InboxRecord {
-                    id: deterministic_inbox_id(campaign_id, user_id),
+                    id: deterministic_inbox_id(RecipientKind::Operator, campaign_id, user_id),
                     user_id: user_id.clone(),
+                    recipient_kind: "operator".into(),
                     title: camp.title.clone(),
                     body: camp.body.clone(),
                     level: camp.level.clone(),
@@ -841,7 +881,7 @@ impl MessagingService {
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                 let address = self.resolve_address(ch, user_id).await?;
                 let channel = channel_name(ch);
-                let delivery_id = deterministic_delivery_id(campaign_id, user_id, channel);
+                let delivery_id = deterministic_delivery_id(RecipientKind::Operator, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
                     self.policy.as_ref().and_then(|p| {
@@ -934,6 +974,7 @@ impl MessagingService {
                         campaign_id: Some(campaign_id.to_string()),
                         notification_id: note_id.clone(),
                         user_id: user_id.clone(),
+                        recipient_kind: "operator".into(),
                         channel: channel.into(),
                         address: address.clone(),
                         status: "pending".into(),
@@ -1146,7 +1187,7 @@ impl MessagingService {
         let started = std::time::Instant::now();
         if let Some(policy) = &self.policy {
             match policy
-                .policy_check(channel, &row.user_id, address, intent, now)
+                .policy_check(channel, RecipientKind::Operator, &row.user_id, address, intent, now)
                 .await
                 .map_err(ApiError::Internal)?
             {
@@ -1472,8 +1513,9 @@ impl MessagingService {
                 let mut note_id = None;
                 if channels.contains(&Channel::InApp) {
                     let row = InboxRecord {
-                        id: deterministic_inbox_id(campaign_id, user_id),
+                        id: deterministic_inbox_id(RecipientKind::Operator, campaign_id, user_id),
                         user_id: user_id.clone(),
+                        recipient_kind: "operator".into(),
                         title: req.title.clone(),
                         body: req.body.clone(),
                         level: req.level.clone(),
@@ -1556,7 +1598,7 @@ impl MessagePublisher for MessagingService {
             // Generate the inbox id before claiming so commit can record it.
             let mut inbox_row = None;
             if channels.contains(&Channel::InApp) {
-                let mut row = InboxRecord::new(&req.user_id, &req.title, &req.body, now);
+                let mut row = InboxRecord::new(&Recipient::operator(&req.user_id), &req.title, &req.body, now);
                 row.level = req.level.clone();
                 row.link = req.link.clone();
                 row.category = req

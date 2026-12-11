@@ -16,7 +16,7 @@ use forge_auth::{unix_now, CurrentUser};
 use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
-    NotifyRequest,
+    NotifyRequest, Recipient, RecipientKind,
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -149,11 +149,11 @@ async fn list_inbox(
         filter = filter.with_search(q);
     }
     let (rows, total, unread) = store
-        .page(&user.user.id, filter)
+        .page(&Recipient::operator(&user.user.id), filter)
         .await
         .map_err(WebError::Internal)?;
     let categories = store
-        .category_counts(&user.user.id)
+        .category_counts(&Recipient::operator(&user.user.id))
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
@@ -172,7 +172,7 @@ async fn delete_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let deleted = store
-        .delete(&user.user.id, &input.ids)
+        .delete(&Recipient::operator(&user.user.id), &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -184,7 +184,7 @@ async fn clear_read_inbox(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.manage")?;
     let deleted = store
-        .clear_read(&user.user.id)
+        .clear_read(&Recipient::operator(&user.user.id))
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -202,7 +202,7 @@ async fn mark_read(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_read(&user.user.id, &input.ids, unix_now())
+        .mark_read(&Recipient::operator(&user.user.id), &input.ids, unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -215,7 +215,7 @@ async fn mark_unread(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_unread(&user.user.id, &input.ids)
+        .mark_unread(&Recipient::operator(&user.user.id), &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -240,7 +240,7 @@ async fn assign_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let updated = store
-        .assign(&user.user.id, &input.ids, input.user_id.trim())
+        .assign(&Recipient::operator(&user.user.id), &input.ids, &Recipient::operator(input.user_id.trim()))
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -252,7 +252,7 @@ async fn read_all(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_all_read(&user.user.id, unix_now())
+        .mark_all_read(&Recipient::operator(&user.user.id), unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -1173,7 +1173,7 @@ async fn revoke_optout(
         }
     };
     let removed = optouts
-        .revoke(&user_id, channel)
+        .revoke(RecipientKind::Operator, &user_id, channel)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "ok": true, "removed": removed })))
@@ -1284,7 +1284,7 @@ async fn unsubscribe_post(
     let now = unix_now();
     state
         .optouts
-        .put(&claims.user_id, claims.channel, "unsubscribe", now)
+        .put(RecipientKind::Operator, &claims.user_id, claims.channel, "unsubscribe", now)
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(

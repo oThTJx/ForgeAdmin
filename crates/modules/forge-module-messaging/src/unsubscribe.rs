@@ -1,6 +1,6 @@
 //! Signed unsubscribe tokens, opt-out store, and consent / quiet-hour policy.
 
-use forge_module_messaging_api::{Channel, MessageIntent};
+use forge_module_messaging_api::{Channel, MessageIntent, RecipientKind};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -8,6 +8,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Ledger fragment v12 — recipient_kind on optouts.
+pub const SCHEMA_SQL_V12: &str = r#"
+ALTER TABLE messaging_optouts ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
+ALTER TABLE messaging_optouts DROP CONSTRAINT IF EXISTS messaging_optouts_pkey;
+ALTER TABLE messaging_optouts ADD PRIMARY KEY (recipient_kind, user_id, channel);
+"#;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -128,22 +135,33 @@ fn hex_decode(raw: &str) -> Result<Vec<u8>, ()> {
         .collect()
 }
 
-/// Durable per-user / channel marketing opt-out.
+/// Durable per-recipient / channel marketing opt-out.
 pub trait OptoutStore: Send + Sync {
     fn put<'a>(
         &'a self,
+        kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
         source: &'a str,
         now: u64,
     ) -> OptoutFuture<'a, ()>;
-    fn revoke<'a>(&'a self, user_id: &'a str, channel: Channel) -> OptoutFuture<'a, bool>;
-    fn is_opted_out<'a>(&'a self, user_id: &'a str, channel: Channel) -> OptoutFuture<'a, bool>;
+    fn revoke<'a>(
+        &'a self,
+        kind: RecipientKind,
+        user_id: &'a str,
+        channel: Channel,
+    ) -> OptoutFuture<'a, bool>;
+    fn is_opted_out<'a>(
+        &'a self,
+        kind: RecipientKind,
+        user_id: &'a str,
+        channel: Channel,
+    ) -> OptoutFuture<'a, bool>;
 }
 
 #[derive(Default)]
 pub struct MemoryOptoutStore {
-    inner: Mutex<HashSet<(String, String)>>,
+    inner: Mutex<HashSet<(String, String, String)>>,
 }
 
 impl MemoryOptoutStore {
@@ -155,33 +173,53 @@ impl MemoryOptoutStore {
 impl OptoutStore for MemoryOptoutStore {
     fn put<'a>(
         &'a self,
+        kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
         _source: &'a str,
         _now: u64,
     ) -> OptoutFuture<'a, ()> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert((user_id.to_string(), channel.as_str().to_string()));
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).insert((
+            kind.as_str().to_string(),
+            user_id.to_string(),
+            channel.as_str().to_string(),
+        ));
         Box::pin(async { Ok(()) })
     }
 
-    fn revoke<'a>(&'a self, user_id: &'a str, channel: Channel) -> OptoutFuture<'a, bool> {
+    fn revoke<'a>(
+        &'a self,
+        kind: RecipientKind,
+        user_id: &'a str,
+        channel: Channel,
+    ) -> OptoutFuture<'a, bool> {
         let removed = self
             .inner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&(user_id.to_string(), channel.as_str().to_string()));
+            .remove(&(
+                kind.as_str().to_string(),
+                user_id.to_string(),
+                channel.as_str().to_string(),
+            ));
         Box::pin(async move { Ok(removed) })
     }
 
-    fn is_opted_out<'a>(&'a self, user_id: &'a str, channel: Channel) -> OptoutFuture<'a, bool> {
+    fn is_opted_out<'a>(
+        &'a self,
+        kind: RecipientKind,
+        user_id: &'a str,
+        channel: Channel,
+    ) -> OptoutFuture<'a, bool> {
         let found = self
             .inner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .contains(&(user_id.to_string(), channel.as_str().to_string()));
+            .contains(&(
+                kind.as_str().to_string(),
+                user_id.to_string(),
+                channel.as_str().to_string(),
+            ));
         Box::pin(async move { Ok(found) })
     }
 }
@@ -218,13 +256,14 @@ impl MessagingPolicy {
     pub async fn policy_check(
         &self,
         channel: Channel,
+        kind: RecipientKind,
         user_id: &str,
         _address: &str,
         intent: MessageIntent,
         now: u64,
     ) -> Result<Decision, String> {
         if intent.is_marketing()
-            && self.optouts.is_opted_out(user_id, channel).await?
+            && self.optouts.is_opted_out(kind, user_id, channel).await?
         {
             return Ok(Decision::Skip("opted_out".into()));
         }
@@ -325,6 +364,7 @@ mod pg {
     impl OptoutStore for PgOptoutStore {
         fn put<'a>(
             &'a self,
+            kind: RecipientKind,
             user_id: &'a str,
             channel: Channel,
             source: &'a str,
@@ -332,11 +372,13 @@ mod pg {
         ) -> OptoutFuture<'a, ()> {
             Box::pin(async move {
                 sqlx::query(
-                    "INSERT INTO messaging_optouts (user_id, channel, source, created_at)
-                     VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (user_id, channel) DO UPDATE
+                    "INSERT INTO messaging_optouts
+                       (recipient_kind, user_id, channel, source, created_at)
+                     VALUES ($1, $2, $3, $4, $5)
+                     ON CONFLICT (recipient_kind, user_id, channel) DO UPDATE
                      SET source = EXCLUDED.source, created_at = EXCLUDED.created_at",
                 )
+                .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())
                 .bind(source)
@@ -348,11 +390,18 @@ mod pg {
             })
         }
 
-        fn revoke<'a>(&'a self, user_id: &'a str, channel: Channel) -> OptoutFuture<'a, bool> {
+        fn revoke<'a>(
+            &'a self,
+            kind: RecipientKind,
+            user_id: &'a str,
+            channel: Channel,
+        ) -> OptoutFuture<'a, bool> {
             Box::pin(async move {
                 let n = sqlx::query(
-                    "DELETE FROM messaging_optouts WHERE user_id = $1 AND channel = $2",
+                    "DELETE FROM messaging_optouts
+                     WHERE recipient_kind = $1 AND user_id = $2 AND channel = $3",
                 )
+                .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())
                 .execute(self.db.pool())
@@ -365,13 +414,16 @@ mod pg {
 
         fn is_opted_out<'a>(
             &'a self,
+            kind: RecipientKind,
             user_id: &'a str,
             channel: Channel,
         ) -> OptoutFuture<'a, bool> {
             Box::pin(async move {
                 let row: Option<(String,)> = sqlx::query_as(
-                    "SELECT user_id FROM messaging_optouts WHERE user_id = $1 AND channel = $2",
+                    "SELECT user_id FROM messaging_optouts
+                     WHERE recipient_kind = $1 AND user_id = $2 AND channel = $3",
                 )
+                .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())
                 .fetch_optional(self.db.pool())

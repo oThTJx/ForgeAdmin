@@ -10,6 +10,53 @@ use thiserror::Error;
 
 pub const MODULE_ID: &str = "forge.module.messaging";
 
+/// Identity namespace for a message recipient. Operator and member ids do not share a space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipientKind {
+    Operator,
+    Member,
+}
+
+impl RecipientKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Member => "member",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "member" => Self::Member,
+            _ => Self::Operator,
+        }
+    }
+}
+
+/// Typed recipient used by inbox / delivery / preference scopes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Recipient {
+    pub kind: RecipientKind,
+    pub id: String,
+}
+
+impl Recipient {
+    pub fn operator(id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Operator,
+            id: id.into(),
+        }
+    }
+
+    pub fn member(id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Member,
+            id: id.into(),
+        }
+    }
+}
+
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ApiError {
     #[error("forbidden")]
@@ -624,6 +671,8 @@ pub struct RetryOutcome {
 pub struct InboxMessage {
     pub id: String,
     pub user_id: String,
+    #[serde(default = "default_operator_kind")]
+    pub recipient_kind: String,
     pub title: String,
     pub body: String,
     pub level: String,
@@ -633,6 +682,10 @@ pub struct InboxMessage {
     pub source_module: Option<String>,
     pub read_at_unix: Option<u64>,
     pub created_at_unix: u64,
+}
+
+fn default_operator_kind() -> String {
+    RecipientKind::Operator.as_str().into()
 }
 
 /// Resolve campaign audiences without depending on system impl.
