@@ -153,6 +153,12 @@ pub trait InboxStore: Send + Sync {
     fn create<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, ()>;
     /// Insert once by id. Returns `Some(seq)` when inserted, `None` when the id already exists.
     fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, Option<i64>>;
+    /// Single-row fetch with recipient predicate (404-safe; no existence oracle).
+    fn get<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+        id: &'a str,
+    ) -> InboxFuture<'a, Option<InboxRecord>>;
     /// Filtered page. Returns `(rows, filtered_total, unread_total)` where
     /// `unread_total` spans all of the recipient's messages (badge / clear-read state).
     fn page<'a>(
@@ -248,6 +254,22 @@ impl InboxStore for MemoryInboxStore {
         let seq = record.seq;
         guard.rows.push(record);
         Box::pin(async move { Ok(Some(seq)) })
+    }
+
+    fn get<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+        id: &'a str,
+    ) -> InboxFuture<'a, Option<InboxRecord>> {
+        let found = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .rows
+            .iter()
+            .find(|n| n.matches(recipient) && n.id == id)
+            .cloned();
+        Box::pin(async move { Ok(found) })
     }
 
     fn page<'a>(
@@ -564,6 +586,28 @@ mod pg {
                 .await
                 .map_err(map_sqlx)?;
                 Ok(seq.map(|(s,)| s))
+            })
+        }
+
+        fn get<'a>(
+            &'a self,
+            recipient: &'a Recipient,
+            id: &'a str,
+        ) -> InboxFuture<'a, Option<InboxRecord>> {
+            Box::pin(async move {
+                let row = sqlx::query_as::<_, Row>(
+                    "SELECT id, user_id, recipient_kind, title, body, level, link,
+                            category, campaign_id, source_module, read_at, created_at, seq
+                     FROM forge_notifications
+                     WHERE recipient_kind = $1 AND user_id = $2 AND id = $3",
+                )
+                .bind(recipient.kind.as_str())
+                .bind(&recipient.id)
+                .bind(id)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(row.map(row_to_record))
             })
         }
 

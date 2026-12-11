@@ -2,8 +2,8 @@
 
 use forge_data_postgres::PgDatabase;
 use forge_module_messaging::{
-    MessagingPolicy, OptoutStore, PgTemplateStore, TemplateService, TemplateStore,
-    UnsubscribeSigner,
+    MemoryPreferenceStore, MessagingPolicy, OptoutStore, PgPreferenceStore, PgTemplateStore,
+    PreferenceStore, TemplateService, TemplateStore, UnsubscribeSigner,
 };
 use forge_module_messaging_api::TemplateCatalog;
 use std::sync::Arc;
@@ -15,6 +15,7 @@ pub struct MessagingRuntime {
     pub template_store: Arc<dyn TemplateStore>,
     pub policy: Option<Arc<MessagingPolicy>>,
     pub optouts: Arc<dyn OptoutStore>,
+    pub preferences: Arc<dyn PreferenceStore>,
     pub signer: Option<Arc<UnsubscribeSigner>>,
 }
 
@@ -26,11 +27,16 @@ impl MessagingRuntime {
     ) -> Self {
         let store: Arc<dyn TemplateStore> = Arc::new(PgTemplateStore::new(db.clone()));
         let service = Arc::new(TemplateService::new(store.clone()));
+        let preferences: Arc<dyn PreferenceStore> = Arc::new(PgPreferenceStore::new(db.clone()));
         Self {
             templates: service,
             template_store: store,
-            policy: Some(Arc::new(MessagingPolicy::new(signer.clone(), optouts.clone()))),
+            policy: Some(Arc::new(
+                MessagingPolicy::new(signer.clone(), optouts.clone())
+                    .with_preferences(preferences.clone()),
+            )),
             optouts,
+            preferences,
             signer,
         }
     }
@@ -39,11 +45,15 @@ impl MessagingRuntime {
         let service = Arc::new(TemplateService::seeded_memory());
         let optouts: Arc<dyn OptoutStore> =
             Arc::new(forge_module_messaging::MemoryOptoutStore::new());
+        let preferences: Arc<dyn PreferenceStore> = Arc::new(MemoryPreferenceStore::new());
         Self {
             template_store: service.store().clone(),
             templates: service,
-            policy: Some(Arc::new(MessagingPolicy::new(None, optouts.clone()))),
+            policy: Some(Arc::new(
+                MessagingPolicy::new(None, optouts.clone()).with_preferences(preferences.clone()),
+            )),
             optouts,
+            preferences,
             signer: None,
         }
     }

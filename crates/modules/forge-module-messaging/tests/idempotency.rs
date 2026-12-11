@@ -39,6 +39,14 @@ impl InboxStore for BoomInbox {
         Box::pin(async { Err("boom".into()) })
     }
 
+    fn get<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _id: &'a str,
+    ) -> InboxFuture<'a, Option<InboxRecord>> {
+        Box::pin(async { Ok(None) })
+    }
+
     fn page<'a>(
         &'a self,
         _recipient: &'a Recipient,

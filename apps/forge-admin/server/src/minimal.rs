@@ -200,7 +200,10 @@ fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
         inbox: InboxStoreSlot(Arc::new(forge_module_messaging::MemoryInboxStore::new())),
         campaigns: CampaignStoreSlot(Arc::new(forge_module_messaging::MemoryCampaignStore::new())),
         recipients: RecipientDirectorySlot(Arc::new(
-            forge_module_messaging::EmptyRecipientDirectory,
+            forge_module_messaging::KindDispatchDirectory::new(
+                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
+                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
+            ),
         )),
         suppressions: SuppressionStoreSlot(Arc::new(
             forge_module_messaging::MemorySuppressionStore::new(),

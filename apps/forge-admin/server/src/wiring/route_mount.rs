@@ -59,6 +59,8 @@ pub struct RouteMountInput {
     #[cfg(feature = "member")]
     pub member_authenticated: Option<forge_module_member::MemberAuthHttpState>,
     #[cfg(feature = "member")]
+    pub messaging_member: Option<forge_module_messaging::MessagingMemberState>,
+    #[cfg(feature = "member")]
     pub member_protected: Option<forge_module_member::MemberProtectedState>,
     #[cfg(feature = "mcp-http")]
     pub mcp: Option<crate::http::mcp::McpHttpState>,
@@ -247,6 +249,12 @@ pub fn mount_product_routes(
     #[cfg(feature = "member")]
     if let Some(member_authenticated) = input.member_authenticated {
         let mounted = forge_module_member::member_authenticated_routes(member_authenticated);
+        member = member.merge(mounted.router);
+        member_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "member")]
+    if let Some(messaging_member) = input.messaging_member {
+        let mounted = forge_module_messaging::messaging_member_routes(messaging_member);
         member = member.merge(mounted.router);
         member_catalog.merge(mounted.catalog);
     }

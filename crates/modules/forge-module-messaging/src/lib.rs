@@ -8,6 +8,7 @@ mod idempotency;
 mod inbox;
 mod jobs;
 mod link;
+mod member_routes;
 mod preferences;
 mod publisher;
 mod render;
@@ -29,8 +30,11 @@ pub use idempotency::{
 // JOB_IDEMPOTENCY_GC is also re-exported for host schedule wiring.
 pub use channels::{
     mask_address, AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
-    RateLimitedEmailTransport, SharedRecipients,
+    FailEmailTransport, KindDispatchDirectory, LogEmailTransport, LogSmsTransport,
+    MapRecipientDirectory, RateLimitedEmailTransport, SharedRecipients,
+};
+pub use member_routes::{
+    member_routes as messaging_member_routes, MessagingMemberState, SharedPreferences,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{

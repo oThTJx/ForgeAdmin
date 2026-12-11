@@ -2,8 +2,8 @@
 
 use forge_module_messaging_api::{
     normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
-    RecipientContact, RecipientDirectory, SendError, SendErrorClass, SendFuture, SenderInfo,
-    SmsMessage, SmsTransport,
+    RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass, SendFuture,
+    SenderInfo, SmsMessage, SmsTransport,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -198,6 +198,39 @@ impl RecipientDirectory for MapRecipientDirectory {
 }
 
 pub type SharedRecipients = Arc<dyn RecipientDirectory>;
+
+/// Dispatch address lookup by [`RecipientKind`] (operator vs member backends).
+pub struct KindDispatchDirectory {
+    pub operator: Arc<dyn RecipientDirectory>,
+    pub member: Arc<dyn RecipientDirectory>,
+}
+
+impl KindDispatchDirectory {
+    pub fn new(
+        operator: Arc<dyn RecipientDirectory>,
+        member: Arc<dyn RecipientDirectory>,
+    ) -> Self {
+        Self { operator, member }
+    }
+
+    pub fn lookup_kind<'a>(
+        &'a self,
+        kind: RecipientKind,
+        id: &'a str,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        match kind {
+            RecipientKind::Operator => self.operator.lookup(id),
+            RecipientKind::Member => self.member.lookup(id),
+        }
+    }
+}
+
+impl RecipientDirectory for KindDispatchDirectory {
+    fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
+        // Legacy callers (operator campaigns) keep using the operator directory.
+        self.operator.lookup(user_id)
+    }
+}
 
 /// Reads `email` and `phone`/`mobile` from [`forge_kernel::core::AttrMap`] on the account.
 pub struct AttrRecipientDirectory {
