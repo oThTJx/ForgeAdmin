@@ -18,7 +18,7 @@ pub use campaign::{
 };
 pub use channels::{
     AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
-    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients,
+    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients, mask_address,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{InboxCategoryCount, InboxFilter, InboxRecord, InboxStore, MemoryInboxStore};
