@@ -32,8 +32,9 @@ pub use routes::{
     SharedStorage, StorageHttpState,
 };
 pub use store::{
-    guess_content_type, sha256_hex, validate_upload, FileFuture, FileRecord, FileResult, FileStore,
-    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadIntentPhase,
+    sha256_hex, FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore,
+    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadDelivery,
+    UploadIntentPhase,
 };
 
 #[cfg(feature = "postgres")]
@@ -45,6 +46,7 @@ pub use pg_policy_store::{
 #[cfg(feature = "postgres")]
 pub use pg_store::{
     PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
+    FILE_DELIVERY_TENANT_SQL as PG_FILE_DELIVERY_TENANT_SQL,
     FILE_INSPECTION_METADATA_SQL as PG_FILE_INSPECTION_METADATA_SQL,
     INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
     UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,

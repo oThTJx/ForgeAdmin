@@ -236,6 +236,8 @@ fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord 
         image_width: Some(1),
         image_height: Some(1),
         image_pixels: Some(1),
+        tenant_id: "default".into(),
+        deleted_at_unix: None,
     }
 }
 
@@ -474,7 +476,22 @@ async fn renamed_image_is_deleted_and_never_enters_file_catalog() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(fixture.metadata.list().await.unwrap().len(), 0);
+    assert_eq!(
+        fixture
+            .metadata
+            .list(forge_module_storage::FileListQuery {
+                tenant_id: None,
+                owner_id: None,
+                search: None,
+                limit: 100,
+                offset: 0,
+            })
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        0
+    );
     assert!(!fixture
         .objects
         .objects

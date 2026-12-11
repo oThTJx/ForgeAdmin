@@ -223,6 +223,8 @@ fn sample_record(id: &str, key: &str) -> FileRecord {
         image_width: None,
         image_height: None,
         image_pixels: None,
+        tenant_id: "default".into(),
+        deleted_at_unix: None,
     }
 }
 
@@ -233,7 +235,11 @@ fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadInt
         filename: "file.txt".into(),
         content_type: "text/plain".into(),
         expected_size: size,
+        expected_sha256: None,
         uploaded_by: "u1".into(),
+        tenant_id: "default".into(),
+        delivery: forge_module_storage::UploadDelivery::ApiProxy,
+        file_id: None,
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         expires_at_unix,

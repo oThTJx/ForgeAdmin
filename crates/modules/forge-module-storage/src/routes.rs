@@ -137,7 +137,7 @@ async fn enforce_quota(
     }
     let used = state
         .store()
-        .owner_usage_bytes(owner_id.to_string())
+        .owner_usage_bytes("default".into(), owner_id.to_string())
         .await
         .map_err(WebError::Internal)?;
     if used.saturating_add(additional_bytes) > quota {
@@ -174,31 +174,6 @@ async fn list_files(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
-    let mut rows = state.store().list().await.map_err(WebError::Internal)?;
-    rows.retain(|row| can_access(&user, row));
-    if let Some(query) = params
-        .get("q")
-        .map(|value| value.trim().to_ascii_lowercase())
-    {
-        if !query.is_empty() {
-            rows.retain(|row| {
-                row.name.to_ascii_lowercase().contains(&query)
-                    || row.stored_name.to_ascii_lowercase().contains(&query)
-                    || row
-                        .content_type
-                        .as_deref()
-                        .map(|content_type| content_type.to_ascii_lowercase().contains(&query))
-                        .unwrap_or(false)
-            });
-        }
-    }
-    rows.sort_by(|left, right| {
-        right
-            .created_at_unix
-            .cmp(&left.created_at_unix)
-            .then(left.id.cmp(&right.id))
-    });
-    let total = rows.len() as u64;
     let page = params
         .get("page")
         .and_then(|value| value.parse::<u64>().ok())
@@ -209,16 +184,39 @@ async fn list_files(
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(20)
         .clamp(1, 200);
-    let start = ((page - 1) * page_size) as usize;
-    let data: Vec<Value> = rows
+    let search = params
+        .get("q")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let owner_id = if permissions_grant(
+        user.user.permissions.iter().map(|s| s.as_str()),
+        "storage.access.all",
+    ) {
+        None
+    } else {
+        Some(user.user.id.clone())
+    };
+    let page_rows = state
+        .store()
+        .list(crate::FileListQuery {
+            tenant_id: None,
+            owner_id,
+            search,
+            limit: page_size,
+            offset: (page - 1) * page_size,
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    let data: Vec<Value> = page_rows
+        .rows
         .into_iter()
-        .skip(start)
-        .take(page_size as usize)
+        .filter(|row| can_access(&user, row))
         .map(|row| json!(row))
         .collect();
+    let total = page_rows.total;
     let usage = state
         .store()
-        .owner_usage_bytes(user.user.id.clone())
+        .owner_usage_bytes("default".into(), user.user.id.clone())
         .await
         .unwrap_or(0);
     let boundary = state
@@ -409,6 +407,8 @@ async fn complete_upload(
         image_width: inspected.image_width,
         image_height: inspected.image_height,
         image_pixels: inspected.image_pixels,
+        tenant_id: intent.tenant_id.clone(),
+        deleted_at_unix: None,
     };
     if let Err(error) = state
         .store()

@@ -10,7 +10,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy};
-use crate::store::{FileUploadIntent, StorageState, UploadIntentPhase};
+use crate::store::{FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase};
 use crate::FileFormat;
 
 #[derive(Debug, Clone)]
@@ -109,7 +109,11 @@ impl StorageState {
             filename: input.filename,
             content_type: format.descriptor().content_type.to_string(),
             expected_size: input.expected_size,
+            expected_sha256: input.expected_sha256.clone(),
             uploaded_by: owner.to_string(),
+            tenant_id: "default".into(),
+            delivery: UploadDelivery::ApiProxy,
+            file_id: None,
             storage_provider: active.backend.provider.clone(),
             storage_fingerprint: active.backend.fingerprint.clone(),
             expires_at_unix,
@@ -162,7 +166,7 @@ impl StorageState {
         }
         let used = self
             .store()
-            .owner_usage_bytes(owner.to_string())
+            .owner_usage_bytes("default".into(), owner.to_string())
             .await
             .map_err(UploadReservationError::Internal)?;
         if used.saturating_add(additional_bytes) > quota {

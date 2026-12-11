@@ -6,8 +6,8 @@ mod support;
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
-    EffectiveUploadPolicy, FileFormat, FileRecord, FileStore, FileUploadIntent, MemoryFileStore,
-    UploadIntentPhase,
+    EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, FileStore, FileUploadIntent,
+    MemoryFileStore, UploadIntentPhase,
 };
 use image::{DynamicImage, ImageFormat};
 use std::io::Cursor;
@@ -36,7 +36,11 @@ fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
         filename: "photo.png".into(),
         content_type: "image/png".into(),
         expected_size: 12,
+        expected_sha256: None,
         uploaded_by: owner.into(),
+        tenant_id: "default".into(),
+        delivery: forge_module_storage::UploadDelivery::ApiProxy,
+        file_id: None,
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         expires_at_unix: 4_000_000_000,
@@ -110,7 +114,67 @@ fn sample_record(id: &str, owner: &str, key: &str) -> FileRecord {
         image_width: Some(1),
         image_height: Some(1),
         image_pixels: Some(1),
+        tenant_id: "default".into(),
+        deleted_at_unix: None,
     }
+}
+
+fn record_with(id: &str, tenant_id: &str, owner: &str, name: &str) -> FileRecord {
+    let mut record = sample_record(id, owner, &format!("uploads/{id}.bin"));
+    record.tenant_id = tenant_id.into();
+    record.name = name.into();
+    record
+}
+
+#[tokio::test]
+async fn memory_list_page_filters_tenant_owner_and_search() {
+    let store = MemoryFileStore::new();
+    store
+        .insert(record_with("a", "tenant-a", "alice", "report.png"))
+        .await
+        .unwrap();
+    store
+        .insert(record_with("b", "tenant-b", "alice", "report.png"))
+        .await
+        .unwrap();
+    store
+        .insert(record_with("c", "tenant-a", "bob", "notes.txt"))
+        .await
+        .unwrap();
+    let page = store
+        .list(FileListQuery {
+            tenant_id: Some("tenant-a".into()),
+            owner_id: Some("alice".into()),
+            search: Some("report".into()),
+            limit: 10,
+            offset: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.rows[0].id, "a");
+}
+
+#[tokio::test]
+async fn memory_soft_delete_excludes_from_list() {
+    let store = MemoryFileStore::new();
+    store
+        .insert(record_with("a", "default", "alice", "a.png"))
+        .await
+        .unwrap();
+    store.mark_deleted("a".into(), 10).await.unwrap();
+    let page = store
+        .list(FileListQuery {
+            tenant_id: Some("default".into()),
+            owner_id: None,
+            search: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.total, 0);
+    assert_eq!(store.list_deleted_before(20, 10).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -781,7 +845,11 @@ mod http {
             filename: "photo.png".into(),
             content_type: "image/png".into(),
             expected_size: 5,
+            expected_sha256: None,
             uploaded_by: "alice".into(),
+            tenant_id: "default".into(),
+            delivery: forge_module_storage::UploadDelivery::ApiProxy,
+            file_id: None,
             storage_provider: "local".into(),
             storage_fingerprint: "local:test".into(),
             expires_at_unix: 1,
