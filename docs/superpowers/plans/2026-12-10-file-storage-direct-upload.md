@@ -1,14 +1,24 @@
 # File Storage Direct Upload and Lifecycle Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `subagent-driven-development` when it is in this session's skill catalog (advanced bundle); otherwise use `executing-plans`. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` (inline; do **not** dispatch subagents for this plan). Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 为文件存储补齐浏览器预签名直传、幂等完成、租户作用域、服务端分页、Range 下载与软删除回收，同时保持 complete 是唯一权威校验点。
 
-**Architecture:** `ObjectStore` 增加带默认实现的 `presign_put` / `open_range`，S3 适配器用 OpenDAL 预签名；reservation 按后端能力协商 `direct | api_proxy`；complete 统一做 HEAD、内容检测、哈希与配额事务。`FileStore` 改为带租户/owner/搜索的分页查询，删除改软删除，intent 清理与对象回收改成 host 接线的定时作业。
+**Architecture:** `ObjectStore` 增加带默认实现的 `presign_put` / `open_range`，S3 适配器用 OpenDAL 预签名；reservation 按后端能力协商 `direct | api_proxy`；complete 统一做 HEAD、内容检测、哈希与配额事务。`FileStore` 改为带租户/owner/搜索的分页查询，删除改软删除，intent 清理与对象回收改成 host 接线的定时作业（模块导出 handler；`wiring/jobs` 注册 + seed schedule，与 task retention 同型）。
 
 **Tech Stack:** Rust 1.88、Axum、OpenDAL 0.57、sqlx/PostgreSQL、React 19 + Ant Design + TanStack Query、vitest。
 
 **Spec:** `docs/superpowers/specs/2026-12-10-file-storage-direct-upload-design.md`
+
+## Plan Review (2026-12-11)
+
+对照仓库后修正下列偏差（其余任务与 spec 对齐，可执行）：
+
+1. **前端路径过期**：不存在 `src/admin/modules/`、`src/pages/files.tsx`、`src/core/platform/i18n/{zh-CN,en-US}.ts`。实际为 `src/modules/infra/storage`、`src/modules/infra/integrations`、`src/modules/ops/files/page.tsx`、i18n `src/core/i18n/locales/{zh,en}/ops.ts`（键 `files.*`）。
+2. **`tenant_scoped` 半落地**：`RouteMountInput.tenant_scoped` 已有，但 `StorageHttpState` 仍只有 `{ storage, audit }`，Task 5 只需往 state 接线，不要当成新字段加到 `RouteMountInput`。
+3. **作业接线顺序**：`host.rs` 当前先 `wiring::jobs::build` 再 `wiring::storage::build`；Task 9 必须先建 `SharedStorage`，再把 reap/purge handler 推进 `jobs::build`（或等价地在 build 后 push entry），schedule seed 按 job name 幂等检测。
+4. **Task 9 测试 imports**：`JobContext` 来自 `forge_kernel::context`；`JobPrincipal` / `JobInvokeContext` / `JobHandler` 来自 `forge_jobs`。
+5. **执行约束**：本会话禁止子代理；checkpoint 的 “Human review” 在已授权全量执行时改为自检后继续，不阻塞。
 
 ## Global Constraints
 
@@ -47,16 +57,19 @@ None. 假设已写入 spec 第 4 节（`*` 跨租户、直传默认关闭、保�
 ## File Map
 
 - 端口：`crates/contracts/forge-contracts/src/storage/mod.rs`
-- 运行时适配：`crates/runtime/forge-storage/src/{opendal,object,lib}.rs`
+- 运行时适配：`crates/runtime/forge-storage/src/{opendal,object,registry,lib}.rs`
 - S3 适配：`crates/adapters/forge-storage-s3/src/lib.rs`
 - Provider 目录：`crates/modules/forge-module-integrations/src/catalog.rs`
 - Host provider 驱动：`apps/forge-admin/server/src/wiring/integration_drivers.rs`
 - Storage Module：`crates/modules/forge-module-storage/src/{store,pg_store,pg_policy_store,reservation,routes,download,jobs,lib}.rs`
-- Host 接线：`apps/forge-admin/server/src/host.rs`、`apps/forge-admin/server/src/wiring/jobs.rs`
-- 前端：`apps/forge-admin/web/src/admin/modules/storage/{types.ts,upload.ts}`、
-  `apps/forge-admin/web/src/admin/modules/integrations/model.ts`、`apps/forge-admin/web/src/pages/files.tsx`、
+- Host 接线：`apps/forge-admin/server/src/host.rs`、`apps/forge-admin/server/src/wiring/jobs.rs`、`apps/forge-admin/server/src/wiring/route_mount.rs`
+- 前端：`apps/forge-admin/web/src/modules/infra/storage/{types.ts,upload.ts}`、
+  `apps/forge-admin/web/src/modules/infra/integrations/model.ts`、
+  `apps/forge-admin/web/src/modules/ops/files/page.tsx`、
   `apps/forge-admin/web/src/core/http/admin-api.ts`、
-  `apps/forge-admin/web/src/core/platform/i18n/{zh-CN.ts,en-US.ts}`
+  `apps/forge-admin/web/src/core/i18n/locales/{zh,en}/ops.ts`
+- 前端测试：`apps/forge-admin/web/tests/pages/files-upload.test.tsx`、
+  `apps/forge-admin/web/tests/admin/storage-upload.test.ts`（新建）
 
 ---
 
@@ -249,7 +262,7 @@ git commit -m "feat(integrations): storage direct upload settings"
 
 - [ ] `cargo test -p forge-storage -p forge-storage-s3 -p forge-module-integrations` passes
 - [ ] `cargo check -p forge-admin-server` passes
-- [ ] Human review before schema work
+- [ ] Self-check before schema work（全量执行授权下不阻塞）
 
 ### Task 4: Intent/record schema, tenant, soft delete, query ports
 
@@ -332,13 +345,13 @@ git commit -m "feat(storage): tenant-scoped records and query ports"
 - Modify: `crates/modules/forge-module-storage/src/reservation.rs`
 - Modify: `crates/modules/forge-module-storage/src/routes.rs`
 - Modify: `crates/modules/forge-module-storage/src/lib.rs`
-- Modify: `apps/forge-admin/server/src/wiring/route_mount.rs`（`StorageHttpState` 增加 `tenant_scoped`）
+- Modify: `apps/forge-admin/server/src/wiring/route_mount.rs`（把已有的 `input.tenant_scoped` 传入 `StorageHttpState`；**不要**再给 `RouteMountInput` 加字段）
 - Test: `crates/modules/forge-module-storage/tests/{upload_intents,object_routes}.rs`
 - Test support: `crates/modules/forge-module-storage/tests/support/mod.rs`
 
 **Interfaces:**
 - Consumes: Task 1 `presign_put`; Task 4 intent fields.
-- Produces: `StorageHttpState { storage, audit, tenant_scoped: bool }`；`pub(crate) fn tenant_attr(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（有属性 → `Some`；缺失且 `tenant_scoped` → 403 `tenant_required`；缺失且 off → `None`）；`pub(crate) fn tenant_scope(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（`*` → `None`；否则 `tenant_attr(...)`）；`StorageState::reserve_upload(&self, owner: &str, tenant: &str, policy_key: &str, input: UploadIntentInput) -> Result<ReservedUpload, UploadReservationError>`；`ReservedUpload { intent_id, delivery: UploadDelivery, url, method, headers: BTreeMap<String,String>, object_key, expires_at_unix, policy_digest }`。
+- Produces: `StorageHttpState { storage, audit, tenant_scoped: bool }`（host `RouteMountInput.tenant_scoped` 已存在，此处只接线）；`pub(crate) fn tenant_attr(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（有属性 → `Some`；缺失且 `tenant_scoped` → 403 `tenant_required`；缺失且 off → `None`）；`pub(crate) fn tenant_scope(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError>`（`*` → `None`；否则 `tenant_attr(...)`）；`StorageState::reserve_upload(&self, owner: &str, tenant: &str, policy_key: &str, input: UploadIntentInput) -> Result<ReservedUpload, UploadReservationError>`；`ReservedUpload { intent_id, delivery: UploadDelivery, url, method, headers: BTreeMap<String,String>, object_key, expires_at_unix, policy_digest }`。
 - HTTP: upload-url 响应 `{ intent_id, delivery, method, url, headers, key, expires_at }`。
 
 - [ ] **Step 1: Write failing tests**
@@ -478,7 +491,7 @@ git commit -m "feat(storage): idempotent completion with declared hash"
 - [ ] Focused storage tests pass
 - [ ] `cargo check -p forge-admin-server` passes
 - [ ] Direct and proxy uploads both complete through the same validation path
-- [ ] Human review before query/lifecycle work
+- [ ] Self-check before query/lifecycle work（全量执行授权下不阻塞）
 
 ### Task 7: Server-side listing, tenant scope, soft delete route
 
@@ -617,7 +630,7 @@ git commit -m "feat(storage): ranged downloads and unicode filenames"
 
 - [ ] **Step 1: Write failing tests**
 
-新增测试辅助：`put_object` 复用上一处的 helper；`Fixture` 增加 `storage: SharedStorage` 字段。imports 需含 `forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal}` 与 `forge_kernel::context::ExecutionContext`。
+新增测试辅助：`put_object` 复用上一处的 helper；`Fixture` 增加 `storage: SharedStorage` 字段。imports：`forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal}`、`forge_kernel::context::{ExecutionContext, JobContext}`。
 
 ```rust
 #[tokio::test]
@@ -630,7 +643,7 @@ async fn purge_job_removes_soft_deleted_objects_and_rows() {
     fx.metadata.insert(record).await.unwrap();
     fx.objects.put(PutObject { key: key.clone(), bytes: b"payload".to_vec().into(), content_type: "image/png".into() }).await.unwrap();
     let jc = JobContext {
-        execution: forge_kernel::context::ExecutionContext::new(),
+        execution: ExecutionContext::new(),
         job_id: "1".into(),
         attempt: 1,
     };
@@ -652,7 +665,7 @@ async fn reaper_job_purges_expired_intents() {
     let fx = fixture(0).await;
     fx.metadata.create_upload_intent(intent("exp", "uploads/exp.txt", 3, forge_auth::unix_now() - 10)).await.unwrap();
     fx.objects.put(PutObject { key: ObjectKey::new("uploads/exp.txt").unwrap(), bytes: b"abc".to_vec().into(), content_type: "text/plain".into() }).await.unwrap();
-    let jc = JobContext { execution: forge_kernel::context::ExecutionContext::new(), job_id: "1".into(), attempt: 1 };
+    let jc = JobContext { execution: ExecutionContext::new(), job_id: "1".into(), attempt: 1 };
     let principal = JobPrincipal::anonymous();
     ReapUploadIntentsJob::new(fx.storage.clone(), fx.audit.clone())
         .invoke(JobInvokeContext { job: &jc, principal: &principal, payload: json!({}) })
@@ -672,7 +685,7 @@ Expected: FAIL — job type missing.
 
 在 `crates/modules/forge-module-storage/Cargo.toml` 增加 `forge-jobs = { workspace = true }`（`JobHandler` 来源；`forge-kernel` 已有，测试可用 `ExecutionContext`）。
 
-Move the reaper body from `routes.rs` into `jobs.rs`; route keeps permission + audit; the job audits with `Some("system")`. `PurgeDeletedFilesJob` uses `list_deleted_before(now - 7d, limit)`, resolves each record's backend, deletes the object (NotFound ok), then `purge_file`; failures keep the row. Export job types and constants from `lib.rs`. In `wiring/jobs.rs`, add both entries with `.permission("storage.delete")`（调度入队无 actor，worker 以 `*` 主体执行，不会被拒）; when `role_plan.scheduler`, seed `storage.reap.intents.every-5-minutes` (`*/5 * * * *`) and `storage.trash.purge.daily` (`0 4 * * *`) if the id is absent. In `host.rs`, build storage before `wiring::jobs::build` and pass `storage.clone()` + `audit.clone()`.
+Move the reaper body from `routes.rs` into `jobs.rs`; route keeps permission + audit; the job audits with `Some("system")`. `PurgeDeletedFilesJob` uses `list_deleted_before(now - 7d, limit)`, resolves each record's backend, deletes the object (NotFound ok), then `purge_file`; failures keep the row. Export job types and constants from `lib.rs`. Extend `wiring::jobs::build` with optional `storage: Option<(SharedStorage, SharedAudit)>`（或在返回前由 host push）：有值时 `handlers.entries.push` 两个 `JobHandlerEntry`，definition 用 `.permission("storage.delete")`（调度入队无 actor，worker 以 `*` 主体执行，不会被拒）。检测 job name 后，当 `role_plan.scheduler` 且 schedule id 不存在时 seed `storage.reap.intents.every-5-minutes` (`*/5 * * * *`) 与 `storage.trash.purge.daily` (`0 4 * * *`)。In `host.rs`，把 `wiring::storage::build` 挪到 `wiring::jobs::build` **之前**，把 `Some((storage.clone(), audit.clone()))` 传入 jobs（storage 仍继续用于后续 route mount）。
 
 - [ ] **Step 4: Run tests**
 
@@ -690,18 +703,18 @@ git commit -m "feat(storage): scheduled intent reaping and trash purge"
 
 - [ ] Storage tests pass; jobs wired and scheduled
 - [ ] Tenant isolation, soft delete and purge covered by tests
-- [ ] Human review before frontend work
+- [ ] Self-check before frontend work（全量执行授权下不阻塞）
 
 ### Task 10: Direct upload in the Admin UI
 
 **Files:**
-- Modify: `apps/forge-admin/web/src/admin/modules/storage/types.ts`
-- Modify: `apps/forge-admin/web/src/admin/modules/integrations/model.ts`
-- Create: `apps/forge-admin/web/src/admin/modules/storage/upload.ts`
+- Modify: `apps/forge-admin/web/src/modules/infra/storage/types.ts`
+- Modify: `apps/forge-admin/web/src/modules/infra/integrations/model.ts`
+- Create: `apps/forge-admin/web/src/modules/infra/storage/upload.ts`
 - Modify: `apps/forge-admin/web/src/core/http/admin-api.ts`
-- Modify: `apps/forge-admin/web/src/pages/files.tsx`
-- Modify: `apps/forge-admin/web/src/core/platform/i18n/zh-CN.ts`
-- Modify: `apps/forge-admin/web/src/core/platform/i18n/en-US.ts`
+- Modify: `apps/forge-admin/web/src/modules/ops/files/page.tsx`
+- Modify: `apps/forge-admin/web/src/core/i18n/locales/zh/ops.ts`
+- Modify: `apps/forge-admin/web/src/core/i18n/locales/en/ops.ts`
 - Test: `apps/forge-admin/web/tests/pages/files-upload.test.tsx`
 - Test: `apps/forge-admin/web/tests/admin/storage-upload.test.ts`
 
@@ -758,7 +771,7 @@ Expected: FAIL — direct now resolves / helper missing.
 
 - [ ] **Step 3: Implement**
 
-Update types and `resolveUploadTarget`（direct 返回绝对 URL，api_proxy 前缀 `client.baseUrl`，两者都透传 `headers`）。Add `upload.ts` with XHR progress/abort（abort 时 reject `{ status: 0, aborted: true }`）and `describeUploadFailure`. Update `adminApi.createUploadUrl` response type (`delivery`, `method`, `headers`) and drop the `expectedSha256` argument from `completeUpload`. In `files.tsx`, replace `fetch` with `uploadWithProgress`, track `progress`/`abortRef`, render a progress bar and cancel button, map errors through `describeUploadFailure`. Add i18n keys `files.uploadCorsHint`, `files.uploadFailed`, `files.uploadProgress`, `files.cancelUpload`, `files.uploadCancelled` in both locales.
+Update types and `resolveUploadTarget`（direct 返回绝对 URL，api_proxy 前缀 `client.baseUrl`，两者都透传 `headers`）。Add `modules/infra/storage/upload.ts` with XHR progress/abort（abort 时 reject `{ status: 0, aborted: true }`）and `describeUploadFailure`. Update `adminApi.createUploadUrl` response type (`delivery`, `method`, `headers`) and drop the `expectedSha256` argument from `completeUpload`. In `modules/ops/files/page.tsx`, replace `fetch` with `uploadWithProgress`, track `progress`/`abortRef`, render a progress bar and cancel button, map errors through `describeUploadFailure`. Add nested i18n keys under `files` in `locales/{zh,en}/ops.ts`：`uploadCorsHint`、`uploadFailed`、`uploadProgress`、`cancelUpload`、`uploadCancelled`（页面仍用 `t("files.uploadCorsHint")`）。
 
 - [ ] **Step 4: Run tests and typecheck**
 
@@ -826,6 +839,6 @@ git commit -m "docs: describe direct uploads and storage lifecycle"
 ### Checkpoint: after Tasks 10–11
 
 - [ ] All gates green
-- [ ] Manual check: S3 provider with direct upload on, upload a 15 MiB PNG through the UI; local provider falls back to proxy
-- [ ] Manual check: delete a file, confirm it disappears, reaper/purge paths audited
-- [ ] Human review before merge
+- [ ] Manual check (optional / post-merge): S3 provider with direct upload on, upload a 15 MiB PNG through the UI; local provider falls back to proxy
+- [ ] Manual check (optional / post-merge): delete a file, confirm it disappears, reaper/purge paths audited
+- [ ] Ready for finishing-a-development-branch / PR decision
