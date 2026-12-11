@@ -8,7 +8,10 @@ use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{Module, ModuleResult};
 use forge_module_distribution_api::DistributionHook;
 use forge_run::RunKindContribution;
-use forge_web_axum::{PublicRouterContribution, RouterContribution};
+use forge_web_axum::{
+    normalize_route_path, MemberRouterContribution, PublicRouterContribution, RouteCatalog,
+    RouterContribution,
+};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -17,6 +20,8 @@ use std::sync::Arc;
 pub struct ModuleContributions {
     pub public_routes: PublicRouterContribution,
     pub protected_routes: RouterContribution,
+    /// Bearer-only member routes (ADR-029); host mounts behind `member_session_required`.
+    pub member_routes: MemberRouterContribution,
     pub menus: MenuContribution,
     pub permissions: PermissionContribution,
     pub resources: AdminResourceContribution,
@@ -35,6 +40,7 @@ impl ModuleContributions {
     pub fn merge(&mut self, other: Self) -> ModuleResult<()> {
         self.public_routes.merge(other.public_routes);
         self.protected_routes.merge(other.protected_routes);
+        self.member_routes.merge(other.member_routes);
         self.menus.merge(other.menus);
         self.permissions.merge(other.permissions);
         merge_resources(&mut self.resources, other.resources)?;
@@ -79,8 +85,55 @@ impl ModuleContributions {
             self.distribution_hooks
                 .iter()
                 .map(|hook| hook.code().to_string()),
-        )
+        )?;
+        reject_route_family_collisions(
+            "public",
+            &self.public_routes.catalog,
+            "protected",
+            &self.protected_routes.catalog,
+        )?;
+        reject_route_family_collisions(
+            "public",
+            &self.public_routes.catalog,
+            "member",
+            &self.member_routes.catalog,
+        )?;
+        reject_route_family_collisions(
+            "protected",
+            &self.protected_routes.catalog,
+            "member",
+            &self.member_routes.catalog,
+        )?;
+        Ok(())
     }
+}
+
+fn catalog_norm_keys(catalog: &RouteCatalog) -> BTreeSet<String> {
+    catalog
+        .routes()
+        .keys()
+        .map(|key| match key.split_once(' ') {
+            Some((method, path)) => format!("{method} {}", normalize_route_path(path)),
+            None => key.clone(),
+        })
+        .collect()
+}
+
+fn reject_route_family_collisions(
+    left_name: &str,
+    left: &RouteCatalog,
+    right_name: &str,
+    right: &RouteCatalog,
+) -> ModuleResult<()> {
+    let left_keys = catalog_norm_keys(left);
+    let right_keys = catalog_norm_keys(right);
+    let overlap: Vec<_> = left_keys.intersection(&right_keys).cloned().collect();
+    if let Some(first) = overlap.first() {
+        return Err(forge_kernel::module::ModuleError::Message(format!(
+            "route collision between {left_name} and {right_name}: {first}"
+        )));
+    }
+    Ok(())
 }
 
 /// A Module that contributes the fixed aggregate.

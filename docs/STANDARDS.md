@@ -123,7 +123,7 @@ registries and downcast access are forbidden.
 | 槽 | 用途 |
 |----|------|
 | `MenuContribution` / `PermissionContribution` | 菜单种子 / 权限码 |
-| `RouterContribution` / `PublicRouterContribution` | 受保护 / 公开路由 |
+| `RouterContribution` / `PublicRouterContribution` / `MemberRouterContribution` | 受保护 / 公开 / 会员已认证路由（ADR-029） |
 | `AdminResourceContribution` | 资源规格（审计与 CRUD） |
 | `ResourceProviderContribution` | CRUD provider（按 resource id） |
 | `MigrationContribution` | 模块 SQL 片段 + owner |

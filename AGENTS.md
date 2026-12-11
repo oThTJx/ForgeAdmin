@@ -4,7 +4,7 @@ Normative detail: [`docs/STANDARDS.md`](docs/STANDARDS.md).
 Shape choice: [`docs/AUTHORING.md`](docs/AUTHORING.md).
 Module how-to: [`docs/MODULE-AUTHORING.md`](docs/MODULE-AUTHORING.md).
 
-See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md), [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md), and [`docs/ADR/025-rust-native-runtime-boundaries.md`](docs/ADR/025-rust-native-runtime-boundaries.md).
+See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md), [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md), [`docs/ADR/025-rust-native-runtime-boundaries.md`](docs/ADR/025-rust-native-runtime-boundaries.md), and [`docs/ADR/029-member-authenticated-route-class.md`](docs/ADR/029-member-authenticated-route-class.md).
 
 ## Hard rules
 
@@ -14,7 +14,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Assemble only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp` / `ModuleRegistration`.
 - Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
 - Profile enable without Cargo feature → **fail closed**. Feature only trims the binary.
-- Contributions only (Menu / Permission / Router / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules.
+- Contributions only (Menu / Permission / Router / PublicRouter / MemberRouter / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules. Member routes use Bearer-only `MemberPrincipal` (ADR-029).
 - Contributions merge through the fixed typed `forge_assembly::ModuleContributions` aggregate. Do not reintroduce `TypeId -> Box<dyn Any>` contribution bags.
 - Typed startup services: host `HostServices` + Axum `State`/`FromRef`. No `forge_kernel::di` / `Inject` / TypeId locator. ModuleApp is lifecycle-only (`register` → `start` → `finish`).
 - Axum owns production HTTP matching. Build a native Axum route tree from route metadata; do not reintroduce linear pattern scanning into the request path.

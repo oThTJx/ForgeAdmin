@@ -19,7 +19,9 @@ mod url;
 mod validate;
 
 pub use catalog::RouteCatalog;
-pub use contribution::{PublicRouterContribution, RouterContribution};
+pub use contribution::{
+    normalize_route_path, MemberRouterContribution, PublicRouterContribution, RouterContribution,
+};
 pub use error::{WebError, WebResult};
 pub use forge_contracts::web::{RouteDoc, RouteDocBuilder, RouteDocError};
 pub use health::{HealthCheck, HealthReport, HealthStatus, ProbeGate, ReadyReport};

@@ -900,6 +900,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.public_catalog,
         modules.protected_routes,
         modules.protected_catalog,
+        modules.member_routes,
+        modules.member_catalog,
         wiring::route_mount::RouteMountInput {
             auth: auth.clone(),
             users: users_dyn.clone(),
@@ -958,6 +960,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         public_catalog: mounted.public_catalog,
         protected_routes: mounted.protected,
         protected_catalog: mounted.protected_catalog,
+        member_routes: mounted.member,
+        member_catalog: mounted.member_catalog,
+        // Task 4 wires MemberSessionResolver; empty member_routes OK without it.
+        member_auth: None,
         objects,
         job_queue: shared_job_queue,
         messaging_enabled,

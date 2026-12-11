@@ -69,6 +69,8 @@ pub struct MountedRoutes {
     pub public_catalog: RouteCatalog,
     pub protected: axum::Router,
     pub protected_catalog: RouteCatalog,
+    pub member: axum::Router,
+    pub member_catalog: RouteCatalog,
 }
 
 /// No-op publisher when messaging Module is off (notify failures are ignored by callers).
@@ -153,6 +155,8 @@ pub fn mount_product_routes(
     mut public_catalog: RouteCatalog,
     mut protected: axum::Router,
     mut protected_catalog: RouteCatalog,
+    member: axum::Router,
+    member_catalog: RouteCatalog,
     input: RouteMountInput,
 ) -> MountedRoutes {
     let system = build_system_state(&input);
@@ -263,6 +267,8 @@ pub fn mount_product_routes(
         public_catalog,
         protected,
         protected_catalog,
+        member,
+        member_catalog,
     }
 }
 

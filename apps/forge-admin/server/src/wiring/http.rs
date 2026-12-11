@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use forge_admin_runtime::AdminResourceSpec;
-use forge_auth::{auth_session_required, SharedAuth};
+use forge_auth::{auth_session_required, MemberAuthState, SharedAuth};
 use forge_contracts::storage::ObjectStore;
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobQueue;
@@ -41,6 +41,10 @@ pub struct AssembleHttpInput<'a> {
     pub public_catalog: RouteCatalog,
     pub protected_routes: Router,
     pub protected_catalog: RouteCatalog,
+    pub member_routes: Router,
+    pub member_catalog: RouteCatalog,
+    /// Required when `member_catalog` is non-empty (ADR-029).
+    pub member_auth: Option<MemberAuthState>,
     pub objects: Arc<dyn ObjectStore>,
     pub job_queue: Arc<dyn JobQueue>,
     pub messaging_enabled: bool,
@@ -57,6 +61,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         public_catalog,
         protected_routes,
         protected_catalog,
+        member_routes,
+        member_catalog,
+        member_auth,
         objects,
         job_queue,
         messaging_enabled,
@@ -70,6 +77,8 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     let mut catalog = RouteCatalog::new();
     catalog.merge(public_catalog);
     catalog.merge(protected_catalog);
+    let member_has_routes = !member_catalog.routes().is_empty();
+    catalog.merge(member_catalog);
     catalog = catalog
         .route(http::Method::GET, "/health")
         .route(http::Method::GET, "/ready")
@@ -146,6 +155,10 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     let login_limit = Arc::new(
         RateLimitConfig::new(120, Duration::from_secs(60)).trust_forwarded(config.trust_forwarded),
     );
+    // Separate limiter instance for member tree (ADR-029); do not share public's.
+    let member_limit = Arc::new(
+        RateLimitConfig::new(120, Duration::from_secs(60)).trust_forwarded(config.trust_forwarded),
+    );
     let public = public_routes.layer(axum::middleware::from_fn({
         let login_limit = login_limit.clone();
         move |req, next| {
@@ -163,6 +176,23 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
             }
         }))
         .layer(auth_session_required(auth));
+
+    let member = if member_has_routes {
+        let auth = member_auth.ok_or_else(|| {
+            "member_routes contributed but MemberAuthState was not provided (ADR-029)".to_string()
+        })?;
+        member_routes
+            .layer(axum::middleware::from_fn({
+                let member_limit = member_limit.clone();
+                move |req, next| {
+                    let member_limit = member_limit.clone();
+                    async move { rate_limit_middleware(member_limit, req, next).await }
+                }
+            }))
+            .layer(forge_auth::member_session_required(auth))
+    } else {
+        member_routes
+    };
 
     let mut cors = CorsConfig::default();
     if !config.member_cors_origins.is_empty() {
@@ -186,6 +216,7 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         .merge(host_routes)
         .merge(public)
         .merge(protected)
+        .merge(member)
         .layer(axum::middleware::from_fn({
             let access_log = access_log.clone();
             move |req, next| {
