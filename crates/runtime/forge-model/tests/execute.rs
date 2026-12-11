@@ -1054,3 +1054,55 @@ async fn open_realtime_uses_resolved_route_and_sticky_credential() {
     );
     assert_eq!(adapter.call_count(), 2);
 }
+
+#[tokio::test]
+async fn invocation_ids_are_unique_across_gateway_instances() {
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "cred",
+        vec![
+            ScriptedResult::Ok {
+                text: "a".into(),
+                usage: usage(1, 1),
+            },
+            ScriptedResult::Ok {
+                text: "b".into(),
+                usage: usage(1, 1),
+            },
+        ],
+    );
+    let h1 = build_harness(
+        vec![chat_deployment("d1", "conn", false)],
+        vec![route("ops.chat", &["d1"], false)],
+        vec![("cred", "conn", 10)],
+        adapter.clone(),
+        0,
+    )
+    .await;
+    let h2 = build_harness(
+        vec![chat_deployment("d1", "conn", false)],
+        vec![route("ops.chat", &["d1"], false)],
+        vec![("cred", "conn", 10)],
+        adapter,
+        0,
+    )
+    .await;
+    let completed = |outcome: InvocationOutcome| match outcome {
+        InvocationOutcome::Completed(r) => *r,
+        other => panic!("unexpected {other:?}"),
+    };
+    let r1 = completed(
+        h1.gateway
+            .invoke(ctx(), chat_invocation("ops.chat", "one"))
+            .await
+            .expect("first"),
+    );
+    let r2 = completed(
+        h2.gateway
+            .invoke(ctx(), chat_invocation("ops.chat", "two"))
+            .await
+            .expect("second"),
+    );
+    assert_ne!(r1.invocation_id, r2.invocation_id);
+    assert!(r1.invocation_id.starts_with("inv_"));
+    assert!(r2.invocation_id.starts_with("inv_"));
+}

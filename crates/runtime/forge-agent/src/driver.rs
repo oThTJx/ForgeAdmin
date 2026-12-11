@@ -477,8 +477,8 @@ impl AgentDriver {
             .await?;
 
         let mut model_stream = self.model.stream_complete(request);
-        let cancel_fut = control.wait_cancelled(&state.run_id);
-        tokio::pin!(cancel_fut);
+        // Pin<Box<...>> so a transient Err can re-arm without tokio::pin!.
+        let mut cancel_fut = control.wait_cancelled(&state.run_id);
         loop {
             tokio::select! {
                 biased;
@@ -501,25 +501,34 @@ impl AgentDriver {
                     ).await?;
                     return Ok(Some(DriverOutcome::Cancelled));
                 }
-                _ = &mut cancel_fut => {
-                    let _ = self.attempts.finish_attempt(
-                        &state.run_id,
-                        &attempt_id,
-                        ModelAttemptStatus::Interrupted,
-                        now_unix(),
-                    ).await;
-                    self.apply_and_save(
-                        store,
-                        &state.run_id,
-                        fencing,
-                        AgentTransition::ModelInterrupted {
-                            attempt_id,
-                            reason: "run_control_cancelled".into(),
-                        },
-                        events,
-                    ).await?;
-                    return Ok(Some(DriverOutcome::Cancelled));
-                }
+                res = &mut cancel_fut => match res {
+                    Ok(()) => {
+                        let _ = self.attempts.finish_attempt(
+                            &state.run_id,
+                            &attempt_id,
+                            ModelAttemptStatus::Interrupted,
+                            now_unix(),
+                        ).await;
+                        self.apply_and_save(
+                            store,
+                            &state.run_id,
+                            fencing,
+                            AgentTransition::ModelInterrupted {
+                                attempt_id,
+                                reason: "run_control_cancelled".into(),
+                            },
+                            events,
+                        ).await?;
+                        return Ok(Some(DriverOutcome::Cancelled));
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            "cancel watchdog transient error; re-arming"
+                        );
+                        cancel_fut = control.wait_cancelled(&state.run_id);
+                    }
+                },
                 next = model_stream.next() => {
                     match next {
                         None => {

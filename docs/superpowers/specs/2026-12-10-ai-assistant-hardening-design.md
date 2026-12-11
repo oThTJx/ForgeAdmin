@@ -1,6 +1,6 @@
 # Forge AI Assistant Hardening Design
 
-**Status:** Draft for approval  
+**Status:** Approved for Phase 0 execution (2026-12-11)  
 **Date:** 2026-12-10  
 **Owner:** AI Platform + Assistant Runtime  
 **Depends on:** ADR-021, ADR-022, ADR-025, ADR-026  
@@ -503,11 +503,16 @@ owns the release gate. No phase silently absorbs another phase's scope.
 
 ## 11. Open questions
 
-1. Run timeout default: 30 minutes, overridable per profile in Phase 1?
-2. Is the AI Admin surface platform-wide only, or must tenant admins manage
-   their own routes? Phase 1 assumes platform-wide and documents it.
-3. Should `module-ai` remain a default Cargo feature (Admin needs it) while
-   the docs call AI "opt-in"? Phase 0 updates the docs; Phase 1 may split the
-   feature.
-4. Do we need a token-aware history budget in Phase 0, or is 32 000 chars
-   sufficient until summarisation lands?
+1. ~~Run timeout default: 30 minutes, overridable per profile in Phase 1?~~
+   **Locked for Phase 0:** default 30 minutes; profile override is Phase 1.
+2. ~~Is the AI Admin surface platform-wide only, or must tenant admins manage
+   their own routes?~~ **Locked for Phase 0/1 assumption:** platform-wide;
+   document it. Tenant-admin routes need a separate design if required.
+3. ~~Should `module-ai` remain a default Cargo feature (Admin needs it) while
+   the docs call AI "opt-in"?~~ **Locked for Phase 0:** update docs so
+   "opt-in" means Cargo feature / profile enable; Admin keeps the feature by
+   default. Feature split remains Phase 1 optional.
+4. ~~Do we need a token-aware history budget in Phase 0, or is 32 000 chars
+   sufficient until summarisation lands?~~ **Locked for Phase 0:** 40
+   messages / 32 000 chars is sufficient; token-aware budget waits for
+   summarisation (Phase 2).

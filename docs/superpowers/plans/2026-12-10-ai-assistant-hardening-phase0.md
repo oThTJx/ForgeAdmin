@@ -1,9 +1,9 @@
 # AI Assistant Hardening Phase 0 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
-> `superpowers:subagent-driven-development` (if available) or
-> `superpowers:executing-plans` to implement this plan task-by-task. Steps use
-> checkbox (`- [ ]`) syntax for tracking.
+> `superpowers:executing-plans` to implement this plan task-by-task in this
+> session (inline; no subagents unless the user asks). Steps use checkbox
+> (`- [ ]`) syntax for tracking.
 
 **Goal:** Make Phase 0 a truthful kernel: one end-to-end turn carries the
 profile's system prompt and history, streams, pauses for approval, reconnects,
@@ -12,10 +12,10 @@ the nine blockers that currently prevent that scenario.
 
 **Architecture:** Keep the existing `AgentRunState` + pure `reduce` +
 lease/outbox design. The plan is organised by the four contracts of the design
-(Context, Durability, Governance, Surface), not by defect number. A walking
-skeleton (Task 0) is written first and unignored at the final checkpoint; the
-remaining tasks make it pass. No new runtime, no second state store, no
-dual-read.
+(Context, Durability, Governance, Surface), not by defect number. Tasks 1–11
+make each contract truthful; Checkpoint E adds the walking-skeleton e2e harness
+last and is the Phase 0 release gate (not a separate Task 0). No new runtime, no
+second state store, no dual-read.
 
 **Tech Stack:** Rust 2021, Axum, SQLx/PostgreSQL, React 19 + TanStack Query +
 Vitest.
@@ -29,12 +29,18 @@ Vitest.
 - Run-state changes are additive `#[serde(default)]` fields; `AGENT_RUN_FORMAT`
   stays 2 and old JSON must deserialize.
 - Migrations are append-only fragments; never renumber existing fragments.
+  Assistant next fragment id is **7** (after retention fragment 6); AI Module
+  next fragment id is **2** (after control-plane fragment 1).
 - No silent fallback: missing budget policy, unapplied prompt, unknown
   conformance, and tenant mismatch fail with a stable code.
 - Tenant comes from `Identity`/`AssistantAuthority`, never from model args.
 - Every behavior change starts with a failing test; run the focused crate test
   before moving on.
 - Do not commit unless the user explicitly asks.
+- Phase 0 locks (from design open questions): `run_timeout` default = 30
+  minutes; history budget = 40 messages / 32 000 chars (no token budget); AI
+  Admin remains platform-wide for now; docs must state `module-ai` is a Cargo
+  feature (Admin default) rather than implying runtime opt-in alone.
 
 ## Review Focus
 
@@ -61,7 +67,7 @@ Vitest.
 
 | Phase | Capability | Plan | Status |
 |---|---|---|---|
-| **P0 Truthful Kernel** | context + durability + governance truth + surface contract | this file (Plan A) | Ready after review |
+| **P0 Truthful Kernel** | context + durability + governance truth + surface contract | this file (Plan A) | Approved — executing inline |
 | **P1 Governed Capabilities** | retry/fallback, conformance, TOCTOU, guardrails, KB, tenant/egress, MCP, retention, eval CI | `2026-12-10-ai-assistant-governance.md` (Plan B) | to be written after P0 |
 | **P2 Product Surface** | conversations, actions, citations, cost, feedback, markdown | `2026-12-10-ai-assistant-experience.md` (Plan C) | to be written after P1 |
 | **P3 Operational Excellence** | SLOs, load/chaos, recovery drills, conformance CI, upgrades | `2026-12-10-ai-assistant-operations.md` (Plan D) | continuous after P0 |
@@ -114,9 +120,10 @@ green end-to-end:
 | `crates/runtime/forge-model/src/gateway.rs` | Invocation UUID, budget ceiling, prompt fail-closed |
 | `crates/runtime/forge-model/src/route.rs`, `snapshot.rs` | `budget_policy_id` resolution/validation |
 | `crates/modules/forge-module-assistant/src/{runtime,recovery,http/operator,http/customer}.rs` | Profile instructions, resume tick, HTTP input |
-| `crates/modules/forge-module-ai/src/{store,seed}.rs` | Budget SQL/seed |
+| `crates/modules/forge-module-ai/src/{schema,store,seed,admin_plane}.rs` | Budget SQL/seed/validation |
 | `apps/forge-admin/server/src/assistant_host.rs` | Concurrent wake handling |
-| `apps/forge-admin/web/src/admin/modules/assistant/{eventStream.ts,AssistantPage.tsx}` | Spec-compliant stream and resume |
+| `apps/forge-admin/web/src/modules/ops/assistant/{eventStream.ts,page.tsx}` | Spec-compliant stream and resume |
+| `apps/forge-admin/web/src/modules/infra/ai/{types.ts,routes/page.tsx}` | `budget_policy_id` on routes UI |
 
 ---
 
@@ -134,7 +141,7 @@ green end-to-end:
 - Produces: no signature change; contract: `Ok(())` means cancelled, `Err` is
   transient.
 
-- [ ] **Step 1: Write the failing driver test**
+- [x] **Step 1: Write the failing driver test**
 
 Add a `FlakyOnceControl` that returns `Err` on the first poll and stays pending
 afterwards, plus a `SlowModel` that sleeps 150 ms before `Completed`:
@@ -158,12 +165,12 @@ impl RunControl for FlakyOnceControl {
 Drive a single-turn state with `FlakyOnceControl` and `SlowModel`; assert
 `DriverOutcome::Finished` and `model.calls == 1`.
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-agent --test driver flaky_control_does_not_cancel`
 Expected: FAIL with `Cancelled` / `ModelInterrupted`.
 
-- [ ] **Step 3: Implement the contract**
+- [x] **Step 3: Implement the contract**
 
 In `driver.rs`, inside `run_model_turn`, re-arm the future on `Err`:
 
@@ -199,7 +206,7 @@ without a terminal `Err`: keep the existing cadence (memory 5 ms, PG 20 ms),
 remove the 50/100-iteration cap, and return `Ok(())` only when
 `cancel_requested` is true.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-agent --test driver`
@@ -208,7 +215,7 @@ Expected: PASS, including a new `wait_cancel_requested_stays_pending_when_idle`
 test that wraps the future in `tokio::time::timeout(100ms, ...)` and expects a
 timeout, then cancels and expects `Ok(())`.
 
-- [ ] **Step 5: Commit (only if the user asked for commits)**
+- [x] **Step 5: Commit (only if the user asked for commits)**
 
 ---
 
@@ -228,7 +235,7 @@ timeout, then cancels and expects `Ok(())`.
   history, system, tools)`, `TurnInput` in `turn.rs`.
 - Produces: `accept_turn(input: TurnInput)` and `start_turn(input: TurnInput)`.
 
-- [ ] **Step 1: Write the failing contract test**
+- [x] **Step 1: Write the failing contract test**
 
 ```rust
 #[test]
@@ -712,14 +719,17 @@ Expected: PASS.
 - Modify: `crates/modules/forge-module-ai/src/admin_plane.rs` (validate the
   referenced policy like `admission`)
 - Modify: `apps/forge-admin/server/tests/ai_e2e.rs`
-- Modify: `apps/forge-admin/web/src/admin/modules/ai/types.ts` and
-  `RoutesPage.tsx` (`budget_policy_id?: string | null`)
+- Modify: `apps/forge-admin/web/src/modules/infra/ai/types.ts` and
+  `apps/forge-admin/web/src/modules/infra/ai/routes/page.tsx`
+  (`budget_policy_id?: string | null`)
 - Update every `RouteDefinition` literal: `crates/runtime/forge-model/tests/`
   `{streaming,route_resolution,execute,control_plane_snapshot}.rs`,
   `crates/modules/forge-module-ai/tests/{store,plane}.rs`,
-  `apps/forge-admin/server/tests/ai_e2e.rs`, and the row mapping in
-  `crates/modules/forge-module-ai/src/store.rs` (19 literals total; the PG
-  `SELECT`/`INSERT`/`UPDATE` column lists are separate from the Rust field)
+  `apps/forge-admin/server/tests/ai_e2e.rs`, seed routes in
+  `crates/modules/forge-module-ai/src/seed.rs`, and the row mapping in
+  `crates/modules/forge-module-ai/src/store.rs` (count literals with
+  `rg "RouteDefinition \\{"` before/after; the PG `SELECT`/`INSERT`/`UPDATE`
+  column lists are separate from the Rust field)
 - Test: `crates/runtime/forge-model/tests/execute.rs`
 - Test: `crates/modules/forge-module-ai/tests/plane.rs`
 
@@ -969,8 +979,8 @@ Expected: PASS.
 ## Task 11: Frontend stream resumes and parses correctly
 
 **Files:**
-- Modify: `apps/forge-admin/web/src/admin/modules/assistant/eventStream.ts`
-- Modify: `apps/forge-admin/web/src/admin/modules/assistant/AssistantPage.tsx`
+- Modify: `apps/forge-admin/web/src/modules/ops/assistant/eventStream.ts`
+- Modify: `apps/forge-admin/web/src/modules/ops/assistant/page.tsx`
 - Test: `apps/forge-admin/web/tests/admin/assistant-event-stream.test.ts`
 - Test: `apps/forge-admin/web/tests/pages/assistant-runtime.test.tsx`
 
@@ -1005,7 +1015,7 @@ Expected: FAIL.
 
 2. `followAssistantEvents` starts from `opts.after ?? 0`; on SSE failure the
    JSON fallback continues from `state.lastSeq`, not 0.
-3. `AssistantPage`:
+3. `page.tsx` (ops assistant page):
 
 ```ts
 const lastSeqRef = useRef(0);
@@ -1023,9 +1033,10 @@ const followRun = useCallback(async (runId: string, after = 0) => {
 }, []);
 ```
 
-Call sites: `send` uses `followRun(accept.run_id, 0)`; `confirmPending` uses
-`followRun(current.runId, lastSeqRef.current)`; `cancel` uses the same resume
-form.
+Call sites: `send` uses `followRun(accept.run_id, 0)`; approval confirm uses
+`followRun(current.runId, lastSeqRef.current)`; cancel uses the same resume
+form. Match the existing handler names in `page.tsx` (do not invent
+`AssistantPage` / `confirmPending` identifiers).
 
 4. `toolKeyFromPayload` returns `""`; when empty, show an error and refresh
    history; `onCancel` rejection keeps the panel open and shows the error.
@@ -1150,16 +1161,34 @@ task and understand what happened.
   initializes `assistant_run_seq` at 2; the CTE's repeated `$1` is documented as
   one binding; `commit_terminal` returns `Result<bool, _>`; deadline/limits
   return `Cancelled` rather than `Failed`; budget uses `self.snapshot()`;
-  19 `RouteDefinition` literals plus AI schema/store/admin/frontend are listed;
+  `RouteDefinition` literals plus AI schema/store/admin/frontend are listed;
   `commit_transition_state` drops the `MAX(seq)` fallback; the resumable SQL
   uses `$2::bigint * INTERVAL '1 second'`; recovery uses one owner string; the
   frontend advances `lastSeqRef` inside `onEvent` and treats first-vs-resume
   explicitly; Checkpoint A's `finish_turn` wording and dep-edge gates are
   corrected.
+
+## Review Dispositions (2026-12-11, pre-execution)
+
+- **Fixed path drift:** frontend lives under
+  `apps/forge-admin/web/src/modules/ops/assistant/` (`eventStream.ts`,
+  `page.tsx`), not `src/admin/modules/assistant/AssistantPage.tsx`. AI Admin
+  UI lives under `src/modules/infra/ai/` (`types.ts`, `routes/page.tsx`), not
+  `src/admin/modules/ai/RoutesPage.tsx`.
+- **Fixed architecture wording:** there is no Task 0; Checkpoint E is the
+  walking skeleton written at the end and left unignored.
+- **Fixed migration ids:** assistant fragment 7 / AI fragment 2 confirmed
+  against `migrations.rs` / `schema.rs`.
+- **Locked Phase 0 open questions** into Global Constraints (30 min timeout,
+  40/32k history, platform-wide AI Admin, Cargo-feature wording).
+- **Execution mode:** inline `executing-plans` only (user: no subagents).
+- **Workspace:** master has unrelated payment hardening WIP; execute in an
+  isolated worktree/branch from `origin/master`.
 - **Rejected with evidence:** `crates/modules/forge-module-assistant/tests/
   agent_store.rs` exists (module test target is valid); Task 2 closes F2, not
   F4 — Task 10 is the F4 task; no plan path uses
   `crates/runtime/forge-module-ai`.
-- **Still unverified:** live-PostgreSQL CTE parameter binding, migration
-  backfill, and the `Pin<Box>` re-arm under the borrow checker. The first
-  implementation step for Tasks 1/4/6 is the failing test plus a live PG run.
+- **Still unverified until implementation:** live-PostgreSQL CTE parameter
+  binding, migration backfill, and the `Pin<Box>` re-arm under the borrow
+  checker. First step for Tasks 1/4/6 remains the failing test (+ PG where
+  featured).

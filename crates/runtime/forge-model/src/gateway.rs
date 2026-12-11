@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -32,7 +31,9 @@ use crate::prompt::{compile_prompt, PromptStore};
 use crate::route::{RouteContext, RouteResolveError, RouteResolver};
 use crate::snapshot::{ControlPlaneSnapshot, SharedControlPlane};
 
-static INVOCATION_SEQ: AtomicU64 = AtomicU64::new(1);
+fn new_invocation_id() -> String {
+    format!("inv_{}", uuid::Uuid::new_v4().simple())
+}
 
 pub struct ModelGatewayBuilder {
     control_plane: Option<SharedControlPlane>,
@@ -210,7 +211,7 @@ impl UnifiedModelGateway {
         .map_err(map_route_err)?;
 
         let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
-        let invocation_id = format!("inv_{}", INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed));
+        let invocation_id = new_invocation_id();
 
         self.invocations.start(InvocationStart {
             invocation_id: invocation_id.clone(),
@@ -569,6 +570,37 @@ impl UnifiedModelGateway {
         Err(err)
     }
 
+    fn budget_ceiling(
+        &self,
+        resolved: &crate::route::ResolvedRoute,
+        tenant: Option<&str>,
+    ) -> Result<u64, AiError> {
+        let id = resolved.budget_policy_id.as_deref().ok_or_else(|| {
+            AiError::new(
+                error_codes::AI_BUDGET_EXCEEDED,
+                "route has no budget policy",
+            )
+        })?;
+        let policy = self.snapshot().budget_policies.by_id.get(id).ok_or_else(|| {
+            AiError::new(
+                error_codes::AI_BUDGET_EXCEEDED,
+                format!("budget policy `{id}` missing"),
+            )
+        })?;
+        if policy.tenant_id.as_deref().is_some_and(|t| Some(t) != tenant)
+            || policy
+                .route
+                .as_deref()
+                .is_some_and(|r| r != resolved.route_key.as_str())
+        {
+            return Err(AiError::new(
+                error_codes::AI_BUDGET_EXCEEDED,
+                "policy scope mismatch",
+            ));
+        }
+        Ok(policy.budget_micros)
+    }
+
     fn reserve_tenant_budget(
         &self,
         ctx: &CallContext,
@@ -589,8 +621,7 @@ impl UnifiedModelGateway {
         let reserve = estimate_cost(&first.deployment.billing, &usage)
             .unwrap_or(1)
             .max(1);
-        // Ceiling comes from attached ledger policy at call sites; use a wide default here.
-        let budget_micros = reserve.saturating_mul(1_000).max(reserve);
+        let budget_micros = self.budget_ceiling(resolved, Some(tenant.as_str()))?;
         Ok(Some(ledger.reserve(&BudgetRequest {
             tenant_id: tenant.clone(),
             budget_micros,
@@ -658,7 +689,7 @@ impl UnifiedModelGateway {
         .map_err(map_route_err)?;
 
         let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
-        let invocation_id = format!("inv_{}", INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed));
+        let invocation_id = new_invocation_id();
 
         self.invocations.start(InvocationStart {
             invocation_id: invocation_id.clone(),

@@ -50,6 +50,27 @@ fn sample_call(tool: &ToolSchema, provider_id: &str, turn: u32) -> PendingToolCa
 }
 
 #[test]
+fn system_prompt_is_queued_with_the_model_call() {
+    let state = AgentRunState::with_history_and_system(
+        "r1",
+        "c1",
+        "hello",
+        Vec::new(),
+        Some("SYSTEM".into()),
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        state
+            .pending_model_call
+            .as_ref()
+            .and_then(|r| r.system.as_deref()),
+        Some("SYSTEM"),
+    );
+    assert_eq!(state.system.as_deref(), Some("SYSTEM"));
+}
+
+#[test]
 fn invalid_transition_fails() {
     let mut state = AgentRunState::new("r1", "c1", "hi", vec![transfer_tool()]);
     let err = state

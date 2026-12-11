@@ -52,21 +52,39 @@ fn test_authority_with_tools(
     }
 }
 
+
+fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> forge_assistant::TurnInput {
+    forge_assistant::TurnInput {
+        authority,
+        conversation_id: conv.into(),
+        message: msg.into(),
+        page_context: None,
+        system_prompt: "test-system".into(),
+    }
+}
+
+
 struct ScriptedModel {
     rounds: std::sync::Mutex<Vec<ModelResponse>>,
+    last_system: std::sync::Mutex<Option<String>>,
+    requests: std::sync::Mutex<Vec<ModelRequest>>,
 }
 
 impl ScriptedModel {
     fn new(rounds: Vec<ModelResponse>) -> Self {
         Self {
             rounds: std::sync::Mutex::new(rounds),
+            last_system: std::sync::Mutex::new(None),
+            requests: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
 
 impl ModelGateway for ScriptedModel {
-    fn complete<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
+    fn complete<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
         Box::pin(async move {
+            *self.last_system.lock().expect("poison") = request.system.clone();
+            self.requests.lock().expect("poison").push(request.clone());
             let mut guard = self.rounds.lock().expect("poison");
             if guard.is_empty() {
                 return Ok(ModelResponse {
@@ -183,18 +201,19 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
 
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.search"]);
     let accept = svc
-        .start_turn(
+        .start_turn(forge_assistant::TurnInput {
             authority,
-            "conv-1".into(),
-            "hello".into(),
-            Some(AssistantPageContext {
+            conversation_id: "conv-1".into(),
+            message: "hello".into(),
+            page_context: Some(AssistantPageContext {
                 route: "/admin/orders".into(),
                 resource_id: Some("orders".into()),
                 record_id: None,
                 filters: Default::default(),
                 selection: None,
             }),
-        )
+            system_prompt: "test-system".into(),
+        })
         .await
         .expect("turn");
 
@@ -248,7 +267,7 @@ async fn accepted_turn_is_atomic_when_initial_event_fails() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
 
-    svc.accept_turn(authority, "atomic-conv".into(), "hello".into(), None)
+    svc.accept_turn(input(authority, "atomic-conv", "hello"))
         .await
         .expect_err("initial event failure must roll back the turn");
 
@@ -281,7 +300,7 @@ async fn matrix_case_simple_count() {
     let svc = turn_service(model, ToolRegistry::new(), store, audit);
     let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
     let accept = svc
-        .start_turn(authority, "conv-count".into(), "count".into(), None)
+        .start_turn(input(authority, "conv-count", "count"))
         .await
         .expect("turn");
     assert_eq!(accept.status, AgentRunStatus::Done);
@@ -332,7 +351,7 @@ async fn matrix_case_write_approval() {
     let svc = turn_service(model, tools, store, audit);
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
-        .start_turn(authority, "conv-wa".into(), "refund".into(), None)
+        .start_turn(input(authority, "conv-wa", "refund"))
         .await
         .expect("start");
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -386,7 +405,7 @@ async fn matrix_case_parallel_three_calls() {
     let authority =
         test_authority_with_tools("u1", Audience::Operator, &["docs.a", "docs.b", "docs.c"]);
     let accept = svc
-        .start_turn(authority, "conv-parallel".into(), "run".into(), None)
+        .start_turn(input(authority, "conv-parallel", "run"))
         .await
         .expect("turn");
     assert_eq!(accept.status, AgentRunStatus::Done);
@@ -468,7 +487,7 @@ async fn matrix_case_sequential_followup() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.search"]);
     let accept = svc
-        .start_turn(authority, "conv-seq".into(), "follow".into(), None)
+        .start_turn(input(authority, "conv-seq", "follow"))
         .await
         .expect("turn");
     assert_eq!(accept.status, AgentRunStatus::Done);
@@ -504,12 +523,7 @@ async fn matrix_case_cancel_mid_run() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
-        .start_turn(
-            authority.clone(),
-            "conv-cancel".into(),
-            "refund".into(),
-            None,
-        )
+        .start_turn(input(authority.clone(), "conv-cancel", "refund"))
         .await
         .expect("start");
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -566,7 +580,7 @@ async fn matrix_case_mixed_batch_approval() {
     let authority =
         test_authority_with_tools("u1", Audience::Operator, &["docs.read", "orders.refund"]);
     let accept = svc
-        .start_turn(authority, "conv-mix".into(), "mixed".into(), None)
+        .start_turn(input(authority, "conv-mix", "mixed"))
         .await
         .expect("start");
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -614,7 +628,7 @@ async fn matrix_case_customer_tool_isolation() {
     let mut authority = test_authority_with_tools("cust-1", Audience::Customer, &["orders.read"]);
     authority.permissions = vec!["orders.read".into()];
     let result = svc
-        .start_turn(authority, "conv-cust".into(), "refund?".into(), None)
+        .start_turn(input(authority, "conv-cust", "refund?"))
         .await;
     assert!(
         result.is_err()
@@ -681,12 +695,7 @@ async fn run_reject_write_case() {
     let svc = turn_service(model, tools, store.clone(), audit);
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let TurnAccept { run_id, status, .. } = svc
-        .start_turn(
-            authority.clone(),
-            "conv-2".into(),
-            "refund please".into(),
-            None,
-        )
+        .start_turn(input(authority.clone(), "conv-2", "refund please"))
         .await
         .expect("start");
     assert_eq!(status, AgentRunStatus::AwaitingApproval);
@@ -782,12 +791,7 @@ async fn run_durable_events_case() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
-        .start_turn(
-            authority.clone(),
-            "conv-events".into(),
-            "refund".into(),
-            None,
-        )
+        .start_turn(input(authority.clone(), "conv-events", "refund"))
         .await
         .unwrap();
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -871,7 +875,7 @@ async fn audit_writes_pre_and_post_without_raw_arguments() {
     let audit = Arc::new(MemoryAuditSink::new());
     let svc = turn_service(model, tools, store, audit.clone());
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.read"]);
-    svc.start_turn(authority, "conv-audit".into(), "read".into(), None)
+    svc.start_turn(input(authority, "conv-audit", "read"))
         .await
         .unwrap();
     let rows = audit.rows();
@@ -926,7 +930,7 @@ async fn run_pre_call_audit_failure_case() {
         audit,
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.read"]);
-    svc.start_turn(authority, "conv-audit-block".into(), "read".into(), None)
+    svc.start_turn(input(authority, "conv-audit-block", "read"))
         .await
         .unwrap();
     assert_eq!(
@@ -978,7 +982,7 @@ async fn run_destructive_independent_review_case() {
     );
     let owner = test_authority_with_tools("u1", Audience::Operator, &["orders.purge"]);
     let accept = svc
-        .start_turn(owner.clone(), "conv-purge".into(), "purge".into(), None)
+        .start_turn(input(owner.clone(), "conv-purge", "purge"))
         .await
         .unwrap();
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -1048,18 +1052,19 @@ async fn run_page_context_user_role_case() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
     let accept = svc
-        .start_turn(
+        .start_turn(forge_assistant::TurnInput {
             authority,
-            "conv-ctx".into(),
-            "hi".into(),
-            Some(AssistantPageContext {
+            conversation_id: "conv-ctx".into(),
+            message: "hi".into(),
+            page_context: Some(AssistantPageContext {
                 route: "/admin/orders".into(),
                 resource_id: None,
                 record_id: None,
                 filters: Default::default(),
                 selection: None,
             }),
-        )
+            system_prompt: "test-system".into(),
+        })
         .await
         .unwrap();
     let (_, state, _, _, _) = store.resolve_run(&accept.run_id).await.unwrap().unwrap();
@@ -1073,4 +1078,252 @@ async fn run_page_context_user_role_case() {
         AgentRole::User,
         "page context must not be a system message"
     );
+}
+
+#[tokio::test]
+async fn resumable_query_excludes_terminal_and_live_lease() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant("done"),
+        tool_calls: vec![],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let svc = turn_service(
+        model,
+        ToolRegistry::new(),
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
+    let done = svc
+        .start_turn(input(authority.clone(), "conv-res-done", "hi"))
+        .await
+        .expect("done turn");
+    assert_eq!(done.status, AgentRunStatus::Done);
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (schema, tools) = tool_with_approval(
+        "orders.refund",
+        AgentApprovalPolicy::ConfirmByActor,
+        "Mutating",
+        Arc::clone(&hits),
+    );
+    let call = pending(&schema, 1, "refund-r");
+    let model2 = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls("need", vec![call.clone()]),
+            tool_calls: vec![call.clone()],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("after"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let svc2 = turn_service(
+        model2,
+        tools,
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let paused = svc2
+        .start_turn(input(authority.clone(), "conv-res-pause", "refund"))
+        .await
+        .expect("pause");
+    assert_eq!(paused.status, AgentRunStatus::AwaitingApproval);
+    svc2.submit_approval(
+        authority,
+        &paused.run_id,
+        call.tool_call_key.clone(),
+        ApprovalDecision::Approved,
+        None,
+    )
+    .await
+    .expect("approve");
+    // After approve without resume: awaiting tools, no live lease.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let resumable = store
+        .list_resumable_runs(now, 0, 32)
+        .await
+        .expect("list");
+    assert!(
+        resumable.contains(&paused.run_id),
+        "approved awaiting-tools run must be resumable: {resumable:?}"
+    );
+    assert!(
+        !resumable.contains(&done.run_id),
+        "terminal run must not be listed"
+    );
+
+    let lease = store
+        .acquire_lease("single-tenant", &paused.run_id, "live-owner", 60)
+        .await
+        .expect("acquire live lease");
+    let with_lease = store
+        .list_resumable_runs(now, 0, 32)
+        .await
+        .expect("list with lease");
+    assert!(
+        !with_lease.contains(&paused.run_id),
+        "live-leased run must not be listed: {with_lease:?}"
+    );
+    store.release_lease(&lease).await.expect("release");
+}
+
+#[tokio::test]
+async fn orphaned_awaiting_tools_resumes() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (schema, tools) = tool_with_approval(
+        "orders.refund",
+        AgentApprovalPolicy::ConfirmByActor,
+        "Mutating",
+        Arc::clone(&hits),
+    );
+    let call = pending(&schema, 1, "refund-orphan");
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls("need", vec![call.clone()]),
+            tool_calls: vec![call.clone()],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("done after tool"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let svc = turn_service(model, tools, store.clone(), Arc::new(MemoryAuditSink::new()));
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
+    let accept = svc
+        .start_turn(input(authority.clone(), "conv-orphan", "refund"))
+        .await
+        .expect("start");
+    assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
+    svc.submit_approval(
+        authority,
+        &accept.run_id,
+        call.tool_call_key.clone(),
+        ApprovalDecision::Approved,
+        None,
+    )
+    .await
+    .expect("approve");
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let outcome = svc
+        .resume_run(&accept.run_id, "recovery:test:orphan")
+        .await
+        .expect("resume");
+    assert!(matches!(outcome, forge_agent::DriverOutcome::Finished));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn conversation_history_is_replayed_on_second_turn() {
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant("first-reply"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("second-reply"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let svc = turn_service(
+        model.clone(),
+        ToolRegistry::new(),
+        store,
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
+    svc.start_turn(input(authority.clone(), "conv-hist", "first-user"))
+        .await
+        .expect("turn1");
+    svc.start_turn(input(authority, "conv-hist", "second-user"))
+        .await
+        .expect("turn2");
+    let requests = model.requests.lock().expect("poison").clone();
+    assert_eq!(requests.len(), 2);
+    let second = &requests[1];
+    let texts: Vec<_> = second.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(
+        texts.iter().any(|t| *t == "first-user"),
+        "second turn must see first user message: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| *t == "first-reply"),
+        "second turn must see first assistant reply: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| *t == "second-user"),
+        "second turn must include current user message: {texts:?}"
+    );
+}
+
+#[tokio::test]
+async fn turn_model_request_carries_profile_instructions() {
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant("ok"),
+        tool_calls: vec![],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let svc = turn_service(
+        model.clone(),
+        ToolRegistry::new(),
+        store,
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
+    svc.start_turn(forge_assistant::TurnInput {
+        authority,
+        conversation_id: "conv-sys".into(),
+        message: "hi".into(),
+        page_context: None,
+        system_prompt: "PROFILE_INSTRUCTIONS".into(),
+    })
+    .await
+    .expect("turn");
+    let system = model.last_system.lock().expect("poison").clone();
+    assert_eq!(system.as_deref(), Some("PROFILE_INSTRUCTIONS"));
 }

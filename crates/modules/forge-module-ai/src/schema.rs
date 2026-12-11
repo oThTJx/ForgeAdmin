@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS forge_ai_route (
     params JSONB NOT NULL DEFAULT '{}'::jsonb,
     prompt_binding JSONB,
     admission_policy_id TEXT,
+    budget_policy_id TEXT,
     version BIGINT NOT NULL DEFAULT 1,
     PRIMARY KEY (route_key, tenant_id)
 );
@@ -191,8 +192,16 @@ CREATE TABLE IF NOT EXISTS forge_ai_control_plane_meta (
 );
 "#;
 
+pub const BUDGET_POLICY_ID_MIGRATION_SQL: &str = r#"
+ALTER TABLE forge_ai_route
+  ADD COLUMN IF NOT EXISTS budget_policy_id TEXT;
+"#;
+
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(1, "ai-control-plane", SCHEMA_SQL)]
+    vec![
+        MigrationFragment::new(1, "ai-control-plane", SCHEMA_SQL),
+        MigrationFragment::new(2, "ai-route-budget-policy", BUDGET_POLICY_ID_MIGRATION_SQL),
+    ]
 }
 
 /// Assert product schema never revives the legacy single-row policy table.

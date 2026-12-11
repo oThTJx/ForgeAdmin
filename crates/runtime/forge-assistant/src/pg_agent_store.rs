@@ -15,8 +15,8 @@ use forge_kernel::core::TenantId;
 use serde_json::Value;
 
 use crate::agent_store::{
-    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantStoreError,
-    AssistantStoreFuture, AssistantThread, RunLease,
+    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
+    AssistantStoreError, AssistantStoreFuture, AssistantThread, RunLease,
 };
 use crate::profile::Audience;
 
@@ -359,6 +359,53 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
+    fn load_recent_messages<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>> {
+        Box::pin(async move {
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT conversation_id, scope_key, actor_user_id, message_seq, role,
+                           payload, run_id, EXTRACT(EPOCH FROM created_at)::bigint AS at_unix
+                      FROM assistant_message
+                     WHERE scope_key = $1 AND actor_user_id = $2
+                       AND conversation_id = $3
+                     ORDER BY message_seq DESC
+                     LIMIT $4
+                    "#,
+                    vec![
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(actor_user_id.into()),
+                        DataValue::String(conversation_id.into()),
+                        DataValue::I64(limit as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                out.push(AssistantMessage {
+                    conversation_id: row_str(&row, "conversation_id")?,
+                    scope_key: row_str(&row, "scope_key")?,
+                    actor_user_id: row_str(&row, "actor_user_id")?,
+                    message_seq: row_i64(&row, "message_seq")? as u64,
+                    role: parse_role(&row_str(&row, "role")?)?,
+                    payload: row_json(&row, "payload")?,
+                    run_id: row_opt_str(&row, "run_id"),
+                    at_unix: row_i64(&row, "at_unix")? as u64,
+                });
+            }
+            out.reverse();
+            Ok(out)
+        })
+    }
+
     fn append_message<'a>(
         &'a self,
         message: AssistantMessage,
@@ -652,6 +699,16 @@ impl AssistantAgentStore for PgAssistantAgentStore {
             ))
             .await
             .map_err(map_err)?;
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_run_seq (run_id, next_seq)
+                VALUES ($1, 2)
+                ON CONFLICT (run_id) DO NOTHING
+                "#,
+                vec![DataValue::String(event.run_id.clone())],
+            ))
+            .await
+            .map_err(map_err)?;
             tx.commit().await.map_err(map_err)?;
             thread.active_run_id = row_opt_str(row, "active_run_id");
             thread.version = row_i64(row, "version")? as u64;
@@ -665,35 +722,22 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         expected_seq: u64,
     ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
         Box::pin(async move {
-            if event.seq != expected_seq {
+            let saved = self.append_event(event).await?;
+            if saved.seq != expected_seq {
                 return Err(AssistantStoreError::VersionConflict {
                     expected: expected_seq,
-                    actual: event.seq,
+                    actual: saved.seq,
                 });
             }
-            let max_rows = self
-                .db
-                .fetch_all(Statement::new(
-                    r#"
-                    SELECT COALESCE(MAX(seq), 0)::bigint AS m
-                      FROM assistant_run_event WHERE run_id = $1
-                    "#,
-                    vec![DataValue::String(event.run_id.clone())],
-                ))
-                .await
-                .map_err(map_err)?;
-            let next = max_rows
-                .first()
-                .map(|r| row_i64(r, "m"))
-                .transpose()?
-                .unwrap_or(0)
-                .saturating_add(1) as u64;
-            if expected_seq != next {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: next,
-                });
-            }
+            Ok(saved)
+        })
+    }
+
+    fn append_event<'a>(
+        &'a self,
+        mut event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
+        Box::pin(async move {
             let payload = serde_json::to_value(&event.kind)
                 .map_err(|e| AssistantStoreError::Storage(e.to_string()))?;
             let kind_tag = payload
@@ -701,15 +745,21 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 .and_then(|v| v.as_str())
                 .unwrap_or("event")
                 .to_string();
-            let res = self
+            let rows = self
                 .db
-                .execute(Statement::new(
+                .fetch_all(Statement::new(
                     r#"
+                    WITH bumped AS (
+                      INSERT INTO assistant_run_seq (run_id, next_seq) VALUES ($1, 2)
+                      ON CONFLICT (run_id) DO UPDATE
+                        SET next_seq = assistant_run_seq.next_seq + 1
+                      RETURNING next_seq - 1 AS seq
+                    )
                     INSERT INTO assistant_run_event
                       (run_id, tenant_id, scope_key, actor_user_id, conversation_id,
                        seq, kind, payload)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-                    ON CONFLICT DO NOTHING
+                    SELECT $1,$2,$3,$4,$5,bumped.seq,$6,$7 FROM bumped
+                    RETURNING seq
                     "#,
                     vec![
                         DataValue::String(event.run_id.clone()),
@@ -720,19 +770,19 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                         DataValue::String(event.scope_key.clone()),
                         DataValue::String(event.actor_user_id.clone()),
                         DataValue::String(event.conversation_id.clone()),
-                        DataValue::I64(event.seq as i64),
                         DataValue::String(kind_tag),
                         DataValue::Json(payload),
                     ],
                 ))
                 .await
                 .map_err(map_err)?;
-            if res.rows_affected == 0 {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: expected_seq,
-                });
-            }
+            let seq = rows
+                .first()
+                .map(|r| row_i64(r, "seq"))
+                .transpose()?
+                .ok_or_else(|| AssistantStoreError::Storage("append_event returned no seq".into()))?
+                as u64;
+            event.seq = seq;
             Ok(event)
         })
     }
@@ -795,8 +845,65 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         state: &'a AgentRunState,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let max_rows = self
-                .db
+            let _ = self
+                .commit_terminal(thread, state, AssistantRunEventKind::RunFinished)
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn commit_terminal<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        state: &'a AgentRunState,
+        kind: AssistantRunEventKind,
+    ) -> AssistantStoreFuture<'a, bool> {
+        Box::pin(async move {
+            let mut tx = self.db.begin().await.map_err(map_err)?;
+            let rows = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT version, active_run_id, summary
+                      FROM assistant_thread
+                     WHERE scope_key=$1 AND actor_user_id=$2 AND audience=$3
+                       AND conversation_id=$4
+                     FOR UPDATE
+                    "#,
+                    vec![
+                        DataValue::String(thread.scope_key.clone()),
+                        DataValue::String(thread.actor_user_id.clone()),
+                        DataValue::String(thread.audience.as_str().into()),
+                        DataValue::String(thread.conversation_id.clone()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let Some(row) = rows.first() else {
+                return Err(AssistantStoreError::NotFound);
+            };
+            let active = row_opt_str(row, "active_run_id");
+            let terminal_rows = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT 1 FROM assistant_run_event
+                     WHERE run_id = $1
+                       AND kind IN ('run_finished','run_cancelled','run_failed')
+                     LIMIT 1
+                    "#,
+                    vec![DataValue::String(state.run_id.clone())],
+                ))
+                .await
+                .map_err(map_err)?;
+            let already_terminal = !terminal_rows.is_empty();
+            if active.as_deref() != Some(state.run_id.as_str()) && already_terminal {
+                thread.version = row_i64(row, "version")? as u64;
+                thread.active_run_id = active;
+                thread.summary = row_str(row, "summary").unwrap_or_default();
+                tx.commit().await.map_err(map_err)?;
+                return Ok(false);
+            }
+
+            let max_rows = tx
                 .fetch_all(Statement::new(
                     r#"
                     SELECT COALESCE(MAX(message_seq), 0)::bigint AS m
@@ -816,33 +923,32 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 .map(|r| row_i64(r, "m"))
                 .transpose()?
                 .unwrap_or(0) as u64;
-            for msg in &state.messages {
+            let new_messages = state.messages.get(state.history_len..).unwrap_or(&[]);
+            for msg in new_messages {
                 seq += 1;
                 let payload = serde_json::to_value(msg).map_err(map_err)?;
-                self.db
-                    .execute(Statement::new(
-                        r#"
-                        INSERT INTO assistant_message
-                          (conversation_id, scope_key, actor_user_id, message_seq, role, payload, run_id)
-                        VALUES ($1,$2,$3,$4,$5,$6,$7)
-                        ON CONFLICT DO NOTHING
-                        "#,
-                        vec![
-                            DataValue::String(thread.conversation_id.clone()),
-                            DataValue::String(thread.scope_key.clone()),
-                            DataValue::String(thread.actor_user_id.clone()),
-                            DataValue::I64(seq as i64),
-                            DataValue::String(role_str(msg.role).into()),
-                            DataValue::Json(payload),
-                            DataValue::String(state.run_id.clone()),
-                        ],
-                    ))
-                    .await
-                    .map_err(map_err)?;
+                tx.execute(Statement::new(
+                    r#"
+                    INSERT INTO assistant_message
+                      (conversation_id, scope_key, actor_user_id, message_seq, role, payload, run_id)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7)
+                    ON CONFLICT DO NOTHING
+                    "#,
+                    vec![
+                        DataValue::String(thread.conversation_id.clone()),
+                        DataValue::String(thread.scope_key.clone()),
+                        DataValue::String(thread.actor_user_id.clone()),
+                        DataValue::I64(seq as i64),
+                        DataValue::String(role_str(msg.role).into()),
+                        DataValue::Json(payload),
+                        DataValue::String(state.run_id.clone()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
             }
             let summary = format!("run {} finished", state.run_id);
-            let rows = self
-                .db
+            let updated = tx
                 .fetch_all(Statement::new(
                     r#"
                     UPDATE assistant_thread
@@ -864,13 +970,61 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 ))
                 .await
                 .map_err(map_err)?;
-            let Some(row) = rows.first() else {
+            let Some(urow) = updated.first() else {
                 return Err(AssistantStoreError::NotFound);
             };
             thread.active_run_id = None;
-            thread.version = row_i64(row, "version")? as u64;
+            thread.version = row_i64(urow, "version")? as u64;
             thread.summary = summary;
-            Ok(())
+
+            if already_terminal {
+                tx.commit().await.map_err(map_err)?;
+                return Ok(false);
+            }
+
+            let payload = serde_json::to_value(&kind).map_err(map_err)?;
+            let kind_tag = payload
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("event")
+                .to_string();
+            let allocated = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    WITH bumped AS (
+                      INSERT INTO assistant_run_seq (run_id, next_seq) VALUES ($1, 2)
+                      ON CONFLICT (run_id) DO UPDATE
+                        SET next_seq = assistant_run_seq.next_seq + 1
+                      RETURNING next_seq - 1 AS seq
+                    )
+                    INSERT INTO assistant_run_event
+                      (run_id, tenant_id, scope_key, actor_user_id, conversation_id,
+                       seq, kind, payload)
+                    SELECT $1,$2,$3,$4,$5,bumped.seq,$6,$7 FROM bumped
+                    RETURNING seq
+                    "#,
+                    vec![
+                        DataValue::String(state.run_id.clone()),
+                        match tenant_id_str(&thread.tenant) {
+                            Some(s) => DataValue::String(s),
+                            None => DataValue::Null,
+                        },
+                        DataValue::String(thread.scope_key.clone()),
+                        DataValue::String(thread.actor_user_id.clone()),
+                        DataValue::String(thread.conversation_id.clone()),
+                        DataValue::String(kind_tag),
+                        DataValue::Json(payload),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            if allocated.is_empty() {
+                return Err(AssistantStoreError::Storage(
+                    "commit_terminal allocated no seq".into(),
+                ));
+            }
+            tx.commit().await.map_err(map_err)?;
+            Ok(true)
         })
     }
 
@@ -941,7 +1095,7 @@ impl AssistantAgentStore for PgAssistantAgentStore {
 
     fn wait_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            for _ in 0..100 {
+            loop {
                 let rows = self
                     .db
                     .fetch_all(Statement::new(
@@ -962,7 +1116,6 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
-            Err(AssistantStoreError::NotFound)
         })
     }
 
@@ -1334,22 +1487,6 @@ impl AssistantAgentStore for PgAssistantAgentStore {
             .await
             .map_err(map_err)?;
 
-            let max_rows = tx
-                .fetch_all(Statement::new(
-                    r#"
-                    SELECT COALESCE(MAX(seq), 0)::bigint AS m
-                      FROM assistant_run_event WHERE run_id = $1
-                    "#,
-                    vec![DataValue::String(stored.run_id.clone())],
-                ))
-                .await
-                .map_err(map_err)?;
-            let mut seq = max_rows
-                .first()
-                .map(|r| row_i64(r, "m"))
-                .transpose()?
-                .unwrap_or(0)
-                .saturating_add(1) as u64;
             for kind in events {
                 let payload = serde_json::to_value(&kind).map_err(map_err)?;
                 let kind_tag = payload
@@ -1357,14 +1494,20 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                     .and_then(|v| v.as_str())
                     .unwrap_or("event")
                     .to_string();
-                let res = tx
-                    .execute(Statement::new(
+                let rows = tx
+                    .fetch_all(Statement::new(
                         r#"
+                        WITH bumped AS (
+                          INSERT INTO assistant_run_seq (run_id, next_seq) VALUES ($1, 2)
+                          ON CONFLICT (run_id) DO UPDATE
+                            SET next_seq = assistant_run_seq.next_seq + 1
+                          RETURNING next_seq - 1 AS seq
+                        )
                         INSERT INTO assistant_run_event
                           (run_id, tenant_id, scope_key, actor_user_id, conversation_id,
                            seq, kind, payload)
-                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-                        ON CONFLICT DO NOTHING
+                        SELECT $1,$2,$3,$4,$5,bumped.seq,$6,$7 FROM bumped
+                        RETURNING seq
                         "#,
                         vec![
                             DataValue::String(stored.run_id.clone()),
@@ -1375,20 +1518,17 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                             DataValue::String(scope_key.into()),
                             DataValue::String(actor_user_id.into()),
                             DataValue::String(stored.conversation_id.clone()),
-                            DataValue::I64(seq as i64),
                             DataValue::String(kind_tag),
                             DataValue::Json(payload),
                         ],
                     ))
                     .await
                     .map_err(map_err)?;
-                if res.rows_affected == 0 {
-                    return Err(AssistantStoreError::VersionConflict {
-                        expected: seq,
-                        actual: seq,
-                    });
+                if rows.is_empty() {
+                    return Err(AssistantStoreError::Storage(
+                        "commit_transition_state allocated no seq".into(),
+                    ));
                 }
-                seq = seq.saturating_add(1);
             }
             for effect in effects {
                 let payload = serde_json::to_value(&effect).map_err(map_err)?;
@@ -1792,6 +1932,45 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                     heartbeat_at_unix: row_i64(&row, "heartbeat_at_unix")? as u64,
                     expires_at_unix: row_i64(&row, "expires_at_unix")? as u64,
                 });
+            }
+            Ok(out)
+        })
+    }
+
+    fn list_resumable_runs<'a>(
+        &'a self,
+        now_unix: u64,
+        stale_after_secs: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            // Status column is Debug-lowercased (`AwaitingModel` → `awaitingmodel`).
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT r.run_id
+                      FROM forge_agent_runs r
+                      LEFT JOIN assistant_run_lease l ON l.run_id = r.run_id
+                     WHERE r.status IN ('awaitingmodel','awaitingtools','running')
+                       AND EXTRACT(EPOCH FROM r.updated_at)::bigint
+                           <= ($1::bigint - $2::bigint)
+                       AND (l.run_id IS NULL
+                            OR EXTRACT(EPOCH FROM l.expires_at)::bigint <= $1::bigint)
+                     ORDER BY r.updated_at ASC
+                     LIMIT $3
+                    "#,
+                    vec![
+                        DataValue::I64(now_unix as i64),
+                        DataValue::I64(stale_after_secs as i64),
+                        DataValue::I64(limit as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                out.push(row_str(&row, "run_id")?);
             }
             Ok(out)
         })

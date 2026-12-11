@@ -104,19 +104,16 @@ async fn pg_thread_run_event_round_trip() {
     assert_eq!(ver, 1);
 
     store
-        .save_event(
-            AssistantRunEvent {
-                run_id: run_id.clone(),
-                tenant: TenantScope::SingleTenant,
-                scope_key: scope.clone(),
-                actor_user_id: "u-pg".into(),
-                conversation_id: conversation.clone(),
-                seq: 1,
-                kind: AssistantRunEventKind::RunStarted,
-                at_unix: 1,
-            },
-            1,
-        )
+        .append_event(AssistantRunEvent {
+            run_id: run_id.clone(),
+            tenant: TenantScope::SingleTenant,
+            scope_key: scope.clone(),
+            actor_user_id: "u-pg".into(),
+            conversation_id: conversation.clone(),
+            seq: 0,
+            kind: AssistantRunEventKind::RunStarted,
+            at_unix: 1,
+        })
         .await
         .expect("event");
 

@@ -75,6 +75,13 @@ pub struct AgentRunState {
     pub last_output: Option<String>,
     #[serde(default)]
     pub failure_message: Option<String>,
+    /// Profile / turn system prompt; replayed on every model call and Recover.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Count of prior conversation messages loaded into `messages` before the
+    /// current user turn (so terminal persist can append only new messages).
+    #[serde(default)]
+    pub history_len: usize,
     /// Optimistic concurrency version for versioned stores.
     #[serde(default)]
     pub store_version: u64,
@@ -98,6 +105,17 @@ impl AgentRunState {
         history: Vec<AgentMessage>,
         tools: Vec<ToolSchema>,
     ) -> AgentContractResult<Self> {
+        Self::with_history_and_system(run_id, conversation_id, input, history, None, tools)
+    }
+
+    pub fn with_history_and_system(
+        run_id: impl Into<String>,
+        conversation_id: impl Into<String>,
+        input: impl Into<String>,
+        history: Vec<AgentMessage>,
+        system: Option<String>,
+        tools: Vec<ToolSchema>,
+    ) -> AgentContractResult<Self> {
         for tool in &tools {
             if tool.name.trim().is_empty()
                 || tool.description.trim().is_empty()
@@ -110,6 +128,7 @@ impl AgentRunState {
             }
         }
         let input = input.into();
+        let history_len = history.len();
         let mut messages = history;
         messages.push(AgentMessage::user(input.clone()));
         let mut state = Self {
@@ -132,6 +151,8 @@ impl AgentRunState {
             tools,
             last_output: None,
             failure_message: None,
+            system,
+            history_len,
             store_version: 0,
         };
         state.queue_model_call();
@@ -193,7 +214,7 @@ impl AgentRunState {
         let request = ModelRequest {
             run_id: self.run_id.clone(),
             turn: self.turn.saturating_add(1),
-            system: None,
+            system: self.system.clone(),
             messages: self.messages.clone(),
             tools: self.tools.clone(),
             metadata: json!({}),
