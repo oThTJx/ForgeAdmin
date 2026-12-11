@@ -25,10 +25,12 @@ pub use job::{
     RegisteredJob,
 };
 pub use queue::{
-    retry_backoff_secs, DeadLetter, FileJobQueue, JobEnvelope, JobOutcome, JobQueue,
-    JobQueueFuture, JobQueueStats, MemoryJobQueue,
+    retry_backoff_secs, Claim, ClaimedJob, DeadLetter, FileJobQueue, JobEnvelope, JobOutcome,
+    JobQueue, JobQueueFuture, JobQueueStats, MemoryJobQueue,
 };
-pub use schedule::{parse_timezone, CronSchedule, ScheduleSpec};
+pub use schedule::{
+    parse_timezone, CronSchedule, MisfirePolicy, ScheduleSpec, NEXT_FIRE_HORIZON_DAYS,
+};
 pub use worker::{FnJobActorValidator, JobActorValidator, JobWorker};
 
 #[cfg(feature = "postgres")]

@@ -48,6 +48,9 @@ pub struct JobDefinition {
     pub max_attempts: u32,
     /// When false, a failed attempt is terminal (no re-enqueue).
     pub retryable: bool,
+    /// Crash-safe delivery cap. `None` derives from `max_attempts`; a value
+    /// below 1 is clamped to 1.
+    pub max_deliveries: Option<u32>,
     /// When `Some`, a handler that exceeds this duration is cancelled and
     /// treated as a normal failure (retry/dead-letter policy applies).
     pub timeout: Option<Duration>,
@@ -60,6 +63,7 @@ impl JobDefinition {
             permission: None,
             max_attempts: 1,
             retryable: false,
+            max_deliveries: None,
             timeout: None,
         }
     }
@@ -72,6 +76,16 @@ impl JobDefinition {
     pub fn max_attempts(mut self, n: u32) -> Self {
         self.max_attempts = n.max(1);
         self
+    }
+
+    pub fn max_deliveries(mut self, deliveries: u32) -> Self {
+        self.max_deliveries = Some(deliveries.max(1));
+        self
+    }
+
+    pub fn effective_max_deliveries(&self) -> u32 {
+        self.max_deliveries
+            .unwrap_or_else(|| self.max_attempts.saturating_add(2).max(2))
     }
 
     pub fn retryable(mut self, yes: bool) -> Self {

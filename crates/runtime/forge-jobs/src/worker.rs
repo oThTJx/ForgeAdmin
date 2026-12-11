@@ -1,7 +1,7 @@
 use crate::actor::JobActor;
 use crate::error::JobError;
 use crate::job::{JobDefinition, JobInvokeContext, JobPrincipal, JobRegistry};
-use crate::queue::{JobEnvelope, JobOutcome, JobQueue};
+use crate::queue::{Claim, ClaimedJob, JobEnvelope, JobOutcome, JobQueue};
 use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_kernel::core::Cancellation;
 use futures_util::future::FutureExt;
@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,17 +58,41 @@ struct Heartbeat {
 }
 
 impl Heartbeat {
-    fn start(queue: Arc<dyn JobQueue>, id: String) -> Self {
+    fn start(
+        queue: Arc<dyn JobQueue>,
+        claim: Claim,
+        lost: Arc<AtomicBool>,
+        cancel: Cancellation,
+    ) -> Self {
         let lease = queue.lease_duration();
         if lease.is_zero() {
             return Self { handle: None };
         }
         let interval = (lease / 2).max(Duration::from_millis(1));
+        let retry = (interval / 4).max(Duration::from_millis(1));
         let handle = tokio::spawn(async move {
+            let mut deadline = Instant::now() + lease;
+            let mut delay = interval;
             loop {
-                tokio::time::sleep(interval).await;
-                if queue.renew(&id).await.is_err() {
-                    break;
+                tokio::time::sleep(delay).await;
+                match queue.renew(&claim).await {
+                    Ok(()) => {
+                        deadline = Instant::now() + lease;
+                        delay = interval;
+                    }
+                    Err(JobError::LeaseLost) => {
+                        lost.store(true, Ordering::SeqCst);
+                        cancel.cancel();
+                        break;
+                    }
+                    Err(_) if Instant::now() >= deadline => {
+                        lost.store(true, Ordering::SeqCst);
+                        cancel.cancel();
+                        break;
+                    }
+                    Err(_) => {
+                        delay = retry;
+                    }
                 }
             }
         });
@@ -151,7 +176,7 @@ impl JobWorker {
         if self.cancel.is_cancelled() {
             return Some(JobOutcome::Cancelled);
         }
-        let envelope = match self.queue.dequeue().await {
+        let claimed = match self.queue.dequeue().await {
             Ok(v) => v?,
             Err(e) => {
                 return Some(JobOutcome::Failed {
@@ -159,7 +184,7 @@ impl JobWorker {
                 })
             }
         };
-        Some(self.execute(worker_principal, envelope).await)
+        Some(self.execute(worker_principal, claimed).await)
     }
 
     /// Drain immediately-available jobs.
@@ -221,11 +246,16 @@ impl JobWorker {
         out
     }
 
-    async fn execute(&self, worker_principal: &JobPrincipal, envelope: JobEnvelope) -> JobOutcome {
+    async fn execute(&self, worker_principal: &JobPrincipal, claimed: ClaimedJob) -> JobOutcome {
+        let ClaimedJob {
+            envelope,
+            claim,
+            deliveries,
+        } = claimed;
         if self.cancel.is_cancelled() {
             let _ = self
                 .queue
-                .abandon(envelope, true, "cancelled before execute")
+                .abandon(claim, true, "cancelled before execute")
                 .await;
             return JobOutcome::Cancelled;
         }
@@ -233,7 +263,7 @@ impl JobWorker {
         if let (Some(validator), Some(actor)) = (&self.actor_validator, &envelope.enqueued_by) {
             if let Err(e) = validator.validate(actor).await {
                 let msg = e.to_string();
-                let _ = self.queue.abandon(envelope, false, &msg).await;
+                let _ = self.queue.abandon(claim, false, &msg).await;
                 return JobOutcome::Denied {
                     reason: "actor_stale",
                 };
@@ -250,10 +280,7 @@ impl JobWorker {
 
         let decision = self.registry.can_enqueue(actor, &envelope.name);
         if !decision.allowed() {
-            let _ = self
-                .queue
-                .abandon(envelope, false, decision.reason_code)
-                .await;
+            let _ = self.queue.abandon(claim, false, decision.reason_code).await;
             return JobOutcome::Denied {
                 reason: decision.reason_code,
             };
@@ -261,12 +288,37 @@ impl JobWorker {
 
         let Some(registered) = self.registry.get(&envelope.name) else {
             let msg = format!("unknown job: {}", envelope.name);
-            let _ = self.queue.abandon(envelope, false, &msg).await;
+            let _ = self.queue.abandon(claim, false, &msg).await;
             return JobOutcome::Failed { message: msg };
         };
 
+        if deliveries > registered.def.effective_max_deliveries() {
+            let message = format!(
+                "max deliveries exceeded: {deliveries} > {}",
+                registered.def.effective_max_deliveries()
+            );
+            tracing::error!(
+                job_id = %envelope.id,
+                job = %envelope.name,
+                schedule_id = %envelope.schedule_id.as_deref().unwrap_or_default(),
+                attempt = envelope.attempt,
+                deliveries,
+                max_deliveries = registered.def.effective_max_deliveries(),
+                "job max deliveries exceeded; dead-lettering"
+            );
+            return match self.queue.abandon(claim, false, &message).await {
+                Ok(()) => JobOutcome::DeadLettered { message },
+                Err(JobError::LeaseLost) => JobOutcome::LeaseLost,
+                Err(other) => JobOutcome::Failed {
+                    message: format!("{message}; abandon failed: {other}"),
+                },
+            };
+        }
+
+        let job_cancel = self.cancel.child();
+        let lost = Arc::new(AtomicBool::new(false));
         let mut exec = ExecutionContext {
-            cancellation: self.cancel.child(),
+            cancellation: job_cancel.clone(),
             ..ExecutionContext::new()
         };
         // Restore W3C trace id from the envelope so worker spans join the
@@ -282,9 +334,15 @@ impl JobWorker {
 
         let job_id = envelope.id.clone();
         let job_name = envelope.name.clone();
+        let schedule_id = envelope.schedule_id.clone().unwrap_or_default();
         let attempt = envelope.attempt;
         let started = Instant::now();
-        let heartbeat = Heartbeat::start(self.queue.clone(), job_id.clone());
+        let heartbeat = Heartbeat::start(
+            self.queue.clone(),
+            claim.clone(),
+            lost.clone(),
+            job_cancel.clone(),
+        );
         // A handler panic must not unwind the worker task: contain it, record a
         // normal failure (retry/dead-letter policy still applies), keep polling.
         let invoke = AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
@@ -293,92 +351,142 @@ impl JobWorker {
             payload: envelope.payload.clone(),
         }))
         .catch_unwind();
+        let invoke = async {
+            tokio::select! {
+                result = invoke => Some(result),
+                _ = job_cancel.cancelled() => None,
+            }
+        };
         let invoke = match registered.def.timeout {
             Some(limit) => match tokio::time::timeout(limit, invoke).await {
                 Ok(result) => result,
                 Err(_) => {
                     drop(heartbeat);
+                    if lost.load(Ordering::SeqCst) {
+                        tracing::warn!(
+                            job_id = %job_id,
+                            job = %job_name,
+                            schedule_id = %schedule_id,
+                            attempt,
+                            deliveries,
+                            lease_lost = true,
+                            "job lease lost during timeout"
+                        );
+                        return JobOutcome::LeaseLost;
+                    }
                     let message = format!("handler timed out after {}ms", limit.as_millis());
                     tracing::error!(
                         job_id = %job_id,
                         job = %job_name,
+                        schedule_id = %schedule_id,
                         attempt,
+                        deliveries,
                         elapsed_ms = started.elapsed().as_millis() as u64,
                         error = %message,
                         "job timeout"
                     );
                     return self
-                        .record_failure(envelope, &registered.def, message)
+                        .record_failure(claim, envelope, &registered.def, message)
                         .await;
                 }
             },
             None => invoke.await,
         };
         drop(heartbeat);
+        if lost.load(Ordering::SeqCst) {
+            tracing::warn!(
+                job_id = %job_id,
+                job = %job_name,
+                schedule_id = %schedule_id,
+                attempt,
+                deliveries,
+                lease_lost = true,
+                "job lease lost; discarding handler result"
+            );
+            return JobOutcome::LeaseLost;
+        }
         let elapsed_ms = started.elapsed().as_millis() as u64;
 
         match invoke {
-            Ok(Ok(_)) => {
+            Some(Ok(Ok(_))) => {
                 tracing::debug!(
                     job_id = %job_id,
                     job = %job_name,
+                    schedule_id = %schedule_id,
                     attempt,
+                    deliveries,
                     elapsed_ms,
                     "job succeeded"
                 );
-                if let Err(e) = self.queue.complete(&envelope.id).await {
+                if let Err(e) = self.queue.complete(&claim).await {
                     tracing::error!(
                         job_id = %job_id,
                         job = %job_name,
                         attempt,
+                        deliveries,
                         error = %e,
                         "job completion failed"
                     );
-                    return JobOutcome::Failed {
-                        message: format!("complete failed: {e}"),
+                    return match e {
+                        JobError::LeaseLost => JobOutcome::LeaseLost,
+                        other => JobOutcome::Failed {
+                            message: format!("complete failed: {other}"),
+                        },
                     };
                 }
                 JobOutcome::Succeeded
             }
-            Ok(Err(JobError::Cancelled)) => {
+            Some(Ok(Err(JobError::Cancelled))) => {
                 tracing::warn!(
                     job_id = %job_id,
                     job = %job_name,
+                    schedule_id = %schedule_id,
                     attempt,
+                    deliveries,
                     elapsed_ms,
                     "job cancelled; requeueing"
                 );
                 let _ = self
                     .queue
-                    .abandon(envelope, true, "cancelled during execute")
+                    .abandon(claim, true, "cancelled during execute")
                     .await;
                 JobOutcome::Cancelled
             }
-            Ok(Err(e)) => {
+            Some(Ok(Err(e))) => {
                 let message = e.to_string();
                 tracing::warn!(
                     job_id = %job_id,
                     job = %job_name,
                     attempt,
+                    deliveries,
                     elapsed_ms,
                     error = %message,
                     "job failed"
                 );
-                self.record_failure(envelope, &registered.def, message)
+                self.record_failure(claim, envelope, &registered.def, message)
                     .await
             }
-            Err(panic) => {
+            Some(Err(panic)) => {
                 let message = format!("handler panic: {}", panic_message(panic.as_ref()));
                 tracing::error!(
                     job_id = %job_id,
                     job = %job_name,
+                    schedule_id = %schedule_id,
                     attempt,
+                    deliveries,
                     elapsed_ms,
                     error = %message,
                     "job panicked; worker stays alive"
                 );
-                self.record_failure(envelope, &registered.def, message)
+                self.record_failure(claim, envelope, &registered.def, message)
                     .await
+            }
+            None => {
+                let _ = self
+                    .queue
+                    .abandon(claim, true, "cancelled during execute")
+                    .await;
+                JobOutcome::Cancelled
             }
         }
     }
@@ -386,21 +494,30 @@ impl JobWorker {
     /// Apply the definition's retry policy and abandon/requeue/dead-letter.
     async fn record_failure(
         &self,
+        claim: Claim,
         envelope: JobEnvelope,
         def: &JobDefinition,
         message: String,
     ) -> JobOutcome {
         let retry = def.retryable && envelope.attempt < def.max_attempts;
-        let next = if retry {
-            envelope.next_attempt()
-        } else {
-            envelope
-        };
-        if let Err(qe) = self.queue.abandon(next, retry, &message).await {
-            return JobOutcome::Failed {
-                message: format!("{message}; abandon failed: {qe}"),
+        if let Err(qe) = self.queue.abandon(claim, retry, &message).await {
+            return match qe {
+                JobError::LeaseLost => JobOutcome::LeaseLost,
+                other => JobOutcome::Failed {
+                    message: format!("{message}; abandon failed: {other}"),
+                },
             };
         }
+        tracing::warn!(
+            job_id = %envelope.id,
+            job = %envelope.name,
+            schedule_id = %envelope.schedule_id.as_deref().unwrap_or_default(),
+            attempt = envelope.attempt,
+            deliveries = envelope.deliveries,
+            retry,
+            error = %message,
+            "job failure recorded"
+        );
         JobOutcome::Failed { message }
     }
 }

@@ -6,6 +6,10 @@
 
 ### Added
 
+- Jobs execution safety: claim-token fencing (`lease_token` / `lease_lost`),
+  delivery counting with a pre-handler dead-letter cap, active-scoped
+  `unique_key`, durable schedule `next_fire_at` with catch-up/skip policy,
+  migration 25/26, and schedule fired/misfire/error domain events.
 - Unified email/SMS verification delivery with secure chained challenges,
   channel-scoped test mode and allowlists, audited encrypted test inbox,
   test-only members, real Aliyun ACS3 and Tencent TC3 adapters, hardened SMTP,

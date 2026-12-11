@@ -101,8 +101,8 @@ async fn completed_unique_job_allows_new_enqueue() {
         .await
         .unwrap();
     let claimed = queue.dequeue().await.unwrap().expect("claim");
-    assert_eq!(claimed.id, first.job_id());
-    queue.complete(&claimed.id).await.unwrap();
+    assert_eq!(claimed.envelope.id, first.job_id());
+    queue.complete(&claimed.claim).await.unwrap();
 
     let again = queue
         .enqueue_with(
@@ -116,7 +116,7 @@ async fn completed_unique_job_allows_new_enqueue() {
 }
 
 #[tokio::test]
-async fn running_unique_job_allows_new_pending_by_default() {
+async fn running_unique_job_blocks_new_pending() {
     let queue = MemoryJobQueue::new().with_lease(std::time::Duration::from_secs(30));
     let first = queue
         .enqueue_with(
@@ -134,12 +134,11 @@ async fn running_unique_job_allows_new_pending_by_default() {
         )
         .await
         .unwrap();
-    assert!(
-        second.is_enqueued(),
-        "default unique scope excludes running leases"
-    );
-    assert_ne!(second.job_id(), first.job_id());
-    assert_eq!(queue.len().await.unwrap(), 2);
+    match second {
+        EnqueueResult::AlreadyPending { job_id } => assert_eq!(job_id, first.job_id()),
+        other => panic!("expected AlreadyPending, got {other:?}"),
+    }
+    assert_eq!(queue.len().await.unwrap(), 1);
 }
 
 #[tokio::test]

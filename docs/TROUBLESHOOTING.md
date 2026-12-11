@@ -85,7 +85,7 @@ Seeders are checksum-aware. `FORGE_RUN_SEEDS=0` disables product seeding, and
 2. Confirm the feature was compiled into the binary.
 3. Export the Admin schema.
 4. Regenerate the web spec.
-5. Check that `component_key` exists in `apps/forge-admin/web/src/registry.tsx`.
+5. Check that `component_key` exists in `apps/forge-admin/web/src/runtime/registry.ts`.
 
 ### Schema drift failure
 

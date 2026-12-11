@@ -39,6 +39,13 @@ pub async fn build(
         }
     }
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Err(error) = schedule_store.ensure_next_fire(now).await {
+        tracing::error!(error = %error, "schedule next_fire initialization failed");
+    }
     let existing_schedules = schedule_store.list().await.unwrap_or_default();
     if role_plan.scheduler && has_demo_echo && existing_schedules.is_empty() {
         let _ = schedule_store
@@ -49,6 +56,11 @@ pub async fn build(
                 payload: serde_json::json!({ "scheduled": true }),
                 enabled: true,
                 timezone: "UTC".into(),
+                priority: 0,
+                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                next_fire_at_unix: None,
+                last_fire_at_unix: None,
+                last_error: None,
             })
             .await;
     }
@@ -70,6 +82,11 @@ pub async fn build(
                 }),
                 enabled: true,
                 timezone: "UTC".into(),
+                priority: 0,
+                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                next_fire_at_unix: None,
+                last_fire_at_unix: None,
+                last_error: None,
             })
             .await;
     }
@@ -103,6 +120,11 @@ pub async fn build(
                     payload: serde_json::json!({}),
                     enabled: true,
                     timezone: "UTC".into(),
+                    priority: 0,
+                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+                    next_fire_at_unix: None,
+                    last_fire_at_unix: None,
+                    last_error: None,
                 })
                 .await;
         }

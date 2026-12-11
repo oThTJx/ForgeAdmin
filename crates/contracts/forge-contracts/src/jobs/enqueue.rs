@@ -21,7 +21,7 @@ pub struct EnqueueOptions {
     /// When set, the job is not claimable until this Unix epoch millisecond.
     #[serde(default)]
     pub available_at_ms: Option<u64>,
-    /// When set, at most one matching pending job may exist (see `dedupe_running`).
+    /// When set, at most one matching active (pending or running) job may exist.
     /// `None` keeps a `unique_key` already set on the envelope.
     #[serde(default)]
     pub unique_key: Option<String>,
@@ -29,7 +29,9 @@ pub struct EnqueueOptions {
     /// `None` keeps an `enqueue_id` already set on the envelope.
     #[serde(default)]
     pub enqueue_id: Option<String>,
-    /// When true, a running (leased) unique job also blocks a new enqueue.
+    /// Retained for source compatibility. Active-key uniqueness is unconditional:
+    /// a running job blocks a new enqueue with the same key whether this is set
+    /// or not.
     #[serde(default)]
     pub dedupe_running: bool,
 }
@@ -77,8 +79,13 @@ impl EnqueueOptions {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum EnqueueResult {
-    Enqueued { job_id: String },
-    AlreadyPending { job_id: String },
+    Enqueued {
+        job_id: String,
+    },
+    /// A matching job is already active: it may be pending **or running**.
+    AlreadyPending {
+        job_id: String,
+    },
 }
 
 impl EnqueueResult {

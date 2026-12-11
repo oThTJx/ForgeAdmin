@@ -71,6 +71,7 @@ struct CapabilityKey {
 pub const DOMAIN_LOGIN: &str = "login";
 pub const DOMAIN_DELIVERY: &str = "delivery";
 pub const DOMAIN_JOB: &str = "job";
+pub const DOMAIN_SCHEDULE: &str = "schedule";
 pub const DOMAIN_WEBHOOK: &str = "webhook";
 
 /// Process-wide request metrics.

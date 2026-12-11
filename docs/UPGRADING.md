@@ -3,6 +3,21 @@
 This guide covers durable format and contract changes. Prefer explicit rejection
 over silent dual-read when a major format is unknown.
 
+## Jobs unique key is active-scoped (2026-12-11)
+
+`JobQueue` migration 25 (`jobs-claim-fencing`) changes `unique_key`: it now
+covers active jobs (`pending` **or** `running`). A producer that relied on
+`dedupe_running=false` to enqueue a second job while the first was running must
+use a different key, or accept the single-active-job behavior.
+
+Migration 25 fails closed if the existing table already has duplicate active
+keys; resolve those rows before upgrading. Migration 26
+(`jobs-durable-schedules`) replaces the fire ledger with `next_fire_at` and
+drops `forge_job_schedule_fires`; stop scheduler processes before applying it.
+Until `ensure_next_fire(now)` runs during the first upgraded startup, Admin
+`next_run_unix` may briefly show the migration-time default instead of the
+recomputed occurrence.
+
 ## Rehearsal (Task 33)
 
 Before promoting a build that touches migrations or durable formats, run:

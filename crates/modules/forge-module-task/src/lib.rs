@@ -12,7 +12,9 @@ pub use routes::{protected_routes as task_protected_routes, TaskHttpState};
 #[cfg(feature = "postgres")]
 mod pg_schedules;
 
-pub use schedules::{MemoryScheduleStore, ScheduleFuture, ScheduleResult, ScheduleStore};
+pub use schedules::{
+    DueSchedule, MemoryScheduleStore, ScheduleFuture, ScheduleResult, ScheduleStore,
+};
 
 #[cfg(feature = "postgres")]
 pub use pg_schedules::{

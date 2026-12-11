@@ -9,9 +9,21 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | | |
 |--|--|
 | **Symptom** | Backlog grows; dead letters; schedules miss fires |
-| **Diagnose** | Admin → 任务（backlog / scheduler failures / dead letters）; `forge_domain_events_total{kind="job"}` and `forge_domain_failures_total{kind="job"}`; worker logs (`job_id`, `attempt`, panic); `JobQueue` stats via `/ready` `checks.job_queue` |
-| **Remediate** | Requeue dead letter; fix handler permission; restart `--role worker`; purge only after root-cause. A scheduler enqueue failure releases its fire claim automatically; repeated `claim failed` means the DB or fire ledger is unhealthy, not the cron expression |
+| **Diagnose** | Admin → 任务（backlog / scheduler failures / dead letters）; `forge_domain_events_total{kind="job"}` / `{kind="schedule"}` and `forge_domain_failures_total{kind="job"}`; worker logs (`job_id`, `name`, `attempt`, `deliveries`, `lease_lost`); `JobQueue` stats via `/ready` `checks.job_queue` |
+| **Remediate** | Requeue dead letter only after fixing the handler; `lease_lost` means another worker reclaimed the job — do not retry the old claim; fix handler permission; restart `--role worker`; purge only after root-cause. A scheduler enqueue failure releases its claim and keeps `next_fire_at`, so the same fire retries; repeated `claim failed` means the DB or schedule lease is unhealthy, not the cron expression |
 | **Verify** | Enqueue `demo.echo`; recent list shows success; scheduler failures stop growing; dead-letter count drops |
+
+### Claim and schedule semantics
+
+- `dequeue` returns a `ClaimedJob` with a `lease_token`. `complete`, `renew`, and
+  `abandon` must use that token; a stale token answers `lease_lost` and must not
+  be treated as success.
+- `max_deliveries` defaults to `max_attempts + 2`. A job over the cap is
+  dead-lettered before its handler runs; inspect `deliveries` in the worker log.
+- A schedule fires from persisted `next_fire_at`. `catch_up_once` fires one
+  overdue occurrence; `skip` advances without firing. An enqueue failure keeps
+  `next_fire_at` unchanged so the next tick retries; only a successful enqueue
+  advances it.
 
 ## Campaigns / messaging
 

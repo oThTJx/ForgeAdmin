@@ -72,6 +72,53 @@ CREATE INDEX IF NOT EXISTS forge_notifications_campaign_idx
     ON forge_notifications(campaign_id);
 "#;
 
+const JOBS_CLAIM_FENCING_SQL: &str = r#"
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS lease_token TEXT;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS schedule_id TEXT;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS last_error TEXT;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS last_failed_at TIMESTAMPTZ;
+UPDATE forge_jobs SET status = 'running' WHERE locked_until > NOW();
+UPDATE forge_jobs
+SET status = 'pending', locked_until = NULL, lease_token = NULL
+WHERE status = 'running' AND (locked_until IS NULL OR locked_until <= NOW());
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM forge_jobs
+    WHERE status IN ('pending','running') AND unique_key IS NOT NULL
+    GROUP BY unique_key HAVING COUNT(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'duplicate active unique_key; resolve before migration 25';
+  END IF;
+END $$;
+DROP INDEX IF EXISTS forge_jobs_unique_pending_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS forge_jobs_unique_pending_idx
+  ON forge_jobs (unique_key)
+  WHERE status IN ('pending','running') AND unique_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS forge_jobs_claim_priority_idx
+  ON forge_jobs (priority DESC, available_at, created_at)
+  WHERE status = 'pending';
+ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
+ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ;
+"#;
+
+const JOBS_DURABLE_SCHEDULES_SQL: &str = r#"
+ALTER TABLE forge_job_schedules
+  ADD COLUMN IF NOT EXISTS next_fire_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ;
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS lease_token TEXT;
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_fire_at TIMESTAMPTZ;
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error TEXT;
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error_at TIMESTAMPTZ;
+ALTER TABLE forge_job_schedules
+  ADD COLUMN IF NOT EXISTS misfire_policy TEXT NOT NULL DEFAULT 'catch_up_once';
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
+  ON forge_job_schedules (next_fire_at) WHERE enabled;
+DROP TABLE IF EXISTS forge_job_schedule_fires;
+"#;
+
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
@@ -206,6 +253,12 @@ fn host_migrations() -> Vec<Migration> {
             "rbac-v2-role-menu-ids-gin",
             forge_module_system::RBAC_V2_INDEX_SQL.to_string(),
         ),
+        Migration::new(25, "jobs-claim-fencing", JOBS_CLAIM_FENCING_SQL.to_string()),
+        Migration::new(
+            26,
+            "jobs-durable-schedules",
+            JOBS_DURABLE_SCHEDULES_SQL.to_string(),
+        ),
     ];
     migrations
 }
@@ -320,9 +373,9 @@ mod tests {
     use super::host_migrations;
 
     /// The host ledger is append-only: versions ascend without duplicates, and
-    /// task-6's RBAC v2 index is the newest row (23 stays untouched).
+    /// the durable-schedules migration is the newest row.
     #[test]
-    fn host_ledger_is_append_only_and_ends_with_the_rbac_v2_index() {
+    fn host_ledger_is_append_only_and_ends_with_durable_schedules() {
         let migrations = host_migrations();
         let versions: Vec<i64> = migrations.iter().map(|m| m.version).collect();
         let mut sorted = versions.clone();
@@ -331,24 +384,37 @@ mod tests {
         assert_eq!(versions, sorted, "host versions must ascend and be unique");
 
         let last = migrations.last().expect("host ledger is never empty");
-        assert_eq!(last.version, 24);
-        assert_eq!(last.name, "rbac-v2-role-menu-ids-gin");
+        assert_eq!(last.version, 26);
+        assert_eq!(last.name, "jobs-durable-schedules");
         assert!(last
             .up_sql
-            .contains("CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin"));
+            .contains("DROP TABLE IF EXISTS forge_job_schedule_fires"));
 
         let frozen = migrations
             .iter()
             .find(|m| m.version == 23)
             .expect("migration 23 must stay in the ledger");
         assert_eq!(frozen.name, "rbac-v2-menu-buttons");
+
+        let rbac_index = migrations
+            .iter()
+            .find(|m| m.version == 24)
+            .expect("migration 24 must stay in the ledger");
+        assert_eq!(rbac_index.name, "rbac-v2-role-menu-ids-gin");
+
+        let fencing = migrations
+            .iter()
+            .find(|m| m.version == 25)
+            .expect("migration 25 must stay in the ledger");
+        assert_eq!(fencing.name, "jobs-claim-fencing");
     }
 }
 
 #[cfg(test)]
 mod db_tests {
-    use super::run;
+    use super::{host_migrations, run, JOBS_CLAIM_FENCING_SQL};
     use forge_data_postgres::PgDatabase;
+    use serde_json::json;
 
     /// Real ledger run: migration 24 must apply (and record itself) on an
     /// existing database whose ledger already covers 1–23.
@@ -376,5 +442,200 @@ mod db_tests {
         .await
         .expect("index probe");
         assert!(indexed, "forge_roles_menu_ids_gin must exist");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
+    async fn jobs_claim_fencing_migration_applies_through_the_host_ledger() {
+        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+            return;
+        };
+        let db = PgDatabase::connect(&url).await.expect("connect");
+        run(&db).await.expect("host migrations");
+
+        let applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM forge_schema_migrations
+             WHERE version = 25 AND name = 'jobs-claim-fencing')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("ledger probe");
+        assert!(applied, "host migration 25 must be recorded");
+
+        for column in ["deliveries", "lease_token", "schedule_id"] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'forge_jobs' AND column_name = $1
+                 )",
+            )
+            .bind(column)
+            .fetch_one(db.pool())
+            .await
+            .expect("column probe");
+            assert!(exists, "forge_jobs.{column} must exist");
+        }
+
+        let index_def: String = sqlx::query_scalar(
+            "SELECT indexdef FROM pg_indexes
+             WHERE indexname = 'forge_jobs_unique_pending_idx'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("index probe");
+        assert!(!index_def.contains("locked_until"), "{index_def}");
+        assert!(index_def.contains("running"), "{index_def}");
+
+        let sql = host_migrations()
+            .into_iter()
+            .find(|m| m.version == 25)
+            .expect("migration 25")
+            .up_sql;
+        assert!(sql.contains("duplicate active unique_key"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
+    async fn expired_running_is_reclaimed_after_migration_backfill() {
+        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+            return;
+        };
+        let db = PgDatabase::connect(&url).await.expect("connect");
+        run(&db).await.expect("host migrations");
+
+        let marker = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let expired = format!("mig_expired_{marker}");
+        let live = format!("mig_live_{marker}");
+        for (id, offset) in [(&expired, "-1 minute"), (&live, "1 minute")] {
+            sqlx::query(
+                "INSERT INTO forge_jobs
+                    (id, name, payload, attempt, status, locked_until, available_at)
+                 VALUES ($1, 'mig', $2, 1, 'running', NOW() + $3::interval, NOW())",
+            )
+            .bind(id)
+            .bind(json!({}))
+            .bind(offset)
+            .execute(db.pool())
+            .await
+            .expect("seed");
+        }
+
+        sqlx::raw_sql(JOBS_CLAIM_FENCING_SQL)
+            .execute(db.pool())
+            .await
+            .expect("backfill");
+
+        let expired_status: String =
+            sqlx::query_scalar("SELECT status FROM forge_jobs WHERE id = $1")
+                .bind(&expired)
+                .fetch_one(db.pool())
+                .await
+                .expect("expired status");
+        let live_status: String = sqlx::query_scalar("SELECT status FROM forge_jobs WHERE id = $1")
+            .bind(&live)
+            .fetch_one(db.pool())
+            .await
+            .expect("live status");
+        assert_eq!(expired_status, "pending");
+        assert_eq!(live_status, "running");
+
+        for id in [&expired, &live] {
+            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
+                .bind(id)
+                .execute(db.pool())
+                .await
+                .expect("cleanup");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
+    async fn jobs_durable_schedules_migration_applies() {
+        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+            return;
+        };
+        let db = PgDatabase::connect(&url).await.expect("connect");
+        run(&db).await.expect("host migrations");
+
+        let applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM forge_schema_migrations
+             WHERE version = 26 AND name = 'jobs-durable-schedules')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("ledger probe");
+        assert!(applied);
+
+        for column in [
+            "next_fire_at",
+            "leased_until",
+            "lease_token",
+            "misfire_policy",
+        ] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'forge_job_schedules' AND column_name = $1
+                 )",
+            )
+            .bind(column)
+            .fetch_one(db.pool())
+            .await
+            .expect("column probe");
+            assert!(exists, "forge_job_schedules.{column} must exist");
+        }
+
+        let fire_ledger: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables
+             WHERE table_name = 'forge_job_schedule_fires')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("table probe");
+        assert!(!fire_ledger, "fire ledger must be dropped");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
+    async fn jobs_claim_fencing_duplicate_guard_fails_closed() {
+        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+            return;
+        };
+        let db = PgDatabase::connect(&url).await.expect("connect");
+        run(&db).await.expect("host migrations");
+
+        let marker = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let mut tx = db.pool().begin().await.expect("begin");
+        sqlx::query("DROP INDEX IF EXISTS forge_jobs_unique_pending_idx")
+            .execute(&mut *tx)
+            .await
+            .expect("drop index");
+        for n in 0..2 {
+            sqlx::query(
+                "INSERT INTO forge_jobs
+                    (id, name, payload, attempt, status, unique_key, available_at)
+                 VALUES ($1, 'dup', '{}'::jsonb, 0, 'pending', $2, NOW())",
+            )
+            .bind(format!("dup_{marker}_{n}"))
+            .bind(format!("dup-key-{marker}"))
+            .execute(&mut *tx)
+            .await
+            .expect("seed duplicate");
+        }
+        let error = sqlx::raw_sql(JOBS_CLAIM_FENCING_SQL)
+            .execute(&mut *tx)
+            .await
+            .expect_err("duplicate active unique_key must fail closed");
+        assert!(
+            error.to_string().contains("duplicate active unique_key"),
+            "{error}"
+        );
+        tx.rollback().await.expect("rollback");
     }
 }

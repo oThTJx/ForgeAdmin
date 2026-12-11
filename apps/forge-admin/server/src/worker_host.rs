@@ -130,6 +130,11 @@ async fn run_worker_loop(worker: JobWorker, principal: JobPrincipal, idle: Durat
                     }
                     JobOutcome::Cancelled => record_domain_event(DOMAIN_JOB, "cancelled"),
                     JobOutcome::Denied { .. } => record_domain_event(DOMAIN_JOB, "denied"),
+                    JobOutcome::DeadLettered { .. } => {
+                        record_domain_failure(DOMAIN_JOB);
+                        record_domain_event(DOMAIN_JOB, "dead_lettered");
+                    }
+                    JobOutcome::LeaseLost => record_domain_event(DOMAIN_JOB, "lease_lost"),
                 }
                 if matches!(outcome, JobOutcome::Cancelled) || worker.cancellation().is_cancelled()
                 {

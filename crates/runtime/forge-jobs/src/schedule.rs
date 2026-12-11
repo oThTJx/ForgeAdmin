@@ -9,6 +9,9 @@ use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Save/preview horizon: long enough to contain a Gregorian leap-day fire.
+pub const NEXT_FIRE_HORIZON_DAYS: u64 = 8 * 366;
+
 /// A scheduled job definition. `cron` is validated by [`ScheduleSpec::parse`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScheduleSpec {
@@ -22,6 +25,29 @@ pub struct ScheduleSpec {
     /// IANA timezone name (e.g. `Asia/Shanghai`). Defaults to `UTC`.
     #[serde(default = "default_timezone")]
     pub timezone: String,
+    /// Enqueue priority for jobs produced by this schedule.
+    #[serde(default)]
+    pub priority: i32,
+    /// How missed fires are handled after downtime.
+    #[serde(default)]
+    pub misfire_policy: MisfirePolicy,
+    /// Server-owned next due time (Unix seconds).
+    #[serde(default)]
+    pub next_fire_at_unix: Option<u64>,
+    /// Server-owned last successful fire (Unix seconds).
+    #[serde(default)]
+    pub last_fire_at_unix: Option<u64>,
+    /// Server-owned last scheduler error.
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MisfirePolicy {
+    #[default]
+    CatchUpOnce,
+    Skip,
 }
 
 fn default_true() -> bool {
@@ -54,6 +80,14 @@ impl ScheduleSpec {
         let cron = CronSchedule::parse(&self.cron)?;
         let tz = parse_timezone(&self.timezone)?;
         Ok(cron.next_unix_tz(unix, &tz, max_minutes))
+    }
+
+    /// Next occurrence from `now + 60`, searching the save/preview horizon.
+    pub fn next_occurrence(&self, now: u64) -> Result<Option<u64>, String> {
+        self.next_after(
+            now.saturating_add(60),
+            NEXT_FIRE_HORIZON_DAYS.saturating_mul(24 * 60),
+        )
     }
 }
 
@@ -282,6 +316,11 @@ mod tests {
             payload: json!({}),
             enabled: true,
             timezone: "Asia/Shanghai".into(),
+            priority: 0,
+            misfire_policy: MisfirePolicy::CatchUpOnce,
+            next_fire_at_unix: None,
+            last_fire_at_unix: None,
+            last_error: None,
         };
         // 00:00 UTC → next local 09:00 Shanghai = 01:00 UTC same day
         let next = spec.next_after(MON_0000, 24 * 60).unwrap().unwrap();

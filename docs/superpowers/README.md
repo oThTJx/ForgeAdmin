@@ -11,7 +11,7 @@ each can be approved and implemented on its own.
 
 | Order | Track | Spec | Plan | Status |
 |---|---|---|---|---|
-| A | Durable scheduler + delivery fencing | [design](specs/2026-12-10-jobs-reliability-design.md) | [plan](plans/2026-12-10-jobs-execution-safety.md) | **Reviewed** — design resolutions applied; awaiting implementation |
+| A | Durable scheduler + delivery fencing | [design](specs/2026-12-10-jobs-reliability-design.md) | [plan](plans/2026-12-10-jobs-execution-safety.md) | **Implemented** — claim/delivery fencing, durable `next_fire_at`, migrations 25/26; Pg integration probes remain opt-in |
 | B | Job run history + operability | same design, §9 | to be written after A | Planned |
 | C | Transactional enqueue via outbox | same design, §10 | to be written after A | Planned |
 

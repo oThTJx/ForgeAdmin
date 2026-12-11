@@ -50,7 +50,10 @@ async fn backlog_counts_pending_running_failed() {
         }
     );
 
-    queue.abandon(claimed, false, "terminal").await.unwrap();
+    queue
+        .abandon(claimed.claim, false, "terminal")
+        .await
+        .unwrap();
     let stats = queue.stats().await.unwrap();
     assert_eq!(stats.failed, 1);
     assert_eq!(stats.running, 0);
@@ -100,7 +103,7 @@ async fn requeue_dead_letter_restores_pending() {
     let id = env.id.clone();
     queue.enqueue(env).await.unwrap();
     let claimed = queue.dequeue().await.unwrap().unwrap();
-    queue.abandon(claimed, false, "gone").await.unwrap();
+    queue.abandon(claimed.claim, false, "gone").await.unwrap();
     assert_eq!(queue.stats().await.unwrap().failed, 1);
 
     let restored = queue.requeue_dead_letter(&id).await.unwrap();

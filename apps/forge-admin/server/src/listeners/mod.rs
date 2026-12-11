@@ -92,7 +92,7 @@ mod tests {
         dispatcher.publish(&event).await.unwrap();
         let job = queue.dequeue().await.unwrap().expect("settlement job");
 
-        assert_eq!(job.name, forge_module_payment::JOB_PAYMENT_SETTLED);
-        assert_eq!(job.payload["attempt_id"], "pay_1");
+        assert_eq!(job.envelope.name, forge_module_payment::JOB_PAYMENT_SETTLED);
+        assert_eq!(job.envelope.payload["attempt_id"], "pay_1");
     }
 }

@@ -26,7 +26,7 @@ async fn dead_letters_reachable_via_trait_object() {
         .expect("enqueue");
     let claimed = queue.dequeue().await.expect("dequeue").expect("job");
     queue
-        .abandon(claimed, false, "boom")
+        .abandon(claimed.claim, false, "boom")
         .await
         .expect("abandon");
 

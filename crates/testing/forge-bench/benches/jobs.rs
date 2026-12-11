@@ -54,10 +54,10 @@ fn unique_enqueue_contention(c: &mut Criterion) {
                     .await
                     .unwrap();
                 let first = queue.dequeue().await.unwrap().unwrap();
-                assert_eq!(first.name, "high");
+                assert_eq!(first.envelope.name, "high");
                 // drain remaining so next iteration starts clean
                 let _ = queue.dequeue().await;
-                first.name
+                first.envelope.name
             })
         });
     });

@@ -1,12 +1,12 @@
 //! Role-aware process orchestration for API / Worker / Scheduler.
 
 use axum::Router;
-use forge_jobs::{JobEnvelope, JobQueue};
+use forge_jobs::{EnqueueOptions, JobEnvelope, JobQueue, MisfirePolicy};
 use forge_kernel::core::Cancellation;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_task::{JobAdminState, ScheduleStore, SharedJobAdmin};
-use forge_web_axum::{record_domain_event, serve_with_shutdown, DOMAIN_JOB};
+use forge_web_axum::{record_domain_event, serve_with_shutdown, DOMAIN_SCHEDULE};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -151,80 +151,112 @@ pub fn start_scheduler(
     tracing::info!("process role: scheduler started");
 }
 
-/// Enqueue every schedule due in `now`'s UTC minute, at most once per
-/// `(schedule, minute)` across replicas.
+/// Claim due schedules and enqueue each `(schedule, fire_at)` once across
+/// replicas. `next_fire_at` is advanced only after a successful enqueue.
 ///
-/// Returns `false` when a list/claim/enqueue step failed and the loop should
-/// retry on its next tick instead of advancing `last_minute`. Invalid cron
-/// expressions are recorded and skipped so one bad schedule cannot stall the
-/// rest.
+/// Returns `false` when a claim/enqueue/advance step failed so the loop retries
+/// on its next tick. Invalid cron expressions are recorded and deferred.
 pub(crate) async fn process_schedule_tick(
     schedule_store: &dyn ScheduleStore,
     job_queue: &dyn JobQueue,
     job_admin: &JobAdminState,
     now: u64,
 ) -> bool {
-    let minute = now / 60;
-    let specs = match schedule_store.list().await {
-        Ok(specs) => specs,
+    let due = match schedule_store.claim_due(now, 50).await {
+        Ok(due) => due,
         Err(error) => {
-            tracing::error!(error = %error, "scheduler list failed");
-            job_admin.push_scheduler_failure("<list>", error);
+            tracing::error!(error = %error, "scheduler claim failed");
+            job_admin.push_scheduler_failure("<claim>", error);
+            record_domain_event(DOMAIN_SCHEDULE, "error");
             return false;
         }
     };
 
     let mut complete = true;
-    for spec in specs {
-        if !spec.enabled {
-            continue;
-        }
-        let fires = match spec.matches_at(now) {
-            Ok(value) => value,
-            Err(error) => {
-                tracing::warn!(schedule = %spec.id, error = %error, "cron match failed");
+    for due in due {
+        let spec = due.spec;
+        let fire_at = due.fire_at_unix;
+        let next = match spec.next_occurrence(now) {
+            Ok(Some(next)) => next,
+            Ok(None) => {
+                let error = "no next fire within 8 years".to_string();
+                let _ = schedule_store
+                    .mark_fired(&spec.id, &due.lease_token, fire_at, now.saturating_add(60))
+                    .await;
+                let _ = schedule_store.record_error(&spec.id, &error).await;
+                tracing::error!(schedule_id = %spec.id, error = %error, "schedule has no next fire");
                 job_admin.push_scheduler_failure(spec.id.clone(), error);
+                record_domain_event(DOMAIN_SCHEDULE, "error");
+                continue;
+            }
+            Err(error) => {
+                let _ = schedule_store
+                    .mark_fired(&spec.id, &due.lease_token, fire_at, now.saturating_add(60))
+                    .await;
+                let _ = schedule_store.record_error(&spec.id, &error).await;
+                tracing::error!(schedule_id = %spec.id, error = %error, "schedule cron rejected");
+                job_admin.push_scheduler_failure(spec.id.clone(), error);
+                record_domain_event(DOMAIN_SCHEDULE, "error");
                 continue;
             }
         };
-        if !fires {
+
+        if spec.misfire_policy == MisfirePolicy::Skip && now.saturating_sub(fire_at) > 60 {
+            if let Err(error) = schedule_store
+                .mark_fired(&spec.id, &due.lease_token, fire_at, next)
+                .await
+            {
+                job_admin.push_scheduler_failure(
+                    spec.id.clone(),
+                    format!("mark skipped failed: {error}"),
+                );
+                complete = false;
+            } else {
+                tracing::info!(schedule_id = %spec.id, fire_at, "misfire skipped");
+                let _ = schedule_store
+                    .record_error(&spec.id, "misfire skipped")
+                    .await;
+                record_domain_event(DOMAIN_SCHEDULE, "misfire_skipped");
+            }
             continue;
         }
-        match schedule_store.try_claim_fire(&spec.id, minute).await {
-            Ok(true) => {
-                if let Err(error) = job_queue
-                    .enqueue(JobEnvelope::new(spec.job.clone(), spec.payload.clone()))
+
+        let mut envelope = JobEnvelope::new(spec.job.clone(), spec.payload.clone());
+        envelope.schedule_id = Some(spec.id.clone());
+        let options = EnqueueOptions::new()
+            .unique_key(format!("schedule:{}:{}", spec.id, fire_at))
+            .dedupe_running()
+            .priority(spec.priority);
+        match job_queue.enqueue_with(envelope, options).await {
+            Ok(_) => {
+                if let Err(error) = schedule_store
+                    .mark_fired(&spec.id, &due.lease_token, fire_at, next)
                     .await
                 {
-                    tracing::error!(
-                        schedule = %spec.id,
-                        error = %error,
-                        "cron enqueue failed; releasing fire claim"
-                    );
+                    tracing::error!(schedule_id = %spec.id, error = %error, "schedule advance failed");
                     job_admin.push_scheduler_failure(
                         spec.id.clone(),
-                        format!("enqueue failed: {error}"),
+                        format!("advance failed: {error}"),
                     );
-                    let _ = schedule_store.release_fire(&spec.id, minute).await;
                     complete = false;
+                    record_domain_event(DOMAIN_SCHEDULE, "error");
                 } else {
-                    record_domain_event(DOMAIN_JOB, "scheduled");
+                    tracing::debug!(schedule_id = %spec.id, fire_at = %fire_at, "schedule fired");
+                    record_domain_event(DOMAIN_SCHEDULE, "fired");
                 }
             }
-            Ok(false) => {}
             Err(error) => {
-                tracing::error!(schedule = %spec.id, error = %error, "cron fire claim failed");
-                job_admin.push_scheduler_failure(spec.id.clone(), format!("claim failed: {error}"));
+                tracing::error!(schedule_id = %spec.id, error = %error, "cron enqueue failed");
+                let _ = schedule_store.release_due(&spec.id, &due.lease_token).await;
+                let _ = schedule_store
+                    .record_error(&spec.id, &format!("enqueue failed: {error}"))
+                    .await;
+                job_admin
+                    .push_scheduler_failure(spec.id.clone(), format!("enqueue failed: {error}"));
                 complete = false;
+                record_domain_event(DOMAIN_SCHEDULE, "error");
             }
         }
-    }
-
-    // Keep the multi-replica fire ledger bounded (two hours is ample for
-    // same-minute retries and clock skew).
-    let before = minute.saturating_sub(120);
-    if let Err(error) = schedule_store.prune_fires(before).await {
-        tracing::warn!(error = %error, "cron fire ledger prune failed");
     }
 
     complete
@@ -288,6 +320,11 @@ mod scheduler_tests {
             payload: json!({}),
             enabled,
             timezone: "UTC".into(),
+            priority: 0,
+            misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+            next_fire_at_unix: None,
+            last_fire_at_unix: None,
+            last_error: None,
         }
     }
 
@@ -295,9 +332,16 @@ mod scheduler_tests {
     async fn tick_enqueues_once_per_minute_across_ticks() {
         let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
         let store = Arc::new(MemoryScheduleStore::new());
-        store.save(schedule("every-minute", true)).await.unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            / 60
+            * 60;
+        let mut spec = schedule("every-minute", true);
+        spec.next_fire_at_unix = Some(now);
+        store.save(spec).await.unwrap();
         let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
-        let now = 1_704_067_230; // arbitrary second inside one UTC minute
 
         assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
         assert_eq!(queue.len().await.unwrap(), 1);
@@ -339,6 +383,14 @@ mod scheduler_tests {
         fn delete(&self, _id: String) -> ScheduleFuture<'_, ()> {
             Box::pin(async { Ok(()) })
         }
+
+        fn claim_due(
+            &self,
+            _now: u64,
+            _limit: usize,
+        ) -> ScheduleFuture<'_, Vec<forge_module_task::DueSchedule>> {
+            Box::pin(async { Err("database unavailable".into()) })
+        }
     }
 
     #[tokio::test]
@@ -354,7 +406,178 @@ mod scheduler_tests {
         let failures = admin.scheduler_failures();
         let failures = failures.lock().expect("failures");
         assert_eq!(failures.len(), 1);
-        assert_eq!(failures[0].schedule_id, "<list>");
+        assert_eq!(failures[0].schedule_id, "<claim>");
         assert!(failures[0].message.contains("database unavailable"));
+    }
+
+    struct FailingOnceQueue {
+        inner: MemoryJobQueue,
+        failed: std::sync::atomic::AtomicBool,
+    }
+
+    impl JobQueue for FailingOnceQueue {
+        fn enqueue(&self, envelope: JobEnvelope) -> forge_jobs::JobQueueFuture<'_, ()> {
+            self.inner.enqueue(envelope)
+        }
+
+        fn dequeue(&self) -> forge_jobs::JobQueueFuture<'_, Option<forge_jobs::ClaimedJob>> {
+            self.inner.dequeue()
+        }
+
+        fn len(&self) -> forge_jobs::JobQueueFuture<'_, usize> {
+            self.inner.len()
+        }
+
+        fn enqueue_with(
+            &self,
+            envelope: JobEnvelope,
+            options: EnqueueOptions,
+        ) -> forge_jobs::JobQueueFuture<'_, forge_jobs::EnqueueResult> {
+            Box::pin(async move {
+                if !self.failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return Err(forge_jobs::JobError::Message("enqueue unavailable".into()));
+                }
+                self.inner.enqueue_with(envelope, options).await
+            })
+        }
+    }
+
+    fn now_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    fn due_spec(id: &str, next: u64, policy: MisfirePolicy) -> ScheduleSpec {
+        let mut spec = schedule(id, true);
+        spec.next_fire_at_unix = Some(next);
+        spec.misfire_policy = policy;
+        spec
+    }
+
+    #[tokio::test]
+    async fn scheduler_down_for_three_minutes_catches_up_once() {
+        let now = now_secs();
+        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
+        let store = Arc::new(MemoryScheduleStore::new());
+        store
+            .save(due_spec("missed", now - 180, MisfirePolicy::CatchUpOnce))
+            .await
+            .unwrap();
+        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
+
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 1);
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 1, "catch-up fires once");
+        let next = store.get("missed".into()).await.unwrap().unwrap();
+        assert!(next.next_fire_at_unix.unwrap() > now);
+    }
+
+    #[tokio::test]
+    async fn skip_policy_does_not_fire_overdue_schedule() {
+        let now = now_secs();
+        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
+        let store = Arc::new(MemoryScheduleStore::new());
+        store
+            .save(due_spec("skip", now - 180, MisfirePolicy::Skip))
+            .await
+            .unwrap();
+        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
+
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 0);
+        let saved = store.get("skip".into()).await.unwrap().unwrap();
+        assert!(saved.next_fire_at_unix.unwrap() > now);
+        assert_eq!(saved.last_error.as_deref(), Some("misfire skipped"));
+    }
+
+    #[tokio::test]
+    async fn enqueue_failure_releases_claim_and_preserves_next_fire() {
+        let now = now_secs();
+        let queue = Arc::new(FailingOnceQueue {
+            inner: MemoryJobQueue::new(),
+            failed: std::sync::atomic::AtomicBool::new(false),
+        });
+        let queue_dyn: Arc<dyn JobQueue> = queue.clone();
+        let store = Arc::new(MemoryScheduleStore::new());
+        store
+            .save(due_spec("retry", now, MisfirePolicy::CatchUpOnce))
+            .await
+            .unwrap();
+        let admin = JobAdminState::new(
+            queue_dyn.clone(),
+            Arc::new(JobRegistry::new()),
+            store.clone(),
+        );
+
+        assert!(!process_schedule_tick(store.as_ref(), queue_dyn.as_ref(), &admin, now).await);
+        let saved = store.get("retry".into()).await.unwrap().unwrap();
+        assert_eq!(saved.next_fire_at_unix, Some(now));
+        assert!(process_schedule_tick(store.as_ref(), queue_dyn.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn invalid_cron_records_error_and_defers_by_one_minute() {
+        let now = now_secs();
+        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
+        let store = Arc::new(MemoryScheduleStore::new());
+        let mut spec = schedule("bad", true);
+        spec.cron = "not a cron".into();
+        spec.next_fire_at_unix = Some(now);
+        store.save(spec).await.unwrap();
+        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
+
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 0);
+        let saved = store.get("bad".into()).await.unwrap().unwrap();
+        assert!(saved.next_fire_at_unix.unwrap() > now);
+        assert!(saved.last_error.is_some());
+    }
+
+    #[tokio::test]
+    async fn refire_prevention_when_next_after_is_current_minute() {
+        let now = now_secs();
+        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
+        let store = Arc::new(MemoryScheduleStore::new());
+        store
+            .save(due_spec("refire", now, MisfirePolicy::CatchUpOnce))
+            .await
+            .unwrap();
+        let admin = JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
+
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now).await);
+        assert_eq!(queue.len().await.unwrap(), 1);
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin, now + 1).await);
+        assert_eq!(
+            queue.len().await.unwrap(),
+            1,
+            "next fire is strictly future"
+        );
+    }
+
+    #[tokio::test]
+    async fn two_replicas_do_not_claim_the_same_due_schedule() {
+        let now = now_secs();
+        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
+        let store: Arc<dyn ScheduleStore> = Arc::new(MemoryScheduleStore::new());
+        store
+            .save(due_spec("once", now, MisfirePolicy::CatchUpOnce))
+            .await
+            .unwrap();
+        let replica_b = store.clone();
+        let admin_a =
+            JobAdminState::new(queue.clone(), Arc::new(JobRegistry::new()), store.clone());
+        let admin_b = JobAdminState::new(
+            queue.clone(),
+            Arc::new(JobRegistry::new()),
+            replica_b.clone(),
+        );
+
+        assert!(process_schedule_tick(store.as_ref(), queue.as_ref(), &admin_a, now).await);
+        assert!(process_schedule_tick(replica_b.as_ref(), queue.as_ref(), &admin_b, now).await);
+        assert_eq!(queue.len().await.unwrap(), 1);
     }
 }

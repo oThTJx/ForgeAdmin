@@ -156,7 +156,7 @@ async fn pg_retry_requeues_with_backoff_then_dead_letters() {
     // Still pending for attempt 2, but delayed by backoff.
     assert_eq!(queue.len().await.unwrap(), 1);
     assert_eq!(dead_count(&db, &env.id).await, 0);
-    assert_eq!(queue.dequeue().await.unwrap().map(|e| e.id), None);
+    assert_eq!(queue.dequeue().await.unwrap().map(|e| e.envelope.id), None);
 
     tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
     assert!(matches!(
@@ -191,16 +191,19 @@ async fn pg_renew_extends_lease_and_stale_worker_cannot_complete() {
 
     let claimed = queue.dequeue().await.expect("dequeue").expect("claimed");
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    queue.renew(&claimed.id).await.expect("renew");
+    queue.renew(&claimed.claim).await.expect("renew");
     assert!(
         queue.dequeue().await.expect("dequeue").is_none(),
         "renewed lease must not be reclaimed"
     );
     stale
-        .complete(&claimed.id)
+        .complete(&claimed.claim)
         .await
         .expect_err("stale worker must not complete another lease");
-    queue.complete(&claimed.id).await.expect("owner complete");
+    queue
+        .complete(&claimed.claim)
+        .await
+        .expect("owner complete");
     assert_eq!(queue.len().await.unwrap(), 0);
 }
 
@@ -226,14 +229,14 @@ async fn pg_lease_prevents_double_claim() {
         .expect("enqueue");
 
     let claimed = queue.dequeue().await.expect("dequeue").expect("claimed");
-    assert_eq!(claimed.attempt, 1);
+    assert_eq!(claimed.envelope.attempt, 1);
     assert!(
         queue.dequeue().await.expect("second dequeue").is_none(),
         "leased job must not be claimed twice"
     );
 
     queue
-        .abandon(claimed, true, "test retry")
+        .abandon(claimed.claim, true, "test retry")
         .await
         .expect("requeue");
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
@@ -241,4 +244,72 @@ async fn pg_lease_prevents_double_claim() {
         queue.dequeue().await.expect("third dequeue").is_some(),
         "released job must be claimable after backoff"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_claim_token_fences_stale_complete() {
+    let _guard = pg_jobs_lock().await;
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let queue = PgJobQueue::new(db.clone()).with_lease_secs(1);
+    queue.ensure_schema().await.expect("schema");
+    reset_job_tables(&db).await;
+
+    queue
+        .enqueue(forge_jobs::JobEnvelope::new("pg_fence", json!({})))
+        .await
+        .expect("enqueue");
+    let first = queue.dequeue().await.expect("dequeue").expect("first");
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    let second = queue.dequeue().await.expect("dequeue").expect("second");
+    assert_ne!(first.claim.lease_token, second.claim.lease_token);
+    assert!(matches!(
+        queue.complete(&first.claim).await,
+        Err(JobError::LeaseLost)
+    ));
+    queue
+        .complete(&second.claim)
+        .await
+        .expect("owner completes");
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_delivery_counter_increments_on_reclaim() {
+    let _guard = pg_jobs_lock().await;
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let queue = PgJobQueue::new(db.clone()).with_lease_secs(1);
+    queue.ensure_schema().await.expect("schema");
+    reset_job_tables(&db).await;
+
+    queue
+        .enqueue(forge_jobs::JobEnvelope::new("pg_delivery", json!({})))
+        .await
+        .expect("enqueue");
+    let first = queue.dequeue().await.expect("dequeue").expect("first");
+    assert_eq!(first.deliveries, 1);
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    let second = queue.dequeue().await.expect("dequeue").expect("second");
+    assert_eq!(second.deliveries, 2);
+    queue.complete(&second.claim).await.expect("complete");
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_enqueue_resets_deliveries() {
+    let _guard = pg_jobs_lock().await;
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let queue = PgJobQueue::new(db.clone()).with_lease_secs(30);
+    queue.ensure_schema().await.expect("schema");
+    reset_job_tables(&db).await;
+
+    let mut envelope = forge_jobs::JobEnvelope::new("pg_reset", json!({}));
+    envelope.deliveries = 7;
+    queue.enqueue(envelope).await.expect("enqueue");
+    let claimed = queue.dequeue().await.expect("dequeue").expect("claim");
+    assert_eq!(claimed.deliveries, 1);
+    queue.complete(&claimed.claim).await.expect("complete");
 }

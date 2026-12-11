@@ -28,11 +28,11 @@ async fn higher_priority_executes_first_among_available() {
         .unwrap();
 
     let first = queue.dequeue().await.unwrap().expect("first");
-    assert_eq!(first.payload["p"], json!(10));
+    assert_eq!(first.envelope.payload["p"], json!(10));
     let second = queue.dequeue().await.unwrap().expect("second");
-    assert_eq!(second.payload["p"], json!(5));
+    assert_eq!(second.envelope.payload["p"], json!(5));
     let third = queue.dequeue().await.unwrap().expect("third");
-    assert_eq!(third.payload["p"], json!(1));
+    assert_eq!(third.envelope.payload["p"], json!(1));
 }
 
 #[tokio::test]
@@ -55,7 +55,7 @@ async fn future_available_at_jobs_are_not_claimed() {
         .unwrap();
 
     let claimed = queue.dequeue().await.unwrap().expect("now job");
-    assert_eq!(claimed.payload["when"], json!("now"));
+    assert_eq!(claimed.envelope.payload["when"], json!("now"));
     assert!(queue.dequeue().await.unwrap().is_none());
     // Claimed job stays leased in the queue; delayed job remains unclaimable.
     assert_eq!(queue.len().await.unwrap(), 2);

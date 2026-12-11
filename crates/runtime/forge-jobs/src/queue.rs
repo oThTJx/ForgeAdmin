@@ -18,6 +18,12 @@ pub struct JobEnvelope {
     pub name: String,
     pub payload: Value,
     pub attempt: u32,
+    /// Number of successful claims (deliveries), including crashes. Reset on enqueue.
+    #[serde(default)]
+    pub deliveries: u32,
+    /// Schedule that produced this job, if any.
+    #[serde(default)]
+    pub schedule_id: Option<String>,
     /// Who enqueued this job — execute-time authz uses this, not the worker process.
     #[serde(default)]
     pub enqueued_by: Option<JobActor>,
@@ -41,6 +47,8 @@ impl JobEnvelope {
             name: name.into(),
             payload,
             attempt: 1,
+            deliveries: 0,
+            schedule_id: None,
             enqueued_by: None,
             priority: JobPriority::default().0,
             unique_key: None,
@@ -81,6 +89,8 @@ impl JobEnvelope {
             name: self.name.clone(),
             payload: self.payload.clone(),
             attempt: self.attempt.saturating_add(1),
+            deliveries: self.deliveries,
+            schedule_id: self.schedule_id.clone(),
             enqueued_by: self.enqueued_by.clone(),
             priority: self.priority,
             unique_key: self.unique_key.clone(),
@@ -106,8 +116,26 @@ pub(crate) fn options_from_envelope(envelope: &JobEnvelope) -> EnqueueOptions {
 pub enum JobOutcome {
     Succeeded,
     Failed { message: String },
+    DeadLettered { message: String },
     Cancelled,
+    LeaseLost,
     Denied { reason: &'static str },
+}
+
+/// Identity of one successful claim. Every mutation of that claim is fenced by
+/// the lease token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Claim {
+    pub job_id: String,
+    pub lease_token: String,
+}
+
+/// One claim plus the envelope and its cumulative delivery count.
+#[derive(Debug, Clone)]
+pub struct ClaimedJob {
+    pub envelope: JobEnvelope,
+    pub claim: Claim,
+    pub deliveries: u32,
 }
 
 pub type JobQueueFuture<'a, T> = Pin<Box<dyn Future<Output = JobResult<T>> + Send + 'a>>;
@@ -124,6 +152,8 @@ struct QueuedJob {
     envelope: JobEnvelope,
     available_at_ms: u64,
     locked_until_ms: Option<u64>,
+    #[serde(default)]
+    lease_token: Option<String>,
     #[serde(default)]
     created_at_ms: u64,
 }
@@ -157,7 +187,7 @@ fn job_is_running(job: &QueuedJob, now: u64) -> bool {
 }
 
 /// Claim the highest-priority available job (`priority DESC`, then `available_at`, `created_at`).
-fn claim_ready(queue: &mut [QueuedJob], lease: Duration) -> Option<JobEnvelope> {
+fn claim_ready(queue: &mut [QueuedJob], lease: Duration) -> Option<ClaimedJob> {
     let now = now_ms();
     let lease_ms = lease.as_millis().min(u128::from(u64::MAX)) as u64;
     let idx = queue
@@ -174,18 +204,29 @@ fn claim_ready(queue: &mut [QueuedJob], lease: Duration) -> Option<JobEnvelope> 
         .map(|(i, _)| i)?;
     let job = &mut queue[idx];
     job.locked_until_ms = Some(now.saturating_add(lease_ms));
-    Some(job.envelope.clone())
+    let lease_token = Uuid::new_v4().to_string();
+    job.lease_token = Some(lease_token.clone());
+    job.envelope.deliveries = job.envelope.deliveries.saturating_add(1);
+    Some(ClaimedJob {
+        envelope: job.envelope.clone(),
+        claim: Claim {
+            job_id: job.envelope.id.clone(),
+            lease_token,
+        },
+        deliveries: job.envelope.deliveries,
+    })
 }
 
-fn find_unique_conflict<'a>(
-    queue: &'a [QueuedJob],
-    unique_key: &str,
-    dedupe_running: bool,
-) -> Option<&'a QueuedJob> {
-    let now = now_ms();
-    queue.iter().find(|job| {
-        job.envelope.unique_key.as_deref() == Some(unique_key)
-            && (dedupe_running || !job_is_running(job, now))
+fn find_unique_conflict<'a>(queue: &'a [QueuedJob], unique_key: &str) -> Option<&'a QueuedJob> {
+    queue
+        .iter()
+        .find(|job| job.envelope.unique_key.as_deref() == Some(unique_key))
+}
+
+fn find_claim_mut<'a>(queue: &'a mut [QueuedJob], claim: &Claim) -> Option<&'a mut QueuedJob> {
+    queue.iter_mut().find(|job| {
+        job.envelope.id == claim.job_id
+            && job.lease_token.as_deref() == Some(claim.lease_token.as_str())
     })
 }
 
@@ -195,6 +236,7 @@ fn push_queued(queue: &mut Vec<QueuedJob>, envelope: JobEnvelope, available_at_m
         envelope,
         available_at_ms,
         locked_until_ms: None,
+        lease_token: None,
         created_at_ms: created,
     });
 }
@@ -224,7 +266,7 @@ mod backoff_tests {
 #[allow(clippy::len_without_is_empty)] // `len` is async; sync `is_empty` would be misleading
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()>;
-    fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>>;
+    fn dequeue(&self) -> JobQueueFuture<'_, Option<ClaimedJob>>;
     fn len(&self) -> JobQueueFuture<'_, usize>;
 
     /// Enqueue with priority / delay / unique-key options.
@@ -248,30 +290,25 @@ pub trait JobQueue: Send + Sync {
         Duration::ZERO
     }
 
-    /// Extend the lease of an in-flight job (heartbeat). Default no-op.
-    fn renew<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
+    /// Extend the lease of an in-flight job (heartbeat).
+    fn renew<'a>(&'a self, _claim: &'a Claim) -> JobQueueFuture<'a, ()> {
+        Box::pin(async { Err(JobError::LeaseLost) })
     }
 
     /// Acknowledge successful processing of a claimed job.
-    fn complete<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
+    fn complete<'a>(&'a self, _claim: &'a Claim) -> JobQueueFuture<'a, ()> {
+        Box::pin(async { Err(JobError::LeaseLost) })
     }
 
-    /// After failure / deny / cancel: unlock or dead-letter.
-    /// When `retry` is true, `envelope` should already be the next attempt.
+    /// After failure / deny / cancel: unlock or dead-letter. The queue owns the
+    /// attempt increment.
     fn abandon<'a>(
         &'a self,
-        envelope: JobEnvelope,
-        retry: bool,
+        _claim: Claim,
+        _retry: bool,
         _error: &'a str,
     ) -> JobQueueFuture<'a, ()> {
-        Box::pin(async move {
-            if retry {
-                self.enqueue(envelope).await?;
-            }
-            Ok(())
-        })
+        Box::pin(async { Err(JobError::LeaseLost) })
     }
 
     /// Durable dead-letter records (newest first). Default: none.
@@ -369,15 +406,21 @@ impl JobQueue for MemoryJobQueue {
         options: EnqueueOptions,
     ) -> JobQueueFuture<'_, EnqueueResult> {
         Box::pin(async move {
-            let envelope = envelope.apply_options(&options);
+            let mut envelope = envelope.apply_options(&options);
+            envelope.deliveries = 0;
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
             if let Some(key) = envelope.unique_key.as_deref() {
-                if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
+                if let Some(existing) = find_unique_conflict(&guard, key) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),
                     });
                 }
+            }
+            if let Some(existing) = guard.iter().find(|job| job.envelope.id == envelope.id) {
+                return Ok(EnqueueResult::AlreadyPending {
+                    job_id: existing.envelope.id.clone(),
+                });
             }
             let job_id = envelope.id.clone();
             push_queued(&mut guard, envelope, available_at_ms);
@@ -385,7 +428,7 @@ impl JobQueue for MemoryJobQueue {
         })
     }
 
-    fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>> {
+    fn dequeue(&self) -> JobQueueFuture<'_, Option<ClaimedJob>> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
             Ok(claim_ready(&mut guard, self.lease))
@@ -400,60 +443,65 @@ impl JobQueue for MemoryJobQueue {
         self.lease
     }
 
-    fn renew<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+    fn renew<'a>(&'a self, claim: &'a Claim) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
-            let until =
-                now_ms().saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
+            let now = now_ms();
+            let until = now.saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
             let mut guard = self.inner.lock().expect("queue");
-            if let Some(job) = guard
-                .iter_mut()
-                .find(|job| job.envelope.id == id && job.locked_until_ms.is_some())
+            let Some(job) = find_claim_mut(&mut guard, claim) else {
+                return Err(JobError::LeaseLost);
+            };
+            if !job
+                .locked_until_ms
+                .map(|value| value > now)
+                .unwrap_or(false)
             {
-                job.locked_until_ms = Some(until);
+                return Err(JobError::LeaseLost);
             }
+            job.locked_until_ms = Some(until);
             Ok(())
         })
     }
 
-    fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+    fn complete<'a>(&'a self, claim: &'a Claim) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
-            self.inner
-                .lock()
-                .expect("queue")
-                .retain(|job| job.envelope.id != id);
+            let mut guard = self.inner.lock().expect("queue");
+            let Some(idx) = guard.iter().position(|job| {
+                job.envelope.id == claim.job_id
+                    && job.lease_token.as_deref() == Some(claim.lease_token.as_str())
+            }) else {
+                return Err(JobError::LeaseLost);
+            };
+            guard.remove(idx);
             Ok(())
         })
     }
 
-    fn abandon<'a>(
-        &'a self,
-        envelope: JobEnvelope,
-        retry: bool,
-        error: &'a str,
-    ) -> JobQueueFuture<'a, ()> {
+    fn abandon<'a>(&'a self, claim: Claim, retry: bool, error: &'a str) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
+            let mut guard = self.inner.lock().expect("queue");
+            let Some(idx) = guard.iter().position(|job| {
+                job.envelope.id == claim.job_id
+                    && job.lease_token.as_deref() == Some(claim.lease_token.as_str())
+            }) else {
+                return Err(JobError::LeaseLost);
+            };
             if retry {
-                let delay = backoff_delay(self.backoff_unit, envelope.attempt);
+                let next = guard[idx].envelope.next_attempt();
+                let delay = backoff_delay(self.backoff_unit, next.attempt);
                 let available_at_ms =
                     now_ms().saturating_add(delay.as_millis().min(u128::from(u64::MAX)) as u64);
-                let mut guard = self.inner.lock().expect("queue");
-                match guard.iter_mut().find(|job| job.envelope.id == envelope.id) {
-                    Some(job) => {
-                        job.envelope = envelope;
-                        job.available_at_ms = available_at_ms;
-                        job.locked_until_ms = None;
-                    }
-                    None => push_queued(&mut guard, envelope, available_at_ms),
-                }
+                let job = &mut guard[idx];
+                job.envelope = next;
+                job.available_at_ms = available_at_ms;
+                job.locked_until_ms = None;
+                job.lease_token = None;
             } else {
-                self.inner
-                    .lock()
-                    .expect("queue")
-                    .retain(|job| job.envelope.id != envelope.id);
+                let job = guard.remove(idx);
                 self.dead
                     .lock()
                     .expect("dead")
-                    .push((envelope, error.to_string()));
+                    .push((job.envelope, error.to_string()));
             }
             Ok(())
         })
@@ -519,16 +567,39 @@ impl JobQueue for MemoryJobQueue {
 
     fn requeue_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
         Box::pin(async move {
-            let mut envelope = {
-                let mut dead = self.dead.lock().expect("dead");
-                let idx = dead
-                    .iter()
-                    .position(|(env, _)| env.id == id)
-                    .ok_or_else(|| JobError::Message(format!("dead letter not found: {id}")))?;
-                dead.remove(idx).0
-            };
+            let mut envelope = self
+                .dead
+                .lock()
+                .expect("dead")
+                .iter()
+                .find(|(env, _)| env.id == id)
+                .map(|(env, _)| env.clone())
+                .ok_or_else(|| JobError::Message(format!("dead letter not found: {id}")))?;
+            if self
+                .inner
+                .lock()
+                .expect("poison")
+                .iter()
+                .any(|job| job.envelope.id == id)
+            {
+                return Err(JobError::Message(format!("job is already active: {id}")));
+            }
             envelope.attempt = 0;
-            self.enqueue(envelope.clone()).await?;
+            envelope.deliveries = 0;
+            match self
+                .enqueue_with(envelope.clone(), EnqueueOptions::new())
+                .await?
+            {
+                EnqueueResult::Enqueued { .. } => {
+                    self.dead
+                        .lock()
+                        .expect("dead")
+                        .retain(|(env, _)| env.id != id);
+                }
+                EnqueueResult::AlreadyPending { .. } => {
+                    return Err(JobError::Message(format!("job is already active: {id}")));
+                }
+            }
             Ok(envelope)
         })
     }
@@ -648,15 +719,21 @@ impl JobQueue for FileJobQueue {
         options: EnqueueOptions,
     ) -> JobQueueFuture<'_, EnqueueResult> {
         Box::pin(async move {
-            let envelope = envelope.apply_options(&options);
+            let mut envelope = envelope.apply_options(&options);
+            envelope.deliveries = 0;
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
             if let Some(key) = envelope.unique_key.as_deref() {
-                if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
+                if let Some(existing) = find_unique_conflict(&guard, key) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),
                     });
                 }
+            }
+            if let Some(existing) = guard.iter().find(|job| job.envelope.id == envelope.id) {
+                return Ok(EnqueueResult::AlreadyPending {
+                    job_id: existing.envelope.id.clone(),
+                });
             }
             let job_id = envelope.id.clone();
             push_queued(&mut guard, envelope, available_at_ms);
@@ -665,7 +742,7 @@ impl JobQueue for FileJobQueue {
         })
     }
 
-    fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>> {
+    fn dequeue(&self) -> JobQueueFuture<'_, Option<ClaimedJob>> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
             let item = claim_ready(&mut guard, self.lease);
@@ -682,59 +759,64 @@ impl JobQueue for FileJobQueue {
         self.lease
     }
 
-    fn renew<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+    fn renew<'a>(&'a self, claim: &'a Claim) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
-            let until =
-                now_ms().saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
+            let now = now_ms();
+            let until = now.saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
             let mut guard = self.inner.lock().expect("queue");
-            let mut changed = false;
-            if let Some(job) = guard
-                .iter_mut()
-                .find(|job| job.envelope.id == id && job.locked_until_ms.is_some())
+            let Some(job) = find_claim_mut(&mut guard, claim) else {
+                return Err(JobError::LeaseLost);
+            };
+            if !job
+                .locked_until_ms
+                .map(|value| value > now)
+                .unwrap_or(false)
             {
-                job.locked_until_ms = Some(until);
-                changed = true;
+                return Err(JobError::LeaseLost);
             }
-            if changed {
-                self.persist(&guard)?;
-            }
+            job.locked_until_ms = Some(until);
+            self.persist(&guard)?;
             Ok(())
         })
     }
 
-    fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+    fn complete<'a>(&'a self, claim: &'a Claim) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
-            guard.retain(|job| job.envelope.id != id);
+            let Some(idx) = guard.iter().position(|job| {
+                job.envelope.id == claim.job_id
+                    && job.lease_token.as_deref() == Some(claim.lease_token.as_str())
+            }) else {
+                return Err(JobError::LeaseLost);
+            };
+            guard.remove(idx);
             self.persist(&guard)
         })
     }
 
-    fn abandon<'a>(
-        &'a self,
-        envelope: JobEnvelope,
-        retry: bool,
-        error: &'a str,
-    ) -> JobQueueFuture<'a, ()> {
+    fn abandon<'a>(&'a self, claim: Claim, retry: bool, error: &'a str) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
+            let mut guard = self.inner.lock().expect("queue");
+            let Some(idx) = guard.iter().position(|job| {
+                job.envelope.id == claim.job_id
+                    && job.lease_token.as_deref() == Some(claim.lease_token.as_str())
+            }) else {
+                return Err(JobError::LeaseLost);
+            };
             if retry {
-                let delay = backoff_delay(self.backoff_unit, envelope.attempt);
+                let next = guard[idx].envelope.next_attempt();
+                let delay = backoff_delay(self.backoff_unit, next.attempt);
                 let available_at_ms =
                     now_ms().saturating_add(delay.as_millis().min(u128::from(u64::MAX)) as u64);
-                let mut guard = self.inner.lock().expect("queue");
-                match guard.iter_mut().find(|job| job.envelope.id == envelope.id) {
-                    Some(job) => {
-                        job.envelope = envelope;
-                        job.available_at_ms = available_at_ms;
-                        job.locked_until_ms = None;
-                    }
-                    None => push_queued(&mut guard, envelope, available_at_ms),
-                }
+                let job = &mut guard[idx];
+                job.envelope = next;
+                job.available_at_ms = available_at_ms;
+                job.locked_until_ms = None;
+                job.lease_token = None;
                 return self.persist(&guard);
             }
 
-            let mut guard = self.inner.lock().expect("queue");
-            guard.retain(|job| job.envelope.id != envelope.id);
+            let job = guard.remove(idx);
             self.persist(&guard)?;
             drop(guard);
 
@@ -744,7 +826,7 @@ impl JobQueue for FileJobQueue {
                     .map_err(|e| JobError::Message(format!("mkdir dead letters: {e}")))?;
             }
             let record = DeadLetter {
-                envelope,
+                envelope: job.envelope,
                 error: error.to_string(),
             };
             let line = serde_json::to_string(&record)
@@ -780,14 +862,34 @@ impl JobQueue for FileJobQueue {
     fn requeue_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
         Box::pin(async move {
             let mut letters = FileJobQueue::dead_letters(self)?;
-            let idx = letters
+            let mut envelope = letters
                 .iter()
-                .position(|d| d.envelope.id == id)
+                .find(|d| d.envelope.id == id)
+                .map(|d| d.envelope.clone())
                 .ok_or_else(|| JobError::Message(format!("dead letter not found: {id}")))?;
-            let mut envelope = letters.remove(idx).envelope;
-            self.rewrite_dead_letters(&letters)?;
+            if self
+                .inner
+                .lock()
+                .expect("poison")
+                .iter()
+                .any(|job| job.envelope.id == id)
+            {
+                return Err(JobError::Message(format!("job is already active: {id}")));
+            }
             envelope.attempt = 0;
-            self.enqueue(envelope.clone()).await?;
+            envelope.deliveries = 0;
+            match self
+                .enqueue_with(envelope.clone(), EnqueueOptions::new())
+                .await?
+            {
+                EnqueueResult::Enqueued { .. } => {
+                    letters.retain(|d| d.envelope.id != id);
+                    self.rewrite_dead_letters(&letters)?;
+                }
+                EnqueueResult::AlreadyPending { .. } => {
+                    return Err(JobError::Message(format!("job is already active: {id}")));
+                }
+            }
             Ok(envelope)
         })
     }

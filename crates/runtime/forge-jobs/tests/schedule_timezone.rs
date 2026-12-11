@@ -14,6 +14,11 @@ fn invalid_cron_and_timezone_rejected() {
         payload: json!({}),
         enabled: true,
         timezone: "Invalid/Zone".into(),
+        priority: 0,
+        misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
     };
     assert!(bad.parse_timezone().is_err());
 }
@@ -29,6 +34,11 @@ fn shanghai_nine_am_is_one_am_utc() {
         payload: json!({}),
         enabled: true,
         timezone: "Asia/Shanghai".into(),
+        priority: 0,
+        misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
     };
     assert!(!spec.matches_at(MON_0000).unwrap());
     let next = spec.next_after(MON_0000, 24 * 60).unwrap().unwrap();
@@ -59,6 +69,11 @@ fn new_york_dst_spring_forward_uses_iana_rules() {
         payload: json!({}),
         enabled: true,
         timezone: "America/New_York".into(),
+        priority: 0,
+        misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
     };
     let present = ScheduleSpec {
         cron: "30 3 * * *".into(),

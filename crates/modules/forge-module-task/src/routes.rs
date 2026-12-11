@@ -52,21 +52,8 @@ async fn list_jobs(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let schedules_out: Vec<Value> = schedules
-        .into_iter()
-        .map(|s| {
-            let next_run_unix = s.next_after(now, 7 * 24 * 60).ok().flatten();
-            json!({
-                "id": s.id,
-                "job": s.job,
-                "cron": s.cron,
-                "payload": s.payload,
-                "enabled": s.enabled,
-                "timezone": s.timezone,
-                "next_run_unix": next_run_unix,
-            })
-        })
-        .collect();
+    let _ = now;
+    let schedules_out: Vec<Value> = schedules.into_iter().map(|s| schedule_json(&s)).collect();
     let definitions: Vec<Value> = admin
         .registry
         .definitions()
@@ -157,6 +144,8 @@ struct ScheduleWrite {
     payload: Option<Value>,
     enabled: Option<bool>,
     timezone: Option<String>,
+    priority: Option<i32>,
+    misfire_policy: Option<forge_jobs::MisfirePolicy>,
 }
 
 fn build_schedule(
@@ -181,14 +170,86 @@ fn build_schedule(
         .trim()
         .to_string();
     parse_timezone(&timezone).map_err(WebError::BadRequest)?;
-    Ok(ScheduleSpec {
+    let priority = input.priority.unwrap_or(0);
+    if !(-1000..=1000).contains(&priority) {
+        return Err(WebError::BadRequest(
+            "priority must be between -1000 and 1000".into(),
+        ));
+    }
+    let spec = ScheduleSpec {
         id,
         job: input.job,
         cron: input.cron,
         payload: input.payload.unwrap_or_else(|| json!({})),
         enabled: input.enabled.unwrap_or(true),
         timezone,
+        priority,
+        misfire_policy: input
+            .misfire_policy
+            .unwrap_or(forge_jobs::MisfirePolicy::CatchUpOnce),
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match spec.next_occurrence(now) {
+        Ok(Some(_)) => Ok(spec),
+        Ok(None) => Err(WebError::BadRequest(
+            "cron has no occurrence within 8 years".into(),
+        )),
+        Err(error) => Err(WebError::BadRequest(error)),
+    }
+}
+
+fn schedule_json(spec: &ScheduleSpec) -> Value {
+    json!({
+        "id": spec.id,
+        "job": spec.job,
+        "cron": spec.cron,
+        "payload": spec.payload,
+        "enabled": spec.enabled,
+        "timezone": spec.timezone,
+        "priority": spec.priority,
+        "misfire_policy": spec.misfire_policy,
+        "next_run_unix": spec.next_fire_at_unix,
+        "last_fire_at_unix": spec.last_fire_at_unix,
+        "last_error": spec.last_error,
     })
+}
+
+/// Preserve server-owned runtime fields when the definition is unchanged.
+fn merge_unchanged_runtime(existing: &ScheduleSpec, spec: &mut ScheduleSpec) {
+    if existing.cron == spec.cron
+        && existing.timezone == spec.timezone
+        && existing.enabled == spec.enabled
+    {
+        spec.next_fire_at_unix = existing.next_fire_at_unix;
+        spec.last_fire_at_unix = existing.last_fire_at_unix;
+        spec.last_error = existing.last_error.clone();
+    }
+}
+
+/// PUT with omitted optional fields keeps the existing definition rather than
+/// silently resetting priority/misfire/payload to defaults.
+fn apply_update_defaults(existing: &ScheduleSpec, input: &mut ScheduleWrite) {
+    if input.payload.is_none() {
+        input.payload = Some(existing.payload.clone());
+    }
+    if input.enabled.is_none() {
+        input.enabled = Some(existing.enabled);
+    }
+    if input.timezone.is_none() {
+        input.timezone = Some(existing.timezone.clone());
+    }
+    if input.priority.is_none() {
+        input.priority = Some(existing.priority);
+    }
+    if input.misfire_policy.is_none() {
+        input.misfire_policy = Some(existing.misfire_policy);
+    }
 }
 
 async fn list_schedules(
@@ -201,23 +262,37 @@ async fn list_schedules(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let data: Vec<Value> = rows
-        .into_iter()
-        .map(|s| {
-            let next_run_unix = s.next_after(now, 7 * 24 * 60).ok().flatten();
-            json!({
-                "id": s.id,
-                "job": s.job,
-                "cron": s.cron,
-                "payload": s.payload,
-                "enabled": s.enabled,
-                "timezone": s.timezone,
-                "next_run_unix": next_run_unix,
-            })
-        })
-        .collect();
+    let _ = now;
+    let data: Vec<Value> = rows.into_iter().map(|s| schedule_json(&s)).collect();
     let total = data.len();
     Ok(Json(json!({ "data": data, "total": total })))
+}
+
+async fn reject_existing_schedule_id(admin: &JobAdminState, id: &str) -> Result<(), WebError> {
+    if admin
+        .schedules
+        .get(id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+        .is_some()
+    {
+        return Err(WebError::Conflict(format!(
+            "schedule id already exists: {id}"
+        )));
+    }
+    Ok(())
+}
+
+async fn require_existing_schedule(
+    admin: &JobAdminState,
+    id: &str,
+) -> Result<ScheduleSpec, WebError> {
+    admin
+        .schedules
+        .get(id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)
 }
 
 async fn create_schedule(
@@ -236,6 +311,7 @@ async fn create_schedule(
         identity: user.identity.clone(),
         permissions: user.user.permissions.clone(),
     };
+    reject_existing_schedule_id(&admin, &id).await?;
     let spec = build_schedule(&admin, &principal, id, input)?;
     append_audit(
         &*audit,
@@ -263,11 +339,15 @@ async fn update_schedule(
     Json(input): Json<ScheduleWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.schedule")?;
+    let mut input = input;
     let principal = JobPrincipal {
         identity: user.identity.clone(),
         permissions: user.user.permissions.clone(),
     };
-    let spec = build_schedule(&admin, &principal, id, input)?;
+    let existing = require_existing_schedule(&admin, &id).await?;
+    apply_update_defaults(&existing, &mut input);
+    let mut spec = build_schedule(&admin, &principal, id, input)?;
+    merge_unchanged_runtime(&existing, &mut spec);
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -456,10 +536,13 @@ async fn preview_schedule(
         payload: json!({}),
         enabled: true,
         timezone,
+        priority: 0,
+        misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
     };
-    let next_run_unix = spec
-        .next_after(from, 7 * 24 * 60)
-        .map_err(WebError::BadRequest)?;
+    let next_run_unix = spec.next_occurrence(from).map_err(WebError::BadRequest)?;
     Ok(Json(json!({ "data": { "next_run_unix": next_run_unix } })))
 }
 
@@ -653,6 +736,8 @@ mod tests {
             payload: None,
             enabled: None,
             timezone: None,
+            priority: None,
+            misfire_policy: None,
         }
     }
 
@@ -687,5 +772,126 @@ mod tests {
             build_schedule(&admin, &principal, "s1".into(), bad),
             Err(WebError::BadRequest(_))
         ));
+    }
+
+    #[test]
+    fn schedule_json_uses_persisted_next_run() {
+        let mut spec = build_schedule(
+            &admin(),
+            &JobPrincipal::new("alice", ["secure.run"]),
+            "s1".into(),
+            input("secure"),
+        )
+        .expect("schedule");
+        spec.next_fire_at_unix = Some(123);
+        spec.last_error = Some("boom".into());
+        let value = schedule_json(&spec);
+        assert_eq!(value["next_run_unix"], 123);
+        assert_eq!(value["last_error"], "boom");
+        assert_eq!(value["priority"], 0);
+    }
+
+    #[test]
+    fn priority_out_of_range_is_rejected() {
+        let admin = admin();
+        let principal = JobPrincipal::new("alice", ["secure.run"]);
+        let mut bad = input("secure");
+        bad.priority = Some(1001);
+        assert!(matches!(
+            build_schedule(&admin, &principal, "s1".into(), bad),
+            Err(WebError::BadRequest(_))
+        ));
+    }
+
+    #[test]
+    fn impossible_cron_is_rejected() {
+        let admin = admin();
+        let principal = JobPrincipal::new("alice", ["secure.run"]);
+        let mut bad = input("secure");
+        bad.cron = "0 0 30 2 *".into();
+        assert!(matches!(
+            build_schedule(&admin, &principal, "s1".into(), bad),
+            Err(WebError::BadRequest(_))
+        ));
+    }
+
+    #[test]
+    fn leap_day_cron_is_accepted() {
+        let admin = admin();
+        let principal = JobPrincipal::new("alice", ["secure.run"]);
+        let mut leap = input("secure");
+        leap.cron = "0 0 29 2 *".into();
+        assert!(build_schedule(&admin, &principal, "s1".into(), leap).is_ok());
+    }
+
+    #[test]
+    fn update_preserves_next_fire_when_definition_is_unchanged() {
+        let mut existing = build_schedule(
+            &admin(),
+            &JobPrincipal::new("alice", ["secure.run"]),
+            "s1".into(),
+            input("secure"),
+        )
+        .expect("existing");
+        existing.next_fire_at_unix = Some(123);
+        existing.last_error = Some("old".into());
+        let mut updated = build_schedule(
+            &admin(),
+            &JobPrincipal::new("alice", ["secure.run"]),
+            "s1".into(),
+            input("secure"),
+        )
+        .expect("updated");
+        merge_unchanged_runtime(&existing, &mut updated);
+        assert_eq!(updated.next_fire_at_unix, Some(123));
+        assert_eq!(updated.last_error.as_deref(), Some("old"));
+    }
+
+    #[tokio::test]
+    async fn create_schedule_rejects_duplicate_id() {
+        let admin = admin();
+        let spec = build_schedule(
+            &admin,
+            &JobPrincipal::new("alice", ["secure.run"]),
+            "dup".into(),
+            input("secure"),
+        )
+        .expect("spec");
+        admin.schedules.save(spec).await.unwrap();
+        assert!(matches!(
+            reject_existing_schedule_id(&admin, "dup").await,
+            Err(WebError::Conflict(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn update_schedule_requires_existing_id() {
+        let admin = admin();
+        assert!(matches!(
+            require_existing_schedule(&admin, "missing").await,
+            Err(WebError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn update_defaults_preserve_omitted_definition_fields() {
+        let mut existing = build_schedule(
+            &admin(),
+            &JobPrincipal::new("alice", ["secure.run"]),
+            "s1".into(),
+            input("secure"),
+        )
+        .expect("existing");
+        existing.priority = 7;
+        existing.misfire_policy = forge_jobs::MisfirePolicy::Skip;
+        existing.payload = json!({"keep": true});
+        let mut omitted = input("secure");
+        apply_update_defaults(&existing, &mut omitted);
+        assert_eq!(omitted.priority, Some(7));
+        assert_eq!(
+            omitted.misfire_policy,
+            Some(forge_jobs::MisfirePolicy::Skip)
+        );
+        assert_eq!(omitted.payload, Some(json!({"keep": true})));
     }
 }

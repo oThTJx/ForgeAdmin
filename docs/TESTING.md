@@ -115,7 +115,7 @@ powershell -File scripts/check-frontend-isolation.ps1
 
 Use the same Cargo features as the running host (Docker defaults to
 `module-ai`, which keeps `orders`/`crm`/`member`). The schema checksum in
-`apps/forge-admin/web/src/shell/manifest.ts` must match the exported schema
+`apps/forge-admin/web/src/runtime/manifest.ts` must match the exported schema
 and `/admin/meta` `artifact_checksum`.
 
 ## AI evaluation

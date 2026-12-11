@@ -31,7 +31,7 @@ async fn concurrent_claims_do_not_duplicate_job_ids() {
         handles.push(tokio::spawn(async move {
             let mut ids = Vec::new();
             while let Some(job) = q.dequeue().await.unwrap() {
-                ids.push(job.id);
+                ids.push(job.envelope.id);
             }
             ids
         }));

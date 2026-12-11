@@ -36,7 +36,7 @@ pub async fn run_job_conformance(
 
     // Complete the unique job so priority jobs are the only remaining work.
     if let Ok(Some(job)) = queue.dequeue().await {
-        let _ = queue.complete(&job.id).await;
+        let _ = queue.complete(&job.claim).await;
     }
 
     let _ = queue
@@ -59,16 +59,16 @@ pub async fn run_job_conformance(
         let Some(job) = queue.dequeue().await.ok().flatten() else {
             break;
         };
-        if job.name == "high" {
+        if job.envelope.name == "high" {
             saw_high = true;
             if !saw_low {
                 seen_high_before_low = true;
             }
         }
-        if job.name == "low" {
+        if job.envelope.name == "low" {
             saw_low = true;
         }
-        let _ = queue.complete(&job.id).await;
+        let _ = queue.complete(&job.claim).await;
     }
     report.check(
         "priority_order",

@@ -17,6 +17,11 @@ fn build_schedule_inputs_validate() {
         payload: json!({}),
         enabled: true,
         timezone: "UTC".into(),
+        priority: 0,
+        misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+        next_fire_at_unix: None,
+        last_fire_at_unix: None,
+        last_error: None,
     };
     assert!(spec.next_after(1_704_067_200, 10_080).unwrap().is_some());
 }

@@ -79,13 +79,13 @@ async fn pg_priority_and_delay() {
         let Some(job) = queue.dequeue().await.unwrap() else {
             break;
         };
-        if job.payload.get("tag").and_then(|v| v.as_str()) == Some(tag.as_str()) {
-            assert_eq!(job.payload["when"], json!("now"));
+        if job.envelope.payload.get("tag").and_then(|v| v.as_str()) == Some(tag.as_str()) {
+            assert_eq!(job.envelope.payload["when"], json!("now"));
             found = true;
-            queue.complete(&job.id).await.unwrap();
+            queue.complete(&job.claim).await.unwrap();
             break;
         }
-        queue.complete(&job.id).await.unwrap();
+        queue.complete(&job.claim).await.unwrap();
     }
     assert!(found, "expected to claim the available low-priority job");
 }
@@ -111,14 +111,46 @@ async fn pg_plain_enqueue_honors_envelope_key_and_priority() {
     queue.enqueue(second).await.unwrap();
 
     let claimed = queue.dequeue().await.unwrap().expect("claim");
-    assert_eq!(claimed.name, job_name);
+    assert_eq!(claimed.envelope.name, job_name);
     assert_eq!(
-        claimed.priority, 1_000_000,
+        claimed.envelope.priority, 1_000_000,
         "plain enqueue must preserve envelope priority"
     );
     assert!(
         queue.dequeue().await.unwrap().is_none(),
         "envelope unique_key must dedupe the second plain enqueue"
     );
-    queue.complete(&claimed.id).await.unwrap();
+    queue.complete(&claimed.claim).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_reenqueue_of_active_id_does_not_steal_the_claim() {
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let queue = PgJobQueue::new(db).with_lease_secs(30);
+    queue.ensure_schema().await.expect("schema");
+
+    let mut envelope = JobEnvelope::new("demo", json!({"n": 1}));
+    envelope.id = format!("pg-active-{}", uuid::Uuid::new_v4());
+    queue.enqueue(envelope.clone()).await.unwrap();
+    let claimed = queue.dequeue().await.unwrap().expect("claim");
+    assert_eq!(claimed.envelope.id, envelope.id);
+
+    let mut again = JobEnvelope::new("demo", json!({"n": 2}));
+    again.id = envelope.id.clone();
+    let result = queue
+        .enqueue_with(again, EnqueueOptions::new())
+        .await
+        .unwrap();
+    assert!(
+        matches!(result, EnqueueResult::AlreadyPending { .. }),
+        "active id must not be re-enqueued: {result:?}"
+    );
+    assert_eq!(
+        queue.dequeue().await.unwrap().map(|job| job.envelope.id),
+        None,
+        "the original claim must remain held"
+    );
+    queue.complete(&claimed.claim).await.unwrap();
 }

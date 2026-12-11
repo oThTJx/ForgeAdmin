@@ -13,15 +13,16 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | `forge_http_request_duration_seconds_*` | histogram | Latency SLOs |
 | `forge_capability_calls_total{capability,decision}` | counter | Authz allow/deny |
 | `forge_domain_failures_total{kind}` | counter | Domain failures (`login`, `delivery`, `job`, `webhook`) |
-| `forge_domain_events_total{kind,outcome}` | counter | Job outcomes (`enqueued`/`scheduled`/`succeeded`/`failed`/`cancelled`/`denied`) and other bounded domain events |
+| `forge_domain_events_total{kind,outcome}` | counter | Job outcomes (`enqueued`/`succeeded`/`failed`/`cancelled`/`denied`/`dead_lettered`/`lease_lost`) and schedule events (`fired`/`misfire_skipped`/`error`) |
 
 ## Suggested panels
 
 1. **API health** — `/ready` up; in-flight; p95 latency on `/admin/*`
 2. **Auth** — `status="401"` on `/auth/login` + `forge_domain_failures_total{kind="login"}`
-3. **Jobs** — `forge_domain_events_total{kind="job",outcome="enqueued"}` rate; outcome split; dead-letter page; `kind="job"` failures
-4. **Messaging** — campaign send; delivery failures `kind="delivery"`
-5. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`
+3. **Jobs** — `forge_domain_events_total{kind="job",outcome="enqueued"}` rate; outcome split incl. `dead_lettered` and `lease_lost`; `kind="job"` failures; dead-letter page
+4. **Scheduler lag** — `kind="schedule",outcome="fired"` rate vs cron expectation; `misfire_skipped` and `error` rates; admin `scheduler_failures` table
+5. **Messaging** — campaign send; delivery failures `kind="delivery"`
+6. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`
 
 ## Alert thresholds (defaults)
 
@@ -31,6 +32,9 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | Error budget | 5xx rate > 1% of RPS for 10m on `/admin/*` | high |
 | Login brute force | `kind="login"` +5 /min sustained 5m | medium |
 | Job stuck | Dead letters > 0 for 15m **or** backlog pending > 100 for 10m | high |
+| Delivery cap | `kind="job",outcome="dead_lettered"` increases | high |
+| Lease lost | `kind="job",outcome="lease_lost"` increases | medium |
+| Scheduler lag | `kind="schedule",outcome="error"` > 0 for 10m, or no `fired` when due schedules exist | high |
 | Delivery fail | `kind="delivery"` +10 /5m | high |
 | Webhook reject | `kind="webhook"` +20 /5m (after deploy noise) | high |
 | Worker dead | Probe file mtime age > idle+30s (`FORGE_WORKER_PROBE_PATH`) | critical |

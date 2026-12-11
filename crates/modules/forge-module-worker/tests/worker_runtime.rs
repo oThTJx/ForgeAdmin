@@ -31,7 +31,7 @@ impl JobQueue for CountingQueue {
         self.inner.enqueue(envelope)
     }
 
-    fn dequeue(&self) -> JobQueueFuture<'_, Option<forge_jobs::JobEnvelope>> {
+    fn dequeue(&self) -> JobQueueFuture<'_, Option<forge_jobs::ClaimedJob>> {
         self.claims.fetch_add(1, Ordering::SeqCst);
         self.inner.dequeue()
     }
