@@ -11,8 +11,9 @@ use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
-    ChannelCapabilities, EmailTransport, MessageCategory, MessagePublisher, MsgFuture,
-    NotifyRequest, RecipientDirectory, RetryOutcome, SmsTransport,
+    ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, MessageCategory,
+    MessagePublisher, MsgFuture, NotifyRequest, RecipientDirectory, RetryOutcome, SendError,
+    SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::HashSet;
@@ -44,8 +45,38 @@ pub struct MessagingService {
     seen_keys: Mutex<HashSet<String>>,
 }
 
+pub struct MessagingServiceDeps {
+    pub inbox: Arc<dyn InboxStore>,
+    pub campaigns: Arc<dyn CampaignStore>,
+    pub audience: Arc<dyn AudienceResolver>,
+    pub recipients: Arc<dyn RecipientDirectory>,
+    pub suppressions: Arc<dyn SuppressionStore>,
+    pub hub: Arc<RealtimeHub>,
+    pub queue: Option<Arc<dyn JobQueue>>,
+    pub email: Arc<dyn EmailTransport>,
+    pub sms: Arc<dyn SmsTransport>,
+}
+
 impl MessagingService {
-    pub fn new(
+    pub fn new(deps: MessagingServiceDeps) -> Self {
+        Self {
+            inbox: deps.inbox,
+            campaigns: deps.campaigns,
+            audience: deps.audience,
+            recipients: deps.recipients,
+            suppressions: deps.suppressions,
+            hub: deps.hub,
+            queue: deps.queue,
+            email: deps.email,
+            sms: deps.sms,
+            seen_keys: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Positional assembly helper (host slots and tests). Prefer [`Self::new`]
+    /// with [`MessagingServiceDeps`] in new code.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_parts(
         inbox: Arc<dyn InboxStore>,
         campaigns: Arc<dyn CampaignStore>,
         audience: Arc<dyn AudienceResolver>,
@@ -56,7 +87,7 @@ impl MessagingService {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
     ) -> Self {
-        Self {
+        Self::new(MessagingServiceDeps {
             inbox,
             campaigns,
             audience,
@@ -66,8 +97,7 @@ impl MessagingService {
             queue,
             email,
             sms,
-            seen_keys: Mutex::new(HashSet::new()),
-        }
+        })
     }
 
     async fn resolve_address(
@@ -95,12 +125,10 @@ impl MessagingService {
         now: u64,
     ) -> Result<(), ApiError> {
         let delivery_id = new_delivery_id();
-        if ch == Channel::Sms && !self.sms.enabled() {
-            let reason = self
-                .sms
-                .disabled_reason()
-                .unwrap_or("SMS channel disabled")
-                .to_string();
+        if let Some(sender) = self.unconfigured_sender(ch) {
+            let reason = sender
+                .reason
+                .unwrap_or_else(|| format!("{} channel is not configured", sender.driver));
             self.campaigns
                 .save_delivery(DeliveryRecord {
                     id: delivery_id,
@@ -210,11 +238,10 @@ impl MessagingService {
             return Ok(());
         }
 
-        let result = match ch {
-            Channel::Email => self.email.send(&address, title, body).await,
-            Channel::Sms => self.sms.send(&address, body).await,
-            Channel::InApp => Ok(()),
-        };
+        let result = self
+            .deliver_message(ch, &address, title, body)
+            .await
+            .map(|_| ());
         match result {
             Ok(()) => {
                 self.campaigns
@@ -236,6 +263,49 @@ impl MessagingService {
             }
         }
         Ok(())
+    }
+
+    fn unconfigured_sender(&self, ch: Channel) -> Option<SenderInfo> {
+        let sender = match ch {
+            Channel::InApp => return None,
+            Channel::Email => self.email.sender(),
+            Channel::Sms => self.sms.sender(),
+        };
+        (!sender.configured).then_some(sender)
+    }
+
+    /// One channel attempt with a typed outcome. Campaign SMS stays closed until
+    /// the business template mapping exists (Task 15 wires it).
+    async fn deliver_message(
+        &self,
+        ch: Channel,
+        address: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<forge_module_messaging_api::DeliveryReceipt, SendError> {
+        match ch {
+            Channel::InApp => Ok(forge_module_messaging_api::DeliveryReceipt::accepted(None)),
+            Channel::Email => {
+                let message = EmailMessage {
+                    to: address.to_string(),
+                    subject: title.to_string(),
+                    text: body.to_string(),
+                    html: None,
+                    reply_to: None,
+                    list_unsubscribe: None,
+                    auto_submitted: false,
+                    message_id: None,
+                };
+                self.email.send(&message).await
+            }
+            Channel::Sms => {
+                let _ = SmsMessage::new(address, "", Vec::new());
+                Err(SendError::new(
+                    SendErrorClass::Permanent,
+                    "SMS campaign requires a provider template mapping",
+                ))
+            }
+        }
     }
 
     fn claim_notify_key(&self, key: &IdempotencyKey) -> bool {
@@ -705,7 +775,7 @@ impl MessagePublisher for MessagingService {
                 };
                 if row.status != "failed"
                     || !matches!(row.channel.as_str(), "email" | "sms")
-                    || (row.channel == "sms" && !self.sms.enabled())
+                    || (row.channel == "sms" && !self.sms.sender().configured)
                 {
                     outcome.skipped += 1;
                     continue;
@@ -803,13 +873,13 @@ impl MessagePublisher for MessagingService {
                     outcome.retried += 1;
                 } else {
                     let attempts = row.attempts.saturating_add(1);
-                    let result = match row.channel.as_str() {
-                        "email" => self.email.send(&address, &title, &body).await,
-                        "sms" => self.sms.send(&address, &body).await,
-                        _ => unreachable!(),
+                    let channel = match row.channel.as_str() {
+                        "sms" => Channel::Sms,
+                        _ => Channel::Email,
                     };
+                    let result = self.deliver_message(channel, &address, &title, &body).await;
                     match result {
-                        Ok(()) => {
+                        Ok(_) => {
                             self.campaigns
                                 .update_delivery_status(id, "sent", None, attempts, unix_now())
                                 .await
@@ -836,12 +906,24 @@ impl MessagePublisher for MessagingService {
         })
     }
 
-    fn channel_capabilities(&self) -> ChannelCapabilities {
-        ChannelCapabilities {
-            in_app: true,
-            email: true,
-            sms: self.sms.enabled(),
-            sms_disabled_reason: self.sms.disabled_reason().map(str::to_string),
-        }
+    fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
+        Box::pin(async move {
+            Ok(ChannelCapabilities {
+                in_app: ChannelCapabilities::default().in_app,
+                email: capability_from(self.email.sender()),
+                sms: capability_from(self.sms.sender()),
+            })
+        })
+    }
+}
+
+fn capability_from(sender: SenderInfo) -> ChannelCapability {
+    let configured = sender.configured;
+    ChannelCapability {
+        configured,
+        driver: sender.driver,
+        reason: sender.reason,
+        supports_transactional: configured,
+        supports_marketing: false,
     }
 }

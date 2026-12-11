@@ -1,10 +1,12 @@
-//! Suppression / consent: skipped send + audit (Task 18).
+﻿//! Suppression / consent: skipped send + audit (Task 18).
+
+mod support;
 
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    new_suppression_id, CampaignStore, DeliveryListFilter, FailEmailTransport, LogEmailTransport,
-    LogSmsTransport, MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
+    new_suppression_id, CampaignStore, DeliveryListFilter, FailEmailTransport,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
     MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
     SuppressionRecord, SuppressionStore,
 };
@@ -51,7 +53,7 @@ async fn suppressed_recipient_is_skipped() {
             phone: None,
         },
     )]));
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         Arc::new(StaticAudienceResolver {
@@ -61,8 +63,8 @@ async fn suppressed_recipient_is_skipped() {
         suppressions,
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
 
     let key = IdempotencyKey::new("consent-skip-key-00000001").unwrap();
@@ -79,7 +81,7 @@ async fn suppressed_recipient_is_skipped() {
                 ids: vec!["u1".into()],
             },
             channels: vec![Channel::Email],
-            draft_id: None,
+            draft_id: None, locale: None,
         },
     )
     .await
@@ -163,7 +165,7 @@ async fn retry_respects_opt_out_added_after_failure() {
             phone: None,
         },
     )]));
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         Arc::new(StaticAudienceResolver {
@@ -173,8 +175,8 @@ async fn retry_respects_opt_out_added_after_failure() {
         suppressions.clone(),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new("smtp down")),
-        Arc::new(LogSmsTransport),
+        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp down")),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("consent-retry-optout-0001").unwrap();
     svc.publish_campaign(
@@ -190,7 +192,7 @@ async fn retry_respects_opt_out_added_after_failure() {
                 ids: vec!["u1".into()],
             },
             channels: vec![Channel::Email],
-            draft_id: None,
+            draft_id: None, locale: None,
         },
     )
     .await

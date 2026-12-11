@@ -543,14 +543,30 @@ pub type SharedWeChatLogin = Arc<dyn WeChatLogin>;
 pub struct LogMemberSms;
 
 impl forge_module_messaging_api::SmsTransport for LogMemberSms {
-    fn send<'a>(
+    fn sender(&self) -> forge_module_messaging_api::SenderInfo {
+        forge_module_messaging_api::SenderInfo::unavailable("log", "SMS is not configured")
+    }
+
+    fn send_message<'a>(
         &'a self,
-        to: &'a str,
-        body: &'a str,
-    ) -> forge_module_messaging_api::MsgFuture<'a, ()> {
+        message: &'a forge_module_messaging_api::SmsMessage,
+    ) -> forge_module_messaging_api::SendFuture<'a, forge_module_messaging_api::DeliveryReceipt>
+    {
         Box::pin(async move {
-            tracing::info!(target: "forge.member.sms", %to, %body, "member sms (log transport)");
-            Ok(())
+            let tail: String = message
+                .to
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .chars()
+                .rev()
+                .take(4)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            tracing::info!(target: "forge.member.sms", tail = %tail, "member sms (log transport)");
+            Ok(forge_module_messaging_api::DeliveryReceipt::accepted(None))
         })
     }
 }

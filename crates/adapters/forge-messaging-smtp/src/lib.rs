@@ -4,9 +4,9 @@
 //! Without those vars the host keeps the in-module log transport.
 
 use forge_module_messaging_api::{
-    ApiError, EmailTransport, MsgFuture, VerificationChannel, VerificationDelivery,
-    VerificationDeliveryError, VerificationDeliveryReceipt, VerificationFuture,
-    VerificationRequest,
+    DeliveryReceipt, EmailMessage, EmailTransport, SendError, SendErrorClass, SendFuture,
+    SenderInfo, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
+    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use lettre::message::{header::ContentType, Mailbox, Message};
 use lettre::transport::smtp::authentication::Credentials;
@@ -204,24 +204,37 @@ impl SmtpEmailTransport {
 }
 
 impl EmailTransport for SmtpEmailTransport {
-    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("smtp")
+    }
+
+    fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
-            let to_mb: Mailbox = to
+            let to_mb: Mailbox = message
+                .to
                 .parse()
-                .map_err(|e| ApiError::Invalid(format!("email to address: {e}")))?;
+                .map_err(|e| {
+                    SendError::new(SendErrorClass::Permanent, format!("email to address: {e}"))
+                })?;
             let email = Message::builder()
                 .from(self.from.clone())
                 .to(to_mb)
-                .subject(subject)
+                .subject(message.subject.clone())
                 .header(ContentType::TEXT_PLAIN)
-                .body(body.to_string())
-                .map_err(|e| ApiError::Internal(format!("build email: {e}")))?;
+                .body(message.text.clone())
+                .map_err(|e| {
+                    SendError::new(SendErrorClass::Permanent, format!("build email: {e}"))
+                })?;
             tokio::time::timeout(self.timeout, self.mailer.send(email))
                 .await
-                .map_err(|_| ApiError::Internal("smtp send timed out".into()))?
-                .map_err(|e| ApiError::Internal(format!("smtp send: {e}")))?;
-            tracing::info!(channel = "email", %to, %subject, driver = "smtp", "messaging deliver");
-            Ok(())
+                .map_err(|_| {
+                    SendError::new(SendErrorClass::UnknownOutcome, "smtp send timed out")
+                })?
+                .map_err(|e| {
+                    SendError::new(SendErrorClass::UnknownOutcome, format!("smtp send: {e}"))
+                })?;
+            tracing::info!(channel = "email", to = "***", driver = "smtp", "messaging deliver");
+            Ok(DeliveryReceipt::accepted(None))
         })
     }
 }
@@ -294,6 +307,7 @@ mod tests {
             destination: "member@example.com".into(),
             code: "123456".into(),
             expires_in_secs: 300,
+            locale: forge_module_messaging_api::MessageLocale::default(),
         };
         let message = transport.build_verification_message(&request).unwrap();
         let rendered = String::from_utf8(message.formatted()).unwrap();

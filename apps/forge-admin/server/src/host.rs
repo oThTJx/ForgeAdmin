@@ -260,15 +260,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
         let publisher = Arc::new(MessagingService::new(
-            inbox_store.clone(),
-            campaign_store.clone(),
-            audience.clone(),
-            recipients.clone(),
-            suppressions.clone(),
-            realtime_hub.clone(),
-            Some(shared_job_queue.clone()),
-            email_driver.clone(),
-            sms_driver.clone(),
+            forge_module_messaging::MessagingServiceDeps {
+                inbox: inbox_store.clone(),
+                campaigns: campaign_store.clone(),
+                audience: audience.clone(),
+                recipients: recipients.clone(),
+                suppressions: suppressions.clone(),
+                hub: realtime_hub.clone(),
+                queue: Some(shared_job_queue.clone()),
+                email: email_driver.clone(),
+                sms: sms_driver.clone(),
+            },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
         (

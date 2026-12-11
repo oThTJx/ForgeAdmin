@@ -1,9 +1,11 @@
-//! Recipient resolution + honest channel delivery (Task 17).
+﻿//! Recipient resolution + honest channel delivery (Task 17).
+
+mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
     CampaignStore, DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
+    FailEmailTransport, MapRecipientDirectory,
     MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
     StaticAudienceResolver,
 };
@@ -37,7 +39,7 @@ fn req(channels: Vec<Channel>) -> CampaignRequest {
             ids: vec!["u1".into()],
         },
         channels,
-        draft_id: None,
+        draft_id: None, locale: None,
     }
 }
 
@@ -55,7 +57,7 @@ async fn resolves_email_and_records_address() {
             phone: None,
         },
     )]));
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -63,8 +65,8 @@ async fn resolves_email_and_records_address() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("channel-email-ok-00000001").unwrap();
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
@@ -100,7 +102,7 @@ async fn manual_retry_requeues_failed_delivery() {
             phone: None,
         },
     )]));
-    let failing = MessagingService::new(
+    let failing = MessagingService::from_parts(
         inbox.clone(),
         campaigns.clone(),
         audience.clone(),
@@ -108,8 +110,8 @@ async fn manual_retry_requeues_failed_delivery() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new("smtp down")),
-        Arc::new(LogSmsTransport),
+        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp down")),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("retry-failed-key-0000001").unwrap();
     failing
@@ -123,7 +125,7 @@ async fn manual_retry_requeues_failed_delivery() {
     assert_eq!(rows[0].status, "failed");
     let delivery_id = rows[0].id.clone();
 
-    let retrying = MessagingService::new(
+    let retrying = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -131,8 +133,8 @@ async fn manual_retry_requeues_failed_delivery() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
     let outcome = retrying
         .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
@@ -157,7 +159,7 @@ async fn retry_resolves_contact_added_after_failure() {
     let audience = Arc::new(StaticAudienceResolver {
         all_user_ids: vec!["u1".into()],
     });
-    let failing = MessagingService::new(
+    let failing = MessagingService::from_parts(
         inbox.clone(),
         campaigns.clone(),
         audience.clone(),
@@ -165,8 +167,8 @@ async fn retry_resolves_contact_added_after_failure() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("retry-address-key-0000001").unwrap();
     failing
@@ -181,7 +183,7 @@ async fn retry_resolves_contact_added_after_failure() {
     assert!(rows[0].address.is_none());
     let delivery_id = rows[0].id.clone();
 
-    let retrying = MessagingService::new(
+    let retrying = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -195,8 +197,8 @@ async fn retry_resolves_contact_added_after_failure() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
     let outcome = retrying
         .retry_deliveries(&ctx(), std::slice::from_ref(&delivery_id))
@@ -215,7 +217,7 @@ async fn missing_address_marks_failed_never_sent() {
     let audience = Arc::new(StaticAudienceResolver {
         all_user_ids: vec!["u1".into()],
     });
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -223,8 +225,8 @@ async fn missing_address_marks_failed_never_sent() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("channel-missing-addr-00001").unwrap();
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))
@@ -259,7 +261,7 @@ async fn sms_disabled_path_records_failure() {
         },
     )]));
     let sms = Arc::new(DisabledSmsTransport::new("no vendor configured"));
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -267,13 +269,14 @@ async fn sms_disabled_path_records_failure() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
+        Arc::new(support::TestEmailTransport),
         sms,
     );
-    assert!(!svc.channel_capabilities().sms);
-    assert!(svc
-        .channel_capabilities()
-        .sms_disabled_reason
+    let caps = svc.channel_capabilities().await.unwrap();
+    assert!(!caps.sms.configured);
+    assert!(caps
+        .sms
+        .reason
         .as_deref()
         .unwrap_or("")
         .contains("no vendor"));
@@ -309,7 +312,7 @@ async fn smtp_failure_never_marks_sent() {
             phone: None,
         },
     )]));
-    let svc = MessagingService::new(
+    let svc = MessagingService::from_parts(
         inbox,
         campaigns.clone(),
         audience,
@@ -317,8 +320,8 @@ async fn smtp_failure_never_marks_sent() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new("smtp connection refused")),
-        Arc::new(LogSmsTransport),
+        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp connection refused")),
+        Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("channel-smtp-fail-0000001").unwrap();
     svc.publish_campaign(&ctx(), &key, req(vec![Channel::Email]))

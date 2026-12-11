@@ -68,12 +68,19 @@ impl JobHandler for DeliverJob {
             let attempts = row.attempts.saturating_add(1);
             let now = unix_now();
 
-            if row.channel == "sms" && !self.sms.enabled() {
-                let reason = self
-                    .sms
-                    .disabled_reason()
-                    .unwrap_or("SMS channel disabled")
-                    .to_string();
+            let channel = if row.channel == "sms" {
+                forge_module_messaging_api::Channel::Sms
+            } else {
+                forge_module_messaging_api::Channel::Email
+            };
+            let sender = match channel {
+                forge_module_messaging_api::Channel::Sms => self.sms.sender(),
+                _ => self.email.sender(),
+            };
+            if !sender.configured {
+                let reason = sender
+                    .reason
+                    .unwrap_or_else(|| format!("{} channel is not configured", sender.driver));
                 self.campaigns
                     .update_delivery_status(
                         delivery_id,
@@ -98,15 +105,27 @@ impl JobHandler for DeliverJob {
                 return Err(forge_jobs::JobError::Message(err));
             };
 
-            let result = match row.channel.as_str() {
-                "email" => self.email.send(address, title, body).await,
-                "sms" => self.sms.send(address, body).await,
-                other => Err(forge_module_messaging_api::ApiError::Invalid(format!(
-                    "unsupported channel {other}"
-                ))),
+            let result = match channel {
+                forge_module_messaging_api::Channel::Email => {
+                    let message = forge_module_messaging_api::EmailMessage {
+                        to: address.to_string(),
+                        subject: title.to_string(),
+                        text: body.to_string(),
+                        html: None,
+                        reply_to: None,
+                        list_unsubscribe: None,
+                        auto_submitted: false,
+                        message_id: None,
+                    };
+                    self.email.send(&message).await
+                }
+                _ => Err(forge_module_messaging_api::SendError::new(
+                    forge_module_messaging_api::SendErrorClass::Permanent,
+                    "SMS campaign requires a provider template mapping",
+                )),
             };
             match result {
-                Ok(()) => {
+                Ok(_) => {
                     self.campaigns
                         .update_delivery_status(delivery_id, "sent", None, attempts, now)
                         .await

@@ -9,7 +9,7 @@ use forge_messaging_smtp::SmtpEmailTransport;
 use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{
-    EmailTransport, MsgFuture, SmsMessage, SmsTransport, VerificationChannel, VerificationDelivery,
+    EmailTransport, SmsMessage, SmsTransport, VerificationChannel, VerificationDelivery,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use forge_secret::SecretStore;
@@ -254,6 +254,7 @@ impl IntegrationApply for IntegrationsRuntime {
                         destination: to.to_string(),
                         code: "000000".into(),
                         expires_in_secs: 300,
+                        locale: forge_module_messaging_api::MessageLocale::default(),
                     })
                     .await
                     .map(|_| ())
@@ -271,6 +272,7 @@ impl IntegrationApply for IntegrationsRuntime {
                     destination: to.to_string(),
                     code: "000000".into(),
                     expires_in_secs: 300,
+                    locale: forge_module_messaging_api::MessageLocale::default(),
                 })
                 .await
                 .map(|_| ())
@@ -314,33 +316,32 @@ fn probe_key() -> String {
 struct HotSwapEmail(Arc<HotSwap<dyn EmailTransport>>);
 
 impl EmailTransport for HotSwapEmail {
-    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
+    fn sender(&self) -> forge_module_messaging_api::SenderInfo {
+        self.0.get().sender()
+    }
+
+    fn send<'a>(
+        &'a self,
+        message: &'a forge_module_messaging_api::EmailMessage,
+    ) -> forge_module_messaging_api::SendFuture<'a, forge_module_messaging_api::DeliveryReceipt>
+    {
         let driver = self.0.get();
-        Box::pin(async move { driver.send(to, subject, body).await })
+        Box::pin(async move { driver.send(message).await })
     }
 }
 
 struct HotSwapSms(Arc<HotSwap<dyn SmsTransport>>);
 
 impl SmsTransport for HotSwapSms {
-    fn send<'a>(&'a self, to: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.send(to, body).await })
+    fn sender(&self) -> forge_module_messaging_api::SenderInfo {
+        self.0.get().sender()
     }
 
-    fn enabled(&self) -> bool {
-        self.0.get().enabled()
-    }
-
-    fn disabled_reason(&self) -> Option<&str> {
-        if self.0.get().enabled() {
-            None
-        } else {
-            Some("SMS channel disabled")
-        }
-    }
-
-    fn send_message<'a>(&'a self, msg: &'a SmsMessage) -> MsgFuture<'a, ()> {
+    fn send_message<'a>(
+        &'a self,
+        msg: &'a SmsMessage,
+    ) -> forge_module_messaging_api::SendFuture<'a, forge_module_messaging_api::DeliveryReceipt>
+    {
         let driver = self.0.get();
         Box::pin(async move { driver.send_message(msg).await })
     }

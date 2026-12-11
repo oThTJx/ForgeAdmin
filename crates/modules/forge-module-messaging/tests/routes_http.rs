@@ -1,4 +1,6 @@
-//! HTTP-level behavior for destructive/retry messaging routes.
+﻿//! HTTP-level behavior for destructive/retry messaging routes.
+
+mod support;
 
 use std::sync::Arc;
 
@@ -9,7 +11,7 @@ use forge_auth::{AuthSession, CurrentUser, SessionRecord, UserAccount, UserStatu
 use forge_kernel::core::{AttrMap, Identity};
 use forge_module_messaging::{
     messaging_protected_routes, CampaignRecord, CampaignStore, DeliveryRecord,
-    EmptyRecipientDirectory, InboxRecord, InboxStore, LogEmailTransport, LogSmsTransport,
+    EmptyRecipientDirectory, InboxRecord, InboxStore,
     MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingHttpState,
     MessagingService, RealtimeHub, StaticAudienceResolver,
 };
@@ -69,7 +71,7 @@ fn harness() -> Harness {
     let campaigns = Arc::new(MemoryCampaignStore::new());
     let suppressions = Arc::new(MemorySuppressionStore::new());
     let audit = Arc::new(MemoryAuditLog::new());
-    let publisher: Arc<dyn MessagePublisher> = Arc::new(MessagingService::new(
+    let publisher: Arc<dyn MessagePublisher> = Arc::new(MessagingService::from_parts(
         inbox.clone(),
         campaigns.clone(),
         Arc::new(StaticAudienceResolver {
@@ -79,8 +81,8 @@ fn harness() -> Harness {
         suppressions.clone(),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     ));
     let state = MessagingHttpState {
         inbox: inbox.clone(),

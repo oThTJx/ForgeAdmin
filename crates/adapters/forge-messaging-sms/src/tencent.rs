@@ -3,6 +3,7 @@
 use crate::clock::{unix_now, utc_date};
 use crate::http_body::bounded_body;
 use forge_module_messaging_api::{
+    DeliveryReceipt, SendError, SendErrorClass, SendFuture, SenderInfo, SmsMessage, SmsTransport,
     VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
@@ -357,4 +358,98 @@ mod tests {
             "TC3-HMAC-SHA256 Credential=test-secret-id/2026-12-10/sms/tc3_request,SignedHeaders=content-type;host,Signature=61c461741f1fa881119fba349793d89b4e4d556e1831e0b572d7c35bcc8c97a2"
         );
     }
+}
+
+// --- SmsTransport (campaign) surface -------------------------------------
+
+impl SmsTransport for TencentSmsClient {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("tencent_sms")
+    }
+
+    fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
+        Box::pin(async move {
+            let params: Vec<String> = message
+                .params
+                .iter()
+                .map(|(_, value)| value.clone())
+                .collect();
+            let body = serde_json::to_vec(&json!({
+                "PhoneNumberSet": [message.to],
+                "SmsSdkAppId": self.config.sdk_app_id,
+                "SignName": message.sign_name.clone().unwrap_or_else(|| self.config.sign_name.clone()),
+                "TemplateId": message.template_code,
+                "TemplateParamSet": params,
+            }))
+            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
+            let timestamp = unix_now();
+            let request = self
+                .signed_request(&body, timestamp)
+                .map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
+            let response = self.http.execute(request).await.map_err(|error| {
+                SendError::new(
+                    SendErrorClass::UnknownOutcome,
+                    format!("tencent transport: {error}"),
+                )
+            })?;
+            let status = response.status();
+            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
+                .await
+                .map_err(|error| SendError::new(SendErrorClass::UnknownOutcome, error))?;
+            let payload: TencentEnvelope =
+                serde_json::from_slice(&bytes).unwrap_or_else(|_| TencentEnvelope {
+                    response: TencentResponse {
+                        request_id: None,
+                        error: Some(TencentError {
+                            code: format!("HTTP_{}", status.as_u16()),
+                            message: String::from_utf8_lossy(&bytes).into_owned(),
+                        }),
+                        send_status_set: Vec::new(),
+                    },
+                });
+            if status.is_server_error() {
+                return Err(SendError::new(
+                    SendErrorClass::Transient,
+                    format!("tencent HTTP {status}"),
+                ));
+            }
+            if let Some(error) = payload.response.error {
+                let class = classify_tencent_code(&error.code, Some(status.as_u16()));
+                return Err(SendError {
+                    class,
+                    code: Some(error.code),
+                    message: error.message,
+                    retry_after: None,
+                });
+            }
+            let Some(status) = payload.response.send_status_set.first() else {
+                return Err(SendError::new(
+                    SendErrorClass::UnknownOutcome,
+                    "tencent response contained no send status",
+                ));
+            };
+            if status.code != "Ok" {
+                let class = classify_tencent_code(&status.code, None);
+                return Err(SendError {
+                    class,
+                    code: Some(status.code.clone()),
+                    message: format!("tencent send status {}", status.code),
+                    retry_after: None,
+                });
+            }
+            Ok(DeliveryReceipt::accepted(
+                payload.response.request_id.clone(),
+            ))
+        })
+    }
+}
+
+pub(crate) fn classify_tencent_code(code: &str, status: Option<u16>) -> SendErrorClass {
+    if code.starts_with("LimitExceeded") || code.contains("FrequencyLimit") {
+        return SendErrorClass::RateLimited;
+    }
+    if matches!(status, Some(value) if value >= 500) {
+        return SendErrorClass::Transient;
+    }
+    SendErrorClass::Permanent
 }

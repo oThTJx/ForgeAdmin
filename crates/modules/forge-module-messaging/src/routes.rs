@@ -11,7 +11,8 @@ use forge_admin_runtime::{AuditEntry, SharedAudit};
 use forge_auth::{unix_now, CurrentUser};
 use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, NotifyRequest,
+    Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
+    NotifyRequest,
 };
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::{HeaderMap, Method};
@@ -267,6 +268,8 @@ struct CampaignIn {
     #[serde(default)]
     draft_id: Option<String>,
     #[serde(default)]
+    locale: Option<String>,
+    #[serde(default)]
     idempotency_key: Option<String>,
 }
 
@@ -336,6 +339,13 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
         }
     };
     let category = parse_category(input.category.as_deref())?;
+    let locale = match input.locale.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            MessageLocale::parse(raw)
+                .ok_or_else(|| WebError::BadRequest("invalid locale".into()))?,
+        ),
+    };
     Ok(CampaignRequest {
         title: input.title,
         body: input.body,
@@ -345,6 +355,7 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
         audience: input.audience.into(),
         channels,
         draft_id: input.draft_id,
+        locale,
     })
 }
 
@@ -550,7 +561,10 @@ async fn channel_capabilities(
     require_perm(&user, "messaging.campaign.read")
         .or_else(|_| require_perm(&user, "messaging.campaign.send"))
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
-    let caps = publisher.channel_capabilities();
+    let caps = publisher
+        .channel_capabilities()
+        .await
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     Ok(Json(json!({ "data": caps })))
 }
 

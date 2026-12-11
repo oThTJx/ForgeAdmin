@@ -2,8 +2,10 @@
 
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 use thiserror::Error;
 
 pub const MODULE_ID: &str = "forge.module.messaging";
@@ -27,12 +29,26 @@ pub type MsgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + S
 pub type VerificationFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, VerificationDeliveryError>> + Send + 'a>>;
 
+pub type SendFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, SendError>> + Send + 'a>>;
+
+pub type TemplateFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
     InApp,
     Email,
     Sms,
+}
+
+impl Channel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InApp => "in_app",
+            Self::Email => "email",
+            Self::Sms => "sms",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +81,422 @@ impl MessageCategory {
             _ => Self::System,
         }
     }
+
+    /// Compliance class derived from the inbox category.
+    pub fn intent(self) -> MessageIntent {
+        match self {
+            Self::Announce => MessageIntent::Marketing,
+            Self::System | Self::Security | Self::Ops | Self::Biz => {
+                MessageIntent::Transactional
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageIntent {
+    Transactional,
+    Marketing,
+}
+
+impl MessageIntent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Transactional => "transactional",
+            Self::Marketing => "marketing",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "marketing" => Self::Marketing,
+            _ => Self::Transactional,
+        }
+    }
+
+    pub fn is_marketing(self) -> bool {
+        matches!(self, Self::Marketing)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageLocale {
+    #[default]
+    Zh,
+    En,
+}
+
+impl MessageLocale {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Zh => "zh",
+            Self::En => "en",
+        }
+    }
+
+    /// BCP-47 form used by the web UI and member profile.
+    pub fn bcp47(self) -> &'static str {
+        match self {
+            Self::Zh => "zh-CN",
+            Self::En => "en-US",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "zh" | "zh-cn" | "zh_cn" => Some(Self::Zh),
+            "en" | "en-us" | "en_us" => Some(Self::En),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum AddressError {
+    #[error("channel has no address")]
+    NoAddress,
+    #[error("invalid email address")]
+    InvalidEmail,
+    #[error("invalid mobile number")]
+    InvalidPhone,
+}
+
+/// Normalize an outbound address so suppression, delivery, and verification
+/// cannot disagree about the same recipient.
+pub fn normalize_address(channel: Channel, raw: &str) -> Result<String, AddressError> {
+    match channel {
+        Channel::InApp => Err(AddressError::NoAddress),
+        Channel::Email => {
+            let email = raw.trim().to_ascii_lowercase();
+            if email.is_empty() || !email_address::EmailAddress::is_valid(&email) {
+                return Err(AddressError::InvalidEmail);
+            }
+            Ok(email)
+        }
+        Channel::Sms => {
+            let mut normalized = String::with_capacity(raw.len());
+            for character in raw.trim().chars() {
+                if character.is_ascii_digit() {
+                    normalized.push(character);
+                } else if character == '+' && normalized.is_empty() {
+                    normalized.push('+');
+                } else if matches!(character, ' ' | '-' | '(' | ')' | '.') {
+                    continue;
+                } else {
+                    return Err(AddressError::InvalidPhone);
+                }
+            }
+            let digits = normalized.strip_prefix('+').unwrap_or(&normalized);
+            if digits.len() < 6 || digits.len() > 15 || digits.is_empty() {
+                return Err(AddressError::InvalidPhone);
+            }
+            Ok(normalized)
+        }
+    }
+}
+
+/// Identity of a bound channel driver, used for capability reporting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SenderInfo {
+    pub driver: String,
+    pub configured: bool,
+    pub reason: Option<String>,
+}
+
+impl SenderInfo {
+    pub fn configured(driver: impl Into<String>) -> Self {
+        Self {
+            driver: driver.into(),
+            configured: true,
+            reason: None,
+        }
+    }
+
+    pub fn unavailable(driver: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            driver: driver.into(),
+            configured: false,
+            reason: Some(reason.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendErrorClass {
+    Permanent,
+    Transient,
+    RateLimited,
+    UnknownOutcome,
+    Disabled,
+}
+
+impl SendErrorClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Permanent => "permanent",
+            Self::Transient => "transient",
+            Self::RateLimited => "rate_limited",
+            Self::UnknownOutcome => "unknown",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    /// Terminal classes never auto-retry.
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Permanent | Self::Disabled | Self::UnknownOutcome)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendError {
+    pub class: SendErrorClass,
+    pub code: Option<String>,
+    pub message: String,
+    pub retry_after: Option<Duration>,
+}
+
+impl SendError {
+    pub fn new(class: SendErrorClass, message: impl Into<String>) -> Self {
+        Self {
+            class,
+            code: None,
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    pub fn with_retry_after(mut self, retry_after: Duration) -> Self {
+        self.retry_after = Some(retry_after);
+        self
+    }
+}
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.class.as_str(), self.message)
+    }
+}
+
+impl std::error::Error for SendError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryReceipt {
+    pub provider_message_id: Option<String>,
+}
+
+impl DeliveryReceipt {
+    pub fn accepted(provider_message_id: Option<String>) -> Self {
+        Self {
+            provider_message_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListUnsubscribe {
+    pub url: String,
+    pub one_click: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmailMessage {
+    pub to: String,
+    pub subject: String,
+    pub text: String,
+    pub html: Option<String>,
+    pub reply_to: Option<String>,
+    pub list_unsubscribe: Option<ListUnsubscribe>,
+    pub auto_submitted: bool,
+    pub message_id: Option<String>,
+}
+
+/// Channel drivers (Log / SMTP / vendor). The host binds implementations.
+pub trait EmailTransport: Send + Sync {
+    fn sender(&self) -> SenderInfo;
+    fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt>;
+}
+
+/// Structured SMS payload. CN providers require a sign name, an approved
+/// template code, and keyed parameters (Aliyun uses a JSON object).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmsMessage {
+    pub to: String,
+    pub template_code: String,
+    pub params: Vec<(String, String)>,
+    /// Rendered human-readable body for logs and the template preview.
+    pub text: String,
+    pub sign_name: Option<String>,
+}
+
+impl SmsMessage {
+    pub fn new(
+        to: impl Into<String>,
+        template_code: impl Into<String>,
+        params: Vec<(String, String)>,
+    ) -> Self {
+        Self {
+            to: to.into(),
+            template_code: template_code.into(),
+            params,
+            text: String::new(),
+            sign_name: None,
+        }
+    }
+
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub fn with_sign_name(mut self, sign_name: impl Into<String>) -> Self {
+        self.sign_name = Some(sign_name.into());
+        self
+    }
+
+    pub fn param(&self, key: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+pub trait SmsTransport: Send + Sync {
+    fn sender(&self) -> SenderInfo;
+    fn send_message<'a>(
+        &'a self,
+        message: &'a SmsMessage,
+    ) -> SendFuture<'a, DeliveryReceipt>;
+}
+
+/// Declared opt-out mechanism for a marketing SMS template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SmsOptOut {
+    /// Provider template carries the unsubscribe URL in this parameter.
+    Link { param_key: String },
+    /// Provider/carrier keyword mechanism; no URL parameter is sent.
+    CarrierKeyword,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmsTemplateMapping {
+    pub provider_key: String,
+    pub template_code: String,
+    pub param_keys: Vec<String>,
+    #[serde(default)]
+    pub opt_out: Option<SmsOptOut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageTemplate {
+    pub id: String,
+    pub template_key: String,
+    pub channel: Channel,
+    pub locale: MessageLocale,
+    pub category: MessageCategory,
+    pub intent: MessageIntent,
+    pub subject: Option<String>,
+    pub text_body: String,
+    pub html_body: Option<String>,
+    pub variables: Vec<String>,
+    pub sms_mapping: Option<SmsTemplateMapping>,
+    pub enabled: bool,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedMessage {
+    pub subject: Option<String>,
+    pub text: String,
+    pub html: Option<String>,
+    pub sms_mapping: Option<SmsTemplateMapping>,
+}
+
+/// Server-side template rendering. Adapters use it so a request never carries
+/// a subject or body supplied by a client.
+pub trait TemplateCatalog: Send + Sync {
+    fn render<'a>(
+        &'a self,
+        key: &'a str,
+        channel: Channel,
+        locale: MessageLocale,
+        vars: &'a BTreeMap<String, String>,
+    ) -> TemplateFuture<'a, RenderedMessage>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelCapability {
+    pub configured: bool,
+    pub driver: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub supports_transactional: bool,
+    pub supports_marketing: bool,
+}
+
+impl ChannelCapability {
+    pub fn unconfigured(driver: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            configured: false,
+            driver: driver.into(),
+            reason: Some(reason.into()),
+            supports_transactional: false,
+            supports_marketing: false,
+        }
+    }
+
+    pub fn from_sender(sender: SenderInfo) -> Self {
+        Self {
+            configured: sender.configured,
+            driver: sender.driver,
+            reason: sender.reason,
+            supports_transactional: sender.configured,
+            supports_marketing: false,
+        }
+    }
+}
+
+/// Which outbound channels the host currently exposes, and for which intent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelCapabilities {
+    pub in_app: ChannelCapability,
+    pub email: ChannelCapability,
+    pub sms: ChannelCapability,
+}
+
+impl Default for ChannelCapabilities {
+    fn default() -> Self {
+        Self {
+            in_app: ChannelCapability {
+                configured: true,
+                driver: "in_app".into(),
+                reason: None,
+                supports_transactional: true,
+                supports_marketing: true,
+            },
+            email: ChannelCapability::unconfigured("log", "email driver is not configured"),
+            sms: ChannelCapability::unconfigured("disabled", "SMS driver is not configured"),
+        }
+    }
+}
+
+impl ChannelCapabilities {
+    pub fn get(&self, channel: Channel) -> &ChannelCapability {
+        match channel {
+            Channel::InApp => &self.in_app,
+            Channel::Email => &self.email,
+            Channel::Sms => &self.sms,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +522,8 @@ pub struct NotifyRequest {
     pub source_module: Option<String>,
     #[serde(default)]
     pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub locale: Option<MessageLocale>,
 }
 
 fn default_level() -> String {
@@ -111,6 +545,7 @@ impl NotifyRequest {
             category: Some(MessageCategory::System),
             source_module: None,
             channels: vec![Channel::InApp],
+            locale: None,
         }
     }
 
@@ -133,6 +568,11 @@ impl NotifyRequest {
         self.source_module = Some(module_id.into());
         self
     }
+
+    pub fn with_locale(mut self, locale: MessageLocale) -> Self {
+        self.locale = Some(locale);
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +591,8 @@ pub struct CampaignRequest {
     /// When set, send transitions this draft instead of creating a new campaign.
     #[serde(default)]
     pub draft_id: Option<String>,
+    #[serde(default)]
+    pub locale: Option<MessageLocale>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,27 +610,6 @@ pub struct RetryOutcome {
     pub failed: u64,
     /// Rows ignored (not failed, missing payload/address, opted out, channel disabled).
     pub skipped: u64,
-}
-
-/// Which outbound channels the host currently exposes to operators.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelCapabilities {
-    pub in_app: bool,
-    pub email: bool,
-    pub sms: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sms_disabled_reason: Option<String>,
-}
-
-impl Default for ChannelCapabilities {
-    fn default() -> Self {
-        Self {
-            in_app: true,
-            email: true,
-            sms: true,
-            sms_disabled_reason: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,9 +683,10 @@ pub trait MessagePublisher: Send + Sync {
         Box::pin(async { Err(ApiError::Invalid("retry not supported".into())) })
     }
 
-    /// Operator-facing channel availability (hide disabled SMS in UI).
-    fn channel_capabilities(&self) -> ChannelCapabilities {
-        ChannelCapabilities::default()
+    /// Operator-facing channel availability. Async because the truth depends on
+    /// the template store, not on a startup snapshot.
+    fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
+        Box::pin(async { Ok(ChannelCapabilities::default()) })
     }
 }
 
@@ -280,65 +702,6 @@ pub trait RecipientDirectory: Send + Sync {
     fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>>;
 }
 
-/// Channel drivers (Log / SMTP / etc.). Host or module binds implementations.
-pub trait EmailTransport: Send + Sync {
-    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()>;
-}
-
-/// Structured SMS payload (CN providers need sign + template code + params).
-#[derive(Debug, Clone)]
-pub struct SmsMessage {
-    pub to: String,
-    /// Free-text body (log / Twilio-style drivers).
-    pub body: Option<String>,
-    pub sign_name: Option<String>,
-    pub template_code: Option<String>,
-    pub template_params: std::collections::BTreeMap<String, String>,
-}
-
-impl SmsMessage {
-    pub fn plain(to: impl Into<String>, body: impl Into<String>) -> Self {
-        Self {
-            to: to.into(),
-            body: Some(body.into()),
-            sign_name: None,
-            template_code: None,
-            template_params: std::collections::BTreeMap::new(),
-        }
-    }
-}
-
-pub trait SmsTransport: Send + Sync {
-    fn send<'a>(&'a self, to: &'a str, body: &'a str) -> MsgFuture<'a, ()>;
-
-    /// When false, operators must hide/disable the SMS channel in UI.
-    fn enabled(&self) -> bool {
-        true
-    }
-
-    /// Human-readable reason when [`SmsTransport::enabled`] is false.
-    fn disabled_reason(&self) -> Option<&str> {
-        None
-    }
-
-    /// Template-aware send; default falls back to [`SmsTransport::send`] using `body`
-    /// or a JSON rendering of template fields.
-    fn send_message<'a>(&'a self, msg: &'a SmsMessage) -> MsgFuture<'a, ()> {
-        Box::pin(async move {
-            if let Some(body) = msg.body.as_deref() {
-                return self.send(&msg.to, body).await;
-            }
-            let fallback = format!(
-                "template={} sign={} params={}",
-                msg.template_code.as_deref().unwrap_or(""),
-                msg.sign_name.as_deref().unwrap_or(""),
-                serde_json::to_string(&msg.template_params).unwrap_or_default()
-            );
-            self.send(&msg.to, &fallback).await
-        })
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VerificationChannel {
@@ -351,6 +714,13 @@ impl VerificationChannel {
         match self {
             Self::Email => "email",
             Self::Sms => "sms",
+        }
+    }
+
+    pub fn channel(self) -> Channel {
+        match self {
+            Self::Email => Channel::Email,
+            Self::Sms => Channel::Sms,
         }
     }
 }
@@ -368,6 +738,7 @@ pub struct VerificationRequest {
     pub destination: String,
     pub code: String,
     pub expires_in_secs: u64,
+    pub locale: MessageLocale,
 }
 
 impl std::fmt::Debug for VerificationRequest {
@@ -379,6 +750,7 @@ impl std::fmt::Debug for VerificationRequest {
             .field("destination", &self.destination)
             .field("code", &"[REDACTED]")
             .field("expires_in_secs", &self.expires_in_secs)
+            .field("locale", &self.locale)
             .finish()
     }
 }
@@ -442,32 +814,5 @@ pub fn normalize_verification_destination(
     channel: VerificationChannel,
     raw: &str,
 ) -> Result<String, String> {
-    match channel {
-        VerificationChannel::Email => {
-            let email = raw.trim().to_ascii_lowercase();
-            if !email_address::EmailAddress::is_valid(&email) {
-                return Err("invalid email address".into());
-            }
-            Ok(email)
-        }
-        VerificationChannel::Sms => {
-            let mut normalized = String::with_capacity(raw.len());
-            for character in raw.trim().chars() {
-                if character.is_ascii_digit() {
-                    normalized.push(character);
-                } else if character == '+' && normalized.is_empty() {
-                    normalized.push('+');
-                } else if matches!(character, ' ' | '-' | '(' | ')' | '.') {
-                    continue;
-                } else {
-                    return Err("invalid mobile number".into());
-                }
-            }
-            let digits = normalized.strip_prefix('+').unwrap_or(&normalized);
-            if digits.len() < 6 || digits.len() > 15 {
-                return Err("invalid mobile number".into());
-            }
-            Ok(normalized)
-        }
-    }
+    normalize_address(channel.channel(), raw).map_err(|error| error.to_string())
 }

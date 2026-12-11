@@ -3,6 +3,7 @@
 use crate::clock::{unix_now, utc_timestamp};
 use crate::http_body::bounded_body;
 use forge_module_messaging_api::{
+    DeliveryReceipt, SendError, SendErrorClass, SendFuture, SenderInfo, SmsMessage, SmsTransport,
     VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
@@ -318,6 +319,7 @@ mod tests {
             destination: "member@example.com".into(),
             code: "123456".into(),
             expires_in_secs: 300,
+            locale: forge_module_messaging_api::MessageLocale::default(),
         };
         assert!(client.request_body(&request).is_err());
     }
@@ -348,4 +350,81 @@ mod tests {
             "ACS3-HMAC-SHA256 Credential=test-access-key,SignedHeaders=content-type;host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-region-id;x-acs-signature-nonce;x-acs-version,Signature=0ab83fe722a512ffe0bccda4d5e017193f599293485af04f60a2ce1837e63877"
         );
     }
+}
+
+// --- SmsTransport (campaign) surface -------------------------------------
+
+impl SmsTransport for AliyunSmsClient {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("aliyun_sms")
+    }
+
+    fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
+        Box::pin(async move {
+            let params_stream = serde_json::to_string(
+                &message
+                    .params
+                    .iter()
+                    .map(|(key, value)| (key.clone(), json!(value)))
+                    .collect::<serde_json::Map<String, serde_json::Value>>(),
+            )
+            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
+            let body = serde_json::to_vec(&json!({
+                "PhoneNumbers": message.to,
+                "SignName": message.sign_name.clone().unwrap_or_else(|| self.config.sign_name.clone()),
+                "TemplateCode": message.template_code,
+                "TemplateParam": params_stream,
+            }))
+            .map_err(|error| SendError::new(SendErrorClass::Permanent, error.to_string()))?;
+            let now = utc_timestamp(unix_now());
+            let nonce = Uuid::new_v4().simple().to_string();
+            let request = self
+                .signed_request(&body, &now, &nonce)
+                .map_err(|error| SendError::new(SendErrorClass::Permanent, error))?;
+            let response = self.http.execute(request).await.map_err(|error| {
+                SendError::new(
+                    SendErrorClass::UnknownOutcome,
+                    format!("aliyun transport: {error}"),
+                )
+            })?;
+            let status = response.status();
+            let bytes = bounded_body(response, MAX_RESPONSE_BYTES)
+                .await
+                .map_err(|error| SendError::new(SendErrorClass::UnknownOutcome, error))?;
+            let payload: AliyunResponse =
+                serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
+                    code: if status.is_success() {
+                        "OK".into()
+                    } else {
+                        format!("HTTP_{}", status.as_u16())
+                    },
+                    message: String::from_utf8_lossy(&bytes).into_owned(),
+                    request_id: None,
+                    biz_id: None,
+                });
+            let class = classify_aliyun_code(&payload.code, Some(status.as_u16()));
+            if status.is_server_error() || !status.is_success() || payload.code != "OK" {
+                return Err(SendError {
+                    class,
+                    code: Some(payload.code),
+                    message: payload.message,
+                    retry_after: None,
+                });
+            }
+            Ok(DeliveryReceipt::accepted(payload.biz_id.or(payload.request_id)))
+        })
+    }
+}
+
+pub(crate) fn classify_aliyun_code(code: &str, status: Option<u16>) -> SendErrorClass {
+    if code.contains("BUSINESS_LIMIT")
+        || code.contains("AMOUNT_NOT_ENOUGH")
+        || code.contains("DAY_LIMIT")
+    {
+        return SendErrorClass::RateLimited;
+    }
+    if matches!(status, Some(value) if value >= 500) {
+        return SendErrorClass::Transient;
+    }
+    SendErrorClass::Permanent
 }

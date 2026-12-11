@@ -1,9 +1,11 @@
-//! Campaign state machine: preview, idempotency, scope, chunked fan-out, cancel.
+﻿//! Campaign state machine: preview, idempotency, scope, chunked fan-out, cancel.
+
+mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
     require_audience_scope, CampaignListFilter, CampaignStore, EmptyRecipientDirectory,
-    InboxFilter, InboxStore, LogEmailTransport, LogSmsTransport, MemoryCampaignStore,
+    InboxFilter, InboxStore, MemoryCampaignStore,
     MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
     StaticAudienceResolver, FANOUT_CHUNK_SIZE,
 };
@@ -39,7 +41,7 @@ fn service(
         all_user_ids: user_ids,
     });
     let hub = Arc::new(RealtimeHub::new());
-    let svc = Arc::new(MessagingService::new(
+    let svc = Arc::new(MessagingService::from_parts(
         inbox.clone(),
         campaigns.clone(),
         audience,
@@ -47,8 +49,8 @@ fn service(
         Arc::new(MemorySuppressionStore::new()),
         hub,
         None,
-        Arc::new(LogEmailTransport),
-        Arc::new(LogSmsTransport),
+        Arc::new(support::TestEmailTransport),
+        Arc::new(support::TestSmsTransport),
     ));
     (svc, campaigns, inbox)
 }
@@ -62,7 +64,7 @@ fn req(audience: Audience) -> CampaignRequest {
         category: None,
         audience,
         channels: vec![Channel::InApp],
-        draft_id: None,
+        draft_id: None, locale: None,
     }
 }
 

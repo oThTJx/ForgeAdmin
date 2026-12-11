@@ -1,5 +1,5 @@
 use forge_module_messaging_api::{
-    select_verification_delivery, VerificationChannel, VerificationDeliveryMode,
+    select_verification_delivery, MessageLocale, VerificationChannel, VerificationDeliveryMode,
     VerificationRequest,
 };
 
@@ -19,6 +19,7 @@ fn verification_request_debug_redacts_the_code() {
         destination: "+8613900000000".into(),
         code: "123456".into(),
         expires_in_secs: 300,
+        locale: MessageLocale::Zh,
     };
     let debug = format!("{request:?}");
     assert!(!debug.contains("123456"));

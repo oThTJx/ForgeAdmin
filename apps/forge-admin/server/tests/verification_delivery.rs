@@ -63,6 +63,7 @@ fn request(destination: &str) -> VerificationRequest {
         destination: destination.into(),
         code: "123456".into(),
         expires_in_secs: 300,
+        locale: forge_module_messaging_api::MessageLocale::default(),
     }
 }
 

@@ -22,7 +22,7 @@ pub use channels::{
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{InboxCategoryCount, InboxFilter, InboxRecord, InboxStore, MemoryInboxStore};
-pub use publisher::{MessagingService, FANOUT_CHUNK_SIZE};
+pub use publisher::{MessagingService, MessagingServiceDeps, FANOUT_CHUNK_SIZE};
 pub use routes::{
     protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
     SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
@@ -297,17 +297,17 @@ impl MessagingModule {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
     ) -> Self {
-        let publisher = Arc::new(MessagingService::new(
-            inbox.clone(),
-            campaigns.clone(),
+        let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
+            inbox: inbox.clone(),
+            campaigns: campaigns.clone(),
             audience,
             recipients,
-            suppressions.clone(),
-            hub.clone(),
+            suppressions: suppressions.clone(),
+            hub: hub.clone(),
             queue,
-            email.clone(),
-            sms.clone(),
-        ));
+            email: email.clone(),
+            sms: sms.clone(),
+        }));
         Self {
             inbox,
             campaigns,

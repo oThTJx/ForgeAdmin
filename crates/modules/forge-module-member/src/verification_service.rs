@@ -137,6 +137,7 @@ impl VerificationService {
             destination: destination.normalized().to_string(),
             code,
             expires_in_secs: 300,
+            locale: forge_module_messaging_api::MessageLocale::default(),
         };
         let receipt = match self.delivery(channel).send(&request).await {
             Ok(receipt) => receipt,

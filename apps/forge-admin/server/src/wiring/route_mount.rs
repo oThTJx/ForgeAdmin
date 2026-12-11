@@ -101,8 +101,8 @@ impl MessagePublisher for NoopMessagePublisher {
         Box::pin(async { Err(ApiError::Invalid("messaging disabled".into())) })
     }
 
-    fn channel_capabilities(&self) -> ChannelCapabilities {
-        ChannelCapabilities::default()
+    fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
+        Box::pin(async { Ok(ChannelCapabilities::default()) })
     }
 }
 

@@ -28,6 +28,7 @@ fn request(code: &str) -> VerificationRequest {
         destination: "+8613900000000".into(),
         code: code.into(),
         expires_in_secs: 300,
+        locale: forge_module_messaging_api::MessageLocale::default(),
     }
 }
 
