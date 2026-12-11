@@ -784,6 +784,275 @@ impl MessagingService {
         Ok(())
     }
 
+    const DELIVERY_LEASE_SECS: u64 = 120;
+    const MAX_DELIVERY_ATTEMPTS: u32 = 5;
+
+    fn backoff_secs(attempts: u32) -> u64 {
+        match attempts {
+            0 | 1 => 1,
+            2 => 2,
+            3 => 4,
+            4 => 8,
+            _ => 16,
+        }
+    }
+
+    /// Claim → send → finish/defer for one delivery. Duplicate claims are no-ops.
+    pub async fn deliver_once(&self, delivery_id: &str) -> Result<(), ApiError> {
+        let now = unix_now();
+        if !self
+            .campaigns
+            .claim_delivery(delivery_id, now, Self::DELIVERY_LEASE_SECS)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            return Ok(());
+        }
+
+        let row = self
+            .campaigns
+            .get_delivery(delivery_id)
+            .await
+            .map_err(ApiError::Internal)?
+            .ok_or(ApiError::NotFound)?;
+        let attempts = row.attempts.saturating_add(1);
+        let channel = match row.channel.as_str() {
+            "sms" => Channel::Sms,
+            _ => Channel::Email,
+        };
+        let sender = match channel {
+            Channel::Sms => self.sms.sender(),
+            _ => self.email.sender(),
+        };
+        if !sender.configured {
+            self.campaigns
+                .finish_delivery(
+                    delivery_id,
+                    "failed",
+                    Some("disabled".into()),
+                    Some(sender.driver),
+                    None,
+                    attempts,
+                    now,
+                )
+                .await
+                .map_err(ApiError::Internal)?;
+            forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
+            return Ok(());
+        }
+
+        let Some(address) = row.address.as_deref().filter(|s| !s.trim().is_empty()) else {
+            self.campaigns
+                .finish_delivery(
+                    delivery_id,
+                    "failed",
+                    Some("permanent".into()),
+                    None,
+                    None,
+                    attempts,
+                    now,
+                )
+                .await
+                .map_err(ApiError::Internal)?;
+            return Ok(());
+        };
+
+        if self
+            .suppressions
+            .is_suppressed(channel_name(channel), address)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            self.campaigns
+                .finish_delivery(
+                    delivery_id,
+                    "skipped",
+                    None,
+                    None,
+                    None,
+                    attempts,
+                    now,
+                )
+                .await
+                .map_err(ApiError::Internal)?;
+            return Ok(());
+        }
+
+        let title = row
+            .title
+            .clone()
+            .or_else(|| {
+                row.payload_json
+                    .as_ref()
+                    .and_then(|v| v.get("title"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "Notification".into());
+        let body = row
+            .body
+            .clone()
+            .or_else(|| {
+                row.payload_json
+                    .as_ref()
+                    .and_then(|v| v.get("body"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+
+        match self.deliver_message(channel, address, &title, &body).await {
+            Ok(receipt) => {
+                self.campaigns
+                    .finish_delivery(
+                        delivery_id,
+                        "sent",
+                        None,
+                        Some(sender.driver),
+                        receipt.provider_message_id,
+                        attempts,
+                        unix_now(),
+                    )
+                    .await
+                    .map_err(ApiError::Internal)?;
+                Ok(())
+            }
+            Err(e) => {
+                let class = e.class.as_str();
+                match e.class {
+                    SendErrorClass::Permanent | SendErrorClass::Disabled => {
+                        self.campaigns
+                            .finish_delivery(
+                                delivery_id,
+                                "failed",
+                                Some(class.into()),
+                                Some(sender.driver),
+                                None,
+                                attempts,
+                                unix_now(),
+                            )
+                            .await
+                            .map_err(ApiError::Internal)?;
+                    }
+                    SendErrorClass::UnknownOutcome => {
+                        self.campaigns
+                            .finish_delivery(
+                                delivery_id,
+                                "uncertain",
+                                Some(class.into()),
+                                Some(sender.driver),
+                                None,
+                                attempts,
+                                unix_now(),
+                            )
+                            .await
+                            .map_err(ApiError::Internal)?;
+                    }
+                    SendErrorClass::Transient | SendErrorClass::RateLimited => {
+                        if attempts >= Self::MAX_DELIVERY_ATTEMPTS {
+                            self.campaigns
+                                .finish_delivery(
+                                    delivery_id,
+                                    "failed",
+                                    Some(class.into()),
+                                    Some(sender.driver),
+                                    None,
+                                    attempts,
+                                    unix_now(),
+                                )
+                                .await
+                                .map_err(ApiError::Internal)?;
+                        } else {
+                            let delay = e
+                                .retry_after
+                                .map(|d| d.as_secs())
+                                .unwrap_or_else(|| Self::backoff_secs(attempts));
+                            self.campaigns
+                                .defer_delivery(
+                                    delivery_id,
+                                    unix_now().saturating_add(delay),
+                                    Some(class.into()),
+                                    attempts,
+                                    unix_now(),
+                                )
+                                .await
+                                .map_err(ApiError::Internal)?;
+                        }
+                    }
+                }
+                forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
+                Ok(())
+            }
+        }
+    }
+
+    /// Redispatch sweeper: due pending, expired leases, stalled fan-outs.
+    pub async fn redispatch_once(&self) -> Result<serde_json::Value, ApiError> {
+        let now = unix_now();
+        let expired = self
+            .campaigns
+            .reset_expired_leases(now)
+            .await
+            .map_err(ApiError::Internal)?;
+        let due = self
+            .campaigns
+            .list_due_pending(now, 100)
+            .await
+            .map_err(ApiError::Internal)?;
+        let mut enqueued = 0u64;
+        if let Some(queue) = &self.queue {
+            for row in &due {
+                let mut envelope = JobEnvelope::new(
+                    crate::jobs::JOB_DELIVER,
+                    json!({
+                        "delivery_id": row.id,
+                        "title": row.title,
+                        "body": row.body,
+                    }),
+                );
+                envelope.unique_key = Some(format!("delivery:{}", row.id));
+                queue
+                    .enqueue(envelope)
+                    .await
+                    .map_err(|e| ApiError::Internal(e.to_string()))?;
+                enqueued += 1;
+            }
+        } else {
+            for row in &due {
+                self.deliver_once(&row.id).await?;
+                enqueued += 1;
+            }
+        }
+
+        let stalled = self
+            .campaigns
+            .list_stalled_campaigns(now, 120)
+            .await
+            .map_err(ApiError::Internal)?;
+        let mut fanouts = 0u64;
+        for camp in stalled {
+            if camp.fanout_attempts >= 20 {
+                let mut failed = camp.clone();
+                failed.status = "failed".into();
+                self.campaigns
+                    .save_campaign(failed)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                continue;
+            }
+            self.enqueue_fanout_for_job(&camp.id)
+                .await
+                .map_err(ApiError::Internal)?;
+            fanouts += 1;
+        }
+
+        Ok(json!({
+            "expired_leases": expired,
+            "enqueued_deliveries": enqueued,
+            "stalled_fanouts": fanouts,
+        }))
+    }
+
     async fn fan_out(
         &self,
         campaign_id: &str,
@@ -1259,7 +1528,7 @@ impl MessagePublisher for MessagingService {
                     outcome.skipped += 1;
                     continue;
                 };
-                if row.status != "failed"
+                if !matches!(row.status.as_str(), "failed" | "uncertain")
                     || !matches!(row.channel.as_str(), "email" | "sms")
                     || (row.channel == "sms" && !self.sms.sender().configured)
                 {
@@ -1321,11 +1590,10 @@ impl MessagePublisher for MessagingService {
                         }
                     },
                 };
-                // Atomic failed -> pending claim: only one retry (or worker) wins,
-                // so the same attempt can never be queued twice.
+                // Atomic failed/uncertain → pending claim (attempts reset to 0).
                 if !self
                     .campaigns
-                    .claim_failed_delivery(id, &address, unix_now())
+                    .claim_retryable_delivery(id, &address, unix_now())
                     .await
                     .map_err(ApiError::Internal)?
                 {
@@ -1333,21 +1601,24 @@ impl MessagePublisher for MessagingService {
                     continue;
                 }
                 if let Some(queue) = &self.queue {
-                    let envelope = JobEnvelope::new(
-                        "messaging.deliver",
+                    let mut envelope = JobEnvelope::new(
+                        crate::jobs::JOB_DELIVER,
                         json!({
                             "delivery_id": id,
                             "title": title,
                             "body": body,
                         }),
                     );
+                    envelope.unique_key = Some(format!("delivery:{id}"));
                     if let Err(e) = queue.enqueue(envelope).await {
                         let _ = self
                             .campaigns
-                            .update_delivery_status(
+                            .finish_delivery(
                                 id,
                                 "failed",
-                                Some(format!("requeue failed: {e}")),
+                                Some("permanent".into()),
+                                None,
+                                None,
                                 row.attempts,
                                 unix_now(),
                             )
@@ -1358,34 +1629,8 @@ impl MessagePublisher for MessagingService {
                     }
                     outcome.retried += 1;
                 } else {
-                    let attempts = row.attempts.saturating_add(1);
-                    let channel = match row.channel.as_str() {
-                        "sms" => Channel::Sms,
-                        _ => Channel::Email,
-                    };
-                    let result = self.deliver_message(channel, &address, &title, &body).await;
-                    match result {
-                        Ok(_) => {
-                            self.campaigns
-                                .update_delivery_status(id, "sent", None, attempts, unix_now())
-                                .await
-                                .map_err(ApiError::Internal)?;
-                            outcome.retried += 1;
-                        }
-                        Err(e) => {
-                            self.campaigns
-                                .update_delivery_status(
-                                    id,
-                                    "failed",
-                                    Some(e.to_string()),
-                                    attempts,
-                                    unix_now(),
-                                )
-                                .await
-                                .map_err(ApiError::Internal)?;
-                            outcome.failed += 1;
-                        }
-                    }
+                    // No queue: leave pending for the next deliver_once / sweeper.
+                    outcome.retried += 1;
                 }
             }
             Ok(outcome)

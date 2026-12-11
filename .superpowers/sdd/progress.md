@@ -9,10 +9,10 @@ Spec: docs/superpowers/specs/2026-12-10-sms-email-outbound-design.md
 - Task 14 frontend paths in the plan (`src/admin/modules`, `src/pages`) are stale; implement under `apps/forge-admin/web/src/modules/ops/messaging/` per AGENTS.md / STANDARDS.
 - sqlx tuple FromRow max 16 cols → CampRow/DelRow use `#[derive(sqlx::FromRow)]` + sqlx `derive` feature.
 - Task 7: no-queue hosts keep sync fan-out; with queue, publish returns `queued` and `messaging.fanout` drains snapshots.
+- Task 8: manual retry resets to pending (attempts=0); queue enqueues deliver; no-queue leaves pending for sweeper/`deliver_once`.
 
 ## Tasks
-- Task 1–4: complete
-- Task 5: complete (commit 53d2bfed)
-- Task 6: complete (commit 72dba758)
-- Task 7: complete (pending commit)
-- Task 8: next
+- Task 1–7: complete
+- Task 8: complete (pending commit)
+- Checkpoint 5–8: next
+- Task 9: after checkpoint

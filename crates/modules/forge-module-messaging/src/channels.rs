@@ -42,6 +42,26 @@ impl FailEmailTransport {
             message: message.into(),
         }
     }
+
+}
+
+/// Failing email driver that carries `retry_after` for rate-limit tests.
+pub struct RateLimitedEmailTransport {
+    pub retry_after_secs: u64,
+}
+
+impl EmailTransport for RateLimitedEmailTransport {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("fail")
+    }
+
+    fn send<'a>(&'a self, _message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
+        let secs = self.retry_after_secs;
+        Box::pin(async move {
+            Err(SendError::new(SendErrorClass::RateLimited, "rate limited")
+                .with_retry_after(std::time::Duration::from_secs(secs)))
+        })
+    }
 }
 
 impl EmailTransport for FailEmailTransport {

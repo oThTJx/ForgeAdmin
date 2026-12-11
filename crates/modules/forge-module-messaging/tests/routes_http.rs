@@ -336,7 +336,8 @@ async fn retry_writes_an_audit_entry() {
     let entries = h.audit.list_recent(10).await;
     assert!(entries.iter().any(|entry| entry.action == "retry"));
     let row = h.campaigns.get_delivery("d1").await.unwrap().unwrap();
-    assert_eq!(row.status, "sent");
+    assert_eq!(row.status, "pending");
+    assert_eq!(row.attempts, 0);
 }
 
 #[tokio::test]

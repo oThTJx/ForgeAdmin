@@ -22,9 +22,11 @@ pub use idempotency::{
     payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, JOB_IDEMPOTENCY_GC,
     SCHEMA_SQL_V6, SCHEMA_SQL_V7, SCOPE_CAMPAIGN, SCOPE_NOTIFY,
 };
+// JOB_IDEMPOTENCY_GC is also re-exported for host schedule wiring.
 pub use channels::{
-    AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
-    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients, mask_address,
+    mask_address, AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory,
+    FailEmailTransport, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
+    RateLimitedEmailTransport, SharedRecipients,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{
@@ -34,7 +36,7 @@ pub use publisher::{
     deterministic_delivery_id, deterministic_inbox_id, MessagingService, MessagingServiceDeps,
     FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
 };
-pub use jobs::JOB_FANOUT;
+pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use routes::{
     protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
     SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
@@ -292,12 +294,15 @@ pub struct MessagingModule {
     /// Kept so the publisher graph stays rooted for job handlers.
     #[allow(dead_code)]
     inbox: Arc<dyn InboxStore>,
+    #[allow(dead_code)]
     campaigns: Arc<dyn CampaignStore>,
     #[allow(dead_code)]
     suppressions: Arc<dyn SuppressionStore>,
     publisher: Arc<MessagingService>,
     idempotency: Arc<dyn IdempotencyStore>,
+    #[allow(dead_code)]
     email: Arc<dyn EmailTransport>,
+    #[allow(dead_code)]
     sms: Arc<dyn SmsTransport>,
 }
 
@@ -434,15 +439,15 @@ impl ContributedModule for MessagingModule {
             jobs: {
                 let mut jobs = JobHandlerContribution::single(
                     jobs::deliver_definition(),
-                    Arc::new(jobs::DeliverJob::new(
-                        self.campaigns.clone(),
-                        self.email.clone(),
-                        self.sms.clone(),
-                    )),
+                    Arc::new(jobs::DeliverJob::new(self.publisher.clone())),
                 );
                 jobs.merge(JobHandlerContribution::single(
                     jobs::fanout_definition(),
                     Arc::new(jobs::FanoutJob::new(self.publisher.clone())),
+                ));
+                jobs.merge(JobHandlerContribution::single(
+                    jobs::redispatch_definition(),
+                    Arc::new(jobs::RedispatchJob::new(self.publisher.clone())),
                 ));
                 jobs.merge(JobHandlerContribution::single(
                     jobs::idempotency_gc_definition(),

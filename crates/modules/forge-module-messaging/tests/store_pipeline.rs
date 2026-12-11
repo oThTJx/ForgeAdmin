@@ -69,7 +69,10 @@ async fn claim_retryable_resets_uncertain_attempts() {
     row.attempts = 4;
     row.error_class = Some("unknown".into());
     assert!(st.insert_delivery_if_absent(row).await.unwrap());
-    assert!(st.claim_retryable_delivery("d3", 200).await.unwrap());
+    assert!(st
+        .claim_retryable_delivery("d3", "u@example.com", 200)
+        .await
+        .unwrap());
     let row = st.get_delivery("d3").await.unwrap().unwrap();
     assert_eq!(row.status, "pending");
     assert_eq!(row.attempts, 0);

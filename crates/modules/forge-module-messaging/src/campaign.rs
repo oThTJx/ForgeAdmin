@@ -287,6 +287,7 @@ pub trait CampaignStore: Send + Sync {
     fn claim_retryable_delivery<'a>(
         &'a self,
         id: &'a str,
+        address: &'a str,
         now: u64,
     ) -> CampaignFuture<'a, bool>;
 }
@@ -789,6 +790,7 @@ impl CampaignStore for MemoryCampaignStore {
     fn claim_retryable_delivery<'a>(
         &'a self,
         id: &'a str,
+        address: &'a str,
         now: u64,
     ) -> CampaignFuture<'a, bool> {
         let mut guard = self.deliveries.lock().unwrap_or_else(|e| e.into_inner());
@@ -803,6 +805,7 @@ impl CampaignStore for MemoryCampaignStore {
         row.error_class = None;
         row.next_attempt_at = None;
         row.lease_until = None;
+        row.address = Some(address.to_string());
         row.updated_at_unix = now;
         Box::pin(async { Ok(true) })
     }
@@ -1724,6 +1727,7 @@ mod pg {
         fn claim_retryable_delivery<'a>(
             &'a self,
             id: &'a str,
+            address: &'a str,
             now: u64,
         ) -> CampaignFuture<'a, bool> {
             Box::pin(async move {
@@ -1735,10 +1739,12 @@ mod pg {
                          error_class = NULL,
                          next_attempt_at = NULL,
                          lease_until = NULL,
-                         updated_at = $2
+                         address = $2,
+                         updated_at = $3
                      WHERE id = $1 AND status IN ('failed', 'uncertain')",
                 )
                 .bind(id)
+                .bind(address)
                 .bind(now as i64)
                 .execute(self.db.pool())
                 .await

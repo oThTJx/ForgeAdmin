@@ -141,6 +141,10 @@ async fn manual_retry_requeues_failed_delivery() {
         .await
         .unwrap();
     assert_eq!((outcome.retried, outcome.skipped), (1, 0));
+    let pending = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
+    assert_eq!(pending.status, "pending");
+    assert_eq!(pending.attempts, 0);
+    retrying.deliver_once(&delivery_id).await.unwrap();
     let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
     assert_eq!(row.status, "sent");
 
@@ -205,6 +209,10 @@ async fn retry_resolves_contact_added_after_failure() {
         .await
         .unwrap();
     assert_eq!((outcome.retried, outcome.skipped), (1, 0));
+    let pending = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
+    assert_eq!(pending.status, "pending");
+    assert_eq!(pending.address.as_deref(), Some("u1@example.com"));
+    retrying.deliver_once(&delivery_id).await.unwrap();
     let row = campaigns.get_delivery(&delivery_id).await.unwrap().unwrap();
     assert_eq!(row.status, "sent");
     assert_eq!(row.address.as_deref(), Some("u1@example.com"));
