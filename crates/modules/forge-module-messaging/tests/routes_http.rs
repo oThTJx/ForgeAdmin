@@ -1,4 +1,4 @@
-﻿//! HTTP-level behavior for destructive/retry messaging routes.
+//! HTTP-level behavior for destructive/retry messaging routes.
 
 mod support;
 
@@ -371,6 +371,8 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
             snapshot_frozen: false,
             fanout_attempts: 0,
             fanout_updated_at: None,
+            sms_template_key: None,
+            sms_params_json: json!({}),
         })
         .await
         .unwrap();

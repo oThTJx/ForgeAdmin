@@ -276,8 +276,8 @@ const ALIYUN_SMS_FIELDS: &[FieldSpec] = &[
     )
     .placeholder("SMS_123456", "SMS_123456")
     .help(
-        "必须已在阿里云控制台审核通过，且包含验证码参数。",
-        "Must be approved in the Aliyun console and include the verification-code parameter.",
+        "验证码默认模板；营销/广播短信映射在消息模板（messaging.templates）中配置。",
+        "Default verification template; marketing/broadcast SMS mappings live in messaging.templates.",
     ),
     FieldSpec::text(
         "template_param_key",
@@ -287,8 +287,8 @@ const ALIYUN_SMS_FIELDS: &[FieldSpec] = &[
     )
     .default("code")
     .help(
-        "模板变量名，例如 code。",
-        "Template variable name, for example code.",
+        "验证码模板变量名（例如 code）；广播参数顺序由消息模板 sms_mapping.param_keys 决定。",
+        "Verification template variable (e.g. code); broadcast param order comes from messaging sms_mapping.param_keys.",
     ),
 ];
 
@@ -306,8 +306,8 @@ const TENCENT_SMS_FIELDS: &[FieldSpec] = &[
     )
     .placeholder("1234567", "1234567")
     .help(
-        "必须已在腾讯云控制台审核通过。",
-        "Must be approved in the Tencent Cloud console.",
+        "验证码默认模板；营销/广播短信映射在消息模板（messaging.templates）中配置。",
+        "Default verification template; marketing/broadcast SMS mappings live in messaging.templates.",
     ),
     FieldSpec::text(
         "template_param_index",
@@ -318,8 +318,8 @@ const TENCENT_SMS_FIELDS: &[FieldSpec] = &[
     .control("number")
     .default("0")
     .help(
-        "验证码在 TemplateParamSet 中的从 0 开始的位置。",
-        "Zero-based position of the verification code in TemplateParamSet.",
+        "验证码在 TemplateParamSet 中的从 0 开始的位置；广播参数由消息模板 sms_mapping 决定。",
+        "Zero-based verification-code index in TemplateParamSet; broadcast params come from messaging sms_mapping.",
     ),
 ];
 

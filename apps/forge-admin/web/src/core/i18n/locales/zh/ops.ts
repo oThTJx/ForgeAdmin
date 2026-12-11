@@ -183,6 +183,8 @@ const ops = {
     },
     channelDisabledReason: "{{label}}不可用：{{reason}}",
     smsDisabled: "短信不可用：{{reason}}",
+    smsTemplateKey: "短信模板键",
+    smsParamsJson: "短信参数（JSON）",
     suppressionsTitle: "退订 / 抑制名单",
     suppressionsEmpty: "暂无抑制地址",
     addSuppression: "添加退订",

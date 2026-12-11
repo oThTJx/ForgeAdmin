@@ -65,6 +65,8 @@ impl Harness {
             category: None,
             locale: None,
             draft_id: None,
+            sms_template_key: None,
+            sms_params: Default::default(),
         };
         self.svc
             .publish_campaign(&ctx(), &key, req)
@@ -162,6 +164,7 @@ fn harness_with_recipients(n: usize) -> Harness {
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
+            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     }));
     Harness {
@@ -250,6 +253,8 @@ async fn sync_path_without_queue_still_completes() {
                 category: None,
                 locale: None,
                 draft_id: None,
+            sms_template_key: None,
+            sms_params: Default::default(),
             },
         )
         .await

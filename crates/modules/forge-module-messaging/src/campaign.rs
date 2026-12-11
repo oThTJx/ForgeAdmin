@@ -51,6 +51,12 @@ pub struct CampaignRecord {
     pub fanout_attempts: u32,
     #[serde(default)]
     pub fanout_updated_at: Option<u64>,
+    /// Business SMS template key when the campaign includes the SMS channel.
+    #[serde(default)]
+    pub sms_template_key: Option<String>,
+    /// Provider SMS template params (keyed by mapping `param_keys`).
+    #[serde(default)]
+    pub sms_params_json: Value,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -914,6 +920,13 @@ CREATE INDEX IF NOT EXISTS messaging_deliveries_lease_idx
     WHERE status = 'sending';
 "#;
 
+/// Ledger fragment v9 — campaign SMS template mapping fields.
+pub const SCHEMA_SQL_V9: &str = r#"
+ALTER TABLE messaging_campaigns
+    ADD COLUMN IF NOT EXISTS sms_template_key TEXT,
+    ADD COLUMN IF NOT EXISTS sms_params_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+"#;
+
 #[cfg(feature = "postgres")]
 pub use pg::{PgCampaignStore, PgRecipientSnapshotStore};
 
@@ -955,7 +968,7 @@ mod pg {
     const CAMP_SELECT: &str = "SELECT id, title, body, level, link, audience_kind, audience_json,
                             channels_json, status, created_by, created_at, sent_at,
                             idempotency_key, category, locale, fanout_cursor, snapshot_frozen,
-                            fanout_attempts, fanout_updated_at
+                            fanout_attempts, fanout_updated_at, sms_template_key, sms_params_json
                      FROM messaging_campaigns";
 
     #[derive(sqlx::FromRow)]
@@ -979,6 +992,8 @@ mod pg {
         snapshot_frozen: bool,
         fanout_attempts: i32,
         fanout_updated_at: Option<i64>,
+        sms_template_key: Option<String>,
+        sms_params_json: Value,
     }
 
     fn map_camp_row(r: CampRow) -> CampaignRecord {
@@ -1002,6 +1017,8 @@ mod pg {
             snapshot_frozen: r.snapshot_frozen,
             fanout_attempts: r.fanout_attempts.max(0) as u32,
             fanout_updated_at: r.fanout_updated_at.map(|v| v.max(0) as u64),
+            sms_template_key: r.sms_template_key,
+            sms_params_json: r.sms_params_json,
         }
     }
 
@@ -1125,8 +1142,8 @@ mod pg {
                        (id, title, body, level, link, audience_kind, audience_json,
                         channels_json, status, created_by, created_at, sent_at,
                         idempotency_key, category, locale, fanout_cursor, snapshot_frozen,
-                        fanout_attempts, fanout_updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                        fanout_attempts, fanout_updated_at, sms_template_key, sms_params_json)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
                      ON CONFLICT (id) DO UPDATE SET
                        title = EXCLUDED.title,
                        body = EXCLUDED.body,
@@ -1143,6 +1160,8 @@ mod pg {
                        snapshot_frozen = EXCLUDED.snapshot_frozen,
                        fanout_attempts = EXCLUDED.fanout_attempts,
                        fanout_updated_at = EXCLUDED.fanout_updated_at,
+                       sms_template_key = EXCLUDED.sms_template_key,
+                       sms_params_json = EXCLUDED.sms_params_json,
                        idempotency_key = COALESCE(EXCLUDED.idempotency_key, messaging_campaigns.idempotency_key)",
                 )
                 .bind(&row.id)
@@ -1164,6 +1183,8 @@ mod pg {
                 .bind(row.snapshot_frozen)
                 .bind(row.fanout_attempts as i32)
                 .bind(row.fanout_updated_at.map(|v| v as i64))
+                .bind(&row.sms_template_key)
+                .bind(&row.sms_params_json)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

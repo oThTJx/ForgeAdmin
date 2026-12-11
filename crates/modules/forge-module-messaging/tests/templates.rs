@@ -64,6 +64,8 @@ fn campaign(category: MessageCategory, title: &str, body: &str) -> CampaignRecor
         snapshot_frozen: false,
         fanout_attempts: 0,
         fanout_updated_at: None,
+        sms_template_key: None,
+        sms_params_json: serde_json::json!({}),
     }
 }
 
@@ -142,6 +144,7 @@ async fn fanout_stores_rendered_payload() {
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(TemplateService::seeded_memory()),
+            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     }));
     let key = IdempotencyKey::new("template-fanout-key-0001").unwrap();
@@ -159,6 +162,8 @@ async fn fanout_stores_rendered_payload() {
                 category: Some(MessageCategory::Ops),
                 locale: None,
                 draft_id: None,
+            sms_template_key: None,
+            sms_params: Default::default(),
             },
         )
         .await

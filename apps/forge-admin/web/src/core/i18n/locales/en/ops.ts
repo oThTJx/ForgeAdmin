@@ -183,6 +183,8 @@ const ops = {
     },
     channelDisabledReason: "{{label}} unavailable: {{reason}}",
     smsDisabled: "SMS unavailable: {{reason}}",
+    smsTemplateKey: "SMS template key",
+    smsParamsJson: "SMS params (JSON)",
     suppressionsTitle: "Suppression list",
     suppressionsEmpty: "No suppressed addresses",
     addSuppression: "Add opt-out",

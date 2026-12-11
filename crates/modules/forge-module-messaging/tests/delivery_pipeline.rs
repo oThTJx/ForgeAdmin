@@ -90,6 +90,7 @@ impl Harness {
             idempotency: Arc::new(MemoryIdempotencyStore::new()),
             snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
             templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
+            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
             policy: None,
         });
         Self {

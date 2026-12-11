@@ -3,7 +3,7 @@
 use crate::render::render_template;
 use forge_module_messaging_api::{
     ApiError, Channel, MessageCategory, MessageIntent, MessageLocale, MessageTemplate,
-    RenderedMessage, SmsOptOut, TemplateCatalog, TemplateFuture,
+    RenderedMessage, SmsOptOut, SmsTemplateMapping, TemplateCatalog, TemplateFuture,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -447,6 +447,68 @@ pub fn rendered_email_json(
         },
         "address": address,
         "unsubscribe_url": unsubscribe_url,
+    })
+}
+
+/// Validate marketing SMS mapping/opt-out and return the mapping for delivery.
+pub fn require_sms_mapping(
+    template: &MessageTemplate,
+    intent: MessageIntent,
+) -> Result<SmsTemplateMapping, ApiError> {
+    let Some(mapping) = template.sms_mapping.clone() else {
+        return Err(ApiError::Invalid(
+            "SMS template requires provider mapping".into(),
+        ));
+    };
+    if intent.is_marketing() && mapping.opt_out.is_none() {
+        return Err(ApiError::Invalid(
+            "marketing SMS mapping requires opt_out (Link or CarrierKeyword)".into(),
+        ));
+    }
+    Ok(mapping)
+}
+
+/// Build ordered SMS provider params, injecting a per-recipient unsubscribe URL for Link mode.
+pub fn sms_delivery_params(
+    mapping: &SmsTemplateMapping,
+    sms_params: &BTreeMap<String, String>,
+    unsubscribe_url: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = mapping
+        .param_keys
+        .iter()
+        .map(|key| {
+            (
+                key.clone(),
+                sms_params.get(key).cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
+    if let (Some(SmsOptOut::Link { param_key }), Some(url)) = (&mapping.opt_out, unsubscribe_url) {
+        if let Some(slot) = pairs.iter_mut().find(|(k, _)| k == param_key) {
+            slot.1 = url.to_string();
+        } else {
+            pairs.push((param_key.clone(), url.to_string()));
+        }
+    }
+    pairs
+}
+
+pub fn rendered_sms_json(
+    mapping: &SmsTemplateMapping,
+    params: &[(String, String)],
+    text: &str,
+    address: Option<&str>,
+) -> serde_json::Value {
+    json!({
+        "sms": {
+            "template_code": mapping.template_code,
+            "provider_key": mapping.provider_key,
+            "params": params.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(),
+            "param_pairs": params.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        },
+        "address": address,
+        "text": text,
     })
 }
 

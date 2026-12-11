@@ -276,6 +276,10 @@ struct CampaignIn {
     #[serde(default)]
     locale: Option<String>,
     #[serde(default)]
+    sms_template_key: Option<String>,
+    #[serde(default)]
+    sms_params: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
     idempotency_key: Option<String>,
 }
 
@@ -362,6 +366,8 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
         channels,
         draft_id: input.draft_id,
         locale,
+        sms_template_key: input.sms_template_key,
+        sms_params: input.sms_params,
     })
 }
 

@@ -187,6 +187,7 @@ fn start_minimal_worker(
 }
 
 fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
+    let templates = Arc::new(forge_module_messaging::TemplateService::seeded_memory());
     MessagingAssembleSlots {
         audience: AudienceResolverSlot(Arc::new(forge_module_messaging::StaticAudienceResolver {
             all_user_ids: Vec::new(),
@@ -211,9 +212,9 @@ fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
         snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(Arc::new(
             forge_module_messaging::MemoryRecipientSnapshotStore::new(),
         )),
-        templates: forge_module_messaging::TemplateCatalogSlot(Arc::new(
-            forge_module_messaging::TemplateService::seeded_memory(),
-        )),
+        template_store: forge_module_messaging::TemplateStoreSlot(templates.store().clone()),
+        templates: forge_module_messaging::TemplateCatalogSlot(templates),
+        policy: None,
     }
 }
 

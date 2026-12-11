@@ -593,6 +593,12 @@ pub struct CampaignRequest {
     pub draft_id: Option<String>,
     #[serde(default)]
     pub locale: Option<MessageLocale>,
+    /// Business SMS template key (required when `channels` includes SMS).
+    #[serde(default)]
+    pub sms_template_key: Option<String>,
+    /// Provider template parameter values keyed by mapping `param_keys`.
+    #[serde(default)]
+    pub sms_params: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

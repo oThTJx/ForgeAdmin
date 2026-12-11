@@ -33,6 +33,8 @@ pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn Contr
         slots.idempotency.clone(),
         slots.snapshot.clone(),
         slots.templates.clone(),
+        slots.template_store.clone(),
+        slots.policy.clone(),
         exec,
     )
 }

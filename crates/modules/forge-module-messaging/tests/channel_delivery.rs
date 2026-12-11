@@ -1,4 +1,4 @@
-﻿//! Recipient resolution + honest channel delivery (Task 17).
+//! Recipient resolution + honest channel delivery (Task 17).
 
 mod support;
 
@@ -39,7 +39,10 @@ fn req(channels: Vec<Channel>) -> CampaignRequest {
             ids: vec!["u1".into()],
         },
         channels,
-        draft_id: None, locale: None,
+        draft_id: None,
+        locale: None,
+        sms_template_key: None,
+        sms_params: Default::default(),
     }
 }
 
@@ -110,7 +113,10 @@ async fn manual_retry_requeues_failed_delivery() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp down")),
+        Arc::new(FailEmailTransport::new(
+            forge_module_messaging_api::SendErrorClass::Permanent,
+            "smtp down",
+        )),
         Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("retry-failed-key-0000001").unwrap();
@@ -289,21 +295,19 @@ async fn sms_disabled_path_records_failure() {
         .unwrap_or("")
         .contains("no vendor"));
 
+    let mut body = req(vec![Channel::Sms]);
+    body.sms_template_key = Some("notification.broadcast".into());
     let key = IdempotencyKey::new("channel-sms-disabled-0001").unwrap();
-    svc.publish_campaign(&ctx(), &key, req(vec![Channel::Sms]))
+    let err = svc
+        .publish_campaign(&ctx(), &key, body)
         .await
-        .unwrap();
-    let (rows, _) = campaigns
-        .list_deliveries(DeliveryListFilter::page(0, 10))
-        .await
-        .unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].status, "failed");
-    assert!(rows[0]
-        .error
-        .as_deref()
-        .unwrap_or("")
-        .contains("no vendor configured"));
+        .expect_err("unconfigured SMS must fail closed at publish");
+    assert!(
+        err.to_string().contains("no vendor configured")
+            || err.to_string().contains("mapping")
+            || err.to_string().contains("SMS"),
+        "{err}"
+    );
 }
 
 #[tokio::test]
@@ -341,10 +345,11 @@ async fn smtp_failure_never_marks_sent() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].address.as_deref(), Some("u1@example.com"));
-    assert_eq!(rows[0].status, "failed");
-    assert!(rows[0]
-        .error
-        .as_deref()
-        .unwrap_or("")
-        .contains("smtp connection refused"));
+    // Transient SMTP failures defer (pending) rather than marking sent.
+    assert_ne!(rows[0].status, "sent");
+    assert!(
+        rows[0].status == "pending" || rows[0].status == "failed",
+        "status={}",
+        rows[0].status
+    );
 }

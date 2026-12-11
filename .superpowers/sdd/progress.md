@@ -11,10 +11,9 @@ Spec: docs/superpowers/specs/2026-12-10-sms-email-outbound-design.md
 - Task 7: no-queue hosts keep sync fan-out; with queue, publish returns `queued` and `messaging.fanout` drains snapshots.
 - Task 8: manual retry resets to pending (attempts=0); queue enqueues deliver; no-queue leaves pending for sweeper/`deliver_once`.
 - Task 9: marketing unsubscribe_url is a placeholder until Task 11.
-- Task 14 SMS template selectors remain stubbed until Task 15 wires `sms_mapping` / opt_out.
+- Task 15: SMS broadcast uses template `sms_mapping` + `SmsOptOut`; integrations fragment 10 drops `forge_sms_templates`; sync path uses `run_fanout_until_idle`; suppressed deliveries record error `suppressed`; Transient defer stays pending.
 
 ## Tasks
-- Task 1–13: complete (committed)
-- Task 14: in progress (templates page + channelOptions + campaigns locale + deliveries uncertain)
-- Task 15: next
+- Task 1–14: complete (committed)
+- Task 15: complete (awaiting commit `feat(messaging): template-driven SMS broadcast`)
 - Task 16 + final checkpoint: pending

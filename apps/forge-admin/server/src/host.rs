@@ -296,6 +296,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 idempotency: messaging_idempotency.clone(),
                 snapshot: messaging_snapshot.clone(),
                 templates: messaging_runtime.templates.clone(),
+                template_store: messaging_runtime.template_store.clone(),
                 policy: messaging_runtime.policy.clone(),
             },
         ));
@@ -318,6 +319,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 templates: forge_module_messaging::TemplateCatalogSlot(
                     messaging_runtime.templates.clone(),
                 ),
+                template_store: forge_module_messaging::TemplateStoreSlot(
+                    messaging_runtime.template_store.clone(),
+                ),
+                policy: messaging_runtime.policy.clone(),
             }),
             Some((
                 inbox_store.clone(),

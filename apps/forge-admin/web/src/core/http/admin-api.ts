@@ -86,6 +86,8 @@ export type MessagingCampaignRow = {
   audience_kind: string;
   audience_json?: { ids?: string[] };
   channels_json?: string[];
+  sms_template_key?: string | null;
+  sms_params_json?: Record<string, string> | null;
   created_by?: string | null;
   created_at_unix: number;
   sent_at_unix?: number | null;
@@ -304,6 +306,8 @@ export function createAdminApi(client: AdminApiHttpClient) {
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
+      sms_template_key?: string;
+      sms_params?: Record<string, string>;
     }) =>
       client.post<{ data: { count: number; sample: string[] } }>(
         "/admin/messaging/campaigns/preview",
@@ -319,6 +323,8 @@ export function createAdminApi(client: AdminApiHttpClient) {
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
+      sms_template_key?: string;
+      sms_params?: Record<string, string>;
     }) =>
       client.post<{ data: { id: string; status: string } }>(
         "/admin/messaging/campaigns",
@@ -334,6 +340,8 @@ export function createAdminApi(client: AdminApiHttpClient) {
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
+      sms_template_key?: string;
+      sms_params?: Record<string, string>;
     }, idempotencyKey?: string) =>
       client.post<{ data: { id: string } }>("/admin/messaging/campaigns/send", body, {
         idempotencyKey,

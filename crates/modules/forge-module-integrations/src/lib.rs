@@ -8,6 +8,7 @@ mod routes;
 mod schema;
 mod schema_v5;
 mod schema_v6;
+mod schema_v7;
 mod vault;
 pub mod verification_policy;
 #[cfg(feature = "postgres")]
@@ -34,6 +35,7 @@ pub use routes::{
 pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};
 pub use schema_v5::payment_migration_fragments;
 pub use schema_v6::verification_migration_fragments;
+pub use schema_v7::sms_templates_drop_fragments;
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
 pub use verification_policy::{
     MemoryVerificationPolicyStore, MemoryVerificationTestInbox, VerificationPolicy,
@@ -103,6 +105,7 @@ fn migration_fragments() -> Vec<MigrationFragment> {
     ];
     fragments.extend(payment_migration_fragments());
     fragments.extend(verification_migration_fragments());
+    fragments.extend(sms_templates_drop_fragments());
     fragments
 }
 

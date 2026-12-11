@@ -75,6 +75,8 @@ type CampaignForm = {
   deptIds?: string[];
   deptIdsRaw?: string;
   channels: string[];
+  smsTemplateKey?: string;
+  smsParamsJson?: string;
 };
 
 type SuppressionRow = {
@@ -326,6 +328,10 @@ export default function MessagingCampaignsPage() {
         deptIds: kind === "depts" ? ids : undefined,
         deptIdsRaw: kind === "depts" ? ids.join(",") : undefined,
         channels: row.channels_json?.length ? row.channels_json : ["in_app"],
+        smsTemplateKey: row.sms_template_key ?? undefined,
+        smsParamsJson: row.sms_params_json
+          ? JSON.stringify(row.sms_params_json, null, 2)
+          : '{\n  "content": ""\n}',
       });
     } else {
       form.setFieldsValue({
@@ -334,6 +340,8 @@ export default function MessagingCampaignsPage() {
         locale: "zh",
         audienceKind: canScopeAll ? "all" : "users",
         channels: ["in_app"],
+        smsTemplateKey: "notification.broadcast",
+        smsParamsJson: '{\n  "content": ""\n}',
       });
     }
     setOpen(true);
@@ -377,15 +385,36 @@ export default function MessagingCampaignsPage() {
     return true;
   };
 
-  const baseBody = (values: CampaignForm) => ({
-    title: values.title,
-    body: values.body,
-    level: values.level || "info",
-    link: values.link || undefined,
-    category: values.category || "announce",
-    locale: values.locale || "zh",
-    channels: values.channels?.length ? values.channels : ["in_app"],
-  });
+  const parseSmsParams = (raw?: string): Record<string, string> | undefined => {
+    if (!raw?.trim()) return undefined;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(t("messaging.variablesJsonInvalid"));
+    }
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      out[key] = String(value ?? "");
+    }
+    return out;
+  };
+
+  const baseBody = (values: CampaignForm) => {
+    const channels = values.channels?.length ? values.channels : ["in_app"];
+    const smsSelected = channels.includes("sms");
+    return {
+      title: values.title,
+      body: values.body,
+      level: values.level || "info",
+      link: values.link || undefined,
+      category: values.category || "announce",
+      locale: values.locale || "zh",
+      channels,
+      sms_template_key: smsSelected
+        ? values.smsTemplateKey || undefined
+        : undefined,
+      sms_params: smsSelected ? parseSmsParams(values.smsParamsJson) : undefined,
+    };
+  };
 
   const preview = async () => {
     const values = await form.validateFields();
@@ -1111,6 +1140,36 @@ export default function MessagingCampaignsPage() {
           <Form.Item name="channels" label={t("messaging.channels")}>
             <Select mode="multiple" options={channelSelectOptions} />
           </Form.Item>
+          {watchedChannels.includes("sms") ? (
+            <>
+              <Form.Item
+                name="smsTemplateKey"
+                label={t("messaging.smsTemplateKey")}
+                rules={[{ required: true }]}
+              >
+                <Select
+                  showSearch
+                  options={[
+                    {
+                      value: "notification.broadcast",
+                      label: "notification.broadcast",
+                    },
+                    {
+                      value: "notification.transactional",
+                      label: "notification.transactional",
+                    },
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item
+                name="smsParamsJson"
+                label={t("messaging.smsParamsJson")}
+                rules={[{ required: true }]}
+              >
+                <Input.TextArea rows={4} />
+              </Form.Item>
+            </>
+          ) : null}
           {channelDisabledHints.length ? (
             <Alert
               type="info"

@@ -18,6 +18,7 @@ mod unsubscribe;
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
     CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
+    SCHEMA_SQL_V9,
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
     SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5,
 };
@@ -42,8 +43,9 @@ pub use publisher::{
 pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
 pub use templates::{
-    campaign_email_payload, campaign_email_payload_async, rendered_email_json, seed_templates,
-    validate_template, MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
+    campaign_email_payload, campaign_email_payload_async, rendered_email_json, rendered_sms_json,
+    require_sms_mapping, seed_templates, sms_delivery_params, validate_template,
+    MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
 };
 pub use routes::{
     protected_routes as messaging_protected_routes, public_route_catalog as messaging_public_route_catalog,
@@ -160,6 +162,9 @@ pub struct RecipientSnapshotStoreSlot(pub Arc<dyn RecipientSnapshotStore>);
 #[derive(Clone)]
 pub struct TemplateCatalogSlot(pub Arc<dyn forge_module_messaging_api::TemplateCatalog>);
 
+#[derive(Clone)]
+pub struct TemplateStoreSlot(pub Arc<dyn TemplateStore>);
+
 /// Optional job queue for channel fan-out (inserted by host when available).
 #[derive(Clone)]
 pub struct JobQueueSlot(pub Option<Arc<dyn forge_jobs::JobQueue>>);
@@ -174,6 +179,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(6, "messaging-idempotency-optouts", SCHEMA_SQL_V6),
         MigrationFragment::new(7, "messaging-idempotency-backfill", SCHEMA_SQL_V7),
         MigrationFragment::new(8, "messaging-templates", SCHEMA_SQL_V8),
+        MigrationFragment::new(9, "messaging-campaign-sms-mapping", SCHEMA_SQL_V9),
     ]
 }
 
@@ -461,6 +467,8 @@ impl MessagingModule {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
     ) -> Self {
+        let templates = Arc::new(TemplateService::seeded_memory());
+        let template_store = templates.store().clone();
         Self::from_deps(
             inbox,
             campaigns,
@@ -473,7 +481,9 @@ impl MessagingModule {
             sms,
             Arc::new(MemoryIdempotencyStore::new()),
             Arc::new(MemoryRecipientSnapshotStore::new()),
-            Arc::new(TemplateService::seeded_memory()),
+            templates,
+            template_store,
+            None,
             None,
         )
     }
@@ -492,6 +502,8 @@ impl MessagingModule {
         idempotency: Arc<dyn IdempotencyStore>,
         snapshot: Arc<dyn RecipientSnapshotStore>,
         templates: Arc<dyn forge_module_messaging_api::TemplateCatalog>,
+        template_store: Arc<dyn TemplateStore>,
+        policy: Option<Arc<MessagingPolicy>>,
         executor: Option<Arc<dyn Executor>>,
     ) -> Self {
         let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
@@ -507,7 +519,8 @@ impl MessagingModule {
             idempotency: idempotency.clone(),
             snapshot,
             templates,
-            policy: None,
+            template_store,
+            policy,
         }));
         Self {
             inbox,
@@ -535,6 +548,8 @@ pub fn build(
     idempotency: IdempotencyStoreSlot,
     snapshot: RecipientSnapshotStoreSlot,
     templates: TemplateCatalogSlot,
+    template_store: TemplateStoreSlot,
+    policy: Option<Arc<MessagingPolicy>>,
     executor: SharedExecutor,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(MessagingModule::from_deps(
@@ -550,6 +565,8 @@ pub fn build(
         idempotency.0,
         snapshot.0,
         templates.0,
+        template_store.0,
+        policy,
         Some(executor.0),
     )))
 }
