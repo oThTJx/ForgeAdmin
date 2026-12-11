@@ -2,10 +2,12 @@
 
 use crate::campaign::{
     new_campaign_id, new_delivery_id, CampaignRecord, CampaignStore, DeliveryRecord,
+    MemoryRecipientSnapshotStore, RecipientSnapshotStore,
 };
 use crate::hub::RealtimeHub;
 use crate::idempotency::{
-    payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, SCOPE_NOTIFY,
+    payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, SCOPE_CAMPAIGN,
+    SCOPE_NOTIFY,
 };
 use crate::inbox::{InboxRecord, InboxStore};
 use crate::link::validate_in_app_link;
@@ -24,7 +26,40 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Recipients processed per yield so large audiences never block a request forever.
 pub const FANOUT_CHUNK_SIZE: usize = 50;
+/// Keyset page size for async snapshot fan-out (`messaging.fanout`).
+pub const FANOUT_PAGE_SIZE: u64 = 250;
+/// Hard cap on frozen campaign recipients.
+pub const MAX_SNAPSHOT_RECIPIENTS: usize = 50_000;
 const PREVIEW_SAMPLE: usize = 10;
+
+/// Stable inbox id so fan-out chunk replays never duplicate rows.
+pub fn deterministic_inbox_id(campaign_id: &str, user_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("inbox|{campaign_id}|{user_id}").as_bytes());
+    format!(
+        "n{}",
+        digest
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
+}
+
+/// Stable delivery id for `(campaign, user, channel)` scope inserts.
+pub fn deterministic_delivery_id(campaign_id: &str, user_id: &str, channel: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest =
+        Sha256::digest(format!("delivery|{campaign_id}|{user_id}|{channel}").as_bytes());
+    format!(
+        "d{}",
+        digest
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
+}
 
 fn unix_now() -> u64 {
     SystemTime::now()
@@ -44,6 +79,7 @@ pub struct MessagingService {
     email: Arc<dyn EmailTransport>,
     sms: Arc<dyn SmsTransport>,
     idempotency: Arc<dyn IdempotencyStore>,
+    snapshot: Arc<dyn RecipientSnapshotStore>,
 }
 
 pub struct MessagingServiceDeps {
@@ -57,6 +93,7 @@ pub struct MessagingServiceDeps {
     pub email: Arc<dyn EmailTransport>,
     pub sms: Arc<dyn SmsTransport>,
     pub idempotency: Arc<dyn IdempotencyStore>,
+    pub snapshot: Arc<dyn RecipientSnapshotStore>,
 }
 
 impl MessagingService {
@@ -72,6 +109,7 @@ impl MessagingService {
             email: deps.email,
             sms: deps.sms,
             idempotency: deps.idempotency,
+            snapshot: deps.snapshot,
         }
     }
 
@@ -100,7 +138,20 @@ impl MessagingService {
             email,
             sms,
             idempotency: Arc::new(MemoryIdempotencyStore::new()),
+            snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         })
+    }
+
+    pub fn hub(&self) -> &RealtimeHub {
+        &self.hub
+    }
+
+    pub fn campaigns(&self) -> &Arc<dyn CampaignStore> {
+        &self.campaigns
+    }
+
+    pub fn inbox(&self) -> &Arc<dyn InboxStore> {
+        &self.inbox
     }
 
     async fn resolve_address(
@@ -358,31 +409,6 @@ impl MessagingService {
         }
     }
 
-    fn payload_matches(existing: &CampaignRecord, req: &CampaignRequest) -> bool {
-        let (kind, aj) = Self::audience_parts(&req.audience);
-        let channels = if req.channels.is_empty() {
-            vec![Channel::InApp]
-        } else {
-            req.channels.clone()
-        };
-        let channels_json = json!(channels
-            .iter()
-            .map(|c| channel_name(*c))
-            .collect::<Vec<_>>());
-        existing.title == req.title
-            && existing.body == req.body
-            && existing.level == req.level
-            && existing.link == req.link
-            && existing.category == req.category.unwrap_or(MessageCategory::Announce).as_str()
-            && existing.audience_kind == kind
-            && existing.audience_json == aj
-            && existing.channels_json == channels_json
-            && match req.draft_id.as_deref() {
-                Some(id) => existing.id == id,
-                None => true,
-            }
-    }
-
     fn build_record(
         id: String,
         req: &CampaignRequest,
@@ -427,6 +453,337 @@ impl MessagingService {
         }
     }
 
+    fn campaign_payload_hash(req: &CampaignRequest) -> String {
+        payload_hash_json(&json!({
+            "title": req.title,
+            "body": req.body,
+            "level": req.level,
+            "link": req.link,
+            "audience": req.audience,
+            "channels": req.channels,
+            "category": req.category,
+            "locale": req.locale,
+            "draft_id": req.draft_id,
+        }))
+    }
+
+    fn audience_from_record(camp: &CampaignRecord) -> Result<Audience, ApiError> {
+        let ids = |key: &str| -> Vec<String> {
+            camp.audience_json
+                .get(key)
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        match camp.audience_kind.as_str() {
+            "all" => Ok(Audience::All),
+            "users" => Ok(Audience::Users { ids: ids("ids") }),
+            "roles" => Ok(Audience::Roles { ids: ids("ids") }),
+            "depts" => Ok(Audience::Depts { ids: ids("ids") }),
+            other => Err(ApiError::Internal(format!(
+                "unknown audience_kind {other}"
+            ))),
+        }
+    }
+
+    fn channels_from_record(camp: &CampaignRecord) -> Vec<Channel> {
+        camp.channels_json
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| match v.as_str()? {
+                "in_app" => Some(Channel::InApp),
+                "email" => Some(Channel::Email),
+                "sms" => Some(Channel::Sms),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn enqueue_fanout(&self, campaign_id: &str, cursor: Option<&str>) -> Result<(), ApiError> {
+        self.enqueue_fanout_for_job(campaign_id)
+            .await
+            .map_err(ApiError::Internal)?;
+        let _ = cursor;
+        Ok(())
+    }
+
+    /// Re-enqueue the next fan-out tick (used by [`crate::jobs::FanoutJob`]).
+    pub async fn enqueue_fanout_for_job(&self, campaign_id: &str) -> Result<(), String> {
+        let Some(queue) = &self.queue else {
+            return Ok(());
+        };
+        let camp = self
+            .campaigns
+            .get_campaign(campaign_id)
+            .await?
+            .ok_or_else(|| format!("campaign {campaign_id} missing"))?;
+        let cursor = camp.fanout_cursor.clone().unwrap_or_default();
+        let mut envelope = JobEnvelope::new(
+            crate::jobs::JOB_FANOUT,
+            json!({ "campaign_id": campaign_id }),
+        );
+        envelope.unique_key = Some(if cursor.is_empty() {
+            format!("fanout:{campaign_id}")
+        } else {
+            format!("fanout:{campaign_id}:after:{cursor}")
+        });
+        queue
+            .enqueue(envelope)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// One fan-out tick: freeze snapshot if needed, process one keyset page.
+    /// Returns `true` when more work remains (caller should re-enqueue).
+    pub async fn process_fanout_tick(&self, campaign_id: &str) -> Result<bool, ApiError> {
+        let mut camp = self
+            .campaigns
+            .get_campaign(campaign_id)
+            .await
+            .map_err(ApiError::Internal)?
+            .ok_or(ApiError::NotFound)?;
+        if camp.status == "cancelled" || camp.status == "sent" || camp.status == "failed" {
+            return Ok(false);
+        }
+
+        let now = unix_now();
+        if !camp.snapshot_frozen {
+            let audience = Self::audience_from_record(&camp)?;
+            let mut user_ids = self.audience.resolve_user_ids(&audience).await?;
+            user_ids.sort();
+            user_ids.dedup();
+            if user_ids.is_empty() {
+                camp.status = "failed".into();
+                self.campaigns
+                    .save_campaign(camp)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                return Err(ApiError::Invalid("audience resolved to zero users".into()));
+            }
+            if user_ids.len() > MAX_SNAPSHOT_RECIPIENTS {
+                camp.status = "failed".into();
+                self.campaigns
+                    .save_campaign(camp)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                return Err(ApiError::Invalid(format!(
+                    "audience exceeds {MAX_SNAPSHOT_RECIPIENTS} recipients"
+                )));
+            }
+            self.snapshot
+                .insert_many(campaign_id, &user_ids)
+                .await
+                .map_err(ApiError::Internal)?;
+            camp.snapshot_frozen = true;
+            camp.status = "sending".into();
+            camp.fanout_updated_at = Some(now);
+            self.campaigns
+                .save_campaign(camp.clone())
+                .await
+                .map_err(ApiError::Internal)?;
+        }
+
+        let cursor = camp.fanout_cursor.clone().unwrap_or_default();
+        let page = self
+            .snapshot
+            .page_after(campaign_id, &cursor, FANOUT_PAGE_SIZE)
+            .await
+            .map_err(ApiError::Internal)?;
+        if page.is_empty() {
+            if camp.status != "cancelled" {
+                camp.status = "sent".into();
+                camp.sent_at_unix = Some(now);
+                camp.fanout_updated_at = Some(now);
+                self.campaigns
+                    .save_campaign(camp)
+                    .await
+                    .map_err(ApiError::Internal)?;
+            }
+            return Ok(false);
+        }
+
+        let channels = Self::channels_from_record(&camp);
+        let channels = if channels.is_empty() {
+            vec![Channel::InApp]
+        } else {
+            channels
+        };
+
+        for user_id in &page {
+            let current = self
+                .campaigns
+                .get_campaign(campaign_id)
+                .await
+                .map_err(ApiError::Internal)?;
+            if current
+                .as_ref()
+                .map(|c| c.status == "cancelled")
+                .unwrap_or(true)
+            {
+                return Ok(false);
+            }
+
+            let mut note_id = None;
+            if channels.contains(&Channel::InApp) {
+                let row = InboxRecord {
+                    id: deterministic_inbox_id(campaign_id, user_id),
+                    user_id: user_id.clone(),
+                    title: camp.title.clone(),
+                    body: camp.body.clone(),
+                    level: camp.level.clone(),
+                    link: camp.link.clone(),
+                    category: camp.category.clone(),
+                    campaign_id: Some(campaign_id.to_string()),
+                    source_module: Some(crate::MODULE_ID.into()),
+                    read_at_unix: None,
+                    created_at_unix: now,
+                };
+                let inserted = self
+                    .inbox
+                    .create_if_absent(row.clone())
+                    .await
+                    .map_err(ApiError::Internal)?;
+                note_id = Some(row.id.clone());
+                if inserted {
+                    self.hub.publish_notification(
+                        user_id,
+                        json!({
+                            "id": row.id,
+                            "title": row.title,
+                            "level": row.level,
+                            "campaign_id": campaign_id,
+                            "unread_hint": true,
+                        }),
+                    );
+                }
+            }
+
+            for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
+                let address = self.resolve_address(ch, user_id).await?;
+                let channel = channel_name(ch);
+                let delivery_id = deterministic_delivery_id(campaign_id, user_id, channel);
+                let payload = json!({
+                    "title": camp.title,
+                    "body": camp.body,
+                    "channel": channel,
+                    "address": address,
+                });
+                let inserted = self
+                    .campaigns
+                    .insert_delivery_if_absent(DeliveryRecord {
+                        id: delivery_id.clone(),
+                        campaign_id: Some(campaign_id.to_string()),
+                        notification_id: note_id.clone(),
+                        user_id: user_id.clone(),
+                        channel: channel.into(),
+                        address: address.clone(),
+                        status: "pending".into(),
+                        error: None,
+                        attempts: 0,
+                        updated_at_unix: now,
+                        title: Some(camp.title.clone()),
+                        body: Some(camp.body.clone()),
+                        payload_json: Some(payload),
+                        provider: None,
+                        provider_message_id: None,
+                        error_class: None,
+                        next_attempt_at: None,
+                        lease_until: None,
+                    })
+                    .await
+                    .map_err(ApiError::Internal)?;
+                if !inserted {
+                    continue;
+                }
+                if let Some(queue) = &self.queue {
+                    let mut envelope = JobEnvelope::new(
+                        "messaging.deliver",
+                        json!({
+                            "delivery_id": delivery_id,
+                            "title": camp.title,
+                            "body": camp.body,
+                        }),
+                    );
+                    envelope.unique_key = Some(format!("delivery:{delivery_id}"));
+                    queue
+                        .enqueue(envelope)
+                        .await
+                        .map_err(|e| ApiError::Internal(e.to_string()))?;
+                } else if let Some(addr) = address.as_deref().filter(|s| !s.trim().is_empty()) {
+                    // Sync fallback when no queue is bound.
+                    match self.deliver_message(ch, addr, &camp.title, &camp.body).await {
+                        Ok(_) => {
+                            self.campaigns
+                                .finish_delivery(
+                                    &delivery_id,
+                                    "sent",
+                                    None,
+                                    None,
+                                    None,
+                                    1,
+                                    unix_now(),
+                                )
+                                .await
+                                .map_err(ApiError::Internal)?;
+                        }
+                        Err(e) => {
+                            self.campaigns
+                                .finish_delivery(
+                                    &delivery_id,
+                                    "failed",
+                                    Some(e.class.as_str().into()),
+                                    None,
+                                    None,
+                                    1,
+                                    unix_now(),
+                                )
+                                .await
+                                .map_err(ApiError::Internal)?;
+                        }
+                    }
+                } else {
+                    self.campaigns
+                        .finish_delivery(
+                            &delivery_id,
+                            "failed",
+                            Some("permanent".into()),
+                            None,
+                            None,
+                            1,
+                            unix_now(),
+                        )
+                        .await
+                        .map_err(ApiError::Internal)?;
+                }
+            }
+        }
+
+        let new_cursor = page.last().cloned();
+        let attempts = camp.fanout_attempts.saturating_add(1);
+        self.campaigns
+            .save_fanout_progress(campaign_id, new_cursor.clone(), now, attempts)
+            .await
+            .map_err(ApiError::Internal)?;
+        Ok(true)
+    }
+
+    /// Drain fan-out synchronously (tests / hosts without a queue).
+    pub async fn run_fanout_until_idle(&self, campaign_id: &str) -> Result<(), ApiError> {
+        loop {
+            if !self.process_fanout_tick(campaign_id).await? {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        Ok(())
+    }
+
     async fn fan_out(
         &self,
         campaign_id: &str,
@@ -435,6 +792,7 @@ impl MessagingService {
         user_ids: &[String],
         now: u64,
     ) -> Result<(), ApiError> {
+        // Legacy sync path used when no job queue is bound.
         for chunk in user_ids.chunks(FANOUT_CHUNK_SIZE) {
             let current = self
                 .campaigns
@@ -452,31 +810,41 @@ impl MessagingService {
             for user_id in chunk {
                 let mut note_id = None;
                 if channels.contains(&Channel::InApp) {
-                    let mut row = InboxRecord::new(user_id, &req.title, &req.body, now);
-                    row.level = req.level.clone();
-                    row.link = req.link.clone();
-                    row.category = req
-                        .category
-                        .unwrap_or(MessageCategory::Announce)
-                        .as_str()
-                        .into();
-                    row.campaign_id = Some(campaign_id.to_string());
-                    row.source_module = Some(crate::MODULE_ID.into());
-                    note_id = Some(row.id.clone());
-                    self.inbox
-                        .create(row.clone())
+                    let row = InboxRecord {
+                        id: deterministic_inbox_id(campaign_id, user_id),
+                        user_id: user_id.clone(),
+                        title: req.title.clone(),
+                        body: req.body.clone(),
+                        level: req.level.clone(),
+                        link: req.link.clone(),
+                        category: req
+                            .category
+                            .unwrap_or(MessageCategory::Announce)
+                            .as_str()
+                            .into(),
+                        campaign_id: Some(campaign_id.to_string()),
+                        source_module: Some(crate::MODULE_ID.into()),
+                        read_at_unix: None,
+                        created_at_unix: now,
+                    };
+                    let inserted = self
+                        .inbox
+                        .create_if_absent(row.clone())
                         .await
                         .map_err(ApiError::Internal)?;
-                    self.hub.publish_notification(
-                        user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "campaign_id": campaign_id,
-                            "unread_hint": true,
-                        }),
-                    );
+                    note_id = Some(row.id.clone());
+                    if inserted {
+                        self.hub.publish_notification(
+                            user_id,
+                            json!({
+                                "id": row.id,
+                                "title": row.title,
+                                "level": row.level,
+                                "campaign_id": campaign_id,
+                                "unread_hint": true,
+                            }),
+                        );
+                    }
                 }
                 for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                     self.deliver_channel(
@@ -623,104 +991,144 @@ impl MessagePublisher for MessagingService {
                 validate_in_app_link(link).map_err(ApiError::Invalid)?;
             }
 
-            if let Some(existing) = self
-                .campaigns
-                .get_by_idempotency_key(key.as_str())
+            let hash = Self::campaign_payload_hash(&req);
+            match self
+                .idempotency
+                .claim(SCOPE_CAMPAIGN, key.as_str(), &hash)
                 .await
                 .map_err(ApiError::Internal)?
             {
-                if Self::payload_matches(&existing, &req) {
-                    return Ok(existing.id);
+                ClaimOutcome::Replay { subject_id } => {
+                    // Legacy backfill (`payload_hash=''`) skips comparison.
+                    return Ok(subject_id);
                 }
-                return Err(ApiError::Conflict(
-                    "Idempotency-Key already used with a different payload".into(),
-                ));
-            }
-
-            let channels = if req.channels.is_empty() {
-                vec![Channel::InApp]
-            } else {
-                req.channels.clone()
-            };
-            let user_ids = self.audience.resolve_user_ids(&req.audience).await?;
-            if user_ids.is_empty() {
-                return Err(ApiError::Invalid("audience resolved to zero users".into()));
-            }
-
-            let now = unix_now();
-            let created_by = ctx.identity.user_id.clone();
-            let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
-                let mut draft = self
-                    .campaigns
-                    .get_campaign(draft_id)
-                    .await
-                    .map_err(ApiError::Internal)?
-                    .ok_or(ApiError::NotFound)?;
-                if draft.status != "draft" {
-                    return Err(ApiError::Conflict(format!(
-                        "campaign {} is {} (expected draft)",
-                        draft_id, draft.status
-                    )));
+                ClaimOutcome::InProgress => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key claim already in progress".into(),
+                    ));
                 }
-                draft.title = req.title.clone();
-                draft.body = req.body.clone();
-                draft.level = req.level.clone();
-                draft.link = req.link.clone();
-                let (kind, aj) = Self::audience_parts(&req.audience);
-                draft.audience_kind = kind;
-                draft.audience_json = aj;
-                draft.channels_json = json!(channels
-                    .iter()
-                    .map(|c| channel_name(*c))
-                    .collect::<Vec<_>>());
-                draft.category = req
-                    .category
-                    .unwrap_or(MessageCategory::Announce)
-                    .as_str()
-                    .into();
-                draft.status = "sending".into();
-                draft.idempotency_key = Some(key.as_str().to_string());
-                let id = draft.id.clone();
-                self.campaigns
-                    .save_campaign(draft)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                id
-            } else {
-                let id = new_campaign_id();
-                let row = Self::build_record(
-                    id.clone(),
-                    &req,
-                    "sending",
-                    created_by,
-                    now,
-                    Some(key.as_str().to_string()),
-                );
-                self.campaigns
-                    .save_campaign(row)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                id
-            };
-
-            self.fan_out(&campaign_id, &req, &channels, &user_ids, now)
-                .await?;
-
-            let mut camp = self
-                .campaigns
-                .get_campaign(&campaign_id)
-                .await
-                .map_err(ApiError::Internal)?
-                .ok_or_else(|| ApiError::Internal("campaign missing after save".into()))?;
-            if camp.status != "cancelled" {
-                camp.status = "sent".into();
-                camp.sent_at_unix = Some(unix_now());
-                self.campaigns
-                    .save_campaign(camp)
-                    .await
-                    .map_err(ApiError::Internal)?;
+                ClaimOutcome::Conflict => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key already used with a different payload".into(),
+                    ));
+                }
+                ClaimOutcome::New => {}
             }
-            Ok(campaign_id)
+
+            let async_path = self.queue.is_some();
+            let result = async {
+                let channels = if req.channels.is_empty() {
+                    vec![Channel::InApp]
+                } else {
+                    req.channels.clone()
+                };
+
+                // Sync path still resolves up-front so empty audiences fail closed
+                // before a durable campaign row is created.
+                let user_ids = if async_path {
+                    Vec::new()
+                } else {
+                    let ids = self.audience.resolve_user_ids(&req.audience).await?;
+                    if ids.is_empty() {
+                        return Err(ApiError::Invalid("audience resolved to zero users".into()));
+                    }
+                    ids
+                };
+
+                let now = unix_now();
+                let created_by = ctx.identity.user_id.clone();
+                let initial_status = if async_path { "queued" } else { "sending" };
+                let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
+                    let mut draft = self
+                        .campaigns
+                        .get_campaign(draft_id)
+                        .await
+                        .map_err(ApiError::Internal)?
+                        .ok_or(ApiError::NotFound)?;
+                    if draft.status != "draft" {
+                        return Err(ApiError::Conflict(format!(
+                            "campaign {} is {} (expected draft)",
+                            draft_id, draft.status
+                        )));
+                    }
+                    draft.title = req.title.clone();
+                    draft.body = req.body.clone();
+                    draft.level = req.level.clone();
+                    draft.link = req.link.clone();
+                    let (kind, aj) = Self::audience_parts(&req.audience);
+                    draft.audience_kind = kind;
+                    draft.audience_json = aj;
+                    draft.channels_json = json!(channels
+                        .iter()
+                        .map(|c| channel_name(*c))
+                        .collect::<Vec<_>>());
+                    draft.category = req
+                        .category
+                        .unwrap_or(MessageCategory::Announce)
+                        .as_str()
+                        .into();
+                    draft.status = initial_status.into();
+                    draft.idempotency_key = Some(key.as_str().to_string());
+                    draft.locale = req.locale.unwrap_or_default().as_str().into();
+                    let id = draft.id.clone();
+                    self.campaigns
+                        .save_campaign(draft)
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    id
+                } else {
+                    let id = new_campaign_id();
+                    let row = Self::build_record(
+                        id.clone(),
+                        &req,
+                        initial_status,
+                        created_by,
+                        now,
+                        Some(key.as_str().to_string()),
+                    );
+                    self.campaigns
+                        .save_campaign(row)
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    id
+                };
+
+                if async_path {
+                    self.enqueue_fanout(&campaign_id, None).await?;
+                } else {
+                    self.fan_out(&campaign_id, &req, &channels, &user_ids, now)
+                        .await?;
+                    let mut camp = self
+                        .campaigns
+                        .get_campaign(&campaign_id)
+                        .await
+                        .map_err(ApiError::Internal)?
+                        .ok_or_else(|| ApiError::Internal("campaign missing after save".into()))?;
+                    if camp.status != "cancelled" {
+                        camp.status = "sent".into();
+                        camp.sent_at_unix = Some(unix_now());
+                        self.campaigns
+                            .save_campaign(camp)
+                            .await
+                            .map_err(ApiError::Internal)?;
+                    }
+                }
+
+                self.idempotency
+                    .commit(SCOPE_CAMPAIGN, key.as_str(), &campaign_id)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                Ok(campaign_id)
+            }
+            .await;
+
+            if result.is_err() {
+                let _ = self
+                    .idempotency
+                    .release(SCOPE_CAMPAIGN, key.as_str())
+                    .await;
+            }
+            result
         })
     }
 

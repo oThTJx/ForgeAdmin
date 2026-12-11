@@ -106,6 +106,7 @@ fn harness_ok() -> NotifyHarness {
         email: Arc::new(support::TestEmailTransport),
         sms: Arc::new(support::TestSmsTransport),
         idempotency: store.clone(),
+        snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
     });
     NotifyHarness { store, svc }
 }
@@ -125,6 +126,7 @@ fn harness_failing_inbox() -> NotifyHarness {
         email: Arc::new(support::TestEmailTransport),
         sms: Arc::new(support::TestSmsTransport),
         idempotency: store.clone(),
+        snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
     });
     NotifyHarness { store, svc }
 }

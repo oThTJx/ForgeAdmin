@@ -30,7 +30,11 @@ pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{
     InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
 };
-pub use publisher::{MessagingService, MessagingServiceDeps, FANOUT_CHUNK_SIZE};
+pub use publisher::{
+    deterministic_delivery_id, deterministic_inbox_id, MessagingService, MessagingServiceDeps,
+    FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
+};
+pub use jobs::JOB_FANOUT;
 pub use routes::{
     protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
     SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
@@ -104,6 +108,10 @@ pub struct SuppressionStoreSlot(pub Arc<dyn SuppressionStore>);
 /// Host-built durable notify/campaign idempotency ledger.
 #[derive(Clone)]
 pub struct IdempotencyStoreSlot(pub Arc<dyn IdempotencyStore>);
+
+/// Host-built frozen recipient snapshot for async fan-out.
+#[derive(Clone)]
+pub struct RecipientSnapshotStoreSlot(pub Arc<dyn RecipientSnapshotStore>);
 
 /// Optional job queue for channel fan-out (inserted by host when available).
 #[derive(Clone)]
@@ -287,7 +295,6 @@ pub struct MessagingModule {
     campaigns: Arc<dyn CampaignStore>,
     #[allow(dead_code)]
     suppressions: Arc<dyn SuppressionStore>,
-    #[allow(dead_code)]
     publisher: Arc<MessagingService>,
     idempotency: Arc<dyn IdempotencyStore>,
     email: Arc<dyn EmailTransport>,
@@ -326,6 +333,7 @@ impl MessagingModule {
             email,
             sms,
             Arc::new(MemoryIdempotencyStore::new()),
+            Arc::new(MemoryRecipientSnapshotStore::new()),
         )
     }
 
@@ -341,6 +349,7 @@ impl MessagingModule {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
         idempotency: Arc<dyn IdempotencyStore>,
+        snapshot: Arc<dyn RecipientSnapshotStore>,
     ) -> Self {
         let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
             inbox: inbox.clone(),
@@ -353,6 +362,7 @@ impl MessagingModule {
             email: email.clone(),
             sms: sms.clone(),
             idempotency: idempotency.clone(),
+            snapshot,
         }));
         Self {
             inbox,
@@ -377,6 +387,7 @@ pub fn build(
     sms: SmsTransportSlot,
     job_queue: JobQueueSlot,
     idempotency: IdempotencyStoreSlot,
+    snapshot: RecipientSnapshotStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(MessagingModule::from_deps(
         inbox.0,
@@ -389,6 +400,7 @@ pub fn build(
         email.0,
         sms.0,
         idempotency.0,
+        snapshot.0,
     )))
 }
 
@@ -428,6 +440,10 @@ impl ContributedModule for MessagingModule {
                         self.sms.clone(),
                     )),
                 );
+                jobs.merge(JobHandlerContribution::single(
+                    jobs::fanout_definition(),
+                    Arc::new(jobs::FanoutJob::new(self.publisher.clone())),
+                ));
                 jobs.merge(JobHandlerContribution::single(
                     jobs::idempotency_gc_definition(),
                     Arc::new(jobs::IdempotencyGcJob::new(self.idempotency.clone())),

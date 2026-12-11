@@ -208,6 +208,9 @@ fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
         idempotency: forge_module_messaging::IdempotencyStoreSlot(Arc::new(
             forge_module_messaging::MemoryIdempotencyStore::new(),
         )),
+        snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(Arc::new(
+            forge_module_messaging::MemoryRecipientSnapshotStore::new(),
+        )),
     }
 }
 

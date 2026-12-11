@@ -1,7 +1,8 @@
-//! Async channel delivery + idempotency GC jobs.
+//! Async channel delivery, fan-out, and idempotency GC jobs.
 
 use crate::campaign::CampaignStore;
 use crate::idempotency::{IdempotencyStore, JOB_IDEMPOTENCY_GC};
+use crate::publisher::MessagingService;
 use forge_jobs::{JobDefinition, JobHandler, JobInvokeContext};
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use serde_json::{json, Value};
@@ -9,6 +10,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const IDEMPOTENCY_RETENTION_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// Async campaign recipient fan-out job name.
+pub const JOB_FANOUT: &str = "messaging.fanout";
 
 fn unix_now() -> u64 {
     SystemTime::now()
@@ -150,6 +154,50 @@ impl JobHandler for DeliverJob {
                     Err(forge_jobs::JobError::Message(e.to_string()))
                 }
             }
+        })
+    }
+}
+
+pub fn fanout_definition() -> JobDefinition {
+    JobDefinition::new(JOB_FANOUT)
+        .permission("messaging.campaign.send")
+        .max_attempts(1)
+        .retryable(false)
+}
+
+pub struct FanoutJob {
+    publisher: Arc<MessagingService>,
+}
+
+impl FanoutJob {
+    pub fn new(publisher: Arc<MessagingService>) -> Self {
+        Self { publisher }
+    }
+}
+
+impl JobHandler for FanoutJob {
+    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> forge_jobs::JobFuture<'a> {
+        Box::pin(async move {
+            let campaign_id = ctx
+                .payload
+                .get("campaign_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| forge_jobs::JobError::Message("campaign_id required".into()))?;
+            let more = self
+                .publisher
+                .process_fanout_tick(campaign_id)
+                .await
+                .map_err(|e| forge_jobs::JobError::Message(e.to_string()))?;
+            if more {
+                self.publisher
+                    .enqueue_fanout_for_job(campaign_id)
+                    .await
+                    .map_err(forge_jobs::JobError::Message)?;
+            }
+            Ok(json!({
+                "campaign_id": campaign_id,
+                "more": more,
+            }))
         })
     }
 }
