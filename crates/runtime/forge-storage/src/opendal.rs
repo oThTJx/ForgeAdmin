@@ -1,6 +1,5 @@
 //! Shared OpenDAL-to-contract adapter.
 
-use bytes::Bytes;
 use forge_contracts::storage::{
     now_unix_ms, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
     ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
@@ -116,7 +115,7 @@ impl ObjectStore for OpendalObjectStore {
                     self.remove_best_effort(&key).await;
                     return Err(ObjectStoreError::TooLarge { max: max_bytes });
                 }
-                if let Err(error) = writer.write(Bytes::from(chunk)).await {
+                if let Err(error) = writer.write(chunk).await {
                     let _ = writer.abort().await;
                     self.remove_best_effort(&key).await;
                     return Err(map_opendal_error(error));
