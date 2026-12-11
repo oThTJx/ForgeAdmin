@@ -1,11 +1,14 @@
-use forge_contracts::storage::ObjectStoreError;
+use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError};
 use forge_storage_s3::{S3AddressingStyle, S3Config, S3CredentialMode, S3ObjectStore};
+use std::time::Duration;
 
 fn static_config(style: S3AddressingStyle, endpoint: &str) -> S3Config {
     S3Config {
         bucket: "forge-test".into(),
         region: "auto".into(),
         endpoint: Some(endpoint.into()),
+        public_endpoint: None,
+        direct_upload: true,
         prefix: "objects".into(),
         addressing_style: style,
         allow_http: endpoint.starts_with("http://"),
@@ -80,4 +83,65 @@ fn fingerprint_changes_with_identity_not_secrets() {
         S3ObjectStore::fingerprint(&base),
         S3ObjectStore::fingerprint(&moved)
     );
+
+    let mut with_public = base.clone();
+    with_public.public_endpoint = Some("https://cdn.example.com".into());
+    with_public.direct_upload = false;
+    assert_eq!(
+        S3ObjectStore::fingerprint(&base),
+        S3ObjectStore::fingerprint(&with_public)
+    );
+}
+
+#[tokio::test]
+async fn s3_presigned_put_binds_content_type() {
+    let store =
+        S3ObjectStore::connect(static_config(S3AddressingStyle::Path, "https://s3.example.com"))
+            .unwrap();
+    let signed = store
+        .presign_put(
+            &ObjectKey::new("objects/a.png").unwrap(),
+            "image/png",
+            Duration::from_secs(600),
+        )
+        .await
+        .unwrap();
+    assert!(signed.url.contains("X-Amz-Signature="));
+    assert_eq!(signed.method, "PUT");
+    assert_eq!(
+        signed.headers.get("content-type").map(String::as_str),
+        Some("image/png")
+    );
+}
+
+#[tokio::test]
+async fn s3_direct_upload_disabled_is_unsupported() {
+    let mut config = static_config(S3AddressingStyle::Path, "https://s3.example.com");
+    config.direct_upload = false;
+    let store = S3ObjectStore::connect(config).unwrap();
+    let err = store
+        .presign_put(
+            &ObjectKey::new("objects/a.png").unwrap(),
+            "image/png",
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ObjectStoreError::Unsupported(_)));
+}
+
+#[tokio::test]
+async fn s3_public_endpoint_is_used_for_presign() {
+    let mut config = static_config(S3AddressingStyle::Path, "https://internal.example.com");
+    config.public_endpoint = Some("https://cdn.example.com".into());
+    let store = S3ObjectStore::connect(config).unwrap();
+    let signed = store
+        .presign_put(
+            &ObjectKey::new("objects/a.png").unwrap(),
+            "image/png",
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    assert!(signed.url.starts_with("https://cdn.example.com"));
 }

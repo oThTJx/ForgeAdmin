@@ -137,6 +137,8 @@ pub async fn build_s3_from_vault(
         bucket,
         region,
         endpoint,
+        public_endpoint: None,
+        direct_upload: false,
         prefix,
         addressing_style,
         allow_http,

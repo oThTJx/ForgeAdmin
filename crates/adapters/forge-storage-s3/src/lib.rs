@@ -2,13 +2,14 @@
 
 use forge_contracts::storage::{
     ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore,
-    ObjectStoreError, ObjectStoreFuture, PutObject,
+    ObjectStoreError, ObjectStoreFuture, PresignedUpload, PutObject,
 };
 use forge_storage::{map_opendal_error, OpendalObjectStore};
 use opendal::services::S3;
 use opendal::Operator;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum S3AddressingStyle {
@@ -37,6 +38,8 @@ pub struct S3Config {
     pub bucket: String,
     pub region: String,
     pub endpoint: Option<String>,
+    pub public_endpoint: Option<String>,
+    pub direct_upload: bool,
     pub prefix: String,
     pub addressing_style: S3AddressingStyle,
     pub allow_http: bool,
@@ -49,6 +52,26 @@ pub struct S3Config {
 }
 
 impl S3Config {
+    fn validate_endpoint(endpoint: &str, allow_http: bool, label: &str) -> Result<(), ObjectStoreError> {
+        let endpoint = endpoint.trim();
+        if endpoint.is_empty() {
+            return Err(ObjectStoreError::Invalid(format!(
+                "{label} must not be empty"
+            )));
+        }
+        if endpoint.starts_with("http://") && !allow_http {
+            return Err(ObjectStoreError::Invalid(format!(
+                "plaintext {label} requires allow_http=true"
+            )));
+        }
+        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+            return Err(ObjectStoreError::Invalid(format!(
+                "{label} must use http:// or https://"
+            )));
+        }
+        Ok(())
+    }
+
     fn validate(&self) -> Result<(), ObjectStoreError> {
         if self.bucket.trim().is_empty() {
             return Err(ObjectStoreError::Invalid("S3 bucket is required".into()));
@@ -57,22 +80,10 @@ impl S3Config {
             return Err(ObjectStoreError::Invalid("S3 region is required".into()));
         }
         if let Some(endpoint) = self.endpoint.as_deref() {
-            let endpoint = endpoint.trim();
-            if endpoint.is_empty() {
-                return Err(ObjectStoreError::Invalid(
-                    "S3 endpoint must not be empty".into(),
-                ));
-            }
-            if endpoint.starts_with("http://") && !self.allow_http {
-                return Err(ObjectStoreError::Invalid(
-                    "plaintext S3 endpoint requires allow_http=true".into(),
-                ));
-            }
-            if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
-                return Err(ObjectStoreError::Invalid(
-                    "S3 endpoint must use http:// or https://".into(),
-                ));
-            }
+            Self::validate_endpoint(endpoint, self.allow_http, "S3 endpoint")?;
+        }
+        if let Some(endpoint) = self.public_endpoint.as_deref() {
+            Self::validate_endpoint(endpoint, self.allow_http, "S3 public_endpoint")?;
         }
         match self.credential_mode {
             S3CredentialMode::Ambient => {}
@@ -113,8 +124,45 @@ impl S3Config {
     }
 }
 
+fn build_operator(config: &S3Config, endpoint: Option<&str>) -> Result<Operator, ObjectStoreError> {
+    let mut builder = S3::default()
+        .bucket(config.bucket.trim())
+        .region(config.region.trim())
+        .root(config.prefix.trim_matches('/'));
+    if let Some(endpoint) = endpoint {
+        builder = builder.endpoint(endpoint.trim().trim_end_matches('/'));
+    }
+    if config.addressing_style == S3AddressingStyle::VirtualHost {
+        builder = builder.enable_virtual_host_style();
+    }
+    match config.credential_mode {
+        S3CredentialMode::Ambient => {}
+        S3CredentialMode::Static | S3CredentialMode::AssumeRole => {
+            if let (Some(access_key), Some(secret_key)) = (
+                config.access_key_id.as_deref(),
+                config.secret_access_key.as_deref(),
+            ) {
+                builder = builder
+                    .access_key_id(access_key)
+                    .secret_access_key(secret_key);
+                if let Some(token) = config.session_token.as_deref() {
+                    builder = builder.session_token(token);
+                }
+            }
+        }
+    }
+    if config.credential_mode == S3CredentialMode::AssumeRole {
+        builder = builder.role_arn(config.role_arn.as_deref().unwrap_or_default());
+        if let Some(external_id) = config.external_id.as_deref() {
+            builder = builder.external_id(external_id);
+        }
+    }
+    Ok(Operator::new(builder).map_err(map_opendal_error)?.finish())
+}
+
 pub struct S3ObjectStore {
     inner: OpendalObjectStore,
+    presign_inner: Option<OpendalObjectStore>,
 }
 
 impl S3ObjectStore {
@@ -124,41 +172,23 @@ impl S3ObjectStore {
             provider: "s3".into(),
             fingerprint: Self::fingerprint(&config),
         };
-        let mut builder = S3::default()
-            .bucket(config.bucket.trim())
-            .region(config.region.trim())
-            .root(config.prefix.trim_matches('/'));
-        if let Some(endpoint) = config.endpoint.as_deref() {
-            builder = builder.endpoint(endpoint.trim().trim_end_matches('/'));
-        }
-        if config.addressing_style == S3AddressingStyle::VirtualHost {
-            builder = builder.enable_virtual_host_style();
-        }
-        match config.credential_mode {
-            S3CredentialMode::Ambient => {}
-            S3CredentialMode::Static | S3CredentialMode::AssumeRole => {
-                if let (Some(access_key), Some(secret_key)) = (
-                    config.access_key_id.as_deref(),
-                    config.secret_access_key.as_deref(),
-                ) {
-                    builder = builder
-                        .access_key_id(access_key)
-                        .secret_access_key(secret_key);
-                    if let Some(token) = config.session_token.as_deref() {
-                        builder = builder.session_token(token);
-                    }
-                }
-            }
-        }
-        if config.credential_mode == S3CredentialMode::AssumeRole {
-            builder = builder.role_arn(config.role_arn.as_deref().unwrap_or_default());
-            if let Some(external_id) = config.external_id.as_deref() {
-                builder = builder.external_id(external_id);
-            }
-        }
-        let operator = Operator::new(builder).map_err(map_opendal_error)?.finish();
+        let operator = build_operator(&config, config.endpoint.as_deref())?;
+        let inner = OpendalObjectStore::new(operator, backend.clone());
+        let presign_inner = if config.direct_upload {
+            let endpoint = config
+                .public_endpoint
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .or(config.endpoint.as_deref());
+            let operator = build_operator(&config, endpoint)?;
+            Some(OpendalObjectStore::new(operator, backend))
+        } else {
+            None
+        };
         Ok(Self {
-            inner: OpendalObjectStore::new(operator, backend),
+            inner,
+            presign_inner,
         })
     }
 
@@ -205,5 +235,28 @@ impl ObjectStore for S3ObjectStore {
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         self.inner.delete(key)
+    }
+
+    fn presign_put<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        content_type: &'a str,
+        expires: Duration,
+    ) -> ObjectStoreFuture<'a, PresignedUpload> {
+        Box::pin(async move {
+            let Some(presign) = self.presign_inner.as_ref() else {
+                return Err(ObjectStoreError::Unsupported("presign_put".into()));
+            };
+            presign.presign_put(key, content_type, expires).await
+        })
+    }
+
+    fn open_range<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        start: u64,
+        end_inclusive: u64,
+    ) -> ObjectStoreFuture<'a, ObjectRead> {
+        self.inner.open_range(key, start, end_inclusive)
     }
 }
