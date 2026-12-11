@@ -97,6 +97,8 @@ const common = {
       upload: "Upload",
       chat: "Use assistant",
       share: "Share",
+      send: "Send",
+      test_send: "Test send",
     },
     scope: {
       all: "All records",

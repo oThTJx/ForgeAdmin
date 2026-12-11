@@ -66,7 +66,23 @@ describe("MessagingCampaignsPage", () => {
     listCampaigns.mockClear();
     sendCampaign.mockClear();
     channelMocks.channels.mockReset().mockResolvedValue({
-      data: { in_app: true, email: true, sms: true, log: true },
+      data: {
+        in_app: {
+          configured: true,
+          supports_transactional: true,
+          supports_marketing: true,
+        },
+        email: {
+          configured: true,
+          supports_transactional: true,
+          supports_marketing: true,
+        },
+        sms: {
+          configured: true,
+          supports_transactional: true,
+          supports_marketing: true,
+        },
+      },
     });
     channelMocks.suppressions.mockReset().mockResolvedValue({
       data: [],

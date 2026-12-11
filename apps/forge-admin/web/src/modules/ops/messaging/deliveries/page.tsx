@@ -18,12 +18,13 @@ import { useAsyncResource } from "@/runtime/use-async-resource";
 
 type DeliveryRow = MessagingDeliveryRow;
 
-const STATUS_VALUES = ["pending", "sent", "failed", "skipped"] as const;
+const STATUS_VALUES = ["pending", "sent", "failed", "skipped", "uncertain"] as const;
 const STATUS_COLOR: Record<string, string> = {
   pending: "processing",
   sent: "success",
   failed: "error",
   skipped: "warning",
+  uncertain: "orange",
 };
 
 export default function MessagingDeliveriesPage() {
@@ -139,7 +140,10 @@ export default function MessagingDeliveriesPage() {
 
   const retrySelected = () => {
     const ids = rows
-      .filter((row) => row.status === "failed" && selected.includes(row.id))
+      .filter(
+        (row) =>
+          (row.status === "failed" || row.status === "uncertain") && selected.includes(row.id),
+      )
       .map((row) => row.id);
     if (!ids.length) {
       message.info(t("messaging.retryNoneSelected"));
@@ -239,6 +243,7 @@ export default function MessagingDeliveriesPage() {
           <Statistic title={t("messaging.statFailed")} value={stats?.failed ?? 0} />
           <Statistic title={t("messaging.statPending")} value={stats?.pending ?? 0} />
           <Statistic title={t("messaging.statSkipped")} value={stats?.skipped ?? 0} />
+          <Statistic title={t("messaging.statUncertain")} value={stats?.uncertain ?? 0} />
         </div>
         <Table<DeliveryRow>
           className="fa-protable"
@@ -333,7 +338,7 @@ export default function MessagingDeliveriesPage() {
               key: "ops",
               width: 90,
               render: (_: unknown, row) =>
-                allowRetry && row.status === "failed" ? (
+                allowRetry && (row.status === "failed" || row.status === "uncertain") ? (
                   <Button type="link" size="small" onClick={() => void retryIds([row.id])}>
                     {t("messaging.retry")}
                   </Button>

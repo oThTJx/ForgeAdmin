@@ -62,6 +62,7 @@ const RESOURCE_COMPONENT_MAP = {
   "messaging.inbox": "ops.messaging.inbox",
   "messaging.campaigns": "ops.messaging.campaigns",
   "messaging.deliveries": null, // embedded under campaigns for now
+  "messaging.templates": "ops.messaging.templates",
   ai_connection: "system.infra.ai.connections",
   ai_model: "system.infra.ai.models",
   ai_route: "system.infra.ai.routes",
@@ -123,6 +124,7 @@ const PAGE_OPENAPI_PREFIXES = {
   "ops.messaging.inbox": ["/admin/messaging/inbox"],
   "ops.messaging.campaigns": ["/admin/messaging/campaigns"],
   "ops.messaging.deliveries": ["/admin/messaging/deliveries"],
+  "ops.messaging.templates": ["/admin/messaging/templates"],
   "ops.assistant": [
     "/admin/assistant/conversations/{conversation_id}/turns",
     "/admin/assistant/conversations/{conversation_id}",

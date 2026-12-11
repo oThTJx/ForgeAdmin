@@ -241,6 +241,10 @@ export const dictTypesResource = lazyResource("system.dict_types");
 export const dictItemsResource = lazyResource("system.dict_items");
 export const paramsResource = lazyResource("system.params");
 export const ordersResource = lazyResource("biz.orders", "orders");
+export const messagingTemplatesResource = lazyResource(
+  "ops.messaging.templates",
+  "messaging.templates",
+);
 export const crmCustomersResource = lazyResource(
   "biz.crm.customers",
   "customers",

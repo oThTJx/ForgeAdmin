@@ -26,6 +26,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
   "ops.messaging.inbox",
+  "ops.messaging.templates",
   "ops.runs",
   "profile",
   "system.depts",

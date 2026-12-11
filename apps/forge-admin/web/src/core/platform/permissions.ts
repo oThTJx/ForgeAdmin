@@ -32,6 +32,8 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
   "messaging.inbox": "messaging.inboxTitle",
   "messaging.campaign": "messaging.campaignsTitle",
   "messaging.delivery": "messaging.campaignsTitle",
+  "messaging.template": "messaging.templatesTitle",
+  "messaging.optout": "messaging.suppressionsTitle",
   storage: "files.title",
   "storage.policies": "storagePolicy.pageTitle",
   task: "jobs.title",
@@ -59,6 +61,8 @@ const ACTION_LABEL_KEYS: Record<string, string> = {
   upload: "permissions.actions.upload",
   chat: "permissions.actions.chat",
   share: "permissions.actions.share",
+  test_send: "permissions.actions.test_send",
+  send: "permissions.actions.send",
 };
 
 function humanize(value: string): string {

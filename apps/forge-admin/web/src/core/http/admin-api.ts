@@ -57,6 +57,21 @@ export type MessagingDeliveryStats = {
   sent: number;
   failed: number;
   skipped: number;
+  uncertain?: number;
+};
+
+export type MessagingChannelCapability = {
+  configured: boolean;
+  driver?: string;
+  reason?: string | null;
+  supports_transactional?: boolean;
+  supports_marketing?: boolean;
+};
+
+export type MessagingChannelCapabilities = {
+  in_app: MessagingChannelCapability;
+  email: MessagingChannelCapability;
+  sms: MessagingChannelCapability;
 };
 
 export type MessagingCampaignRow = {
@@ -66,6 +81,7 @@ export type MessagingCampaignRow = {
   level: string;
   link?: string | null;
   category?: string;
+  locale?: string;
   status: string;
   audience_kind: string;
   audience_json?: { ids?: string[] };
@@ -243,14 +259,25 @@ export function createAdminApi(client: AdminApiHttpClient) {
         {},
       ),
     messagingChannels: () =>
-      client.get<{
-        data: {
-          in_app: boolean;
-          email: boolean;
-          sms: boolean;
-          sms_disabled_reason?: string | null;
-        };
-      }>("/admin/messaging/channels"),
+      client.get<{ data: MessagingChannelCapabilities }>("/admin/messaging/channels"),
+    previewMessagingTemplate: (
+      id: string,
+      body: { variables?: Record<string, string> },
+    ) =>
+      client.post<{
+        subject?: string | null;
+        text: string;
+        html?: string | null;
+        sms_mapping?: unknown;
+      }>(`/admin/messaging/templates/${encodeURIComponent(id)}/preview`, body),
+    testSendMessagingTemplate: (
+      id: string,
+      body: { destination: string; variables?: Record<string, string> },
+    ) =>
+      client.post<{ ok: boolean }>(
+        `/admin/messaging/templates/${encodeURIComponent(id)}/test-send`,
+        body,
+      ),
     messagingCampaigns: (
       query: { start?: number; limit?: number; status?: string; q?: string } = {},
     ) => {
@@ -273,6 +300,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       level?: string;
       link?: string;
       category?: string;
+      locale?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
@@ -287,6 +315,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       level?: string;
       link?: string;
       category?: string;
+      locale?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
@@ -301,6 +330,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       level?: string;
       link?: string;
       category?: string;
+      locale?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
