@@ -558,10 +558,13 @@ async fn fixture_refund_service(
 
 #[tokio::test]
 async fn refund_notification_applies_success() {
-    let (store, service) =
-        fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
+    let (store, service) = fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
     service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-1"),
+        )
         .await
         .unwrap();
     let refund = store
@@ -583,10 +586,13 @@ async fn refund_notification_applies_success() {
 
 #[tokio::test]
 async fn refund_notification_is_idempotent() {
-    let (store, service) =
-        fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
+    let (store, service) = fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
     service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-1"),
+        )
         .await
         .unwrap();
     let first = store
@@ -596,7 +602,11 @@ async fn refund_notification_is_idempotent() {
         .unwrap()
         .updated_at_unix;
     service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-2"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-2"),
+        )
         .await
         .unwrap();
     let second = store
@@ -612,7 +622,11 @@ async fn refund_notification_is_idempotent() {
 async fn refund_notification_for_other_binding_is_rejected() {
     let (_, service) = fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
     let err = service
-        .handle_refund("wechat", "bind-public-2", notification_with_id("refund-evt-1"))
+        .handle_refund(
+            "wechat",
+            "bind-public-2",
+            notification_with_id("refund-evt-1"),
+        )
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_NOT_FOUND");
@@ -620,8 +634,7 @@ async fn refund_notification_for_other_binding_is_rejected() {
 
 #[tokio::test]
 async fn refund_notification_amount_mismatch_is_rejected() {
-    let (store, _service) =
-        fixture_refund_service("SUCCESS", 50, PaymentAttemptStatus::Paid).await;
+    let (store, _service) = fixture_refund_service("SUCCESS", 50, PaymentAttemptStatus::Paid).await;
     // Override verifier amount via a second service would be heavy; mutate refund and use
     // a verifier that reports 99 against local 50.
     let integration_snapshot = integration_fixture();
@@ -672,7 +685,11 @@ async fn refund_notification_amount_mismatch_is_rejected() {
         Arc::new(SequentialIds(AtomicU64::new(10))),
     );
     let err = service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-1"),
+        )
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
@@ -692,7 +709,11 @@ async fn refund_abnormal_then_success_recovers() {
     let (store, service) =
         fixture_refund_service("ABNORMAL", 100, PaymentAttemptStatus::Paid).await;
     service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-1"),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -703,6 +724,10 @@ async fn refund_abnormal_then_success_recovers() {
             .unwrap()
             .status,
         PaymentRefundStatus::Failed
+    );
+    assert!(
+        !store.outbox_events().await.is_empty(),
+        "ABNORMAL must enqueue a refund reconcile job"
     );
 
     let integration_snapshot = integration_fixture();
@@ -753,7 +778,11 @@ async fn refund_abnormal_then_success_recovers() {
         Arc::new(SequentialIds(AtomicU64::new(20))),
     );
     service
-        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-2"))
+        .handle_refund(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("refund-evt-2"),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -795,28 +824,46 @@ async fn late_callback_for_expired_attempt_is_rejected() {
         notification.status,
         forge_module_payment_api::PaymentNotificationStatus::Rejected
     );
+    assert_eq!(
+        notification.error_code.as_deref(),
+        Some("PAYMENT_LATE_CALLBACK")
+    );
 }
 
 #[tokio::test]
 async fn callback_is_rate_limited_by_binding() {
     let (store, service) = fixture_service("mch-1").await;
     let service = service
-        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(FixedClock))))
+        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(
+            FixedClock,
+        ))))
         .with_rate_limits(PaymentRateLimits {
             create_per_minute: 10,
             refund_per_minute: 5,
             webhook_per_minute: 2,
         });
     service
-        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-1"))
+        .handle(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("evt-rate-1"),
+        )
         .await
         .unwrap();
     // Second call is a duplicate event path after first settle — still counts as a hit.
     let _ = service
-        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-2"))
+        .handle(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("evt-rate-2"),
+        )
         .await;
     let err = service
-        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-3"))
+        .handle(
+            "wechat",
+            "bind-public-1",
+            notification_with_id("evt-rate-3"),
+        )
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_RATE_LIMITED");

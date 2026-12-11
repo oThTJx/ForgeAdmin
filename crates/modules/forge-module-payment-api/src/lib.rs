@@ -17,9 +17,9 @@ pub use adapter::{
 };
 pub use error::{PaymentError, PaymentFuture};
 pub use service::{
-    CreateRefundInput, PayableResolver, PayableResolverRegistry, PaymentOperatorService,
-    PaymentRefundView, PaymentService, PaymentSettlementSink, SettlementOutcome,
-    SettlementSinkRegistry,
+    CreateRefundInput, OperatorRefundOutcome, PayableResolver, PayableResolverRegistry,
+    PaymentOperatorService, PaymentRefundView, PaymentService, PaymentSettlementSink,
+    SettlementOutcome, SettlementSinkRegistry,
 };
 pub use types::{
     AppParams, ClientContext, ClientType, CreatePaymentInput, JsapiParams, PayableRef,

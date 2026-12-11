@@ -214,7 +214,7 @@ impl DefaultPaymentService {
         tenant_id: &str,
         owner: Option<&PaymentPrincipal>,
         input: CreateRefundInput,
-    ) -> Result<crate::PaymentRefundRecord, PaymentError> {
+    ) -> Result<(crate::PaymentRefundRecord, bool), PaymentError> {
         if input.idempotency_key.trim().is_empty() {
             return Err(PaymentError::InvalidRequest(
                 "refund idempotency_key required".into(),
@@ -265,7 +265,7 @@ impl DefaultPaymentService {
                 ));
             }
             forge_web_axum::record_domain_event("payment_refund", "replayed");
-            return Ok(existing);
+            return Ok((existing, true));
         }
         if !matches!(
             attempt.status,
@@ -283,12 +283,7 @@ impl DefaultPaymentService {
             .await
             .map_err(PaymentError::Internal)?
             .into_iter()
-            .filter(|refund| {
-                !matches!(
-                    refund.status,
-                    PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
-                )
-            })
+            .filter(crate::store::refund_reserves_capacity)
             .map(|refund| refund.amount_minor)
             .sum();
         if input.amount_minor <= 0
@@ -332,13 +327,17 @@ impl DefaultPaymentService {
             .map_err(|error| {
                 if error.contains("PAYMENT_IDEMPOTENCY_CONFLICT") {
                     PaymentError::Conflict(error)
+                } else if error.contains("PAYMENT_AMOUNT_MISMATCH") {
+                    PaymentError::AmountMismatch(error)
+                } else if error.contains("PAYMENT_STATE_CONFLICT") {
+                    PaymentError::Conflict(error)
                 } else {
                     PaymentError::Internal(error)
                 }
             })?;
         if created.id != refund.id {
             forge_web_axum::record_domain_event("payment_refund", "replayed");
-            return Ok(created);
+            return Ok((created, true));
         }
         let result = method_runtime
             .adapter
@@ -359,7 +358,8 @@ impl DefaultPaymentService {
         let mut result_error = None;
         match result {
             Ok(result) => {
-                if result.amount_minor != updated.amount_minor || result.currency != updated.currency
+                if result.amount_minor != updated.amount_minor
+                    || result.currency != updated.currency
                 {
                     updated.status = PaymentRefundStatus::Failed;
                     updated.failure_code = Some("PAYMENT_AMOUNT_MISMATCH".into());
@@ -412,7 +412,7 @@ impl DefaultPaymentService {
         if let Some(error) = result_error {
             return Err(error);
         }
-        Ok(updated)
+        Ok((updated, false))
     }
 
     fn refund_request_hash(input: &CreateRefundInput) -> Result<String, PaymentError> {
@@ -667,7 +667,7 @@ impl PaymentService for DefaultPaymentService {
                                 Some("PAYMENT_AMOUNT_MISMATCH"),
                                 Some("provider result amount mismatch"),
                                 self.clock.now_unix(),
-                            None,
+                                None,
                             )
                             .await;
                         return Err(PaymentError::AmountMismatch(
@@ -890,7 +890,7 @@ impl PaymentService for DefaultPaymentService {
         input: CreateRefundInput,
     ) -> PaymentFuture<'a, PaymentRefundView> {
         Box::pin(async move {
-            let refund = self
+            let (refund, _) = self
                 .refund_inner(&principal.tenant_id, Some(principal), input)
                 .await?;
             Ok(Self::refund_view(refund))
@@ -966,6 +966,10 @@ impl PaymentService for DefaultPaymentService {
             let mut updated = refund;
             updated.status = result.status;
             updated.provider_refund_id = result.provider_refund_id;
+            if updated.status == PaymentRefundStatus::Succeeded {
+                updated.failure_code = None;
+                updated.failure_message = None;
+            }
             updated.updated_at_unix = self.clock.now_unix();
             let updated = self
                 .store
@@ -998,10 +1002,13 @@ impl PaymentOperatorService for DefaultPaymentService {
         &'a self,
         tenant_id: &'a str,
         input: CreateRefundInput,
-    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+    ) -> PaymentFuture<'a, forge_module_payment_api::OperatorRefundOutcome> {
         Box::pin(async move {
-            let refund = self.refund_inner(tenant_id, None, input).await?;
-            Ok(Self::refund_detail_from(refund))
+            let (refund, replayed) = self.refund_inner(tenant_id, None, input).await?;
+            Ok(forge_module_payment_api::OperatorRefundOutcome {
+                refund: Self::refund_detail_from(refund),
+                replayed,
+            })
         })
     }
 
@@ -1040,7 +1047,9 @@ fn reconcile_enqueue_event(attempt: &PaymentAttemptRecord) -> Result<EventEnvelo
     .map_err(|error| PaymentError::Internal(error.to_string()))
 }
 
-fn refund_enqueue_event(refund: &crate::PaymentRefundRecord) -> Result<EventEnvelope, PaymentError> {
+pub(crate) fn refund_enqueue_event(
+    refund: &crate::PaymentRefundRecord,
+) -> Result<EventEnvelope, PaymentError> {
     enqueue_requested_event(JobEnqueueRequest {
         name: crate::JOB_PAYMENT_REFUND.into(),
         payload: serde_json::json!({

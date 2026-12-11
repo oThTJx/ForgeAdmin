@@ -5,12 +5,7 @@ use std::sync::{Arc, Mutex};
 
 pub trait PaymentRateLimiter: Send + Sync {
     /// Returns true when the hit is allowed; false when the window is exhausted.
-    fn hit<'a>(
-        &'a self,
-        key: &'a str,
-        limit: u32,
-        window_secs: u64,
-    ) -> PaymentFuture<'a, bool>;
+    fn hit<'a>(&'a self, key: &'a str, limit: u32, window_secs: u64) -> PaymentFuture<'a, bool>;
 
     /// Deletes rows whose window started before the cutoff. Bounded by `limit`.
     fn prune_before<'a>(&'a self, cutoff_unix: u64, limit: u64) -> PaymentFuture<'a, u64>;
@@ -49,12 +44,7 @@ impl MemoryPaymentRateLimiter {
 }
 
 impl PaymentRateLimiter for MemoryPaymentRateLimiter {
-    fn hit<'a>(
-        &'a self,
-        key: &'a str,
-        limit: u32,
-        window_secs: u64,
-    ) -> PaymentFuture<'a, bool> {
+    fn hit<'a>(&'a self, key: &'a str, limit: u32, window_secs: u64) -> PaymentFuture<'a, bool> {
         Box::pin(async move {
             let now = self.clock.now_unix();
             let mut guard = self

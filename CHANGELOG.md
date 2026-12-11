@@ -61,6 +61,16 @@
   Full executable matrix remains open. Durable `/admin/runs` stays on RunKind
   executors (not `invoke_capability_tool`).
 
+### Fixed
+
+- Payment refunds: an ABNORMAL WeChat refund keeps its amount reservation until
+  SUCCESS/CLOSED, so a late SUCCESS cannot over-refund; succeeded totals are
+  guarded at the store boundary. Late paid callbacks now record
+  `payment_callback/rejected` with `PAYMENT_LATE_CALLBACK`; refund mismatches
+  emit `payment_refund/rejected`; signature failures emit
+  `payment_callback/verify_failed`; operator refunds audit
+  `idempotency_key`/`reason` and skip the audit row on idempotent replay.
+
 ### Changed
 
 - Upload policies are Admin-managed (global boundary + named purpose policies,

@@ -131,10 +131,12 @@ impl PaymentReconciler {
             Err(error) => return Err(error),
         };
         validate_provider_result(&attempt, &provider)?;
-        if matches!(provider.status, PaymentStatus::Pending | PaymentStatus::Unknown)
-            && attempt
-                .expires_at_unix
-                .is_some_and(|expires| now >= expires)
+        if matches!(
+            provider.status,
+            PaymentStatus::Pending | PaymentStatus::Unknown
+        ) && attempt
+            .expires_at_unix
+            .is_some_and(|expires| now >= expires)
         {
             if !method.adapter.capabilities().close_order {
                 return Err(PaymentError::UnsupportedCapability(
@@ -201,17 +203,11 @@ impl PaymentReconciler {
             })?;
             let event =
                 settlement_event(&attempt, &method, provider_trade_no, &provider.trade_state);
-            let enqueue = crate::settlement_job_enqueue_event(&event)
-                .map_err(PaymentError::Internal)?;
+            let enqueue =
+                crate::settlement_job_enqueue_event(&event).map_err(PaymentError::Internal)?;
             match self
                 .store
-                .settle_attempt_from_query(
-                    tenant_id,
-                    transition,
-                    provider_trade_no,
-                    event,
-                    enqueue,
-                )
+                .settle_attempt_from_query(tenant_id, transition, provider_trade_no, event, enqueue)
                 .await
             {
                 Ok(attempt) => attempt,
@@ -260,9 +256,7 @@ impl PaymentReconciler {
             .ok_or(PaymentError::NotFound)?;
         if matches!(
             refund.status,
-            PaymentRefundStatus::Succeeded
-                | PaymentRefundStatus::Failed
-                | PaymentRefundStatus::Closed
+            PaymentRefundStatus::Succeeded | PaymentRefundStatus::Closed
         ) {
             return Ok(refund);
         }
@@ -304,6 +298,10 @@ impl PaymentReconciler {
         let mut updated = refund.clone();
         updated.status = result.status;
         updated.provider_refund_id = result.provider_refund_id;
+        if updated.status == PaymentRefundStatus::Succeeded {
+            updated.failure_code = None;
+            updated.failure_message = None;
+        }
         updated.updated_at_unix = self.clock.now_unix();
         self.store
             .apply_refund_result(updated, refund.status, None)

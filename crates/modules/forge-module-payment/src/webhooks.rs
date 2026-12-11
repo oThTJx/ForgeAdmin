@@ -51,7 +51,11 @@ impl PaymentWebhookService {
         self
     }
 
-    async fn check_webhook_rate(&self, provider: &str, binding_id: &str) -> Result<(), PaymentError> {
+    async fn check_webhook_rate(
+        &self,
+        provider: &str,
+        binding_id: &str,
+    ) -> Result<(), PaymentError> {
         let Some(limiter) = &self.rate_limiter else {
             return Ok(());
         };
@@ -103,6 +107,7 @@ impl PaymentWebhookService {
             Ok(verified) => verified,
             Err(error) => {
                 record_domain_failure(DOMAIN_WEBHOOK);
+                forge_web_axum::record_domain_event("payment_callback", "verify_failed");
                 return Err(error);
             }
         };
@@ -242,7 +247,7 @@ impl PaymentWebhookService {
                     &verified,
                     PaymentNotificationStatus::Rejected,
                     &payload_sha256,
-                    Some("PAYMENT_PROVIDER_REJECTED"),
+                    Some("PAYMENT_LATE_CALLBACK"),
                     Some("attempt already expired"),
                     None,
                 )
@@ -251,6 +256,7 @@ impl PaymentWebhookService {
                 return Err(PaymentError::Conflict("attempt is not payable".into()));
             }
             status => {
+                forge_web_axum::record_domain_event("payment_callback", "rejected");
                 return Err(PaymentError::Conflict(format!(
                     "attempt is not payable in status {status:?}"
                 )));
@@ -287,6 +293,7 @@ impl PaymentWebhookService {
             Some((transition, event)),
         )
         .await?;
+        forge_web_axum::record_domain_event("payment_callback", "accepted");
         Ok(())
     }
 
@@ -322,6 +329,7 @@ impl PaymentWebhookService {
             Ok(verified) => verified,
             Err(error) => {
                 record_domain_failure(DOMAIN_WEBHOOK);
+                forge_web_axum::record_domain_event("payment_callback", "verify_failed");
                 return Err(error);
             }
         };
@@ -345,9 +353,11 @@ impl PaymentWebhookService {
             || verified.currency != attempt.currency
             || verified.total_amount_minor != attempt.amount_minor
         {
+            forge_web_axum::record_domain_event("payment_refund", "rejected");
             return Err(PaymentError::NotFound);
         }
         if verified.amount_minor != refund.amount_minor || verified.currency != refund.currency {
+            forge_web_axum::record_domain_event("payment_refund", "rejected");
             return Err(PaymentError::AmountMismatch(
                 "refund notification amount or currency mismatch".into(),
             ));
@@ -390,7 +400,8 @@ impl PaymentWebhookService {
                 refund.status.as_str()
             )));
         }
-        if refund.status == PaymentRefundStatus::Failed && mapped != PaymentRefundStatus::Succeeded {
+        if refund.status == PaymentRefundStatus::Failed && mapped != PaymentRefundStatus::Succeeded
+        {
             forge_web_axum::record_domain_event("payment_refund", "stale");
             return Ok(());
         }
@@ -401,16 +412,22 @@ impl PaymentWebhookService {
         if mapped == PaymentRefundStatus::Failed {
             updated.failure_code = Some("PAYMENT_REFUND_ABNORMAL".into());
             updated.failure_message = Some("provider reported ABNORMAL refund".into());
-        } else if mapped == PaymentRefundStatus::Succeeded {
+        } else if matches!(
+            mapped,
+            PaymentRefundStatus::Succeeded | PaymentRefundStatus::Closed
+        ) {
             updated.failure_code = None;
             updated.failure_message = None;
         }
         updated.updated_at_unix = self.clock.now_unix();
+        let enqueue = (mapped == PaymentRefundStatus::Failed)
+            .then(|| crate::service::refund_enqueue_event(&updated))
+            .transpose()?;
         let refund_id = updated.id.clone();
         let tenant_id = binding.tenant_id.clone();
         match self
             .store
-            .apply_refund_result(updated, expected, None)
+            .apply_refund_result(updated, expected, enqueue)
             .await
         {
             Ok(_) => {
@@ -445,6 +462,10 @@ impl PaymentWebhookService {
                 } else {
                     Err(PaymentError::Conflict(error))
                 }
+            }
+            Err(error) if error.contains("PAYMENT_AMOUNT_MISMATCH") => {
+                forge_web_axum::record_domain_event("payment_refund", "over_refund");
+                Err(PaymentError::AmountMismatch(error))
             }
             Err(error) => Err(PaymentError::Internal(error)),
         }
@@ -495,13 +516,19 @@ impl PaymentWebhookService {
             ),
             None => None,
         };
-        match self
+        let result = self
             .store
             .apply_notification(notification, transition, event, enqueue)
             .await
-            .map_err(PaymentError::Internal)?
-        {
-            CreateNotificationResult::Created(_) | CreateNotificationResult::Duplicate(_) => Ok(()),
+            .map_err(PaymentError::Internal)?;
+        match result {
+            CreateNotificationResult::Created(_) => {
+                if status == PaymentNotificationStatus::Rejected {
+                    forge_web_axum::record_domain_event("payment_callback", "rejected");
+                }
+                Ok(())
+            }
+            CreateNotificationResult::Duplicate(_) => Ok(()),
         }
     }
 }

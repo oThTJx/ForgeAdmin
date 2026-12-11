@@ -14,6 +14,11 @@ mod service;
 mod store;
 mod webhooks;
 
+/// Failure code for a provider-reported ABNORMAL refund. The refund is not
+/// terminal: it still reserves capacity until the provider reports SUCCESS or
+/// CLOSED, because a late SUCCESS would otherwise over-refund the attempt.
+pub const REFUND_ABNORMAL_FAILURE_CODE: &str = "PAYMENT_REFUND_ABNORMAL";
+
 pub use admin_routes::{
     protected_route_catalog as payment_admin_route_catalog,
     protected_routes as payment_admin_routes, PaymentAdminState,
@@ -31,10 +36,10 @@ pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
-pub use reconcile::{PaymentReconciler, ReconcileResult};
-pub use rate_limit::{MemoryPaymentRateLimiter, PaymentRateLimiter, PaymentRateLimits};
 #[cfg(feature = "postgres")]
 pub use rate_limit::PgPaymentRateLimiter;
+pub use rate_limit::{MemoryPaymentRateLimiter, PaymentRateLimiter, PaymentRateLimits};
+pub use reconcile::{PaymentReconciler, ReconcileResult};
 pub use recovery::{PaymentRecovery, RecoveryReport};
 pub use routes_member::{
     public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
@@ -301,6 +306,7 @@ impl ContributedModule for PaymentModule {
                 jobs: self.runtime.jobs.clone(),
                 operator: self.runtime.operator.clone(),
                 audit: self.runtime.audit.clone(),
+                clock: Arc::new(crate::SystemPaymentClock),
             }),
             ..ModuleContributions::default()
         })

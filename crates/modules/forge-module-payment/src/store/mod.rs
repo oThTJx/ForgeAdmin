@@ -17,6 +17,22 @@ use forge_module_payment_api::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Whether this refund still consumes the attempt's refundable amount.
+///
+/// `Failed` normally means the provider definitively rejected the refund and
+/// the amount is free again. An ABNORMAL provider status is different: the
+/// provider may still settle it later, so it must keep its reservation until
+/// it becomes SUCCESS or CLOSED.
+pub(crate) fn refund_reserves_capacity(refund: &PaymentRefundRecord) -> bool {
+    match refund.status {
+        PaymentRefundStatus::Closed => false,
+        PaymentRefundStatus::Failed => {
+            refund.failure_code.as_deref() == Some(crate::REFUND_ABNORMAL_FAILURE_CODE)
+        }
+        _ => true,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentHealth {
     pub pending_over_35m: u64,
@@ -236,11 +252,8 @@ pub trait PaymentStore: Send + Sync {
     /// when the producer already holds a business write.
     async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String>;
 
-    async fn payment_health(
-        &self,
-        tenant_id: &str,
-        now_unix: u64,
-    ) -> Result<PaymentHealth, String>;
+    async fn payment_health(&self, tenant_id: &str, now_unix: u64)
+        -> Result<PaymentHealth, String>;
 
     async fn list_attempts_between(
         &self,

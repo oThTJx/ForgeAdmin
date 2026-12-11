@@ -1,6 +1,10 @@
-use crate::model::{PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentRefundRecord};
+use crate::model::{
+    PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentRefundRecord,
+};
 use crate::store::PaymentStore;
-use crate::{PaymentReconciler, PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
+use crate::{
+    PaymentClock, PaymentReconciler, PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::IntoResponse;
@@ -30,6 +34,7 @@ pub struct PaymentAdminState {
     pub jobs: Arc<dyn JobQueue>,
     pub operator: Arc<dyn PaymentOperatorService>,
     pub audit: SharedAudit,
+    pub clock: Arc<dyn PaymentClock>,
 }
 
 impl axum::extract::FromRef<PaymentAdminState> for SharedAudit {
@@ -403,7 +408,9 @@ async fn create_operator_refund(
     require(&user, "payment.refund")?;
     let attempt_id =
         PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let detail = state
+    let idempotency_key = body.idempotency_key.clone();
+    let reason = body.reason.clone();
+    let outcome = state
         .operator
         .refund_as_operator(
             &tenant(&user),
@@ -416,20 +423,24 @@ async fn create_operator_refund(
         )
         .await
         .map_err(payment_admin_error)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "payment.refund",
-        Some(detail.id.as_str()),
-        "payment.refund.operator",
-        None,
-        Some(json!({
-            "attempt_id": attempt_id.as_str(),
-            "amount_minor": detail.amount_minor,
-            "status": detail.status,
-        })),
-    )
-    .await?;
+    let detail = outcome.refund;
+    if !outcome.replayed {
+        append_audit(
+            &*audit,
+            Some(&user.user.id),
+            "payment.refund",
+            Some(detail.id.as_str()),
+            "payment.refund.operator",
+            None,
+            Some(json!({
+                "attempt_id": attempt_id.as_str(),
+                "amount_minor": detail.amount_minor,
+                "idempotency_key": idempotency_key,
+                "reason": reason,
+            })),
+        )
+        .await?;
+    }
     Ok(Json(json!({ "data": detail })))
 }
 
@@ -439,8 +450,7 @@ async fn get_refund(
     State(state): State<PaymentAdminState>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.query")?;
-    let id =
-        PaymentRefundId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let id = PaymentRefundId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let detail = state
         .operator
         .refund_detail(&tenant(&user), &id)
@@ -657,10 +667,7 @@ async fn payment_health(
     State(state): State<PaymentAdminState>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.access")?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
+    let now = state.clock.now_unix();
     let health = state
         .store
         .payment_health(&tenant(&user), now)
@@ -681,9 +688,7 @@ fn parse_report_range(from: &str, to: &str) -> Result<(u64, u64), WebError> {
     let to_date = NaiveDate::parse_from_str(to, "%Y-%m-%d")
         .map_err(|_| WebError::BadRequest("to must be YYYY-MM-DD".into()))?;
     if from_date > to_date {
-        return Err(WebError::BadRequest(
-            "from must not be after to".into(),
-        ));
+        return Err(WebError::BadRequest("from must not be after to".into()));
     }
     if to_date.signed_duration_since(from_date).num_days() > 31 {
         return Err(WebError::BadRequest(
@@ -737,12 +742,7 @@ fn render_payment_report_csv(
             csv_escape(&attempt.currency),
             csv_escape(attempt.status.as_str()),
             csv_escape(&rfc3339_utc(attempt.created_at_unix)),
-            csv_escape(
-                &attempt
-                    .paid_at_unix
-                    .map(rfc3339_utc)
-                    .unwrap_or_default()
-            ),
+            csv_escape(&attempt.paid_at_unix.map(rfc3339_utc).unwrap_or_default()),
             csv_escape(&rfc3339_utc(attempt.updated_at_unix)),
         ));
     }
@@ -862,9 +862,9 @@ mod tests {
         IntegrationSnapshot,
     };
     use forge_module_payment_api::{
-        CreateRefundInput, PaymentAttemptDetail, PaymentFuture, PaymentOperatorService,
-        PaymentProviderFactoryRegistry, PaymentRefundDetail, PaymentRefundId, PaymentRefundStatus,
-        PaymentScene,
+        CreateRefundInput, OperatorRefundOutcome, PaymentAttemptDetail, PaymentFuture,
+        PaymentOperatorService, PaymentProviderFactoryRegistry, PaymentRefundDetail,
+        PaymentRefundId, PaymentRefundStatus, PaymentScene,
     };
 
     fn binding(application_id: &str, merchant_id: &str) -> PaymentBindingRecord {
@@ -911,6 +911,7 @@ mod tests {
 
     struct StubOperator {
         refund_tenant: String,
+        replayed: bool,
     }
 
     impl PaymentOperatorService for StubOperator {
@@ -926,24 +927,27 @@ mod tests {
             &'a self,
             tenant_id: &'a str,
             input: CreateRefundInput,
-        ) -> PaymentFuture<'a, PaymentRefundDetail> {
+        ) -> PaymentFuture<'a, OperatorRefundOutcome> {
             let expected = self.refund_tenant.clone();
             Box::pin(async move {
                 if tenant_id != expected {
                     return Err(forge_module_payment_api::PaymentError::NotFound);
                 }
-                Ok(PaymentRefundDetail {
-                    id: PaymentRefundId::new("refund_op_1"),
-                    attempt_id: input.attempt_id,
-                    out_refund_no: "refund_trade_1".into(),
-                    provider_refund_id: None,
-                    status: PaymentRefundStatus::Pending,
-                    amount_minor: input.amount_minor,
-                    currency: "CNY".into(),
-                    failure_code: None,
-                    failure_message: None,
-                    created_at_unix: 1,
-                    updated_at_unix: 1,
+                Ok(OperatorRefundOutcome {
+                    refund: PaymentRefundDetail {
+                        id: PaymentRefundId::new("refund_op_1"),
+                        attempt_id: input.attempt_id,
+                        out_refund_no: "refund_trade_1".into(),
+                        provider_refund_id: None,
+                        status: PaymentRefundStatus::Pending,
+                        amount_minor: input.amount_minor,
+                        currency: "CNY".into(),
+                        failure_code: None,
+                        failure_message: None,
+                        created_at_unix: 1,
+                        updated_at_unix: 1,
+                    },
+                    replayed: self.replayed,
                 })
             })
         }
@@ -985,7 +989,10 @@ mod tests {
         }
     }
 
-    fn admin_state(operator: Arc<dyn PaymentOperatorService>, audit: SharedAudit) -> PaymentAdminState {
+    fn admin_state(
+        operator: Arc<dyn PaymentOperatorService>,
+        audit: SharedAudit,
+    ) -> PaymentAdminState {
         let store: Arc<dyn PaymentStore> = Arc::new(MemoryPaymentStore::new());
         let runtime = Arc::new(PaymentRuntime::empty());
         PaymentAdminState {
@@ -1000,6 +1007,7 @@ mod tests {
             jobs: Arc::new(MemoryJobQueue::new()),
             operator,
             audit,
+            clock: Arc::new(crate::SystemPaymentClock),
         }
     }
 
@@ -1025,6 +1033,7 @@ mod tests {
         let state = admin_state(
             Arc::new(StubOperator {
                 refund_tenant: "acme".into(),
+                replayed: false,
             }),
             audit.clone(),
         );
@@ -1036,7 +1045,7 @@ mod tests {
             Json(OperatorRefundIn {
                 amount_minor: 10,
                 idempotency_key: "op-1".into(),
-                reason: None,
+                reason: Some("operator adjustment".into()),
             }),
         )
         .await
@@ -1050,6 +1059,7 @@ mod tests {
         let state = admin_state(
             Arc::new(StubOperator {
                 refund_tenant: "globex".into(),
+                replayed: false,
             }),
             audit.clone(),
         );
@@ -1061,7 +1071,7 @@ mod tests {
             Json(OperatorRefundIn {
                 amount_minor: 10,
                 idempotency_key: "op-1".into(),
-                reason: None,
+                reason: Some("operator adjustment".into()),
             }),
         )
         .await
@@ -1075,6 +1085,46 @@ mod tests {
         let state = admin_state(
             Arc::new(StubOperator {
                 refund_tenant: "acme".into(),
+                replayed: false,
+            }),
+            audit.clone(),
+        );
+        let response = create_operator_refund(
+            user_with(&["payment.refund"], Some("acme")),
+            Path("attempt_1".into()),
+            State(state),
+            State(audit.clone()),
+            Json(OperatorRefundIn {
+                amount_minor: 10,
+                idempotency_key: "op-1".into(),
+                reason: Some("operator adjustment".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.0["data"]["id"], "refund_op_1");
+        let entries = audit.list_recent(10).await;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].action, "payment.refund.operator");
+        assert_eq!(entries[0].resource_id, "payment.refund");
+        assert_eq!(entries[0].record_id.as_deref(), Some("refund_op_1"));
+        assert_eq!(
+            entries[0].after.as_ref().unwrap()["idempotency_key"],
+            "op-1"
+        );
+        assert_eq!(
+            entries[0].after.as_ref().unwrap()["reason"],
+            "operator adjustment"
+        );
+    }
+
+    #[tokio::test]
+    async fn replayed_operator_refund_does_not_append_audit() {
+        let audit = MemoryAuditLog::shared();
+        let state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "acme".into(),
+                replayed: true,
             }),
             audit.clone(),
         );
@@ -1092,10 +1142,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(response.0["data"]["id"], "refund_op_1");
-        let entries = audit.list_recent(10).await;
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].action, "payment.refund.operator");
-        assert_eq!(entries[0].resource_id, "payment.refund");
+        assert!(audit.list_recent(10).await.is_empty());
     }
 
     #[test]
@@ -1186,12 +1233,16 @@ mod tests {
         let state = admin_state(
             Arc::new(StubOperator {
                 refund_tenant: "acme".into(),
+                replayed: false,
             }),
             audit,
         );
-        let health_err = payment_health(user_with(&["payment.query"], Some("acme")), State(state.clone()))
-            .await
-            .unwrap_err();
+        let health_err = payment_health(
+            user_with(&["payment.query"], Some("acme")),
+            State(state.clone()),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(health_err, WebError::Forbidden(_)));
         let report = payment_report(
             user_with(&["payment.query"], Some("acme")),

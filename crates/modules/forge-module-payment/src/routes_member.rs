@@ -256,10 +256,8 @@ async fn payment_callback(
         )
         .await;
     if let Err(error) = result {
-        forge_web_axum::record_domain_event("payment_callback", "rejected");
         return Err(payment_error(error));
     }
-    forge_web_axum::record_domain_event("payment_callback", "accepted");
     if provider == "alipay" {
         Ok((StatusCode::OK, "success").into_response())
     } else {

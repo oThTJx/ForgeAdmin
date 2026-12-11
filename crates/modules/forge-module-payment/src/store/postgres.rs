@@ -1079,10 +1079,12 @@ impl PaymentStore for PgPaymentStore {
         let (reserved,): (i64,) = sqlx::query_as(
             "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM payment_refunds \
              WHERE tenant_id = $1 AND attempt_id = $2 \
-             AND status NOT IN ('failed', 'closed')",
+             AND (status NOT IN ('failed', 'closed') \
+                  OR (status = 'failed' AND failure_code = $3))",
         )
         .bind(&refund.tenant_id)
         .bind(refund.attempt_id.as_str())
+        .bind(crate::REFUND_ABNORMAL_FAILURE_CODE)
         .fetch_one(&mut *tx)
         .await
         .map_err(map_error)?;
@@ -1301,6 +1303,12 @@ impl PaymentStore for PgPaymentStore {
         .fetch_one(&mut *tx)
         .await
         .map_err(map_error)?;
+        if refund.status == PaymentRefundStatus::Succeeded && succeeded > attempt_amount {
+            tx.rollback().await.map_err(map_error)?;
+            return Err(format!(
+                "PAYMENT_AMOUNT_MISMATCH: refund total {succeeded} exceeds paid amount {attempt_amount}"
+            ));
+        }
         let (active,): (i64,) = sqlx::query_as(
             "SELECT COUNT(*)::bigint FROM payment_refunds \
              WHERE tenant_id = $1 AND attempt_id = $2 \
@@ -1363,7 +1371,7 @@ SELECT
     WHERE tenant_id = $1 AND status = 'unknown'
       AND created_at <= to_timestamp($2 - 900))::bigint AS unknown_over_15m,
   (SELECT count(*) FROM payment_refunds
-    WHERE tenant_id = $1 AND status = 'pending'
+    WHERE tenant_id = $1 AND status IN ('submitting','pending','unknown')
       AND created_at <= to_timestamp($2 - 1800))::bigint AS refund_pending_over_30m,
   (SELECT count(*) FROM payment_notifications
     WHERE tenant_id = $1
@@ -1376,10 +1384,12 @@ SELECT
         .await
         .map_err(map_error)?;
         Ok(PaymentHealth {
-            pending_over_35m: row.try_get::<i64, _>("pending_over_35m").map_err(map_error)?
-                as u64,
-            unknown_over_15m: row.try_get::<i64, _>("unknown_over_15m").map_err(map_error)?
-                as u64,
+            pending_over_35m: row
+                .try_get::<i64, _>("pending_over_35m")
+                .map_err(map_error)? as u64,
+            unknown_over_15m: row
+                .try_get::<i64, _>("unknown_over_15m")
+                .map_err(map_error)? as u64,
             refund_pending_over_30m: row
                 .try_get::<i64, _>("refund_pending_over_30m")
                 .map_err(map_error)? as u64,

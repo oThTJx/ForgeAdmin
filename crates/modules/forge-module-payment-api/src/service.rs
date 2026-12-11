@@ -114,6 +114,14 @@ pub struct PaymentRefundView {
     pub currency: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorRefundOutcome {
+    pub refund: PaymentRefundDetail,
+    /// True when the idempotency key already identified this refund and no
+    /// provider call or state change occurred.
+    pub replayed: bool,
+}
+
 pub trait PaymentService: Send + Sync {
     fn list_payment_methods<'a>(
         &'a self,
@@ -163,7 +171,7 @@ pub trait PaymentOperatorService: Send + Sync {
         &'a self,
         tenant_id: &'a str,
         input: CreateRefundInput,
-    ) -> PaymentFuture<'a, PaymentRefundDetail>;
+    ) -> PaymentFuture<'a, OperatorRefundOutcome>;
 
     fn refund_detail<'a>(
         &'a self,

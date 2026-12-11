@@ -341,9 +341,7 @@ impl PaymentRuntimeLoader {
                 })?;
             let caps = adapter.capabilities();
             if !caps.query_order || !caps.close_order {
-                return invalid(
-                    "enabled payment method requires query_order and close_order",
-                );
+                return invalid("enabled payment method requires query_order and close_order");
             }
         }
         Ok(())

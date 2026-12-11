@@ -88,13 +88,13 @@ Each phase is independently shippable and testable.
 | D4 | Alipay provider expiry | Add `timeout_express=30m` to `biz_content` for page/wap/app/mini creation |
 | D5 | Not-found classification | New `PaymentError::OrderNotFound`; adapters map `ORDER_NOT_EXIST` / `ACQ.TRADE_NOT_EXIST`; reconcile holds `unknown` until `PAYMENT_ORDER_NOT_FOUND_GRACE_SECS = 600` measured from `created_at_unix`, then transitions to `expired` with `failure_code = PAYMENT_ORDER_NOT_FOUND` |
 | D6 | Refund notification | WeChat only; dedicated `POST /webhooks/payment/{provider}/{binding_public_id}/refund`; Alipay refunds remain synchronous |
-| D7 | Refund notification mapping | `SUCCESS -> succeeded`, `ABNORMAL -> failed` (`PAYMENT_REFUND_ABNORMAL`), `CLOSED -> closed`; `failed -> succeeded` is allowed if a later SUCCESS arrives (emit `payment_refund/recovered`), while `succeeded/closed` are final and later notifications are acknowledged as stale |
+| D7 | Refund notification mapping | `SUCCESS -> succeeded`, `ABNORMAL -> failed` (`PAYMENT_REFUND_ABNORMAL`) **while retaining its amount reservation and enqueuing a refund reconcile job**, `CLOSED -> closed`; `failed -> succeeded` is allowed if a later SUCCESS arrives (emit `payment_refund/recovered`), while `succeeded/closed` are final and later notifications are acknowledged as stale |
 | D8 | Operator refund | New `PaymentOperatorService`; tenant from the admin session; no payer ownership check; permission `payment.refund`; audit action `payment.refund.operator` |
-| D9 | Rate limits | Shared Postgres window per key; create `10/min/payer`, refund `5/min/payer`, webhook `6_000/min/binding` (provider retries on 429); count signature failures separately and alert at `60/min/binding`; fail closed with `PAYMENT_UNAVAILABLE`/503 on limiter store errors |
+| D9 | Rate limits | Shared Postgres window per key; create `10/min/payer`, refund `5/min/payer`, webhook `6_000/min/binding` (provider retries on 429); count signature failures separately as global `payment_callback/verify_failed` and alert at 60/min; per-binding attribution is deferred because the bounded event API has no label dimension; fail closed with `PAYMENT_UNAVAILABLE`/503 on limiter store errors |
 | D10 | Health thresholds | `pending_over_35m` (TTL+5m), `unknown_over_15m` (not-found grace+5m), `refund_pending_over_30m`, `notifications_last_hour` |
 | D11 | Report | `GET /admin/payment-report?from=YYYY-MM-DD&to=YYYY-MM-DD`; UTC days; maximum 31 days; CSV with attempts and refunds |
 | D12 | Adapter capability gate | An enabled method requires an adapter with `query_order` and `close_order`; `validate_method` builds the runtime and fails the save, and snapshot publication rechecks |
-| D13 | Late callback after expiry | Return conflict, record `Rejected`, emit `payment_callback/late_paid`, and surface it in health/rejected notifications for manual refund review; never settle automatically. A close that races a successful payment fails at the provider and the next reconcile settles |
+| D13 | Late callback after expiry | Return conflict, record `Rejected` with `PAYMENT_LATE_CALLBACK`, emit `payment_callback/rejected` and `payment_callback/late_paid`, and surface it in health/rejected notifications for manual refund review; never settle automatically. A close that races a successful payment fails at the provider and the next reconcile settles |
 | D14 | Metrics | Existing bounded `record_domain_event(kind, outcome)` only; no new metrics backend or unbounded labels |
 | D15 | Tenant source | Operator routes use the shared session-tenant helper. In the current single-tenant deployment a missing attribute resolves to `default`; cross-tenant isolation is claimed only for deployments that populate the attribute and enable required tenant scope. Multi-tenant auth remains out of scope |
 
@@ -121,8 +121,9 @@ Invariants:
   an amount mismatch is a settlement conflict that stays open for operators and
   is never closed.
 - `close_order` failure keeps the attempt in its current status; the job retries.
-- A paid callback for an `expired` attempt is recorded as `Rejected`, emits a
-  `late_paid` signal, and appears in the health/rejected-notification view for
+- A paid callback for an `expired` attempt is recorded as `Rejected` with
+  `PAYMENT_LATE_CALLBACK`, emits `rejected` and `late_paid`, and appears in the
+  health/rejected-notification view for
   manual refund review; it is not auto-settled because the local close already
   told the provider the order is closed.
 
@@ -131,7 +132,8 @@ Invariants:
 Existing statuses stay. WeChat refund notifications may move:
 
 - `pending | unknown | submitting -> succeeded`
-- `pending | unknown | submitting -> failed` (ABNORMAL)
+- `pending | unknown | submitting -> failed` (ABNORMAL; this refund still
+  reserves its amount because a late SUCCESS is possible)
 - `pending | unknown | submitting -> closed` (CLOSED)
 - `failed -> succeeded` (late SUCCESS after ABNORMAL; emits
   `payment_refund/recovered`)
@@ -139,7 +141,14 @@ Existing statuses stay. WeChat refund notifications may move:
 A notification for a refund that is already `succeeded` or `closed` is
 acknowledged without a state change and emits `stale`. A notification whose
 refund, attempt, binding, merchant, amount, or currency does not match is
-rejected.
+rejected and emits `payment_refund/rejected`; refund notifications are not
+stored in the payment-notification table (that table is payment-only), so the
+bounded event is the audit trail for this class.
+
+Capacity invariant: the sum of succeeded refunds plus refunds that still reserve
+(including ABNORMAL failures) must never exceed `attempt.amount_minor`. Both
+`create_refund` and the `-> succeeded` transition enforce this at the store
+boundary, so a late SUCCESS cannot silently create an over-refund.
 
 ## 7. Contracts
 
@@ -248,13 +257,19 @@ pub trait PaymentOperatorService: Send + Sync {
         &'a self,
         tenant_id: &'a str,
         input: CreateRefundInput,
-    ) -> PaymentFuture<'a, PaymentRefundDetail>;
+    ) -> PaymentFuture<'a, OperatorRefundOutcome>;
 
     fn refund_detail<'a>(
         &'a self,
         tenant_id: &'a str,
         refund_id: &'a PaymentRefundId,
     ) -> PaymentFuture<'a, PaymentRefundDetail>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorRefundOutcome {
+    pub refund: PaymentRefundDetail,
+    pub replayed: bool,
 }
 ```
 
@@ -264,6 +279,8 @@ pub trait PaymentOperatorService: Send + Sync {
 - validates `amount_minor > 0` and `amount_minor <= attempt.amount_minor - reserved`;
 - reuses the same idempotency and provider-call logic;
 - does not resolve the payable and does not require a payer principal.
+The Admin handler writes the audit row only when `replayed == false`; the
+payload includes `attempt_id`, `amount_minor`, `idempotency_key`, and `reason`.
 
 ### 7.2 Payment Module (internal)
 
@@ -473,10 +490,11 @@ Bounded domain events:
 
 - `payment`: `created`, `idempotent_replay`, `active_attempt_reused`,
   `unknown`, `provider_error`, `expired`.
-- `payment_callback`: `accepted`, `rejected`, `duplicate`, `late_paid`.
+- `payment_callback`: `accepted`, `rejected`, `duplicate`, `late_paid`,
+  `verify_failed`.
 - `payment_reconcile`: `converged`, `expired`, `order_not_found`, `retry`.
 - `payment_refund`: `created`, `pending`, `succeeded`, `failed`, `recovered`,
-  `ack`, `stale`, `replayed`.
+  `ack`, `stale`, `replayed`, `rejected`, `over_refund`.
 - `payment_settlement`: `applied`, `already_applied`, `retry`, `conflict`.
 - `payment_rate_limit`: `blocked`.
 - `record_domain_failure(DOMAIN_WEBHOOK)` on signature/decryption failure.
@@ -544,6 +562,9 @@ Live sandbox remains opt-in (`FORGE_PAYMENT_LIVE=1`) and ignored by default.
   `failure_code=PAYMENT_ORDER_NOT_FOUND`.
 - AC4: A valid WeChat refund notification updates the refund and derived attempt
   status; a duplicate does not change state; a mismatched amount is rejected.
+  An ABNORMAL refund keeps its reservation, so a second full refund is rejected
+  until the ABNORMAL refund becomes SUCCESS or CLOSED; a late SUCCESS cannot
+  push the succeeded total above `attempt.amount_minor`.
 - AC5: An operator refund on a tenant's paid attempt succeeds with permission and
   audit; without `payment.refund` it is 403; with an explicit tenant attribute,
   another tenant's attempt is 404. Multi-tenant fail-closed behavior is not

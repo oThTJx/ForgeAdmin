@@ -13,14 +13,25 @@ the nine blockers that currently prevent that scenario.
 **Architecture:** Keep the existing `AgentRunState` + pure `reduce` +
 lease/outbox design. The plan is organised by the four contracts of the design
 (Context, Durability, Governance, Surface), not by defect number. Tasks 1–11
-make each contract truthful; Checkpoint E adds the walking-skeleton e2e harness
-last and is the Phase 0 release gate (not a separate Task 0). No new runtime, no
+make each contract truthful; Checkpoint E adds the memory walking skeleton, and
+Checkpoint F is the host-level Phase 0 release gate. No new runtime, no
 second state store, no dual-read.
 
 **Tech Stack:** Rust 2021, Axum, SQLx/PostgreSQL, React 19 + TanStack Query +
 Vitest.
 
 **Spec:** `docs/superpowers/specs/2026-12-10-ai-assistant-hardening-design.md`
+
+## Execution Status (2026-12-11)
+
+- `master@c8332f1d`: Task 1–8 implemented; Task 9/10/11 and Checkpoint E are
+  **not** on `master`.
+- `feature/ai-assistant-hardening-p0@f1606596`: all four plans implemented.
+- The `[x]` marks below describe that branch. On `master`, treat Task 9/10/11
+  and Checkpoint E as open.
+- Checkpoint E currently uses the memory store and a new service in the same
+  process; it does **not** satisfy the spec's process-kill/PG/SSE gate. The
+  host-level gate is Checkpoint F.
 
 ## Global Constraints
 
@@ -29,8 +40,8 @@ Vitest.
 - Run-state changes are additive `#[serde(default)]` fields; `AGENT_RUN_FORMAT`
   stays 2 and old JSON must deserialize.
 - Migrations are append-only fragments; never renumber existing fragments.
-  Assistant next fragment id is **7** (after retention fragment 6); AI Module
-  next fragment id is **2** (after control-plane fragment 1).
+Assistant next fragment id is **8** (after `assistant-run-seq` fragment 7); AI Module
+next fragment id is **2** (after control-plane fragment 1).
 - No silent fallback: missing budget policy, unapplied prompt, unknown
   conformance, and tenant mismatch fail with a stable code.
 - Tenant comes from `Identity`/`AssistantAuthority`, never from model args.
@@ -67,14 +78,15 @@ Vitest.
 
 | Phase | Capability | Plan | Status |
 |---|---|---|---|
-| **P0 Truthful Kernel** | context + durability + governance truth + surface contract | this file (Plan A) | Approved — executing inline |
-| **P1 Governed Capabilities** | retry/fallback, conformance, TOCTOU, guardrails, KB, tenant/egress, MCP, retention, eval CI | `2026-12-10-ai-assistant-governance.md` (Plan B) | to be written after P0 |
-| **P2 Product Surface** | conversations, actions, citations, cost, feedback, markdown | `2026-12-10-ai-assistant-experience.md` (Plan C) | to be written after P1 |
-| **P3 Operational Excellence** | SLOs, load/chaos, recovery drills, conformance CI, upgrades | `2026-12-10-ai-assistant-operations.md` (Plan D) | continuous after P0 |
+| **P0 Truthful Kernel** | context + durability + governance truth + surface contract | this file (Plan A) | Implemented on branch; `master` A1–A8 only |
+| **P1 Governed Capabilities** | retry/fallback, conformance, TOCTOU, guardrails, KB, tenant/egress, MCP, retention, eval CI | `2026-12-10-ai-assistant-governance.md` (Plan B) | Implemented on branch; review/merge gate |
+| **P2 Product Surface** | conversations, actions, citations, cost, feedback, markdown | `2026-12-10-ai-assistant-experience.md` (Plan C) | Implemented on branch; review/merge gate |
+| **P3 Operational Excellence** | SLOs, load/chaos, recovery drills, conformance CI, upgrades | `2026-12-10-ai-assistant-operations.md` (Plan D) | D1/D2 after P0; D3–D6 after B10 |
 
 ## Definition of Done
 
-Task 0 is the acceptance harness. Phase 0 is done only when this scenario is
+Checkpoint E is the memory-store acceptance harness; Checkpoint F is the
+release gate. Phase 0 is done only when this scenario is
 green end-to-end:
 
 1. accept a turn with `system_prompt` and two prior messages;
@@ -104,7 +116,7 @@ green end-to-end:
 | Durability | 1, 4, 5, 6 |
 | Governance | 7, 8, 9, 10 |
 | Surface | 11 |
-| End-to-end harness | Checkpoint E (after Task 11) |
+| End-to-end harness | Checkpoint E (memory) and Checkpoint F (host release) |
 
 ## File Map
 
@@ -547,6 +559,9 @@ the memory store exposes one).
 Create a run, drive it to `Done`, call `commit_terminal` twice. Assert message
 count is unchanged after the second call, exactly one terminal event exists,
 and the second call returns `Ok(false)`.
+Add `outcome_unknown_commits_terminal`: a run ending `OutcomeUnknown` commits
+`RunFailed { code: "outcome_unknown" }`, clears `active_run_id`, and is **not**
+returned by `list_resumable_runs`; an explicit `Recover` then reopens it.
 
 - [x] **Step 2: Run it and verify it fails**
 
@@ -575,25 +590,29 @@ Memory implementation mirrors this under one mutex hold. `turn.rs` replaces
 `finish_turn` + `save_event` with:
 
 ```rust
-if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
-    let _written = self
-        .store
-        .commit_terminal(&mut thread, &final_state, terminal_kind)
-        .await?;
-}
+let _written = self
+    .store
+    .commit_terminal(&mut thread, &final_state, terminal_kind)
+    .await?;
 ```
 
 `commit_terminal` must also update the caller's `thread.version`,
 `active_run_id`, and `summary`.
+`OutcomeUnknown` is a terminal state too: commit `RunFailed {
+code: "outcome_unknown" }`, clear `active_run_id`, and leave the separate
+operator reconcile/recover action to reopen it. Automatic recovery must not
+pick it up.
 Delete the temporary `finish_turn` slicing added in Task 3; remove
 `finish_turn` from the trait and both stores.
 
 - [x] **Step 4: Run the focused tests**
 
-Run:
-`cargo test -p forge-module-assistant --test agent_store`
-`cargo test -p forge-assistant --test turn`
-Expected: PASS; `terminal_commit_appends_only_new_messages` covers a run with
+  Run:
+  `cargo test -p forge-module-assistant --test agent_store`
+  `cargo test -p forge-assistant --test turn`
+  `rg "finish_turn" crates/runtime/forge-assistant crates/modules/forge-module-assistant`
+  Expected: no remaining trait/impl call site (a historical comment is fine).
+  Expected: PASS; `terminal_commit_appends_only_new_messages` covers a run with
 history.
 
 - [ ] **Step 5: Commit (only if the user asked for commits)**
@@ -671,7 +690,7 @@ Expected: PASS; `resumable_query_excludes_terminal_and_live_lease`.
 **Files:**
 - Modify: `crates/runtime/forge-model/Cargo.toml`
 - Modify: `crates/runtime/forge-model/src/gateway.rs`
-- Test: `crates/runtime/forge-model/tests/execute.rs`
+- Test: `crates/runtime/forge-model/tests/prompt.rs`
 
 **Interfaces:**
 - Produces: `fn new_invocation_id() -> String` returning `inv_<uuidv4>`.
@@ -844,9 +863,14 @@ Expected: PASS.
 3. A state with `run_deadline_unix = now - 1` must terminate before the model
    call as `Cancelled` (terminal event `RunCancelled` with reason `run_timeout`).
 
+Names: `tool_timeout_marks_unknown`, `persisted_tool_call_limit`,
+`run_deadline_cancels_before_model`.
+
 - [x] **Step 2: Run them and verify they fail**
 
-Run: `cargo test -p forge-agent --test driver limits`
+Run: `cargo test -p forge-agent --test driver tool_timeout_marks_unknown`
+Then: `cargo test -p forge-agent --test driver persisted_tool_call_limit`
+Then: `cargo test -p forge-agent --test driver run_deadline_cancels_before_model`
 Expected: FAIL — fields/behavior missing.
 
 - [x] **Step 3: Implement**
@@ -944,7 +968,7 @@ Some(prompt_binding("p1", "v1"))`, and assert
 
 - [x] **Step 2: Run it and verify**
 
-Run: `cargo test -p forge-model --test execute prompt_binding_fails_closed`
+Run: `cargo test -p forge-model --test prompt prompt_binding_fails_closed`
 Expected: FAIL — invocation succeeds and records a prompt key.
 
 - [x] **Step 3: Implement**
@@ -1072,13 +1096,20 @@ Expected: PASS.
   `pnpm -C apps/forge-admin/web test && pnpm -C apps/forge-admin/web typecheck`
   `powershell -File scripts/check-standards.ps1`
   `powershell -File scripts/check-dep-edges.ps1`
-- [x] **Checkpoint E (walking skeleton):**
+- [x] **Checkpoint E (walking skeleton, memory):**
   Add `crates/runtime/forge-assistant/tests/e2e_turn.rs` using the memory store
   and a scripted model. Run the Definition of Done scenario: system + history,
   two deltas, approval, reconnect from `lastSeq`, drop the worker, construct a
   new `AssistantTurnService` over the same store, resume, and assert one
-  terminal event and no duplicate messages. This is the Phase 0 release gate;
-  it must not be `#[ignore]`d at merge.
+  terminal event and no duplicate messages. This is the memory smoke test; it
+  is **not** the release gate.
+- [ ] **Checkpoint F (host release gate, PG + process + SSE):**
+  `apps/forge-admin/server/tests/assistant_runtime.rs` starts the host against
+  PostgreSQL, sends a turn over HTTP, reads SSE until two deltas, pauses for
+  approval, reconnects with `?after=<lastSeq>`, kills the worker process,
+  starts a new process, resumes the run, and asserts one terminal event and no
+  duplicate messages. Vitest covers the browser parser against the same
+  frames. This is the Phase 0 release gate and must be green before P1 starts.
 
 ## Deferred to Phase 1
 
@@ -1127,7 +1158,7 @@ task and understand what happened.
 
 ## Phase 3 Plan D — Operational Excellence (outline)
 
-**Entry:** Phase 2 shipped. **Exit:** release gate is evidence-based.
+**Entry:** D1/D2 after P0; D3–D6 after Phase 2 and B10. **Exit:** release gate is evidence-based.
 
 - SLO dashboards for TTFT, success, wake latency, recovery, append latency,
   duplicate terminals, cost attribution.

@@ -632,10 +632,7 @@ impl PaymentStore for MemoryPaymentStore {
             .filter(|row| {
                 row.tenant_id == refund.tenant_id
                     && row.attempt_id == refund.attempt_id
-                    && !matches!(
-                        row.status,
-                        PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
-                    )
+                    && super::refund_reserves_capacity(row)
             })
             .map(|row| row.amount_minor)
             .sum();
@@ -772,6 +769,16 @@ impl PaymentStore for MemoryPaymentStore {
         expected_status: PaymentRefundStatus,
         enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentRefundRecord, String> {
+        let attempt_amount = {
+            let attempts = self.attempts.lock().await;
+            attempts
+                .get(&(
+                    refund.tenant_id.clone(),
+                    refund.attempt_id.as_str().to_string(),
+                ))
+                .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?
+                .amount_minor
+        };
         let mut refunds = self.refunds.lock().await;
         let key = (refund.tenant_id.clone(), refund.id.as_str().to_string());
         let existing = refunds
@@ -779,6 +786,24 @@ impl PaymentStore for MemoryPaymentStore {
             .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
         if existing.status != expected_status {
             return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
+        }
+        if refund.status == PaymentRefundStatus::Succeeded {
+            let succeeded_others: i64 = refunds
+                .values()
+                .filter(|row| {
+                    row.tenant_id == refund.tenant_id
+                        && row.attempt_id == refund.attempt_id
+                        && row.id != refund.id
+                        && row.status == PaymentRefundStatus::Succeeded
+                })
+                .map(|row| row.amount_minor)
+                .sum();
+            if succeeded_others.saturating_add(refund.amount_minor) > attempt_amount {
+                return Err(format!(
+                    "PAYMENT_AMOUNT_MISMATCH: refund total {} exceeds paid amount {attempt_amount}",
+                    succeeded_others.saturating_add(refund.amount_minor)
+                ));
+            }
         }
         refunds.insert(key, refund.clone());
         let succeeded: i64 = refunds
@@ -874,7 +899,12 @@ impl PaymentStore for MemoryPaymentStore {
             .values()
             .filter(|refund| {
                 refund.tenant_id == tenant_id
-                    && refund.status == PaymentRefundStatus::Pending
+                    && matches!(
+                        refund.status,
+                        PaymentRefundStatus::Submitting
+                            | PaymentRefundStatus::Pending
+                            | PaymentRefundStatus::Unknown
+                    )
                     && refund.created_at_unix <= refund_cutoff
             })
             .count() as u64;

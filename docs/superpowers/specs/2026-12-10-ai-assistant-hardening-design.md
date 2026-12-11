@@ -184,7 +184,9 @@ writer per Run, one terminal transition, one event sequence.
    provider, key, or prompt version.
 3. **Terminal means terminal.** `Done | Failed | Cancelled | OutcomeUnknown` is
    written once; a replayed terminal write is a no-op, never a second message
-   append.
+   append. `OutcomeUnknown` is still terminal for the active run: the terminal
+   event is written, `active_run_id` is cleared, and only an explicit operator
+   `Recover` may reopen it. Automatic recovery must not select it.
 4. **Sequence is data.** Per-run event `seq` is contiguous from 1 and allocated
    by the store, never by a client or a scan.
 5. **Fail closed.** Missing budget policy, unapplied prompt, unknown
@@ -269,6 +271,8 @@ iteration, so a restarted driver cannot reset the budget.
   `data:` line. `Last-Event-ID` and `?after=` are equivalent.
 - The server closes a stream only after a terminal event or an explicit
   `error` event; idle closing sends `error {"code":"stream_timeout"}`.
+- Phase 0 subset: contiguous `?after=` and the client resume path. The full
+  `id`/`Last-Event-ID`/`gap`/`ping` contract is completed in Plan B B12.
 - Delta persistence is allowed in Phase 0 (one row per delta) but must be
   O(1). Phase 2 batches deltas or persists only message snapshots.
 
@@ -288,14 +292,15 @@ iteration, so a restarted driver cannot reset the budget.
   Phase 1 wires a PG-backed `PromptStore`, variable extraction, and injection
   into `ChatRequest.items`.
 - **Retry/fallback:** one `RetryClass` table
-  (`RetrySameKey`, `RetryNextDeployment`, `OutcomeUnknown`, `Terminal`) is
-  shared by `invoke` and `stream`. 5xx, network reset, and protocol-invalid
-  responses fall back to the next deployment; 401 rotates a key; 403 and
-  quota exhaustion are terminal or cooldown respectively; request timeouts
+  (`RetrySameKey`, `RetryNextDeployment`, `CooldownKey`, `OutcomeUnknown`,
+  `Terminal`) is shared by `invoke` and `stream`. 5xx, network reset, and
+  protocol-invalid responses fall back to the next deployment; 401 rotates a
+  key; 403 is terminal; rate-limit/quota uses `CooldownKey`; request timeouts
   without an idempotency key are `OutcomeUnknown`.
-- **Conformance:** `RouteResolver` excludes deployments whose
-  `ConformanceState` is not `Ready` unless the route explicitly allows
-  `ContractFirst`. Realtime/media deployments default to rejected.
+- **Conformance:** `RouteResolver` keeps only `ConformanceState::Passed` by
+  default. Routes may set `allow_contract_first` to also accept
+  `ContractFirst`. `Unknown` and `Failed` are always skipped. Realtime/media
+  operations require `Passed` unconditionally.
 - **Parameters:** resolved route/target `param_overrides` are passed to the
   adapter and applied after request params, before deployment defaults.
 
@@ -485,9 +490,10 @@ today.
 | **P2 Product Surface** | The assistant is usable | conversation management, message actions, citations, tool activity, cost/latency, approval states, feedback, sanitized markdown | `2026-12-10-ai-assistant-experience.md` (Plan C) |
 | **P3 Operational Excellence** | The platform is operable | SLO dashboards, load/chaos, recovery drills, conformance CI, upgrade/backup rehearsals, doc drift gates | `2026-12-10-ai-assistant-operations.md` (Plan D) |
 
-Entry/exit rules: P1 starts only after P0's end-to-end scenario is green; P2
-starts after P1's policy checks are green; P3 runs continuously after P0 but
-owns the release gate. No phase silently absorbs another phase's scope.
+Entry/exit rules: P1 starts only after P0's Checkpoint F (host PG/process/SSE)
+is green; P2 starts after P1's policy checks are green. P3 has two streams:
+D1/D2 (observability) start after P0; D3–D6 (release gates) start after B10.
+No phase silently absorbs another phase's scope.
 
 ## 10. Alternatives considered
 

@@ -463,6 +463,7 @@ PaymentAttemptStatus::Expired => {
         None,
     ).await?;
     forge_web_axum::record_domain_event("payment_callback", "late_paid");
+    forge_web_axum::record_domain_event("payment_callback", "rejected");
     // The health endpoint counts rejected notifications; the runbook routes a
     // paid-after-expiry case to manual refund review.
     return Err(PaymentError::Conflict("attempt is not payable".into()));
@@ -773,7 +774,8 @@ async fn refund_notification_amount_mismatch_is_rejected() { /* AmountMismatch, 
 
 #[tokio::test]
 async fn refund_abnormal_then_success_recovers() {
-    /* first ABNORMAL -> Failed; later SUCCESS -> Succeeded; recovered event */
+    /* first ABNORMAL -> Failed with PAYMENT_REFUND_ABNORMAL; reservation held;
+       a second full refund is rejected; later SUCCESS -> Succeeded + recovered */
 }
 ```
 
@@ -793,7 +795,9 @@ Expected: compile error / method missing.
   Re-read the refund immediately before the CAS so the expected status is the
   latest one.
 - Map status: `SUCCESS -> Succeeded`, `ABNORMAL -> Failed` with
-  `failure_code=PAYMENT_REFUND_ABNORMAL`, `CLOSED -> Closed`.
+  `failure_code=PAYMENT_REFUND_ABNORMAL` **and keep it in the reserved amount
+  until SUCCESS/CLOSED**, enqueue a refund reconcile job for ABNORMAL, and
+  `CLOSED -> Closed`.
 - If the refund is `succeeded`/`closed`, record `stale` and return `Ok(())`.
   If it is `failed` and the notification is SUCCESS, transition
   `failed -> succeeded` and emit `recovered`.
@@ -876,6 +880,10 @@ async fn operator_refund_is_idempotent() { /* same key -> same refund id */ }
   - C-end passes `Some(principal)` and keeps resolver ownership.
   - Operator passes `None`, checks `attempt.tenant_id == tenant_id`, and skips
     the resolver.
+- `refund_inner` returns `(PaymentRefundRecord, replayed: bool)`;
+  `refund_as_operator` returns `OperatorRefundOutcome { refund, replayed }`.
+  The handler writes the audit row only when `replayed == false` and includes
+  `idempotency_key` plus `reason`.
 - Add `attempt_detail` and `refund_detail` mapping helpers.
 - `PaymentModuleRuntime.operator: Arc<dyn PaymentOperatorService>`; host sets it
   from the same concrete instance used for `service`:
@@ -1149,9 +1157,9 @@ Use only the spec §12 strings. Examples:
 - create timeout/unavailable: `"unknown"` (already emitted; keep it);
 - provider error: `"provider_error"`;
 - expiry: `"expired"`;
-- callback: `record_domain_event("payment_callback", "accepted" | "rejected" | "duplicate" | "late_paid")`;
+- callback: `record_domain_event("payment_callback", "accepted" | "rejected" | "duplicate" | "late_paid" | "verify_failed")`;
 - reconcile: `"converged" | "expired" | "order_not_found" | "retry"`;
-- refund: `"created" | "pending" | "succeeded" | "failed" | "recovered" | "ack" | "stale" | "replayed"`;
+- refund: `"created" | "pending" | "succeeded" | "failed" | "recovered" | "ack" | "stale" | "replayed" | "rejected" | "over_refund"`;
 - settlement: `record_domain_event("payment_settlement", "conflict")`.
 - limiter block: `record_domain_event("payment_rate_limit", "blocked")`;
 - signature failure: `record_domain_failure(forge_web_axum::DOMAIN_WEBHOOK)`.

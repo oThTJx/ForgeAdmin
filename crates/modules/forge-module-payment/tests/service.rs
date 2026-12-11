@@ -346,12 +346,7 @@ async fn fixture_service_parts_with_options(
 struct FailingLimiter;
 
 impl PaymentRateLimiter for FailingLimiter {
-    fn hit<'a>(
-        &'a self,
-        _key: &'a str,
-        _limit: u32,
-        _window_secs: u64,
-    ) -> PaymentFuture<'a, bool> {
+    fn hit<'a>(&'a self, _key: &'a str, _limit: u32, _window_secs: u64) -> PaymentFuture<'a, bool> {
         Box::pin(async {
             Err(PaymentError::Unavailable(
                 "rate limiter store unavailable".into(),
@@ -621,6 +616,110 @@ async fn refund_above_remaining_amount_is_rejected() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+}
+
+#[tokio::test]
+async fn abnormal_refund_keeps_reservation_until_resolved() {
+    let (service, store, attempt_id) = paid_attempt().await;
+    let first = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 100,
+                idempotency_key: "refund-abnormal-1".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let mut failed = store.get_refund("acme", &first.id).await.unwrap().unwrap();
+    failed.status = PaymentRefundStatus::Failed;
+    failed.failure_code = Some("PAYMENT_REFUND_ABNORMAL".into());
+    failed.failure_message = Some("provider reported ABNORMAL refund".into());
+    failed.updated_at_unix = 101;
+    store
+        .apply_refund_result(failed.clone(), PaymentRefundStatus::Pending, None)
+        .await
+        .unwrap();
+
+    let err = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 100,
+                idempotency_key: "refund-abnormal-2".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+
+    let mut succeeded = failed;
+    succeeded.status = PaymentRefundStatus::Succeeded;
+    succeeded.failure_code = None;
+    succeeded.failure_message = None;
+    succeeded.updated_at_unix = 102;
+    store
+        .apply_refund_result(succeeded, PaymentRefundStatus::Failed, None)
+        .await
+        .unwrap();
+    let attempt = store
+        .get_attempt("acme", &attempt_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(attempt.status, PaymentAttemptStatus::Refunded);
+}
+
+#[tokio::test]
+async fn closed_abnormal_refund_releases_reservation() {
+    let (service, store, attempt_id) = paid_attempt().await;
+    let first = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 100,
+                idempotency_key: "refund-closed-1".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    let mut failed = store.get_refund("acme", &first.id).await.unwrap().unwrap();
+    failed.status = PaymentRefundStatus::Failed;
+    failed.failure_code = Some("PAYMENT_REFUND_ABNORMAL".into());
+    failed.updated_at_unix = 101;
+    store
+        .apply_refund_result(failed.clone(), PaymentRefundStatus::Pending, None)
+        .await
+        .unwrap();
+
+    failed.status = PaymentRefundStatus::Closed;
+    failed.failure_code = None;
+    failed.updated_at_unix = 102;
+    store
+        .apply_refund_result(failed, PaymentRefundStatus::Failed, None)
+        .await
+        .unwrap();
+
+    let second = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 100,
+                idempotency_key: "refund-closed-2".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.amount_minor, 100);
 }
 
 #[tokio::test]
@@ -908,7 +1007,8 @@ async fn operator_refund_does_not_require_payer_ownership() {
         )
         .await
         .unwrap();
-    assert_eq!(refund.amount_minor, 40);
+    assert_eq!(refund.refund.amount_minor, 40);
+    assert!(!refund.replayed);
 }
 
 #[tokio::test]
@@ -943,7 +1043,9 @@ async fn operator_refund_is_idempotent() {
         .await
         .unwrap();
     let second = service.refund_as_operator("acme", input).await.unwrap();
-    assert_eq!(first.id, second.id);
+    assert_eq!(first.refund.id, second.refund.id);
+    assert!(!first.replayed);
+    assert!(second.replayed);
 }
 
 #[tokio::test]

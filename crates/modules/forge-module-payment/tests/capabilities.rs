@@ -11,10 +11,10 @@ use forge_module_payment::{
     PaymentWebhookService,
 };
 use forge_module_payment_api::{
-    ClientContext, CreatePaymentInput, CreateRefundInput, PayerCredential, PaymentAttemptDetail,
-    PaymentAttemptId, PaymentAttemptView, PaymentFuture, PaymentMethodView, PaymentOperatorService,
-    PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId, PaymentRefundView,
-    PaymentResult, PaymentService, SettlementSinkRegistry,
+    ClientContext, CreatePaymentInput, CreateRefundInput, OperatorRefundOutcome, PayerCredential,
+    PaymentAttemptDetail, PaymentAttemptId, PaymentAttemptView, PaymentFuture, PaymentMethodView,
+    PaymentOperatorService, PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail,
+    PaymentRefundId, PaymentRefundView, PaymentResult, PaymentService, SettlementSinkRegistry,
 };
 use std::sync::Arc;
 
@@ -132,7 +132,7 @@ impl PaymentOperatorService for Operator {
         &'a self,
         _tenant_id: &'a str,
         _input: CreateRefundInput,
-    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+    ) -> PaymentFuture<'a, OperatorRefundOutcome> {
         Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
     }
 

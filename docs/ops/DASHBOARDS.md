@@ -47,12 +47,12 @@ Labels are bounded enums only — never user, tenant, run id, or prompt text.
 | Panel | PromQL / source |
 |-------|-----------------|
 | Create / reuse | `rate(forge_domain_events_total{kind="payment"}[5m])` by `outcome` (`created`, `idempotent_replay`, `active_attempt_reused`, `unknown`, `provider_error`, `expired`) |
-| Callbacks | `rate(forge_domain_events_total{kind="payment_callback"}[5m])` by `outcome` (`accepted`, `rejected`, `duplicate`, `late_paid`) |
+| Callbacks | `rate(forge_domain_events_total{kind="payment_callback"}[5m])` by `outcome` (`accepted`, `rejected`, `duplicate`, `late_paid`, `verify_failed`) |
 | Reconcile | `rate(forge_domain_events_total{kind="payment_reconcile"}[5m])` by `outcome` (`converged`, `expired`, `order_not_found`, `retry`) |
 | Refunds | `rate(forge_domain_events_total{kind="payment_refund"}[5m])` by `outcome` |
 | Settlement | `rate(forge_domain_events_total{kind="payment_settlement"}[5m])` by `outcome` (`applied`, `already_applied`, `retry`, `conflict`) |
 | Rate limits | `rate(forge_domain_events_total{kind="payment_rate_limit",outcome="blocked"}[5m])` |
-| Signature / decrypt failures | `rate(forge_domain_failures_total{kind="webhook"}[5m])` |
+| Signature / decrypt failures (global) | `rate(forge_domain_failures_total{kind="webhook"}[5m])` and `rate(forge_domain_events_total{kind="payment_callback",outcome="verify_failed"}[5m])`; per-binding attribution is not available |
 | Stuck inventory | Admin `GET /admin/payment-health` (`pending_over_35m`, `unknown_over_15m`, `refund_pending_over_30m`, `notifications_last_hour`) |
 
 ### Assistant PromQL (bounded labels)
@@ -84,7 +84,7 @@ Aggregate by outcome/kind only — do not invent a tenant label.
 | Scheduler lag | `kind="schedule",outcome="error"` > 0 for 10m, or no `fired` when due schedules exist | high |
 | Delivery fail | `kind="delivery"` +10 /5m | high |
 | Webhook reject | `kind="webhook"` +20 /5m (after deploy noise) | high |
-| Webhook verify burst | `kind="webhook"` +60 /min sustained 5m | high |
+| Webhook verify burst | `payment_callback/verify_failed` +60 /min sustained 5m (global; correlate with binding logs) | high |
 | Payment settlement conflict | `kind="payment_settlement",outcome="conflict"` > 0 for 5m | high |
 | Payment rate limited | `kind="payment_rate_limit",outcome="blocked"` +50 /5m | medium |
 | Stuck payments | `/admin/payment-health` pending/unknown/refund pending > 0 for 15m | high |
