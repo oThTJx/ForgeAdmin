@@ -32,6 +32,8 @@ export const adminQueryKeys = {
   messaging: {
     channels: () => [admin, "messaging", "channels"] as const,
     suppressions: () => [admin, "messaging", "suppressions"] as const,
+    unreadCount: () => [admin, "messaging", "unread-count"] as const,
+    campaign: (id: string) => [admin, "messaging", "campaign", id] as const,
   },
   integrations: {
     providers: (kind: string) => [admin, "integrations", "providers", kind] as const,

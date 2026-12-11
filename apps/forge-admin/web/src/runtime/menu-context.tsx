@@ -1,6 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useIdentity } from "@/core/auth/identity";
-import { fetchMenuTree, flattenMenus, toNavTree, type MenuItem, type MenuNode, type NavNode } from "@/core/menu/runtime";
+import {
+  fetchMenuTree,
+  flattenMenus,
+  toNavTree,
+  type MenuItem,
+  type MenuNode,
+  type NavNode,
+} from "@/core/menu/runtime";
 import { type Locale } from "@/core/platform/types";
 import {
   createContext,
@@ -15,6 +22,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { client } from "@/runtime/forge-client";
 import { hasComponent } from "@/runtime/registry-handle";
+import { useMessagingUnreadCount } from "@/runtime/use-messaging-unread";
 import {
   browserMenuStorage,
   readCachedMenuTree,
@@ -30,6 +38,7 @@ type MenuCtx = {
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
+  unreadCount: number;
 };
 
 const Ctx = createContext<MenuCtx>({
@@ -39,6 +48,7 @@ const Ctx = createContext<MenuCtx>({
   loading: false,
   error: null,
   reload: async () => {},
+  unreadCount: 0,
 });
 
 const isKnown = (componentKey: string) => hasComponent(componentKey);
@@ -54,6 +64,8 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;
+  const unreadQuery = useMessagingUnreadCount(Boolean(userId));
+  const unreadCount = unreadQuery.data ?? 0;
 
   const reload = useCallback(async () => {
     if (!userId) {
@@ -103,11 +115,27 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     setFlat(flattenMenus(tree, { locale, isKnown }));
   }, [tree, locale]);
 
-  const nav = useMemo(() => toNavTree(tree, locale, isKnown), [tree, locale]);
+  const badgeOf = useCallback(
+    (node: MenuNode) => {
+      if (node.component_key !== "ops.messaging.inbox" || unreadCount <= 0) {
+        return null;
+      }
+      return {
+        badgeDot: true,
+        badgeText: unreadCount > 99 ? "99+" : String(unreadCount),
+      };
+    },
+    [unreadCount],
+  );
+
+  const nav = useMemo(
+    () => toNavTree(tree, locale, { isKnown, badgeOf }),
+    [tree, locale, badgeOf],
+  );
 
   const value = useMemo(
-    () => ({ tree, nav, flat, loading, error, reload }),
-    [tree, nav, flat, loading, error, reload],
+    () => ({ tree, nav, flat, loading, error, reload, unreadCount }),
+    [tree, nav, flat, loading, error, reload, unreadCount],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

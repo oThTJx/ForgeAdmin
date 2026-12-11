@@ -32,6 +32,8 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
   "messaging.inbox": "messaging.inboxTitle",
   "messaging.campaign": "messaging.campaignsTitle",
   "messaging.delivery": "messaging.campaignsTitle",
+  "messaging.suppression": "messaging.suppressionsTitle",
+  "messaging.preference": "messaging.inboxTitle",
   "messaging.template": "messaging.templatesTitle",
   "messaging.optout": "messaging.suppressionsTitle",
   storage: "files.title",

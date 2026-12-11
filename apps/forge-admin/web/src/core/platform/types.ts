@@ -113,6 +113,8 @@ export type NotificationRow = {
   source_module?: string | null;
   read_at_unix?: number | null;
   created_at_unix?: number;
+  /** Monotonic inbox cursor for catch-up after `realtime.gap`. */
+  seq?: number;
 };
 
 export type MonitorSnapshot = {

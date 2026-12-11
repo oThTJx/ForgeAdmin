@@ -55,10 +55,24 @@ export type MessagingCategoryCount = {
 export type MessagingDeliveryStats = {
   total: number;
   pending: number;
+  sending?: number;
   sent: number;
   failed: number;
   skipped: number;
   uncertain?: number;
+};
+
+export type MessagingDeliveryTruth =
+  | "accepted"
+  | "partial"
+  | "in_flight"
+  | "failed";
+
+export type MessagingCampaignDetail = {
+  data: MessagingCampaignRow;
+  stats: MessagingDeliveryStats;
+  progress?: MessagingDeliveryStats;
+  truth?: MessagingDeliveryTruth;
 };
 
 export type MessagingChannelCapability = {
@@ -167,6 +181,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         unreadOnly?: boolean;
         category?: string;
         q?: string;
+        afterSeq?: number;
       } = {},
     ) => {
       const qs = new URLSearchParams();
@@ -175,6 +190,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       if (query.unreadOnly) qs.set("unread", "1");
       if (query.category) qs.set("category", query.category);
       if (query.q?.trim()) qs.set("q", query.q.trim());
+      if (query.afterSeq != null) qs.set("after_seq", String(query.afterSeq));
       return client.get<
         ListEnvelope<NotificationRow> & {
           unread?: number;
@@ -203,6 +219,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         limit?: number;
         campaignId?: string;
         status?: string;
+        includeAddress?: boolean;
       } = {},
     ) => {
       const qs = new URLSearchParams();
@@ -210,6 +227,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       qs.set("_limit", String(query.limit ?? 50));
       if (query.campaignId) qs.set("campaign_id", query.campaignId);
       if (query.status) qs.set("status", query.status);
+      if (query.includeAddress) qs.set("include_address", "1");
       return client.get<
         ListEnvelope<MessagingDeliveryRow> & {
           stats?: MessagingDeliveryStats;
@@ -221,10 +239,15 @@ export function createAdminApi(client: AdminApiHttpClient) {
         data: { retried: number; failed: number; skipped: number };
         truncated?: boolean;
       }>("/admin/messaging/deliveries/retry", { ids }),
-    exportMessagingDeliveries: (query: { campaignId?: string; status?: string } = {}) => {
+    exportMessagingDeliveries: (query: {
+      campaignId?: string;
+      status?: string;
+      includeAddress?: boolean;
+    } = {}) => {
       const qs = new URLSearchParams();
       if (query.campaignId) qs.set("campaign_id", query.campaignId);
       if (query.status) qs.set("status", query.status);
+      if (query.includeAddress) qs.set("include_address", "1");
       const text = qs.toString();
       return client.blob(`/admin/messaging/deliveries/export${text ? `?${text}` : ""}`);
     },
@@ -294,7 +317,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       );
     },
     messagingCampaign: (id: string) =>
-      client.get<{ data: MessagingCampaignRow; stats: MessagingDeliveryStats }>(
+      client.get<MessagingCampaignDetail>(
         `/admin/messaging/campaigns/${encodeURIComponent(id)}`,
       ),
     previewMessagingCampaign: (body: {

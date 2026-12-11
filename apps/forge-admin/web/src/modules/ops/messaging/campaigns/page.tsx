@@ -1,6 +1,6 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useIdentity } from "@/core/auth/identity";
-import { type MessagingCampaignRow, type MessagingDeliveryStats, type MessagingDeptOption, type MessagingRoleOption } from "@/core/http/admin-api";
+import { type MessagingCampaignRow, type MessagingDeliveryStats, type MessagingDeliveryTruth, type MessagingDeptOption, type MessagingRoleOption } from "@/core/http/admin-api";
 import { newIdempotencyKey } from "@/core/http/idempotency";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { timeAgo } from "@/core/platform/format";
@@ -17,7 +17,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Progress,
   Select,
   Space,
@@ -25,7 +24,7 @@ import {
   Table,
   Tag,
 } from "antd";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
@@ -56,7 +55,10 @@ const STATUS_COLOR: Record<string, string> = {
   cancelled: "warning",
 };
 
-type CampaignRow = MessagingCampaignRow;
+type CampaignRow = MessagingCampaignRow & {
+  truth?: MessagingDeliveryTruth;
+  progress?: MessagingDeliveryStats;
+};
 
 type AudienceKind = "all" | "users" | "roles" | "depts";
 
@@ -77,13 +79,6 @@ type CampaignForm = {
   channels: string[];
   smsTemplateKey?: string;
   smsParamsJson?: string;
-};
-
-type SuppressionRow = {
-  id: string;
-  channel: string;
-  address: string;
-  reason?: string | null;
 };
 
 function toDeptTree(rows: MessagingDeptOption[]): DeptNode[] {
@@ -132,12 +127,9 @@ export default function MessagingCampaignsPage() {
   const [detail, setDetail] = useState<CampaignRow | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [keyword, setKeyword] = useState("");
-  const [suppressOpen, setSuppressOpen] = useState(false);
-  const [suppressSaving, setSuppressSaving] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [form] = Form.useForm<CampaignForm>();
-  const [suppressForm] = Form.useForm<{ channel: string; address: string; reason?: string }>();
   const idempotencyKeyRef = useRef(newIdempotencyKey());
   const audienceKind = Form.useWatch("audienceKind", form);
   const watchedCategory = Form.useWatch("category", form);
@@ -173,11 +165,6 @@ export default function MessagingCampaignsPage() {
   const channelsQuery = useQuery({
     queryKey: adminQueryKeys.messaging.channels(),
     queryFn: adminApi.messagingChannels,
-    ...queryPolicy.reference,
-  });
-  const suppressionsQuery = useQuery({
-    queryKey: adminQueryKeys.messaging.suppressions(),
-    queryFn: () => adminApi.messagingSuppressions({ start: 0, limit: 50 }),
     ...queryPolicy.reference,
   });
   const campaignIntent = categoryIntent(watchedCategory);
@@ -251,12 +238,6 @@ export default function MessagingCampaignsPage() {
         .map((option) => option.label),
     [channelSelectOptions],
   );
-  const suppressions = (suppressionsQuery.data?.data ?? []) as SuppressionRow[];
-  const refreshSuppressions = useCallback(async () => {
-    await queryClient.invalidateQueries({
-      queryKey: adminQueryKeys.messaging.suppressions(),
-    });
-  }, [queryClient]);
   const refreshCampaignOptions = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: ["admin", "messaging", "campaign-options"],
@@ -312,36 +293,6 @@ export default function MessagingCampaignsPage() {
       setDenied((prev) => ({ ...prev, users: true }));
     }
   }, []);
-
-  const addSuppression = async () => {
-    const values = await suppressForm.validateFields();
-    setSuppressSaving(true);
-    try {
-      await adminApi.addMessagingSuppression({
-        channel: values.channel,
-        address: values.address,
-        reason: values.reason || undefined,
-      });
-      message.success(t("messaging.suppressionAdded"));
-      setSuppressOpen(false);
-      suppressForm.resetFields();
-      await refreshSuppressions();
-    } catch (error) {
-      message.error((error as Error).message);
-    } finally {
-      setSuppressSaving(false);
-    }
-  };
-
-  const removeSuppression = async (id: string) => {
-    try {
-      await adminApi.removeMessagingSuppression(id);
-      message.success(t("messaging.suppressionRemoved"));
-      await refreshSuppressions();
-    } catch (error) {
-      message.error((error as Error).message);
-    }
-  };
 
   const openComposer = (row?: CampaignRow) => {
     form.resetFields();
@@ -599,7 +550,14 @@ export default function MessagingCampaignsPage() {
       await resource.reload({ silent: true });
       const fresh = await adminApi.messagingCampaign(row.id);
       setDetail((prev) =>
-        prev && prev.id === row.id ? { ...fresh.data, stats: fresh.stats } : prev,
+        prev && prev.id === row.id
+          ? {
+              ...fresh.data,
+              stats: fresh.stats,
+              progress: fresh.progress ?? fresh.stats,
+              truth: fresh.truth,
+            }
+          : prev,
       );
     } catch (error) {
       message.error((error as Error).message);
@@ -608,15 +566,35 @@ export default function MessagingCampaignsPage() {
 
   const openDetail = (row: CampaignRow) => {
     setDetail(row);
-    adminApi
-      .messagingCampaign(row.id)
-      .then((res) =>
-        setDetail((prev) =>
-          prev && prev.id === row.id ? { ...res.data, stats: res.stats } : prev,
-        ),
-      )
-      .catch(() => undefined);
   };
+
+  const detailId = detail?.id;
+  const shouldPollDetail =
+    Boolean(detailId) &&
+    (detail?.status === "queued" ||
+      detail?.status === "sending" ||
+      detail?.truth === "in_flight");
+  const detailQuery = useQuery({
+    queryKey: adminQueryKeys.messaging.campaign(detailId ?? ""),
+    enabled: Boolean(detailId),
+    queryFn: async () => {
+      const res = await adminApi.messagingCampaign(detailId!);
+      return {
+        ...res.data,
+        stats: res.stats,
+        progress: res.progress ?? res.stats,
+        truth: res.truth,
+      } satisfies CampaignRow;
+    },
+    ...queryPolicy.live,
+    refetchInterval: shouldPollDetail ? 2_000 : false,
+  });
+
+  useEffect(() => {
+    const next = detailQuery.data;
+    if (!next) return;
+    setDetail((prev) => (prev && prev.id === next.id ? { ...prev, ...next } : prev));
+  }, [detailQuery.data]);
 
   const audienceText = (row: CampaignRow) => {
     const kind = row.audience_kind;
@@ -722,6 +700,7 @@ export default function MessagingCampaignsPage() {
         <Statistic title={t("messaging.statSent")} value={stats.sent} />
         <Statistic title={t("messaging.statFailed")} value={stats.failed} />
         <Statistic title={t("messaging.statPending")} value={stats.pending} />
+        <Statistic title={t("messaging.statSending")} value={stats.sending ?? 0} />
         <Statistic title={t("messaging.statSkipped")} value={stats.skipped} />
         <Statistic title={t("messaging.statUncertain")} value={stats.uncertain ?? 0} />
       </div>
@@ -900,84 +879,6 @@ export default function MessagingCampaignsPage() {
         />
       </div>
 
-      <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
-        <Space style={{ marginBottom: 12 }} wrap>
-          <strong>{t("messaging.suppressionsTitle")}</strong>
-          <Button size="small" onClick={() => setSuppressOpen(true)}>
-            {t("messaging.addSuppression")}
-          </Button>
-        </Space>
-        <Table<SuppressionRow>
-          className="fa-protable"
-          rowKey="id"
-          size="small"
-          pagination={false}
-          dataSource={suppressions}
-          locale={{ emptyText: t("messaging.suppressionsEmpty") }}
-          columns={[
-            {
-              title: t("messaging.channel"),
-              dataIndex: "channel",
-              width: 100,
-              render: (ch: string) =>
-                t(`messaging.channelValues.${ch}`, { defaultValue: ch }),
-            },
-            { title: t("messaging.address"), dataIndex: "address" },
-            {
-              title: t("messaging.reason"),
-              dataIndex: "reason",
-              render: (v?: string | null) => v || "—",
-            },
-            {
-              title: t("common.operations"),
-              key: "ops",
-              width: 100,
-              render: (_: unknown, row) => (
-                <Popconfirm
-                  title={`${t("common.delete")}?`}
-                  okText={t("common.delete")}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => removeSuppression(row.id)}
-                >
-                  <Button type="link" danger>
-                    {t("common.delete")}
-                  </Button>
-                </Popconfirm>
-              ),
-            },
-          ]}
-        />
-      </div>
-
-      <Modal
-        title={t("messaging.addSuppression")}
-        width={DIALOG_WIDTHS.smallModal}
-        open={suppressOpen}
-        onCancel={() => setSuppressOpen(false)}
-        onOk={() => void addSuppression()}
-        okText={t("messaging.addSuppression")}
-        cancelText={t("common.cancel")}
-        confirmLoading={suppressSaving}
-        forceRender
-      >
-        <Form form={suppressForm} layout="vertical" initialValues={{ channel: "email" }} requiredMark="optional">
-          <Form.Item name="channel" label={t("messaging.channel")} rules={[{ required: true }]}>
-            <Select
-              options={[
-                { value: "email", label: t("messaging.channelValues.email") },
-                { value: "sms", label: t("messaging.channelValues.sms") },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item name="address" label={t("messaging.address")} rules={[{ required: true }]}>
-            <Input placeholder="user@example.com / +1555…" />
-          </Form.Item>
-          <Form.Item name="reason" label={t("messaging.reason")}>
-            <Input />
-          </Form.Item>
-        </Form>
-      </Modal>
-
       <Drawer
         open={Boolean(detail)}
         width={DIALOG_WIDTHS.detailDrawer}
@@ -1027,6 +928,13 @@ export default function MessagingCampaignsPage() {
                   {t(`messaging.statusValues.${detail.status}`)}
                 </Tag>
               </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.truth")}>
+                <Tag color={detail.truth === "in_flight" ? "processing" : detail.truth === "failed" ? "error" : detail.truth === "partial" ? "warning" : "success"}>
+                  {t(`messaging.truthValues.${detail.truth ?? "accepted"}`, {
+                    defaultValue: detail.truth ?? "accepted",
+                  })}
+                </Tag>
+              </Descriptions.Item>
               <Descriptions.Item label={t("messaging.level")}>
                 {t(`messaging.levelValues.${detail.level}`, { defaultValue: detail.level })}
               </Descriptions.Item>
@@ -1058,7 +966,7 @@ export default function MessagingCampaignsPage() {
             </section>
             <section className="fa-campaign-detail-section">
               <strong>{t("messaging.deliveryOverview")}</strong>
-              {renderStats(detail.stats)}
+              {renderStats(detail.progress ?? detail.stats)}
             </section>
           </div>
         ) : null}

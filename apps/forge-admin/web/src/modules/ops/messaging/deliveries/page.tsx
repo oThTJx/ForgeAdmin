@@ -18,9 +18,10 @@ import { useAsyncResource } from "@/runtime/use-async-resource";
 
 type DeliveryRow = MessagingDeliveryRow;
 
-const STATUS_VALUES = ["pending", "sent", "failed", "skipped", "uncertain"] as const;
+const STATUS_VALUES = ["pending", "sending", "sent", "failed", "skipped", "uncertain"] as const;
 const STATUS_COLOR: Record<string, string> = {
   pending: "processing",
+  sending: "processing",
   sent: "success",
   failed: "error",
   skipped: "warning",
