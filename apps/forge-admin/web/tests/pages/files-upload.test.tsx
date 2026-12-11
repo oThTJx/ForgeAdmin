@@ -38,6 +38,7 @@ vi.mock("@/modules/infra/storage/upload", async () => {
   );
   return {
     ...actual,
+    sha256Hex: vi.fn(async () => "a".repeat(64)),
     uploadWithProgress: vi.fn(() => ({
       promise: Promise.resolve(),
       abort: vi.fn(),
@@ -377,6 +378,7 @@ describe("files page upload capabilities", () => {
             filename: "photo.jpeg",
             content_type: "image/jpeg",
             expected_size: 1,
+            expected_sha256: "a".repeat(64),
           }),
         ),
       );

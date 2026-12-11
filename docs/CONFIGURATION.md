@@ -167,9 +167,9 @@ UI origin):
 ```
 
 Complete still runs through the Admin API and is subject to the host HTTP
-timeout (commonly ~30s). Prefer declaring `expected_sha256` on large direct
-uploads so complete can verify without a full re-download when the backend
-supports it.
+timeout (commonly ~30s). The Admin Files UI always declares `expected_sha256`
+from a client-side digest so complete can reject tampered bytes early; format
+inspection still streams object bytes through the Admin path.
 
 ## Messaging and integrations
 

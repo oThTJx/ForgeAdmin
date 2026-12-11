@@ -11,6 +11,30 @@ export type UploadFailure = {
   aborted: boolean;
 };
 
+async function blobBytes(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === "function") {
+    try {
+      return await blob.arrayBuffer();
+    } catch {
+      // jsdom may expose a non-functional arrayBuffer(); fall through.
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error("failed to read upload bytes"));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+/** SHA-256 hex digest for upload intent integrity declaration. */
+export async function sha256Hex(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blobBytes(file));
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export function uploadWithProgress(
   target: UploadTarget,
   file: File,

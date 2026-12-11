@@ -2,12 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveUploadTarget } from "../../src/modules/infra/integrations/model";
 import {
   describeUploadFailure,
+  sha256Hex,
   uploadWithProgress,
 } from "../../src/modules/infra/storage/upload";
 
 describe("storage upload helpers", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("hashes file bytes as lowercase hex sha256", async () => {
+    const hex = await sha256Hex(new Blob(["hello"]));
+    expect(hex).toBe(
+      "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    );
   });
 
   it("resolves direct uploads without the admin base", () => {

@@ -503,6 +503,8 @@ async fn complete_upload(
     {
         let lower = error.to_lowercase();
         if lower.contains("already") || lower.contains("completed") {
+            // Another request won the race. Never delete object bytes here —
+            // soft-deleted winners still own the key until purge.
             let reloaded = state
                 .store()
                 .get_upload_intent(intent_id.clone())
@@ -510,18 +512,14 @@ async fn complete_upload(
                 .map_err(WebError::Internal)?
                 .ok_or(WebError::NotFound)?;
             if let Some(file_id) = reloaded.file_id {
-                if let Some(existing) = state
-                    .store()
-                    .get(file_id)
-                    .await
-                    .map_err(WebError::Internal)?
-                {
-                    if existing.deleted_at_unix.is_none() {
+                match state.store().get(file_id).await.map_err(WebError::Internal)? {
+                    Some(existing) if existing.deleted_at_unix.is_none() => {
                         return Ok(Json(json!({ "data": existing })));
                     }
+                    Some(_) => return Err(WebError::NotFound),
+                    None => return Err(WebError::Conflict(error)),
                 }
             }
-            let _ = objects.delete(&key).await;
             return Err(WebError::Conflict(error));
         }
         let _ = objects.delete(&key).await;

@@ -15,6 +15,7 @@ import {
 import type { StorageCapabilities } from "@/modules/infra/storage/types";
 import {
   describeUploadFailure,
+  sha256Hex,
   uploadWithProgress,
   type UploadFailure,
 } from "@/modules/infra/storage/upload";
@@ -148,10 +149,12 @@ export default function FilesPage() {
     setProgress(0);
     let delivery = "api_proxy";
     try {
+      const expected_sha256 = await sha256Hex(file);
       const intent = await adminApi.createUploadUrl({
         filename: file.name,
         content_type: format.content_type,
         expected_size: file.size,
+        expected_sha256,
       });
       delivery = intent.delivery;
       const target = resolveUploadTarget(client.baseUrl, intent);

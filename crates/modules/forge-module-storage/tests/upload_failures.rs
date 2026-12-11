@@ -394,6 +394,46 @@ async fn repeated_complete_returns_the_same_record() {
 }
 
 #[tokio::test]
+async fn completed_soft_deleted_intent_does_not_delete_object() {
+    let fx = fixture(0).await;
+    let key = "uploads/soft.txt";
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new(key).unwrap(),
+            bytes: b"hello".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    let mut seeded = intent("soft", key, 5, forge_auth::unix_now() + 600);
+    seeded.phase = UploadIntentPhase::Completed;
+    seeded.completed_at_unix = Some(forge_auth::unix_now());
+    seeded.file_id = Some("file-soft".into());
+    fx.metadata.create_upload_intent(seeded).await.unwrap();
+    let mut row = sample_record("file-soft", key);
+    row.size = 5;
+    row.sha256 = forge_module_storage::sha256_hex(b"hello");
+    row.content_type = Some("text/plain".into());
+    row.deleted_at_unix = Some(forge_auth::unix_now());
+    fx.metadata.insert(row).await.unwrap();
+
+    let response = call(
+        &fx.router,
+        "POST",
+        "/admin/files/soft/complete",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(
+        fx.objects.deletes.lock().unwrap().is_empty(),
+        "soft-deleted completion must keep object bytes for purge"
+    );
+    assert!(fx.objects.head(&ObjectKey::new(key).unwrap()).await.is_ok());
+}
+
+#[tokio::test]
 async fn declared_sha256_mismatch_deletes_object() {
     let fx = fixture(0).await;
     let mut seeded = intent("sha", "uploads/sha.txt", 5, forge_auth::unix_now() + 600);
