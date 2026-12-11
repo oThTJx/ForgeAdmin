@@ -154,6 +154,7 @@ fn request_body_stream(body: Body) -> ObjectByteStream {
 
 async fn enforce_quota(
     state: &StorageState,
+    tenant_id: &str,
     owner_id: &str,
     additional_bytes: u64,
     quota: u64,
@@ -163,7 +164,7 @@ async fn enforce_quota(
     }
     let used = state
         .store()
-        .owner_usage_bytes("default".into(), owner_id.to_string())
+        .owner_usage_bytes(tenant_id.to_string(), owner_id.to_string())
         .await
         .map_err(WebError::Internal)?;
     if used.saturating_add(additional_bytes) > quota {
@@ -343,11 +344,11 @@ async fn create_upload_url(
 async fn complete_upload(
     user: CurrentUser,
     Path(intent_id): Path<String>,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     State(audit): State<SharedAudit>,
-    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
+    let state = &http.storage;
     let intent = state
         .store()
         .get_upload_intent(intent_id.clone())
@@ -357,12 +358,36 @@ async fn complete_upload(
     if intent.uploaded_by != user.user.id {
         return Err(WebError::Forbidden("upload_intent_not_owned".into()));
     }
-    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
-        return Err(WebError::BadRequest(
-            "upload intent already completed".into(),
-        ));
+    if let Some(tenant) = tenant_scope(&user, http.tenant_scoped)? {
+        if intent.tenant_id != tenant {
+            return Err(WebError::NotFound);
+        }
     }
-    if intent.phase != UploadIntentPhase::Uploaded {
+    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
+        let Some(file_id) = intent.file_id.clone() else {
+            return Err(WebError::Conflict(
+                "completed upload intent is missing file_id".into(),
+            ));
+        };
+        let record = state
+            .store()
+            .get(file_id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if record.deleted_at_unix.is_some() {
+            return Err(WebError::NotFound);
+        }
+        return Ok(Json(json!({ "data": record })));
+    }
+    let phase_ok = match intent.delivery {
+        UploadDelivery::Direct => matches!(
+            intent.phase,
+            UploadIntentPhase::Pending | UploadIntentPhase::Uploaded
+        ),
+        UploadDelivery::ApiProxy => intent.phase == UploadIntentPhase::Uploaded,
+    };
+    if !phase_ok {
         return Err(WebError::BadRequest(
             "upload intent has not uploaded bytes".into(),
         ));
@@ -420,18 +445,15 @@ async fn complete_upload(
         let _ = objects.delete(&key).await;
         return Err(WebError::BadRequest("uploaded object size mismatch".into()));
     }
-    if let Some(expected) = params
-        .get("expected_sha256")
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-    {
-        if !expected.eq_ignore_ascii_case(&inspected.sha256) {
+    if let Some(expected) = intent.expected_sha256.as_deref() {
+        if expected != inspected.sha256 {
             let _ = objects.delete(&key).await;
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
     enforce_quota(
-        &state,
+        state,
+        &intent.tenant_id,
         &user.user.id,
         inspected.size,
         intent.policy.quota_bytes_per_owner,
@@ -467,11 +489,30 @@ async fn complete_upload(
         )
         .await
     {
-        let _ = objects.delete(&key).await;
         let lower = error.to_lowercase();
         if lower.contains("already") || lower.contains("completed") {
-            return Err(WebError::BadRequest(error));
+            let reloaded = state
+                .store()
+                .get_upload_intent(intent_id.clone())
+                .await
+                .map_err(WebError::Internal)?
+                .ok_or(WebError::NotFound)?;
+            if let Some(file_id) = reloaded.file_id {
+                if let Some(existing) = state
+                    .store()
+                    .get(file_id)
+                    .await
+                    .map_err(WebError::Internal)?
+                {
+                    if existing.deleted_at_unix.is_none() {
+                        return Ok(Json(json!({ "data": existing })));
+                    }
+                }
+            }
+            let _ = objects.delete(&key).await;
+            return Err(WebError::Conflict(error));
         }
+        let _ = objects.delete(&key).await;
         return Err(WebError::Internal(error));
     }
     append_audit(

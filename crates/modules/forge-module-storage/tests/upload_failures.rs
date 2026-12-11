@@ -359,37 +359,63 @@ async fn size_mismatch_on_complete_deletes_object() {
 }
 
 #[tokio::test]
-async fn hash_mismatch_query_rejected() {
-    let fixture = fixture(0).await;
-    fixture
-        .metadata
+async fn repeated_complete_returns_the_same_record() {
+    let fx = fixture(0).await;
+    fx.metadata
         .create_upload_intent(intent(
-            "hash",
-            "uploads/hash.txt",
-            4,
+            "idem",
+            "uploads/idem.txt",
+            5,
             forge_auth::unix_now() + 600,
         ))
         .await
         .unwrap();
-    fixture
-        .objects
+    fx.objects
         .put(PutObject {
-            key: ObjectKey::new("uploads/hash.txt").unwrap(),
-            bytes: b"data".to_vec().into(),
+            key: ObjectKey::new("uploads/idem.txt").unwrap(),
+            bytes: b"hello".to_vec().into(),
             content_type: "text/plain".into(),
         })
         .await
         .unwrap();
-    mark_uploaded(&fixture, "hash").await;
+    mark_uploaded(&fx, "idem").await;
+    let path = "/admin/files/idem/complete";
+    let first = body_json(call(&fx.router, "POST", path, &fx.session, Value::Null).await).await;
+    let second = call(&fx.router, "POST", path, &fx.session, Value::Null).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
+}
+
+#[tokio::test]
+async fn declared_sha256_mismatch_deletes_object() {
+    let fx = fixture(0).await;
+    let mut seeded = intent("sha", "uploads/sha.txt", 5, forge_auth::unix_now() + 600);
+    seeded.expected_sha256 = Some("0".repeat(64));
+    fx.metadata.create_upload_intent(seeded).await.unwrap();
+    fx.objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/sha.txt").unwrap(),
+            bytes: b"hello".to_vec().into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    mark_uploaded(&fx, "sha").await;
     let response = call(
-        &fixture.router,
+        &fx.router,
         "POST",
-        "/admin/files/hash/complete?expected_sha256=deadbeef",
-        &fixture.session,
+        "/admin/files/sha/complete",
+        &fx.session,
         Value::Null,
     )
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(fx
+        .objects
+        .deletes
+        .lock()
+        .unwrap()
+        .contains(&"uploads/sha.txt".into()));
 }
 
 #[tokio::test]

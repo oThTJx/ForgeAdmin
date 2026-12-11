@@ -1067,7 +1067,7 @@ mod http {
     }
 
     #[tokio::test]
-    async fn already_completed_intent_rejected() {
+    async fn already_completed_intent_returns_same_record() {
         let fx = fx(true).await;
         let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
@@ -1079,15 +1079,17 @@ mod http {
             .await
             .unwrap();
         mark_uploaded(&fx, &intent_id).await;
-        let first = call(
-            &fx.router,
-            "POST",
-            &format!("/admin/files/{intent_id}/complete"),
-            &fx.alice,
-            Value::Null,
+        let first = body_json(
+            call(
+                &fx.router,
+                "POST",
+                &format!("/admin/files/{intent_id}/complete"),
+                &fx.alice,
+                Value::Null,
+            )
+            .await,
         )
         .await;
-        assert_eq!(first.status(), StatusCode::OK);
         let second = call(
             &fx.router,
             "POST",
@@ -1096,6 +1098,7 @@ mod http {
             Value::Null,
         )
         .await;
-        assert_eq!(second.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(second.status(), StatusCode::OK);
+        assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
     }
 }
