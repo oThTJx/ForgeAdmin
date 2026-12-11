@@ -183,8 +183,14 @@ impl MessagingService {
     ) -> Result<Option<String>, ApiError> {
         let contact = self.recipients.lookup(user_id).await?.unwrap_or_default();
         Ok(match ch {
-            Channel::Email => contact.email.filter(|s| !s.trim().is_empty()),
-            Channel::Sms => contact.phone.filter(|s| !s.trim().is_empty()),
+            Channel::Email => contact
+                .email
+                .filter(|s| !s.trim().is_empty())
+                .map(|value| crate::suppress::normalize_suppression_address("email", &value)),
+            Channel::Sms => contact
+                .phone
+                .filter(|s| !s.trim().is_empty())
+                .map(|value| crate::suppress::normalize_suppression_address("sms", &value)),
             Channel::InApp => None,
         })
     }
@@ -371,6 +377,31 @@ impl MessagingService {
             }
         }
         Ok(())
+    }
+
+    /// Publish-time email gate: the UI is not the authority.
+    async fn validate_campaign_email(
+        &self,
+        channels: &[Channel],
+        intent: MessageIntent,
+    ) -> Result<(), ApiError> {
+        if !channels.contains(&Channel::Email) {
+            return Ok(());
+        }
+        let caps = self.channel_capabilities().await?;
+        let available = if intent.is_marketing() {
+            caps.email.supports_marketing
+        } else {
+            caps.email.supports_transactional
+        };
+        if available {
+            return Ok(());
+        }
+        Err(ApiError::Invalid(
+            caps.email
+                .reason
+                .unwrap_or_else(|| "email channel is not available for this intent".into()),
+        ))
     }
 
     fn unconfigured_sender(&self, ch: Channel) -> Option<SenderInfo> {
@@ -821,7 +852,7 @@ impl MessagingService {
                 } else {
                     None
                 };
-                let (title, body, payload) = if ch == Channel::Email {
+                let (title, _rendered_body, payload) = if ch == Channel::Email {
                     let rendered = campaign_email_payload_async(
                         &camp,
                         self.templates.as_ref(),
@@ -910,7 +941,7 @@ impl MessagingService {
                         attempts: 0,
                         updated_at_unix: now,
                         title: Some(title.clone()),
-                        body: Some(body.clone()),
+                        body: Some(camp.body.clone()),
                         payload_json: Some(payload),
                         provider: None,
                         provider_message_id: None,
@@ -929,7 +960,7 @@ impl MessagingService {
                         json!({
                             "delivery_id": delivery_id,
                             "title": title,
-                            "body": body,
+                            "body": camp.body.clone(),
                         }),
                     );
                     envelope.unique_key = Some(format!("delivery:{delivery_id}"));
@@ -1646,6 +1677,7 @@ impl MessagePublisher for MessagingService {
             }
 
             let async_path = self.queue.is_some();
+            let mut committed = false;
             let result = async {
             let channels = if req.channels.is_empty() {
                 vec![Channel::InApp]
@@ -1657,6 +1689,7 @@ impl MessagePublisher for MessagingService {
                     .unwrap_or(MessageCategory::Announce)
                     .intent();
                 self.validate_campaign_sms(&req, &channels, intent).await?;
+                self.validate_campaign_email(&channels, intent).await?;
                 if let Some(policy) = &self.policy {
                     policy
                         .require_signer_for_marketing_email(&channels, intent)
@@ -1744,6 +1777,14 @@ impl MessagePublisher for MessagingService {
                 id
             };
 
+                // Commit before any side effect: the campaign row is durable, so a
+                // retry must replay this id instead of creating a second campaign.
+                self.idempotency
+                    .commit(SCOPE_CAMPAIGN, key.as_str(), &campaign_id)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                committed = true;
+
                 if async_path {
                     self.enqueue_fanout(&campaign_id, None).await?;
                 } else {
@@ -1752,16 +1793,11 @@ impl MessagePublisher for MessagingService {
                     let _ = user_ids;
                     self.run_fanout_until_idle(&campaign_id).await?;
                 }
-
-                self.idempotency
-                    .commit(SCOPE_CAMPAIGN, key.as_str(), &campaign_id)
-                    .await
-                    .map_err(ApiError::Internal)?;
             Ok(campaign_id)
             }
             .await;
 
-            if result.is_err() {
+            if result.is_err() && !committed {
                 let _ = self
                     .idempotency
                     .release(SCOPE_CAMPAIGN, key.as_str())

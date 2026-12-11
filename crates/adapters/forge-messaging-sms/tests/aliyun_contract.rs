@@ -1,4 +1,4 @@
-use forge_messaging_sms::{classify_aliyun, AliyunSmsClient, AliyunSmsConfig};
+﻿use forge_messaging_sms::{classify_aliyun, AliyunSmsClient, AliyunSmsConfig};
 use forge_module_messaging_api::{
     SendErrorClass, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationRequest,
@@ -249,4 +249,29 @@ fn debug_redacts_access_key_secret() {
     let debug = format!("{:?}", config("https://example.com".into()));
     assert!(!debug.contains("test-access-secret"));
     assert!(debug.contains("redacted"));
+}
+
+#[tokio::test]
+async fn transport_never_marks_unparseable_2xx_as_sent() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>proxy</html>"))
+        .mount(&server)
+        .await;
+    let client = AliyunSmsClient::new(
+        config(server.uri()),
+        reqwest::Client::builder().build().unwrap(),
+    )
+    .unwrap();
+    let message = forge_module_messaging_api::SmsMessage::new(
+        "+8613900000000",
+        "SMS_900",
+        vec![("code".into(), "123456".into())],
+    );
+    let error = forge_module_messaging_api::SmsTransport::send_message(&client, &message)
+        .await
+        .unwrap_err();
+    assert_eq!(error.class, SendErrorClass::UnknownOutcome);
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }

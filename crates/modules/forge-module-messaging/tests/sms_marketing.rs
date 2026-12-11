@@ -134,14 +134,14 @@ impl Harness {
                 (
                     "u1",
                     RecipientContact {
-                        email: None,
+                        email: Some("u1@example.com".into()),
                         phone: Some("+8613900000001".into()),
                     },
                 ),
                 (
                     "u2",
                     RecipientContact {
-                        email: None,
+                        email: Some("u2@example.com".into()),
                         phone: Some("+8613900000002".into()),
                     },
                 ),
@@ -375,4 +375,40 @@ async fn link_mode_injects_per_recipient_url() {
     // Captured send params should also be unique per recipient.
     let sent = h.sms.all_params_first();
     assert_eq!(sent.len(), sent.iter().collect::<HashSet<_>>().len());
+}
+
+#[tokio::test]
+async fn marketing_email_delivery_body_does_not_store_the_signed_url() {
+    let h = Harness::harness();
+    let request = CampaignRequest {
+        title: "春季促销".into(),
+        body: "仅限今天".into(),
+        level: "info".into(),
+        link: None,
+        category: Some(MessageCategory::Announce),
+        audience: Audience::All,
+        channels: vec![Channel::Email],
+        draft_id: None,
+        locale: None,
+        sms_template_key: None,
+        sms_params: BTreeMap::new(),
+    };
+    let key = IdempotencyKey::new("mkt-email-body-000001").unwrap();
+    let id = h.svc.publish_campaign(&ctx(), &key, request).await.unwrap();
+    h.run_all(&id).await;
+
+    let (rows, _) = h
+        .campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        let body = row.body.as_deref().unwrap_or_default();
+        assert!(
+            !body.contains("token=") && !body.contains("app.test"),
+            "delivery body must not carry a signed unsubscribe URL: {body}"
+        );
+        assert_eq!(body, "仅限今天");
+    }
 }

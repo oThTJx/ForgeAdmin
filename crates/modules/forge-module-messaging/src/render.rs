@@ -76,33 +76,29 @@ fn substitute(
     escape_html: bool,
 ) -> Result<String, ApiError> {
     let mut out = String::with_capacity(template.len());
-    let bytes = template.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'{' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
-            let start = i + 2;
-            let Some(end_rel) = template[start..].find("}}") else {
-                return Err(ApiError::Invalid("unclosed template placeholder".into()));
-            };
-            let end = start + end_rel;
-            let name = template[start..end].trim();
-            if name.is_empty() {
-                return Err(ApiError::Invalid("empty template placeholder".into()));
-            }
-            let Some(value) = vars.get(name) else {
-                return Err(ApiError::Invalid(format!("missing template variable '{name}'")));
-            };
-            if escape_html {
-                out.push_str(&html_escape(value));
-            } else {
-                out.push_str(value);
-            }
-            i = end + 2;
-            continue;
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        // Copy literal text as whole UTF-8 slices; never per byte.
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            return Err(ApiError::Invalid("unclosed template placeholder".into()));
+        };
+        let name = after[..end].trim();
+        if name.is_empty() {
+            return Err(ApiError::Invalid("empty template placeholder".into()));
         }
-        out.push(bytes[i] as char);
-        i += 1;
+        let Some(value) = vars.get(name) else {
+            return Err(ApiError::Invalid(format!("missing template variable '{name}'")));
+        };
+        if escape_html {
+            out.push_str(&html_escape(value));
+        } else {
+            out.push_str(value);
+        }
+        rest = &after[end + 2..];
     }
+    out.push_str(rest);
     Ok(out)
 }
 
@@ -137,5 +133,16 @@ mod tests {
         let out = render_template(&t, &vars).unwrap();
         assert_eq!(out.subject.as_deref(), Some("Hi <b>x</b>"));
         assert_eq!(out.html.as_deref(), Some("<p>&lt;b&gt;x&lt;/b&gt;</p>"));
+    }
+
+    #[test]
+    fn non_ascii_literals_survive_substitution() {
+        let t = sample("验证码 {{name}}", "<p>您的验证码是 {{name}}</p>");
+        let mut vars = BTreeMap::new();
+        vars.insert("name".into(), "123456".into());
+        let out = render_template(&t, &vars).unwrap();
+        assert_eq!(out.subject.as_deref(), Some("验证码 123456"));
+        assert_eq!(out.html.as_deref(), Some("<p>您的验证码是 123456</p>"));
+        assert_eq!(out.text, "验证码 123456");
     }
 }

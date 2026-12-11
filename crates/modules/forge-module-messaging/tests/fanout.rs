@@ -1,4 +1,4 @@
-//! Async snapshot fan-out: publish returns before drain; keyset paging is idempotent.
+﻿//! Async snapshot fan-out: publish returns before drain; keyset paging is idempotent.
 
 mod support;
 
@@ -14,7 +14,7 @@ use forge_module_messaging::{
     RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessagePublisher, RecipientContact,
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
 };
 
 fn ctx() -> ModuleContext {
@@ -62,7 +62,7 @@ impl Harness {
             link: None,
             audience: Audience::All,
             channels,
-            category: None,
+            category: Some(MessageCategory::Ops),
             locale: None,
             draft_id: None,
             sms_template_key: None,
@@ -250,7 +250,7 @@ async fn sync_path_without_queue_still_completes() {
                 link: None,
                 audience: Audience::All,
                 channels: vec![Channel::InApp],
-                category: None,
+                category: Some(MessageCategory::Ops),
                 locale: None,
                 draft_id: None,
             sms_template_key: None,

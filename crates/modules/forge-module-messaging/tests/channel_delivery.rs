@@ -1,4 +1,4 @@
-//! Recipient resolution + honest channel delivery (Task 17).
+﻿//! Recipient resolution + honest channel delivery (Task 17).
 
 mod support;
 
@@ -10,7 +10,7 @@ use forge_module_messaging::{
     StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
-    Audience, CampaignRequest, Channel, MessagePublisher, RecipientContact,
+    Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
 };
 use std::sync::Arc;
 
@@ -34,7 +34,7 @@ fn req(channels: Vec<Channel>) -> CampaignRequest {
         body: "Body".into(),
         level: "info".into(),
         link: None,
-        category: None,
+        category: Some(MessageCategory::Ops),
         audience: Audience::Users {
             ids: vec!["u1".into()],
         },
