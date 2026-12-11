@@ -13,19 +13,25 @@ import {
   validateCandidateFile,
 } from "@/modules/infra/storage/model";
 import type { StorageCapabilities } from "@/modules/infra/storage/types";
+import {
+  describeUploadFailure,
+  uploadWithProgress,
+  type UploadFailure,
+} from "@/modules/infra/storage/upload";
 import { resolveUploadTarget } from "@/modules/infra/integrations/model";
 import {
   App,
   Button,
   Input,
   Modal,
+  Progress,
   Space,
   Table,
   Tag,
   Typography,
   Upload,
 } from "antd";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
@@ -67,6 +73,8 @@ export default function FilesPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const abortRef = useRef<(() => void) | null>(null);
 
   const resource = useAsyncResource(
     adminQueryKeys.storage.files(page, pageSize, query),
@@ -137,36 +145,55 @@ export default function FilesPage() {
       return;
     }
     setUploading(true);
+    setProgress(0);
+    let delivery = "api_proxy";
     try {
       const intent = await adminApi.createUploadUrl({
         filename: file.name,
         content_type: format.content_type,
         expected_size: file.size,
       });
-      const headers = new Headers(intent.headers ?? {});
-      if (!headers.has("content-type")) {
-        headers.set("content-type", format.content_type);
-      }
+      delivery = intent.delivery;
       const target = resolveUploadTarget(client.baseUrl, intent);
-      // query-boundary-exception: signed upload target is an explicit command.
-      const put = await fetch(target, {
-        method: "PUT",
-        headers,
-        body: file,
-        credentials: "omit",
-      });
-      if (!put.ok) {
-        throw new Error(`upload failed (${put.status})`);
+      const headers = { ...target.headers };
+      if (
+        !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")
+      ) {
+        headers["content-type"] = format.content_type;
       }
+      const { promise, abort } = uploadWithProgress(
+        { ...target, headers },
+        file,
+        (ratio) => setProgress(ratio),
+      );
+      abortRef.current = abort;
+      await promise;
       await adminApi.completeUpload(intent.intent_id);
       message.success(t("common.uploaded"));
       setUploadOpen(false);
       setFile(null);
       await resource.reload();
     } catch (error) {
-      message.error((error as Error).message);
+      const failure = error as UploadFailure;
+      if (
+        typeof failure?.status === "number" &&
+        typeof failure?.aborted === "boolean"
+      ) {
+        message.error(
+          t(
+            describeUploadFailure(delivery, {
+              status: failure.status,
+              aborted: failure.aborted,
+            }),
+          ),
+        );
+      } else {
+        message.error((error as Error).message);
+      }
     } finally {
+      abortRef.current = null;
       setUploading(false);
+      setProgress(null);
     }
   };
 
@@ -361,18 +388,24 @@ export default function FilesPage() {
         title={t("files.uploadTitle")}
         open={uploadOpen}
         confirmLoading={uploading}
-        okButtonProps={{ disabled: !file || !capsReady }}
+        okButtonProps={{ disabled: !file || !capsReady || uploading }}
         onOk={() => void upload()}
         onCancel={() => {
+          if (uploading) {
+            abortRef.current?.();
+            return;
+          }
           setUploadOpen(false);
           setFile(null);
+          setProgress(null);
         }}
         okText={t("common.upload")}
-        cancelText={t("common.cancel")}
+        cancelText={uploading ? t("files.cancelUpload") : t("common.cancel")}
       >
         <Upload.Dragger
           accept={accept}
           maxCount={1}
+          disabled={uploading}
           beforeUpload={(next) => {
             if (!capsReady) {
               message.error(t("files.uploadHintUnavailable"));
@@ -403,6 +436,14 @@ export default function FilesPage() {
               : t("files.uploadHintUnavailable")}
           </p>
         </Upload.Dragger>
+        {progress != null ? (
+          <div style={{ marginTop: 16 }}>
+            <Progress percent={Math.round(progress * 100)} status={uploading ? "active" : undefined} />
+            <Typography.Text type="secondary">
+              {t("files.uploadProgress", { percent: Math.round(progress * 100) })}
+            </Typography.Text>
+          </div>
+        ) : null}
       </Modal>
     </AdminPage>
   );

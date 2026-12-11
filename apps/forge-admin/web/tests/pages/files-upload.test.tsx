@@ -32,6 +32,19 @@ vi.mock("@/runtime/forge-client", () => ({
   client: { baseUrl: "/api" },
 }));
 
+vi.mock("@/modules/infra/storage/upload", async () => {
+  const actual = await vi.importActual<typeof import("@/modules/infra/storage/upload")>(
+    "@/modules/infra/storage/upload",
+  );
+  return {
+    ...actual,
+    uploadWithProgress: vi.fn(() => ({
+      promise: Promise.resolve(),
+      abort: vi.fn(),
+    })),
+  };
+});
+
 vi.mock("@/core/auth/identity", () => ({
   useIdentity: () => ({
     data: { permissions: ["*", "storage.upload", "storage.delete"] },
@@ -205,17 +218,28 @@ describe("storage presentation helpers", () => {
       resolveUploadTarget("/api", {
         delivery: "api_proxy",
         url: "/files/upload?token=abc",
+        headers: { "content-type": "image/png" },
       }),
-    ).toBe("/api/files/upload?token=abc");
+    ).toEqual({
+      url: "/api/files/upload?token=abc",
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+    });
   });
 
-  it("file_upload_rejects_unknown_delivery", () => {
-    expect(() =>
+  it("file_upload_resolves_direct_without_admin_base", () => {
+    expect(
       resolveUploadTarget("/api", {
         delivery: "direct",
-        url: "https://s3.example.com/bucket/key",
+        url: "https://cdn.example.com/k?x=1",
+        method: "PUT",
+        headers: { "content-type": "image/png" },
       }),
-    ).toThrow("unsupported upload delivery");
+    ).toEqual({
+      url: "https://cdn.example.com/k?x=1",
+      method: "PUT",
+      headers: { "content-type": "image/png" },
+    });
   });
 
   it("backend_identity_change_requires_warning", () => {
@@ -312,15 +336,10 @@ describe("files page upload capabilities", () => {
         content_type: "image/jpeg",
       },
     });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, status: 200 }),
-    );
   });
 
   afterEach(() => {
     cleanup();
-    vi.unstubAllGlobals();
   });
 
   it("uses the default policy limit instead of hard-coded 20 MB", async () => {

@@ -102,10 +102,22 @@ export function fieldRequired(
 
 export function resolveUploadTarget(
   apiBaseUrl: string,
-  upload: { delivery: "direct" | "api_proxy" | string; url: string },
-): string {
+  upload: {
+    delivery: string;
+    url: string;
+    method?: string;
+    headers?: Record<string, string>;
+  },
+): { url: string; method: string; headers: Record<string, string> } {
+  const headers = { ...(upload.headers ?? {}) };
+  const method = upload.method ?? "PUT";
+  if (upload.delivery === "direct") {
+    return { url: upload.url, method, headers };
+  }
   if (upload.delivery === "api_proxy") {
-    return `${apiBaseUrl.replace(/\/$/, "")}${upload.url.startsWith("/") ? "" : "/"}${upload.url}`;
+    const base = apiBaseUrl.replace(/\/$/, "");
+    const path = upload.url.startsWith("/") ? upload.url : `/${upload.url}`;
+    return { url: `${base}${path}`, method, headers };
   }
   throw new Error(`unsupported upload delivery: ${upload.delivery}`);
 }
