@@ -17,6 +17,11 @@ pub fn install_metrics(metrics: Arc<Metrics>) {
     let _ = INSTALLED.set(metrics);
 }
 
+/// Borrow the installed Metrics handle when present.
+pub fn installed_metrics() -> Option<Arc<Metrics>> {
+    INSTALLED.get().cloned()
+}
+
 /// Record a domain failure when the host has installed Metrics; no-op otherwise.
 pub fn record_domain_failure(kind: &str) {
     if let Some(metrics) = INSTALLED.get() {
@@ -139,6 +144,14 @@ pub struct Metrics {
     jobs_backlog: Mutex<BTreeMap<String, u64>>,
     oldest_pending_seconds: Mutex<f64>,
     schedule_lag_seconds: Mutex<BTreeMap<String, f64>>,
+    assistant_turn: Mutex<BTreeMap<String, u64>>,
+    assistant_ttft: Mutex<Series>,
+    assistant_event: Mutex<BTreeMap<String, u64>>,
+    assistant_approval_wait: Mutex<Series>,
+    assistant_recovery: Mutex<BTreeMap<String, u64>>,
+    assistant_terminal: Mutex<BTreeMap<String, u64>>,
+    assistant_terminal_duplicate: AtomicU64,
+    assistant_cost_micros: AtomicU64,
 }
 
 impl Default for Metrics {
@@ -173,7 +186,86 @@ impl Metrics {
             ])),
             oldest_pending_seconds: Mutex::new(0.0),
             schedule_lag_seconds: Mutex::new(BTreeMap::new()),
+            assistant_turn: Mutex::new(BTreeMap::new()),
+            assistant_ttft: Mutex::new(Series::default()),
+            assistant_event: Mutex::new(BTreeMap::new()),
+            assistant_approval_wait: Mutex::new(Series::default()),
+            assistant_recovery: Mutex::new(BTreeMap::new()),
+            assistant_terminal: Mutex::new(BTreeMap::new()),
+            assistant_terminal_duplicate: AtomicU64::new(0),
+            assistant_cost_micros: AtomicU64::new(0),
         }
+    }
+
+    fn bounded_assistant_label(value: &str) -> String {
+        let trimmed = value.trim();
+        if trimmed.is_empty() || trimmed.contains('{') || trimmed.contains('"') {
+            "unknown".into()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    fn observe_seconds(series: &mut Series, seconds: f64) {
+        let seconds = seconds.max(0.0);
+        series.count += 1;
+        series.sum_seconds += seconds;
+        if let Some(i) = BUCKETS.iter().position(|bound| seconds <= *bound) {
+            series.buckets[i] += 1;
+        }
+    }
+
+    pub fn assistant_turn_started(&self, outcome: &str) {
+        let outcome = Self::bounded_assistant_label(outcome);
+        let mut guard = self.assistant_turn.lock().unwrap_or_else(|e| e.into_inner());
+        *guard.entry(outcome).or_insert(0) += 1;
+    }
+
+    pub fn assistant_ttft_seconds(&self, seconds: f64) {
+        let mut guard = self.assistant_ttft.lock().unwrap_or_else(|e| e.into_inner());
+        Self::observe_seconds(&mut guard, seconds);
+    }
+
+    pub fn assistant_event_appended(&self, kind: &str) {
+        let kind = Self::bounded_assistant_label(kind);
+        let mut guard = self.assistant_event.lock().unwrap_or_else(|e| e.into_inner());
+        *guard.entry(kind).or_insert(0) += 1;
+    }
+
+    pub fn assistant_approval_wait_seconds(&self, seconds: f64) {
+        let mut guard = self
+            .assistant_approval_wait
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Self::observe_seconds(&mut guard, seconds);
+    }
+
+    pub fn assistant_recovery(&self, outcome: &str) {
+        let outcome = Self::bounded_assistant_label(outcome);
+        let mut guard = self
+            .assistant_recovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard.entry(outcome).or_insert(0) += 1;
+    }
+
+    pub fn assistant_terminal(&self, outcome: &str) {
+        let outcome = Self::bounded_assistant_label(outcome);
+        let mut guard = self
+            .assistant_terminal
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard.entry(outcome).or_insert(0) += 1;
+    }
+
+    pub fn assistant_terminal_duplicate(&self) {
+        self.assistant_terminal_duplicate
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn assistant_cost_micros(&self, micros: u64) {
+        self.assistant_cost_micros
+            .fetch_add(micros, Ordering::Relaxed);
     }
 
     fn bounded_job_label(job: &str) -> String {
@@ -496,6 +588,135 @@ impl Metrics {
         }
 
         out.push_str(
+            "# HELP forge_assistant_turn_total Assistant turns accepted by outcome\n",
+        );
+        out.push_str("# TYPE forge_assistant_turn_total counter\n");
+        let turns = self.assistant_turn.lock().unwrap_or_else(|e| e.into_inner());
+        for (outcome, count) in turns.iter() {
+            let _ = writeln!(
+                out,
+                "forge_assistant_turn_total{{outcome=\"{}\"}} {}",
+                escape(outcome),
+                count
+            );
+        }
+        out.push_str("# HELP forge_assistant_ttft_seconds Time to first text delta\n");
+        out.push_str("# TYPE forge_assistant_ttft_seconds histogram\n");
+        {
+            let series = self.assistant_ttft.lock().unwrap_or_else(|e| e.into_inner());
+            let mut cumulative = 0u64;
+            for (i, bound) in BUCKETS.iter().enumerate() {
+                cumulative += series.buckets[i];
+                let _ = writeln!(
+                    out,
+                    "forge_assistant_ttft_seconds_bucket{{le=\"{bound}\"}} {cumulative}"
+                );
+            }
+            let _ = writeln!(
+                out,
+                "forge_assistant_ttft_seconds_bucket{{le=\"+Inf\"}} {}",
+                series.count
+            );
+            let _ = writeln!(
+                out,
+                "forge_assistant_ttft_seconds_sum {:.6}",
+                series.sum_seconds
+            );
+            let _ = writeln!(out, "forge_assistant_ttft_seconds_count {}", series.count);
+        }
+        out.push_str("# HELP forge_assistant_event_total Durable assistant events by kind\n");
+        out.push_str("# TYPE forge_assistant_event_total counter\n");
+        let events = self
+            .assistant_event
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (kind, count) in events.iter() {
+            let _ = writeln!(
+                out,
+                "forge_assistant_event_total{{kind=\"{}\"}} {}",
+                escape(kind),
+                count
+            );
+        }
+        out.push_str(
+            "# HELP forge_assistant_approval_wait_seconds Approval pending duration\n",
+        );
+        out.push_str("# TYPE forge_assistant_approval_wait_seconds histogram\n");
+        {
+            let series = self
+                .assistant_approval_wait
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut cumulative = 0u64;
+            for (i, bound) in BUCKETS.iter().enumerate() {
+                cumulative += series.buckets[i];
+                let _ = writeln!(
+                    out,
+                    "forge_assistant_approval_wait_seconds_bucket{{le=\"{bound}\"}} {cumulative}"
+                );
+            }
+            let _ = writeln!(
+                out,
+                "forge_assistant_approval_wait_seconds_bucket{{le=\"+Inf\"}} {}",
+                series.count
+            );
+            let _ = writeln!(
+                out,
+                "forge_assistant_approval_wait_seconds_sum {:.6}",
+                series.sum_seconds
+            );
+            let _ = writeln!(
+                out,
+                "forge_assistant_approval_wait_seconds_count {}",
+                series.count
+            );
+        }
+        out.push_str("# HELP forge_assistant_recovery_total Assistant recovery outcomes\n");
+        out.push_str("# TYPE forge_assistant_recovery_total counter\n");
+        let recovery = self
+            .assistant_recovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (outcome, count) in recovery.iter() {
+            let _ = writeln!(
+                out,
+                "forge_assistant_recovery_total{{outcome=\"{}\"}} {}",
+                escape(outcome),
+                count
+            );
+        }
+        out.push_str("# HELP forge_assistant_terminal_total Assistant terminal outcomes\n");
+        out.push_str("# TYPE forge_assistant_terminal_total counter\n");
+        let terminal = self
+            .assistant_terminal
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (outcome, count) in terminal.iter() {
+            let _ = writeln!(
+                out,
+                "forge_assistant_terminal_total{{outcome=\"{}\"}} {}",
+                escape(outcome),
+                count
+            );
+        }
+        out.push_str(
+            "# HELP forge_assistant_terminal_duplicate_total Duplicate terminal commits\n",
+        );
+        out.push_str("# TYPE forge_assistant_terminal_duplicate_total counter\n");
+        let _ = writeln!(
+            out,
+            "forge_assistant_terminal_duplicate_total {}",
+            self.assistant_terminal_duplicate.load(Ordering::Relaxed)
+        );
+        out.push_str("# HELP forge_assistant_cost_micros_total Assistant model cost micros\n");
+        out.push_str("# TYPE forge_assistant_cost_micros_total counter\n");
+        let _ = writeln!(
+            out,
+            "forge_assistant_cost_micros_total {}",
+            self.assistant_cost_micros.load(Ordering::Relaxed)
+        );
+
+        out.push_str(
             "# HELP forge_http_request_duration_seconds HTTP request latency\n\
              # TYPE forge_http_request_duration_seconds histogram\n",
         );
@@ -604,5 +825,31 @@ mod tests {
         assert!(text.contains("job=\"unknown\""));
         assert!(!text.contains("not\\\"registered"));
         assert!(text.contains("forge_jobs_finished_total{job=\"unknown\",outcome=\"succeeded\"} 1"));
+    }
+
+    #[test]
+    fn assistant_slo_series_render_with_bounded_labels() {
+        let metrics = Metrics::new();
+        metrics.assistant_turn_started("accepted");
+        metrics.assistant_ttft_seconds(0.12);
+        metrics.assistant_event_appended("text_delta");
+        metrics.assistant_approval_wait_seconds(1.5);
+        metrics.assistant_recovery("resumed");
+        metrics.assistant_terminal("done");
+        metrics.assistant_terminal_duplicate();
+        metrics.assistant_cost_micros(42);
+        metrics.assistant_turn_started("run\"id");
+
+        let text = metrics.render();
+        assert!(text.contains("forge_assistant_turn_total{outcome=\"accepted\"} 1"));
+        assert!(text.contains("forge_assistant_turn_total{outcome=\"unknown\"} 1"));
+        assert!(text.contains("forge_assistant_ttft_seconds_count 1"));
+        assert!(text.contains("forge_assistant_event_total{kind=\"text_delta\"} 1"));
+        assert!(text.contains("forge_assistant_approval_wait_seconds_count 1"));
+        assert!(text.contains("forge_assistant_recovery_total{outcome=\"resumed\"} 1"));
+        assert!(text.contains("forge_assistant_terminal_total{outcome=\"done\"} 1"));
+        assert!(text.contains("forge_assistant_terminal_duplicate_total 1"));
+        assert!(text.contains("forge_assistant_cost_micros_total 42"));
+        assert!(!text.contains("run\\\"id"));
     }
 }

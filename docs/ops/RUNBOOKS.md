@@ -57,9 +57,81 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | | |
 |--|--|
 | **Symptom** | Assistant empty/SSRF deny; runs stuck `WaitingReview`; KB rebuild fails |
-| **Diagnose** | AI routing page; run detail steps; KB status; outbound allow-list |
+| **Diagnose** | AI routing page; run detail steps; KB status; outbound allow-list; [`DASHBOARDS.md`](DASHBOARDS.md) Assistant series |
 | **Remediate** | Fix model/provider; approve/reject run; rebuild KB index path; enable feature + Module |
 | **Verify** | Chat turn; start `case.analysis` (Proof) when Module on; KB search returns citations |
+
+### Assistant TTFT high
+
+| | |
+|--|--|
+| **Symptom** | Alert: `forge_assistant_ttft_seconds` p95 > 2s (10m) |
+| **Diagnose** | Compare provider attempt latency on AI Usage; check `forge_assistant_event_total{kind="text_delta"}` rate vs turns; rule out intentional long tools before first delta |
+| **Remediate** | Fail over route target; raise admission only if denials dominate; do not restart the host as the first step |
+| **Verify** | TTFT p95 returns under 2s; a probe turn shows first delta without `ModelInterrupted` |
+
+### Assistant duplicate terminal
+
+| | |
+|--|--|
+| **Symptom** | Alert: `forge_assistant_terminal_duplicate_total` increases |
+| **Diagnose** | Correlate with recovery resumes (`forge_assistant_recovery_total`); inspect run event log for two `RunFinished`/`RunCancelled`/`RunFailed` |
+| **Remediate** | Stop duplicate wake owners; confirm fencing token on lease; do not manually append a second terminal |
+| **Verify** | Duplicate counter flat; one terminal event per run id |
+
+### Assistant recovery failure
+
+| | |
+|--|--|
+| **Symptom** | Alert: recovery `failed` rate > 1% (15m) on `forge_assistant_recovery_total` |
+| **Diagnose** | Host recovery logs (`recovery resume skipped`); expired leases; PG connectivity |
+| **Remediate** | Fix store errors; resume a single orphaned run via wake; escalate if fencing conflicts persist |
+| **Verify** | `outcome="resumed"` dominates; stuck runs reach `forge_assistant_terminal_total` |
+
+### Assistant approval wait high
+
+| | |
+|--|--|
+| **Symptom** | Alert: `forge_assistant_approval_wait_seconds` p95 > 5s (15m) |
+| **Diagnose** | Operator approval queue depth; wake/NOTIFY path; expire-on-decide TTL (`expires_at_unix`) |
+| **Remediate** | Page on-call approvers; decide/reject stale approvals (expired decide returns Conflict); confirm wake listener is running |
+| **Verify** | Approval wait p95 under 5s; decided runs resume once |
+
+### Assistant route quiet with HTTP traffic
+
+| | |
+|--|--|
+| **Symptom** | Assistant HTTP routes have traffic but `forge_assistant_turn_total` is flat |
+| **Diagnose** | Metrics install order; Module feature/profile enable; auth denials before accept |
+| **Remediate** | Confirm `install_metrics` before assistant initialize; enable `module-assistant`; fix 401/403 |
+| **Verify** | A successful chat increments `forge_assistant_turn_total{outcome="accepted"}` |
+
+### Run stuck awaiting_tools
+
+| | |
+|--|--|
+| **Symptom** | Run status `AwaitingTools` / approved but never finishes |
+| **Diagnose** | `list_resumable_runs` / recovery tick; `forge_assistant_recovery_total`; live lease holder; wake NOTIFY |
+| **Remediate** | Expire stale lease; run recovery tick once (`recovery:<pid>:<run_id>` owner); do not start a second host on the same DB without fencing |
+| **Verify** | Run reaches `forge_assistant_terminal_total{outcome="done"}`; tool handler ran once |
+
+### Provider outage
+
+| | |
+|--|--|
+| **Symptom** | Turns fail / TTFT climbs; provider 5xx/timeout |
+| **Diagnose** | AI Usage attempts; route targets; admission denials; `forge_assistant_turn_total` vs HTTP 5xx |
+| **Remediate** | Fail over deployment/target; keep approval queue intact; do not wipe run state |
+| **Verify** | Probe turn completes; TTFT returns; no duplicate terminals |
+
+### Recovery loop
+
+| | |
+|--|--|
+| **Symptom** | Host repeatedly resumes the same run; `forge_assistant_recovery_total{outcome="failed"}` or duplicate terminals rise |
+| **Diagnose** | Two wake owners; lease fencing conflict; terminal already committed |
+| **Remediate** | Stop the extra owner; inspect one run's event log; resume only if non-terminal and unleased |
+| **Verify** | Recovery rate falls; exactly one terminal event per run; drill: `scripts/assistant-recovery-drill.* --dry-run` |
 
 ## Payment webhooks
 

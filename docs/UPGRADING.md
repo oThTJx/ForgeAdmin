@@ -84,9 +84,30 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 - Current: `AGENT_RUN_FORMAT = 2` (`forge_contracts::agent`). Version 1
   documents are rejected, not migrated (development-stage cutover).
 - Loading an unknown `format_version` fails with `UnknownFormatVersion`.
+- Additive v2 fields (`system`, `history_len`, `run_deadline_unix`,
+  `tool_calls_used`, `store_version`) default when absent; a future major is
+  rejected, not silently upgraded.
 - Resume path: serialize with `AgentRunState::to_json`, restore with
   `AgentRunState::from_json`.
 - Tests: `cargo test -p forge-contracts --test upgrade_formats`.
+
+## Assistant upgrade / restore rehearsal
+
+1. **Backup** — `powershell -File scripts/backup-restore.ps1 -DryRun` (or
+   `bash scripts/backup-restore.sh --dry-run`) runs format + tombstone gates.
+2. **Apply restore** — only with `-Apply` / `--apply` against a disposable
+   source; never overwrite production.
+3. **Migrate** — boot the scratch DB so Module migrations (incl.
+   `assistant_*`) apply.
+4. **Verify counts** — confirm `assistant_run_tombstone` / `assistant_thread`
+   exist when `module-assistant` was enabled; tombstone rows survive restore.
+5. **Resume tick** — recovery drill:
+   `powershell -File scripts/assistant-recovery-drill.ps1 -DryRun`.
+6. **Rollback** — drop the scratch DB; keep the dump artifact if investigating.
+
+Tombstoned runs must remain tombstoned after restore: `save_run_state` fails
+closed with `tombstoned: restore blocked for run …`. Evidence:
+`cargo test -p forge-module-assistant --test agent_store restore_skips_tombstoned_runs`.
 
 ## Admin specification
 

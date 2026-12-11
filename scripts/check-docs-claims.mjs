@@ -8,6 +8,7 @@
  *   node scripts/check-docs-claims.mjs --fixture saas-tenant-overclaim
  *   node scripts/check-docs-claims.mjs --fixture always-seeded-overclaim
  *   node scripts/check-docs-claims.mjs --fixture valid
+ *   node scripts/check-docs-claims.mjs --require-series
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -32,10 +33,33 @@ const LIVE_ALLOWLIST = [
   "docs/AI-COLLABORATION.md",
   "AGENTS.md",
   "docs/ops/BACKUP.md",
+  "docs/ops/DASHBOARDS.md",
+  "docs/ops/RUNBOOKS.md",
+  "docs/ops/AI-MODEL-GATEWAY.md",
   "docs/ops/ENTERPRISE-AUTH.md",
   "docs/ops/INTEGRATIONS.md",
   "docs/ops/MULTI-TENANCY.md",
   "bundles/README.md",
+];
+
+/** Ops docs that may name Prometheus series; must ⊆ metrics.rs. */
+const METRIC_DOC_FILES = [
+  "docs/ops/DASHBOARDS.md",
+  "docs/ops/RUNBOOKS.md",
+  "docs/ops/AI-MODEL-GATEWAY.md",
+];
+
+const METRICS_RS = "crates/adapters/forge-web-axum/src/metrics.rs";
+const METRIC_NAME_RE = /\bforge_[a-z][a-z0-9_]*\b/g;
+const METRIC_BASE_SUFFIXES = ["_bucket", "_sum", "_count", "_created"];
+/** Only these families are Prometheus series in metrics.rs (ignore forge_ai_* tables). */
+const METRIC_PREFIXES = [
+  "forge_process_",
+  "forge_http_",
+  "forge_capability_",
+  "forge_domain_",
+  "forge_jobs_",
+  "forge_assistant_",
 ];
 
 /**
@@ -85,10 +109,23 @@ const EXPECT_FAIL_FIXTURES = new Set([
   "webauthn-l2-overclaim",
 ]);
 
+/** Series that release gates must find in metrics.rs (Plan D Task D5). */
+const REQUIRED_SERIES = [
+  "forge_assistant_turn_total",
+  "forge_assistant_ttft_seconds",
+  "forge_assistant_event_total",
+  "forge_assistant_approval_wait_seconds",
+  "forge_assistant_recovery_total",
+  "forge_assistant_terminal_total",
+  "forge_assistant_terminal_duplicate_total",
+  "forge_assistant_cost_micros_total",
+];
+
 const args = process.argv.slice(2);
 const fixtureIdx = args.indexOf("--fixture");
 const fixtureName =
   fixtureIdx >= 0 && args[fixtureIdx + 1] ? args[fixtureIdx + 1] : null;
+const requireSeries = args.includes("--require-series");
 
 function scan(files, root) {
   const hits = [];
@@ -102,6 +139,81 @@ function scan(files, root) {
     for (const rule of BANNED) {
       if (rule.re.test(text)) {
         hits.push({ file: rel, reason: rule.reason });
+      }
+    }
+  }
+  return hits;
+}
+
+/** Normalize histogram child names to the base series declared in code. */
+function metricBaseName(name) {
+  let base = name;
+  for (const suffix of METRIC_BASE_SUFFIXES) {
+    if (base.endsWith(suffix)) {
+      base = base.slice(0, -suffix.length);
+      break;
+    }
+  }
+  return base;
+}
+
+function isMetricFamily(name) {
+  return METRIC_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+function extractMetricNames(text) {
+  const found = new Set();
+  // Docs often write `forge_foo_*` for a family; strip the wildcard marker.
+  const normalized = text.replace(/\b(forge_[a-z][a-z0-9_]*?)_\*/g, "$1");
+  for (const match of normalized.matchAll(METRIC_NAME_RE)) {
+    const base = metricBaseName(match[0]).replace(/_+$/, "");
+    if (base && isMetricFamily(base)) {
+      found.add(base);
+    }
+  }
+  return found;
+}
+
+function declaredMetrics(root) {
+  const abs = join(root, METRICS_RS);
+  if (!existsSync(abs)) {
+    return { ok: false, reason: `missing ${METRICS_RS}`, names: new Set() };
+  }
+  return { ok: true, reason: null, names: extractMetricNames(readFileSync(abs, "utf8")) };
+}
+
+function metricDeclared(name, declared) {
+  if (declared.has(name)) {
+    return true;
+  }
+  // Family shorthand: `forge_assistant` covers `forge_assistant_*` series.
+  for (const series of declared) {
+    if (series.startsWith(`${name}_`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scanMetricClaims(root) {
+  const declared = declaredMetrics(root);
+  if (!declared.ok) {
+    return [{ file: METRICS_RS, reason: declared.reason }];
+  }
+  const hits = [];
+  for (const rel of METRIC_DOC_FILES) {
+    const abs = join(root, rel);
+    if (!existsSync(abs)) {
+      hits.push({ file: rel, reason: "missing metric-claim doc" });
+      continue;
+    }
+    const used = extractMetricNames(readFileSync(abs, "utf8"));
+    for (const name of used) {
+      if (!metricDeclared(name, declared.names)) {
+        hits.push({
+          file: rel,
+          reason: `metric ${name} is not declared in ${METRICS_RS}`,
+        });
       }
     }
   }
@@ -159,9 +271,42 @@ function runFixture(name) {
   throw new Error(`unknown fixture: ${name}`);
 }
 
+function missingRequiredSeries(root) {
+  const declared = declaredMetrics(root);
+  if (!declared.ok) {
+    return [{ file: METRICS_RS, reason: declared.reason }];
+  }
+  const missing = [];
+  for (const name of REQUIRED_SERIES) {
+    if (!metricDeclared(name, declared.names)) {
+      missing.push({
+        file: METRICS_RS,
+        reason: `required series ${name} is absent`,
+      });
+    }
+  }
+  return missing;
+}
+
+if (requireSeries) {
+  const missing = missingRequiredSeries(REPO_ROOT);
+  if (missing.length > 0) {
+    for (const h of missing) {
+      console.error(`${h.file}: ${h.reason}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `required series ok (${REQUIRED_SERIES.length}; includes forge_assistant_ttft_seconds)`,
+  );
+  if (!fixtureName) {
+    process.exit(0);
+  }
+}
+
 const hits = fixtureName
   ? runFixture(fixtureName)
-  : scan(LIVE_ALLOWLIST, REPO_ROOT);
+  : [...scan(LIVE_ALLOWLIST, REPO_ROOT), ...scanMetricClaims(REPO_ROOT)];
 
 if (fixtureName && EXPECT_FAIL_FIXTURES.has(fixtureName)) {
   if (hits.length === 0) {
@@ -182,5 +327,5 @@ if (hits.length > 0) {
 console.log(
   fixtureName
     ? `fixture ${fixtureName} ok`
-    : `docs claims ok (${LIVE_ALLOWLIST.length} files)`,
+    : `docs claims ok (${LIVE_ALLOWLIST.length} files; metrics ⊆ ${METRICS_RS})`,
 );

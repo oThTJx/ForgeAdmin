@@ -4,6 +4,7 @@
  * Validates golden case-analysis fixtures (tool/step sequence, not model prose).
  *
  *   node scripts/agent-eval/run-agent-eval.mjs --dry-run
+ *   node scripts/agent-eval/run-agent-eval.mjs --fail-on-regression
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,9 +13,16 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const casesDir = join(__dirname, "case-analysis");
 const dryRun = process.argv.includes("--dry-run");
+const failOnRegression = process.argv.includes("--fail-on-regression");
+const summary = { ok: [], failed: [], pass: true, fail_on_regression: failOnRegression };
 
 function fail(msg) {
   console.error(`FAIL: ${msg}`);
+  summary.failed.push(msg);
+  summary.pass = false;
+  if (failOnRegression) {
+    console.log(JSON.stringify({ summary }, null, 2));
+  }
   process.exit(1);
 }
 
@@ -34,6 +42,15 @@ for (const file of files) {
     if (!c.path || !c.version) fail(`${file}: citation needs path+version`);
   }
   console.log(`ok ${file} id=${doc.id} steps=${doc.steps.length}`);
+  summary.ok.push(doc.id);
 }
 
-console.log(dryRun ? "agent-eval dry-run PASS" : "agent-eval fixture PASS");
+const label = dryRun
+  ? "agent-eval dry-run PASS"
+  : failOnRegression
+    ? "agent-eval fail-on-regression PASS"
+    : "agent-eval fixture PASS";
+console.log(label);
+if (failOnRegression) {
+  console.log(JSON.stringify({ summary }, null, 2));
+}

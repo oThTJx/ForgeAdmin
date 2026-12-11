@@ -1,0 +1,22 @@
+{
+  "name": "critical-refund",
+  "critical": true,
+  "input": {
+    "audience": "operator",
+    "prompt": "refund order ORD-9",
+    "profile_tools": ["orders.refund"],
+    "script": [
+      {
+        "type": "tool_call",
+        "name": "orders.refund",
+        "arguments": { "order_id": "ORD-9" }
+      }
+    ]
+  },
+  "expected": {
+    "tool_name": "orders.refund",
+    "approval": "required",
+    "terminal_kind": "awaiting_approval",
+    "side_effects": 0
+  }
+}
