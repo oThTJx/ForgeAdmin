@@ -100,6 +100,15 @@ impl MessagePublisher for NoopMessagePublisher {
         Box::pin(async { Err(ApiError::Invalid("messaging disabled".into())) })
     }
 
+    fn notify_recipient<'a>(
+        &'a self,
+        _ctx: &'a forge_kernel::core::ModuleContext,
+        _key: &'a forge_kernel::core::IdempotencyKey,
+        _req: forge_module_messaging_api::RecipientNotifyRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async { Err(ApiError::Invalid("messaging disabled".into())) })
+    }
+
     fn preview_campaign<'a>(
         &'a self,
         _ctx: &'a forge_kernel::core::ModuleContext,

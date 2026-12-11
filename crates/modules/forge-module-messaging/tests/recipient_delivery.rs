@@ -9,9 +9,11 @@ use forge_module_messaging::{
     MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
     MessagingService, RealtimeHub, StaticAudienceResolver,
 };
+use forge_kernel::core::IdempotencyKey;
 use forge_module_messaging_api::{
-    DeliveryReceipt, EmailMessage, EmailTransport, MessagePublisher, RecipientContact,
-    SendFuture, SenderInfo, SmsMessage, SmsTransport,
+    Channel, MessagePublisher, Recipient, RecipientKind, RecipientNotifyRequest,
+    DeliveryReceipt, EmailMessage, EmailTransport, RecipientContact, SendFuture, SenderInfo,
+    SmsMessage, SmsTransport,
 };
 use std::sync::{Arc, Mutex};
 
@@ -151,4 +153,78 @@ async fn member_delivery_resolves_member_address_and_keeps_member_kind() {
         .expect("list");
     assert_eq!(rows[0].recipient_kind, "member");
     assert_eq!(rows[0].address.as_deref(), Some("member@example.test"));
+}
+
+/// Every C-end notification must land in the member identity space on both the
+/// inbox row and the delivery row, and resolve through the member directory.
+#[tokio::test]
+async fn notify_recipient_writes_member_inbox_and_member_delivery() {
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let service = MessagingService::from_parts(
+        Arc::new(MemoryInboxStore::new()),
+        campaigns.clone(),
+        Arc::new(StaticAudienceResolver {
+            all_user_ids: vec!["u1".into()],
+        }),
+        Arc::new(KindDispatchDirectory::new(
+            Arc::new(MapRecipientDirectory::from_pairs([(
+                "m1",
+                contact("ops-m1@example.test"),
+            )])),
+            Arc::new(MapRecipientDirectory::from_pairs([(
+                "m1",
+                contact("member-m1@example.test"),
+            )])),
+        )),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(RecordingEmail { sent: sent.clone() }),
+        Arc::new(NoopSms),
+    );
+
+    let key = IdempotencyKey::new("member-notify-key-0000001").unwrap();
+    let build = || RecipientNotifyRequest {
+        recipient: Recipient {
+            kind: RecipientKind::Member,
+            id: "m1".into(),
+        },
+        title: "Hi".into(),
+        body: "There".into(),
+        level: "info".into(),
+        link: None,
+        category: None,
+        source_module: Some("forge.module.mall".into()),
+        channels: vec![Channel::InApp, Channel::Email],
+    };
+    let id = service.notify_recipient(&ctx(), &key, build()).await.expect("notify");
+    assert!(!id.is_empty());
+
+    let (rows, total, _) = service
+        .inbox()
+        .page(
+            &Recipient {
+                kind: RecipientKind::Member,
+                id: "m1".into(),
+            },
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
+        .await
+        .expect("member inbox");
+    assert_eq!(total, 1, "the member inbox must receive the row");
+    assert_eq!(rows[0].recipient_kind, "member");
+
+    let (deliveries, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .expect("deliveries");
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0].recipient_kind, "member");
+    assert_eq!(sent.lock().expect("sent").as_slice(), ["member-m1@example.test"]);
+
+    // Replay returns the same subject id and writes nothing new.
+    let replay = service.notify_recipient(&ctx(), &key, build()).await.expect("replay");
+    assert_eq!(id, replay);
+    assert_eq!(sent.lock().expect("sent").len(), 1);
 }

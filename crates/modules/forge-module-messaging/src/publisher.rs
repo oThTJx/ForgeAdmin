@@ -23,9 +23,9 @@ use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
-    MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-    Recipient, RecipientDirectory, RecipientKind, RetryOutcome, SendError, SendErrorClass,
-    SenderInfo, SmsMessage, SmsTransport,
+      MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
+      Recipient, RecipientDirectory, RecipientKind, RecipientNotifyRequest, RetryOutcome,
+      SendError, SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -198,6 +198,118 @@ impl MessagingService {
         })
     }
 
+    /// Shared notify pipeline: claim the idempotency key, write the inbox row in
+    /// the recipient's own identity space, then fan out non-in-app channels with
+    /// that same kind. `notify_user` and `notify_recipient` both land here.
+    pub async fn notify_recipient_with_hash(
+        &self,
+        _ctx: &ModuleContext,
+        key: &IdempotencyKey,
+        req: RecipientNotifyRequest,
+        hash: String,
+    ) -> Result<String, ApiError> {
+        if let Some(link) = req.link.as_deref() {
+            validate_in_app_link(link).map_err(ApiError::Invalid)?;
+        }
+        let channels = if req.channels.is_empty() {
+            vec![Channel::InApp]
+        } else {
+            req.channels.clone()
+        };
+        let now = unix_now();
+        let recipient = req.recipient.clone();
+
+        let mut inbox_row = None;
+        if channels.contains(&Channel::InApp) {
+            let mut row = InboxRecord::new(&recipient, &req.title, &req.body, now);
+            row.level = req.level.clone();
+            row.link = req.link.clone();
+            row.category = req
+                .category
+                .unwrap_or(MessageCategory::System)
+                .as_str()
+                .into();
+            row.source_module = req.source_module.clone();
+            inbox_row = Some(row);
+        }
+        let subject_id = inbox_row
+            .as_ref()
+            .map(|r| r.id.clone())
+            .unwrap_or_else(|| key.as_str().to_string());
+
+        match self
+            .idempotency
+            .claim(SCOPE_NOTIFY, key.as_str(), &hash)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
+            ClaimOutcome::InProgress => {
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key claim already in progress".into(),
+                ));
+            }
+            ClaimOutcome::Conflict => {
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key already used with a different payload".into(),
+                ));
+            }
+            ClaimOutcome::New => {}
+        }
+
+        let result = async {
+            let mut notification_id = String::new();
+            if let Some(row) = inbox_row {
+                notification_id = row.id.clone();
+                let inserted_seq = self
+                    .inbox
+                    .create_if_absent(row.clone())
+                    .await
+                    .map_err(ApiError::Internal)?;
+                if let Some(seq) = inserted_seq {
+                    self.hub.publish_notification(
+                        &recipient.id,
+                        json!({
+                            "id": row.id,
+                            "title": row.title,
+                            "level": row.level,
+                            "unread_hint": true,
+                            "seq": seq,
+                        }),
+                    );
+                }
+            }
+            for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
+                self.deliver_channel(
+                    ch,
+                    recipient.kind,
+                    &recipient.id,
+                    &req.title,
+                    &req.body,
+                    None,
+                    if notification_id.is_empty() {
+                        None
+                    } else {
+                        Some(notification_id.clone())
+                    },
+                    now,
+                )
+                .await?;
+            }
+            self.idempotency
+                .commit(SCOPE_NOTIFY, key.as_str(), &subject_id)
+                .await
+                .map_err(ApiError::Internal)?;
+            Ok(subject_id.clone())
+        }
+        .await;
+
+        if result.is_err() {
+            let _ = self.idempotency.release(SCOPE_NOTIFY, key.as_str()).await;
+        }
+        result
+    }
+
     pub fn hub(&self) -> &RealtimeHub {
         &self.hub
     }
@@ -238,7 +350,7 @@ impl MessagingService {
         })
     }
 
-    /// Deliver one channel attempt. Missing address / disabled SMS → `failed`, never `sent`.
+    /// Deliver one channel attempt. Missing address / disabled SMS 閳?`failed`, never `sent`.
     async fn deliver_channel(
         &self,
         ch: Channel,
@@ -630,6 +742,20 @@ impl MessagingService {
             "draft_id": req.draft_id,
             "sms_template_key": req.sms_template_key,
             "sms_params": req.sms_params,
+        }))
+    }
+
+    fn recipient_notify_payload_hash(req: &RecipientNotifyRequest) -> String {
+        payload_hash_json(&json!({
+            "kind": req.recipient.kind,
+            "recipient": req.recipient.id,
+            "title": req.title,
+            "body": req.body,
+            "level": req.level,
+            "link": req.link,
+            "category": req.category,
+            "source_module": req.source_module,
+            "channels": req.channels,
         }))
     }
 
@@ -1048,7 +1174,7 @@ impl MessagingService {
                     .as_deref()
                     .is_some_and(|s| !s.trim().is_empty())
                 {
-                    // Sync fallback when no queue is bound — reuse claim/send path.
+                    // Sync fallback when no queue is bound 閳?reuse claim/send path.
                     self.deliver_once(&delivery_id).await?;
                 } else {
                     let missing = match ch {
@@ -1103,7 +1229,7 @@ impl MessagingService {
         }
     }
 
-    /// Claim → send → finish/defer for one delivery. Duplicate claims are no-ops.
+    /// Claim 閳?send 閳?finish/defer for one delivery. Duplicate claims are no-ops.
     pub async fn deliver_once(&self, delivery_id: &str) -> Result<(), ApiError> {
         let now = self
             .policy
@@ -1626,113 +1752,34 @@ fn channel_name(ch: Channel) -> &'static str {
 impl MessagePublisher for MessagingService {
     fn notify_user<'a>(
         &'a self,
-        _ctx: &'a ModuleContext,
+        ctx: &'a ModuleContext,
         key: &'a IdempotencyKey,
         req: NotifyRequest,
     ) -> MsgFuture<'a, String> {
-        Box::pin(async move {
-            if let Some(link) = req.link.as_deref() {
-                validate_in_app_link(link).map_err(ApiError::Invalid)?;
-            }
-            let channels = if req.channels.is_empty() {
-                vec![Channel::InApp]
-            } else {
-                req.channels.clone()
-            };
-            let now = unix_now();
-            let hash = Self::notify_payload_hash(&req);
+        // Operator notifications are the historical case; both entry points share
+        // one implementation so the identity kind cannot be forgotten on one of them.
+        let hash = Self::notify_payload_hash(&req);
+        let converted = RecipientNotifyRequest {
+            recipient: Recipient::operator(&req.user_id),
+            title: req.title,
+            body: req.body,
+            level: req.level,
+            link: req.link,
+            category: req.category,
+            source_module: req.source_module,
+            channels: req.channels,
+        };
+        Box::pin(async move { self.notify_recipient_with_hash(ctx, key, converted, hash).await })
+    }
 
-            // Generate the inbox id before claiming so commit can record it.
-            let mut inbox_row = None;
-            if channels.contains(&Channel::InApp) {
-                let mut row = InboxRecord::new(&Recipient::operator(&req.user_id), &req.title, &req.body, now);
-                row.level = req.level.clone();
-                row.link = req.link.clone();
-                row.category = req
-                    .category
-                    .unwrap_or(MessageCategory::System)
-                    .as_str()
-                    .into();
-                row.source_module = req.source_module.clone();
-                inbox_row = Some(row);
-            }
-            let subject_id = inbox_row
-                .as_ref()
-                .map(|r| r.id.clone())
-                .unwrap_or_else(|| key.as_str().to_string());
-
-            match self
-                .idempotency
-                .claim(SCOPE_NOTIFY, key.as_str(), &hash)
-                .await
-                .map_err(ApiError::Internal)?
-            {
-                ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
-                ClaimOutcome::InProgress => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key claim already in progress".into(),
-                    ));
-                }
-                ClaimOutcome::Conflict => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key already used with a different payload".into(),
-                    ));
-                }
-                ClaimOutcome::New => {}
-            }
-
-            let result = async {
-                let mut notification_id = String::new();
-                if let Some(row) = inbox_row {
-                notification_id = row.id.clone();
-                let inserted_seq = self
-                    .inbox
-                    .create_if_absent(row.clone())
-                    .await
-                    .map_err(ApiError::Internal)?;
-                if let Some(seq) = inserted_seq {
-                    self.hub.publish_notification(
-                        &req.user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "unread_hint": true,
-                            "seq": seq,
-                        }),
-                    );
-                }
-            }
-            for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
-                self.deliver_channel(
-                    ch,
-                    RecipientKind::Operator,
-                    &req.user_id,
-                    &req.title,
-                    &req.body,
-                    None,
-                    if notification_id.is_empty() {
-                        None
-                    } else {
-                        Some(notification_id.clone())
-                    },
-                    now,
-                )
-                .await?;
-            }
-                self.idempotency
-                    .commit(SCOPE_NOTIFY, key.as_str(), &subject_id)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                Ok(subject_id.clone())
-            }
-            .await;
-
-            if result.is_err() {
-                let _ = self.idempotency.release(SCOPE_NOTIFY, key.as_str()).await;
-            }
-            result
-        })
+    fn notify_recipient<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: RecipientNotifyRequest,
+    ) -> MsgFuture<'a, String> {
+        let hash = Self::recipient_notify_payload_hash(&req);
+        Box::pin(async move { self.notify_recipient_with_hash(ctx, key, req, hash).await })
     }
 
     fn publish_campaign<'a>(
@@ -1794,7 +1841,7 @@ impl MessagePublisher for MessagingService {
                         && !crate::unsubscribe::marketing_sms_window_open(now)
                     {
                         return Err(ApiError::Invalid(
-                            "marketing SMS is only allowed 08:00–21:00 Asia/Shanghai".into(),
+                            "marketing SMS is only allowed 08:00閳?1:00 Asia/Shanghai".into(),
                         ));
                     }
                 }
@@ -2093,7 +2140,7 @@ impl MessagePublisher for MessagingService {
                         }
                     },
                 };
-                // Atomic failed/uncertain → pending claim (attempts reset to 0).
+                // Atomic failed/uncertain 閳?pending claim (attempts reset to 0).
                 if !self
                     .campaigns
                     .claim_retryable_delivery(id, &address, unix_now())

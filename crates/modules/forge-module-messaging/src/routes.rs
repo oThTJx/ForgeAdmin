@@ -127,6 +127,7 @@ fn map_api(err: forge_module_messaging_api::ApiError) -> WebError {
         ApiError::NotFound => WebError::NotFound,
         ApiError::Invalid(m) => WebError::BadRequest(m),
         ApiError::Conflict(m) => WebError::Conflict(m),
+        ApiError::Unavailable(m) => WebError::Unavailable(m),
         ApiError::Internal(m) => WebError::Internal(m),
     }
 }

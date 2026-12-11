@@ -18,6 +18,13 @@ pub enum RecipientKind {
     Member,
 }
 
+impl Default for RecipientKind {
+    /// Operator is the historical meaning of an untyped recipient.
+    fn default() -> Self {
+        Self::Operator
+    }
+}
+
 impl RecipientKind {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -92,6 +99,9 @@ pub enum ApiError {
     Invalid(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    /// The capability is not available in this host (HTTP 503, not 500).
+    #[error("unavailable: {0}")]
+    Unavailable(String),
     #[error("internal: {0}")]
     Internal(String),
 }
@@ -649,6 +659,36 @@ impl NotifyRequest {
     }
 }
 
+/// C-end audience markers. Members are a separate identity space from operator
+/// users, so operator [`Audience`] (`All`/`Users`/`Roles`/`Depts`) never applies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberAudience {
+    All,
+    Members { ids: Vec<String> },
+}
+
+/// Notify one recipient in **any** identity space.
+///
+/// This is the C-end counterpart of [`NotifyRequest`]: the recipient carries its
+/// kind, so inbox rows, delivery rows and address resolution all stay inside the
+/// same identity space. `NotifyRequest` remains the operator-only fast path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipientNotifyRequest {
+    pub recipient: Recipient,
+    pub title: String,
+    pub body: String,
+    #[serde(default = "default_level")]
+    pub level: String,
+    pub link: Option<String>,
+    #[serde(default)]
+    pub category: Option<MessageCategory>,
+    #[serde(default)]
+    pub source_module: Option<String>,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignRequest {
     pub title: String,
@@ -728,6 +768,15 @@ pub trait MessagePublisher: Send + Sync {
         ctx: &'a ModuleContext,
         key: &'a IdempotencyKey,
         req: NotifyRequest,
+    ) -> MsgFuture<'a, String>;
+
+    /// Notify one recipient in any identity space. Required (no default) so a
+    /// publisher cannot silently support only operator users.
+    fn notify_recipient<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: RecipientNotifyRequest,
     ) -> MsgFuture<'a, String>;
 
     fn publish_campaign<'a>(
