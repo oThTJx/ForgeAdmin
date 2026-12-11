@@ -1,8 +1,8 @@
 use base64::Engine;
 use forge_module_messaging::{
-    Decision, MemoryOptoutStore, MessagingPolicy, UnsubscribeSigner,
+    Decision, MemoryOptoutStore, MemoryPreferenceStore, MessagingPolicy, UnsubscribeSigner,
 };
-use forge_module_messaging_api::{RecipientKind, Channel, MessageIntent};
+use forge_module_messaging_api::{Channel, MessageCategory, MessageIntent, RecipientKind};
 use std::sync::Arc;
 
 #[test]
@@ -30,6 +30,7 @@ impl Harness {
                     "https://app.test".into(),
                 ))),
                 optouts: Arc::new(MemoryOptoutStore::new()),
+                preferences: Arc::new(MemoryPreferenceStore::new()),
                 now_override: Some(now),
             },
         }
@@ -44,8 +45,21 @@ impl Harness {
     }
 
     async fn decide(&self, user_id: &str, channel: Channel, intent: MessageIntent) -> Decision {
+        let category = if intent.is_marketing() {
+            MessageCategory::Announce
+        } else {
+            MessageCategory::System
+        };
         self.policy
-            .policy_check(channel, RecipientKind::Operator, user_id, "addr@example.com", intent, self.policy.clock())
+            .policy_check(
+                channel,
+                RecipientKind::Operator,
+                user_id,
+                "addr@example.com",
+                category,
+                intent,
+                self.policy.clock(),
+            )
             .await
             .unwrap()
     }

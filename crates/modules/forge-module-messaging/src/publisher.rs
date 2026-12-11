@@ -843,38 +843,61 @@ impl MessagingService {
             }
 
             let mut note_id = None;
+            let camp_category = MessageCategory::parse(&camp.category);
+            let camp_kind = RecipientKind::parse(&camp.recipient_kind);
             if channels.contains(&Channel::InApp) {
-                let row = InboxRecord {
-                    id: deterministic_inbox_id(RecipientKind::Operator, campaign_id, user_id),
-                    user_id: user_id.clone(),
-                    recipient_kind: "operator".into(),
-                    title: camp.title.clone(),
-                    body: camp.body.clone(),
-                    level: camp.level.clone(),
-                    link: camp.link.clone(),
-                    category: camp.category.clone(),
-                    campaign_id: Some(campaign_id.to_string()),
-                    source_module: Some(crate::MODULE_ID.into()),
-                    read_at_unix: None,
-                    created_at_unix: now,
+                let skip_in_app = if let Some(policy) = &self.policy {
+                    matches!(
+                        policy
+                            .policy_check(
+                                Channel::InApp,
+                                camp_kind,
+                                user_id,
+                                "",
+                                camp_category,
+                                camp_category.intent(),
+                                now,
+                            )
+                            .await
+                            .map_err(ApiError::Internal)?,
+                        Decision::Skip(_)
+                    )
+                } else {
+                    false
                 };
-                let inserted = self
-                    .inbox
-                    .create_if_absent(row.clone())
-                    .await
-                    .map_err(ApiError::Internal)?;
-                note_id = Some(row.id.clone());
-                if inserted {
-                    self.hub.publish_notification(
-                        user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "campaign_id": campaign_id,
-                            "unread_hint": true,
-                        }),
-                    );
+                if !skip_in_app {
+                    let row = InboxRecord {
+                        id: deterministic_inbox_id(camp_kind, campaign_id, user_id),
+                        user_id: user_id.clone(),
+                        recipient_kind: camp.recipient_kind.clone(),
+                        title: camp.title.clone(),
+                        body: camp.body.clone(),
+                        level: camp.level.clone(),
+                        link: camp.link.clone(),
+                        category: camp.category.clone(),
+                        campaign_id: Some(campaign_id.to_string()),
+                        source_module: Some(crate::MODULE_ID.into()),
+                        read_at_unix: None,
+                        created_at_unix: now,
+                    };
+                    let inserted = self
+                        .inbox
+                        .create_if_absent(row.clone())
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    note_id = Some(row.id.clone());
+                    if inserted {
+                        self.hub.publish_notification(
+                            user_id,
+                            json!({
+                                "id": row.id,
+                                "title": row.title,
+                                "level": row.level,
+                                "campaign_id": campaign_id,
+                                "unread_hint": true,
+                            }),
+                        );
+                    }
                 }
             }
 
@@ -1159,10 +1182,11 @@ impl MessagingService {
         } else {
             None
         };
-        let intent = campaign
+        let category = campaign
             .as_ref()
-            .map(|c| MessageCategory::parse(&c.category).intent())
-            .unwrap_or(MessageIntent::Transactional);
+            .map(|c| MessageCategory::parse(&c.category))
+            .unwrap_or(MessageCategory::System);
+        let intent = category.intent();
         let template_key = row
             .payload_json
             .as_ref()
@@ -1187,7 +1211,15 @@ impl MessagingService {
         let started = std::time::Instant::now();
         if let Some(policy) = &self.policy {
             match policy
-                .policy_check(channel, RecipientKind::Operator, &row.user_id, address, intent, now)
+                .policy_check(
+                    channel,
+                    RecipientKind::parse(&row.recipient_kind),
+                    &row.user_id,
+                    address,
+                    category,
+                    intent,
+                    now,
+                )
                 .await
                 .map_err(ApiError::Internal)?
             {

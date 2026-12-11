@@ -8,6 +8,7 @@ mod idempotency;
 mod inbox;
 mod jobs;
 mod link;
+mod preferences;
 mod publisher;
 mod render;
 mod routes;
@@ -55,6 +56,10 @@ pub use routes::{
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
 };
+pub use preferences::{
+    validate_preference_set, MemoryPreferenceStore, PreferenceRecord, PreferenceStore,
+    SCHEMA_SQL_V13,
+};
 pub use unsubscribe::{
     marketing_sms_window_open, next_marketing_sms_open, Decision, MemoryOptoutStore,
     MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner, SCHEMA_SQL_V12,
@@ -70,6 +75,8 @@ pub use inbox::PgInboxStore;
 pub use suppress::PgSuppressionStore;
 #[cfg(feature = "postgres")]
 pub use templates::PgTemplateStore;
+#[cfg(feature = "postgres")]
+pub use preferences::PgPreferenceStore;
 #[cfg(feature = "postgres")]
 pub use unsubscribe::PgOptoutStore;
 
@@ -182,6 +189,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(10, "messaging-templates-bootstrap", schema_sql_v10()),
         MigrationFragment::new(11, "messaging-recipient-kind", SCHEMA_SQL_V11),
         MigrationFragment::new(12, "messaging-optouts-recipient-kind", SCHEMA_SQL_V12),
+        MigrationFragment::new(13, "messaging-preferences", SCHEMA_SQL_V13),
     ]
 }
 

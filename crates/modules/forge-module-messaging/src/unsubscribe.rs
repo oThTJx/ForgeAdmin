@@ -1,6 +1,9 @@
 //! Signed unsubscribe tokens, opt-out store, and consent / quiet-hour policy.
 
-use forge_module_messaging_api::{Channel, MessageIntent, RecipientKind};
+use crate::preferences::PreferenceStore;
+use forge_module_messaging_api::{
+    Channel, MessageCategory, MessageIntent, Recipient, RecipientKind,
+};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -232,10 +235,11 @@ pub enum Decision {
     Skip(String),
 }
 
-/// Outbound consent policy (opt-out + marketing SMS quiet hours).
+/// Outbound consent policy (opt-out + preferences + marketing SMS quiet hours).
 pub struct MessagingPolicy {
     pub signer: Option<Arc<UnsubscribeSigner>>,
     pub optouts: Arc<dyn OptoutStore>,
+    pub preferences: Arc<dyn PreferenceStore>,
     /// Test-only clock override (unix seconds).
     pub now_override: Option<u64>,
 }
@@ -245,8 +249,14 @@ impl MessagingPolicy {
         Self {
             signer,
             optouts,
+            preferences: Arc::new(crate::preferences::MemoryPreferenceStore::new()),
             now_override: None,
         }
+    }
+
+    pub fn with_preferences(mut self, preferences: Arc<dyn PreferenceStore>) -> Self {
+        self.preferences = preferences;
+        self
     }
 
     pub fn clock(&self) -> u64 {
@@ -259,13 +269,26 @@ impl MessagingPolicy {
         kind: RecipientKind,
         user_id: &str,
         _address: &str,
+        category: MessageCategory,
         intent: MessageIntent,
         now: u64,
     ) -> Result<Decision, String> {
+        // Order: suppression (elsewhere) → optout(marketing) → preference → template.
         if intent.is_marketing()
             && self.optouts.is_opted_out(kind, user_id, channel).await?
         {
             return Ok(Decision::Skip("opted_out".into()));
+        }
+        let recipient = Recipient {
+            kind,
+            id: user_id.to_string(),
+        };
+        if self
+            .preferences
+            .is_denied(&recipient, category, channel)
+            .await?
+        {
+            return Ok(Decision::Skip("preference_denied".into()));
         }
         if intent.is_marketing() && channel == Channel::Sms && !marketing_sms_window_open(now) {
             return Ok(Decision::Defer(next_marketing_sms_open(now)));
