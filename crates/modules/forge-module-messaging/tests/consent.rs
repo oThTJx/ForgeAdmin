@@ -42,6 +42,7 @@ async fn suppressed_recipient_is_skipped() {
             reason: Some("opt-out".into()),
             created_by: Some("admin".into()),
             created_at_unix: 1,
+            source: "admin".into(),
         })
         .await
         .unwrap();
@@ -111,6 +112,7 @@ async fn suppression_add_remove_and_audit() {
             reason: Some("stop".into()),
             created_by: Some("ops".into()),
             created_at_unix: 10,
+            source: "admin".into(),
         })
         .await
         .unwrap();
@@ -212,6 +214,7 @@ async fn retry_respects_opt_out_added_after_failure() {
             reason: Some("opt-out".into()),
             created_by: Some("u1".into()),
             created_at_unix: 2,
+            source: "admin".into(),
         })
         .await
         .unwrap();

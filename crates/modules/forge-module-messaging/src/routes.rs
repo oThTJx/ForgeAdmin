@@ -511,6 +511,7 @@ async fn add_suppression(
         reason: input.reason,
         created_by: Some(user.user.id.clone()),
         created_at_unix: unix_now(),
+        source: "admin".into(),
     };
     store.add(row.clone()).await.map_err(WebError::Internal)?;
     let _ = audit

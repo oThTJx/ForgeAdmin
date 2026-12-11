@@ -127,6 +127,8 @@ pub struct InboxCategoryCount {
 
 pub trait InboxStore: Send + Sync {
     fn create<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, ()>;
+    /// Insert once by id. Returns false when the id already exists.
+    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool>;
     /// Filtered page. Returns `(rows, filtered_total, unread_total)` where
     /// `unread_total` spans all of the user's messages (badge / clear-read state).
     fn page<'a>(
@@ -174,6 +176,15 @@ impl InboxStore for MemoryInboxStore {
             .unwrap_or_else(|e| e.into_inner())
             .push(record);
         Box::pin(async { Ok(()) })
+    }
+
+    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.iter().any(|existing| existing.id == record.id) {
+            return Box::pin(async { Ok(false) });
+        }
+        guard.push(record);
+        Box::pin(async { Ok(true) })
     }
 
     fn page<'a>(
@@ -418,6 +429,33 @@ mod pg {
                 .await
                 .map_err(map_sqlx)?;
                 Ok(())
+            })
+        }
+
+        fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool> {
+            Box::pin(async move {
+                let result = sqlx::query(
+                    "INSERT INTO forge_notifications
+                       (id, user_id, title, body, level, link, category, campaign_id,
+                        source_module, read_at, created_at)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                     ON CONFLICT (id) DO NOTHING",
+                )
+                .bind(&record.id)
+                .bind(&record.user_id)
+                .bind(&record.title)
+                .bind(&record.body)
+                .bind(&record.level)
+                .bind(&record.link)
+                .bind(&record.category)
+                .bind(&record.campaign_id)
+                .bind(&record.source_module)
+                .bind(record.read_at_unix.map(|v| v as i64))
+                .bind(record.created_at_unix as i64)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(result.rows_affected() > 0)
             })
         }
 

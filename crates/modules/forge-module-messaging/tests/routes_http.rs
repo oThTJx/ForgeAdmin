@@ -309,6 +309,12 @@ async fn retry_writes_an_audit_entry() {
             updated_at_unix: 100,
             title: Some("Hi".into()),
             body: Some("Body".into()),
+            payload_json: None,
+            provider: None,
+            provider_message_id: None,
+            error_class: Some("transient".into()),
+            next_attempt_at: None,
+            lease_until: None,
         })
         .await
         .unwrap();
@@ -352,6 +358,11 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
             sent_at_unix: None,
             category: "announce".into(),
             idempotency_key: None,
+            locale: "zh".into(),
+            fanout_cursor: None,
+            snapshot_frozen: false,
+            fanout_attempts: 0,
+            fanout_updated_at: None,
         })
         .await
         .unwrap();

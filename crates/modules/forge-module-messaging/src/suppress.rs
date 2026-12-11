@@ -16,6 +16,13 @@ pub struct SuppressionRecord {
     pub reason: Option<String>,
     pub created_by: Option<String>,
     pub created_at_unix: u64,
+    /// How the address entered the list (`admin` | `unsubscribe` | …).
+    #[serde(default = "default_suppression_source")]
+    pub source: String,
+}
+
+fn default_suppression_source() -> String {
+    "admin".into()
 }
 
 pub trait SuppressionStore: Send + Sync {
@@ -142,9 +149,17 @@ mod pg {
                         .map_err(map_sqlx)?;
                 let rows = sqlx::query_as::<
                     _,
-                    (String, String, String, Option<String>, Option<String>, i64),
+                    (
+                        String,
+                        String,
+                        String,
+                        Option<String>,
+                        Option<String>,
+                        i64,
+                        String,
+                    ),
                 >(
-                    "SELECT id, channel, address, reason, created_by, created_at
+                    "SELECT id, channel, address, reason, created_by, created_at, source
                      FROM messaging_suppressions
                      ORDER BY created_at DESC
                      LIMIT $1 OFFSET $2",
@@ -163,6 +178,7 @@ mod pg {
                             reason: r.3,
                             created_by: r.4,
                             created_at_unix: r.5.max(0) as u64,
+                            source: r.6,
                         })
                         .collect(),
                     total.max(0) as u64,
@@ -183,8 +199,8 @@ mod pg {
                 .map_err(map_sqlx)?;
                 sqlx::query(
                     "INSERT INTO messaging_suppressions
-                       (id, channel, address, reason, created_by, created_at)
-                     VALUES ($1,$2,$3,$4,$5,$6)",
+                       (id, channel, address, reason, created_by, created_at, source)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7)",
                 )
                 .bind(&row.id)
                 .bind(&row.channel)
@@ -192,6 +208,7 @@ mod pg {
                 .bind(&row.reason)
                 .bind(&row.created_by)
                 .bind(row.created_at_unix as i64)
+                .bind(&row.source)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

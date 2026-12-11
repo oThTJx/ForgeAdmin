@@ -4,6 +4,7 @@ mod audience;
 mod campaign;
 mod channels;
 mod hub;
+mod idempotency;
 mod inbox;
 mod jobs;
 mod link;
@@ -14,8 +15,10 @@ mod suppress;
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
     CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
-    DeliveryStats, MemoryCampaignStore, SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4,
+    DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
+    SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5,
 };
+pub use idempotency::{SCHEMA_SQL_V6, SCHEMA_SQL_V7};
 pub use channels::{
     AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
     LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients, mask_address,
@@ -32,7 +35,7 @@ pub use suppress::{
 };
 
 #[cfg(feature = "postgres")]
-pub use campaign::PgCampaignStore;
+pub use campaign::{PgCampaignStore, PgRecipientSnapshotStore};
 #[cfg(feature = "postgres")]
 pub use inbox::PgInboxStore;
 #[cfg(feature = "postgres")]
@@ -101,6 +104,9 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(2, "messaging-campaign-idempotency", SCHEMA_SQL_V2),
         MigrationFragment::new(3, "messaging-suppressions", SCHEMA_SQL_V3),
         MigrationFragment::new(4, "messaging-campaign-category-retry", SCHEMA_SQL_V4),
+        MigrationFragment::new(5, "messaging-delivery-pipeline", SCHEMA_SQL_V5),
+        MigrationFragment::new(6, "messaging-idempotency-optouts", SCHEMA_SQL_V6),
+        MigrationFragment::new(7, "messaging-idempotency-backfill", SCHEMA_SQL_V7),
     ]
 }
 

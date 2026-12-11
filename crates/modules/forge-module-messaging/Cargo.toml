@@ -33,6 +33,7 @@ sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",
     "json",
+    "derive",
 ], optional = true }
 
 [dev-dependencies]

@@ -72,6 +72,12 @@ async fn delivery_list_and_csv_shape() {
             updated_at_unix: 100,
             title: Some("Hi".into()),
             body: Some("Body".into()),
+            payload_json: None,
+            provider: None,
+            provider_message_id: None,
+            error_class: Some("unknown".into()),
+            next_attempt_at: None,
+            lease_until: None,
         })
         .await
         .unwrap();
@@ -89,6 +95,12 @@ async fn delivery_list_and_csv_shape() {
             updated_at_unix: 101,
             title: Some("Hi".into()),
             body: Some("Body".into()),
+            payload_json: None,
+            provider: None,
+            provider_message_id: None,
+            error_class: None,
+            next_attempt_at: None,
+            lease_until: None,
         })
         .await
         .unwrap();

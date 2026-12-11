@@ -143,6 +143,12 @@ impl MessagingService {
                     updated_at_unix: now,
                     title: Some(title.to_string()),
                     body: Some(body.to_string()),
+                    payload_json: None,
+                    provider: None,
+                    provider_message_id: None,
+                    error_class: Some("disabled".into()),
+                    next_attempt_at: None,
+                    lease_until: None,
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -172,6 +178,12 @@ impl MessagingService {
                     updated_at_unix: now,
                     title: Some(title.to_string()),
                     body: Some(body.to_string()),
+                    payload_json: None,
+                    provider: None,
+                    provider_message_id: None,
+                    error_class: Some("permanent".into()),
+                    next_attempt_at: None,
+                    lease_until: None,
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -198,6 +210,12 @@ impl MessagingService {
                     updated_at_unix: now,
                     title: Some(title.to_string()),
                     body: Some(body.to_string()),
+                    payload_json: None,
+                    provider: None,
+                    provider_message_id: None,
+                    error_class: None,
+                    next_attempt_at: None,
+                    lease_until: None,
                 })
                 .await
                 .map_err(ApiError::Internal)?;
@@ -218,6 +236,12 @@ impl MessagingService {
                 updated_at_unix: now,
                 title: Some(title.to_string()),
                 body: Some(body.to_string()),
+                payload_json: None,
+                provider: None,
+                provider_message_id: None,
+                error_class: None,
+                next_attempt_at: None,
+                lease_until: None,
             })
             .await
             .map_err(ApiError::Internal)?;
@@ -383,6 +407,11 @@ impl MessagingService {
                 .as_str()
                 .into(),
             idempotency_key,
+            locale: req.locale.unwrap_or_default().as_str().into(),
+            fanout_cursor: None,
+            snapshot_frozen: false,
+            fanout_attempts: 0,
+            fanout_updated_at: None,
         }
     }
 
