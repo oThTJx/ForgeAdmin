@@ -29,10 +29,10 @@ pub use idempotency::{
 };
 pub use listen::HttpListenConfig;
 pub use metrics::{
-    install_metrics, record_domain_event, record_domain_failure, record_job_enqueued,
-    record_job_finished, record_job_started, set_jobs_backlog, set_oldest_pending_seconds,
-    set_schedule_lag_seconds, Metrics, DOMAIN_DELIVERY, DOMAIN_JOB, DOMAIN_LOGIN, DOMAIN_SCHEDULE,
-    DOMAIN_WEBHOOK,
+    install_metrics, installed_metrics, record_domain_event, record_domain_failure,
+    record_job_enqueued, record_job_finished, record_job_started, set_jobs_backlog,
+    set_oldest_pending_seconds, set_schedule_lag_seconds, Metrics, DOMAIN_DELIVERY, DOMAIN_JOB,
+    DOMAIN_LOGIN, DOMAIN_SCHEDULE, DOMAIN_WEBHOOK,
 };
 pub use middleware::{
     access_log_middleware, cors_middleware, rate_limit_middleware, request_id_middleware,

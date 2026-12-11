@@ -250,12 +250,12 @@ fn system_prompt_is_queued_with_the_model_call() {
 }
 ```
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-agent --test run_state system_prompt_is_queued`
 Expected: FAIL — constructor does not exist.
 
-- [ ] **Step 3: Implement state + service plumbing**
+- [x] **Step 3: Implement state + service plumbing**
 
 1. Add fields to `AgentRunState`:
 
@@ -298,7 +298,7 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> TurnInput {
 }
 ```
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-agent --test run_state`
@@ -328,7 +328,7 @@ model that captures `request.system`.
 - Produces: `AssistantAgentStore::load_recent_messages(actor, scope,
   conversation_id, limit) -> Vec<AssistantMessage>`.
 
-- [ ] **Step 1: Write the failing turn test**
+- [x] **Step 1: Write the failing turn test**
 
 Use `ScriptedModel` that records each request. Run two turns on one
 conversation; assert the second request's `messages` contains the first user
@@ -339,12 +339,12 @@ messages with one 33 000-character message; assert the result has at most 40
 messages, total characters are at most 32 000, and the oversized message is
 absent (dropped whole, not truncated).
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-assistant --test turn conversation_history_is_replayed`
 Expected: FAIL — second request has one message.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. `history.rs`:
 
@@ -403,7 +403,7 @@ Pass `history` to `with_history_and_system`.
    `0`. That is correct: those runs never carried history, and all their
    messages are new. Do not reinterpret `0` as "unknown".
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-assistant --test turn`
@@ -433,7 +433,7 @@ Expected: PASS, including `history_trimming_keeps_newest_within_budget`.
 - Produces: schema `assistant_run_seq(run_id PRIMARY KEY, next_seq BIGINT)`.
 - Removes: `save_event(event, expected_seq)` from production call sites.
 
-- [ ] **Step 1: Write the failing store test**
+- [x] **Step 1: Write the failing store test**
 
 ```rust
 #[tokio::test]
@@ -461,12 +461,12 @@ fn ev_kind(kind: AssistantRunEventKind) -> AssistantRunEvent {
 Also add a PG test (feature `postgres`) that runs two tasks appending 20 events
 each and asserts 40 unique contiguous sequences.
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-module-assistant --test agent_store append_event_allocates`
 Expected: FAIL — method missing.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. Add schema to `ASSISTANT_AGENT_SCHEMA_SQL` and a new fragment 7:
 
@@ -515,7 +515,7 @@ because it already wrote the seq-1 `RunStarted` event; otherwise the first
    `events_after(0, 10_000)` scan.
 6. Replace `save_event` usages in `turn.rs` and tests.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-module-assistant --test agent_store`
@@ -542,18 +542,18 @@ the memory store exposes one).
   -> Result<bool, AssistantStoreError>`; `Ok(false)` means a replayed no-op.
 - Consumes: `append_event` sequence allocation (Task 4).
 
-- [ ] **Step 1: Write the failing idempotency test**
+- [x] **Step 1: Write the failing idempotency test**
 
 Create a run, drive it to `Done`, call `commit_terminal` twice. Assert message
 count is unchanged after the second call, exactly one terminal event exists,
 and the second call returns `Ok(false)`.
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-module-assistant --test agent_store terminal_commit_is_idempotent`
 Expected: FAIL — method missing / duplicates.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 PG transaction:
 
@@ -588,7 +588,7 @@ if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
 Delete the temporary `finish_turn` slicing added in Task 3; remove
 `finish_turn` from the trait and both stores.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-module-assistant --test agent_store`
@@ -618,19 +618,19 @@ history.
 - Produces: `AssistantRuntimeSlot::recover_tick` resumes each id via
   `resume_run(run_id, "recovery:<pid>:<run_id>")`.
 
-- [ ] **Step 1: Write the failing recovery test**
+- [x] **Step 1: Write the failing recovery test**
 
 Use a memory store and `AssistantTurnService`: accept a turn whose scripted
 model returns one approval-required tool call; manually apply `Approve` via
 `reduce` + `commit_transition_state` (no driver runs); then call
 `recover_assistant_tick` and `resume_run`. Assert `Done` and the tool ran.
 
-- [ ] **Step 2: Run it and verify it fails**
+- [x] **Step 2: Run it and verify it fails**
 
 Run: `cargo test -p forge-assistant --test turn orphaned_awaiting_tools_resumes`
 Expected: FAIL — no resumable API / no drive.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. PG query:
 
@@ -655,7 +655,7 @@ Memory store filters its runs/leases the same way.
 4. `assistant_host.rs` wraps each `wake_run` in `tokio::spawn` guarded by
    `Arc<Semaphore>::new(4)` so one long run cannot block later notifications.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-assistant --test turn`
@@ -676,19 +676,19 @@ Expected: PASS; `resumable_query_excludes_terminal_and_live_lease`.
 **Interfaces:**
 - Produces: `fn new_invocation_id() -> String` returning `inv_<uuidv4>`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Build two gateways sharing one `Arc<MemoryInvocationSink>` and one control
 plane; invoke once on each; assert both `start` calls succeeded and the sink
 contains two distinct ids.
 
-- [ ] **Step 2: Run it and verify**
+- [x] **Step 2: Run it and verify**
 
 Run: `cargo test -p forge-model --test execute invocation_ids_are_unique`
 Expected: FAIL with `AI_INVALID_REQUEST` duplicate id (two gateways both use
 `inv_1`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add `uuid = { workspace = true }` to `forge-model/Cargo.toml`; replace the
 static counter and both `format!` sites with:
@@ -697,7 +697,7 @@ static counter and both `format!` sites with:
 fn new_invocation_id() -> String { format!("inv_{}", uuid::Uuid::new_v4().simple()) }
 ```
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run: `cargo test -p forge-model --test execute`
 Run: `powershell -File scripts/check-dep-edges.ps1`
@@ -740,7 +740,7 @@ Expected: PASS.
 - Changes: `BudgetRequest.budget_micros` is the policy ceiling, never
   `reserve * 1000`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 1. Route without `budget_policy_id` and a tenant-scoped call: expect
    `AI_BUDGET_EXCEEDED` before the adapter is called (use a panicking adapter).
@@ -748,12 +748,12 @@ Expected: PASS.
    `AI_BUDGET_EXCEEDED`.
 3. Route bound to a 10M policy: expect completion.
 
-- [ ] **Step 2: Run them and verify**
+- [x] **Step 2: Run them and verify**
 
 Run: `cargo test -p forge-model --test execute budget_policy`
 Expected: FAIL — no field / calls pass with the wide ceiling.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. Add the fields with `#[serde(default)]`; copy the id in
    `RouteResolver::resolve`.
@@ -809,7 +809,7 @@ admin reset is the only way to change it in Phase 0.
 6. Seed both routes with `budget_policy_id: Some("tenant_default".into())`.
 7. Update every `RouteDefinition` literal with `budget_policy_id`.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-model --test execute --test route_resolution --test control_plane_snapshot`
@@ -835,7 +835,7 @@ Expected: PASS.
 - Produces: `DriverLimits::default().run_timeout = Some(30 min)`.
 - Consumes: `state.turn` as the persisted model-turn count.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 1. A tool handler that sleeps 1 s with `tool_timeout = 50 ms` must produce
    `ToolUnknown("TOOL_TIMEOUT")` and the run must not hang.
@@ -844,12 +844,12 @@ Expected: PASS.
 3. A state with `run_deadline_unix = now - 1` must terminate before the model
    call as `Cancelled` (terminal event `RunCancelled` with reason `run_timeout`).
 
-- [ ] **Step 2: Run them and verify they fail**
+- [x] **Step 2: Run them and verify they fail**
 
 Run: `cargo test -p forge-agent --test driver limits`
 Expected: FAIL — fields/behavior missing.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. Add the fields only; keep the `with_history_and_system` signature from
    Task 2. `accept_turn` constructs the state, then sets
@@ -903,7 +903,7 @@ the local `tool_calls` variable, so a restarted driver cannot reset the count.
 4. `accept_turn` sets `run_deadline_unix =
    now_unix() + limits.run_timeout.unwrap_or(30 min).as_secs()`.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run:
 `cargo test -p forge-agent --test driver`
@@ -933,7 +933,7 @@ prompt-injection wording in `docs/ops/AI-MODEL-GATEWAY.md` for Phase 0.
   `AI_PROMPT_VALIDATION_FAILED` before admission/provider I/O.
 - Removes: `let _ = request;` and the empty-variable `if let Ok` fallback.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Bind a route to an existing prompt key, invoke, and expect
 `AI_PROMPT_VALIDATION_FAILED` with no invocation start and no adapter call.
@@ -942,12 +942,12 @@ active_version: Some("v1".into()) })`, `route.prompt_binding =
 Some(prompt_binding("p1", "v1"))`, and assert
 `sink.starts().is_empty()` after the error.
 
-- [ ] **Step 2: Run it and verify**
+- [x] **Step 2: Run it and verify**
 
 Run: `cargo test -p forge-model --test execute prompt_binding_fails_closed`
 Expected: FAIL — invocation succeeds and records a prompt key.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```rust
 fn compile_prompt_snapshot(&self, resolved: &ResolvedRoute, _request: &ModelRequest)
@@ -967,7 +967,7 @@ fn compile_prompt_snapshot(&self, resolved: &ResolvedRoute, _request: &ModelRequ
 Update `docs/ops/AI-MODEL-GATEWAY.md` to state that Phase 0 rejects prompt
 bindings and Phase 1 adds injection.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run: `cargo test -p forge-model --test execute --test prompt`
 Expected: PASS.
@@ -990,7 +990,7 @@ Expected: PASS.
 - Produces: `followRun(runId, after?)`; `send` passes `0`, approval/cancel
   re-follow passes `lastSeqRef.current`, and `onEvent` advances the ref.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 1. A CRLF frame with `id: 7`, two `data:` lines parses to one `assistant`
    event with `lastSeq = 7`.
@@ -999,12 +999,12 @@ Expected: PASS.
 3. An approval payload without `tool_call_key` disables approval instead of
    posting `"tool"`.
 
-- [ ] **Step 2: Run them and verify they fail**
+- [x] **Step 2: Run them and verify they fail**
 
 Run: `pnpm -C apps/forge-admin/web test -- assistant`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 1. Rewrite the SSE loop in `eventStream.ts`:
 
@@ -1041,7 +1041,7 @@ form. Match the existing handler names in `page.tsx` (do not invent
 4. `toolKeyFromPayload` returns `""`; when empty, show an error and refresh
    history; `onCancel` rejection keeps the panel open and shows the error.
 
-- [ ] **Step 4: Run the focused tests**
+- [x] **Step 4: Run the focused tests**
 
 Run: `pnpm -C apps/forge-admin/web test -- assistant`
 Run: `pnpm -C apps/forge-admin/web typecheck`
@@ -1053,26 +1053,26 @@ Expected: PASS.
 
 ## Checkpoints
 
-- [ ] **Checkpoint A (after Task 3):**
+- [x] **Checkpoint A (after Task 3):**
   `cargo test -p forge-contracts -p forge-assistant -p forge-agent`
   `powershell -File scripts/check-standards.ps1`
   Review: system prompt + history appear in the model request; `finish_turn`
   slices from `history_len` (temporary; Task 5 moves it into
   `commit_terminal`).
-- [ ] **Checkpoint B (after Task 6):**
+- [x] **Checkpoint B (after Task 6):**
   `cargo test -p forge-assistant --test turn`
   `cargo test -p forge-module-assistant --test agent_store`
   and a manual kill/restart rehearsal. Review: no duplicate events, no duplicate
   messages, orphan resumes.
-- [ ] **Checkpoint C (after Task 9):**
+- [x] **Checkpoint C (after Task 9):**
   `cargo test -p forge-model -p forge-agent -p forge-assistant`
   `powershell -File scripts/check-dep-edges.ps1`
   Review: budget/limits fail closed, tool timeout is `unknown`.
-- [ ] **Checkpoint D (after Task 11):**
+- [x] **Checkpoint D (after Task 11):**
   `pnpm -C apps/forge-admin/web test && pnpm -C apps/forge-admin/web typecheck`
   `powershell -File scripts/check-standards.ps1`
   `powershell -File scripts/check-dep-edges.ps1`
-- [ ] **Checkpoint E (walking skeleton):**
+- [x] **Checkpoint E (walking skeleton):**
   Add `crates/runtime/forge-assistant/tests/e2e_turn.rs` using the memory store
   and a scripted model. Run the Definition of Done scenario: system + history,
   two deltas, approval, reconnect from `lastSeq`, drop the worker, construct a

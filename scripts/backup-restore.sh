@@ -1,8 +1,36 @@
 #!/usr/bin/env bash
-# Task 33: backup → restore into scratch DB → migrate/boot /ready → orphan check.
+# Task 33 / Plan D Task D6: backup → restore → /ready → orphan + tombstone check.
 # Env: FORGE_DATABASE_URL, FORGE_STORAGE_DIR, SKIP_BOOT=1
+# Flags: --dry-run (default safety), --apply (dump/restore)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+DRY_RUN=1
+APPLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1; APPLY=0 ;;
+    --apply) APPLY=1; DRY_RUN=0 ;;
+  esac
+done
+
+upgrade_checksum() {
+  echo "=== upgrade format checksum ==="
+  cargo test -q -p forge-contracts --test upgrade_formats
+}
+
+tombstone_gate() {
+  echo "=== assistant tombstone restore gate ==="
+  cargo test -q -p forge-module-assistant --test agent_store restore_skips_tombstoned_runs
+}
+
+if [[ "$DRY_RUN" -eq 1 && "$APPLY" -eq 0 ]]; then
+  echo "backup-restore dry-run (pass --apply for dump/restore)"
+  upgrade_checksum
+  tombstone_gate
+  echo "backup-restore OK (dry-run)"
+  exit 0
+fi
 
 have_pg=1
 for c in pg_dump psql createdb dropdb; do
@@ -10,7 +38,8 @@ for c in pg_dump psql createdb dropdb; do
 done
 if [[ "$have_pg" != "1" ]]; then
   echo "pg_dump/psql not on PATH; running upgrade checksum rehearsal only"
-  cargo test -q -p forge-contracts --test upgrade_formats
+  upgrade_checksum
+  tombstone_gate
   echo "backup-restore OK (checksum-only; no pg client tools)"
   exit 0
 fi
@@ -26,7 +55,8 @@ mkdir -p "$DUMP_DIR"
 echo "=== backup-restore: dump $SRC_URL ==="
 if ! psql "$SRC_URL" -v ON_ERROR_STOP=1 -q -c "SELECT 1" >/dev/null 2>&1; then
   echo "source DB unreachable; running upgrade checksum rehearsal only"
-  cargo test -q -p forge-contracts --test upgrade_formats
+  upgrade_checksum
+  tombstone_gate
   echo "backup-restore OK (checksum-only; no live DB)"
   exit 0
 fi
@@ -73,8 +103,15 @@ if (( orphan > 0 )); then
   exit 1
 fi
 
-echo "=== upgrade format checksum ==="
-cargo test -q -p forge-contracts --test upgrade_formats
+upgrade_checksum
+tombstone_gate
+
+echo "=== assistant table / tombstone verification ==="
+psql "$SCRATCH_URL" -At -c "
+SELECT
+  (SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'assistant_run_tombstone') AS tombstone_table,
+  (SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'assistant_thread') AS thread_table
+" 2>/dev/null || echo "assistant tables absent on this dump (module-assistant off) — skip"
 
 if [[ "${SKIP_BOOT:-0}" != "1" ]]; then
   echo "=== boot /ready against scratch ==="

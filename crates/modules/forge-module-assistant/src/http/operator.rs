@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_assistant::{
-    read_tenant_scope_from_identity, AssistantAuthority, AssistantPageContext,
+    read_tenant_scope_from_identity, AssistantAuthority, AssistantFeedback, AssistantPageContext,
     AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
     TurnInput,
 };
@@ -35,6 +35,8 @@ pub struct StartTurnBody {
     pub message: String,
     #[serde(default)]
     pub context: Option<AssistantPageContext>,
+    #[serde(default)]
+    pub client_turn_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +52,29 @@ pub struct EventsQuery {
     #[serde(default)]
     pub after: Option<u64>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct ListConversationsQuery {
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub before: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameConversationBody {
+    pub summary: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FeedbackBody {
+    pub rating: i16,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+const SUMMARY_MAX_CHARS: usize = 120;
+const FEEDBACK_COMMENT_MAX_CHARS: usize = 1000;
 
 #[derive(Debug, Deserialize)]
 pub struct ReconcileBody {
@@ -166,6 +191,8 @@ pub async fn start_turn(
             message: body.message,
             page_context: body.context,
             system_prompt: state.operator.profile.instructions.clone(),
+            client_turn_id: body.client_turn_id,
+            append_user: true,
         })
         .await
         .map_err(map_turn_err)?;
@@ -180,6 +207,312 @@ pub async fn start_turn(
         "conversation_id": accept.conversation_id,
         "run_id": accept.run_id,
         "status": accept.status,
+    })))
+}
+
+pub async fn regenerate_conversation(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let turns = Arc::clone(&state.operator.turns);
+    let accept: TurnAccept = turns
+        .regenerate(
+            auth,
+            conversation_id,
+            state.operator.profile.instructions.clone(),
+        )
+        .await
+        .map_err(map_turn_err)?;
+    let run_id = accept.run_id.clone();
+    let owner = format!("http-regen:{run_id}");
+    tokio::spawn(async move {
+        if let Err(err) = turns.resume_run(&run_id, &owner).await {
+            tracing::warn!(run_id = %run_id, error = %err, "assistant regenerate drive failed");
+        }
+    });
+    Ok(Json(json!({
+        "conversation_id": accept.conversation_id,
+        "run_id": accept.run_id,
+        "status": accept.status,
+    })))
+}
+
+pub async fn list_conversations(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Query(q): Query<ListConversationsQuery>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let items = state
+        .operator
+        .turns
+        .store
+        .list_threads(
+            &scope,
+            &auth.actor_user_id,
+            auth.audience,
+            limit,
+            q.before,
+        )
+        .await
+        .map_err(map_store_err)?;
+    let next_before = if items.len() == limit {
+        items.last().map(|i| i.updated_at_unix)
+    } else {
+        None
+    };
+    Ok(Json(json!({
+        "items": items,
+        "next_before": next_before,
+    })))
+}
+
+pub async fn rename_conversation(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+    Json(body): Json<RenameConversationBody>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let summary = body.summary.trim();
+    if summary.is_empty() || summary.chars().count() > SUMMARY_MAX_CHARS {
+        return Err(WebError::BadRequest(format!(
+            "summary must be 1..{SUMMARY_MAX_CHARS} chars"
+        )));
+    }
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    state
+        .operator
+        .turns
+        .store
+        .rename_thread(
+            &scope,
+            &auth.actor_user_id,
+            auth.audience,
+            &conversation_id,
+            summary,
+        )
+        .await
+        .map_err(map_store_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_conversation(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    state
+        .operator
+        .turns
+        .store
+        .delete_thread(
+            &scope,
+            &auth.actor_user_id,
+            auth.audience,
+            &conversation_id,
+        )
+        .await
+        .map_err(map_store_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn submit_feedback(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+    Json(body): Json<FeedbackBody>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    if body.rating != 1 && body.rating != -1 {
+        return Err(WebError::BadRequest("rating must be 1 or -1".into()));
+    }
+    let comment = match body.comment {
+        Some(c) => {
+            let trimmed = c.trim();
+            if trimmed.chars().count() > FEEDBACK_COMMENT_MAX_CHARS {
+                return Err(WebError::BadRequest("comment too long".into()));
+            }
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        None => None,
+    };
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let (_version, run_state) = state
+        .operator
+        .turns
+        .store
+        .load_run_state(&auth.actor_user_id, &scope, &run_id)
+        .await
+        .map_err(map_store_err)?
+        .ok_or(WebError::NotFound)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let saved = state
+        .operator
+        .turns
+        .store
+        .upsert_feedback(AssistantFeedback {
+            run_id: run_id.clone(),
+            conversation_id: run_state.conversation_id.clone(),
+            actor_user_id: auth.actor_user_id.clone(),
+            scope_key: scope,
+            rating: body.rating,
+            comment,
+            created_at_unix: now,
+        })
+        .await
+        .map_err(map_store_err)?;
+    Ok(Json(json!({
+        "run_id": saved.run_id,
+        "conversation_id": saved.conversation_id,
+        "rating": saved.rating,
+        "comment": saved.comment,
+        "created_at_unix": saved.created_at_unix,
+    })))
+}
+
+pub async fn get_feedback(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let feedback = state
+        .operator
+        .turns
+        .store
+        .get_feedback(&auth.actor_user_id, &scope, &run_id)
+        .await
+        .map_err(map_store_err)?;
+    match feedback {
+        Some(row) => Ok(Json(json!({
+            "run_id": row.run_id,
+            "conversation_id": row.conversation_id,
+            "rating": row.rating,
+            "comment": row.comment,
+            "created_at_unix": row.created_at_unix,
+        }))),
+        None => Ok(Json(json!({ "run_id": run_id, "rating": null }))),
+    }
+}
+
+pub async fn get_run_summary(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let (_version, run_state) = state
+        .operator
+        .turns
+        .store
+        .load_run_state(&auth.actor_user_id, &scope, &run_id)
+        .await
+        .map_err(map_store_err)?
+        .ok_or(WebError::NotFound)?;
+    let meta = &run_state.metadata;
+    let model = meta.get("model").cloned();
+    let route = meta.get("route").cloned();
+    let prompt_version = meta.get("prompt_version").cloned();
+    let latency_ms = meta.get("latency_ms").cloned();
+    let cost_micros = meta
+        .get("last_invocation_id")
+        .and_then(|v| v.as_str())
+        .and_then(|id| {
+            state
+                .operator
+                .invocations
+                .as_ref()
+                .and_then(|sink| sink.lookup(id))
+                .map(|f| f.cost_micros)
+        });
+    Ok(Json(json!({
+        "run_id": run_id,
+        "status": run_state.status,
+        "usage": run_state.usage,
+        "model": model,
+        "route": route,
+        "prompt_version": prompt_version,
+        "latency_ms": latency_ms,
+        "cost_micros": cost_micros,
     })))
 }
 
@@ -494,29 +827,57 @@ pub async fn abandon_run(
 /// Protected operator assistant routes backed by the deferred runtime slot.
 pub fn operator_routes(slot: AssistantRuntimeSlot) -> RouterContribution {
     let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/assistant/conversations")
         .route(
             Method::POST,
             "/admin/assistant/conversations/{conversation_id}/turns",
         )
         .route(
+            Method::POST,
+            "/admin/assistant/conversations/{conversation_id}/regenerate",
+        )
+        .route(
             Method::GET,
             "/admin/assistant/conversations/{conversation_id}",
         )
+        .route(
+            Method::PATCH,
+            "/admin/assistant/conversations/{conversation_id}",
+        )
+        .route(
+            Method::DELETE,
+            "/admin/assistant/conversations/{conversation_id}",
+        )
+        .route(Method::GET, "/admin/assistant/runs/{run_id}")
         .route(Method::GET, "/admin/assistant/runs/{run_id}/events")
+        .route(Method::GET, "/admin/assistant/runs/{run_id}/feedback")
+        .route(Method::POST, "/admin/assistant/runs/{run_id}/feedback")
         .route(Method::POST, "/admin/assistant/runs/{run_id}/approval")
         .route(Method::POST, "/admin/assistant/runs/{run_id}/cancel")
         .route(Method::POST, "/admin/assistant/runs/{run_id}/reconcile")
         .route(Method::POST, "/admin/assistant/runs/{run_id}/abandon");
     let router = Router::new()
+        .route("/admin/assistant/conversations", get(list_conversations))
         .route(
             "/admin/assistant/conversations/{conversation_id}/turns",
             post(start_turn),
         )
         .route(
-            "/admin/assistant/conversations/{conversation_id}",
-            get(get_conversation),
+            "/admin/assistant/conversations/{conversation_id}/regenerate",
+            post(regenerate_conversation),
         )
+        .route(
+            "/admin/assistant/conversations/{conversation_id}",
+            get(get_conversation)
+                .patch(rename_conversation)
+                .delete(delete_conversation),
+        )
+        .route("/admin/assistant/runs/{run_id}", get(get_run_summary))
         .route("/admin/assistant/runs/{run_id}/events", get(list_events))
+        .route(
+            "/admin/assistant/runs/{run_id}/feedback",
+            get(get_feedback).post(submit_feedback),
+        )
         .route(
             "/admin/assistant/runs/{run_id}/approval",
             post(submit_approval),

@@ -1,18 +1,16 @@
 //! Unified `AiGateway` executor — single invoke pipeline with fallback/ledgers.
 
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use forge_module_ai_api::{
     error_codes, AiError, AiFuture, AiGateway, AiStreamFuture, AttemptSummary, CallContext,
-    InvocationOutcome, MediaJobFuture, MediaJobHandle, ModelInvocation, ModelRequest,
-    ModelResponse, ModelStream, OperationKind, RealtimeFuture, RealtimeInvocation,
+    ChatItem, InvocationOutcome, MediaJobFuture, MediaJobHandle, MessageRole, ModelInvocation,
+    ModelRequest, ModelResponse, ModelStream, OperationKind, RealtimeFuture, RealtimeInvocation,
     ResolvedInvocation, StreamEvent, Usage,
 };
 use futures_util::StreamExt;
-use serde_json::Value;
 
 use crate::adapter::{
     AdapterCall, AdapterCallMeta, AdapterOutcome, AdapterRegistry, AdapterStreamEvent,
@@ -27,7 +25,7 @@ use crate::credential::{CredentialContext, CredentialPool};
 use crate::persistence::{
     AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink, PromptSnapshot,
 };
-use crate::prompt::{compile_prompt, PromptStore};
+use crate::prompt::{compile_prompt, CompiledPrompt, SharedPromptStore};
 use crate::route::{RouteContext, RouteResolveError, RouteResolver};
 use crate::snapshot::{ControlPlaneSnapshot, SharedControlPlane};
 
@@ -41,7 +39,7 @@ pub struct ModelGatewayBuilder {
     credentials: Option<Arc<CredentialPool>>,
     admission: Option<Arc<dyn AdmissionController>>,
     budget: Option<Arc<dyn BudgetLedger>>,
-    prompts: Option<Arc<PromptStore>>,
+    prompts: Option<SharedPromptStore>,
     invocations: Option<Arc<dyn InvocationSink>>,
     media_jobs: Option<Arc<dyn MediaJobSink>>,
 }
@@ -85,7 +83,7 @@ impl ModelGatewayBuilder {
         self
     }
 
-    pub fn prompts(mut self, prompts: Arc<PromptStore>) -> Self {
+    pub fn prompts(mut self, prompts: SharedPromptStore) -> Self {
         self.prompts = Some(prompts);
         self
     }
@@ -117,7 +115,9 @@ impl ModelGatewayBuilder {
                 .admission
                 .ok_or_else(|| AiError::invalid_request("ModelGatewayBuilder missing admission"))?,
             budget: self.budget,
-            prompts: self.prompts.unwrap_or_else(|| Arc::new(PromptStore::new())),
+            prompts: self
+                .prompts
+                .unwrap_or_else(crate::prompt::shared_prompt_store),
             invocations: self.invocations.ok_or_else(|| {
                 AiError::invalid_request("ModelGatewayBuilder missing invocations sink")
             })?,
@@ -141,7 +141,7 @@ pub struct UnifiedModelGateway {
     credentials: Arc<CredentialPool>,
     admission: Arc<dyn AdmissionController>,
     budget: Option<Arc<dyn BudgetLedger>>,
-    prompts: Arc<PromptStore>,
+    prompts: SharedPromptStore,
     invocations: Arc<dyn InvocationSink>,
     media_jobs: Arc<dyn MediaJobSink>,
 }
@@ -210,7 +210,12 @@ impl UnifiedModelGateway {
         )
         .map_err(map_route_err)?;
 
-        let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
+        let (prompt_snapshot, compiled) =
+            self.compile_prompt_snapshot(&resolved, &invocation.request)?;
+        let mut request = invocation.request.clone();
+        if let Some(compiled) = &compiled {
+            Self::inject_compiled_prompt(&mut request, compiled)?;
+        }
         let invocation_id = new_invocation_id();
 
         self.invocations.start(InvocationStart {
@@ -227,7 +232,7 @@ impl UnifiedModelGateway {
         let mut finish_guard =
             FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
 
-        let estimated_tokens = estimate_tokens(&invocation.request);
+        let estimated_tokens = estimate_tokens(&request);
         let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
 
         let first_connection = resolved
@@ -249,7 +254,7 @@ impl UnifiedModelGateway {
 
         let mut attempts = Vec::new();
         let mut last_error: Option<AiError> = None;
-        let request_tools = chat_tools(&invocation.request);
+        let request_tools = chat_tools(&request);
 
         'targets: for target in &resolved.ordered_targets {
             let mut exclude_credentials = BTreeSet::new();
@@ -371,8 +376,9 @@ impl UnifiedModelGateway {
                     deployment: &target.deployment,
                     endpoint: &target.deployment.endpoint,
                     credential: &selected.lease,
-                    request: &invocation.request,
+                    request: &request,
                     deadline: deadline_from_ctx(&ctx),
+                    params: &target.param_overrides,
                     meta: AdapterCallMeta {
                         invocation_id: Some(&invocation_id),
                         tenant_id: ctx.tenant_id.as_deref(),
@@ -485,14 +491,13 @@ impl UnifiedModelGateway {
                     }
                     Err(err) => {
                         let code = err.code();
-                        let outcome_unknown = code == error_codes::AI_OUTCOME_UNKNOWN;
-                        let retryable_rate = code == error_codes::AI_RATE_LIMITED;
-                        let retryable_timeout = code == error_codes::AI_DEADLINE_EXCEEDED;
-                        let auth_retry = code == error_codes::AI_PROVIDER_AUTH;
-                        let non_retryable = code == error_codes::AI_INVALID_REQUEST
-                            || code == error_codes::AI_SCHEMA_VALIDATION_FAILED;
+                        let class = crate::retry::classify_with_idempotency(
+                            code,
+                            ctx.idempotency_key.as_deref(),
+                        );
+                        let outcome_unknown = class == crate::retry::RetryClass::OutcomeUnknown;
 
-                        if retryable_rate {
+                        if class == crate::retry::RetryClass::CooldownKey {
                             let until = now_unix_ms().saturating_add(60_000);
                             self.credentials.cool_down(
                                 &selected.lease.credential_id,
@@ -520,31 +525,49 @@ impl UnifiedModelGateway {
                             latency_ms,
                             outcome_unknown,
                         })?;
+                        let fallback_reason = match class {
+                            crate::retry::RetryClass::CooldownKey => Some("rate_limited".into()),
+                            crate::retry::RetryClass::RetryNextDeployment => {
+                                Some("deployment_unavailable".into())
+                            }
+                            crate::retry::RetryClass::RetrySameKey => {
+                                Some("credential_auth".into())
+                            }
+                            _ => None,
+                        };
                         attempts.push(AttemptSummary {
                             deployment_id: target.deployment.id.clone(),
                             credential_id: Some(cred_id.clone()),
-                            status: "error".into(),
+                            status: if outcome_unknown {
+                                "outcome_unknown".into()
+                            } else {
+                                "error".into()
+                            },
                             error_code: Some(code.to_string()),
                             latency_ms,
-                            fallback_reason: if retryable_rate {
-                                Some("rate_limited".into())
-                            } else {
-                                None
-                            },
+                            fallback_reason,
                             rate_delayed_ms,
                         });
 
                         last_error = Some(err);
-                        if non_retryable || outcome_unknown {
-                            break 'targets;
+                        match class {
+                            crate::retry::RetryClass::RetrySameKey
+                            | crate::retry::RetryClass::CooldownKey => {
+                                exclude_credentials.insert(cred_id);
+                                drop(dep_lease);
+                                drop(cred_lease);
+                                continue;
+                            }
+                            crate::retry::RetryClass::RetryNextDeployment => {
+                                drop(dep_lease);
+                                drop(cred_lease);
+                                continue 'targets;
+                            }
+                            crate::retry::RetryClass::OutcomeUnknown
+                            | crate::retry::RetryClass::Terminal => {
+                                break 'targets;
+                            }
                         }
-                        if retryable_rate || auth_retry || retryable_timeout {
-                            exclude_credentials.insert(cred_id);
-                            drop(dep_lease);
-                            drop(cred_lease);
-                            continue;
-                        }
-                        break 'targets;
                     }
                 }
             }
@@ -560,9 +583,16 @@ impl UnifiedModelGateway {
                 format!("no eligible deployment for route `{}`", invocation.route),
             )
         });
+        let finish_status = if crate::retry::classify_provider_error(err.code())
+            == crate::retry::RetryClass::OutcomeUnknown
+        {
+            "outcome_unknown"
+        } else {
+            "failed"
+        };
         finish_guard.complete(InvocationFinish {
             invocation_id,
-            status: "failed".into(),
+            status: finish_status.into(),
             error_code: Some(err.code().to_string()),
             cost_micros: 0,
             finish_reason: None,
@@ -581,7 +611,8 @@ impl UnifiedModelGateway {
                 "route has no budget policy",
             )
         })?;
-        let policy = self.snapshot().budget_policies.by_id.get(id).ok_or_else(|| {
+        let snapshot = self.snapshot();
+        let policy = snapshot.budget_policies.by_id.get(id).ok_or_else(|| {
             AiError::new(
                 error_codes::AI_BUDGET_EXCEEDED,
                 format!("budget policy `{id}` missing"),
@@ -643,28 +674,86 @@ impl UnifiedModelGateway {
         &self,
         resolved: &crate::route::ResolvedRoute,
         request: &ModelRequest,
-    ) -> Result<PromptSnapshot, AiError> {
-        let Some(binding) = &resolved.prompt_binding else {
-            return Ok(PromptSnapshot {
-                key: None,
-                version: None,
-                content_hash: None,
-            });
+    ) -> Result<(PromptSnapshot, Option<CompiledPrompt>), AiError> {
+        let Some(binding) = resolved.prompt_binding.as_ref() else {
+            return Ok((
+                PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                None,
+            ));
         };
-        let _ = request;
-        let empty: BTreeMap<String, Value> = BTreeMap::new();
-        if let Ok(compiled) = compile_prompt(self.prompts.as_ref(), binding, &empty, None) {
-            return Ok(PromptSnapshot {
-                key: Some(compiled.key),
-                version: Some(compiled.version),
-                content_hash: Some(compiled.content_hash),
-            });
+        let vars = match request {
+            ModelRequest::Chat(chat) => &chat.prompt_vars,
+            _ => {
+                return Err(AiError::new(
+                    error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    "prompt binding requires a chat request",
+                ));
+            }
+        };
+        let store = self.prompts.read().map_err(|_| {
+            AiError::new(
+                error_codes::AI_PROMPT_VALIDATION_FAILED,
+                "prompt store lock poisoned",
+            )
+        })?;
+        let compiled = compile_prompt(&store, binding, vars, None)?;
+        if compiled.content_hash.trim().is_empty() {
+            return Err(AiError::new(
+                error_codes::AI_PROMPT_VALIDATION_FAILED,
+                format!(
+                    "prompt `{}@{}` has empty content_hash",
+                    compiled.key, compiled.version
+                ),
+            ));
         }
-        Ok(PromptSnapshot {
-            key: Some(binding.prompt_key.clone()),
-            version: binding.version.clone(),
-            content_hash: None,
-        })
+        Ok((
+            PromptSnapshot {
+                key: Some(compiled.key.clone()),
+                version: Some(compiled.version.clone()),
+                content_hash: Some(compiled.content_hash.clone()),
+            },
+            Some(compiled),
+        ))
+    }
+
+    fn inject_compiled_prompt(
+        request: &mut ModelRequest,
+        compiled: &CompiledPrompt,
+    ) -> Result<(), AiError> {
+        let ModelRequest::Chat(chat) = request else {
+            return Err(AiError::new(
+                error_codes::AI_PROMPT_VALIDATION_FAILED,
+                "prompt injection requires a chat request",
+            ));
+        };
+        let trailing: Vec<_> = chat
+            .items
+            .iter()
+            .filter(|item| {
+                !matches!(
+                    item,
+                    ChatItem::Message {
+                        role: MessageRole::System,
+                        ..
+                    }
+                )
+            })
+            .cloned()
+            .collect();
+        chat.items = compiled.items.clone();
+        chat.items.extend(trailing);
+        if let Some(schema) = &compiled.output_schema {
+            if chat.params.response_schema.is_none() {
+                chat.params.response_schema = Some(schema.clone());
+            }
+        }
+        // Never forward template vars to providers.
+        chat.prompt_vars.clear();
+        Ok(())
     }
 
     async fn stream_inner(
@@ -688,7 +777,12 @@ impl UnifiedModelGateway {
         )
         .map_err(map_route_err)?;
 
-        let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
+        let (prompt_snapshot, compiled) =
+            self.compile_prompt_snapshot(&resolved, &invocation.request)?;
+        let mut request = invocation.request.clone();
+        if let Some(compiled) = &compiled {
+            Self::inject_compiled_prompt(&mut request, compiled)?;
+        }
         let invocation_id = new_invocation_id();
 
         self.invocations.start(InvocationStart {
@@ -705,7 +799,7 @@ impl UnifiedModelGateway {
         let mut finish_guard =
             FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
 
-        let estimated_tokens = estimate_tokens(&invocation.request);
+        let estimated_tokens = estimate_tokens(&request);
         let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
 
         let first_connection = resolved
@@ -724,11 +818,11 @@ impl UnifiedModelGateway {
             policy_id: policy_id.clone(),
         })?;
 
-        let request_tools = chat_tools(&invocation.request);
+        let request_tools = chat_tools(&request);
         let mut last_error: Option<AiError> = None;
         let mut attempt_index = 0u32;
 
-        for target in &resolved.ordered_targets {
+        'stream_targets: for target in &resolved.ordered_targets {
             if !target.deployment.capabilities.streaming {
                 last_error = Some(AiError::new(
                     error_codes::AI_CAPABILITY_UNSATISFIED,
@@ -847,8 +941,9 @@ impl UnifiedModelGateway {
                     deployment: &target.deployment,
                     endpoint: &target.deployment.endpoint,
                     credential: &selected.lease,
-                    request: &invocation.request,
+                    request: &request,
                     deadline: deadline_from_ctx(&ctx),
+                    params: &target.param_overrides,
                     meta: AdapterCallMeta {
                         invocation_id: Some(&invocation_id),
                         tenant_id: ctx.tenant_id.as_deref(),
@@ -890,9 +985,15 @@ impl UnifiedModelGateway {
                     }
                     Err(err) => {
                         let code = err.code();
-                        let retryable = code == error_codes::AI_RATE_LIMITED
-                            || code == error_codes::AI_PROVIDER_AUTH
-                            || code == error_codes::AI_DEADLINE_EXCEEDED;
+                        let class = crate::retry::classify_with_idempotency(
+                            code,
+                            ctx.idempotency_key.as_deref(),
+                        );
+                        let outcome_unknown = class == crate::retry::RetryClass::OutcomeUnknown;
+                        if class == crate::retry::RetryClass::CooldownKey {
+                            let until = now_unix_ms().saturating_add(60_000);
+                            self.credentials.cool_down(&cred_id, until, Some(code));
+                        }
                         self.credentials.record_failure(&cred_id, code);
                         let _ = self.invocations.record_attempt(AttemptRecord {
                             invocation_id: invocation_id.clone(),
@@ -902,20 +1003,35 @@ impl UnifiedModelGateway {
                             admission_scope,
                             admission_decision: admission_decision.into(),
                             rate_delayed_ms,
-                            status: "error".into(),
+                            status: if outcome_unknown {
+                                "outcome_unknown".into()
+                            } else {
+                                "error".into()
+                            },
                             error_code: Some(code.to_string()),
                             latency_ms: started.elapsed().as_millis() as u64,
-                            outcome_unknown: false,
+                            outcome_unknown,
                         });
                         attempt_index = attempt_index.saturating_add(1);
                         last_error = Some(err);
-                        if retryable {
-                            exclude_credentials.insert(cred_id);
-                            drop(dep_lease);
-                            drop(cred_lease);
-                            continue;
+                        match class {
+                            crate::retry::RetryClass::RetrySameKey
+                            | crate::retry::RetryClass::CooldownKey => {
+                                exclude_credentials.insert(cred_id);
+                                drop(dep_lease);
+                                drop(cred_lease);
+                                continue;
+                            }
+                            crate::retry::RetryClass::RetryNextDeployment => {
+                                drop(dep_lease);
+                                drop(cred_lease);
+                                continue 'stream_targets;
+                            }
+                            crate::retry::RetryClass::OutcomeUnknown
+                            | crate::retry::RetryClass::Terminal => {
+                                break 'stream_targets;
+                            }
                         }
-                        break;
                     }
                 }
             }
@@ -933,9 +1049,16 @@ impl UnifiedModelGateway {
                 ),
             )
         });
+        let finish_status = if crate::retry::classify_provider_error(err.code())
+            == crate::retry::RetryClass::OutcomeUnknown
+        {
+            "outcome_unknown"
+        } else {
+            "failed"
+        };
         finish_guard.complete(InvocationFinish {
             invocation_id,
-            status: "failed".into(),
+            status: finish_status.into(),
             error_code: Some(err.code().to_string()),
             cost_micros: 0,
             finish_reason: None,

@@ -1,9 +1,10 @@
 //! Durable turn orchestration over AgentDriver + AssistantAgentStore (Task 9).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use forge_agent::{
     reduce, AgentDriver, AgentPrincipal, AgentRunState, AgentRunStatus, AgentRunStore,
@@ -28,6 +29,9 @@ use crate::authority::{
 use crate::events::StoreEventSink;
 use crate::history::{build_history, DEFAULT_HISTORY};
 use crate::sources::{AUDIENCE_ATTR, PERMISSIONS_ATTR};
+use crate::telemetry::{
+    event_kind_label, safe_arc_telemetry, terminal_outcome_label, AssistantTelemetry, CostLookup,
+};
 use crate::tool_source::AssistantAuthority;
 
 /// Permission required to decide an `IndependentReview` (destructive) call.
@@ -79,6 +83,10 @@ pub struct TurnInput {
     pub message: String,
     pub page_context: Option<AssistantPageContext>,
     pub system_prompt: String,
+    /// Optional client-supplied idempotency key for this turn accept.
+    pub client_turn_id: Option<String>,
+    /// When false (regenerate), do not persist a duplicate user message.
+    pub append_user: bool,
 }
 
 #[derive(Clone)]
@@ -89,6 +97,10 @@ pub struct AssistantTurnService {
     pub audit: Arc<dyn AssistantAuditSink>,
     pub limits: DriverLimits,
     pub attempts: Arc<dyn ModelAttemptStore>,
+    telemetry: Option<Arc<dyn AssistantTelemetry>>,
+    cost_lookup: Option<Arc<dyn CostLookup>>,
+    ttft_started: Arc<Mutex<HashMap<String, Instant>>>,
+    approval_started: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 impl AssistantTurnService {
@@ -106,6 +118,107 @@ impl AssistantTurnService {
             audit,
             limits: DriverLimits::default(),
             attempts,
+            telemetry: None,
+            cost_lookup: None,
+            ttft_started: Arc::new(Mutex::new(HashMap::new())),
+            approval_started: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn with_telemetry(mut self, telemetry: Arc<dyn AssistantTelemetry>) -> Self {
+        self.telemetry = Some(telemetry);
+        self
+    }
+
+    pub fn with_cost_lookup(mut self, cost_lookup: Arc<dyn CostLookup>) -> Self {
+        self.cost_lookup = Some(cost_lookup);
+        self
+    }
+
+    fn observe_cost_from_state(&self, state: &forge_agent::AgentRunState) {
+        let Some(lookup) = &self.cost_lookup else {
+            return;
+        };
+        let Some(id) = state
+            .metadata
+            .get("last_invocation_id")
+            .and_then(|v| v.as_str())
+        else {
+            return;
+        };
+        if let Some(micros) = lookup.cost_micros_for_invocation(id) {
+            self.record_cost(micros);
+        }
+    }
+
+    /// Record a terminal / duplicate-terminal observation (tests + hosts).
+    pub fn record_terminal_outcome(&self, _run_id: &str, outcome: &'static str, written: bool) {
+        if written {
+            safe_arc_telemetry(&self.telemetry, |t| t.terminal(outcome));
+        } else {
+            safe_arc_telemetry(&self.telemetry, |t| t.duplicate_terminal());
+        }
+    }
+
+    /// Record a recovery outcome (`resumed` / `failed` / …).
+    pub fn record_recovery(&self, outcome: &'static str) {
+        safe_arc_telemetry(&self.telemetry, |t| t.recovery(outcome));
+    }
+
+    /// Record model cost micros when the invocation ledger returns a known amount.
+    pub fn record_cost(&self, micros: u64) {
+        if micros > 0 {
+            safe_arc_telemetry(&self.telemetry, |t| t.cost(micros));
+        }
+    }
+
+    fn mark_ttft_start(&self, run_id: &str) {
+        if let Ok(mut g) = self.ttft_started.lock() {
+            g.insert(run_id.to_string(), Instant::now());
+        }
+    }
+
+    fn observe_ttft_if_first(&self, run_id: &str) {
+        let started = self
+            .ttft_started
+            .lock()
+            .ok()
+            .and_then(|mut g| g.remove(run_id));
+        if let Some(started) = started {
+            let secs = started.elapsed().as_secs_f64();
+            safe_arc_telemetry(&self.telemetry, |t| t.ttft(secs));
+        }
+    }
+
+    fn mark_approval_start(&self, run_id: &str) {
+        if let Ok(mut g) = self.approval_started.lock() {
+            g.entry(run_id.to_string()).or_insert_with(Instant::now);
+        }
+    }
+
+    fn observe_approval_wait(&self, run_id: &str) {
+        let started = self
+            .approval_started
+            .lock()
+            .ok()
+            .and_then(|mut g| g.remove(run_id));
+        if let Some(started) = started {
+            let secs = started.elapsed().as_secs_f64();
+            safe_arc_telemetry(&self.telemetry, |t| t.approval_wait(secs));
+        }
+    }
+
+    fn observe_event(&self, run_id: &str, kind: &AssistantRunEventKind) {
+        let label = event_kind_label(kind);
+        safe_arc_telemetry(&self.telemetry, |t| t.event_appended(label));
+        if matches!(kind, AssistantRunEventKind::TextDelta { .. }) {
+            self.observe_ttft_if_first(run_id);
+        }
+        if matches!(kind, AssistantRunEventKind::ApprovalRequired { .. }) {
+            self.mark_approval_start(run_id);
+        }
+        if matches!(kind, AssistantRunEventKind::ApprovalDecided { .. }) {
+            self.observe_approval_wait(run_id);
         }
     }
 
@@ -118,11 +231,40 @@ impl AssistantTurnService {
             message,
             page_context: context,
             system_prompt,
+            client_turn_id,
+            append_user,
         } = input;
         if let Some(ctx) = &context {
             ctx.validate().map_err(AssistantTurnError::Invalid)?;
         }
         let scope_key = authority.tenant.scope_key();
+        let client_turn_id = client_turn_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(ctid) = client_turn_id.as_deref() {
+            if let Some(existing) = self
+                .store
+                .lookup_turn_dedupe(
+                    &scope_key,
+                    &authority.actor_user_id,
+                    &conversation_id,
+                    ctid,
+                )
+                .await?
+            {
+                let status = self
+                    .store
+                    .load_run_state(&authority.actor_user_id, &scope_key, &existing)
+                    .await?
+                    .map(|(_, state)| state.status)
+                    .unwrap_or(AgentRunStatus::AwaitingModel);
+                return Ok(TurnAccept {
+                    conversation_id,
+                    run_id: existing,
+                    status,
+                });
+            }
+        }
         let mut thread = self
             .store
             .load_thread(
@@ -141,6 +283,8 @@ impl AssistantTurnService {
                 summary: String::new(),
                 active_run_id: None,
                 version: 0,
+                deleted_at_unix: None,
+                updated_at_unix: 0,
             });
         if thread.version == 0 {
             thread.version = 1;
@@ -172,7 +316,7 @@ impl AssistantTurnService {
                     .any(|allowed| allowed == &schema.name)
             })
             .collect();
-        let prior = self
+        let mut prior = self
             .store
             .load_recent_messages(
                 &authority.actor_user_id,
@@ -181,6 +325,16 @@ impl AssistantTurnService {
                 DEFAULT_HISTORY.max_messages,
             )
             .await?;
+        if !append_user {
+            // Drop trailing assistant/tool rows so the model sees history ending
+            // at the last user message (regenerate semantics).
+            while prior
+                .last()
+                .is_some_and(|m| m.role != AgentRole::User)
+            {
+                prior.pop();
+            }
+        }
         let history = build_history(prior, DEFAULT_HISTORY);
         let mut state = AgentRunState::with_history_and_system(
             run_id.clone(),
@@ -191,20 +345,33 @@ impl AssistantTurnService {
             schemas,
         )
         .map_err(|e| AssistantTurnError::Invalid(e.to_string()))?;
-        if let Some(ctx) = &context {
-            // Insert after prior history and before the current user message so
-            // history_len still marks the start of newly persisted messages.
-            state.messages.insert(
-                state.history_len,
-                AgentMessage {
-                    // Page context is untrusted user-context data, never a system instruction.
-                    role: AgentRole::User,
-                    content: ctx.quoted_for_model(),
-                    name: None,
-                    tool_call_id: None,
-                    tool_calls: vec![],
-                },
-            );
+        if !append_user {
+            // Constructor always appends a user message; drop it so regenerate
+            // reuses the already-persisted last user turn (history_len == len).
+            let _ = state.messages.pop();
+        }
+        let limit_secs = self
+            .limits
+            .run_timeout
+            .unwrap_or_else(|| std::time::Duration::from_secs(30 * 60))
+            .as_secs();
+        state.run_deadline_unix = Some(now_unix().saturating_add(limit_secs));
+        if append_user {
+            if let Some(ctx) = &context {
+                // Insert after prior history and before the current user message so
+                // history_len still marks the start of newly persisted messages.
+                state.messages.insert(
+                    state.history_len,
+                    AgentMessage {
+                        // Page context is untrusted user-context data, never a system instruction.
+                        role: AgentRole::User,
+                        content: ctx.quoted_for_model(),
+                        name: None,
+                        tool_call_id: None,
+                        tool_calls: vec![],
+                    },
+                );
+            }
         }
         let meta = AssistantRunMetadata::from_authority(&authority, &conversation_id);
         meta.store_into(&mut state)
@@ -228,6 +395,36 @@ impl AssistantTurnService {
                 },
             )
             .await?;
+        self.mark_ttft_start(&run_id);
+        safe_arc_telemetry(&self.telemetry, |t| t.turn_started("accepted"));
+        self.observe_event(&run_id, &AssistantRunEventKind::RunStarted);
+        if let Some(ctid) = client_turn_id.as_deref() {
+            // Best-effort record; a concurrent winner may already own the key —
+            // return that run instead of the one we just created.
+            if let Some(existing) = self
+                .store
+                .record_turn_dedupe(
+                    &scope_key,
+                    &authority.actor_user_id,
+                    &conversation_id,
+                    ctid,
+                    &run_id,
+                )
+                .await?
+            {
+                let status = self
+                    .store
+                    .load_run_state(&authority.actor_user_id, &scope_key, &existing)
+                    .await?
+                    .map(|(_, state)| state.status)
+                    .unwrap_or(AgentRunStatus::AwaitingModel);
+                return Ok(TurnAccept {
+                    conversation_id,
+                    run_id: existing,
+                    status,
+                });
+            }
+        }
 
         Ok(TurnAccept {
             conversation_id,
@@ -254,6 +451,49 @@ impl AssistantTurnService {
             run_id: accept.run_id,
             status,
         })
+    }
+
+    /// Re-run the last user message without appending a duplicate user row.
+    pub async fn regenerate(
+        &self,
+        authority: AssistantAuthority,
+        conversation_id: String,
+        system_prompt: String,
+    ) -> Result<TurnAccept, AssistantTurnError> {
+        let scope_key = authority.tenant.scope_key();
+        let thread = self
+            .store
+            .load_thread(
+                &authority.actor_user_id,
+                &scope_key,
+                authority.audience,
+                &conversation_id,
+            )
+            .await?
+            .ok_or(AssistantTurnError::NotFound)?;
+        if thread.active_run_id.is_some() {
+            return Err(AssistantTurnError::Conflict(
+                "conversation already has an active run".into(),
+            ));
+        }
+        let last_user = self
+            .store
+            .load_last_user_message(&authority.actor_user_id, &scope_key, &conversation_id)
+            .await?
+            .ok_or_else(|| AssistantTurnError::Invalid("no user message to regenerate".into()))?;
+        let message = message_payload_text(&last_user.payload).ok_or_else(|| {
+            AssistantTurnError::Invalid("last user message has no text content".into())
+        })?;
+        self.accept_turn(TurnInput {
+            authority,
+            conversation_id,
+            message,
+            page_context: None,
+            system_prompt,
+            client_turn_id: None,
+            append_user: false,
+        })
+        .await
     }
 
     pub async fn submit_approval(
@@ -365,6 +605,7 @@ impl AssistantTurnService {
             if entry.decision != ApprovalDecision::Pending {
                 return Err(AssistantTurnError::Conflict("already decided".into()));
             }
+            // TTL is expire-on-decide only (Plan B4): no background approval sweeper.
             if entry.expires_at_unix <= now_unix() {
                 return Err(AssistantTurnError::Conflict("approval expired".into()));
             }
@@ -392,7 +633,7 @@ impl AssistantTurnService {
         let result =
             reduce(&state, transition).map_err(|e| AssistantTurnError::Conflict(e.to_string()))?;
 
-        let kinds = result
+        let kinds: Vec<_> = result
             .events
             .into_iter()
             .map(crate::events::project_event)
@@ -406,10 +647,13 @@ impl AssistantTurnService {
                 &authority.tenant,
                 &result.next_state,
                 version,
-                kinds,
+                kinds.clone(),
                 effects,
             )
             .await?;
+        for kind in &kinds {
+            self.observe_event(run_id, kind);
+        }
         // Wake leased worker; host LISTEN (Pg) or test harness calls resume_run.
         self.store.notify_run_wake(run_id).await?;
         Ok(())
@@ -428,12 +672,19 @@ impl AssistantTurnService {
             .acquire_lease(&scope_key, run_id, owner_id, 60)
             .await?;
         let lease_cell = Arc::new(Mutex::new(lease.clone()));
+        let observer = {
+            let svc = self.clone();
+            Arc::new(move |rid: &str, kind: &AssistantRunEventKind| {
+                svc.observe_event(rid, kind);
+            }) as crate::events::EventAppendObserver
+        };
         let adapter = ScopedRunStore {
             store: Arc::clone(&self.store),
             scope_key: scope_key.clone(),
             actor_user_id: actor_user_id.clone(),
             tenant: tenant.clone(),
             lease: Arc::clone(&lease_cell),
+            on_appended: Some(observer),
         };
         let meta = AssistantRunMetadata::load_from(&state).map_err(AssistantTurnError::Invalid)?;
         let mut principal = AgentPrincipal::new(&actor_user_id, meta.permissions.clone());
@@ -479,6 +730,12 @@ impl AssistantTurnService {
         );
         driver.limits = self.limits.clone();
 
+        let observer = {
+            let svc = self.clone();
+            Arc::new(move |rid: &str, kind: &AssistantRunEventKind| {
+                svc.observe_event(rid, kind);
+            }) as crate::events::EventAppendObserver
+        };
         let events = StoreEventSink::new(
             Arc::clone(&self.store),
             run_id.to_string(),
@@ -486,7 +743,8 @@ impl AssistantTurnService {
             scope_key.clone(),
             actor_user_id.clone(),
             meta.conversation_id.clone(),
-        );
+        )
+        .with_observer(observer);
         let control = StoreCancelControl {
             store: Arc::clone(&self.store),
             run_id: run_id.to_string(),
@@ -571,10 +829,16 @@ impl AssistantTurnService {
                             )
                             .await?
                         {
-                            let _written = self
+                            let written = self
                                 .store
-                                .commit_terminal(&mut thread, &final_state, kind)
+                                .commit_terminal(&mut thread, &final_state, kind.clone())
                                 .await?;
+                            if let Some(outcome) = terminal_outcome_label(&kind) {
+                                self.record_terminal_outcome(run_id, outcome, written);
+                            }
+                            if written {
+                                self.observe_cost_from_state(&final_state);
+                            }
                         }
                     }
                 }
@@ -719,6 +983,7 @@ struct ScopedRunStore {
     actor_user_id: String,
     tenant: forge_contracts::capability::TenantScope,
     lease: Arc<Mutex<RunLease>>,
+    on_appended: Option<crate::events::EventAppendObserver>,
 }
 
 impl AgentRunStore for ScopedRunStore {
@@ -779,7 +1044,7 @@ impl AgentRunStore for ScopedRunStore {
             let expected = expected_version.ok_or_else(|| {
                 AgentContractError::Message("expected_version required with events".into())
             })?;
-            let kinds = events
+            let kinds: Vec<_> = events
                 .into_iter()
                 .map(crate::events::project_event)
                 .collect();
@@ -791,11 +1056,18 @@ impl AgentRunStore for ScopedRunStore {
                     &self.tenant,
                     state,
                     expected,
-                    kinds,
+                    kinds.clone(),
                     Vec::new(),
                 )
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?;
+            if let Some(obs) = &self.on_appended {
+                for kind in &kinds {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        obs(&state.run_id, kind);
+                    }));
+                }
+            }
             Ok(AgentRunClaim {
                 run_id: state.run_id.clone(),
                 version,
@@ -824,7 +1096,7 @@ impl AgentRunStore for ScopedRunStore {
                 .validate_fencing(&lease)
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?;
-            let kinds = events
+            let kinds: Vec<_> = events
                 .into_iter()
                 .map(crate::events::project_event)
                 .collect();
@@ -836,11 +1108,18 @@ impl AgentRunStore for ScopedRunStore {
                     &self.tenant,
                     state,
                     expected_version,
-                    kinds,
+                    kinds.clone(),
                     effects,
                 )
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?;
+            if let Some(obs) = &self.on_appended {
+                for kind in &kinds {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        obs(&state.run_id, kind);
+                    }));
+                }
+            }
             Ok(AgentRunClaim {
                 run_id: state.run_id.clone(),
                 version,
@@ -897,6 +1176,24 @@ impl forge_agent::EffectOutbox for ScopedRunStore {
                 .map_err(|e| AgentContractError::Message(e.to_string()))
         })
     }
+}
+
+fn message_payload_text(payload: &serde_json::Value) -> Option<String> {
+    if let Some(s) = payload.as_str() {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    if let Some(obj) = payload.as_object() {
+        for key in ["content", "text", "message"] {
+            if let Some(s) = obj.get(key).and_then(|v| v.as_str()) {
+                let t = s.trim();
+                if !t.is_empty() {
+                    return Some(t.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 struct StoreCancelControl {

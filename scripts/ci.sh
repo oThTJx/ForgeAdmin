@@ -240,13 +240,13 @@ for f in scripts/*.sh; do
 done
 
 if [ "${REQUIRE_BACKUP:-0}" = "1" ]; then
-  echo "== backup/restore rehearsal (Task 33) =="
+  echo "== backup/restore rehearsal (Task 33 / Plan D D6) =="
   if command -v pwsh >/dev/null 2>&1; then
-    SKIP_BOOT="${SKIP_BOOT:-0}" pwsh -NoProfile -File scripts/backup-restore.ps1
+    SKIP_BOOT="${SKIP_BOOT:-0}" pwsh -NoProfile -File scripts/backup-restore.ps1 -Apply
   elif command -v powershell >/dev/null 2>&1; then
-    SKIP_BOOT="${SKIP_BOOT:-0}" powershell -NoProfile -File scripts/backup-restore.ps1
+    SKIP_BOOT="${SKIP_BOOT:-0}" powershell -NoProfile -File scripts/backup-restore.ps1 -Apply
   else
-    SKIP_BOOT="${SKIP_BOOT:-0}" bash scripts/backup-restore.sh
+    SKIP_BOOT="${SKIP_BOOT:-0}" bash scripts/backup-restore.sh --apply
   fi
 fi
 

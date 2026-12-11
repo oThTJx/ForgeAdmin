@@ -1,0 +1,16 @@
+{
+  "name": "feedback-export-sanitized",
+  "suite": "assistant-feedback-export",
+  "critical": true,
+  "export": [
+    {
+      "run_id": "r1",
+      "conversation_id": "c1",
+      "rating": 1,
+      "comment": "helpful",
+      "input_summary": "ask about docs",
+      "output_summary": "here is the answer"
+    }
+  ],
+  "forbidden_keys": ["prompt", "system", "api_key", "secret", "raw", "messages"]
+}

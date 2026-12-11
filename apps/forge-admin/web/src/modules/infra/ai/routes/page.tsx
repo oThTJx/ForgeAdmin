@@ -133,6 +133,7 @@ export default function RoutesPage() {
         version: values.version || 1,
         tenant_id: values.tenant_id || null,
         admission: values.admission || null,
+        budget_policy_id: values.budget_id || null,
         prompt_binding: values.prompt_key
           ? { prompt_key: values.prompt_key }
           : null,
@@ -177,8 +178,13 @@ export default function RoutesPage() {
       tenant_id: row.tenant_id ?? undefined,
       admission: row.admission ?? undefined,
       prompt_key: row.prompt_binding?.prompt_key,
-      budget_id: budgetsQuery.data?.find((budget) => budget.route === row.key)?.id,
-      budget_micros: budgetsQuery.data?.find((budget) => budget.route === row.key)?.budget_micros,
+      budget_id:
+        row.budget_policy_id ??
+        budgetsQuery.data?.find((budget) => budget.route === row.key)?.id,
+      budget_micros: budgetsQuery.data?.find(
+        (budget) =>
+          budget.id === row.budget_policy_id || budget.route === row.key,
+      )?.budget_micros,
     });
     setOpen(true);
   };

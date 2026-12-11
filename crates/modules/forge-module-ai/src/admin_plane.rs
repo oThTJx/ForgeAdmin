@@ -10,12 +10,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use forge_model::{
-    AdmissionPolicyRecord, BudgetPolicyRecord, ControlPlaneCandidate, CredentialPool,
-    ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
-    SnapshotStore,
+    validate_base_url, AdmissionPolicyRecord, BudgetPolicyRecord, ControlPlaneCandidate,
+    CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy,
+    RouteDefinition, SnapshotStore,
 };
 use forge_module_ai_api::{error_codes, AiError};
-use forge_secret::{SecretRef, SecretStore, SecretString};
+use forge_secret::{credential_vault_ref, SecretRef, SecretStore, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -69,6 +69,7 @@ pub struct AdminPlane {
     #[cfg(feature = "postgres")]
     store: Option<ControlPlaneStore>,
     credential_pool: Option<Arc<CredentialPool>>,
+    prompts: Option<forge_model::SharedPromptStore>,
 }
 
 pub struct AdminPlaneOptions {
@@ -77,6 +78,8 @@ pub struct AdminPlaneOptions {
     #[cfg(feature = "postgres")]
     pub store: Option<ControlPlaneStore>,
     pub credential_pool: Option<Arc<CredentialPool>>,
+    /// Live gateway prompt store; refreshed after publish when present.
+    pub prompts: Option<forge_model::SharedPromptStore>,
 }
 
 impl AdminPlane {
@@ -87,6 +90,7 @@ impl AdminPlane {
             #[cfg(feature = "postgres")]
             store: None,
             credential_pool: None,
+            prompts: None,
         })
     }
 
@@ -98,6 +102,7 @@ impl AdminPlane {
             #[cfg(feature = "postgres")]
             store: opts.store,
             credential_pool: opts.credential_pool,
+            prompts: opts.prompts,
         }
     }
 
@@ -195,6 +200,9 @@ impl AdminPlane {
         credentials: Vec<ProviderCredential>,
         prompts: BTreeMap<String, PromptAdminRecord>,
     ) -> Result<u64, AiError> {
+        for conn in candidate.connections.values() {
+            validate_base_url(&conn.base_url, false)?;
+        }
         {
             let mut state = self.state.lock().expect("admin plane");
             state.connections = candidate.connections.clone();
@@ -250,6 +258,7 @@ impl AdminPlane {
     }
 
     pub async fn upsert_connection(&self, conn: ProviderConnection) -> Result<(), AiError> {
+        validate_base_url(&conn.base_url, false)?;
         #[cfg(feature = "postgres")]
         if let Some(store) = &self.store {
             store.upsert_connection(&conn, None).await?;
@@ -265,7 +274,7 @@ impl AdminPlane {
     }
 
     pub async fn delete_connection(&self, id: &str) -> Result<(), AiError> {
-        let removed: Vec<String> = {
+        let removed: Vec<(String, SecretRef)> = {
             let state = self.state.lock().expect("admin plane");
             if state.deployments.values().any(|d| d.connection_id == id) {
                 return Err(AiError::invalid_request(
@@ -276,9 +285,17 @@ impl AdminPlane {
                 .credentials
                 .values()
                 .filter(|c| c.connection_id == id)
-                .map(|c| c.id.clone())
+                .map(|c| (c.id.clone(), c.secret_ref.clone()))
                 .collect()
         };
+        for (_, secret_ref) in &removed {
+            self.secrets.delete(secret_ref).await.map_err(|e| {
+                AiError::new(
+                    error_codes::AI_CREDENTIAL_MISSING,
+                    format!("secret delete failed: {e}"),
+                )
+            })?;
+        }
         #[cfg(feature = "postgres")]
         if let Some(store) = &self.store {
             store.delete_connection(id).await?;
@@ -291,8 +308,8 @@ impl AdminPlane {
         }
         self.commit_live(rollback).await?;
         if let Some(pool) = &self.credential_pool {
-            for cid in removed {
-                pool.remove(&cid);
+            for (cid, _) in &removed {
+                pool.remove(cid);
             }
         }
         Ok(())
@@ -330,9 +347,11 @@ impl AdminPlane {
 
     pub async fn upsert_credential(
         &self,
-        cred: ProviderCredential,
+        mut cred: ProviderCredential,
         secret_value: Option<String>,
     ) -> Result<CredentialView, AiError> {
+        // Server-side vault path only — never accept a client-supplied secret_ref.
+        cred.secret_ref = credential_vault_ref(&cred.id);
         {
             let state = self.state.lock().expect("admin plane");
             if state.credentials.values().any(|c| {
@@ -404,13 +423,21 @@ impl AdminPlane {
         connection_id: &str,
         credential_id: &str,
     ) -> Result<(), AiError> {
-        {
+        let secret_ref = {
             let state = self.state.lock().expect("admin plane");
             match state.credentials.get(credential_id) {
-                Some(c) if c.connection_id == connection_id => {}
+                Some(c) if c.connection_id == connection_id => c.secret_ref.clone(),
                 _ => return Err(AiError::invalid_request("credential not found")),
             }
-        }
+        };
+        // Vault first — abort if delete fails so metadata cannot orphan a live secret
+        // nor leave a dangling row after a partial vault wipe.
+        self.secrets.delete(&secret_ref).await.map_err(|e| {
+            AiError::new(
+                error_codes::AI_CREDENTIAL_MISSING,
+                format!("secret delete failed: {e}"),
+            )
+        })?;
         #[cfg(feature = "postgres")]
         if let Some(store) = &self.store {
             store.delete_credential(credential_id).await?;
@@ -775,6 +802,27 @@ impl AdminPlane {
             prompt.active_version = Some(version_id.into());
         }
         self.commit_live(rollback).await?;
+        self.refresh_prompt_store().await?;
+        Ok(())
+    }
+
+    async fn refresh_prompt_store(&self) -> Result<(), AiError> {
+        let Some(shared) = &self.prompts else {
+            return Ok(());
+        };
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            let loaded = store.load_prompt_store().await?;
+            let mut guard = shared.write().map_err(|_| {
+                AiError::new(
+                    forge_module_ai_api::error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    "prompt store lock poisoned",
+                )
+            })?;
+            *guard = loaded;
+        }
+        #[cfg(not(feature = "postgres"))]
+        let _ = shared;
         Ok(())
     }
 

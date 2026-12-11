@@ -65,6 +65,7 @@ fn chat_route(key: &str, deployment_id: &str) -> RouteDefinition {
         requirements: Default::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     }
@@ -178,3 +179,4 @@ fn prompt_binding_must_exist_in_same_candidate() {
     ok.routes.insert_global(route);
     assert!(store.build(ok).is_ok());
 }
+

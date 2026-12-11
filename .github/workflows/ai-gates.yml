@@ -1,0 +1,124 @@
+name: AI gates
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "crates/runtime/forge-assistant/**"
+      - "crates/runtime/forge-agent/**"
+      - "crates/runtime/forge-model/**"
+      - "crates/modules/forge-module-assistant/**"
+      - "crates/modules/forge-module-ai/**"
+      - "crates/adapters/forge-web-axum/src/metrics.rs"
+      - "scripts/ai-eval/**"
+      - "scripts/agent-eval/**"
+      - "scripts/model-conformance/**"
+      - "scripts/check-docs-claims.mjs"
+      - "docs/ops/DASHBOARDS.md"
+      - "docs/ops/RUNBOOKS.md"
+      - ".github/workflows/ai-gates.yml"
+  pull_request:
+    paths:
+      - "crates/runtime/forge-assistant/**"
+      - "crates/runtime/forge-agent/**"
+      - "crates/runtime/forge-model/**"
+      - "crates/modules/forge-module-assistant/**"
+      - "crates/modules/forge-module-ai/**"
+      - "crates/adapters/forge-web-axum/src/metrics.rs"
+      - "scripts/ai-eval/**"
+      - "scripts/agent-eval/**"
+      - "scripts/model-conformance/**"
+      - "scripts/check-docs-claims.mjs"
+      - "docs/ops/DASHBOARDS.md"
+      - "docs/ops/RUNBOOKS.md"
+      - ".github/workflows/ai-gates.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ai-gates-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ai-gates:
+    name: ai (${{ matrix.rust }} / pg${{ matrix.postgres }} / node${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust: "1.88"
+            postgres: "15"
+            node: "20"
+            pnpm: "11.22.0"
+          - rust: stable
+            postgres: "16"
+            node: "22"
+            pnpm: "11.22.0"
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: forge_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d forge_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FORGE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/forge_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ai-gates-${{ matrix.rust }}-pg${{ matrix.postgres }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ matrix.pnpm }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Require assistant SLO series
+        run: node scripts/check-docs-claims.mjs --require-series
+
+      - name: Docs claims and links
+        run: |
+          node scripts/check-docs-claims.mjs
+          node scripts/check-docs-links.mjs
+
+      - name: Assistant eval (fail on regression)
+        run: node scripts/ai-eval/run-assistant-eval.mjs --fail-on-regression
+
+      - name: Agent eval (fail on regression)
+        run: node scripts/agent-eval/run-agent-eval.mjs --fail-on-regression
+
+      - name: Model conformance dry-run
+        run: node scripts/model-conformance/run.mjs --dry-run
+
+      - name: Conformance fixtures
+        run: cargo test -p forge-conformance --test agent --test observability
+
+      - name: Assistant telemetry + recovery
+        run: |
+          cargo test -p forge-assistant --test telemetry
+          cargo test -p forge-module-assistant --test recovery
+
+      - name: Upload eval summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-eval-summary-${{ matrix.rust }}-pg${{ matrix.postgres }}
+          path: |
+            scripts/ai-eval/**/*.json
+          if-no-files-found: ignore
+          retention-days: 14

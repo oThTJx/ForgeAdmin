@@ -85,6 +85,12 @@ pub struct AgentRunState {
     /// Optimistic concurrency version for versioned stores.
     #[serde(default)]
     pub store_version: u64,
+    /// Absolute unix deadline for the whole run (`None` = no deadline).
+    #[serde(default)]
+    pub run_deadline_unix: Option<u64>,
+    /// Persisted count of tool results applied (survives driver restart).
+    #[serde(default)]
+    pub tool_calls_used: u32,
 }
 
 impl AgentRunState {
@@ -154,6 +160,8 @@ impl AgentRunState {
             system,
             history_len,
             store_version: 0,
+            run_deadline_unix: None,
+            tool_calls_used: 0,
         };
         state.queue_model_call();
         Ok(state)
@@ -299,6 +307,18 @@ impl AgentRunState {
         self.pending_model_call = None;
         self.turn = self.turn.saturating_add(1);
         self.usage = self.usage.saturating_add(response.usage);
+        if let Some(invocation_id) = response
+            .raw
+            .as_ref()
+            .and_then(|v| v.get("invocation_id"))
+            .and_then(|v| v.as_str())
+            .filter(|id| !id.trim().is_empty())
+        {
+            self.metadata.insert(
+                "last_invocation_id".into(),
+                serde_json::Value::String(invocation_id.to_string()),
+            );
+        }
 
         let mut tool_calls = response.tool_calls;
         for call in &mut tool_calls {
@@ -381,6 +401,7 @@ impl AgentRunState {
                 .decision(call.tool_call_key.as_str())
                 .is_none()
             {
+                let tool = self.tools.iter().find(|t| t.name == call.name);
                 self.approval_state.set(ApprovalEntry {
                     tool_call_key: call.tool_call_key.clone(),
                     decision: ApprovalDecision::Pending,
@@ -388,6 +409,13 @@ impl AgentRunState {
                     requested_at_unix: now,
                     expires_at_unix: now.saturating_add(DEFAULT_APPROVAL_TTL_SECS),
                     decided_by_user_id: None,
+                    schema_hash: call.schema_hash.clone(),
+                    policy_hash: tool
+                        .map(|t| t.fingerprint.policy_hash.clone())
+                        .unwrap_or_default(),
+                    arguments_hash: arguments_hash(&call.arguments),
+                    origin: serde_json::to_string(&call.origin).unwrap_or_default(),
+                    decided_at_unix: None,
                 });
             }
         }
@@ -514,15 +542,28 @@ impl AgentRunState {
                     requested_at_unix: now,
                     expires_at_unix: now.saturating_add(DEFAULT_APPROVAL_TTL_SECS),
                     decided_by_user_id: None,
+                    schema_hash: call.schema_hash.clone(),
+                    policy_hash: String::new(),
+                    arguments_hash: arguments_hash(&call.arguments),
+                    origin: serde_json::to_string(&call.origin).unwrap_or_default(),
+                    decided_at_unix: None,
                 });
         if entry.expires_at_unix < now {
             return Err(AgentContractError::InvalidTransition(
                 "approval expired".into(),
             ));
         }
+        // Refresh frozen contract at decision time if still empty (legacy rows).
+        if entry.schema_hash.is_empty() {
+            entry.schema_hash = call.schema_hash.clone();
+        }
+        if entry.arguments_hash.is_empty() {
+            entry.arguments_hash = arguments_hash(&call.arguments);
+        }
         entry.decision = decision;
         entry.reason = reason;
         entry.decided_by_user_id = decided_by_user_id;
+        entry.decided_at_unix = Some(now);
         self.approval_state.set(entry);
         self.recompute_tool_status()?;
         Ok(())
@@ -560,6 +601,7 @@ impl AgentRunState {
                 call.name.clone(),
                 content,
             ));
+            self.tool_calls_used = self.tool_calls_used.saturating_add(1);
         }
 
         let done_keys: BTreeMap<String, ()> =

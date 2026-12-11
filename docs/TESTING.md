@@ -18,6 +18,8 @@ document explains how to prove that a change satisfies them.
 | Frontend | `pnpm lint typecheck test build` | Spec, UI, accessibility, and packaging |
 | Structural gates | standards, dependency, registry, strip matrix | Composition and ownership honesty |
 | AI deterministic evals | `node scripts/model-eval|model-conformance/... --dry-run` | Route/tool fixtures and adapter coverage |
+| Assistant load / chaos | `scripts/load-assistant.*` / `scripts/assistant-chaos.*` (`--dry-run`) | Compile-only by default; full run opt-in |
+| AI release gate | `.github/workflows/ai-gates.yml` | Eval + series + docs + conformance; red blocks merge |
 | End-to-end | Admin stack and Playwright/API smoke | Browser and multi-process behavior |
 
 ## Fast baseline
@@ -55,7 +57,7 @@ Use the relevant rows rather than waiting for the full CI pipeline:
 | Jobs | `cargo test -p forge-jobs` |
 | Events / outbox | `cargo test -p forge-events` and PostgreSQL outbox tests |
 | Agent runtime | `cargo test -p forge-agent` and adapter suites |
-| Assistant / KB | `cargo test -p forge-assistant --features postgres` |
+| Assistant / KB | `cargo test -p forge-assistant --features kb` (MemoryKb suite); `--features postgres` for PG store/docs |
 | Durable runs | `cargo test -p forge-run --features postgres` |
 | Admin host wiring | `cargo test -p forge-admin-server --tests` |
 | Frontend resource derivation | `pnpm test` in `apps/forge-admin/web` |
@@ -126,7 +128,9 @@ Deterministic AI suites are part of normal CI. They do not require a live model:
 node scripts/model-eval/run.mjs --dry-run
 node scripts/model-conformance/run.mjs --dry-run
 node scripts/ai-eval/run-assistant-eval.mjs --dry-run
+node scripts/ai-eval/run-assistant-eval.mjs --fail-on-regression
 node scripts/agent-eval/run-agent-eval.mjs --dry-run
+node scripts/agent-eval/run-agent-eval.mjs --fail-on-regression
 node scripts/check-agent-runtime-boundaries.mjs
 node scripts/kb/index-docs.mjs
 cargo test -p forge-model --test streaming --test execute
@@ -136,8 +140,12 @@ cargo test -p forge-admin-server --features module-ai --test ai_strip_matrix --t
 ```
 
 `scripts/ai-eval/fixtures/assistant-runtime.json` is the provider-free runtime
-matrix (approval, lease, stream governance, tenant isolation). Cargo tests own
-the executable assertions; the Node gate checks fixture completeness.
+matrix (approval, lease, stream governance, tenant isolation). Structured
+fixtures under `scripts/ai-eval/fixtures/*.json` use `{ name, input, expected }`
+(see `critical-refund.json`). `--fail-on-regression` exits nonzero on any
+critical mismatch and prints a JSON summary. Cargo tests own the executable
+assertions; the Node gate checks fixture completeness and local regression.
+Release CI wiring for these gates is Plan D Task D5 (`.github/workflows/ai-gates.yml`).
 
 Live-model runs are optional evidence, never a substitute for denial,
 approval, idempotency, and side-effect assertions.
@@ -167,6 +175,50 @@ powershell -File scripts/security-audit.ps1
 node scripts/check-docs-links.mjs
 powershell -File scripts/check-standards.ps1
 ```
+
+## AI release gate
+
+A missing assistant SLO series or a critical eval regression fails the release
+gate. Locally:
+
+```powershell
+node scripts/check-docs-claims.mjs --require-series
+node scripts/check-docs-claims.mjs
+node scripts/check-docs-links.mjs
+node scripts/ai-eval/run-assistant-eval.mjs --fail-on-regression
+node scripts/agent-eval/run-agent-eval.mjs --fail-on-regression
+node scripts/model-conformance/run.mjs --dry-run
+```
+
+CI workflow: `.github/workflows/ai-gates.yml` (Postgres service, Rust/Node/pnpm
+matrix aligned with `ci.yml`, 20 minute timeout, eval JSON artifact).
+
+## Assistant load and chaos
+
+Dry-run is the default safety path (no database, no process kill):
+
+```powershell
+pwsh -File scripts/load-assistant.ps1 -DryRun
+pwsh -File scripts/assistant-chaos.ps1 -DryRun
+# bash twins:
+# bash scripts/load-assistant.sh --dry-run
+# bash scripts/assistant-chaos.sh --dry-run
+```
+
+Expected dry-run envelope: compiles `forge-bench` `--bench assistant_turn`,
+prints `load-assistant dry-run OK` / `assistant-chaos dry-run OK`, exit 0.
+
+Full load requires `FORGE_LOAD_ALLOW=1` and runs the in-memory `assistant_turn`
+bench (`--quick`), then prints a JSON summary with `"store":"memory"`.
+`-Pg` / `--pg` is reserved and currently **refused** on a full run (needs
+`FORGE_DATABASE_URL` but does not switch the bench to Postgres yet). Chaos
+requires `FORGE_CHAOS_ALLOW=1` and only targets profiles
+`worker|chaos|assistant-chaos`. Full chaos mode is a **scaffold**: it validates
+gates and prints the planned fault window; it does not inject provider faults
+or kill PIDs. Recovery counts belong on `forge_assistant_recovery_total` (see
+`docs/ops/DASHBOARDS.md`) once injection lands.
+
+KB unit suite (no Postgres): `cargo test -p forge-assistant --features kb --test kb`.
 
 ## Evidence quality
 

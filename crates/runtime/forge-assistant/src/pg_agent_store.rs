@@ -15,8 +15,9 @@ use forge_kernel::core::TenantId;
 use serde_json::Value;
 
 use crate::agent_store::{
-    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
-    AssistantStoreError, AssistantStoreFuture, AssistantThread, RunLease,
+    AssistantAgentStore, AssistantFeedback, AssistantFeedbackEvalRow, AssistantMessage,
+    AssistantRunEvent, AssistantRunEventKind, AssistantStoreError, AssistantStoreFuture,
+    AssistantThread, RunLease,
 };
 use crate::profile::Audience;
 
@@ -39,6 +40,19 @@ fn now_unix() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn truncate_summary(text: &str) -> String {
+    const MAX: usize = 160;
+    let cleaned: String = text
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.chars().count() <= MAX {
+        return trimmed.to_string();
+    }
+    trimmed.chars().take(MAX).collect::<String>() + "…"
 }
 
 fn tenant_id_str(tenant: &TenantScope) -> Option<String> {
@@ -162,6 +176,21 @@ mod tests {
     }
 }
 
+fn parse_run_status(raw: &str) -> Option<forge_contracts::agent::AgentRunStatus> {
+    use forge_contracts::agent::AgentRunStatus;
+    match raw.to_ascii_lowercase().as_str() {
+        "running" => Some(AgentRunStatus::Running),
+        "awaitingmodel" | "awaiting_model" => Some(AgentRunStatus::AwaitingModel),
+        "awaitingtools" | "awaiting_tools" => Some(AgentRunStatus::AwaitingTools),
+        "awaitingapproval" | "awaiting_approval" => Some(AgentRunStatus::AwaitingApproval),
+        "outcomeunknown" | "outcome_unknown" => Some(AgentRunStatus::OutcomeUnknown),
+        "done" => Some(AgentRunStatus::Done),
+        "failed" => Some(AgentRunStatus::Failed),
+        "cancelled" => Some(AgentRunStatus::Cancelled),
+        _ => None,
+    }
+}
+
 fn parse_role(raw: &str) -> Result<AgentRole, AssistantStoreError> {
     match raw {
         "system" => Ok(AgentRole::System),
@@ -225,10 +254,12 @@ impl PgAssistantAgentStore {
             .fetch_all(Statement::new(
                 r#"
                 SELECT conversation_id, actor_user_id, tenant_id, scope_key, audience,
-                       summary, active_run_id, version
+                       summary, active_run_id, version, deleted_at_unix,
+                       EXTRACT(EPOCH FROM updated_at)::bigint AS updated_at_unix
                   FROM assistant_thread
                  WHERE scope_key = $1 AND actor_user_id = $2
                    AND audience = $3 AND conversation_id = $4
+                   AND deleted_at_unix IS NULL
                 "#,
                 vec![
                     DataValue::String(scope_key.into()),
@@ -251,6 +282,11 @@ impl PgAssistantAgentStore {
             summary: row_str(row, "summary")?,
             active_run_id: row_opt_str(row, "active_run_id"),
             version: row_i64(row, "version")? as u64,
+            deleted_at_unix: match row.get("deleted_at_unix") {
+                Some(DataValue::I64(n)) => Some(*n as u64),
+                _ => None,
+            },
+            updated_at_unix: row_i64(row, "updated_at_unix")? as u64,
         }))
     }
 }
@@ -311,6 +347,349 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
+    fn list_threads<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        limit: usize,
+        before_unix: Option<u64>,
+    ) -> AssistantStoreFuture<'a, Vec<crate::AssistantThreadSummary>> {
+        Box::pin(async move {
+            let limit = if limit == 0 { 50 } else { limit.min(100) };
+            let before = before_unix.unwrap_or(i64::MAX as u64) as i64;
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT t.conversation_id, t.summary,
+                           EXTRACT(EPOCH FROM t.updated_at)::bigint AS updated_at_unix,
+                           t.active_run_id,
+                           COALESCE(m.message_count, 0) AS message_count,
+                           r.status AS active_run_status
+                      FROM assistant_thread t
+                      LEFT JOIN LATERAL (
+                        SELECT COUNT(*)::bigint AS message_count
+                          FROM assistant_message msg
+                         WHERE msg.scope_key = t.scope_key
+                           AND msg.actor_user_id = t.actor_user_id
+                           AND msg.conversation_id = t.conversation_id
+                      ) m ON true
+                      LEFT JOIN forge_agent_runs r
+                        ON r.run_id = t.active_run_id
+                     WHERE t.scope_key = $1
+                       AND t.actor_user_id = $2
+                       AND t.audience = $3
+                       AND t.deleted_at_unix IS NULL
+                       AND EXTRACT(EPOCH FROM t.updated_at)::bigint < $4
+                     ORDER BY t.updated_at DESC, t.conversation_id DESC
+                     LIMIT $5
+                    "#,
+                    vec![
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(actor_user_id.into()),
+                        DataValue::String(audience.as_str().into()),
+                        DataValue::I64(before),
+                        DataValue::I64(limit as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let active_run_status =
+                    row_opt_str(&row, "active_run_status").and_then(|s| parse_run_status(&s));
+                out.push(crate::AssistantThreadSummary {
+                    conversation_id: row_str(&row, "conversation_id")?,
+                    summary: row_str(&row, "summary")?,
+                    updated_at_unix: row_i64(&row, "updated_at_unix")? as u64,
+                    message_count: row_i64(&row, "message_count")? as u64,
+                    active_run_id: row_opt_str(&row, "active_run_id"),
+                    active_run_status,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    fn rename_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+        summary: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let res = self
+                .db
+                .execute(Statement::new(
+                    r#"
+                    UPDATE assistant_thread
+                       SET summary = $5,
+                           version = version + 1,
+                           updated_at = NOW()
+                     WHERE scope_key = $1
+                       AND actor_user_id = $2
+                       AND audience = $3
+                       AND conversation_id = $4
+                       AND deleted_at_unix IS NULL
+                    "#,
+                    vec![
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(actor_user_id.into()),
+                        DataValue::String(audience.as_str().into()),
+                        DataValue::String(conversation_id.into()),
+                        DataValue::String(summary.into()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            if res.rows_affected == 0 {
+                return Err(AssistantStoreError::NotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn delete_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let _ = self
+                .db
+                .execute(Statement::new(
+                    r#"
+                    UPDATE assistant_thread
+                       SET deleted_at_unix = EXTRACT(EPOCH FROM NOW())::bigint,
+                           version = version + 1,
+                           active_run_id = NULL,
+                           updated_at = NOW()
+                     WHERE scope_key = $1
+                       AND actor_user_id = $2
+                       AND audience = $3
+                       AND conversation_id = $4
+                       AND deleted_at_unix IS NULL
+                    "#,
+                    vec![
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(actor_user_id.into()),
+                        DataValue::String(audience.as_str().into()),
+                        DataValue::String(conversation_id.into()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            Ok(())
+        })
+    }
+
+    fn upsert_feedback<'a>(
+        &'a self,
+        feedback: AssistantFeedback,
+    ) -> AssistantStoreFuture<'a, AssistantFeedback> {
+        Box::pin(async move {
+            let owned = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT envelope
+                      FROM forge_agent_runs
+                     WHERE run_id = $1 AND scope_key = $2 AND actor_user_id = $3
+                     LIMIT 1
+                    "#,
+                    vec![
+                        DataValue::String(feedback.run_id.clone()),
+                        DataValue::String(feedback.scope_key.clone()),
+                        DataValue::String(feedback.actor_user_id.clone()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let Some(row) = owned.first() else {
+                return Err(AssistantStoreError::NotFound);
+            };
+            let state: AgentRunState =
+                serde_json::from_value(row_json(row, "envelope")?).map_err(map_err)?;
+            if state.conversation_id != feedback.conversation_id {
+                return Err(AssistantStoreError::NotFound);
+            }
+            self.db
+                .execute(Statement::new(
+                    r#"
+                    INSERT INTO assistant_feedback
+                      (run_id, conversation_id, actor_user_id, scope_key, rating, comment, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7))
+                    ON CONFLICT (run_id, actor_user_id) DO UPDATE
+                      SET rating = EXCLUDED.rating,
+                          comment = EXCLUDED.comment,
+                          conversation_id = EXCLUDED.conversation_id,
+                          scope_key = EXCLUDED.scope_key,
+                          created_at = EXCLUDED.created_at
+                    "#,
+                    vec![
+                        DataValue::String(feedback.run_id.clone()),
+                        DataValue::String(feedback.conversation_id.clone()),
+                        DataValue::String(feedback.actor_user_id.clone()),
+                        DataValue::String(feedback.scope_key.clone()),
+                        DataValue::I64(feedback.rating as i64),
+                        match &feedback.comment {
+                            Some(c) => DataValue::String(c.clone()),
+                            None => DataValue::Null,
+                        },
+                        DataValue::I64(feedback.created_at_unix as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            Ok(feedback)
+        })
+    }
+
+    fn get_feedback<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantFeedback>> {
+        Box::pin(async move {
+            let owned = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT 1
+                      FROM forge_agent_runs
+                     WHERE run_id = $1 AND scope_key = $2 AND actor_user_id = $3
+                     LIMIT 1
+                    "#,
+                    vec![
+                        DataValue::String(run_id.into()),
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(actor_user_id.into()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            if owned.is_empty() {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT run_id, conversation_id, actor_user_id, scope_key, rating, comment,
+                           EXTRACT(EPOCH FROM created_at)::bigint AS created_at_unix
+                      FROM assistant_feedback
+                     WHERE run_id = $1 AND actor_user_id = $2 AND scope_key = $3
+                     LIMIT 1
+                    "#,
+                    vec![
+                        DataValue::String(run_id.into()),
+                        DataValue::String(actor_user_id.into()),
+                        DataValue::String(scope_key.into()),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let Some(row) = rows.first() else {
+                return Ok(None);
+            };
+            Ok(Some(AssistantFeedback {
+                run_id: match row.get("run_id") {
+                    Some(DataValue::String(v)) => v.clone(),
+                    _ => run_id.to_string(),
+                },
+                conversation_id: match row.get("conversation_id") {
+                    Some(DataValue::String(v)) => v.clone(),
+                    _ => String::new(),
+                },
+                actor_user_id: actor_user_id.to_string(),
+                scope_key: scope_key.to_string(),
+                rating: match row.get("rating") {
+                    Some(DataValue::I64(v)) => *v as i16,
+                    _ => 0,
+                },
+                comment: match row.get("comment") {
+                    Some(DataValue::String(v)) => Some(v.clone()),
+                    _ => None,
+                },
+                created_at_unix: match row.get("created_at_unix") {
+                    Some(DataValue::I64(v)) => *v as u64,
+                    _ => 0,
+                },
+            }))
+        })
+    }
+
+    fn list_feedback_eval_rows<'a>(
+        &'a self,
+        scope_key: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantFeedbackEvalRow>> {
+        Box::pin(async move {
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT f.run_id, f.conversation_id, f.rating, f.comment, r.envelope
+                      FROM assistant_feedback f
+                 LEFT JOIN forge_agent_runs r
+                        ON r.run_id = f.run_id
+                       AND r.scope_key = f.scope_key
+                       AND r.actor_user_id = f.actor_user_id
+                     WHERE f.scope_key = $1
+                     ORDER BY f.created_at DESC
+                     LIMIT $2
+                    "#,
+                    vec![
+                        DataValue::String(scope_key.into()),
+                        DataValue::I64(limit.max(1) as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let (input_summary, output_summary) = match row.get("envelope") {
+                    Some(_) => {
+                        let state: AgentRunState =
+                            serde_json::from_value(row_json(&row, "envelope")?).map_err(map_err)?;
+                        (
+                            truncate_summary(&state.input),
+                            truncate_summary(state.last_output.as_deref().unwrap_or("")),
+                        )
+                    }
+                    None => (String::new(), String::new()),
+                };
+                out.push(AssistantFeedbackEvalRow {
+                    run_id: match row.get("run_id") {
+                        Some(DataValue::String(v)) => v.clone(),
+                        _ => continue,
+                    },
+                    conversation_id: match row.get("conversation_id") {
+                        Some(DataValue::String(v)) => v.clone(),
+                        _ => String::new(),
+                    },
+                    rating: match row.get("rating") {
+                        Some(DataValue::I64(v)) => *v as i16,
+                        _ => 0,
+                    },
+                    comment: match row.get("comment") {
+                        Some(DataValue::String(v)) => Some(v.clone()),
+                        _ => None,
+                    },
+                    input_summary,
+                    output_summary,
+                });
+            }
+            Ok(out)
+        })
+    }
+
     fn load_messages<'a>(
         &'a self,
         actor_user_id: &'a str,
@@ -324,12 +703,19 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 .db
                 .fetch_all(Statement::new(
                     r#"
-                    SELECT conversation_id, scope_key, actor_user_id, message_seq, role,
-                           payload, run_id, EXTRACT(EPOCH FROM created_at)::bigint AS at_unix
-                      FROM assistant_message
-                     WHERE scope_key = $1 AND actor_user_id = $2
-                       AND conversation_id = $3 AND message_seq > $4
-                     ORDER BY message_seq ASC
+                    SELECT m.conversation_id, m.scope_key, m.actor_user_id, m.message_seq, m.role,
+                           m.payload, m.run_id, EXTRACT(EPOCH FROM m.created_at)::bigint AS at_unix
+                      FROM assistant_message m
+                     WHERE m.scope_key = $1 AND m.actor_user_id = $2
+                       AND m.conversation_id = $3 AND m.message_seq > $4
+                       AND EXISTS (
+                         SELECT 1 FROM assistant_thread t
+                          WHERE t.scope_key = m.scope_key
+                            AND t.actor_user_id = m.actor_user_id
+                            AND t.conversation_id = m.conversation_id
+                            AND t.deleted_at_unix IS NULL
+                       )
+                     ORDER BY m.message_seq ASC
                      LIMIT $5
                     "#,
                     vec![
@@ -371,12 +757,19 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 .db
                 .fetch_all(Statement::new(
                     r#"
-                    SELECT conversation_id, scope_key, actor_user_id, message_seq, role,
-                           payload, run_id, EXTRACT(EPOCH FROM created_at)::bigint AS at_unix
-                      FROM assistant_message
-                     WHERE scope_key = $1 AND actor_user_id = $2
-                       AND conversation_id = $3
-                     ORDER BY message_seq DESC
+                    SELECT m.conversation_id, m.scope_key, m.actor_user_id, m.message_seq, m.role,
+                           m.payload, m.run_id, EXTRACT(EPOCH FROM m.created_at)::bigint AS at_unix
+                      FROM assistant_message m
+                     WHERE m.scope_key = $1 AND m.actor_user_id = $2
+                       AND m.conversation_id = $3
+                       AND EXISTS (
+                         SELECT 1 FROM assistant_thread t
+                          WHERE t.scope_key = m.scope_key
+                            AND t.actor_user_id = m.actor_user_id
+                            AND t.conversation_id = m.conversation_id
+                            AND t.deleted_at_unix IS NULL
+                       )
+                     ORDER BY m.message_seq DESC
                      LIMIT $4
                     "#,
                     vec![
@@ -1591,6 +1984,21 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 None => DataValue::Null,
             };
             let mut tx = self.db.begin().await.map_err(map_err)?;
+            let tombstoned = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT 1 FROM assistant_run_tombstone WHERE run_id = $1 LIMIT 1
+                    "#,
+                    vec![DataValue::String(state.run_id.clone())],
+                ))
+                .await
+                .map_err(map_err)?;
+            if !tombstoned.is_empty() {
+                return Err(AssistantStoreError::Storage(format!(
+                    "tombstoned: restore blocked for run {}",
+                    state.run_id
+                )));
+            }
             let rows = if let Some(expected) = expected_version {
                 tx.fetch_all(Statement::new(
                     r#"
@@ -1860,6 +2268,22 @@ impl AssistantAgentStore for PgAssistantAgentStore {
             .map_err(map_err)?;
             tx.commit().await.map_err(map_err)?;
             Ok(())
+        })
+    }
+
+    fn has_tombstone<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool> {
+        Box::pin(async move {
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT 1 FROM assistant_run_tombstone WHERE run_id = $1 LIMIT 1
+                    "#,
+                    vec![DataValue::String(run_id.into())],
+                ))
+                .await
+                .map_err(map_err)?;
+            Ok(!rows.is_empty())
         })
     }
 

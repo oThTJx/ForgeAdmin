@@ -20,7 +20,8 @@ mod trace;
 mod transition;
 
 pub use approval::{
-    recover_after_crash, schema_for, ApprovalAction, ApprovalExecutor, CountingTool, DrainOutcome,
+    recover_after_crash, revalidate_approval, schema_for, ApprovalAction, ApprovalExecutor,
+    ApprovalStale, CountingTool, DrainOutcome,
 };
 pub use capability_tool::{
     capability_tools, invoke_capability_tool, strip_forged_tenant_args, validate_capability_input,
@@ -35,7 +36,8 @@ pub use effect::{pending_effects_for, tool_idempotency_key};
 pub use error::{AgentError, AgentResult};
 pub use event_sink::{AgentEventSink, MemoryEventSink};
 pub use guardrail::{
-    enforce, DenySubstring, Guardrail, GuardrailKind, GuardrailResult, RedactKeys,
+    enforce, wrap_untrusted, DenySubstring, Guardrail, GuardrailKind, GuardrailResult,
+    GuardrailSet, RedactKeys,
 };
 pub use handoff::Handoff;
 pub use memory::ConversationMemory;

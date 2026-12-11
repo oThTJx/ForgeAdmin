@@ -33,6 +33,59 @@ pub enum DrainOutcome {
     },
 }
 
+/// Stale approval contract detected at execution time (TOCTOU).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalStale {
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// Revalidate a frozen approval against the live tool + principal + arguments.
+pub fn revalidate_approval(
+    call: &PendingToolCall,
+    entry: &ApprovalEntry,
+    live_tool: Option<&ToolSchema>,
+    permission: Option<&str>,
+    principal: &crate::tool::AgentPrincipal,
+) -> Result<(), ApprovalStale> {
+    let Some(tool) = live_tool else {
+        return Err(ApprovalStale {
+            code: "APPROVAL_STALE",
+            message: format!("tool `{}` no longer registered", call.name),
+        });
+    };
+    if !entry.schema_hash.is_empty() && entry.schema_hash != tool.fingerprint.schema_hash {
+        return Err(ApprovalStale {
+            code: "APPROVAL_STALE",
+            message: "tool schema changed after approval".into(),
+        });
+    }
+    if !entry.policy_hash.is_empty() && entry.policy_hash != tool.fingerprint.policy_hash {
+        return Err(ApprovalStale {
+            code: "APPROVAL_STALE",
+            message: "tool policy changed after approval".into(),
+        });
+    }
+    if !entry.arguments_hash.is_empty() {
+        let live_hash = forge_contracts::canonical::canonical_json_sha256(&call.arguments);
+        if live_hash != entry.arguments_hash {
+            return Err(ApprovalStale {
+                code: "APPROVAL_STALE",
+                message: "tool arguments changed after approval".into(),
+            });
+        }
+    }
+    if let Some(code) = permission {
+        if !principal.has_permission(code) {
+            return Err(ApprovalStale {
+                code: "APPROVAL_STALE",
+                message: "principal lost permission for tool".into(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Classifies pending calls against durable approvals. It never performs I/O;
 /// the leased driver owns execution.
 #[derive(Default)]

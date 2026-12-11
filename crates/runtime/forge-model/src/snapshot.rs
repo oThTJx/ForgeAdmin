@@ -98,6 +98,13 @@ pub struct ParameterOverrides {
     pub extra: Option<Value>,
 }
 
+/// Empty overrides for adapter call sites that do not resolve a route target.
+pub const EMPTY_PARAMETER_OVERRIDES: ParameterOverrides = ParameterOverrides {
+    temperature: None,
+    max_output_tokens: None,
+    extra: None,
+};
+
 impl ParameterOverrides {
     pub fn merge(&self, over: &Self) -> Self {
         Self {

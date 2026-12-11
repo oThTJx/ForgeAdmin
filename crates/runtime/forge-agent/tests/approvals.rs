@@ -194,3 +194,51 @@ fn schema_for_helper_still_builds() {
     assert_eq!(s.name, "echo");
     assert_eq!(s.fingerprint.schema_hash, "hash");
 }
+
+#[test]
+fn revalidate_detects_schema_change_after_approval() {
+    use forge_agent::revalidate_approval;
+    let schema_v1 = transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor);
+    let pending = call(&schema_v1, "c1");
+    let state = paused_state(&schema_v1, &pending);
+    let entry = state
+        .approval_state
+        .entry(pending.tool_call_key.as_str())
+        .cloned()
+        .expect("pending approval entry");
+    assert!(!entry.schema_hash.is_empty());
+    let schema_v2 = transfer_schema("h2", AgentApprovalPolicy::ConfirmByActor);
+    let principal = AgentPrincipal::new("alice", ["tools.transfer"]);
+    let err = revalidate_approval(
+        &pending,
+        &entry,
+        Some(&schema_v2),
+        Some("tools.transfer"),
+        &principal,
+    )
+    .expect_err("schema change must stale");
+    assert_eq!(err.code, "APPROVAL_STALE");
+}
+
+#[test]
+fn revalidate_detects_permission_loss() {
+    use forge_agent::revalidate_approval;
+    let schema = transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor);
+    let pending = call(&schema, "c1");
+    let state = paused_state(&schema, &pending);
+    let entry = state
+        .approval_state
+        .entry(pending.tool_call_key.as_str())
+        .cloned()
+        .unwrap();
+    let principal = AgentPrincipal::new("alice", ["other.perm"]);
+    let err = revalidate_approval(
+        &pending,
+        &entry,
+        Some(&schema),
+        Some("tools.transfer"),
+        &principal,
+    )
+    .expect_err("permission loss must stale");
+    assert_eq!(err.code, "APPROVAL_STALE");
+}

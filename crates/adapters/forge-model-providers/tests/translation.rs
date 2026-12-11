@@ -129,6 +129,7 @@ async fn dedicated_maps_segments_glossary_and_detected_language() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -169,6 +170,7 @@ async fn conflicting_glossary_fails_before_io() {
             credential: &credential,
             request: &ModelRequest::Translation(request),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -202,6 +204,7 @@ async fn rejects_reordered_or_missing_segment_ids() {
             credential: &credential,
             request: &ModelRequest::Translation(sample_request(false)),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -235,6 +238,7 @@ async fn preserve_formatting_must_survive() {
             credential: &credential,
             request: &ModelRequest::Translation(sample_request(true)),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -257,6 +261,7 @@ async fn chat_bridge_requires_prompt_and_returns_canonical_output() {
             credential: &credential,
             request: &ModelRequest::Translation(missing_prompt),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -307,6 +312,7 @@ async fn chat_bridge_requires_prompt_and_returns_canonical_output() {
             credential: &credential,
             request: &ModelRequest::Translation(request),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await

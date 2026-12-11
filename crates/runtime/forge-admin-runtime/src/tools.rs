@@ -2,9 +2,13 @@
 //!
 //! Exactly four frozen tool names — no per-resource tools, no Capability ids.
 
+use std::collections::BTreeMap;
+
+use crate::resource::{UserQuery, MAX_LIST_PAGE_SIZE};
 use crate::schema_export::AdminSchemaArtifact;
+use crate::AdminError;
 use forge_contracts::admin::{AdminResourceSpec, FieldKind, FieldSpec};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Frozen MCP tool names for the 0.2 AdminResourceSpec projection.
@@ -14,6 +18,60 @@ pub const MCP_ADMIN_TOOL_NAMES: [&str; 4] = [
     "admin.query_records",
     "admin.get_record",
 ];
+
+/// Accepted arguments for `admin.query_records` (single source of truth for
+/// `tools/list` schema and the handler).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpListQueryArgs {
+    pub resource: String,
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub page: Option<u64>,
+    #[serde(default)]
+    pub page_size: Option<u64>,
+    #[serde(default)]
+    pub filters: BTreeMap<String, String>,
+    #[serde(default)]
+    pub sort: Option<Vec<McpSortArg>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpSortArg {
+    pub field: String,
+    #[serde(default)]
+    pub dir: Option<String>,
+}
+
+impl McpListQueryArgs {
+    pub fn parse(value: &Value) -> Result<Self, AdminError> {
+        serde_json::from_value(value.clone())
+            .map_err(|e| AdminError::BadRequest(format!("invalid query args: {e}")))
+    }
+
+    pub fn into_user_query(self) -> UserQuery {
+        let page = self.page.unwrap_or(1);
+        let page_size = self.page_size.unwrap_or(20);
+        let mut query = UserQuery::new(self.resource).with_page(page, page_size);
+        query.search = self
+            .q
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        query.filters = self.filters;
+        if let Some(sorts) = self.sort {
+            if let Some(first) = sorts.into_iter().next() {
+                query.sort = Some(first.field);
+                query.sort_desc = first
+                    .dir
+                    .as_deref()
+                    .is_some_and(|d| d.eq_ignore_ascii_case("desc"));
+            }
+        }
+        query
+    }
+}
 
 /// One MCP tool descriptor projected from the Admin schema.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -104,8 +162,15 @@ pub fn mcp_admin_tools(schema: &AdminSchemaArtifact) -> Vec<McpToolSpec> {
                     }
                 },
                 "page": { "type": "integer", "minimum": 1 },
-                "page_size": { "type": "integer", "minimum": 1, "maximum": 200 },
-                "q": { "type": "string", "description": "Full-text / search query when the resource supports it" },
+                "page_size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_LIST_PAGE_SIZE,
+                },
+                "q": {
+                    "type": "string",
+                    "description": "Full-text / search query when the resource supports it"
+                },
             },
         }),
         read_only: true,

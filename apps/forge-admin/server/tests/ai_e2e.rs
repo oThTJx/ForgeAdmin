@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use forge_model::{
     settle_cost, AdapterCall, AdapterOutcome, AdapterRegistry, AdmissionController,
-    AdmissionDecision, ConformanceState, ControlPlaneCandidate, CredentialLimits, CredentialPool,
-    EndpointBinding, HttpMethod, InMemoryAdmissionController, MemoryBudgetLedger,
-    MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment, ModelGatewayBuilder,
-    OperationCapabilities, ParameterOverrides, ProviderAdapter, ProviderConnection,
-    ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog, RouteDefinition,
-    RouteRequirements, RouteTarget, SnapshotStore,
+    AdmissionDecision, BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate,
+    CredentialLimits, CredentialPool, EndpointBinding, HttpMethod, InMemoryAdmissionController,
+    MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment,
+    ModelGatewayBuilder, OperationCapabilities, ParameterOverrides, ProviderAdapter,
+    ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog,
+    RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
     error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
@@ -234,6 +234,7 @@ fn route(key: &str, targets: &[&str], tools: bool, operation: OperationKind) -> 
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: Some("tenant_default".into()),
         version: 3,
         tenant_id: None,
     }
@@ -287,6 +288,17 @@ async fn build_harness(
     for r in routes {
         candidate.routes.insert_global(r);
     }
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: Some(8_000),
+        },
+    );
     let snap = store.build_and_publish(candidate).unwrap();
 
     let invocations = MemoryInvocationSink::shared();
@@ -656,8 +668,7 @@ async fn embedding_route_resolves_embedding_deployment() {
             usage: usage(4, 0),
         }],
     );
-    // Embedding invoke uses Chat-shaped scripted output for harness simplicity —
-    // eligibility is what we assert at resolve time via OperationKind.
+    // Embedding invoke uses Chat-shaped scripted output for harness simplicity ÃÂ¢ÃÂ?    // eligibility is what we assert at resolve time via OperationKind.
     let h = build_harness(
         vec![embedding_deployment("emb1", "openai")],
         vec![route(
@@ -730,3 +741,4 @@ mod prompt_plane {
         assert!(err.to_string().contains("draft") || err.to_string().contains("publish"));
     }
 }
+

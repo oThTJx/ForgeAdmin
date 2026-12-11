@@ -1,6 +1,9 @@
-//! AdminResourceSpec → read-only MCP meta tools (Plan 3B Task 6).
+//! AdminResourceSpec → read-only MCP meta tools (Plan 3B Task 6 / B8).
 
-use forge_admin_runtime::{build_admin_schema, mcp_admin_tools, AdminResourceSpec};
+use forge_admin_runtime::{
+    build_admin_schema, mcp_admin_tools, AdminResourceSpec, McpListQueryArgs, MAX_LIST_PAGE_SIZE,
+};
+use serde_json::json;
 
 fn schema_with_orders_and_crm() -> forge_admin_runtime::AdminSchemaArtifact {
     let orders = AdminResourceSpec::new("orders", "orders.access")
@@ -46,4 +49,45 @@ fn query_and_get_require_resource_enum_from_schema() {
         .unwrap()
         .iter()
         .any(|v| v.as_str() == Some("resource")));
+}
+
+#[test]
+fn query_records_schema_matches_list_query_args() {
+    let tools = mcp_admin_tools(&schema_with_orders_and_crm());
+    let query = tools
+        .iter()
+        .find(|t| t.name == "admin.query_records")
+        .expect("query tool");
+    let props = query.input_schema["properties"]
+        .as_object()
+        .expect("properties");
+    for key in ["resource", "filters", "sort", "page", "page_size", "q"] {
+        assert!(props.contains_key(key), "missing property {key}");
+    }
+    assert_eq!(props.len(), 6, "schema must declare exactly accepted keys");
+    assert_eq!(
+        query.input_schema["properties"]["page_size"]["maximum"],
+        MAX_LIST_PAGE_SIZE
+    );
+    assert!(query.input_schema["additionalProperties"] == false);
+
+    let parsed = McpListQueryArgs::parse(&json!({
+        "resource": "orders",
+        "page": 2,
+        "page_size": 5,
+        "q": "acme",
+        "filters": { "status": "open" }
+    }))
+    .expect("parse");
+    let uq = parsed.into_user_query();
+    assert_eq!(uq.offset, Some(5));
+    assert_eq!(uq.limit, Some(5));
+    assert_eq!(uq.search.as_deref(), Some("acme"));
+    assert_eq!(uq.filters.get("status").map(String::as_str), Some("open"));
+
+    let err = McpListQueryArgs::parse(&json!({
+        "resource": "orders",
+        "unknown_field": true
+    }));
+    assert!(err.is_err(), "unknown fields must be rejected");
 }

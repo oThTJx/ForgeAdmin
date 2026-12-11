@@ -6,8 +6,8 @@ use forge_assistant::{
     AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, PgAssistantAgentStore,
 };
 use forge_contracts::agent::{
-    AgentEffect, AgentMessage, AgentRole, AgentRunState, EffectStatus, ModelAttemptStore,
-    PendingEffect,
+    AgentEffect, AgentMessage, AgentRole, AgentRunState, AgentRunStatus, EffectStatus,
+    ModelAttemptStore, PendingEffect,
 };
 use forge_contracts::capability::TenantScope;
 use forge_module_assistant::recover_stale_work;
@@ -23,6 +23,8 @@ fn thread(actor: &str, conversation: &str) -> AssistantThread {
         summary: String::new(),
         active_run_id: None,
         version: 1,
+        deleted_at_unix: None,
+        updated_at_unix: 0,
     }
 }
 
@@ -534,6 +536,47 @@ async fn retention_clears_content_keeps_audit_refs() {
 }
 
 #[tokio::test]
+async fn restore_skips_tombstoned_runs() {
+    let store = MemoryAssistantAgentStore::new();
+    let scope = TenantScope::SingleTenant.scope_key();
+    let mut t = store.upsert_thread(thread("u1", "c-tomb")).await.unwrap();
+    store.claim_active_run(&mut t, "r-tomb", 1).await.unwrap();
+    let mut state = AgentRunState::new("r-tomb", "c-tomb", "hi", vec![]);
+    state.status = AgentRunStatus::Done;
+    store
+        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .await
+        .unwrap();
+    store
+        .commit_terminal(&mut t, &state, AssistantRunEventKind::RunFinished)
+        .await
+        .unwrap();
+    store
+        .retain_terminal("u1", &scope, "r-tomb", true)
+        .await
+        .unwrap();
+    assert!(store.has_tombstone("r-tomb").await.unwrap());
+
+    let mut replay = AgentRunState::new("r-tomb", "c-tomb", "restored-secret", vec![]);
+    replay.messages.push(AgentMessage {
+        role: AgentRole::User,
+        content: "must-not-land".into(),
+        name: None,
+        tool_call_id: None,
+        tool_calls: vec![],
+    });
+    let err = store
+        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &replay, None)
+        .await
+        .expect_err("tombstone must block restore insert");
+    assert!(
+        matches!(err, AssistantStoreError::Storage(ref msg) if msg.contains("tombstoned")),
+        "expected tombstoned storage error, got {err:?}"
+    );
+    assert!(store.has_tombstone("r-tomb").await.unwrap());
+}
+
+#[tokio::test]
 async fn append_message_requires_contiguous_seq() {
     let store = MemoryAssistantAgentStore::new();
     let scope = TenantScope::SingleTenant.scope_key();
@@ -591,4 +634,126 @@ async fn recovery_releases_expired_leases() {
         .await
         .unwrap();
     assert_eq!(fresh.owner_id, "owner-b");
+}
+
+#[tokio::test]
+async fn conversation_list_rename_delete_scopes_and_paginates() {
+    let store = MemoryAssistantAgentStore::new();
+    let scope = TenantScope::SingleTenant.scope_key();
+    let audience = Audience::Operator;
+
+    for (cid, at) in [("c-old", 100u64), ("c-mid", 200), ("c-new", 300)] {
+        store.upsert_thread(thread("u1", cid)).await.unwrap();
+        store.set_thread_updated_at(&scope, "u1", audience, cid, at);
+    }
+    store
+        .append_message(
+            AssistantMessage {
+                conversation_id: "c-new".into(),
+                scope_key: scope.clone(),
+                actor_user_id: "u1".into(),
+                message_seq: 1,
+                role: AgentRole::User,
+                payload: json!({"content": "hi"}),
+                run_id: None,
+                at_unix: 1,
+            },
+            1,
+        )
+        .await
+        .unwrap();
+    store
+        .append_message(
+            AssistantMessage {
+                conversation_id: "c-new".into(),
+                scope_key: scope.clone(),
+                actor_user_id: "u1".into(),
+                message_seq: 2,
+                role: AgentRole::Assistant,
+                payload: json!({"content": "yo"}),
+                run_id: None,
+                at_unix: 2,
+            },
+            2,
+        )
+        .await
+        .unwrap();
+
+    // Other actor / other tenant must see none.
+    store.upsert_thread(thread("u2", "c-other")).await.unwrap();
+    let mut other_tenant = thread("u1", "c-tenant");
+    other_tenant.tenant = TenantScope::Tenant(
+        forge_kernel::core::TenantId::new("acme").expect("tenant"),
+    );
+    other_tenant.scope_key = other_tenant.tenant.scope_key();
+    store.upsert_thread(other_tenant).await.unwrap();
+
+    let page1 = store
+        .list_threads(&scope, "u1", audience, 2, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        page1
+            .iter()
+            .map(|r| r.conversation_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["c-new", "c-mid"]
+    );
+    assert_eq!(page1[0].message_count, 2);
+
+    let page2 = store
+        .list_threads(&scope, "u1", audience, 2, Some(page1[1].updated_at_unix))
+        .await
+        .unwrap();
+    assert_eq!(
+        page2
+            .iter()
+            .map(|r| r.conversation_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["c-old"]
+    );
+
+    assert!(store
+        .list_threads(&scope, "u2", audience, 10, None)
+        .await
+        .unwrap()
+        .iter()
+        .all(|r| r.conversation_id != "c-new"));
+
+    store
+        .rename_thread(&scope, "u1", audience, "c-mid", "renamed mid")
+        .await
+        .unwrap();
+    let renamed = store
+        .load_thread("u1", &scope, audience, "c-mid")
+        .await
+        .unwrap()
+        .expect("thread");
+    assert_eq!(renamed.summary, "renamed mid");
+
+    store
+        .delete_thread(&scope, "u1", audience, "c-new")
+        .await
+        .unwrap();
+    assert!(store
+        .load_thread("u1", &scope, audience, "c-new")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(store
+        .load_messages("u1", &scope, "c-new", 0, 10)
+        .await
+        .unwrap()
+        .is_empty());
+    let after_delete = store
+        .list_threads(&scope, "u1", audience, 10, None)
+        .await
+        .unwrap();
+    assert!(!after_delete.iter().any(|r| r.conversation_id == "c-new"));
+
+    // Second delete is a no-op.
+    store
+        .delete_thread(&scope, "u1", audience, "c-new")
+        .await
+        .unwrap();
 }

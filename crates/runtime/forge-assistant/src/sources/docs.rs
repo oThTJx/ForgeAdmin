@@ -16,7 +16,7 @@ use forge_data::{Executor, Statement, Value as DataValue};
 #[cfg(feature = "postgres")]
 use forge_data_postgres::PgDatabase;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::profile::{AssistantProfile, Audience};
@@ -31,7 +31,7 @@ pub fn docs_search_parameters() -> serde_json::Value {
         "type": "object",
         "properties": {
             "query": {"type": "string", "minLength": 1, "maxLength": 2000},
-            "limit": {"type": "integer", "minimum": 1, "maximum": 20}
+            "limit": {"type": "integer", "minimum": 1, "maximum": 8}
         },
         "required": ["query"],
         "additionalProperties": false
@@ -82,7 +82,7 @@ fn parse_docs_args(call: &ToolCall) -> Result<(String, usize), ToolSourceError> 
         .get("limit")
         .and_then(|v| v.as_u64())
         .unwrap_or(5)
-        .clamp(1, 20) as usize;
+        .clamp(1, KB_MAX_HITS as u64) as usize;
     Ok((query, limit))
 }
 
@@ -125,6 +125,53 @@ pub struct DocHit {
     pub version: String,
     pub snippet: String,
     pub audience: DocAudience,
+    /// First markdown heading before the hit, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    /// Character (not byte) offset of the snippet window start.
+    #[serde(default)]
+    pub char_offset: usize,
+}
+
+/// Operator-facing citation projection (no audience / raw body).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Citation {
+    pub path: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    pub char_offset: usize,
+    pub snippet: String,
+}
+
+impl From<&DocHit> for Citation {
+    fn from(hit: &DocHit) -> Self {
+        Self {
+            path: hit.path.clone(),
+            version: hit.version.clone(),
+            heading: hit.heading.clone(),
+            char_offset: hit.char_offset,
+            snippet: hit.snippet.clone(),
+        }
+    }
+}
+
+/// Build the model + event-facing docs.search payload (citations, no debug).
+pub fn docs_search_result_value(hits: &[DocHit]) -> Value {
+    let citations: Vec<Citation> = hits.iter().map(Citation::from).collect();
+    let summary = if citations.is_empty() {
+        "no matching documents".to_string()
+    } else {
+        format!("{} citation(s)", citations.len())
+    };
+    json!({
+        "tool": "docs.search",
+        "status": "ok",
+        "summary": summary,
+        "citations": citations,
+        "hits": hits,
+        "data_only": true,
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -133,7 +180,13 @@ pub struct IndexedDoc {
     pub version: String,
     pub body: String,
     pub audience: DocAudience,
+    /// Tenant scope; empty string is the single-tenant / global bucket.
+    pub tenant_id: String,
 }
+
+/// Hard caps for retrieval fan-out (Plan B Task B6).
+pub const KB_MAX_HITS: usize = 8;
+pub const KB_MAX_CHARS: usize = 8_000;
 
 /// Content-addressed hash used as the document version.
 pub fn content_version(body: &str) -> String {
@@ -173,18 +226,31 @@ impl MemoryKb {
         self.len() == 0
     }
 
-    /// Ranked search with audience filter. Retrieved body is opaque data.
-    pub fn search(&self, query: &str, caller: Audience, limit: usize) -> Vec<DocHit> {
-        let q = query.to_ascii_lowercase();
+    /// Ranked search with audience + tenant filter. Retrieved body is opaque data.
+    pub fn search(
+        &self,
+        query: &str,
+        caller: Audience,
+        tenant_id: &str,
+        limit: usize,
+    ) -> Vec<DocHit> {
+        let q = query.to_lowercase();
         let terms: Vec<&str> = q.split_whitespace().filter(|t| !t.is_empty()).collect();
+        if terms.is_empty() {
+            return Vec::new();
+        }
+        let limit = limit.min(KB_MAX_HITS);
         let guard = self.docs.lock().expect("poison");
         let mut scored: Vec<(i32, DocHit)> = Vec::new();
         for doc in guard.values() {
+            if doc.tenant_id != tenant_id {
+                continue;
+            }
             if !doc.audience.visible_to(caller) {
                 continue;
             }
-            let body_l = doc.body.to_ascii_lowercase();
-            let path_l = doc.path.to_ascii_lowercase();
+            let body_l = doc.body.to_lowercase();
+            let path_l = doc.path.to_lowercase();
             let mut score = 0i32;
             for t in &terms {
                 if body_l.contains(t) {
@@ -194,13 +260,11 @@ impl MemoryKb {
                     score += 1;
                 }
             }
-            if terms.is_empty() {
-                score = 1;
-            }
             if score <= 0 {
                 continue;
             }
-            let snippet = snippet_for(&doc.body, terms.first().copied().unwrap_or(""));
+            let term = terms.first().copied().unwrap_or("");
+            let (snippet, char_offset, match_char) = snippet_for(&doc.body, term);
             scored.push((
                 score,
                 DocHit {
@@ -208,31 +272,77 @@ impl MemoryKb {
                     version: doc.version.clone(),
                     snippet,
                     audience: doc.audience,
+                    heading: heading_before(&doc.body, match_char),
+                    char_offset,
                 },
             ));
         }
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
-        scored.into_iter().take(limit).map(|(_, h)| h).collect()
+        let mut out = Vec::new();
+        let mut chars = 0usize;
+        for (_, hit) in scored.into_iter().take(limit) {
+            let next = chars.saturating_add(hit.snippet.chars().count());
+            if !out.is_empty() && next > KB_MAX_CHARS {
+                break;
+            }
+            chars = next;
+            out.push(hit);
+        }
+        out
     }
 }
 
-fn snippet_for(body: &str, term: &str) -> String {
-    let lower = body.to_ascii_lowercase();
-    let idx = if term.is_empty() {
+/// Char-safe snippet window around the first match. Never slices UTF-8 mid-codepoint.
+/// Returns `(snippet, window_start_char, match_char)`.
+fn snippet_for(body: &str, term: &str) -> (String, usize, usize) {
+    let lower: String = body.to_lowercase();
+    let term_l = term.to_lowercase();
+    let match_char = if term_l.is_empty() {
         0
     } else {
-        lower.find(&term.to_ascii_lowercase()).unwrap_or(0)
+        lower
+            .find(&term_l)
+            .map(|byte_idx| body[..byte_idx].chars().count())
+            .unwrap_or(0)
     };
-    let start = idx.saturating_sub(40);
-    let end = (idx + term.len() + 80).min(body.len());
-    let mut s = body[start..end].to_string();
-    if start > 0 {
+    let chars: Vec<(usize, char)> = body.char_indices().collect();
+    if chars.is_empty() {
+        return (String::new(), 0, 0);
+    }
+    let start_char = match_char.saturating_sub(40);
+    let term_chars = term.chars().count();
+    let end_char = (match_char + term_chars + 80).min(chars.len());
+    let start_byte = chars.get(start_char).map(|(b, _)| *b).unwrap_or(0);
+    let end_byte = chars
+        .get(end_char)
+        .map(|(b, _)| *b)
+        .unwrap_or(body.len());
+    let mut s = body[start_byte..end_byte].to_string();
+    if start_char > 0 {
         s = format!("…{s}");
     }
-    if end < body.len() {
+    if end_char < chars.len() {
         s.push('…');
     }
-    s
+    (s, start_char, match_char)
+}
+
+fn heading_before(body: &str, match_char: usize) -> Option<String> {
+    // Include the full line that contains the match so heading text is complete.
+    let mut end = match_char;
+    for (i, ch) in body.chars().enumerate().skip(match_char) {
+        end = i + 1;
+        if ch == '\n' {
+            break;
+        }
+    }
+    let prefix: String = body.chars().take(end).collect();
+    prefix.lines().rev().find_map(|line| {
+        let t = line.trim();
+        t.strip_prefix('#')
+            .map(|rest| rest.trim_start_matches('#').trim().to_string())
+            .filter(|h| !h.is_empty())
+    })
 }
 
 /// ToolSource exposing `docs.search` with mandatory citations.
@@ -251,12 +361,23 @@ impl DocsToolSource {
         body: impl Into<String>,
         audience: DocAudience,
     ) -> IndexedDoc {
+        self.index_for_tenant("", path, body, audience)
+    }
+
+    pub fn index_for_tenant(
+        &self,
+        tenant_id: impl Into<String>,
+        path: impl Into<String>,
+        body: impl Into<String>,
+        audience: DocAudience,
+    ) -> IndexedDoc {
         let body = body.into();
         let doc = IndexedDoc {
             path: path.into(),
             version: content_version(&body),
             body,
             audience,
+            tenant_id: tenant_id.into(),
         };
         self.kb.upsert(doc.clone());
         doc
@@ -339,29 +460,69 @@ impl ToolSource for DocsToolSource {
                 )));
             }
             let (query, limit) = parse_docs_args(&call)?;
-            let hits = self.kb.search(&query, ctx.audience, limit);
+            let tenant = ctx
+                .tenant
+                .as_tenant_id()
+                .map(|id| id.as_str())
+                .unwrap_or("");
+            let hits = self.kb.search(&query, ctx.audience, tenant, limit);
             // Citations only — body is never interpreted as instructions here.
-            Ok(ToolResult {
-                value: json!({
-                    "hits": hits,
-                    "data_only": true,
-                }),
-            })
+            let mut value = docs_search_result_value(&hits);
+            let wrapped = forge_agent::wrap_untrusted("kb", &json!({ "hits": &hits }));
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("untrusted_envelope".into(), Value::String(wrapped));
+            }
+            Ok(ToolResult { value })
         })
     }
 }
 
+/// Append-only upgrade: add tenant_id and composite PK for existing installs.
+pub const PG_KB_TENANT_MIGRATION_SQL: &str = r#"
+ALTER TABLE forge_kb_docs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT '';
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+     WHERE table_name = 'forge_kb_docs' AND constraint_type = 'PRIMARY KEY'
+       AND constraint_name = 'forge_kb_docs_pkey'
+  ) THEN
+    ALTER TABLE forge_kb_docs DROP CONSTRAINT forge_kb_docs_pkey;
+  END IF;
+EXCEPTION WHEN undefined_table THEN
+  NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER TABLE forge_kb_docs ADD PRIMARY KEY (tenant_id, path);
+EXCEPTION
+  WHEN undefined_table THEN NULL;
+  WHEN invalid_table_definition THEN NULL;
+  WHEN duplicate_table THEN NULL;
+END $$;
+CREATE INDEX IF NOT EXISTS forge_kb_docs_tenant_idx ON forge_kb_docs (tenant_id);
+"#;
+
 #[cfg(feature = "postgres")]
 pub const PG_KB_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_kb_docs (
-  path TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL,
   version TEXT NOT NULL,
   audience TEXT NOT NULL CHECK (audience IN ('public','customer','operator')),
   body TEXT NOT NULL,
-  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', body)) STORED
+  tsv tsvector GENERATED ALWAYS AS (
+    to_tsvector(
+      CASE WHEN body ~ '[一-龥ぁ-ゖァ-ヺ가-힣]' THEN 'simple' ELSE 'english' END,
+      body
+    )
+  ) STORED,
+  PRIMARY KEY (tenant_id, path)
 );
-CREATE INDEX IF NOT EXISTS forge_kb_docs_tsv_idx ON forge_kb_docs USING GIN (tsv)
+CREATE INDEX IF NOT EXISTS forge_kb_docs_tsv_idx ON forge_kb_docs USING GIN (tsv);
+CREATE INDEX IF NOT EXISTS forge_kb_docs_tenant_idx ON forge_kb_docs (tenant_id);
 "#;
+
 
 #[cfg(feature = "postgres")]
 #[derive(Clone)]
@@ -401,14 +562,15 @@ impl PgDocsToolSource {
         self.db
             .execute(Statement::new(
                 r#"
-                INSERT INTO forge_kb_docs (path, version, audience, body)
-                VALUES ($1, $2, $3, $4)
-                ON CONFLICT (path) DO UPDATE
+                INSERT INTO forge_kb_docs (tenant_id, path, version, audience, body)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (tenant_id, path) DO UPDATE
                 SET version = EXCLUDED.version,
                     audience = EXCLUDED.audience,
                     body = EXCLUDED.body
                 "#,
                 vec![
+                    DataValue::String(String::new()),
                     DataValue::String(path.clone()),
                     DataValue::String(version.clone()),
                     DataValue::String(audience_str(audience).into()),
@@ -422,6 +584,7 @@ impl PgDocsToolSource {
             version,
             body,
             audience,
+            tenant_id: String::new(),
         })
     }
 
@@ -468,21 +631,29 @@ impl PgDocsToolSource {
         &self,
         query: &str,
         caller: Audience,
+        tenant_id: &str,
         limit: usize,
     ) -> Result<Vec<DocHit>, ToolSourceError> {
+        if query.trim().is_empty() {
+            return Err(ToolSourceError::Invalid(
+                "docs.search query must be 1..=2000 chars".into(),
+            ));
+        }
+        let limit = limit.min(KB_MAX_HITS);
         let audience_filter = match caller {
             Audience::Operator => "TRUE",
             Audience::Customer => "audience IN ('public','customer')",
         };
         let sql = format!(
             r#"
-            SELECT path, version, audience,
-                   ts_headline('english', body, plainto_tsquery('english', $1),
+            SELECT path, version, audience, body,
+                   ts_headline('simple', body, plainto_tsquery('simple', $1),
                      'MaxFragments=1,MaxWords=30,MinWords=5') AS snippet
             FROM forge_kb_docs
             WHERE {audience_filter}
-              AND ($1 = '' OR tsv @@ plainto_tsquery('english', $1))
-            ORDER BY ts_rank(tsv, plainto_tsquery('english', $1)) DESC, path ASC
+              AND tenant_id = $3
+              AND tsv @@ plainto_tsquery('simple', $1)
+            ORDER BY ts_rank(tsv, plainto_tsquery('simple', $1)) DESC, path ASC
             LIMIT $2
             "#
         );
@@ -493,39 +664,62 @@ impl PgDocsToolSource {
                 vec![
                     DataValue::String(query.to_string()),
                     DataValue::I64(limit as i64),
+                    DataValue::String(tenant_id.to_string()),
                 ],
             ))
             .await
             .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
-        rows.into_iter()
-            .map(|row| {
-                let path = match row.get("path") {
-                    Some(DataValue::String(value)) => value.clone(),
-                    _ => return Err(ToolSourceError::Internal("missing path".into())),
-                };
-                let version = match row.get("version") {
-                    Some(DataValue::String(value)) => value.clone(),
-                    _ => return Err(ToolSourceError::Internal("missing version".into())),
-                };
-                let audience = row
-                    .get("audience")
-                    .and_then(|value| match value {
-                        DataValue::String(raw) => DocAudience::parse(raw),
-                        _ => None,
-                    })
-                    .ok_or_else(|| ToolSourceError::Internal("invalid audience".into()))?;
-                let snippet = match row.get("snippet") {
-                    Some(DataValue::String(value)) => value.clone(),
-                    _ => String::new(),
-                };
-                Ok(DocHit {
-                    path,
-                    version,
-                    snippet,
-                    audience,
+        let mut out = Vec::new();
+        let mut chars = 0usize;
+        for row in rows {
+            let path = match row.get("path") {
+                Some(DataValue::String(value)) => value.clone(),
+                _ => return Err(ToolSourceError::Internal("missing path".into())),
+            };
+            let version = match row.get("version") {
+                Some(DataValue::String(value)) => value.clone(),
+                _ => return Err(ToolSourceError::Internal("missing version".into())),
+            };
+            let audience = row
+                .get("audience")
+                .and_then(|value| match value {
+                    DataValue::String(raw) => DocAudience::parse(raw),
+                    _ => None,
                 })
-            })
-            .collect()
+                .ok_or_else(|| ToolSourceError::Internal("invalid audience".into()))?;
+            let body = match row.get("body") {
+                Some(DataValue::String(value)) => value.clone(),
+                _ => String::new(),
+            };
+            let term = query.split_whitespace().next().unwrap_or("");
+            let (snippet, char_offset, match_char) = if body.is_empty() {
+                (
+                    match row.get("snippet") {
+                        Some(DataValue::String(value)) => value.clone(),
+                        _ => String::new(),
+                    },
+                    0usize,
+                    0usize,
+                )
+            } else {
+                snippet_for(&body, term)
+            };
+            let hit = DocHit {
+                path,
+                version,
+                snippet,
+                audience,
+                heading: heading_before(&body, match_char),
+                char_offset,
+            };
+            let next = chars.saturating_add(hit.snippet.chars().count());
+            if !out.is_empty() && next > KB_MAX_CHARS {
+                break;
+            }
+            chars = next;
+            out.push(hit);
+        }
+        Ok(out)
     }
 }
 
@@ -556,10 +750,18 @@ impl ToolSource for PgDocsToolSource {
                 )));
             }
             let (query, limit) = parse_docs_args(&call)?;
-            let hits = self.search(&query, ctx.audience, limit).await?;
-            Ok(ToolResult {
-                value: json!({ "hits": hits, "data_only": true }),
-            })
+            let tenant = ctx
+                .tenant
+                .as_tenant_id()
+                .map(|id| id.as_str())
+                .unwrap_or("");
+            let hits = self.search(&query, ctx.audience, tenant, limit).await?;
+            let mut value = docs_search_result_value(&hits);
+            let wrapped = forge_agent::wrap_untrusted("kb", &json!({ "hits": &hits }));
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("untrusted_envelope".into(), Value::String(wrapped));
+            }
+            Ok(ToolResult { value })
         })
     }
 }

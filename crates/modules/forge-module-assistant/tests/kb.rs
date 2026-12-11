@@ -98,6 +98,7 @@ tools = []
         operator: OperatorRuntimeState {
             turns: support::turns(),
             profile: operator,
+            invocations: None,
         },
         customer: None,
         kb: Some(gateway),

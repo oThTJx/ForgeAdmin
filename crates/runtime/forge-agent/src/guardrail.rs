@@ -29,11 +29,34 @@ pub trait Guardrail: Send + Sync {
     fn check(&self, value: &Value) -> GuardrailResult;
 }
 
-/// Blocks payloads containing any configured substring (case-sensitive).
+/// Blocks payloads containing any configured substring.
+///
+/// Matching is Unicode-case-folded (documented normalization). Empty needles
+/// are rejected at construction time via [`DenySubstring::try_new`].
 pub struct DenySubstring {
     pub name: String,
     pub kind: GuardrailKind,
     pub needle: String,
+}
+
+impl DenySubstring {
+    pub fn try_new(
+        name: impl Into<String>,
+        kind: GuardrailKind,
+        needle: impl Into<String>,
+    ) -> Result<Self, AgentError> {
+        let needle = needle.into();
+        if needle.trim().is_empty() {
+            return Err(AgentError::Message(
+                "DenySubstring needle must be non-empty".into(),
+            ));
+        }
+        Ok(Self {
+            name: name.into(),
+            kind,
+            needle,
+        })
+    }
 }
 
 impl Guardrail for DenySubstring {
@@ -46,8 +69,9 @@ impl Guardrail for DenySubstring {
     }
 
     fn check(&self, value: &Value) -> GuardrailResult {
-        let raw = value.to_string();
-        if raw.contains(&self.needle) {
+        let raw = value.to_string().to_lowercase();
+        let needle = self.needle.to_lowercase();
+        if raw.contains(&needle) {
             GuardrailResult {
                 kind: self.kind,
                 name: self.name.clone(),
@@ -65,6 +89,24 @@ impl Guardrail for DenySubstring {
             }
         }
     }
+}
+
+/// Bundled input/output/tool guardrails for a run.
+#[derive(Default)]
+pub struct GuardrailSet {
+    pub input: Vec<Box<dyn Guardrail>>,
+    pub output: Vec<Box<dyn Guardrail>>,
+    pub tool: Vec<Box<dyn Guardrail>>,
+}
+
+/// Wrap untrusted tool/KB/MCP content so it cannot be mistaken for instructions.
+pub fn wrap_untrusted(kind: &str, value: &Value) -> String {
+    let encoded = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
+    let cleaned: String = encoded
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    format!("[UNTRUSTED {kind}] {cleaned} [/UNTRUSTED]")
 }
 
 /// Redacts matching keys from JSON objects recursively.

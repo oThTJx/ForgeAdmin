@@ -1,9 +1,16 @@
-﻿# Task 33: backup → restore into scratch DB → migrate/boot /ready → orphan check.
+# Task 33 / Plan D Task D6: backup → restore into scratch DB → migrate/boot /ready → orphan + tombstone check.
 # Requires: pg_dump/psql/createdb/dropdb, built forge-admin binary (or cargo run).
 # Env:
 #   FORGE_DATABASE_URL   source DB (default local disposable :55432/forge)
 #   FORGE_STORAGE_DIR    object store root (default .dev/files)
 #   SKIP_BOOT=1          skip binary boot /ready (dump/restore + checksum only)
+# Flags:
+#   -DryRun              upgrade + tombstone unit tests only (default safety path)
+#   -Apply               allow dump/restore against a live source DB
+param(
+    [switch]$DryRun,
+    [switch]$Apply
+)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
@@ -17,10 +24,25 @@ function Invoke-UpgradeChecksum {
     if ($LASTEXITCODE -ne 0) { throw "upgrade_formats failed" }
 }
 
+function Invoke-AssistantTombstoneCheck {
+    Write-Host "=== assistant tombstone restore gate ===" -ForegroundColor Cyan
+    cargo test -q -p forge-module-assistant --test agent_store restore_skips_tombstoned_runs
+    if ($LASTEXITCODE -ne 0) { throw "tombstone restore test failed" }
+}
+
+if ($DryRun -or (-not $Apply)) {
+    Write-Host "backup-restore dry-run (use -Apply for dump/restore)" -ForegroundColor Cyan
+    Invoke-UpgradeChecksum
+    Invoke-AssistantTombstoneCheck
+    Write-Host "backup-restore OK (dry-run)" -ForegroundColor Green
+    exit 0
+}
+
 $havePg = (Has-Cmd "pg_dump") -and (Has-Cmd "psql") -and (Has-Cmd "createdb") -and (Has-Cmd "dropdb")
 if (-not $havePg) {
     Write-Host "pg_dump/psql not on PATH; running upgrade checksum rehearsal only"
     Invoke-UpgradeChecksum
+    Invoke-AssistantTombstoneCheck
     Write-Host "backup-restore OK (checksum-only; no pg client tools)" -ForegroundColor Green
     exit 0
 }
@@ -45,6 +67,7 @@ try {
 if (-not $srcOk) {
     Write-Host "source DB unreachable; running upgrade checksum rehearsal only"
     Invoke-UpgradeChecksum
+    Invoke-AssistantTombstoneCheck
     Write-Host "backup-restore OK (checksum-only; no live DB)" -ForegroundColor Green
     exit 0
 }
@@ -99,6 +122,28 @@ if ($orphanCount -gt 0) {
 }
 
 Invoke-UpgradeChecksum
+Invoke-AssistantTombstoneCheck
+
+Write-Host "=== assistant table / tombstone verification ===" -ForegroundColor Cyan
+$tombSql = @"
+SELECT
+  (SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'assistant_run_tombstone') AS tombstone_table,
+  (SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'assistant_thread') AS thread_table,
+  (SELECT COUNT(*) FROM assistant_run_tombstone) AS tombstone_rows
+WHERE EXISTS (
+  SELECT 1 FROM information_schema.tables WHERE table_name = 'assistant_run_tombstone'
+);
+"@
+try {
+    $tombOut = & psql $scratchUrl -At -c $tombSql 2>$null
+    if ($tombOut) {
+        Write-Host "assistant verify: $tombOut"
+    } else {
+        Write-Host "assistant tables absent on this dump (module-assistant off) — skip"
+    }
+} catch {
+    Write-Host "assistant verify skipped: $($_.Exception.Message)"
+}
 
 if ($env:SKIP_BOOT -ne "1") {
     Write-Host "=== boot /ready against scratch ===" -ForegroundColor Cyan

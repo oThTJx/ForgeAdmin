@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use forge_model::{
     settle_cost, AdapterCall, AdapterOutcome, AdapterRegistry, AdmissionContext,
-    AdmissionController, AdmissionDecision, BudgetLedger, ConformanceState, ControlPlaneCandidate,
-    CredentialLimits, CredentialPool, EndpointBinding, HttpMethod, InMemoryAdmissionController,
-    MediaJobSink, MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment,
-    ModelGatewayBuilder, OperationCapabilities, ParameterOverrides, ProviderAdapter,
-    ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog,
-    RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore, UnifiedModelGateway,
+    AdmissionController, AdmissionDecision, BudgetLedger, BudgetPolicyRecord, ConformanceState,
+    ControlPlaneCandidate, CredentialLimits, CredentialPool, EndpointBinding, HttpMethod,
+    InMemoryAdmissionController, MediaJobSink, MemoryBudgetLedger, MemoryInvocationSink,
+    MemoryMediaJobSink, ModelDeployment, ModelGatewayBuilder, OperationCapabilities,
+    ParameterOverrides, ProviderAdapter, ProviderConnection, ProviderCredential, RateLimitPolicy,
+    RateLimitScope, RecordingAdmissionLog, RouteDefinition, RouteRequirements, RouteTarget,
+    SnapshotStore, UnifiedModelGateway,
 };
 use forge_module_ai_api::{
     error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
@@ -258,6 +259,7 @@ fn route(key: &str, targets: &[&str], tools: bool) -> RouteDefinition {
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: Some("tenant_default".into()),
         version: 3,
         tenant_id: None,
     }
@@ -311,6 +313,17 @@ async fn build_harness(
     for r in routes {
         candidate.routes.insert_global(r);
     }
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: Some(8_000),
+        },
+    );
     let snap = store.build_and_publish(candidate).unwrap();
     let snapshot_version = snap.version;
 
@@ -363,6 +376,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
             tools: Vec::new(),
             params: Default::default(),
             provider_options: serde_json::Value::Null,
+        prompt_vars: Default::default(),
         }),
     )
 }
@@ -592,7 +606,7 @@ async fn tool_capability_mismatch_never_reaches_adapter() {
 }
 
 #[tokio::test]
-async fn timeout_is_retried_on_another_credential() {
+async fn timeout_without_idempotency_is_outcome_unknown() {
     let adapter = ScriptedAdapter::chat("scripted_chat")
         .script(
             "key_a",
@@ -612,7 +626,49 @@ async fn timeout_is_retried_on_another_credential() {
         vec![chat_deployment("d1", "openai", false)],
         vec![route("support.reply", &["d1"], false)],
         vec![("key_a", "openai", 10), ("key_b", "openai", 1)],
-        adapter,
+        adapter.clone(),
+        0,
+    )
+    .await;
+
+    let err = h
+        .gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), error_codes::AI_DEADLINE_EXCEEDED);
+    assert_eq!(adapter.call_count(), 1);
+    let starts = h.invocations.starts();
+    let attempts = h.invocations.attempts(&starts[0].invocation_id);
+    assert_eq!(attempts.len(), 1);
+    assert!(attempts[0].outcome_unknown);
+}
+
+#[tokio::test]
+async fn unavailable_falls_back_to_next_deployment() {
+    let adapter = ScriptedAdapter::chat("scripted_chat")
+        .script(
+            "key_a",
+            vec![ScriptedResult::Err {
+                code: error_codes::AI_PROVIDER_UNAVAILABLE,
+                message: "500".into(),
+            }],
+        )
+        .script(
+            "key_b",
+            vec![ScriptedResult::Ok {
+                text: "ok".into(),
+                usage: usage(1, 1),
+            }],
+        );
+    let h = build_harness(
+        vec![
+            chat_deployment("d1", "openai", false),
+            chat_deployment("d2", "openai2", false),
+        ],
+        vec![route("support.reply", &["d1", "d2"], false)],
+        vec![("key_a", "openai", 10), ("key_b", "openai2", 10)],
+        adapter.clone(),
         0,
     )
     .await;
@@ -622,11 +678,17 @@ async fn timeout_is_retried_on_another_credential() {
         .invoke(ctx(), chat_invocation("support.reply", "hi"))
         .await
         .unwrap();
-    let response = match outcome {
-        InvocationOutcome::Completed(r) => *r,
+    match outcome {
+        InvocationOutcome::Completed(r) => {
+            assert_eq!(r.resolved.deployment_id, "d2");
+        }
         other => panic!("unexpected {other:?}"),
-    };
-    assert_eq!(response.resolved.credential_id.as_deref(), Some("key_b"));
+    }
+    assert_eq!(adapter.call_count(), 2);
+    let starts = h.invocations.starts();
+    assert_eq!(starts.len(), 1);
+    let attempts = h.invocations.attempts(&starts[0].invocation_id);
+    assert_eq!(attempts.len(), 2);
 }
 
 #[tokio::test]
@@ -735,6 +797,17 @@ async fn cancellation_releases_admission_and_records_cancelled() {
     candidate
         .routes
         .insert_global(route("support.reply", &["d1"], false));
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: None,
+        },
+    );
     store.build_and_publish(candidate).unwrap();
 
     let invocations = MemoryInvocationSink::shared();
@@ -783,7 +856,7 @@ async fn cancellation_releases_admission_and_records_cancelled() {
         Some(error_codes::AI_CANCELLED)
     );
 
-    // Admission slot released — a new acquire on deployment should succeed.
+    // Admission slot released ÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂ¢ÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂ?a new acquire on deployment should succeed.
     match admission.acquire(&AdmissionContext {
         scope: RateLimitScope::Deployment("d1".into()),
         now_unix_ms: 1,
@@ -998,6 +1071,7 @@ async fn open_realtime_uses_resolved_route_and_sticky_credential() {
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     });
@@ -1037,7 +1111,7 @@ async fn open_realtime_uses_resolved_route_and_sticky_credential() {
         Some("key_a")
     );
 
-    // Second open with same request sticky key reuses key_a even if priorities flip — sticky stored.
+    // Second open with same request sticky key reuses key_a even if priorities flip ÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂ¢ÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂ?sticky stored.
     let _session2 = gateway
         .open_realtime(
             c,
@@ -1093,16 +1167,525 @@ async fn invocation_ids_are_unique_across_gateway_instances() {
     let r1 = completed(
         h1.gateway
             .invoke(ctx(), chat_invocation("ops.chat", "one"))
-            .await
+        .await
             .expect("first"),
     );
     let r2 = completed(
         h2.gateway
             .invoke(ctx(), chat_invocation("ops.chat", "two"))
-            .await
+        .await
             .expect("second"),
     );
     assert_ne!(r1.invocation_id, r2.invocation_id);
     assert!(r1.invocation_id.starts_with("inv_"));
     assert!(r2.invocation_id.starts_with("inv_"));
 }
+
+struct PanicAdapter;
+
+impl ProviderAdapter for PanicAdapter {
+    fn id(&self) -> &forge_module_ai_api::AdapterId {
+        static ID: std::sync::OnceLock<forge_module_ai_api::AdapterId> = std::sync::OnceLock::new();
+        ID.get_or_init(|| forge_module_ai_api::AdapterId::new("panic_adapter"))
+    }
+
+    fn supports(&self, operation: OperationKind) -> bool {
+        operation == OperationKind::Chat
+    }
+
+    fn invoke<'a>(&'a self, _call: AdapterCall<'a>) -> forge_model::AdapterFuture<'a> {
+        Box::pin(async move { panic!("adapter must not be called when budget fails closed") })
+    }
+}
+
+async fn budget_policy_harness(
+    budget_policy_id: Option<&str>,
+    policy: Option<BudgetPolicyRecord>,
+    adapter: Arc<dyn ProviderAdapter>,
+) -> UnifiedModelGateway {
+    let secrets = Arc::new(MemorySecretStore::default());
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let secret_ref = seed_secret(&secrets, "key_a", "sk-key_a").await;
+    pool.upsert(ProviderCredential {
+        id: "key_a".into(),
+        connection_id: "openai".into(),
+        label: "key_a".into(),
+        secret_ref,
+        priority: 10,
+        weight: 1,
+        enabled: true,
+        limits: CredentialLimits::default(),
+    })
+    .unwrap();
+
+    let store = SnapshotStore::empty();
+    let mut candidate = ControlPlaneCandidate::default();
+    candidate.connections.insert(
+        "openai".into(),
+        ProviderConnection {
+            id: "openai".into(),
+            preset_id: None,
+            display_name: "openai".into(),
+            base_url: "https://example.test".into(),
+            enabled: true,
+        },
+    );
+    candidate
+        .deployments
+        .insert("d1".into(), chat_deployment("d1", "openai", false));
+    let mut r = route("support.reply", &["d1"], false);
+    r.budget_policy_id = budget_policy_id.map(str::to_string);
+    candidate.routes.insert_global(r);
+    if let Some(policy) = policy {
+        candidate
+            .budget_policies
+            .by_id
+            .insert(policy.id.clone(), policy);
+    }
+    store.build_and_publish(candidate).unwrap();
+
+    let mut adapters = AdapterRegistry::new();
+    adapters.register(adapter).unwrap();
+    ModelGatewayBuilder::new()
+        .control_plane(store.shared())
+        .adapters(adapters)
+        .credentials(Arc::new(pool))
+        .admission(Arc::new(InMemoryAdmissionController::new(
+            RateLimitPolicy::default(),
+        )))
+        .budget(MemoryBudgetLedger::shared() as Arc<dyn BudgetLedger>)
+        .invocations(MemoryInvocationSink::shared() as Arc<dyn forge_model::InvocationSink>)
+        .media_jobs(MemoryMediaJobSink::shared() as Arc<dyn forge_model::MediaJobSink>)
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn budget_policy_missing_on_route_fails_closed() {
+    let gateway = budget_policy_harness(
+        None,
+        None,
+        Arc::new(PanicAdapter) as Arc<dyn ProviderAdapter>,
+    )
+    .await;
+    let err = gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .expect_err("missing policy");
+    assert_eq!(err.code(), error_codes::AI_BUDGET_EXCEEDED);
+}
+
+#[tokio::test]
+async fn budget_policy_zero_ceiling_fails_closed() {
+    let gateway = budget_policy_harness(
+        Some("zero"),
+        Some(BudgetPolicyRecord {
+            id: "zero".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 0,
+            alert_threshold_bps: None,
+        }),
+        Arc::new(PanicAdapter) as Arc<dyn ProviderAdapter>,
+    )
+    .await;
+    let err = gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .expect_err("zero ceiling");
+    assert_eq!(err.code(), error_codes::AI_BUDGET_EXCEEDED);
+}
+
+#[tokio::test]
+async fn budget_policy_ten_million_allows_completion() {
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "key_a",
+        vec![ScriptedResult::Ok {
+            text: "ok".into(),
+            usage: usage(1, 1),
+        }],
+    );
+    // Rebind adapter id to match chat_deployment endpoint adapter_id "scripted_chat".
+    let gateway = budget_policy_harness(
+        Some("tenant_default"),
+        Some(BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: None,
+        }),
+        adapter as Arc<dyn ProviderAdapter>,
+    )
+    .await;
+    let outcome = gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .expect("complete");
+    assert!(matches!(outcome, InvocationOutcome::Completed(_)));
+}
+
+#[tokio::test]
+async fn prompt_binding_fails_closed_before_admission() {
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "key_a",
+        vec![ScriptedResult::Ok {
+            text: "should-not-run".into(),
+            usage: usage(1, 1),
+        }],
+    );
+    let secrets = Arc::new(MemorySecretStore::default());
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let secret_ref = seed_secret(&secrets, "key_a", "sk-key_a").await;
+    pool.upsert(ProviderCredential {
+        id: "key_a".into(),
+        connection_id: "openai".into(),
+        label: "key_a".into(),
+        secret_ref,
+        priority: 10,
+        weight: 1,
+        enabled: true,
+        limits: CredentialLimits::default(),
+    })
+    .unwrap();
+
+    let store = SnapshotStore::empty();
+    let mut candidate = ControlPlaneCandidate::default();
+    candidate.connections.insert(
+        "openai".into(),
+        ProviderConnection {
+            id: "openai".into(),
+            preset_id: None,
+            display_name: "openai".into(),
+            base_url: "https://example.test".into(),
+            enabled: true,
+        },
+    );
+    candidate
+        .deployments
+        .insert("d1".into(), chat_deployment("d1", "openai", false));
+    candidate.prompts.by_key.insert(
+        "p1".into(),
+        forge_model::PromptRecord {
+            key: "p1".into(),
+            active_version: Some("v1".into()),
+        },
+    );
+    let mut r = route("support.reply", &["d1"], false);
+    r.prompt_binding = Some(forge_model::PromptBinding {
+        prompt_key: "p1".into(),
+        version: Some("v1".into()),
+    });
+    candidate.routes.insert_global(r);
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: None,
+        },
+    );
+    store.build_and_publish(candidate).unwrap();
+
+    let invocations = MemoryInvocationSink::shared();
+    let mut adapters = AdapterRegistry::new();
+    adapters
+        .register(adapter.clone() as Arc<dyn ProviderAdapter>)
+        .unwrap();
+    let gateway = ModelGatewayBuilder::new()
+        .control_plane(store.shared())
+        .adapters(adapters)
+        .credentials(Arc::new(pool))
+        .admission(Arc::new(InMemoryAdmissionController::new(
+            RateLimitPolicy::default(),
+        )))
+        .budget(MemoryBudgetLedger::shared() as Arc<dyn BudgetLedger>)
+        .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
+        .media_jobs(MemoryMediaJobSink::shared() as Arc<dyn forge_model::MediaJobSink>)
+        .build()
+        .unwrap();
+
+    let err = gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .expect_err("prompt binding must fail closed");
+    assert_eq!(err.code(), error_codes::AI_PROMPT_NOT_FOUND);
+    assert!(invocations.starts().is_empty());
+    assert_eq!(adapter.call_count(), 0);
+}
+
+#[tokio::test]
+async fn prompt_binding_injects_system_before_user() {
+    use forge_model::{
+        PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore, PromptVariable,
+        PromptVarType, PromptVersion, shared_prompt_store,
+    };
+    use serde_json::json;
+
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "key_a",
+        vec![ScriptedResult::Ok {
+            text: "ok".into(),
+            usage: usage(1, 1),
+        }],
+    );
+    let mut prompts = PromptStore::new();
+    prompts.upsert_definition(PromptDefinition {
+        key: "p1".into(),
+        owner: "platform".into(),
+        locale: None,
+        variables: vec![PromptVariable {
+            name: "product".into(),
+            required: true,
+            default: None,
+            var_type: PromptVarType::String,
+        }],
+        output_schema: None,
+        active_version: None,
+        allow_extra: true,
+    });
+    prompts
+        .put_draft(PromptVersion {
+            prompt_key: "p1".into(),
+            version: "v1".into(),
+            status: PromptStatus::Draft,
+            messages: vec![PromptMessageTemplate {
+                role: MessageRole::System,
+                content: "You help {{ product }}.".into(),
+            }],
+            fragments: vec![],
+            content_hash: String::new(),
+            created_by: "tester".into(),
+            output_schema: None,
+            published_at_unix_ms: None,
+        })
+        .unwrap();
+    prompts.publish("p1", "v1", 1).unwrap();
+    let shared = shared_prompt_store();
+    *shared.write().unwrap() = prompts;
+
+    let secrets = Arc::new(MemorySecretStore::default());
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let secret_ref = seed_secret(&secrets, "key_a", "sk-key_a").await;
+    pool.upsert(ProviderCredential {
+        id: "key_a".into(),
+        connection_id: "openai".into(),
+        label: "key_a".into(),
+        secret_ref,
+        priority: 10,
+        weight: 1,
+        enabled: true,
+        limits: CredentialLimits::default(),
+    })
+    .unwrap();
+
+    let store = SnapshotStore::empty();
+    let mut candidate = ControlPlaneCandidate::default();
+    candidate.connections.insert(
+        "openai".into(),
+        ProviderConnection {
+            id: "openai".into(),
+            preset_id: None,
+            display_name: "openai".into(),
+            base_url: "https://example.test".into(),
+            enabled: true,
+        },
+    );
+    candidate
+        .deployments
+        .insert("d1".into(), chat_deployment("d1", "openai", false));
+    candidate.prompts.by_key.insert(
+        "p1".into(),
+        forge_model::PromptRecord {
+            key: "p1".into(),
+            active_version: Some("v1".into()),
+        },
+    );
+    let mut r = route("support.reply", &["d1"], false);
+    r.prompt_binding = Some(forge_model::PromptBinding {
+        prompt_key: "p1".into(),
+        version: Some("v1".into()),
+    });
+    candidate.routes.insert_global(r);
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: None,
+        },
+    );
+    store.build_and_publish(candidate).unwrap();
+
+    let invocations = MemoryInvocationSink::shared();
+    let mut adapters = AdapterRegistry::new();
+    adapters
+        .register(adapter.clone() as Arc<dyn ProviderAdapter>)
+        .unwrap();
+    let gateway = ModelGatewayBuilder::new()
+        .control_plane(store.shared())
+        .adapters(adapters)
+        .credentials(Arc::new(pool))
+        .admission(Arc::new(InMemoryAdmissionController::new(
+            RateLimitPolicy::default(),
+        )))
+        .budget(MemoryBudgetLedger::shared() as Arc<dyn BudgetLedger>)
+        .prompts(shared)
+        .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
+        .media_jobs(MemoryMediaJobSink::shared() as Arc<dyn forge_model::MediaJobSink>)
+        .build()
+        .unwrap();
+
+    let mut inv = chat_invocation("support.reply", "hi");
+    if let ModelRequest::Chat(chat) = &mut inv.request {
+        chat.prompt_vars.insert("product".into(), json!("Forge"));
+    }
+    let outcome = gateway.invoke(ctx(), inv).await.unwrap();
+    assert!(matches!(outcome, InvocationOutcome::Completed(_)));
+    let starts = invocations.starts();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].prompt_snapshot.key.as_deref(), Some("p1"));
+    assert_eq!(starts[0].prompt_snapshot.version.as_deref(), Some("v1"));
+    assert!(starts[0].prompt_snapshot.content_hash.is_some());
+    assert_eq!(adapter.call_count(), 1);
+}
+
+#[tokio::test]
+async fn prompt_missing_variable_fails_before_start() {
+    use forge_model::{
+        PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore, PromptVariable,
+        PromptVarType, PromptVersion, shared_prompt_store,
+    };
+
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "key_a",
+        vec![ScriptedResult::Ok {
+            text: "no".into(),
+            usage: usage(1, 1),
+        }],
+    );
+    let mut prompts = PromptStore::new();
+    prompts.upsert_definition(PromptDefinition {
+        key: "p1".into(),
+        owner: "platform".into(),
+        locale: None,
+        variables: vec![PromptVariable {
+            name: "product".into(),
+            required: true,
+            default: None,
+            var_type: PromptVarType::String,
+        }],
+        output_schema: None,
+        active_version: None,
+        allow_extra: false,
+    });
+    prompts
+        .put_draft(PromptVersion {
+            prompt_key: "p1".into(),
+            version: "v1".into(),
+            status: PromptStatus::Draft,
+            messages: vec![PromptMessageTemplate {
+                role: MessageRole::System,
+                content: "You help {{ product }}.".into(),
+            }],
+            fragments: vec![],
+            content_hash: String::new(),
+            created_by: "tester".into(),
+            output_schema: None,
+            published_at_unix_ms: None,
+        })
+        .unwrap();
+    prompts.publish("p1", "v1", 1).unwrap();
+    let shared = shared_prompt_store();
+    *shared.write().unwrap() = prompts;
+
+    let secrets = Arc::new(MemorySecretStore::default());
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let secret_ref = seed_secret(&secrets, "key_a", "sk").await;
+    pool.upsert(ProviderCredential {
+        id: "key_a".into(),
+        connection_id: "openai".into(),
+        label: "key_a".into(),
+        secret_ref,
+        priority: 10,
+        weight: 1,
+        enabled: true,
+        limits: CredentialLimits::default(),
+    })
+    .unwrap();
+    let store = SnapshotStore::empty();
+    let mut candidate = ControlPlaneCandidate::default();
+    candidate.connections.insert(
+        "openai".into(),
+        ProviderConnection {
+            id: "openai".into(),
+            preset_id: None,
+            display_name: "openai".into(),
+            base_url: "https://example.test".into(),
+            enabled: true,
+        },
+    );
+    candidate
+        .deployments
+        .insert("d1".into(), chat_deployment("d1", "openai", false));
+    candidate.prompts.by_key.insert(
+        "p1".into(),
+        forge_model::PromptRecord {
+            key: "p1".into(),
+            active_version: Some("v1".into()),
+        },
+    );
+    let mut r = route("support.reply", &["d1"], false);
+    r.prompt_binding = Some(forge_model::PromptBinding {
+        prompt_key: "p1".into(),
+        version: Some("v1".into()),
+    });
+    candidate.routes.insert_global(r);
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: None,
+        },
+    );
+    store.build_and_publish(candidate).unwrap();
+    let invocations = MemoryInvocationSink::shared();
+    let mut adapters = AdapterRegistry::new();
+    adapters
+        .register(adapter.clone() as Arc<dyn ProviderAdapter>)
+        .unwrap();
+    let gateway = ModelGatewayBuilder::new()
+        .control_plane(store.shared())
+        .adapters(adapters)
+        .credentials(Arc::new(pool))
+        .admission(Arc::new(InMemoryAdmissionController::new(
+            RateLimitPolicy::default(),
+        )))
+        .budget(MemoryBudgetLedger::shared() as Arc<dyn BudgetLedger>)
+        .prompts(shared)
+        .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
+        .media_jobs(MemoryMediaJobSink::shared() as Arc<dyn forge_model::MediaJobSink>)
+        .build()
+        .unwrap();
+
+    let err = gateway
+        .invoke(ctx(), chat_invocation("support.reply", "hi"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), error_codes::AI_PROMPT_VARIABLE_MISSING);
+    assert!(invocations.starts().is_empty());
+    assert_eq!(adapter.call_count(), 0);
+}
+

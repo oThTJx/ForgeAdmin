@@ -53,6 +53,7 @@ handoff_queue = "ops"
         operator: OperatorRuntimeState {
             turns: support::turns(),
             profile,
+            invocations: None,
         },
         customer: None,
         kb: None,

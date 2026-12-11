@@ -829,6 +829,7 @@ pub fn build_http_state(input: AiModuleBuildInput) -> Result<AiHttpState, AiErro
             #[cfg(feature = "postgres")]
             store: input.store,
             credential_pool: input.credential_pool,
+        prompts: None,
         });
         if let Some(seed) = input.bootstrap {
             if seed.contains_secret_material() {

@@ -127,6 +127,19 @@ CREATE TABLE IF NOT EXISTS assistant_run_tombstone (
 );
 "#;
 
+/// Idempotent turn-accept keys `(scope, actor, conversation, client_turn_id)`.
+pub const ASSISTANT_TURN_DEDUPE_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS assistant_turn_dedupe (
+  scope_key TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  client_turn_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (scope_key, actor_user_id, conversation_id, client_turn_id)
+);
+"#;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssistantThread {
     pub conversation_id: String,
@@ -137,6 +150,70 @@ pub struct AssistantThread {
     pub summary: String,
     pub active_run_id: Option<String>,
     pub version: u64,
+    /// Soft-delete tombstone (unix seconds). `None` = visible.
+    #[serde(default)]
+    pub deleted_at_unix: Option<u64>,
+    /// Last activity (unix seconds); used for list ordering.
+    #[serde(default)]
+    pub updated_at_unix: u64,
+}
+
+/// Conversation list row for operator surfaces (Plan C Task C1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantThreadSummary {
+    pub conversation_id: String,
+    pub summary: String,
+    pub updated_at_unix: u64,
+    pub message_count: u64,
+    pub active_run_id: Option<String>,
+    pub active_run_status: Option<AgentRunStatus>,
+}
+
+/// Migration: soft-delete + list index for conversation management.
+pub const ASSISTANT_THREAD_LIST_SCHEMA_SQL: &str = r#"
+ALTER TABLE assistant_thread
+  ADD COLUMN IF NOT EXISTS deleted_at_unix BIGINT NULL;
+
+CREATE INDEX IF NOT EXISTS assistant_thread_list_idx
+  ON assistant_thread (scope_key, actor_user_id, deleted_at_unix, updated_at DESC);
+"#;
+
+/// Operator thumbs feedback (Plan C Task C9). Unique per run + actor.
+pub const ASSISTANT_FEEDBACK_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS assistant_feedback (
+  run_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  scope_key TEXT NOT NULL,
+  rating SMALLINT NOT NULL,
+  comment TEXT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, actor_user_id)
+);
+CREATE INDEX IF NOT EXISTS assistant_feedback_scope_idx
+  ON assistant_feedback (scope_key, created_at DESC);
+"#;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantFeedback {
+    pub run_id: String,
+    pub conversation_id: String,
+    pub actor_user_id: String,
+    pub scope_key: String,
+    pub rating: i16,
+    pub comment: Option<String>,
+    pub created_at_unix: u64,
+}
+
+/// Eval export row: rating + short summaries only (no prompts/secrets).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantFeedbackEvalRow {
+    pub run_id: String,
+    pub conversation_id: String,
+    pub rating: i16,
+    pub comment: Option<String>,
+    pub input_summary: String,
+    pub output_summary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -252,6 +329,84 @@ pub trait AssistantAgentStore: Send + Sync {
         conversation_id: &'a str,
     ) -> AssistantStoreFuture<'a, Option<AssistantThread>>;
 
+    /// Newest-first conversation list (excludes soft-deleted).
+    fn list_threads<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        limit: usize,
+        before_unix: Option<u64>,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantThreadSummary>> {
+        Box::pin(async move {
+            let _ = (scope_key, actor_user_id, audience, limit, before_unix);
+            Ok(Vec::new())
+        })
+    }
+
+    fn rename_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+        summary: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let _ = (scope_key, actor_user_id, audience, conversation_id, summary);
+            Err(AssistantStoreError::NotFound)
+        })
+    }
+
+    /// Soft-delete (tombstone). Idempotent when already deleted.
+    fn delete_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let _ = (scope_key, actor_user_id, audience, conversation_id);
+            Ok(())
+        })
+    }
+
+    /// Upsert thumbs feedback for the actor who owns the run.
+    fn upsert_feedback<'a>(
+        &'a self,
+        feedback: AssistantFeedback,
+    ) -> AssistantStoreFuture<'a, AssistantFeedback> {
+        Box::pin(async move {
+            let _ = feedback;
+            Err(AssistantStoreError::NotFound)
+        })
+    }
+
+    fn get_feedback<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantFeedback>> {
+        Box::pin(async move {
+            let _ = (actor_user_id, scope_key, run_id);
+            Ok(None)
+        })
+    }
+
+    /// Sanitized eval export rows for a scope (no prompt/secret bodies).
+    fn list_feedback_eval_rows<'a>(
+        &'a self,
+        scope_key: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantFeedbackEvalRow>> {
+        Box::pin(async move {
+            let _ = (scope_key, limit);
+            Ok(Vec::new())
+        })
+    }
+
     fn load_messages<'a>(
         &'a self,
         actor_user_id: &'a str,
@@ -269,6 +424,24 @@ pub trait AssistantAgentStore: Send + Sync {
         conversation_id: &'a str,
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>>;
+
+    /// Newest user-role message for regenerate (excludes soft-deleted threads).
+    fn load_last_user_message<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantMessage>> {
+        Box::pin(async move {
+            let msgs = self
+                .load_recent_messages(actor_user_id, scope_key, conversation_id, 64)
+                .await?;
+            Ok(msgs
+                .into_iter()
+                .rev()
+                .find(|m| m.role == AgentRole::User))
+        })
+    }
 
     fn append_message<'a>(
         &'a self,
@@ -407,6 +580,62 @@ pub trait AssistantAgentStore: Send + Sync {
         keep_audit_refs: bool,
     ) -> AssistantStoreFuture<'a, ()>;
 
+    /// Terminal runs due for retention (`updated_at < cutoff`), excluding tombstones.
+    fn list_due_terminal<'a>(
+        &'a self,
+        cutoff_unix: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantResolvedRun>> {
+        Box::pin(async move {
+            let _ = (cutoff_unix, limit);
+            Ok(Vec::new())
+        })
+    }
+
+    /// Look up a prior accept for `(scope, actor, conversation, client_turn_id)`.
+    fn lookup_turn_dedupe<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        conversation_id: &'a str,
+        client_turn_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let _ = (scope_key, actor_user_id, conversation_id, client_turn_id);
+            Ok(None)
+        })
+    }
+
+    /// Record a turn-accept idempotency key. Returns `Some(existing_run_id)` when
+    /// the key already belonged to another run (`ON CONFLICT DO NOTHING` semantics).
+    fn record_turn_dedupe<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        conversation_id: &'a str,
+        client_turn_id: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let _ = (
+                scope_key,
+                actor_user_id,
+                conversation_id,
+                client_turn_id,
+                run_id,
+            );
+            Ok(None)
+        })
+    }
+
+    /// True when a retention tombstone exists for `run_id` (blocks restore).
+    fn has_tombstone<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool> {
+        Box::pin(async move {
+            let _ = run_id;
+            Ok(false)
+        })
+    }
+
     /// Host/resume helper: resolve scope + actor for a run id when known from control plane.
     fn resolve_run<'a>(
         &'a self,
@@ -475,6 +704,19 @@ pub trait AssistantAgentStore: Send + Sync {
     }
 }
 
+fn summarize_for_eval(text: &str) -> String {
+    const MAX: usize = 160;
+    let cleaned: String = text
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.chars().count() <= MAX {
+        return trimmed.to_string();
+    }
+    trimmed.chars().take(MAX).collect::<String>() + "…"
+}
+
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -489,6 +731,28 @@ fn thread_key(scope_key: &str, actor: &str, audience: Audience, conversation_id:
     )
 }
 
+fn thread_is_deleted(
+    g: &Inner,
+    scope_key: &str,
+    actor_user_id: &str,
+    conversation_id: &str,
+) -> bool {
+    let mut saw = false;
+    let mut any_live = false;
+    for t in g.threads.values() {
+        if t.scope_key == scope_key
+            && t.actor_user_id == actor_user_id
+            && t.conversation_id == conversation_id
+        {
+            saw = true;
+            if t.deleted_at_unix.is_none() {
+                any_live = true;
+            }
+        }
+    }
+    saw && !any_live
+}
+
 #[derive(Default)]
 struct Inner {
     threads: HashMap<String, AssistantThread>,
@@ -497,11 +761,19 @@ struct Inner {
     /// Next seq to allocate per run (after RunStarted at seq 1, starts at 2).
     seqs: HashMap<String, u64>,
     runs: HashMap<String, (u64, AgentRunState, String, String, TenantScope)>,
+    /// Last touch time per run (unix seconds) for retention sweep.
+    run_updated_at: HashMap<String, u64>,
     leases: HashMap<String, RunLease>,
     controls: HashMap<String, (String, String, bool)>,
     effects: HashMap<String, PendingEffect>,
     effect_order: Vec<String>,
     audit_refs: HashMap<String, Value>,
+    /// Content-free retention markers: run_id -> (scope, actor, conversation, status).
+    tombstones: HashMap<String, (String, String, String, String)>,
+    /// (scope, actor, conversation, client_turn_id) -> run_id
+    turn_dedupe: HashMap<(String, String, String, String), String>,
+    /// (run_id, actor_user_id) -> feedback
+    feedback: HashMap<(String, String), AssistantFeedback>,
 }
 
 /// In-memory store used by unit tests and non-PG hosts.
@@ -531,6 +803,28 @@ impl MemoryAssistantAgentStore {
             lease.expires_at_unix = 0;
         }
     }
+
+    /// Test helper: backdate a run's retention clock.
+    pub fn set_run_updated_at(&self, run_id: &str, unix: u64) {
+        let mut g = self.inner.lock().expect("poison");
+        g.run_updated_at.insert(run_id.to_string(), unix);
+    }
+
+    /// Test helper: set thread list ordering clock.
+    pub fn set_thread_updated_at(
+        &self,
+        scope_key: &str,
+        actor: &str,
+        audience: Audience,
+        conversation_id: &str,
+        unix: u64,
+    ) {
+        let mut g = self.inner.lock().expect("poison");
+        let key = thread_key(scope_key, actor, audience, conversation_id);
+        if let Some(t) = g.threads.get_mut(&key) {
+            t.updated_at_unix = unix;
+        }
+    }
 }
 
 impl AssistantAgentStore for MemoryAssistantAgentStore {
@@ -549,8 +843,12 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
-            g.threads.insert(key, thread.clone());
-            Ok(thread)
+            let mut stored = thread.clone();
+            if stored.updated_at_unix == 0 {
+                stored.updated_at_unix = now_unix();
+            }
+            g.threads.insert(key, stored.clone());
+            Ok(stored)
         })
     }
 
@@ -567,7 +865,214 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
-            Ok(g.threads.get(&key).cloned())
+            Ok(g
+                .threads
+                .get(&key)
+                .filter(|t| t.deleted_at_unix.is_none())
+                .cloned())
+        })
+    }
+
+    fn list_threads<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        limit: usize,
+        before_unix: Option<u64>,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantThreadSummary>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let mut rows: Vec<_> = g
+                .threads
+                .values()
+                .filter(|t| {
+                    t.scope_key == scope_key
+                        && t.actor_user_id == actor_user_id
+                        && t.audience == audience
+                        && t.deleted_at_unix.is_none()
+                        && before_unix
+                            .map(|before| t.updated_at_unix < before)
+                            .unwrap_or(true)
+                })
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| {
+                b.updated_at_unix
+                    .cmp(&a.updated_at_unix)
+                    .then_with(|| b.conversation_id.cmp(&a.conversation_id))
+            });
+            let limit = if limit == 0 { 50 } else { limit.min(100) };
+            let mut out = Vec::with_capacity(limit.min(rows.len()));
+            for t in rows.into_iter().take(limit) {
+                let message_count = g
+                    .messages
+                    .keys()
+                    .filter(|(sk, actor, cid, _)| {
+                        sk == &t.scope_key
+                            && actor == &t.actor_user_id
+                            && cid == &t.conversation_id
+                    })
+                    .count() as u64;
+                let active_run_status = t.active_run_id.as_ref().and_then(|run_id| {
+                    g.runs
+                        .get(run_id)
+                        .map(|(_, state, _, _, _)| state.status.clone())
+                });
+                out.push(AssistantThreadSummary {
+                    conversation_id: t.conversation_id,
+                    summary: t.summary,
+                    updated_at_unix: t.updated_at_unix,
+                    message_count,
+                    active_run_id: t.active_run_id,
+                    active_run_status,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    fn rename_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+        summary: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
+            let stored = g
+                .threads
+                .get_mut(&key)
+                .ok_or(AssistantStoreError::NotFound)?;
+            if stored.deleted_at_unix.is_some() {
+                return Err(AssistantStoreError::NotFound);
+            }
+            stored.summary = summary.to_string();
+            stored.version = stored.version.saturating_add(1);
+            stored.updated_at_unix = now_unix();
+            Ok(())
+        })
+    }
+
+    fn delete_thread<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
+            let Some(stored) = g.threads.get_mut(&key) else {
+                return Ok(());
+            };
+            if stored.deleted_at_unix.is_none() {
+                stored.deleted_at_unix = Some(now_unix());
+                stored.version = stored.version.saturating_add(1);
+                stored.active_run_id = None;
+            }
+            Ok(())
+        })
+    }
+
+    fn upsert_feedback<'a>(
+        &'a self,
+        feedback: AssistantFeedback,
+    ) -> AssistantStoreFuture<'a, AssistantFeedback> {
+        Box::pin(async move {
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let Some((_ver, state, scope, actor, _tenant)) = g.runs.get(&feedback.run_id) else {
+                return Err(AssistantStoreError::NotFound);
+            };
+            if scope != &feedback.scope_key || actor != &feedback.actor_user_id {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            if state.conversation_id != feedback.conversation_id {
+                return Err(AssistantStoreError::NotFound);
+            }
+            let key = (feedback.run_id.clone(), feedback.actor_user_id.clone());
+            g.feedback.insert(key, feedback.clone());
+            Ok(feedback)
+        })
+    }
+
+    fn get_feedback<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantFeedback>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let Some((_ver, _state, scope, actor, _tenant)) = g.runs.get(run_id) else {
+                return Ok(None);
+            };
+            if scope != scope_key || actor != actor_user_id {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            Ok(g.feedback
+                .get(&(run_id.to_string(), actor_user_id.to_string()))
+                .cloned())
+        })
+    }
+
+    fn list_feedback_eval_rows<'a>(
+        &'a self,
+        scope_key: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantFeedbackEvalRow>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let mut rows: Vec<AssistantFeedbackEvalRow> = g
+                .feedback
+                .values()
+                .filter(|f| f.scope_key == scope_key)
+                .map(|f| {
+                    let (input, output) = g
+                        .runs
+                        .get(&f.run_id)
+                        .map(|(_, state, _, _, _)| {
+                            (
+                                summarize_for_eval(&state.input),
+                                summarize_for_eval(state.last_output.as_deref().unwrap_or("")),
+                            )
+                        })
+                        .unwrap_or_else(|| (String::new(), String::new()));
+                    AssistantFeedbackEvalRow {
+                        run_id: f.run_id.clone(),
+                        conversation_id: f.conversation_id.clone(),
+                        rating: f.rating,
+                        comment: f.comment.clone(),
+                        input_summary: input,
+                        output_summary: output,
+                    }
+                })
+                .collect();
+            rows.sort_by(|a, b| b.run_id.cmp(&a.run_id));
+            rows.truncate(limit.max(1));
+            Ok(rows)
         })
     }
 
@@ -584,6 +1089,9 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            if thread_is_deleted(&g, scope_key, actor_user_id, conversation_id) {
+                return Ok(Vec::new());
+            }
             let mut out = Vec::new();
             for ((sk, actor, cid, seq), msg) in g.messages.iter() {
                 if sk == scope_key
@@ -613,6 +1121,9 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            if thread_is_deleted(&g, scope_key, actor_user_id, conversation_id) {
+                return Ok(Vec::new());
+            }
             let mut out: Vec<AssistantMessage> = g
                 .messages
                 .iter()
@@ -701,6 +1212,9 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .threads
                 .get_mut(&key)
                 .ok_or(AssistantStoreError::NotFound)?;
+            if stored.deleted_at_unix.is_some() {
+                return Err(AssistantStoreError::NotFound);
+            }
             if stored.version != expected_version {
                 return Err(AssistantStoreError::VersionConflict {
                     expected: expected_version,
@@ -717,8 +1231,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             }
             stored.active_run_id = Some(run_id.to_string());
             stored.version = stored.version.saturating_add(1);
+            stored.updated_at_unix = now_unix();
             thread.active_run_id = stored.active_run_id.clone();
             thread.version = stored.version;
+            thread.updated_at_unix = stored.updated_at_unix;
             Ok(())
         })
     }
@@ -803,6 +1319,8 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     thread.tenant.clone(),
                 ),
             );
+            g.run_updated_at
+                .insert(state.run_id.clone(), now_unix());
             g.controls.entry(state.run_id.clone()).or_insert((
                 thread.scope_key.clone(),
                 thread.actor_user_id.clone(),
@@ -986,9 +1504,11 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             stored.active_run_id = None;
             stored.version = stored.version.saturating_add(1);
             stored.summary = format!("run {} finished", state.run_id);
+            stored.updated_at_unix = now_unix();
             thread.active_run_id = None;
             thread.version = stored.version;
             thread.summary = stored.summary.clone();
+            thread.updated_at_unix = stored.updated_at_unix;
 
             if already_terminal {
                 return Ok(false);
@@ -1340,6 +1860,12 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            if g.tombstones.contains_key(&state.run_id) {
+                return Err(AssistantStoreError::Storage(format!(
+                    "tombstoned: restore blocked for run {}",
+                    state.run_id
+                )));
+            }
             let next = match g.runs.get(&state.run_id) {
                 None => {
                     if expected_version.is_some_and(|v| v != 0) {
@@ -1373,6 +1899,8 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     tenant.clone(),
                 ),
             );
+            g.run_updated_at
+                .insert(state.run_id.clone(), now_unix());
             g.controls.entry(state.run_id.clone()).or_insert((
                 scope_key.to_string(),
                 actor_user_id.to_string(),
@@ -1415,11 +1943,19 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
-            let (status_label, sk, actor) = match g.runs.get(run_id) {
-                Some((_, state, sk, actor, _)) => {
-                    (format!("{:?}", state.status), sk.clone(), actor.clone())
+            let (status_label, sk, actor, conversation_id) = match g.runs.get(run_id) {
+                Some((_, state, sk, actor, _)) => (
+                    format!("{:?}", state.status).to_ascii_lowercase(),
+                    sk.clone(),
+                    actor.clone(),
+                    state.conversation_id.clone(),
+                ),
+                None => {
+                    if g.tombstones.contains_key(run_id) {
+                        return Ok(());
+                    }
+                    return Err(AssistantStoreError::NotFound);
                 }
-                None => return Err(AssistantStoreError::NotFound),
             };
             if sk != scope_key || actor != actor_user_id {
                 return Err(AssistantStoreError::Forbidden);
@@ -1436,11 +1972,128 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             g.events.retain(|(rid, _), _| rid != run_id);
             g.messages
                 .retain(|(_, _, _, _), msg| msg.run_id.as_deref() != Some(run_id));
+            g.leases.remove(run_id);
+            g.controls.remove(run_id);
             if let Some(entry) = g.runs.get_mut(run_id) {
                 entry.1.messages.clear();
                 entry.1.tool_execution_ledger.records.clear();
             }
+            g.tombstones.insert(
+                run_id.to_string(),
+                (sk, actor, conversation_id, status_label),
+            );
             Ok(())
+        })
+    }
+
+    fn list_due_terminal<'a>(
+        &'a self,
+        cutoff_unix: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantResolvedRun>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let mut out = Vec::new();
+            for (run_id, (ver, state, sk, actor, tenant)) in g.runs.iter() {
+                if g.tombstones.contains_key(run_id) {
+                    continue;
+                }
+                if !matches!(
+                    state.status,
+                    forge_agent::AgentRunStatus::Done
+                        | forge_agent::AgentRunStatus::Cancelled
+                        | forge_agent::AgentRunStatus::Failed
+                        | forge_agent::AgentRunStatus::OutcomeUnknown
+                ) {
+                    continue;
+                }
+                let touched = g.run_updated_at.get(run_id).copied().unwrap_or(0);
+                if touched >= cutoff_unix {
+                    continue;
+                }
+                out.push((
+                    *ver,
+                    state.clone(),
+                    sk.clone(),
+                    actor.clone(),
+                    tenant.clone(),
+                ));
+                if out.len() >= limit {
+                    break;
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn lookup_turn_dedupe<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        conversation_id: &'a str,
+        client_turn_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let key = (
+                scope_key.to_string(),
+                actor_user_id.to_string(),
+                conversation_id.to_string(),
+                client_turn_id.to_string(),
+            );
+            Ok(g.turn_dedupe.get(&key).cloned())
+        })
+    }
+
+    fn record_turn_dedupe<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        conversation_id: &'a str,
+        client_turn_id: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let key = (
+                scope_key.to_string(),
+                actor_user_id.to_string(),
+                conversation_id.to_string(),
+                client_turn_id.to_string(),
+            );
+            match g.turn_dedupe.entry(key) {
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    let existing = e.get().clone();
+                    if existing == run_id {
+                        Ok(None)
+                    } else {
+                        Ok(Some(existing))
+                    }
+                }
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(run_id.to_string());
+                    Ok(None)
+                }
+            }
+        })
+    }
+
+    fn has_tombstone<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            Ok(g.tombstones.contains_key(run_id))
         })
     }
 

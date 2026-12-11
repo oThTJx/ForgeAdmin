@@ -15,6 +15,13 @@ export type EventStreamState = {
   error: string | null;
 };
 
+export type SseFrame = {
+  event: string;
+  data: string;
+  id: string | null;
+  retry: number | null;
+};
+
 /** Wire kinds match `AssistantRunEventKind` serde `snake_case` tags. */
 const KNOWN_KINDS = new Set<AssistantEventKind>([
   "run_started",
@@ -39,6 +46,52 @@ export function createEventStreamState(after = 0): EventStreamState {
     events: [],
     gap: false,
     error: null,
+  };
+}
+
+/**
+ * Parse one SSE frame (fields between blank lines). Handles `\r\n`, multi-line
+ * `data:`, `id:`, `retry:`, and `:` comments.
+ */
+export function parseSseFrame(raw: string): SseFrame | null {
+  const normalized = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let event = "message";
+  const dataLines: string[] = [];
+  let id: string | null = null;
+  let retry: number | null = null;
+  let sawField = false;
+  for (const line of normalized.split("\n")) {
+    if (line === "" || line.startsWith(":")) continue;
+    sawField = true;
+    const idx = line.indexOf(":");
+    const field = idx === -1 ? line : line.slice(0, idx);
+    let value = idx === -1 ? "" : line.slice(idx + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    switch (field) {
+      case "event":
+        event = value;
+        break;
+      case "data":
+        dataLines.push(value);
+        break;
+      case "id":
+        id = value;
+        break;
+      case "retry": {
+        const n = Number(value);
+        if (Number.isFinite(n)) retry = n;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  if (!sawField) return null;
+  return {
+    event,
+    data: dataLines.join("\n"),
+    id,
+    retry,
   };
 }
 
@@ -142,6 +195,8 @@ function defaultIsTerminal(kind: AssistantEventKind) {
  * Follow a run's durable event stream.
  * Prefers SSE (`Accept: text/event-stream`); falls back to JSON page polling.
  */
+export type StreamTransportStatus = "sse" | "reconnecting" | "polling" | "ok";
+
 export async function followAssistantEvents(opts: {
   runId: string;
   after?: number;
@@ -160,38 +215,61 @@ export async function followAssistantEvents(opts: {
    * used to appear all at once.
    */
   onEvent?: (event: ParsedAssistantEvent) => void;
+  /** Transport lifecycle for reconnect banners (SSE → polling fallback). */
+  onTransport?: (status: StreamTransportStatus) => void;
 }): Promise<EventStreamState> {
   const isTerminal = opts.isTerminal ?? defaultIsTerminal;
+  let state = createEventStreamState(opts.after ?? 0);
+  let sseFailed = false;
   if (opts.openSse) {
     try {
-      return await consumeAssistantSse({
+      opts.onTransport?.("sse");
+      state = await consumeAssistantSse({
         runId: opts.runId,
-        after: opts.after ?? 0,
+        after: state.lastSeq,
         openSse: opts.openSse,
         signal: opts.signal,
         isTerminal,
         onEvent: opts.onEvent,
       });
+      if (!state.error || state.events.some((e) => isTerminal(e.kind))) {
+        opts.onTransport?.("ok");
+        return state;
+      }
+      // Soft SSE error after partial progress — continue JSON from lastSeq.
+      sseFailed = true;
     } catch {
-      // SSE unavailable — continue with JSON pages.
+      // SSE connect/read unavailable — continue with JSON pages from lastSeq.
+      sseFailed = true;
     }
   }
+  if (sseFailed) {
+    opts.onTransport?.("reconnecting");
+  }
   const interval = opts.intervalMs ?? 400;
-  let state = createEventStreamState(opts.after ?? 0);
+  let announcedPolling = false;
   for (;;) {
     if (opts.signal?.aborted) {
       state = { ...state, error: "aborted" };
       return state;
     }
+    if (!announcedPolling) {
+      opts.onTransport?.("polling");
+      announcedPolling = true;
+    }
     const res = await opts.load(opts.runId, state.lastSeq);
     const before = state.events.length;
     state = ingestEventBatch(state, opts.runId, res.events ?? []);
     emitNewEvents(opts.onEvent, state, before);
+    if (state.events.length > before) {
+      opts.onTransport?.("ok");
+    }
     if (state.error || state.gap) {
       return state;
     }
     const last = state.events[state.events.length - 1];
     if (last && isTerminal(last.kind)) {
+      opts.onTransport?.("ok");
       return state;
     }
     await new Promise((r) => setTimeout(r, interval));
@@ -235,28 +313,35 @@ async function consumeAssistantSse(opts: {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     const chunks = buffer.split("\n\n");
     buffer = chunks.pop() ?? "";
     for (const chunk of chunks) {
-      const lines = chunk.split("\n");
-      let eventName = "message";
-      let data = "";
-      for (const line of lines) {
-        if (line.startsWith("event:")) eventName = line.slice(6).trim();
-        if (line.startsWith("data:")) data += line.slice(5).trim();
-      }
-      if (eventName === "gap") {
+      const frame = parseSseFrame(chunk);
+      if (!frame) continue;
+      if (frame.event === "gap") {
         return { ...state, gap: true };
       }
-      if (eventName === "error") {
-        return { ...state, error: data || "sse error" };
+      if (frame.event === "error") {
+        return { ...state, error: frame.data || "sse error" };
       }
-      if (eventName !== "assistant" || !data) continue;
+      if (frame.event !== "assistant" || !frame.data) continue;
       let parsed: unknown;
       try {
-        parsed = JSON.parse(data);
+        parsed = JSON.parse(frame.data);
       } catch {
         return { ...state, error: "invalid sse json" };
+      }
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !("seq" in (parsed as object)) &&
+        frame.id
+      ) {
+        const seq = Number(frame.id);
+        if (Number.isFinite(seq)) {
+          parsed = { ...(parsed as object), seq };
+        }
       }
       const before = state.events.length;
       state = ingestEventBatch(state, opts.runId, [parsed]);

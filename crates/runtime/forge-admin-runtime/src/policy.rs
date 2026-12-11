@@ -119,6 +119,8 @@ pub trait AdminPolicy: Send + Sync {
         resource: &AdminResourceSpec,
         mut record: Record,
     ) -> Record {
+        use forge_contracts::admin::FieldVisibility;
+
         let exec = exec_resource(resource);
         let Some(obj) = record.data.as_object_mut() else {
             return record;
@@ -129,7 +131,11 @@ pub trait AdminPolicy: Send + Sync {
         for key in keys {
             let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
             let field_ok = self.authorize_field(principal, resource, &key).allowed();
-            if !in_allow || !field_ok {
+            let hidden = resource.fields.iter().any(|f| {
+                f.key == key
+                    && (f.list == FieldVisibility::Hidden || f.detail == FieldVisibility::Hidden)
+            });
+            if !in_allow || !field_ok || hidden {
                 obj.remove(&key);
             }
         }
@@ -561,7 +567,7 @@ fn user_query_to_request(query: UserQuery) -> UnsecuredQueryRequest {
         filters,
         sorts,
         pagination,
-        search: None,
+        search: query.search,
     }
 }
 

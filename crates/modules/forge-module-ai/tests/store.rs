@@ -5,7 +5,7 @@
 #[test]
 fn migration_fragments_are_namespaced() {
     let fragments = forge_module_ai::migration_fragments();
-    assert_eq!(fragments.len(), 1);
+    assert_eq!(fragments.len(), 2);
     assert!(!forge_module_ai::schema_mentions_legacy_policy());
 }
 
@@ -313,6 +313,7 @@ mod postgres {
                     requirements: RouteRequirements::default(),
                     params: ParameterOverrides::default(),
                     admission: None,
+                    budget_policy_id: None,
                     version: 1,
                     tenant_id: None,
                 },
@@ -463,6 +464,7 @@ mod postgres {
             requirements: RouteRequirements::default(),
             params: ParameterOverrides::default(),
             admission: None,
+            budget_policy_id: None,
             version: 1,
             tenant_id: None,
         };

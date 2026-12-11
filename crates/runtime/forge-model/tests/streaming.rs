@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use forge_model::{
     AdapterCall, AdapterOutcome, AdapterRegistry, AdapterStreamEvent, AdmissionContext,
-    AdmissionController, AdmissionDecision, ConformanceState, ControlPlaneCandidate,
-    CredentialLimits, CredentialPool, EndpointBinding, HttpMethod, InMemoryAdmissionController,
-    MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment,
-    ModelGatewayBuilder, OperationCapabilities, ParameterOverrides, ProviderAdapter,
-    ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog,
-    RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore, UnifiedModelGateway,
+    AdmissionController, AdmissionDecision, BudgetPolicyRecord, ConformanceState,
+    ControlPlaneCandidate, CredentialLimits, CredentialPool, EndpointBinding, HttpMethod,
+    InMemoryAdmissionController, MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink,
+    ModelDeployment, ModelGatewayBuilder, OperationCapabilities, ParameterOverrides,
+    ProviderAdapter, ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope,
+    RecordingAdmissionLog, RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore,
+    UnifiedModelGateway,
 };
 use forge_module_ai_api::{
     error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
@@ -202,6 +203,7 @@ fn route(key: &str, targets: &[&str], tools: bool) -> RouteDefinition {
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: Some("tenant_default".into()),
         version: 7,
         tenant_id: None,
     }
@@ -254,6 +256,17 @@ async fn build_harness(
     for r in routes {
         candidate.routes.insert_global(r);
     }
+    candidate.budget_policies.by_id.insert(
+        "tenant_default".into(),
+        BudgetPolicyRecord {
+            id: "tenant_default".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 10_000_000,
+            alert_threshold_bps: Some(8_000),
+        },
+    );
     let snap = store.build_and_publish(candidate).unwrap();
     let snapshot_version = snap.version;
 
@@ -303,6 +316,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
             tools: Vec::new(),
             params: Default::default(),
             provider_options: serde_json::Value::Null,
+        prompt_vars: Default::default(),
         }),
     )
 }
@@ -568,3 +582,4 @@ async fn completed_tool_call_without_provider_id_fails_closed() {
     assert_eq!(starts.len(), 1);
     assert!(h.invocations.finish_of(&starts[0].invocation_id).is_some());
 }
+

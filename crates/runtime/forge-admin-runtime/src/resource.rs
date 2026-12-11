@@ -173,6 +173,8 @@ pub struct UserQuery {
     pub filters: BTreeMap<String, String>,
     /// Substring filters `field -> value` (sanitized; compiled to LIKE).
     pub like_filters: BTreeMap<String, String>,
+    /// Cross-field keyword search (`q`).
+    pub search: Option<String>,
 }
 
 impl UserQuery {
@@ -182,7 +184,19 @@ impl UserQuery {
             ..Default::default()
         }
     }
+
+    /// Build from MCP / HTTP-style page coordinates (`page` is 1-based).
+    pub fn with_page(mut self, page: u64, page_size: u64) -> Self {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, MAX_LIST_PAGE_SIZE);
+        self.offset = Some(page.saturating_sub(1).saturating_mul(page_size));
+        self.limit = Some(page_size);
+        self
+    }
 }
+
+/// Hard cap for list `page_size` (Admin HTTP + MCP).
+pub const MAX_LIST_PAGE_SIZE: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortDir {

@@ -21,6 +21,16 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | `forge_jobs_backlog{state}` | gauge | `pending` / `running` / `delayed` / `dead` depth |
 | `forge_jobs_oldest_pending_seconds` | gauge | Age of oldest due pending job |
 | `forge_jobs_schedule_lag_seconds{schedule_id}` | gauge | Overdue seconds for known enabled schedules |
+| `forge_assistant_turn_total{outcome}` | counter | Turns accepted (`accepted`, …) |
+| `forge_assistant_ttft_seconds` | histogram | Time to first text delta |
+| `forge_assistant_event_total{kind}` | counter | Durable event appends by kind |
+| `forge_assistant_approval_wait_seconds` | histogram | Approval pending → decided |
+| `forge_assistant_recovery_total{outcome}` | counter | Recovery resume outcomes (`resumed` / `failed`) |
+| `forge_assistant_terminal_total{outcome}` | counter | Terminal commits (`done` / `cancelled` / `failed`) |
+| `forge_assistant_terminal_duplicate_total` | counter | Duplicate terminal commits |
+| `forge_assistant_cost_micros_total` | counter | Known model cost micros (unknown excluded) |
+
+Labels are bounded enums only — never user, tenant, run id, or prompt text.
 
 ## Suggested panels
 
@@ -30,6 +40,7 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 4. **Scheduler lag** — `forge_jobs_schedule_lag_seconds`; `kind="schedule",outcome="fired"` rate vs cron expectation; `misfire_skipped` and `error` rates; admin `scheduler_failures` table
 5. **Messaging** — campaign send; delivery failures `kind="delivery"`
 6. **Payments** — webhook routes 4xx/5xx + `kind="webhook"`; domain panels below
+7. **Assistant** — turn outcomes; TTFT p50/p95; approval wait p95; recovery `failed` rate; terminal duplicates; cost micros / turn (see PromQL below)
 
 ### Payments panels
 
@@ -43,6 +54,22 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | Rate limits | `rate(forge_domain_events_total{kind="payment_rate_limit",outcome="blocked"}[5m])` |
 | Signature / decrypt failures | `rate(forge_domain_failures_total{kind="webhook"}[5m])` |
 | Stuck inventory | Admin `GET /admin/payment-health` (`pending_over_35m`, `unknown_over_15m`, `refund_pending_over_30m`, `notifications_last_hour`) |
+
+### Assistant PromQL (bounded labels)
+
+```promql
+sum by (outcome) (rate(forge_assistant_turn_total[5m]))
+histogram_quantile(0.50, sum(rate(forge_assistant_ttft_seconds_bucket[10m])) by (le))
+histogram_quantile(0.95, sum(rate(forge_assistant_ttft_seconds_bucket[10m])) by (le))
+histogram_quantile(0.95, sum(rate(forge_assistant_approval_wait_seconds_bucket[15m])) by (le))
+sum by (outcome) (rate(forge_assistant_recovery_total[15m]))
+rate(forge_assistant_terminal_duplicate_total[15m])
+sum(rate(forge_assistant_cost_micros_total[1h]))
+  / clamp_min(sum(rate(forge_assistant_terminal_total[1h])), 1)
+```
+
+Cost is per known invocation only: unknown cost is **excluded**, never recorded as zero.
+Aggregate by outcome/kind only — do not invent a tenant label.
 
 ## Alert thresholds (defaults)
 
@@ -63,6 +90,11 @@ loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 | Stuck payments | `/admin/payment-health` pending/unknown/refund pending > 0 for 15m | high |
 | Worker dead | Probe file mtime age > idle+30s (`FORGE_WORKER_PROBE_PATH`) | critical |
 | Object store | `/ready` `checks.object_store=false` for 2m | critical |
+| Assistant TTFT | `forge_assistant_ttft_seconds` p95 > 2s for 10m | high |
+| Assistant duplicate terminal | `forge_assistant_terminal_duplicate_total` increases (> 0 rate) | high |
+| Assistant recovery fail | `failed` / (`resumed`+`failed`) on `forge_assistant_recovery_total` > 1% for 15m | high |
+| Assistant approval wait | `forge_assistant_approval_wait_seconds` p95 > 5s for 15m | medium |
+| Assistant route quiet | HTTP traffic on assistant routes but no `forge_assistant_turn_total` for 10m | medium |
 
 Tune per environment; never silence `/ready` fail-closed.
 

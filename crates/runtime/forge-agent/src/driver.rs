@@ -47,10 +47,33 @@ impl Default for DriverLimits {
         Self {
             max_model_turns: 16,
             max_tool_calls: 32,
-            run_timeout: None,
+            run_timeout: Some(Duration::from_secs(30 * 60)),
             tool_timeout: Duration::from_secs(30),
             approval_ttl: Duration::from_secs(15 * 60),
             max_tool_result_bytes: 64 * 1024,
+        }
+    }
+}
+
+enum ToolOutcome {
+    Ok(serde_json::Value),
+    Err(crate::error::AgentError),
+    Timeout,
+    Cancelled,
+}
+
+async fn wait_cancelled_ok(control: &dyn RunControl, run_id: &str) {
+    loop {
+        match control.wait_cancelled(run_id).await {
+            Ok(()) => return,
+            Err(err) => {
+                tracing::warn!(
+                    run_id = %run_id,
+                    error = %err,
+                    "wait_cancelled failed; retrying"
+                );
+                tokio::task::yield_now().await;
+            }
         }
     }
 }
@@ -187,6 +210,7 @@ pub struct AgentDriver {
     pub attempts: Arc<dyn ModelAttemptStore>,
     pub limits: DriverLimits,
     pub principal: AgentPrincipal,
+    pub guardrails: crate::guardrail::GuardrailSet,
 }
 
 impl AgentDriver {
@@ -204,6 +228,7 @@ impl AgentDriver {
             attempts,
             limits: DriverLimits::default(),
             principal,
+            guardrails: crate::guardrail::GuardrailSet::default(),
         }
     }
 
@@ -216,9 +241,6 @@ impl AgentDriver {
         control: &dyn RunControl,
         events: &dyn AgentEventSink,
     ) -> AgentContractResult<DriverOutcome> {
-        let mut model_turns = 0u32;
-        let mut tool_calls = 0u32;
-
         loop {
             if cancel.is_cancelled() {
                 return self
@@ -254,6 +276,24 @@ impl AgentDriver {
                 .await?
                 .ok_or_else(|| AgentContractError::RunNotFound(run_id.to_string()))?;
 
+            if state
+                .run_deadline_unix
+                .is_some_and(|deadline| now_unix() >= deadline)
+            {
+                return self
+                    .apply_and_save(
+                        store,
+                        run_id,
+                        fencing,
+                        AgentTransition::Cancel {
+                            reason: "run_timeout".into(),
+                        },
+                        events,
+                    )
+                    .await
+                    .map(|_| DriverOutcome::Cancelled);
+            }
+
             // Consume this run's outbox first: the lease owner that committed a
             // transition also claims and executes its pending effects.
             if let Some(effect) = store.claim_next_effect(run_id, fencing).await? {
@@ -261,9 +301,8 @@ impl AgentDriver {
                     AgentEffect::CallModel(request) => {
                         if state.status == AgentRunStatus::AwaitingModel
                             && state.pending_model_call.as_ref() == Some(request)
-                            && model_turns < self.limits.max_model_turns
+                            && state.turn < self.limits.max_model_turns
                         {
-                            model_turns = model_turns.saturating_add(1);
                             let outcome = self
                                 .run_model_turn(
                                     store, &claim, &state, fencing, request, cancel, control,
@@ -295,9 +334,8 @@ impl AgentDriver {
                             DrainOutcome::Executed {
                                 tool_call_key: ref executed
                             } if executed == tool_call_key
-                        ) && tool_calls < self.limits.max_tool_calls;
+                        ) && state.tool_calls_used < self.limits.max_tool_calls;
                         if executable {
-                            tool_calls = tool_calls.saturating_add(1);
                             let outcome = self
                                 .run_tool_effect(
                                     store,
@@ -363,23 +401,20 @@ impl AgentDriver {
                     });
                 }
                 AgentRunStatus::AwaitingModel => {
-                    if model_turns >= self.limits.max_model_turns {
-                        self.apply_and_save(
-                            store,
-                            run_id,
-                            fencing,
-                            AgentTransition::Cancel {
-                                reason: "max_model_turns".into(),
-                            },
-                            events,
-                        )
-                        .await?;
-                        return Ok(DriverOutcome::Failed {
-                            code: "MAX_MODEL_TURNS".into(),
-                            message: "max model turns exceeded".into(),
-                        });
+                    if state.turn >= self.limits.max_model_turns {
+                        return self
+                            .apply_and_save(
+                                store,
+                                run_id,
+                                fencing,
+                                AgentTransition::Cancel {
+                                    reason: "max_model_turns".into(),
+                                },
+                                events,
+                            )
+                            .await
+                            .map(|_| DriverOutcome::Cancelled);
                     }
-                    model_turns = model_turns.saturating_add(1);
                     let request = state.pending_model_call.clone().ok_or_else(|| {
                         AgentContractError::InvalidTransition("missing pending model call".into())
                     })?;
@@ -393,11 +428,19 @@ impl AgentDriver {
                     }
                 }
                 AgentRunStatus::AwaitingTools | AgentRunStatus::Running => {
-                    if tool_calls >= self.limits.max_tool_calls {
-                        return Ok(DriverOutcome::Failed {
-                            code: "MAX_TOOL_CALLS".into(),
-                            message: "max tool calls exceeded".into(),
-                        });
+                    if state.tool_calls_used >= self.limits.max_tool_calls {
+                        return self
+                            .apply_and_save(
+                                store,
+                                run_id,
+                                fencing,
+                                AgentTransition::Cancel {
+                                    reason: "max_tool_calls".into(),
+                                },
+                                events,
+                            )
+                            .await
+                            .map(|_| DriverOutcome::Cancelled);
                     }
                     match ApprovalExecutor::next_executable(&state)? {
                         DrainOutcome::PausedForApproval { tool_call_keys } => {
@@ -425,7 +468,6 @@ impl AgentDriver {
                             return Ok(DriverOutcome::OutcomeUnknown { code });
                         }
                         DrainOutcome::Executed { tool_call_key } => {
-                            tool_calls = tool_calls.saturating_add(1);
                             let outcome = self
                                 .run_tool_effect(
                                     store,
@@ -599,7 +641,7 @@ impl AgentDriver {
         fencing: FencingToken,
         tool_call_key: ToolCallKey,
         cancel: &Cancellation,
-        _control: &dyn RunControl,
+        control: &dyn RunControl,
         events: &dyn AgentEventSink,
     ) -> AgentContractResult<Option<DriverOutcome>> {
         let call = state
@@ -640,6 +682,35 @@ impl AgentDriver {
             return Ok(None);
         }
 
+        // TOCTOU: revalidate frozen approval against live tool/principal.
+        if let Some(entry) = state.approval_state.entry(tool_call_key.as_str()) {
+            if entry.decision == forge_contracts::agent::ApprovalDecision::Approved {
+                let registered = self.tools.get(&call.name);
+                if let Err(stale) = crate::approval::revalidate_approval(
+                    &call,
+                    entry,
+                    registered.map(|t| &t.def.schema),
+                    registered.map(|t| t.def.permission.as_str()),
+                    &self.principal,
+                ) {
+                    self.commit_transition(
+                        store,
+                        claim,
+                        state,
+                        fencing,
+                        AgentTransition::ToolFailed {
+                            tool_call_key,
+                            code: stale.code.into(),
+                            message: stale.message,
+                        },
+                        events,
+                    )
+                    .await?;
+                    return Ok(None);
+                }
+            }
+        }
+
         state
             .tool_execution_ledger
             .mark_inflight(tool_call_key.as_str())?;
@@ -663,9 +734,70 @@ impl AgentDriver {
             &idem,
         );
 
-        tokio::select! {
+        let outcome = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
+            _ = cancel.cancelled() => ToolOutcome::Cancelled,
+            _ = wait_cancelled_ok(control, &state.run_id) => ToolOutcome::Cancelled,
+            res = tokio::time::timeout(self.limits.tool_timeout, invoke) => match res {
+                Ok(Ok((_, value))) => ToolOutcome::Ok(value),
+                Ok(Err(err)) => ToolOutcome::Err(err),
+                Err(_) => ToolOutcome::Timeout,
+            },
+        };
+
+        match outcome {
+            ToolOutcome::Ok(output) => {
+                if !self.guardrails.tool.is_empty() {
+                    if let Err(err) = crate::guardrail::enforce(&self.guardrails.tool, &output) {
+                        self.commit_transition(
+                            store,
+                            &claim,
+                            &state,
+                            fencing,
+                            AgentTransition::ToolFailed {
+                                tool_call_key,
+                                code: "GUARDRAIL_TOOL_DENIED".into(),
+                                message: err.to_string(),
+                            },
+                            events,
+                        )
+                        .await?;
+                        return Ok(None);
+                    }
+                }
+                let capped = cap_result(output, self.limits.max_tool_result_bytes);
+                self.commit_transition(
+                    store,
+                    &claim,
+                    &state,
+                    fencing,
+                    AgentTransition::ToolSucceeded {
+                        tool_call_key,
+                        output: capped,
+                    },
+                    events,
+                )
+                .await?;
+                Ok(None)
+            }
+            ToolOutcome::Timeout => {
+                self.commit_transition(
+                    store,
+                    &claim,
+                    &state,
+                    fencing,
+                    AgentTransition::ToolUnknown {
+                        tool_call_key,
+                        code: "TOOL_TIMEOUT".into(),
+                    },
+                    events,
+                )
+                .await?;
+                Ok(Some(DriverOutcome::OutcomeUnknown {
+                    code: "TOOL_TIMEOUT".into(),
+                }))
+            }
+            ToolOutcome::Cancelled => {
                 self.commit_transition(
                     store,
                     &claim,
@@ -676,76 +808,61 @@ impl AgentDriver {
                         code: "CANCELLED_IN_FLIGHT".into(),
                     },
                     events,
-                ).await?;
+                )
+                .await?;
                 Ok(Some(DriverOutcome::OutcomeUnknown {
                     code: "CANCELLED_IN_FLIGHT".into(),
                 }))
             }
-            result = invoke => {
-                match result {
-                    Ok((_, output)) => {
-                        let capped = cap_result(output, self.limits.max_tool_result_bytes);
-                        self.commit_transition(
-                            store,
-                            &claim,
-                            &state,
-                            fencing,
-                            AgentTransition::ToolSucceeded {
-                                tool_call_key,
-                                output: capped,
-                            },
-                            events,
-                        ).await?;
-                        Ok(None)
-                    }
-                    Err(crate::error::AgentError::Cancelled) => {
-                        self.commit_transition(
-                            store,
-                            &claim,
-                            &state,
-                            fencing,
-                            AgentTransition::ToolUnknown {
-                                tool_call_key,
-                                code: "CANCELLED_IN_FLIGHT".into(),
-                            },
-                            events,
-                        ).await?;
-                        Ok(Some(DriverOutcome::OutcomeUnknown {
-                            code: "CANCELLED_IN_FLIGHT".into(),
-                        }))
-                    }
-                    Err(crate::error::AgentError::AuditFailed(message)) => {
-                        self.commit_transition(
-                            store,
-                            &claim,
-                            &state,
-                            fencing,
-                            AgentTransition::ToolUnknown {
-                                tool_call_key,
-                                code: "AUDIT_FAILED".into(),
-                            },
-                            events,
-                        ).await?;
-                        Ok(Some(DriverOutcome::OutcomeUnknown {
-                            code: format!("AUDIT_FAILED: {message}"),
-                        }))
-                    }
-                    Err(err) => {
-                        self.commit_transition(
-                            store,
-                            &claim,
-                            &state,
-                            fencing,
-                            AgentTransition::ToolFailed {
-                                tool_call_key,
-                                code: "TOOL_FAILED".into(),
-                                message: err.to_string(),
-                            },
-                            events,
-                        ).await?;
-                        Ok(None)
-                    }
-                }
+            ToolOutcome::Err(crate::error::AgentError::Cancelled) => {
+                self.commit_transition(
+                    store,
+                    &claim,
+                    &state,
+                    fencing,
+                    AgentTransition::ToolUnknown {
+                        tool_call_key,
+                        code: "CANCELLED_IN_FLIGHT".into(),
+                    },
+                    events,
+                )
+                .await?;
+                Ok(Some(DriverOutcome::OutcomeUnknown {
+                    code: "CANCELLED_IN_FLIGHT".into(),
+                }))
+            }
+            ToolOutcome::Err(crate::error::AgentError::AuditFailed(message)) => {
+                self.commit_transition(
+                    store,
+                    &claim,
+                    &state,
+                    fencing,
+                    AgentTransition::ToolUnknown {
+                        tool_call_key,
+                        code: "AUDIT_FAILED".into(),
+                    },
+                    events,
+                )
+                .await?;
+                Ok(Some(DriverOutcome::OutcomeUnknown {
+                    code: format!("AUDIT_FAILED: {message}"),
+                }))
+            }
+            ToolOutcome::Err(err) => {
+                self.commit_transition(
+                    store,
+                    &claim,
+                    &state,
+                    fencing,
+                    AgentTransition::ToolFailed {
+                        tool_call_key,
+                        code: "TOOL_FAILED".into(),
+                        message: err.to_string(),
+                    },
+                    events,
+                )
+                .await?;
+                Ok(None)
             }
         }
     }

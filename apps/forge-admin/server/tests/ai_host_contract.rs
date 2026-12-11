@@ -25,6 +25,7 @@ fn ai_slots() -> AiAssembleSlots {
         secrets: Arc::clone(&secrets),
         store: None,
         credential_pool: Some(Arc::clone(&credential_pool)),
+    prompts: None,
     });
     AiAssembleSlots {
         secret_store: secrets,

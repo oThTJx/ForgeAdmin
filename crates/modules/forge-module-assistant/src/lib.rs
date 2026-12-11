@@ -5,8 +5,11 @@
 mod audit_adapter;
 mod catalog;
 mod config;
+mod cost_lookup;
 mod http;
+mod jobs;
 mod menus;
+mod metrics_telemetry;
 mod migrations;
 mod recovery;
 mod runtime;
@@ -22,6 +25,8 @@ pub use http::{
     customer_routes, kb_routes, operator_routes, CustomerSessionSigner, KbGateway,
     CUSTOMER_SESSION_SECRET_ENV, PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT, PERMISSION_KB,
 };
+pub use jobs::{RetainTerminalJob, StoreRetainTerminalJob, RETENTION_JOB_NAME};
+pub use metrics_telemetry::MetricsTelemetry;
 pub use migrations::migration_fragments;
 pub use recovery::{recover_assistant_tick, recover_stale_work, RecoveryReport};
 pub use runtime::{
@@ -45,6 +50,7 @@ use std::sync::Arc;
 
 use forge_admin_runtime::{MenuContribution, MigrationContribution, PermissionContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_jobs::{JobDefinition, JobHandlerContribution};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -89,6 +95,10 @@ impl ContributedModule for AssistantModule {
             menus: MenuContribution::from_seeds(menus::menu_seeds(include_kb)),
             permissions: PermissionContribution::from_codes(menus::permission_codes(include_kb)),
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
+            jobs: JobHandlerContribution::single(
+                JobDefinition::new(jobs::RETENTION_JOB_NAME).permission(PERMISSION_CHAT),
+                Arc::new(jobs::RetainTerminalJob::new(self.runtime.clone())),
+            ),
             ..ModuleContributions::default()
         };
         if self.runtime.has_customer() {

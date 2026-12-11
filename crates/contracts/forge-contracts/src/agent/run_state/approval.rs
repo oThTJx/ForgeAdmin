@@ -23,6 +23,17 @@ pub struct ApprovalEntry {
     pub expires_at_unix: u64,
     #[serde(default)]
     pub decided_by_user_id: Option<String>,
+    /// Frozen at request/approve time for TOCTOU revalidation.
+    #[serde(default)]
+    pub schema_hash: String,
+    #[serde(default)]
+    pub policy_hash: String,
+    #[serde(default)]
+    pub arguments_hash: String,
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub decided_at_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

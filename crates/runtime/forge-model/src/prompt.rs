@@ -99,6 +99,13 @@ pub struct PromptStore {
     versions: BTreeMap<(String, String), PromptVersion>,
 }
 
+/// Hot-swappable prompt store shared by the gateway and admin plane.
+pub type SharedPromptStore = std::sync::Arc<std::sync::RwLock<PromptStore>>;
+
+pub fn shared_prompt_store() -> SharedPromptStore {
+    std::sync::Arc::new(std::sync::RwLock::new(PromptStore::new()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct PromptDefKey {
     key: String,

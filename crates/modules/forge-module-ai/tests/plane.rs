@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use forge_model::{
     EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
-    ProviderConnection, RateLimitPolicy, RouteDefinition, RouteRequirements, RouteTarget,
-    SnapshotStore,
+    ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition, RouteRequirements,
+    RouteTarget, SnapshotStore,
 };
 use forge_module_ai::AdminPlane;
 use forge_module_ai_api::{AdapterId, BillingScheme, OperationKind, RouteKey};
-use forge_secret::MemorySecretStore;
+use forge_secret::{credential_vault_ref, MemorySecretStore, SecretStore};
 
 fn plane() -> AdminPlane {
     AdminPlane::new(
@@ -67,6 +67,7 @@ fn route(key: &str, deployment_id: &str, admission: Option<&str>) -> RouteDefini
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: admission.map(str::to_string),
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     }
@@ -124,6 +125,23 @@ async fn upsert_route_rejects_unknown_admission_without_dirtying() {
 }
 
 #[tokio::test]
+async fn upsert_route_rejects_unknown_budget_without_dirtying() {
+    let plane = plane();
+    plane.upsert_connection(connection("c1")).await.unwrap();
+    plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
+
+    let mut bad = route("demo.chat", "d1", None);
+    bad.budget_policy_id = Some("missing_budget".into());
+    let err = plane.upsert_route(bad).await.unwrap_err();
+    assert!(
+        err.message().contains("unknown budget policy"),
+        "unexpected: {}",
+        err.message()
+    );
+    assert!(plane.list_routes().is_empty());
+}
+
+#[tokio::test]
 async fn delete_deployment_rejects_when_route_references() {
     let plane = plane();
     plane.upsert_connection(connection("c1")).await.unwrap();
@@ -159,6 +177,7 @@ async fn failed_republish_rolls_back_memory() {
         requirements: RouteRequirements::default(),
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: None,
         version: 1,
         tenant_id: None,
     };
@@ -190,4 +209,70 @@ async fn upsert_route_rejects_unknown_deployment_without_dirtying() {
     );
     assert!(plane.list_routes().is_empty());
     assert_eq!(plane.list_connections().len(), 1);
+}
+
+#[tokio::test]
+async fn upsert_connection_rejects_loopback_without_persisting() {
+    let plane = plane();
+    let mut bad = connection("evil");
+    bad.base_url = "http://127.0.0.1:8080".into();
+    let err = plane.upsert_connection(bad).await.unwrap_err();
+    assert_eq!(err.code(), "AI_INVALID_REQUEST");
+    assert!(plane.list_connections().is_empty());
+
+    let mut hex = connection("hex");
+    hex.base_url = "http://0x7f000001".into();
+    assert!(plane.upsert_connection(hex).await.is_err());
+    assert!(plane.list_connections().is_empty());
+}
+
+#[tokio::test]
+async fn delete_credential_removes_vault_secret() {
+    let secrets = Arc::new(MemorySecretStore::default());
+    let plane = AdminPlane::new(
+        SnapshotStore::empty(),
+        Arc::clone(&secrets) as Arc<dyn SecretStore>,
+    );
+    plane.upsert_connection(connection("c1")).await.unwrap();
+    let cred_id = "cred_1";
+    plane
+        .upsert_credential(
+            ProviderCredential {
+                id: cred_id.into(),
+                connection_id: "c1".into(),
+                label: "primary".into(),
+                secret_ref: credential_vault_ref("ignored-client-path"),
+                priority: 1,
+                weight: 1,
+                enabled: true,
+                limits: Default::default(),
+            },
+            Some("sk-old-secret".into()),
+        )
+        .await
+        .unwrap();
+    let vault_ref = credential_vault_ref(cred_id);
+    assert!(secrets.resolve(&vault_ref).await.is_ok());
+
+    plane.delete_credential("c1", cred_id).await.unwrap();
+    assert!(secrets.resolve(&vault_ref).await.is_err());
+
+    // Recreate same id without a secret value must fail — old vault entry is gone.
+    let err = plane
+        .upsert_credential(
+            ProviderCredential {
+                id: cred_id.into(),
+                connection_id: "c1".into(),
+                label: "primary".into(),
+                secret_ref: credential_vault_ref(cred_id),
+                priority: 1,
+                weight: 1,
+                enabled: true,
+                limits: Default::default(),
+            },
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "AI_CREDENTIAL_MISSING");
 }

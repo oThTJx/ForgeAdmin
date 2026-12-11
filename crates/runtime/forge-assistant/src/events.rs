@@ -28,6 +28,77 @@ pub fn tool_summary(origin: &ToolOrigin) -> String {
     }
 }
 
+/// Sanitize tool output for durable events: citations + summary, no debug/raw bodies.
+pub fn project_tool_result_payload(output: serde_json::Value) -> serde_json::Value {
+    use serde_json::{json, Value};
+    let obj = output.as_object();
+    let tool = obj
+        .and_then(|o| o.get("tool"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("tool")
+        .to_string();
+    let failed = obj
+        .map(|o| {
+            o.get("status")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| s == "failed" || s == "error")
+                || o.contains_key("error")
+                || o.contains_key("error_code")
+        })
+        .unwrap_or(false);
+    let status = if failed { "failed" } else { "ok" };
+    let summary = obj
+        .and_then(|o| o.get("summary"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or_else(|| {
+            obj.and_then(|o| o.get("error"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| {
+            if failed {
+                "tool failed".into()
+            } else {
+                "ok".into()
+            }
+        });
+    let citations = obj
+        .and_then(|o| o.get("citations"))
+        .cloned()
+        .or_else(|| {
+            obj.and_then(|o| o.get("hits")).and_then(|hits| {
+                let arr = hits.as_array()?;
+                let mapped: Vec<Value> = arr
+                    .iter()
+                    .filter_map(|hit| {
+                        let h = hit.as_object()?;
+                        Some(json!({
+                            "path": h.get("path")?,
+                            "version": h.get("version").cloned().unwrap_or(Value::String(String::new())),
+                            "heading": h.get("heading").cloned().unwrap_or(Value::Null),
+                            "char_offset": h.get("char_offset").cloned().unwrap_or(json!(0)),
+                            "snippet": h.get("snippet").cloned().unwrap_or(Value::String(String::new())),
+                        }))
+                    })
+                    .collect();
+                Some(Value::Array(mapped))
+            })
+        })
+        .unwrap_or_else(|| Value::Array(vec![]));
+    let citations = if failed {
+        Value::Array(vec![])
+    } else {
+        citations
+    };
+    json!({
+        "tool": tool,
+        "status": status,
+        "summary": summary,
+        "citations": citations,
+    })
+}
+
 /// Project a driver-facing event into the durable assistant event kind.
 pub fn project_event(event: AgentStreamEvent) -> AssistantRunEventKind {
     match event {
@@ -58,7 +129,7 @@ pub fn project_event(event: AgentStreamEvent) -> AssistantRunEventKind {
             output,
         } => AssistantRunEventKind::ToolResult {
             tool_call_key: tool_call_key.as_str().to_string(),
-            output,
+            output: project_tool_result_payload(output),
         },
         AgentStreamEvent::ApprovalRequired {
             tool_call_key,
@@ -86,6 +157,9 @@ pub fn project_event(event: AgentStreamEvent) -> AssistantRunEventKind {
     }
 }
 
+/// Optional post-append SLO observer (best-effort; never fails the emit).
+pub type EventAppendObserver = Arc<dyn Fn(&str, &AssistantRunEventKind) + Send + Sync>;
+
 /// Persists each event before returning; live readers poll the event table.
 pub struct StoreEventSink {
     store: Arc<dyn AssistantAgentStore>,
@@ -94,6 +168,7 @@ pub struct StoreEventSink {
     scope_key: String,
     actor_user_id: String,
     conversation_id: String,
+    on_appended: Option<EventAppendObserver>,
 }
 
 impl StoreEventSink {
@@ -112,7 +187,13 @@ impl StoreEventSink {
             scope_key: scope_key.into(),
             actor_user_id: actor_user_id.into(),
             conversation_id: conversation_id.into(),
+            on_appended: None,
         }
+    }
+
+    pub fn with_observer(mut self, on_appended: EventAppendObserver) -> Self {
+        self.on_appended = Some(on_appended);
+        self
     }
 }
 
@@ -123,6 +204,7 @@ impl AgentEventSink for StoreEventSink {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AgentContractResult<()>> + Send + 'a>>
     {
         Box::pin(async move {
+            let kind = project_event(event);
             let event = AssistantRunEvent {
                 run_id: self.run_id.clone(),
                 tenant: self.tenant.clone(),
@@ -130,13 +212,19 @@ impl AgentEventSink for StoreEventSink {
                 actor_user_id: self.actor_user_id.clone(),
                 conversation_id: self.conversation_id.clone(),
                 seq: 0, // ignored; store allocates
-                kind: project_event(event),
+                kind: kind.clone(),
                 at_unix: now_unix(),
             };
             self.store
                 .append_event(event)
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?;
+            // Record after persist — never before; never fail the turn.
+            if let Some(obs) = &self.on_appended {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    obs(&self.run_id, &kind);
+                }));
+            }
             Ok(())
         })
     }

@@ -72,6 +72,9 @@ write compensates by deleting the new credential row.
 - Draft → publish → immutable version.
 - Invocation stores prompt key, version, and content hash.
 - Missing required template variables fail before provider I/O.
+- **Phase 0:** a route with a prompt binding fails closed
+  (AI_PROMPT_VALIDATION_FAILED) before admission or provider I/O.
+  Phase 1 adds prompt injection into the request pipeline.
 
 ## Streaming / realtime / media (V1 honesty)
 
@@ -92,6 +95,10 @@ Missing pricing or usage units fail closed (`AI_UNPRICED_OPERATION`).
 
 ## Observability and retention
 
+- Assistant SLO series (`forge_assistant_*`) scrape with the host `/metrics`
+  registry — see [`DASHBOARDS.md`](DASHBOARDS.md). Cost micros
+  (`forge_assistant_cost_micros_total`) increment only when the invocation
+  ledger returns a known amount; **unknown cost is excluded, never zero**.
 - Invocation + ordered Attempts (credential id without secret, admission
   decision, `rate_delayed_ms`, redacted errors).
 - `outcome_unknown` blocks unsafe replay.
@@ -116,6 +123,7 @@ Missing pricing or usage units fail closed (`AI_UNPRICED_OPERATION`).
 node scripts/model-conformance/run.mjs --dry-run
 node scripts/model-conformance/run.mjs --status
 node scripts/model-eval/run.mjs --dry-run
+node scripts/ai-eval/run-assistant-eval.mjs --fail-on-regression
 cargo test -p forge-admin-server --features module-ai --test ai_strip_matrix --test ai_e2e
 ```
 

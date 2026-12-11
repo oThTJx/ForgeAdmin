@@ -720,11 +720,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let gateway = shared_ai_gateway.clone().ok_or_else(|| {
             "forge.module.assistant requires SharedAiGateway before initialize".to_string()
         })?;
+        let invocations = ai_runtime
+            .as_ref()
+            .map(|rt| Arc::clone(&rt.invocations));
         slot.initialize(
             &db,
             gateway as Arc<dyn forge_module_ai_api::AiGateway>,
             &modules.capability_catalog,
             audit.clone(),
+            invocations,
         )
         .await
         .map_err(|e| format!("assistant runtime initialize: {e}"))?;

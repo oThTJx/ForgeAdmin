@@ -116,6 +116,7 @@ async fn image_generation_and_edit_normalize_assets() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -175,6 +176,7 @@ async fn speech_and_tts_record_usage() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -204,6 +206,7 @@ async fn speech_and_tts_record_usage() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: Default::default(),
         })
         .await
@@ -246,6 +249,7 @@ async fn video_accepted_poll_completed_and_cancel() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: AdapterCallMeta {
                 invocation_id: Some("inv-1"),
                 tenant_id: Some("t1"),
@@ -273,6 +277,7 @@ async fn video_accepted_poll_completed_and_cancel() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: AdapterCallMeta {
                 invocation_id: Some("inv-2"),
                 tenant_id: Some("t1"),
@@ -314,6 +319,7 @@ async fn poll_rejects_foreign_tenant_or_route() {
             credential: &credential,
             request: &request,
             deadline: None,
+            params: &forge_model::EMPTY_PARAMETER_OVERRIDES,
             meta: AdapterCallMeta {
                 invocation_id: Some("inv-1"),
                 tenant_id: Some("t1"),
