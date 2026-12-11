@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use forge_model::{
     settle_cost, AdapterCall, AdapterOutcome, AdapterRegistry, AdmissionController,
-    AdmissionDecision, ConformanceState, ControlPlaneCandidate, CredentialLimits, CredentialPool,
-    EndpointBinding, HttpMethod, InMemoryAdmissionController, MemoryBudgetLedger,
-    MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment, ModelGatewayBuilder,
-    OperationCapabilities, ParameterOverrides, ProviderAdapter, ProviderConnection,
-    ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog, RouteDefinition,
-    RouteRequirements, RouteTarget, SnapshotStore,
+    AdmissionDecision, BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate,
+    CredentialLimits, CredentialPool, EndpointBinding, HttpMethod, InMemoryAdmissionController,
+    MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment,
+    ModelGatewayBuilder, OperationCapabilities, ParameterOverrides, ProviderAdapter,
+    ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog,
+    RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
     error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
@@ -234,6 +234,7 @@ fn route(key: &str, targets: &[&str], tools: bool, operation: OperationKind) -> 
         },
         params: ParameterOverrides::default(),
         admission: None,
+        budget_policy_id: Some("test_budget".into()),
         version: 3,
         tenant_id: None,
     }
@@ -287,6 +288,17 @@ async fn build_harness(
     for r in routes {
         candidate.routes.insert_global(r);
     }
+    candidate.budget_policies.by_id.insert(
+        "test_budget".into(),
+        BudgetPolicyRecord {
+            id: "test_budget".into(),
+            version: 1,
+            tenant_id: None,
+            route: None,
+            budget_micros: 1_000_000_000,
+            alert_threshold_bps: None,
+        },
+    );
     let snap = store.build_and_publish(candidate).unwrap();
 
     let invocations = MemoryInvocationSink::shared();
