@@ -8,7 +8,6 @@ use forge_module_messaging_api::{
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use uuid::Uuid;
 
 /// Ledger fragment 8 — template registry.
 pub const SCHEMA_SQL_V8: &str = r#"
@@ -32,6 +31,70 @@ CREATE TABLE IF NOT EXISTS messaging_templates (
     UNIQUE (template_key, channel, locale)
 );
 "#;
+
+fn sql_lit(raw: &str) -> String {
+    format!("'{}'", raw.replace('\'', "''"))
+}
+
+fn sql_json(value: &serde_json::Value) -> String {
+    format!("{}::jsonb", sql_lit(&value.to_string()))
+}
+
+/// Ledger fragment 10 — Admin CRUD defaults + idempotent built-in template seed.
+pub fn schema_sql_v10() -> String {
+    let mut sql = String::from(
+        r#"
+ALTER TABLE messaging_templates
+  ALTER COLUMN created_at SET DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT),
+  ALTER COLUMN updated_at SET DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT);
+"#,
+    );
+    for row in seed_templates() {
+        let subject = row
+            .subject
+            .as_deref()
+            .map(sql_lit)
+            .unwrap_or_else(|| "NULL".into());
+        let html = row
+            .html_body
+            .as_deref()
+            .map(sql_lit)
+            .unwrap_or_else(|| "NULL".into());
+        let variables = sql_json(&json!(row.variables));
+        let sms_mapping = row
+            .sms_mapping
+            .as_ref()
+            .and_then(|m| serde_json::to_value(m).ok())
+            .map(|v| sql_json(&v))
+            .unwrap_or_else(|| "NULL".into());
+        sql.push_str(&format!(
+            r#"
+INSERT INTO messaging_templates
+  (id, template_key, channel, locale, category, intent, subject, text_body,
+   html_body, variables, sms_mapping, enabled, version, updated_at, created_at)
+VALUES (
+  {id}, {key}, {channel}, {locale}, {category}, {intent}, {subject}, {text},
+  {html}, {variables}, {sms_mapping}, {enabled}, 1,
+  EXTRACT(EPOCH FROM NOW())::BIGINT, EXTRACT(EPOCH FROM NOW())::BIGINT
+)
+ON CONFLICT (template_key, channel, locale) DO NOTHING;
+"#,
+            id = sql_lit(&row.id),
+            key = sql_lit(&row.template_key),
+            channel = sql_lit(row.channel.as_str()),
+            locale = sql_lit(row.locale.as_str()),
+            category = sql_lit(row.category.as_str()),
+            intent = sql_lit(row.intent.as_str()),
+            subject = subject,
+            text = sql_lit(&row.text_body),
+            html = html,
+            variables = variables,
+            sms_mapping = sms_mapping,
+            enabled = if row.enabled { "TRUE" } else { "FALSE" },
+        ));
+    }
+    sql
+}
 
 pub type TemplateStoreFuture<'a, T> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, String>> + Send + 'a>>;
@@ -161,16 +224,24 @@ pub fn validate_template(template: &MessageTemplate) -> Result<(), ApiError> {
                 "marketing SMS templates require sms_mapping".into(),
             ));
         };
-        if mapping.opt_out.is_none() {
-            return Err(ApiError::Invalid(
-                "marketing SMS mapping requires opt_out (Link or CarrierKeyword)".into(),
-            ));
-        }
-        if let Some(SmsOptOut::Link { param_key }) = &mapping.opt_out {
-            if param_key.trim().is_empty() {
+        match &mapping.opt_out {
+            None => {
                 return Err(ApiError::Invalid(
-                    "marketing SMS Link opt_out requires param_key".into(),
+                    "marketing SMS mapping requires opt_out (Link)".into(),
                 ));
+            }
+            Some(SmsOptOut::CarrierKeyword) => {
+                return Err(ApiError::Invalid(
+                    "CarrierKeyword SMS opt-out is not supported yet (product gap); use Link"
+                        .into(),
+                ));
+            }
+            Some(SmsOptOut::Link { param_key }) => {
+                if param_key.trim().is_empty() {
+                    return Err(ApiError::Invalid(
+                        "marketing SMS Link opt_out requires param_key".into(),
+                    ));
+                }
             }
         }
     }
@@ -351,7 +422,7 @@ fn tpl(
     variables: &[&str],
 ) -> MessageTemplate {
     MessageTemplate {
-        id: Uuid::new_v4().to_string(),
+        id: format!("tpl:{key}:{}:{}", channel.as_str(), locale.as_str()),
         template_key: key.into(),
         channel,
         locale,
@@ -460,10 +531,27 @@ pub fn require_sms_mapping(
             "SMS template requires provider mapping".into(),
         ));
     };
-    if intent.is_marketing() && mapping.opt_out.is_none() {
-        return Err(ApiError::Invalid(
-            "marketing SMS mapping requires opt_out (Link or CarrierKeyword)".into(),
-        ));
+    if intent.is_marketing() {
+        match &mapping.opt_out {
+            None => {
+                return Err(ApiError::Invalid(
+                    "marketing SMS mapping requires opt_out (Link)".into(),
+                ));
+            }
+            Some(SmsOptOut::CarrierKeyword) => {
+                return Err(ApiError::Invalid(
+                    "CarrierKeyword SMS opt-out is not supported yet (product gap); use Link"
+                        .into(),
+                ));
+            }
+            Some(SmsOptOut::Link { param_key }) => {
+                if param_key.trim().is_empty() {
+                    return Err(ApiError::Invalid(
+                        "marketing SMS Link opt_out requires param_key".into(),
+                    ));
+                }
+            }
+        }
     }
     Ok(mapping)
 }

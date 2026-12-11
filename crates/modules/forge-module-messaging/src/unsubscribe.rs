@@ -234,18 +234,38 @@ impl MessagingPolicy {
         Ok(Decision::Deliver)
     }
 
-    pub fn require_signer_for_marketing_email(
+    /// Marketing email and marketing SMS Link opt-out both need a configured
+    /// unsubscribe signer (`FORGE_MESSAGING_UNSUBSCRIBE_KEY` + `FORGE_PUBLIC_URL`).
+    pub fn require_signer_for_marketing(
         &self,
         channels: &[Channel],
         intent: MessageIntent,
     ) -> Result<(), String> {
-        if intent.is_marketing() && channels.contains(&Channel::Email) && self.signer.is_none() {
+        if !intent.is_marketing() || self.signer.is_some() {
+            return Ok(());
+        }
+        if channels.contains(&Channel::Email) {
             return Err(
                 "marketing email requires FORGE_MESSAGING_UNSUBSCRIBE_KEY and FORGE_PUBLIC_URL"
                     .into(),
             );
         }
+        if channels.contains(&Channel::Sms) {
+            return Err(
+                "marketing SMS Link opt-out requires FORGE_MESSAGING_UNSUBSCRIBE_KEY and FORGE_PUBLIC_URL"
+                    .into(),
+            );
+        }
         Ok(())
+    }
+
+    /// Deprecated name — prefer [`Self::require_signer_for_marketing`].
+    pub fn require_signer_for_marketing_email(
+        &self,
+        channels: &[Channel],
+        intent: MessageIntent,
+    ) -> Result<(), String> {
+        self.require_signer_for_marketing(channels, intent)
     }
 }
 

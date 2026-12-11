@@ -44,7 +44,7 @@ pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
 pub use templates::{
     campaign_email_payload, campaign_email_payload_async, rendered_email_json, rendered_sms_json,
-    require_sms_mapping, seed_templates, sms_delivery_params, validate_template,
+    require_sms_mapping, schema_sql_v10, seed_templates, sms_delivery_params, validate_template,
     MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
 };
 pub use routes::{
@@ -180,6 +180,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(7, "messaging-idempotency-backfill", SCHEMA_SQL_V7),
         MigrationFragment::new(8, "messaging-templates", SCHEMA_SQL_V8),
         MigrationFragment::new(9, "messaging-campaign-sms-mapping", SCHEMA_SQL_V9),
+        MigrationFragment::new(10, "messaging-templates-bootstrap", schema_sql_v10()),
     ]
 }
 

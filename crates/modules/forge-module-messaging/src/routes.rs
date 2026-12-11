@@ -441,6 +441,7 @@ async fn send_campaign(
     headers: HeaderMap,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")?;
@@ -452,6 +453,16 @@ async fn send_campaign(
         .publish_campaign(&user_ctx(&user), &key, req)
         .await
         .map_err(map_api)?;
+    let _ = audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.campaigns",
+            Some(id.clone()),
+            "send",
+            None,
+            Some(json!({ "id": id })),
+        ))
+        .await;
     Ok(Json(json!({ "data": { "id": id } })))
 }
 
@@ -460,6 +471,7 @@ async fn cancel_campaign(
     Path(id): Path<String>,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
@@ -476,6 +488,16 @@ async fn cancel_campaign(
         .cancel_campaign(&user_ctx(&user), &id)
         .await
         .map_err(map_api)?;
+    let _ = audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.campaigns",
+            Some(id.clone()),
+            "cancel",
+            Some(json!({ "id": id })),
+            Some(json!({ "status": "cancelled" })),
+        ))
+        .await;
     Ok(Json(
         json!({ "ok": true, "data": { "id": id, "status": "cancelled" } }),
     ))
@@ -792,6 +814,7 @@ fn deliveries_to_csv(rows: &[crate::campaign::DeliveryRecord]) -> String {
 async fn export_deliveries(
     user: CurrentUser,
     State(store): State<SharedCampaigns>,
+    State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Response, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
@@ -806,7 +829,22 @@ async fn export_deliveries(
         .list_deliveries(filter)
         .await
         .map_err(WebError::Internal)?;
+    let row_count = rows.len();
     let csv = deliveries_to_csv(&rows);
+    let _ = audit
+        .append(AuditEntry::new(
+            Some(user.user.id.clone()),
+            "messaging.deliveries",
+            params.get("campaign_id").cloned(),
+            "export",
+            None,
+            Some(json!({
+                "rows": row_count,
+                "campaign_id": params.get("campaign_id"),
+                "status": params.get("status"),
+            })),
+        ))
+        .await;
     let mut headers = http::HeaderMap::new();
     headers.insert(
         http::header::CONTENT_TYPE,
@@ -876,6 +914,9 @@ pub struct MessagingHttpState {
     pub email: Arc<dyn EmailTransport>,
     pub optouts: Arc<dyn OptoutStore>,
     pub test_send_limiter: Arc<TestSendLimiter>,
+    /// Extra destinations allowed for template test-send
+    /// (`FORGE_MESSAGING_TEST_SEND_ALLOW`, comma-separated, already normalized).
+    pub test_send_allow: Arc<[String]>,
 }
 
 macro_rules! msg_from_ref {
@@ -896,6 +937,7 @@ msg_from_ref!(template_store, Arc<dyn TemplateStore>);
 msg_from_ref!(email, Arc<dyn EmailTransport>);
 msg_from_ref!(optouts, Arc<dyn OptoutStore>);
 msg_from_ref!(test_send_limiter, Arc<TestSendLimiter>);
+msg_from_ref!(test_send_allow, Arc<[String]>);
 
 /// Protected messaging routes (state already applied).
 pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
@@ -924,7 +966,6 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
         .route(Method::POST, "/admin/messaging/notify")
         .route(Method::POST, "/admin/messaging/templates/{id}/preview")
         .route(Method::POST, "/admin/messaging/templates/{id}/test-send")
-        .route(Method::GET, "/admin/messaging/optouts")
         .route(
             Method::POST,
             "/admin/messaging/optouts/{user_id}/{channel}/revoke",
@@ -976,7 +1017,6 @@ pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
             "/admin/messaging/templates/{id}/test-send",
             post(test_send_template),
         )
-        .route("/admin/messaging/optouts", get(list_optouts))
         .route(
             "/admin/messaging/optouts/{user_id}/{channel}/revoke",
             post(revoke_optout),
@@ -1020,17 +1060,59 @@ async fn preview_template(
     })))
 }
 
+fn operator_self_emails(user: &CurrentUser) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in [
+        user.user.attrs.get("email"),
+        user.identity.attrs.get("email"),
+        Some(user.user.username.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Ok(normalized) =
+            forge_module_messaging_api::normalize_address(Channel::Email, raw)
+        {
+            if !out.iter().any(|e| e == &normalized) {
+                out.push(normalized);
+            }
+        }
+    }
+    out
+}
+
+fn destination_allowed_for_test_send(
+    user: &CurrentUser,
+    destination: &str,
+    allowlist: &[String],
+) -> Result<String, WebError> {
+    let normalized = forge_module_messaging_api::normalize_address(Channel::Email, destination)
+        .map_err(|_| WebError::BadRequest("invalid test-send destination".into()))?;
+    let self_ok = operator_self_emails(user)
+        .iter()
+        .any(|email| email == &normalized);
+    let allow_ok = allowlist.iter().any(|email| email == &normalized);
+    if self_ok || allow_ok {
+        Ok(normalized)
+    } else {
+        Err(WebError::BadRequest(
+            "test-send destination must be the operator email or an allowlisted address".into(),
+        ))
+    }
+}
+
 async fn test_send_template(
     user: CurrentUser,
     State(store): State<Arc<dyn TemplateStore>>,
     State(email): State<Arc<dyn EmailTransport>>,
     State(limiter): State<Arc<TestSendLimiter>>,
+    State(allowlist): State<Arc<[String]>>,
     State(audit): State<SharedAudit>,
     Path(id): Path<String>,
     Json(body): Json<TemplateTestSendIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.template.test_send")?;
-    limiter.check(&user.user.id, unix_now())?;
+    let destination = destination_allowed_for_test_send(&user, &body.destination, &allowlist)?;
     let template = store
         .get_by_id(&id)
         .await
@@ -1042,6 +1124,7 @@ async fn test_send_template(
             "test-send currently supports email templates only".into(),
         ));
     }
+    limiter.check(&user.user.id, unix_now())?;
     let rendered = render_template(&template, &body.variables).map_err(map_api)?;
     let subject = format!(
         "[TEST] {}",
@@ -1049,7 +1132,7 @@ async fn test_send_template(
     );
     email
         .send(&EmailMessage {
-            to: body.destination.clone(),
+            to: destination,
             subject,
             text: rendered.text,
             html: rendered.html,
@@ -1072,15 +1155,6 @@ async fn test_send_template(
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "ok": true })))
-}
-
-async fn list_optouts(
-    user: CurrentUser,
-    State(_optouts): State<Arc<dyn OptoutStore>>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "messaging.optout.manage")?;
-    // Listing is deferred to Admin resource work; return empty page for now.
-    Ok(Json(json!({ "data": [], "total": 0 })))
 }
 
 async fn revoke_optout(

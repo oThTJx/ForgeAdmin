@@ -383,7 +383,9 @@ pub trait SmsTransport: Send + Sync {
 pub enum SmsOptOut {
     /// Provider template carries the unsubscribe URL in this parameter.
     Link { param_key: String },
-    /// Provider/carrier keyword mechanism; no URL parameter is sent.
+    /// Provider/carrier keyword mechanism — **product gap**: wire format is kept
+    /// for forward compatibility, but outbound validation rejects it until a
+    /// real STOP/keyword webhook exists.
     CarrierKeyword,
 }
 

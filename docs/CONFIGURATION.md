@@ -155,6 +155,7 @@ authoritative; env values only seed the pre-apply default.
 | `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
 | `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | for marketing email | HMAC key for public unsubscribe tokens; loopback may mint an ephemeral key with a warning |
 | `FORGE_PUBLIC_URL` | with unsubscribe key | Absolute HTTPS origin used to build unsubscribe links |
+| `FORGE_MESSAGING_TEST_SEND_ALLOW` | No | Comma-separated emails allowed as template test-send destinations in addition to the operator's own email |
 
 Off loopback, missing key or `FORGE_PUBLIC_URL` leaves the signer unset: marketing
 email capability stays off and publish rejects that channel until both are set
@@ -294,12 +295,15 @@ through the integrations vault. Payment bindings and methods are stored by
 atomically publish it; an invalid candidate leaves the previous generation
 active.
 
-Attempt TTL is fixed at 1800s (`PAYMENT_ATTEMPT_TTL_SECS`). Order-not-found
-grace before expiry is 600s. Shared rate limits default to create 10/min per
-payer, refund 5/min per payer, webhook 6000/min per binding; limiter store
-errors fail closed (503). WeChat refund notify URL is
+Attempt TTL is the Rust constant `PAYMENT_ATTEMPT_TTL_SECS = 1800`; it is not an
+environment variable. Order-not-found grace before expiry is 600s. Shared rate
+limits are fixed at create 10/min per payer, refund 5/min per payer, webhook
+6000/min per binding; limiter store errors fail closed (503). WeChat refund
+notify URL is
 `{FORGE_PUBLIC_URL}/webhooks/payment/wechat/{binding_public_id}/refund`.
+`FORGE_PUBLIC_URL` is mandatory before enabling WeChat refunds: provider
+validation rejects a relative notify URL.
 Admin health is `GET /admin/payment-health`; CSV export is
 `GET /admin/payment-report?from=YYYY-MM-DD&to=YYYY-MM-DD` (≤31 days). Health
-thresholds: pending >35m, unknown >15m, refund pending >30m, notifications in
-the last hour.
+thresholds: pending >35m, unknown >15m, refund submitting/pending/unknown
+>30m, notifications in the last hour.

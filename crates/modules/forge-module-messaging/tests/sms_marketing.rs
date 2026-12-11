@@ -318,6 +318,13 @@ async fn marketing_sms_requires_mapping_and_optout_mode() {
         Some(mapping(Some(SmsOptOut::CarrierKeyword))),
     ))
     .await;
+    h.upsert(sms_template(
+        "sms.link",
+        Some(mapping(Some(SmsOptOut::Link {
+            param_key: "content".into(),
+        }))),
+    ))
+    .await;
 
     assert!(h
         .send_sms(no_mapping())
@@ -331,8 +338,14 @@ async fn marketing_sms_requires_mapping_and_optout_mode() {
         .unwrap_err()
         .to_string()
         .contains("opt_out"));
+    assert!(h
+        .send_sms(valid_keyword())
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("product gap"));
 
-    let id = h.send_sms(valid_keyword()).await.unwrap();
+    let id = h.send_sms(valid_link()).await.unwrap();
     h.run_all(&id).await;
     let row = h.row_by_campaign(&id).await;
     assert_eq!(
@@ -340,10 +353,6 @@ async fn marketing_sms_requires_mapping_and_optout_mode() {
         "error={:?} class={:?} address={:?} payload={:?}",
         row.error, row.error_class, row.address, row.payload_json
     );
-    assert!(h
-        .last_params()
-        .iter()
-        .all(|(_, v)| !v.contains("http")));
 }
 
 #[tokio::test]

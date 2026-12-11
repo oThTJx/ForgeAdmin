@@ -1692,7 +1692,7 @@ impl MessagePublisher for MessagingService {
                 self.validate_campaign_email(&channels, intent).await?;
                 if let Some(policy) = &self.policy {
                     policy
-                        .require_signer_for_marketing_email(&channels, intent)
+                        .require_signer_for_marketing(&channels, intent)
                         .map_err(ApiError::Invalid)?;
                     let now = policy.clock();
                     if intent.is_marketing()
@@ -2078,13 +2078,16 @@ impl MessagePublisher for MessagingService {
                         && t.sms_mapping.is_some()
                 });
             let sms_mkt = sms_sender.configured
+                && has_signer
                 && templates.iter().any(|t| {
                     t.enabled
                         && t.channel == Channel::Sms
                         && t.intent == MessageIntent::Marketing
-                        && t.sms_mapping
-                            .as_ref()
-                            .is_some_and(|m| m.opt_out.is_some())
+                        && matches!(
+                            t.sms_mapping.as_ref().and_then(|m| m.opt_out.as_ref()),
+                            Some(forge_module_messaging_api::SmsOptOut::Link { param_key })
+                                if !param_key.trim().is_empty()
+                        )
                 });
             Ok(ChannelCapabilities {
                 in_app: ChannelCapabilities::default().in_app,

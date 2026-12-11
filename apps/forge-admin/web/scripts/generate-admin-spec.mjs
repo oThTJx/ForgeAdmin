@@ -209,6 +209,7 @@ const RESOURCE_COMPONENT_MAP = {
   "messaging.inbox": "ops.messaging.inbox",
   "messaging.campaigns": "ops.messaging.campaigns",
   "messaging.deliveries": "ops.messaging.deliveries",
+  "messaging.templates": "ops.messaging.templates",
 };
 
 const SHELL_KEYS = [
@@ -243,6 +244,7 @@ const SHELL_KEYS = [
   "ops.messaging.inbox",
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
+  "ops.messaging.templates",
   "ops.assistant",
   "ops.kb",
   "ops.runs",

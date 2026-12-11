@@ -292,17 +292,6 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::GET,
-            "/admin/messaging/optouts",
-            protected(
-                "listMessagingOptouts",
-                "List messaging opt-outs",
-                "messaging",
-                "messaging.optout.manage",
-            )
-            .json_response("200", "ListEnvelope"),
-        )
-        .operation(
             Method::POST,
             "/admin/messaging/optouts/{user_id}/{channel}/revoke",
             protected(

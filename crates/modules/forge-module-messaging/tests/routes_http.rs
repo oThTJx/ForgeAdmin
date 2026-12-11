@@ -20,6 +20,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 fn user_with(perms: &[&str]) -> CurrentUser {
+    let mut attrs = AttrMap::new();
+    attrs.insert("email", "ops@example.com");
     CurrentUser {
         session_id: "s1".into(),
         user: UserAccount {
@@ -30,14 +32,14 @@ fn user_with(perms: &[&str]) -> CurrentUser {
             permissions: perms.iter().map(|s| (*s).to_string()).collect(),
             perm_version: 1,
             deleted: false,
-            attrs: AttrMap::new(),
+            attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "en-US".into(),
         },
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
-            attrs: AttrMap::new(),
+            attrs,
             perm_version: 1,
         },
     }
@@ -96,6 +98,7 @@ fn harness() -> Harness {
         email: Arc::new(support::TestEmailTransport),
         optouts: Arc::new(MemoryOptoutStore::new()),
         test_send_limiter: Arc::new(TestSendLimiter::new()),
+        test_send_allow: Arc::from(vec!["ops@example.com".to_string()]),
     };
     let router = messaging_protected_routes(state).router;
     Harness {
@@ -490,6 +493,22 @@ async fn preview_and_test_send_are_gated() {
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
 
     let sender = user_with(&["messaging.template.test_send"]);
+    let denied_dest = h
+        .router
+        .clone()
+        .oneshot(request(
+            "POST",
+            &send_uri,
+            Some(&sender),
+            json!({
+                "destination": "stranger@example.com",
+                "variables": vars["variables"],
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied_dest.status(), StatusCode::BAD_REQUEST);
+
     for _ in 0..5 {
         let res = h
             .router

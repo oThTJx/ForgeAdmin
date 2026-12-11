@@ -106,6 +106,9 @@ pub struct AppConfig {
     pub verification_pepper: Option<String>,
     /// Marketing unsubscribe HMAC key (`FORGE_MESSAGING_UNSUBSCRIBE_KEY`).
     pub messaging_unsubscribe_key: Option<String>,
+    /// Extra destinations allowed for template test-send
+    /// (`FORGE_MESSAGING_TEST_SEND_ALLOW`, comma-separated emails).
+    pub messaging_test_send_allow: Vec<String>,
     /// Explicit CORS origins for C-end browsers (`FORGE_MEMBER_CORS_ORIGINS`, comma-separated).
     pub member_cors_origins: Vec<String>,
     /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
@@ -321,6 +324,11 @@ impl AppConfig {
         let integrations_pepper = optional_env_secret("FORGE_INTEGRATIONS_PEPPER");
         let verification_pepper = optional_env_secret("FORGE_VERIFICATION_PEPPER");
         let messaging_unsubscribe_key = optional_env_secret("FORGE_MESSAGING_UNSUBSCRIBE_KEY");
+        let messaging_test_send_allow = parse_messaging_test_send_allow(
+            std::env::var("FORGE_MESSAGING_TEST_SEND_ALLOW")
+                .ok()
+                .as_deref(),
+        );
         let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
         let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
@@ -371,6 +379,7 @@ impl AppConfig {
             integrations_pepper,
             verification_pepper,
             messaging_unsubscribe_key,
+            messaging_test_send_allow,
             member_cors_origins,
             webauthn_rp_id,
             webauthn_origin,
@@ -421,6 +430,7 @@ impl AppConfig {
             integrations_pepper: None,
             verification_pepper: None,
             messaging_unsubscribe_key: None,
+            messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
@@ -567,6 +577,32 @@ pub fn default_tenant_unscoped_allow() -> Vec<String> {
         "task.".into(),
         "integrations.".into(),
     ]
+}
+
+/// Parse `FORGE_MESSAGING_TEST_SEND_ALLOW` into normalized email destinations.
+pub fn parse_messaging_test_send_allow(raw: Option<&str>) -> Vec<String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(normalized) =
+            forge_module_messaging_api::normalize_address(
+                forge_module_messaging_api::Channel::Email,
+                trimmed,
+            )
+        else {
+            continue;
+        };
+        if !out.iter().any(|e| e == &normalized) {
+            out.push(normalized);
+        }
+    }
+    out
 }
 
 /// Merge builtins with comma-separated `FORGE_TENANT_UNSCOPED_ALLOW` entries
@@ -740,6 +776,7 @@ mod tests {
             integrations_pepper: None,
             verification_pepper: None,
             messaging_unsubscribe_key: None,
+            messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,

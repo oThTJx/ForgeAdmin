@@ -850,6 +850,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 email: email_driver.clone(),
                 optouts: messaging_runtime.optouts.clone(),
                 test_send_limiter: Arc::new(forge_module_messaging::TestSendLimiter::new()),
+                test_send_allow: Arc::from(config.messaging_test_send_allow.clone()),
             }
         });
     let integrations_http =

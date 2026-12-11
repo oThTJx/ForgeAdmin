@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 46514dabc12aee16f1992311071067b2c22c7fe37d587f89aaeca2d4a924e052
+ * SHA-256: 046e5f0d5bb38b7c74e935fc53cec01981bb4bc716184629ab7104fb06231b62
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "65daefd061d40c49" as const;
-export const ADMIN_SCHEMA_SHA256 = "46514dabc12aee16f1992311071067b2c22c7fe37d587f89aaeca2d4a924e052" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "29334c37ecb10e87" as const;
+export const ADMIN_SCHEMA_SHA256 = "046e5f0d5bb38b7c74e935fc53cec01981bb4bc716184629ab7104fb06231b62" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -24,6 +24,7 @@ export const RESOURCE_IDS = [
   "messaging.campaigns",
   "messaging.deliveries",
   "messaging.inbox",
+  "messaging.templates",
   "opportunities",
   "orders",
   "products",
@@ -43,7 +44,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "contacts" | "customers" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "contacts" | "customers" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -211,6 +212,40 @@ export type MessagingInboxInput = {
     category?: string;
     level?: string;
     title: string;
+};
+
+export type MessagingTemplatesRow = {
+    category: string;
+    channel: string;
+    created_at?: number;
+    enabled?: boolean;
+    html_body?: string;
+    id: string;
+    intent: string;
+    locale: string;
+    sms_mapping?: unknown;
+    subject?: string;
+    template_key: string;
+    text_body: string;
+    updated_at?: number;
+    updated_by?: string;
+    variables?: unknown;
+    version?: number;
+};
+
+export type MessagingTemplatesInput = {
+    category: string;
+    channel: string;
+    enabled?: boolean;
+    html_body?: string;
+    intent: string;
+    locale: string;
+    sms_mapping?: unknown;
+    subject?: string;
+    template_key: string;
+    text_body: string;
+    variables?: unknown;
+    version?: number;
 };
 
 export type OpportunitiesRow = {
@@ -662,6 +697,14 @@ export type ResourceTypeMap = {
     actions: never;
     componentKeys: never;
   };
+  "messaging.templates": {
+    id: "messaging.templates";
+    row: MessagingTemplatesRow;
+    input: MessagingTemplatesInput;
+    fields: "category" | "channel" | "created_at" | "enabled" | "html_body" | "id" | "intent" | "locale" | "sms_mapping" | "subject" | "template_key" | "text_body" | "updated_at" | "updated_by" | "variables" | "version";
+    actions: "create" | "delete" | "update";
+    componentKeys: never;
+  };
   "opportunities": {
     id: "opportunities";
     row: OpportunitiesRow;
@@ -815,6 +858,7 @@ export const RESOURCES = {
   "messaging.campaigns": {"id":"messaging.campaigns","accessPermission":"messaging.campaign.read","ownerId":"forge.module.messaging","fields":["id","status","title"],"actions":[],"componentKeys":[]} as const,
   "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["address","attempts","campaign_id","channel","error","id","status","user_id"],"actions":[],"componentKeys":[]} as const,
   "messaging.inbox": {"id":"messaging.inbox","accessPermission":"messaging.inbox.read","ownerId":"forge.module.messaging","fields":["body","category","id","level","title"],"actions":[],"componentKeys":[]} as const,
+  "messaging.templates": {"id":"messaging.templates","accessPermission":"messaging.template.read","ownerId":"forge.module.messaging","fields":["category","channel","created_at","enabled","html_body","id","intent","locale","sms_mapping","subject","template_key","text_body","updated_at","updated_by","variables","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["amount_minor","currency","deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
   "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,

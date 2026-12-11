@@ -35,7 +35,19 @@ ALTER TABLE messaging_suppressions
     ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'admin';
 DELETE FROM messaging_suppressions a USING messaging_suppressions b
 WHERE a.channel = b.channel
-  AND lower(a.address) = lower(b.address)
+  AND (
+    CASE
+      WHEN a.channel = 'email' THEN lower(trim(a.address))
+      WHEN a.channel = 'sms' THEN regexp_replace(a.address, '[^0-9+]', '', 'g')
+      ELSE a.address
+    END
+  ) = (
+    CASE
+      WHEN b.channel = 'email' THEN lower(trim(b.address))
+      WHEN b.channel = 'sms' THEN regexp_replace(b.address, '[^0-9+]', '', 'g')
+      ELSE b.address
+    END
+  )
   AND (a.created_at < b.created_at OR (a.created_at = b.created_at AND a.id < b.id));
 UPDATE messaging_suppressions
 SET address = CASE

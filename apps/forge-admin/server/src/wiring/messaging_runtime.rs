@@ -54,7 +54,7 @@ impl MessagingRuntime {
 /// - Both key + public URL → live signer.
 /// - Loopback with either missing → ephemeral signer + warning (dev only).
 /// - Non-loopback with either missing → `None` (marketing email stays unavailable;
-///   publish / capability fail closed via `require_signer_for_marketing_email`).
+///   publish / capability fail closed via `require_signer_for_marketing`).
 pub fn resolve_unsubscribe_signer(
     key: Option<&str>,
     public_url: Option<&str>,
