@@ -15,6 +15,7 @@ fn smtp_catalog_exposes_structured_field_metadata() {
         field.key == "tls" && field.control == "select" && field.options == &["starttls", "ssl"]
     }));
     assert!(smtp.fields.iter().any(|field| field.key == "reply_to"));
+    assert!(smtp.fields.iter().any(|field| field.key == "from_name"));
     assert!(smtp
         .fields
         .iter()

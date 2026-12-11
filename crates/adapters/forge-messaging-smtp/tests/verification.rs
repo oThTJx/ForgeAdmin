@@ -1,5 +1,74 @@
 use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
+use forge_module_messaging_api::{
+    EmailMessage, ListUnsubscribe, SendErrorClass,
+};
 use std::time::Duration;
+
+fn transport() -> SmtpEmailTransport {
+    let config = SmtpConfig {
+        host: "smtp.example.com".into(),
+        port: 587,
+        username: None,
+        password: None,
+        from: "noreply@example.com".into(),
+        from_name: Some("Forge".into()),
+        tls: SmtpTls::StartTls,
+        reply_to: None,
+        connection_timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(20),
+    };
+    SmtpEmailTransport::try_new(&config).unwrap()
+}
+
+fn base() -> EmailMessage {
+    EmailMessage {
+        to: "member@example.com".into(),
+        subject: "Code".into(),
+        text: "Code 123456".into(),
+        html: None,
+        reply_to: None,
+        list_unsubscribe: None,
+        auto_submitted: false,
+        message_id: None,
+    }
+}
+
+#[test]
+fn multipart_with_one_click_unsubscribe() {
+    let m = EmailMessage {
+        to: "member@example.com".into(),
+        subject: "Code".into(),
+        text: "Code 123456".into(),
+        html: Some("<p>123456</p>".into()),
+        reply_to: Some("support@example.com".into()),
+        list_unsubscribe: Some(ListUnsubscribe {
+            url: "https://app.test/u/t".into(),
+            one_click: true,
+        }),
+        auto_submitted: true,
+        message_id: None,
+    };
+    let s = String::from_utf8(transport().build_message(&m).unwrap().formatted()).unwrap();
+    assert!(s.contains("multipart/alternative"));
+    assert!(s.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
+    assert!(s.contains("From: Forge <noreply@example.com>"));
+    assert!(s.contains("Message-ID: <"));
+    assert!(s.contains("Auto-Submitted: auto-generated"));
+    assert!(s.contains("Reply-To: support@example.com"));
+    assert!(s.contains("List-Unsubscribe: <https://app.test/u/t>"));
+}
+
+#[test]
+fn rejects_header_injection() {
+    let m = EmailMessage {
+        subject: "a\r\nBcc: x@y.z".into(),
+        ..base()
+    };
+    assert_eq!(
+        transport().build_message(&m).unwrap_err().class,
+        SendErrorClass::Permanent
+    );
+}
 
 #[test]
 fn smtp_config_has_bounded_timeouts_and_optional_reply_to() {
@@ -9,6 +78,7 @@ fn smtp_config_has_bounded_timeouts_and_optional_reply_to() {
         username: None,
         password: None,
         from: "noreply@example.com".into(),
+        from_name: None,
         tls: SmtpTls::StartTls,
         reply_to: Some("support@example.com".parse().unwrap()),
         connection_timeout: Duration::from_secs(10),
@@ -30,6 +100,7 @@ fn debug_redacts_smtp_password() {
         username: Some("user".into()),
         password: Some("smtp-password".into()),
         from: "noreply@example.com".into(),
+        from_name: Some("Forge".into()),
         tls: SmtpTls::StartTls,
         reply_to: None,
         connection_timeout: Duration::from_secs(10),

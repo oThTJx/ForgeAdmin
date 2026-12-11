@@ -163,6 +163,10 @@ const SMTP_FIELDS: &[FieldSpec] = &[
             "必须与 SMTP 服务商的发件人策略一致。",
             "Must match the SMTP provider sender policy.",
         ),
+    FieldSpec::text("from_name", "发件人显示名", "From display name", false).help(
+        "邮件 From 头的显示名；vault 值优先于 FORGE_SMTP_FROM_NAME。",
+        "Display name on the From header; vault value overrides FORGE_SMTP_FROM_NAME.",
+    ),
     FieldSpec::text(
         "connection_timeout_seconds",
         "连接超时（秒）",

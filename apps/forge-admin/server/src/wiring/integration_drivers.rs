@@ -45,12 +45,19 @@ pub async fn smtp_from_row(
         .map(str::parse)
         .transpose()
         .map_err(|error| format!("smtp.reply_to: {error}"))?;
+    let from_name = config
+        .get("from_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     Ok(SmtpConfig {
         host,
         port,
         username,
         password,
         from,
+        from_name,
         tls,
         reply_to,
         connection_timeout: Duration::from_secs(positive_timeout(
