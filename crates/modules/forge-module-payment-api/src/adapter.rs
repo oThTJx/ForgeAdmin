@@ -92,6 +92,22 @@ pub struct VerifiedSettlement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRefundNotification {
+    pub provider_event_id: String,
+    pub provider_refund_id: String,
+    pub out_refund_no: String,
+    pub out_trade_no: String,
+    pub merchant_id: String,
+    /// Refund amount in minor units (`amount.refund`).
+    pub amount_minor: i64,
+    /// Original payment total in minor units (`amount.total`).
+    pub total_amount_minor: i64,
+    pub currency: String,
+    /// SUCCESS | ABNORMAL | CLOSED
+    pub refund_status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaymentOrderRequest {
     pub out_trade_no: String,
     pub amount_minor: i64,
@@ -100,6 +116,10 @@ pub struct PaymentOrderRequest {
     pub payer_id: Option<String>,
     pub client_context: ClientContext,
     pub return_url: Option<String>,
+    /// Provider order timeout in whole minutes (Alipay `timeout_express`).
+    pub timeout_minutes: Option<u32>,
+    /// Absolute attempt expiry as Unix seconds (WeChat `time_expire`).
+    pub expires_at_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,10 +238,21 @@ pub trait PaymentNotificationVerifier: Send + Sync {
     ) -> PaymentFuture<'a, VerifiedNotification>;
 }
 
+pub trait PaymentRefundNotificationVerifier: Send + Sync {
+    fn provider(&self) -> ProviderKey;
+
+    fn verify_refund_notification<'a>(
+        &'a self,
+        context: &'a NotificationContext,
+        raw: RawNotification,
+    ) -> PaymentFuture<'a, VerifiedRefundNotification>;
+}
+
 #[derive(Clone)]
 pub struct PaymentProviderRuntime {
     pub adapters: Vec<Arc<dyn PaymentAdapter>>,
     pub verifier: Arc<dyn PaymentNotificationVerifier>,
+    pub refund_verifier: Option<Arc<dyn PaymentRefundNotificationVerifier>>,
 }
 
 pub trait PaymentProviderFactory: Send + Sync {

@@ -43,6 +43,12 @@ string_id!(PaymentAttemptId);
 string_id!(PaymentNotificationId);
 string_id!(PaymentRefundId);
 
+/// Bounded attempt lifetime in seconds (30 minutes).
+pub const PAYMENT_ATTEMPT_TTL_SECS: u64 = 1_800;
+
+/// Grace period before an `OrderNotFound` provider answer expires the attempt.
+pub const PAYMENT_ORDER_NOT_FOUND_GRACE_SECS: u64 = 600;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentScene {
@@ -397,6 +403,47 @@ pub struct PaymentAttemptView {
     pub status: PaymentAttemptStatus,
     pub provider_trade_no: Option<String>,
     pub action: Option<PaymentAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentAttemptDetail {
+    pub id: PaymentAttemptId,
+    pub method_id: PaymentMethodId,
+    pub binding_id: PaymentBindingId,
+    pub scene: PaymentScene,
+    pub application_id: String,
+    pub merchant_credential_id: String,
+    pub source: String,
+    pub payable_id: String,
+    pub out_trade_no: String,
+    pub provider_trade_no: Option<String>,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub status: PaymentAttemptStatus,
+    pub action: Option<PaymentAction>,
+    pub failure_code: Option<String>,
+    pub failure_message: Option<String>,
+    pub expires_at_unix: Option<u64>,
+    pub paid_at_unix: Option<u64>,
+    pub created_at_unix: u64,
+    pub updated_at_unix: u64,
+    pub config_version: u64,
+    pub merchant_key_version_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentRefundDetail {
+    pub id: PaymentRefundId,
+    pub attempt_id: PaymentAttemptId,
+    pub out_refund_no: String,
+    pub provider_refund_id: Option<String>,
+    pub status: PaymentRefundStatus,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub failure_code: Option<String>,
+    pub failure_message: Option<String>,
+    pub created_at_unix: u64,
+    pub updated_at_unix: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

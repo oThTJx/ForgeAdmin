@@ -6,6 +6,11 @@
 
 ### Added
 
+- Payment hardening: 30-minute attempt TTL with provider timeouts, close-then-
+  expire recovery, order-not-found grace, WeChat refund notify verify/route,
+  tenant-scoped operator refunds + Admin attempt/refund detail, shared create/
+  refund/webhook rate limits (fail closed), `/admin/payment-health` and CSV
+  report, and bounded payment domain metrics/runbooks.
 - SMS/email outbound campaign pipeline: asynchronous fan-out, idempotent
   notify keys, templated email (locale + multipart SMTP compliance headers),
   template-driven campaign SMS (`sms_mapping` / opt-out), signed public

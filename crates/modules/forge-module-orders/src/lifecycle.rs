@@ -126,7 +126,7 @@ pub async fn mark_paid_from_payment(
     if from == "paid" {
         return Ok(0);
     }
-    apply_status(
+    match apply_status(
         db,
         tenant_id,
         order_id,
@@ -136,7 +136,12 @@ pub async fn mark_paid_from_payment(
         "payment.settled",
     )
     .await
-    .map_err(|e| e.to_string())
+    {
+        Ok(updated) => Ok(updated),
+        // Concurrent status change: caller re-reads and decides Applied vs Conflict.
+        Err(AdminError::Conflict(_)) => Ok(0),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 pub struct MarkPaidAction {

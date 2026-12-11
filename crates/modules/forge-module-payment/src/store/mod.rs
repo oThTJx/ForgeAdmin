@@ -15,6 +15,15 @@ use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentRefundId, PaymentRefundStatus,
 };
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentHealth {
+    pub pending_over_35m: u64,
+    pub unknown_over_15m: u64,
+    pub refund_pending_over_30m: u64,
+    pub notifications_last_hour: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreateAttemptResult {
@@ -87,6 +96,12 @@ pub trait PaymentStore: Send + Sync {
         cutoff_unix: u64,
         limit: u64,
     ) -> Result<Vec<PaymentAttemptRecord>, String>;
+    /// Non-terminal attempts whose `expires_at` has elapsed (legacy NULL never matches).
+    async fn list_expirable_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String>;
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -113,6 +128,16 @@ pub trait PaymentStore: Send + Sync {
         attempt_id: &PaymentAttemptId,
         expected: PaymentAttemptStatus,
         next: PaymentAttemptStatus,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String>;
+    async fn terminate_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
         updated_at_unix: u64,
     ) -> Result<PaymentAttemptRecord, String>;
     async fn settle_attempt_from_query(
@@ -164,6 +189,11 @@ pub trait PaymentStore: Send + Sync {
         enqueue_event: Option<EventEnvelope>,
     ) -> Result<CreateNotificationResult, String>;
 
+    async fn get_refund_by_out_refund_no(
+        &self,
+        tenant_id: &str,
+        out_refund_no: &str,
+    ) -> Result<Option<PaymentRefundRecord>, String>;
     async fn create_refund(
         &self,
         refund: PaymentRefundRecord,
@@ -205,4 +235,26 @@ pub trait PaymentStore: Send + Sync {
     /// Prefer folding into `finish_attempt_submission` / `apply_refund_result`
     /// when the producer already holds a business write.
     async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String>;
+
+    async fn payment_health(
+        &self,
+        tenant_id: &str,
+        now_unix: u64,
+    ) -> Result<PaymentHealth, String>;
+
+    async fn list_attempts_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String>;
+
+    async fn list_refunds_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String>;
 }

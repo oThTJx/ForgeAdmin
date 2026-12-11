@@ -136,6 +136,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS payment_attempts_active_payable_idx
     WHERE status IN ('created', 'submitting', 'pending', 'unknown');
 "#;
 
+pub const PAYMENT_RATE_LIMITS_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS payment_rate_limits (
+    scope_key TEXT PRIMARY KEY,
+    window_started_at TIMESTAMPTZ NOT NULL,
+    count INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS payment_rate_limits_window_idx
+    ON payment_rate_limits (window_started_at);
+"#;
+
 pub fn payment_migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "payment-bindings", PAYMENT_BINDINGS_SQL),
@@ -144,5 +154,6 @@ pub fn payment_migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(4, "payment-notifications", PAYMENT_NOTIFICATIONS_SQL),
         MigrationFragment::new(5, "payment-refunds", PAYMENT_REFUNDS_SQL),
         MigrationFragment::new(6, "payment-active-attempts", PAYMENT_ACTIVE_ATTEMPTS_SQL),
+        MigrationFragment::new(7, "payment-rate-limits", PAYMENT_RATE_LIMITS_SQL),
     ]
 }

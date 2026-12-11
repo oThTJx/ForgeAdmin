@@ -3,8 +3,9 @@ use crate::store::{AttemptTransition, PaymentStore};
 use crate::{PaymentMethodRuntime, PaymentRuntime};
 use forge_events::EventEnvelope;
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentError, PaymentQuery, PaymentQueryResult,
-    PaymentRefundId, PaymentRefundStatus, RefundQuery,
+    PaymentAttemptId, PaymentAttemptStatus, PaymentClose, PaymentError, PaymentQuery,
+    PaymentQueryResult, PaymentRefundId, PaymentRefundStatus, PaymentStatus, RefundQuery,
+    PAYMENT_ORDER_NOT_FOUND_GRACE_SECS,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -80,7 +81,8 @@ impl PaymentReconciler {
             })?;
         validate_attempt_identity(&attempt, &method)?;
 
-        let provider = method
+        let now = self.clock.now_unix();
+        let provider = match method
             .adapter
             .query_order(
                 &method.context,
@@ -89,9 +91,91 @@ impl PaymentReconciler {
                     provider_trade_no: attempt.provider_trade_no.clone(),
                 },
             )
-            .await?;
+            .await
+        {
+            Ok(value) => value,
+            Err(PaymentError::OrderNotFound(message)) => {
+                if now.saturating_sub(attempt.created_at_unix) >= PAYMENT_ORDER_NOT_FOUND_GRACE_SECS
+                {
+                    let expired = match self
+                        .store
+                        .terminate_attempt(
+                            tenant_id,
+                            attempt_id,
+                            attempt.status,
+                            PaymentAttemptStatus::Expired,
+                            Some("PAYMENT_ORDER_NOT_FOUND"),
+                            Some(&message),
+                            now,
+                        )
+                        .await
+                    {
+                        Ok(attempt) => attempt,
+                        Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {
+                            self.converged_attempt(tenant_id, attempt_id).await?
+                        }
+                        Err(error) => return Err(PaymentError::Internal(error)),
+                    };
+                    forge_web_axum::record_domain_event("payment_reconcile", "order_not_found");
+                    forge_web_axum::record_domain_event("payment", "expired");
+                    return Ok(ReconcileResult {
+                        attempt: expired,
+                        provider_status: PaymentStatus::Unknown,
+                        trade_state: "ORDER_NOT_FOUND".into(),
+                        provider_trade_no: None,
+                    });
+                }
+                forge_web_axum::record_domain_event("payment_reconcile", "order_not_found");
+                return Err(PaymentError::OrderNotFound(message));
+            }
+            Err(error) => return Err(error),
+        };
         validate_provider_result(&attempt, &provider)?;
-        let now = self.clock.now_unix();
+        if matches!(provider.status, PaymentStatus::Pending | PaymentStatus::Unknown)
+            && attempt
+                .expires_at_unix
+                .is_some_and(|expires| now >= expires)
+        {
+            if !method.adapter.capabilities().close_order {
+                return Err(PaymentError::UnsupportedCapability(
+                    "provider cannot close an expired order".into(),
+                ));
+            }
+            method
+                .adapter
+                .close_order(
+                    &method.context,
+                    &PaymentClose {
+                        out_trade_no: attempt.out_trade_no.clone(),
+                    },
+                )
+                .await?;
+            let expired = match self
+                .store
+                .transition_attempt(
+                    tenant_id,
+                    attempt_id,
+                    attempt.status,
+                    PaymentAttemptStatus::Expired,
+                    now,
+                )
+                .await
+            {
+                Ok(attempt) => attempt,
+                Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {
+                    self.converged_attempt(tenant_id, attempt_id).await?
+                }
+                Err(error) => return Err(PaymentError::Internal(error)),
+            };
+            forge_web_axum::record_domain_event("payment_reconcile", "expired");
+            forge_web_axum::record_domain_event("payment", "expired");
+            return Ok(ReconcileResult {
+                attempt: expired,
+                provider_status: provider.status,
+                trade_state: provider.trade_state,
+                provider_trade_no: provider.provider_trade_no,
+            });
+        }
         let next = reconciliation_status(provider.status)?;
         if next == attempt.status {
             return Ok(ReconcileResult {

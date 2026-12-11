@@ -493,7 +493,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 catalog.clone(),
                 factories,
             ));
-            let service: Arc<dyn forge_module_payment_api::PaymentService> = Arc::new(
+            let rate_limiter: Arc<dyn forge_module_payment::PaymentRateLimiter> = Arc::new(
+                forge_module_payment::PgPaymentRateLimiter::new(
+                    db.clone(),
+                    Arc::new(forge_module_payment::SystemPaymentClock),
+                ),
+            );
+            let concrete = Arc::new(
                 forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
                     runtime.clone(),
@@ -501,22 +507,31 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     resolvers,
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
-                ),
+                )
+                .with_rate_limiter(rate_limiter.clone()),
             );
+            let service: Arc<dyn forge_module_payment_api::PaymentService> = concrete.clone();
+            let operator: Arc<dyn forge_module_payment_api::PaymentOperatorService> = concrete;
             let reconciler = Arc::new(forge_module_payment::PaymentReconciler::new(
                 store.clone(),
                 runtime.clone(),
             ));
-            let recovery = Arc::new(forge_module_payment::PaymentRecovery::new(
-                store.clone(),
-                shared_job_queue.clone(),
-            ));
-            let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
-                store.clone(),
-                runtime.clone(),
-                Arc::new(forge_module_payment::SystemPaymentClock),
-                Arc::new(forge_module_payment::UuidPaymentIdGenerator),
-            ));
+            let recovery = Arc::new(
+                forge_module_payment::PaymentRecovery::new(
+                    store.clone(),
+                    shared_job_queue.clone(),
+                )
+                .with_rate_limiter(rate_limiter.clone()),
+            );
+            let webhooks = Arc::new(
+                forge_module_payment::PaymentWebhookService::new(
+                    store.clone(),
+                    runtime.clone(),
+                    Arc::new(forge_module_payment::SystemPaymentClock),
+                    Arc::new(forge_module_payment::UuidPaymentIdGenerator),
+                )
+                .with_rate_limiter(rate_limiter),
+            );
             Some(forge_module_payment::PaymentAssembleSlots {
                 runtime: forge_module_payment::PaymentModuleRuntime {
                     store,
@@ -526,6 +541,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     recovery,
                     jobs: shared_job_queue.clone(),
                     service,
+                    operator,
                     webhooks,
                     payer_auth,
                     sinks,
@@ -1135,6 +1151,7 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
                 public_url.trim_end_matches('/'),
                 context.binding_public_id
             );
+            let refund_notify_url = format!("{notify_url}/refund");
             let credentials = forge_payment_wechat::WechatCredentials {
                 app_id: context.application.app_id.clone(),
                 merchant_id: context.merchant.merchant_id.clone(),
@@ -1142,6 +1159,7 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
                 private_key_pem: private_key,
                 cert_serial,
                 notify_url,
+                refund_notify_url,
                 platform_certificates,
                 platform_public_keys,
             };
@@ -1156,23 +1174,31 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
             };
             let mut adapters = Vec::new();
             let mut verifier = None;
+            let mut refund_verifier = None;
             for scene in requested {
                 let adapter = Arc::new(
                     forge_payment_wechat::WechatNativeAdapter::from_client_for_scene(
                         client.clone(),
                         credentials.notify_url.clone(),
+                        credentials.refund_notify_url.clone(),
                         scene,
                     ),
                 );
                 if verifier.is_none() {
                     verifier = Some(adapter.clone()
                         as Arc<dyn forge_module_payment_api::PaymentNotificationVerifier>);
+                    refund_verifier = Some(adapter.clone()
+                        as Arc<dyn forge_module_payment_api::PaymentRefundNotificationVerifier>);
                 }
                 adapters.push(adapter as Arc<dyn forge_module_payment_api::PaymentAdapter>);
             }
             let verifier: Arc<dyn forge_module_payment_api::PaymentNotificationVerifier> =
                 verifier.expect("at least one WeChat adapter");
-            Ok(forge_module_payment_api::PaymentProviderRuntime { adapters, verifier })
+            Ok(forge_module_payment_api::PaymentProviderRuntime {
+                adapters,
+                verifier,
+                refund_verifier,
+            })
         })
     }
 }
@@ -1386,6 +1412,7 @@ impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFacto
             Ok(forge_module_payment_api::PaymentProviderRuntime {
                 adapters,
                 verifier: verifier.expect("at least one Alipay adapter"),
+                refund_verifier: None,
             })
         })
     }

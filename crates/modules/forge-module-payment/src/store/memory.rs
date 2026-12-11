@@ -1,4 +1,6 @@
-use super::{AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use super::{
+    AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentHealth, PaymentStore,
+};
 use crate::model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
@@ -255,6 +257,37 @@ impl PaymentStore for MemoryPaymentStore {
         Ok(rows)
     }
 
+    async fn list_expirable_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let mut rows: Vec<_> = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                matches!(
+                    attempt.status,
+                    PaymentAttemptStatus::Submitting
+                        | PaymentAttemptStatus::Pending
+                        | PaymentAttemptStatus::Unknown
+                ) && attempt
+                    .expires_at_unix
+                    .is_some_and(|expires| expires <= cutoff_unix)
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| {
+            left.expires_at_unix
+                .cmp(&right.expires_at_unix)
+                .then_with(|| left.id.as_str().cmp(right.id.as_str()))
+        });
+        rows.truncate(limit as usize);
+        Ok(rows)
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -329,6 +362,33 @@ impl PaymentStore for MemoryPaymentStore {
             ));
         }
         attempt.status = next;
+        attempt.updated_at_unix = updated_at_unix;
+        Ok(attempt.clone())
+    }
+
+    async fn terminate_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let mut guard = self.attempts.lock().await;
+        let attempt = guard
+            .get_mut(&(tenant_id.to_string(), attempt_id.as_str().to_string()))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if attempt.status != expected {
+            return Err(format!(
+                "PAYMENT_STATE_CONFLICT: expected {:?}, found {:?}",
+                expected, attempt.status
+            ));
+        }
+        attempt.status = next;
+        attempt.failure_code = failure_code.map(str::to_string);
+        attempt.failure_message = failure_message.map(str::to_string);
         attempt.updated_at_unix = updated_at_unix;
         Ok(attempt.clone())
     }
@@ -610,6 +670,20 @@ impl PaymentStore for MemoryPaymentStore {
             .cloned())
     }
 
+    async fn get_refund_by_out_refund_no(
+        &self,
+        tenant_id: &str,
+        out_refund_no: &str,
+    ) -> Result<Option<PaymentRefundRecord>, String> {
+        Ok(self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .find(|refund| refund.tenant_id == tenant_id && refund.out_refund_no == out_refund_no)
+            .cloned())
+    }
+
     async fn list_refunds_for_attempt(
         &self,
         tenant_id: &str,
@@ -760,5 +834,121 @@ impl PaymentStore for MemoryPaymentStore {
             outbox.push(event);
         }
         Ok(())
+    }
+
+    async fn payment_health(
+        &self,
+        tenant_id: &str,
+        now_unix: u64,
+    ) -> Result<PaymentHealth, String> {
+        let pending_cutoff = now_unix.saturating_sub(2_100);
+        let unknown_cutoff = now_unix.saturating_sub(900);
+        let refund_cutoff = now_unix.saturating_sub(1_800);
+        let notification_cutoff = now_unix.saturating_sub(3_600);
+        let pending_over_35m = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                attempt.tenant_id == tenant_id
+                    && attempt.status == PaymentAttemptStatus::Pending
+                    && attempt.created_at_unix <= pending_cutoff
+            })
+            .count() as u64;
+        let unknown_over_15m = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                attempt.tenant_id == tenant_id
+                    && attempt.status == PaymentAttemptStatus::Unknown
+                    && attempt.created_at_unix <= unknown_cutoff
+            })
+            .count() as u64;
+        let refund_pending_over_30m = self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .filter(|refund| {
+                refund.tenant_id == tenant_id
+                    && refund.status == PaymentRefundStatus::Pending
+                    && refund.created_at_unix <= refund_cutoff
+            })
+            .count() as u64;
+        let notifications_last_hour = self
+            .notifications
+            .lock()
+            .await
+            .values()
+            .filter(|notification| {
+                notification.tenant_id == tenant_id
+                    && notification.created_at_unix >= notification_cutoff
+            })
+            .count() as u64;
+        Ok(PaymentHealth {
+            pending_over_35m,
+            unknown_over_15m,
+            refund_pending_over_30m,
+            notifications_last_hour,
+        })
+    }
+
+    async fn list_attempts_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let mut rows: Vec<_> = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                attempt.tenant_id == tenant_id
+                    && attempt.created_at_unix >= from_unix
+                    && attempt.created_at_unix < to_unix
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            a.created_at_unix
+                .cmp(&b.created_at_unix)
+                .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+        });
+        rows.truncate(limit as usize);
+        Ok(rows)
+    }
+
+    async fn list_refunds_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        let mut rows: Vec<_> = self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .filter(|refund| {
+                refund.tenant_id == tenant_id
+                    && refund.created_at_unix >= from_unix
+                    && refund.created_at_unix < to_unix
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            a.created_at_unix
+                .cmp(&b.created_at_unix)
+                .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+        });
+        rows.truncate(limit as usize);
+        Ok(rows)
     }
 }

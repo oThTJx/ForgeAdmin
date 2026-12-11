@@ -1,18 +1,20 @@
-use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
+use crate::model::{PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentRefundRecord};
 use crate::store::PaymentStore;
 use crate::{PaymentReconciler, PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
 use axum::extract::{Path, Query, State};
-use axum::http::Method;
-use axum::routing::{get, put};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::permissions_grant;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentBindingId, PaymentMethodId, PaymentMethodView, PaymentNotificationId,
-    PaymentScene,
+    CreateRefundInput, PaymentAttemptId, PaymentBindingId, PaymentMethodId, PaymentMethodView,
+    PaymentNotificationId, PaymentOperatorService, PaymentRefundId, PaymentScene,
 };
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use serde::Deserialize;
@@ -26,6 +28,7 @@ pub struct PaymentAdminState {
     pub loader: Arc<PaymentRuntimeLoader>,
     pub reconciler: Arc<PaymentReconciler>,
     pub jobs: Arc<dyn JobQueue>,
+    pub operator: Arc<dyn PaymentOperatorService>,
     pub audit: SharedAudit,
 }
 
@@ -375,13 +378,75 @@ async fn get_attempt(
     require(&user, "payment.query")?;
     let id =
         PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let row = state
-        .store
-        .get_attempt(&tenant(&user), &id)
+    let detail = state
+        .operator
+        .attempt_detail(&tenant(&user), &id)
         .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    Ok(Json(json!({ "data": row })))
+        .map_err(payment_admin_error)?;
+    Ok(Json(json!({ "data": detail })))
+}
+
+#[derive(Deserialize)]
+struct OperatorRefundIn {
+    amount_minor: i64,
+    idempotency_key: String,
+    reason: Option<String>,
+}
+
+async fn create_operator_refund(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<OperatorRefundIn>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.refund")?;
+    let attempt_id =
+        PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let detail = state
+        .operator
+        .refund_as_operator(
+            &tenant(&user),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: body.amount_minor,
+                idempotency_key: body.idempotency_key,
+                reason: body.reason,
+            },
+        )
+        .await
+        .map_err(payment_admin_error)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "payment.refund",
+        Some(detail.id.as_str()),
+        "payment.refund.operator",
+        None,
+        Some(json!({
+            "attempt_id": attempt_id.as_str(),
+            "amount_minor": detail.amount_minor,
+            "status": detail.status,
+        })),
+    )
+    .await?;
+    Ok(Json(json!({ "data": detail })))
+}
+
+async fn get_refund(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.query")?;
+    let id =
+        PaymentRefundId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let detail = state
+        .operator
+        .refund_detail(&tenant(&user), &id)
+        .await
+        .map_err(payment_admin_error)?;
+    Ok(Json(json!({ "data": detail })))
 }
 
 async fn reconcile_attempt(
@@ -426,7 +491,7 @@ async fn reconcile_attempt(
 fn payment_admin_error(error: forge_module_payment_api::PaymentError) -> WebError {
     use forge_module_payment_api::PaymentError;
     match error {
-        PaymentError::NotFound => WebError::NotFound,
+        PaymentError::NotFound | PaymentError::OrderNotFound(_) => WebError::NotFound,
         PaymentError::InvalidRequest(message)
         | PaymentError::UnsupportedScene(message)
         | PaymentError::UnsupportedCapability(message)
@@ -437,7 +502,9 @@ fn payment_admin_error(error: forge_module_payment_api::PaymentError) -> WebErro
         | PaymentError::TimeoutUnknown(message) => WebError::Conflict(message),
         PaymentError::Unauthorized(message) => WebError::Unauthorized(message),
         PaymentError::Forbidden(message) => WebError::Forbidden(message),
-        PaymentError::ProviderUnavailable(message)
+        PaymentError::RateLimited(message) => WebError::TooManyRequests(message),
+        PaymentError::Unavailable(message)
+        | PaymentError::ProviderUnavailable(message)
         | PaymentError::PaymentConfigInvalid(message)
         | PaymentError::PaymentConfigUnavailable(message) => WebError::Unavailable(message),
         other => WebError::Internal(other.code().into()),
@@ -585,6 +652,153 @@ async fn list_refunds(
     Ok(Json(json!({ "data": rows, "total": total })))
 }
 
+async fn payment_health(
+    user: CurrentUser,
+    State(state): State<PaymentAdminState>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.access")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let health = state
+        .store
+        .payment_health(&tenant(&user), now)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": health })))
+}
+
+#[derive(Deserialize)]
+struct ReportQuery {
+    from: String,
+    to: String,
+}
+
+fn parse_report_range(from: &str, to: &str) -> Result<(u64, u64), WebError> {
+    let from_date = NaiveDate::parse_from_str(from, "%Y-%m-%d")
+        .map_err(|_| WebError::BadRequest("from must be YYYY-MM-DD".into()))?;
+    let to_date = NaiveDate::parse_from_str(to, "%Y-%m-%d")
+        .map_err(|_| WebError::BadRequest("to must be YYYY-MM-DD".into()))?;
+    if from_date > to_date {
+        return Err(WebError::BadRequest(
+            "from must not be after to".into(),
+        ));
+    }
+    if to_date.signed_duration_since(from_date).num_days() > 31 {
+        return Err(WebError::BadRequest(
+            "report range must not exceed 31 days".into(),
+        ));
+    }
+    let from_unix = Utc
+        .from_utc_datetime(&from_date.and_hms_opt(0, 0, 0).expect("midnight"))
+        .timestamp() as u64;
+    let to_exclusive = to_date + Duration::days(1);
+    let to_unix = Utc
+        .from_utc_datetime(&to_exclusive.and_hms_opt(0, 0, 0).expect("midnight"))
+        .timestamp() as u64;
+    Ok((from_unix, to_unix))
+}
+
+fn rfc3339_utc(unix: u64) -> String {
+    Utc.timestamp_opt(unix as i64, 0)
+        .single()
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_default()
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+fn render_payment_report_csv(
+    attempts: &[PaymentAttemptRecord],
+    refunds: &[PaymentRefundRecord],
+) -> String {
+    const HEADER: &str = "kind,id,attempt_id,tenant_id,provider,scene,binding_id,out_trade_no,provider_trade_no,amount_minor,currency,status,created_at,paid_at,updated_at";
+    let mut lines = Vec::with_capacity(1 + attempts.len() + refunds.len());
+    lines.push(HEADER.to_string());
+    for attempt in attempts {
+        lines.push(format!(
+            "attempt,{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            csv_escape(attempt.id.as_str()),
+            "",
+            csv_escape(&attempt.tenant_id),
+            csv_escape(attempt.provider.as_str()),
+            csv_escape(attempt.scene.as_str()),
+            csv_escape(attempt.binding_id.as_str()),
+            csv_escape(&attempt.out_trade_no),
+            csv_escape(attempt.provider_trade_no.as_deref().unwrap_or("")),
+            attempt.amount_minor,
+            csv_escape(&attempt.currency),
+            csv_escape(attempt.status.as_str()),
+            csv_escape(&rfc3339_utc(attempt.created_at_unix)),
+            csv_escape(
+                &attempt
+                    .paid_at_unix
+                    .map(rfc3339_utc)
+                    .unwrap_or_default()
+            ),
+            csv_escape(&rfc3339_utc(attempt.updated_at_unix)),
+        ));
+    }
+    for refund in refunds {
+        lines.push(format!(
+            "refund,{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            csv_escape(refund.id.as_str()),
+            csv_escape(refund.attempt_id.as_str()),
+            csv_escape(&refund.tenant_id),
+            "",
+            "",
+            "",
+            csv_escape(&refund.out_refund_no),
+            csv_escape(refund.provider_refund_id.as_deref().unwrap_or("")),
+            refund.amount_minor,
+            csv_escape(&refund.currency),
+            csv_escape(refund.status.as_str()),
+            csv_escape(&rfc3339_utc(refund.created_at_unix)),
+            "",
+            csv_escape(&rfc3339_utc(refund.updated_at_unix)),
+        ));
+    }
+    lines.join("\n")
+}
+
+async fn payment_report(
+    user: CurrentUser,
+    State(state): State<PaymentAdminState>,
+    Query(query): Query<ReportQuery>,
+) -> Result<impl IntoResponse, WebError> {
+    require(&user, "payment.access")?;
+    let (from_unix, to_unix) = parse_report_range(&query.from, &query.to)?;
+    let tenant_id = tenant(&user);
+    let attempts = state
+        .store
+        .list_attempts_between(&tenant_id, from_unix, to_unix, 100_000)
+        .await
+        .map_err(WebError::Internal)?;
+    let refunds = state
+        .store
+        .list_refunds_between(&tenant_id, from_unix, to_unix, 100_000)
+        .await
+        .map_err(WebError::Internal)?;
+    let csv = render_payment_report_csv(&attempts, &refunds);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"payment-report.csv\""),
+    );
+    Ok((StatusCode::OK, headers, csv))
+}
+
 pub fn protected_route_catalog() -> RouteCatalog {
     RouteCatalog::new()
         .route(Method::GET, "/admin/payment-bindings")
@@ -594,10 +808,14 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::GET, "/admin/payment-attempts")
         .route(Method::GET, "/admin/payment-attempts/{id}")
         .route(Method::POST, "/admin/payment-attempts/{id}/reconcile")
+        .route(Method::POST, "/admin/payment-attempts/{id}/refunds")
         .route(Method::GET, "/admin/payment-notifications")
         .route(Method::GET, "/admin/payment-notifications/{id}")
         .route(Method::POST, "/admin/payment-notifications/{id}/redrive")
         .route(Method::GET, "/admin/payment-refunds")
+        .route(Method::GET, "/admin/payment-refunds/{id}")
+        .route(Method::GET, "/admin/payment-health")
+        .route(Method::GET, "/admin/payment-report")
 }
 
 pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
@@ -611,15 +829,22 @@ pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
         .route("/admin/payment-attempts/{id}", get(get_attempt))
         .route(
             "/admin/payment-attempts/{id}/reconcile",
-            axum::routing::post(reconcile_attempt),
+            post(reconcile_attempt),
+        )
+        .route(
+            "/admin/payment-attempts/{id}/refunds",
+            post(create_operator_refund),
         )
         .route("/admin/payment-notifications", get(list_notifications))
         .route("/admin/payment-notifications/{id}", get(get_notification))
         .route(
             "/admin/payment-notifications/{id}/redrive",
-            axum::routing::post(redrive_notification),
+            post(redrive_notification),
         )
         .route("/admin/payment-refunds", get(list_refunds))
+        .route("/admin/payment-refunds/{id}", get(get_refund))
+        .route("/admin/payment-health", get(payment_health))
+        .route("/admin/payment-report", get(payment_report))
         .with_state(state);
     RouterContribution::new(router, catalog)
 }
@@ -627,6 +852,20 @@ pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{MemoryPaymentStore, PaymentReconciler, PaymentRuntimeLoader};
+    use forge_admin_runtime::{AuditSink, MemoryAuditLog};
+    use forge_auth::{CurrentUser, UserAccount, UserStatus};
+    use forge_jobs::MemoryJobQueue;
+    use forge_kernel::core::{AttrMap, Identity};
+    use forge_module_integrations_api::{
+        ApplicationId, IntegrationApplication, IntegrationCatalog, IntegrationFuture,
+        IntegrationSnapshot,
+    };
+    use forge_module_payment_api::{
+        CreateRefundInput, PaymentAttemptDetail, PaymentFuture, PaymentOperatorService,
+        PaymentProviderFactoryRegistry, PaymentRefundDetail, PaymentRefundId, PaymentRefundStatus,
+        PaymentScene,
+    };
 
     fn binding(application_id: &str, merchant_id: &str) -> PaymentBindingRecord {
         PaymentBindingRecord {
@@ -653,6 +892,117 @@ mod tests {
         }
     }
 
+    struct Catalog;
+    impl IntegrationCatalog for Catalog {
+        fn load_snapshot<'a>(
+            &'a self,
+            _tenant_id: &'a str,
+        ) -> IntegrationFuture<'a, IntegrationSnapshot> {
+            Box::pin(async { Ok(IntegrationSnapshot::default()) })
+        }
+
+        fn load_application<'a>(
+            &'a self,
+            _id: &'a ApplicationId,
+        ) -> IntegrationFuture<'a, Option<IntegrationApplication>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    struct StubOperator {
+        refund_tenant: String,
+    }
+
+    impl PaymentOperatorService for StubOperator {
+        fn attempt_detail<'a>(
+            &'a self,
+            _tenant_id: &'a str,
+            _attempt_id: &'a PaymentAttemptId,
+        ) -> PaymentFuture<'a, PaymentAttemptDetail> {
+            Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+        }
+
+        fn refund_as_operator<'a>(
+            &'a self,
+            tenant_id: &'a str,
+            input: CreateRefundInput,
+        ) -> PaymentFuture<'a, PaymentRefundDetail> {
+            let expected = self.refund_tenant.clone();
+            Box::pin(async move {
+                if tenant_id != expected {
+                    return Err(forge_module_payment_api::PaymentError::NotFound);
+                }
+                Ok(PaymentRefundDetail {
+                    id: PaymentRefundId::new("refund_op_1"),
+                    attempt_id: input.attempt_id,
+                    out_refund_no: "refund_trade_1".into(),
+                    provider_refund_id: None,
+                    status: PaymentRefundStatus::Pending,
+                    amount_minor: input.amount_minor,
+                    currency: "CNY".into(),
+                    failure_code: None,
+                    failure_message: None,
+                    created_at_unix: 1,
+                    updated_at_unix: 1,
+                })
+            })
+        }
+
+        fn refund_detail<'a>(
+            &'a self,
+            _tenant_id: &'a str,
+            _refund_id: &'a PaymentRefundId,
+        ) -> PaymentFuture<'a, PaymentRefundDetail> {
+            Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+        }
+    }
+
+    fn user_with(perms: &[&str], tenant: Option<&str>) -> CurrentUser {
+        let mut attrs = AttrMap::new();
+        if let Some(tenant) = tenant {
+            attrs.insert("tenant", tenant);
+        }
+        CurrentUser {
+            session_id: "s1".into(),
+            user: UserAccount {
+                id: "u1".into(),
+                username: "admin".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: perms.iter().map(|s| (*s).to_string()).collect(),
+                perm_version: 1,
+                deleted: false,
+                attrs,
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+            },
+            identity: Identity {
+                user_id: Some("u1".into()),
+                entry: None,
+                attrs: AttrMap::new(),
+                perm_version: 1,
+            },
+        }
+    }
+
+    fn admin_state(operator: Arc<dyn PaymentOperatorService>, audit: SharedAudit) -> PaymentAdminState {
+        let store: Arc<dyn PaymentStore> = Arc::new(MemoryPaymentStore::new());
+        let runtime = Arc::new(PaymentRuntime::empty());
+        PaymentAdminState {
+            store: store.clone(),
+            runtime: runtime.clone(),
+            loader: Arc::new(PaymentRuntimeLoader::new(
+                store.clone(),
+                Arc::new(Catalog),
+                Arc::new(PaymentProviderFactoryRegistry::new(Vec::new()).unwrap()),
+            )),
+            reconciler: Arc::new(PaymentReconciler::new(store, runtime)),
+            jobs: Arc::new(MemoryJobQueue::new()),
+            operator,
+            audit,
+        }
+    }
+
     #[test]
     fn binding_identity_is_immutable_after_creation() {
         let existing = binding("app_1", "merchant_1");
@@ -667,5 +1017,194 @@ mod tests {
         let changed = method("binding_2", PaymentScene::WechatNative);
 
         assert!(validate_method_identity(&existing, &changed).is_err());
+    }
+
+    #[tokio::test]
+    async fn operator_refund_requires_payment_refund_permission() {
+        let audit = MemoryAuditLog::shared();
+        let state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "acme".into(),
+            }),
+            audit.clone(),
+        );
+        let err = create_operator_refund(
+            user_with(&["payment.query"], Some("acme")),
+            Path("attempt_1".into()),
+            State(state),
+            State(audit),
+            Json(OperatorRefundIn {
+                amount_minor: 10,
+                idempotency_key: "op-1".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, WebError::Forbidden(_)));
+    }
+
+    #[tokio::test]
+    async fn operator_refund_is_tenant_scoped_at_handler() {
+        let audit = MemoryAuditLog::shared();
+        let state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "globex".into(),
+            }),
+            audit.clone(),
+        );
+        let err = create_operator_refund(
+            user_with(&["payment.refund"], Some("acme")),
+            Path("attempt_1".into()),
+            State(state),
+            State(audit),
+            Json(OperatorRefundIn {
+                amount_minor: 10,
+                idempotency_key: "op-1".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, WebError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn operator_refund_writes_audit_entry() {
+        let audit = MemoryAuditLog::shared();
+        let state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "acme".into(),
+            }),
+            audit.clone(),
+        );
+        let response = create_operator_refund(
+            user_with(&["payment.refund"], Some("acme")),
+            Path("attempt_1".into()),
+            State(state),
+            State(audit.clone()),
+            Json(OperatorRefundIn {
+                amount_minor: 10,
+                idempotency_key: "op-1".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.0["data"]["id"], "refund_op_1");
+        let entries = audit.list_recent(10).await;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].action, "payment.refund.operator");
+        assert_eq!(entries[0].resource_id, "payment.refund");
+    }
+
+    #[test]
+    fn protected_catalog_includes_operator_refund_routes() {
+        let routes = protected_route_catalog().routes().clone();
+        assert!(routes.contains_key("POST /admin/payment-attempts/{id}/refunds"));
+        assert!(routes.contains_key("GET /admin/payment-refunds/{id}"));
+        assert!(routes.contains_key("GET /admin/payment-health"));
+        assert!(routes.contains_key("GET /admin/payment-report"));
+    }
+
+    #[test]
+    fn parse_report_range_rejects_inverted_and_oversized_ranges() {
+        assert!(matches!(
+            parse_report_range("2024-02-02", "2024-02-01"),
+            Err(WebError::BadRequest(_))
+        ));
+        assert!(matches!(
+            parse_report_range("2024-01-01", "2024-02-02"),
+            Err(WebError::BadRequest(_))
+        ));
+        let (from, to) = parse_report_range("2024-01-01", "2024-01-02").unwrap();
+        assert!(to > from);
+    }
+
+    #[test]
+    fn render_payment_report_csv_has_exact_header_and_rows() {
+        let attempts = vec![PaymentAttemptRecord {
+            id: PaymentAttemptId::new("a1"),
+            tenant_id: "acme".into(),
+            method_id: PaymentMethodId::new("pm1"),
+            provider: ProviderKey::wechat(),
+            scene: PaymentScene::WechatNative,
+            binding_id: PaymentBindingId::new("b1"),
+            application_id: "app".into(),
+            merchant_credential_id: "m1".into(),
+            merchant_key_version_id: "k1".into(),
+            config_version: 1,
+            source: "orders".into(),
+            payable_id: "o1".into(),
+            out_trade_no: "trade-1".into(),
+            amount_minor: 100,
+            currency: "CNY".into(),
+            status: forge_module_payment_api::PaymentAttemptStatus::Paid,
+            idempotency_key: "idem".into(),
+            request_sha256: "hash".into(),
+            provider_trade_no: Some("wx-1".into()),
+            client_action_json: None,
+            failure_code: None,
+            failure_message: None,
+            expires_at_unix: None,
+            paid_at_unix: Some(1_700_000_100),
+            created_at_unix: 1_700_000_000,
+            updated_at_unix: 1_700_000_100,
+        }];
+        let refunds = vec![crate::PaymentRefundRecord {
+            id: PaymentRefundId::new("r1"),
+            tenant_id: "acme".into(),
+            attempt_id: PaymentAttemptId::new("a1"),
+            out_refund_no: "refund-1".into(),
+            amount_minor: 40,
+            currency: "CNY".into(),
+            status: forge_module_payment_api::PaymentRefundStatus::Succeeded,
+            provider_refund_id: Some("wxr-1".into()),
+            idempotency_key: "ridem".into(),
+            request_sha256: "rhash".into(),
+            failure_code: None,
+            failure_message: None,
+            created_at_unix: 1_700_000_200,
+            updated_at_unix: 1_700_000_200,
+        }];
+        let csv = render_payment_report_csv(&attempts, &refunds);
+        let mut lines = csv.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            "kind,id,attempt_id,tenant_id,provider,scene,binding_id,out_trade_no,provider_trade_no,amount_minor,currency,status,created_at,paid_at,updated_at"
+        );
+        assert_eq!(lines.count(), 2);
+        assert!(csv.contains("attempt,a1,"));
+        assert!(csv.contains("refund,r1,a1,"));
+        assert!(csv.contains(",100,CNY,paid,"));
+        assert!(csv.contains(",40,CNY,succeeded,"));
+    }
+
+    #[tokio::test]
+    async fn health_and_report_require_payment_access() {
+        let audit = MemoryAuditLog::shared();
+        let state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "acme".into(),
+            }),
+            audit,
+        );
+        let health_err = payment_health(user_with(&["payment.query"], Some("acme")), State(state.clone()))
+            .await
+            .unwrap_err();
+        assert!(matches!(health_err, WebError::Forbidden(_)));
+        let report = payment_report(
+            user_with(&["payment.query"], Some("acme")),
+            State(state),
+            Query(ReportQuery {
+                from: "2024-01-01".into(),
+                to: "2024-01-02".into(),
+            }),
+        )
+        .await;
+        assert!(
+            matches!(report, Err(WebError::Forbidden(_))),
+            "missing payment.access must forbid report export"
+        );
     }
 }

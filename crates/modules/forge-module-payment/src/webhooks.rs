@@ -1,4 +1,5 @@
 use crate::model::{PaymentAttemptRecord, PaymentNotificationRecord};
+use crate::rate_limit::{PaymentRateLimiter, PaymentRateLimits};
 use crate::service::{PaymentClock, PaymentIdGenerator};
 use crate::store::{AttemptTransition, CreateNotificationResult, PaymentStore};
 use crate::PaymentRuntime;
@@ -6,8 +7,9 @@ use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     PaymentAttemptStatus, PaymentError, PaymentNotificationId, PaymentNotificationStatus,
-    RawNotification, VerifiedNotification,
+    PaymentRefundStatus, RawNotification, VerifiedNotification,
 };
+use forge_web_axum::{record_domain_failure, DOMAIN_WEBHOOK};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -18,6 +20,8 @@ pub struct PaymentWebhookService {
     runtime: Arc<PaymentRuntime>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
+    rate_limiter: Option<Arc<dyn PaymentRateLimiter>>,
+    rate_limits: PaymentRateLimits,
 }
 
 impl PaymentWebhookService {
@@ -32,6 +36,39 @@ impl PaymentWebhookService {
             runtime,
             clock,
             ids,
+            rate_limiter: None,
+            rate_limits: PaymentRateLimits::default(),
+        }
+    }
+
+    pub fn with_rate_limiter(mut self, limiter: Arc<dyn PaymentRateLimiter>) -> Self {
+        self.rate_limiter = Some(limiter);
+        self
+    }
+
+    pub fn with_rate_limits(mut self, limits: PaymentRateLimits) -> Self {
+        self.rate_limits = limits;
+        self
+    }
+
+    async fn check_webhook_rate(&self, provider: &str, binding_id: &str) -> Result<(), PaymentError> {
+        let Some(limiter) = &self.rate_limiter else {
+            return Ok(());
+        };
+        let key = format!("payment:webhook:{provider}:{binding_id}");
+        match limiter
+            .hit(&key, self.rate_limits.webhook_per_minute, 60)
+            .await
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                forge_web_axum::record_domain_event("payment_rate_limit", "blocked");
+                Err(PaymentError::RateLimited(format!(
+                    "rate limit exceeded for {key}"
+                )))
+            }
+            Err(PaymentError::Unavailable(message)) => Err(PaymentError::Unavailable(message)),
+            Err(error) => Err(PaymentError::Unavailable(error.to_string())),
         }
     }
 
@@ -53,13 +90,22 @@ impl PaymentWebhookService {
                 "provider does not match binding".into(),
             ));
         }
+        self.check_webhook_rate(provider.as_str(), binding_runtime.binding.id.as_str())
+            .await?;
         let binding = binding_runtime.binding;
         let context = binding_runtime.context;
         let payload_sha256 = hex::encode(Sha256::digest(&raw.body));
-        let verified = binding_runtime
+        let verified = match binding_runtime
             .verifier
             .verify_notification(&context, raw)
-            .await?;
+            .await
+        {
+            Ok(verified) => verified,
+            Err(error) => {
+                record_domain_failure(DOMAIN_WEBHOOK);
+                return Err(error);
+            }
+        };
         let attempt = self
             .store
             .get_attempt_by_out_trade_no(&binding.tenant_id, &verified.out_trade_no)
@@ -186,7 +232,23 @@ impl PaymentWebhookService {
                     None,
                 )
                 .await?;
+                forge_web_axum::record_domain_event("payment_callback", "duplicate");
                 return Ok(());
+            }
+            PaymentAttemptStatus::Expired => {
+                self.record_notification(
+                    &binding,
+                    Some(&attempt),
+                    &verified,
+                    PaymentNotificationStatus::Rejected,
+                    &payload_sha256,
+                    Some("PAYMENT_PROVIDER_REJECTED"),
+                    Some("attempt already expired"),
+                    None,
+                )
+                .await?;
+                forge_web_axum::record_domain_event("payment_callback", "late_paid");
+                return Err(PaymentError::Conflict("attempt is not payable".into()));
             }
             status => {
                 return Err(PaymentError::Conflict(format!(
@@ -226,6 +288,166 @@ impl PaymentWebhookService {
         )
         .await?;
         Ok(())
+    }
+
+    pub async fn handle_refund(
+        &self,
+        provider: &str,
+        binding_public_id: &str,
+        raw: RawNotification,
+    ) -> Result<(), PaymentError> {
+        let provider = ProviderKey::parse(provider)
+            .map_err(|error| PaymentError::InvalidRequest(error.to_string()))?;
+        let (_, binding_runtime) = self
+            .runtime
+            .binding_by_public_id(binding_public_id)
+            .await
+            .ok_or(PaymentError::NotFound)?;
+        if binding_runtime.context.provider != provider {
+            return Err(PaymentError::ProviderRejected(
+                "provider does not match binding".into(),
+            ));
+        }
+        self.check_webhook_rate(provider.as_str(), binding_runtime.binding.id.as_str())
+            .await?;
+        let Some(refund_verifier) = binding_runtime.refund_verifier.clone() else {
+            return Err(PaymentError::NotFound);
+        };
+        let binding = binding_runtime.binding;
+        let context = binding_runtime.context;
+        let verified = match refund_verifier
+            .verify_refund_notification(&context, raw)
+            .await
+        {
+            Ok(verified) => verified,
+            Err(error) => {
+                record_domain_failure(DOMAIN_WEBHOOK);
+                return Err(error);
+            }
+        };
+        let refund = self
+            .store
+            .get_refund_by_out_refund_no(&binding.tenant_id, &verified.out_refund_no)
+            .await
+            .map_err(PaymentError::Internal)?
+            .ok_or(PaymentError::NotFound)?;
+        let attempt = self
+            .store
+            .get_attempt(&binding.tenant_id, &refund.attempt_id)
+            .await
+            .map_err(PaymentError::Internal)?
+            .ok_or(PaymentError::NotFound)?;
+        if attempt.binding_id != binding.id
+            || attempt.tenant_id != binding.tenant_id
+            || attempt.provider != context.provider
+            || attempt.out_trade_no != verified.out_trade_no
+            || verified.merchant_id != context.merchant.merchant_id
+            || verified.currency != attempt.currency
+            || verified.total_amount_minor != attempt.amount_minor
+        {
+            return Err(PaymentError::NotFound);
+        }
+        if verified.amount_minor != refund.amount_minor || verified.currency != refund.currency {
+            return Err(PaymentError::AmountMismatch(
+                "refund notification amount or currency mismatch".into(),
+            ));
+        }
+        // Re-read immediately before CAS so expected status is current.
+        let refund = self
+            .store
+            .get_refund(&binding.tenant_id, &refund.id)
+            .await
+            .map_err(PaymentError::Internal)?
+            .ok_or(PaymentError::NotFound)?;
+        let mapped = match verified.refund_status.as_str() {
+            "SUCCESS" => PaymentRefundStatus::Succeeded,
+            "ABNORMAL" => PaymentRefundStatus::Failed,
+            "CLOSED" => PaymentRefundStatus::Closed,
+            other => {
+                return Err(PaymentError::ProviderRejected(format!(
+                    "unsupported refund notification status {other}"
+                )));
+            }
+        };
+        if matches!(
+            refund.status,
+            PaymentRefundStatus::Succeeded | PaymentRefundStatus::Closed
+        ) {
+            forge_web_axum::record_domain_event("payment_refund", "stale");
+            return Ok(());
+        }
+        let recovered = refund.status == PaymentRefundStatus::Failed
+            && mapped == PaymentRefundStatus::Succeeded;
+        if !matches!(
+            refund.status,
+            PaymentRefundStatus::Pending
+                | PaymentRefundStatus::Unknown
+                | PaymentRefundStatus::Submitting
+                | PaymentRefundStatus::Failed
+        ) {
+            return Err(PaymentError::Conflict(format!(
+                "refund is not updatable in status {}",
+                refund.status.as_str()
+            )));
+        }
+        if refund.status == PaymentRefundStatus::Failed && mapped != PaymentRefundStatus::Succeeded {
+            forge_web_axum::record_domain_event("payment_refund", "stale");
+            return Ok(());
+        }
+        let expected = refund.status;
+        let mut updated = refund;
+        updated.status = mapped;
+        updated.provider_refund_id = Some(verified.provider_refund_id.clone());
+        if mapped == PaymentRefundStatus::Failed {
+            updated.failure_code = Some("PAYMENT_REFUND_ABNORMAL".into());
+            updated.failure_message = Some("provider reported ABNORMAL refund".into());
+        } else if mapped == PaymentRefundStatus::Succeeded {
+            updated.failure_code = None;
+            updated.failure_message = None;
+        }
+        updated.updated_at_unix = self.clock.now_unix();
+        let refund_id = updated.id.clone();
+        let tenant_id = binding.tenant_id.clone();
+        match self
+            .store
+            .apply_refund_result(updated, expected, None)
+            .await
+        {
+            Ok(_) => {
+                if recovered {
+                    forge_web_axum::record_domain_event("payment_refund", "recovered");
+                } else {
+                    forge_web_axum::record_domain_event(
+                        "payment_refund",
+                        match mapped {
+                            PaymentRefundStatus::Succeeded => "succeeded",
+                            PaymentRefundStatus::Failed => "failed",
+                            PaymentRefundStatus::Closed => "ack",
+                            _ => "ack",
+                        },
+                    );
+                }
+                Ok(())
+            }
+            Err(error) if error.starts_with("PAYMENT_STATE_CONFLICT") => {
+                let current = self
+                    .store
+                    .get_refund(&tenant_id, &refund_id)
+                    .await
+                    .map_err(PaymentError::Internal)?
+                    .ok_or(PaymentError::NotFound)?;
+                if matches!(
+                    current.status,
+                    PaymentRefundStatus::Succeeded | PaymentRefundStatus::Closed
+                ) {
+                    forge_web_axum::record_domain_event("payment_refund", "stale");
+                    Ok(())
+                } else {
+                    Err(PaymentError::Conflict(error))
+                }
+            }
+            Err(error) => Err(PaymentError::Internal(error)),
+        }
     }
 
     async fn record_notification(

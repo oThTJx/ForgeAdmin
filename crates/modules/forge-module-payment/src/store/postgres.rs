@@ -1,4 +1,6 @@
-use super::{AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use super::{
+    AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentHealth, PaymentStore,
+};
 use crate::model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
@@ -450,9 +452,12 @@ impl PaymentStore for PgPaymentStore {
                   application_id, merchant_credential_id, merchant_key_version_id,
                   config_version, source, payable_id, out_trade_no, amount_minor,
                   currency, status, idempotency_key, request_sha256,
-                  client_action_json, created_at, updated_at)
+                  client_action_json, expires_at, created_at, updated_at)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
-                       $17,$18,$19,to_timestamp($20),to_timestamp($20))
+                       $17,$18,$19,
+                       CASE WHEN $20::bigint IS NULL THEN NULL
+                            ELSE to_timestamp($20) END,
+                       to_timestamp($21),to_timestamp($21))
                ON CONFLICT DO NOTHING"#,
         )
         .bind(attempt.id.as_str())
@@ -474,6 +479,7 @@ impl PaymentStore for PgPaymentStore {
         .bind(&attempt.idempotency_key)
         .bind(&attempt.request_sha256)
         .bind(&attempt.client_action_json)
+        .bind(attempt.expires_at_unix.map(|value| value as i64))
         .bind(attempt.created_at_unix as i64)
         .execute(self.db.pool())
         .await
@@ -587,6 +593,26 @@ impl PaymentStore for PgPaymentStore {
         rows.into_iter().map(attempt_from_row).collect()
     }
 
+    async fn list_expirable_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE status IN ('submitting','pending','unknown') \
+             AND expires_at IS NOT NULL \
+             AND expires_at <= to_timestamp($1) \
+             ORDER BY expires_at, id LIMIT $2"
+        );
+        let rows = sqlx::query(&query)
+            .bind(cutoff_unix as i64)
+            .bind(limit as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(attempt_from_row).collect()
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -660,6 +686,42 @@ impl PaymentStore for PgPaymentStore {
         .bind(tenant_id)
         .bind(attempt_id.as_str())
         .bind(next.as_str())
+        .bind(updated_at_unix as i64)
+        .bind(expected.as_str())
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_STATE_CONFLICT: expected state did not match".into());
+        }
+        self.get_attempt(tenant_id, attempt_id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated attempt vanished".into())
+    }
+
+    async fn terminate_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let result = sqlx::query(
+            "UPDATE payment_attempts
+                SET status = $3,
+                    failure_code = $4,
+                    failure_message = $5,
+                    updated_at = to_timestamp($6)
+              WHERE tenant_id = $1 AND id = $2 AND status = $7",
+        )
+        .bind(tenant_id)
+        .bind(attempt_id.as_str())
+        .bind(next.as_str())
+        .bind(failure_code)
+        .bind(failure_message)
         .bind(updated_at_unix as i64)
         .bind(expected.as_str())
         .execute(self.db.pool())
@@ -1083,6 +1145,21 @@ impl PaymentStore for PgPaymentStore {
         row.map(refund_from_row).transpose()
     }
 
+    async fn get_refund_by_out_refund_no(
+        &self,
+        tenant_id: &str,
+        out_refund_no: &str,
+    ) -> Result<Option<PaymentRefundRecord>, String> {
+        let query = format!("{REFUND_SELECT} WHERE tenant_id = $1 AND out_refund_no = $2");
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(out_refund_no)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(refund_from_row).transpose()
+    }
+
     async fn list_refunds_for_attempt(
         &self,
         tenant_id: &str,
@@ -1268,5 +1345,93 @@ impl PaymentStore for PgPaymentStore {
         insert_outbox_event(&mut *tx, &event).await?;
         tx.commit().await.map_err(map_error)?;
         Ok(())
+    }
+
+    async fn payment_health(
+        &self,
+        tenant_id: &str,
+        now_unix: u64,
+    ) -> Result<PaymentHealth, String> {
+        let now = now_unix as i64;
+        let row = sqlx::query(
+            r#"
+SELECT
+  (SELECT count(*) FROM payment_attempts
+    WHERE tenant_id = $1 AND status = 'pending'
+      AND created_at <= to_timestamp($2 - 2100))::bigint AS pending_over_35m,
+  (SELECT count(*) FROM payment_attempts
+    WHERE tenant_id = $1 AND status = 'unknown'
+      AND created_at <= to_timestamp($2 - 900))::bigint AS unknown_over_15m,
+  (SELECT count(*) FROM payment_refunds
+    WHERE tenant_id = $1 AND status = 'pending'
+      AND created_at <= to_timestamp($2 - 1800))::bigint AS refund_pending_over_30m,
+  (SELECT count(*) FROM payment_notifications
+    WHERE tenant_id = $1
+      AND created_at >= to_timestamp($2 - 3600))::bigint AS notifications_last_hour
+"#,
+        )
+        .bind(tenant_id)
+        .bind(now)
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        Ok(PaymentHealth {
+            pending_over_35m: row.try_get::<i64, _>("pending_over_35m").map_err(map_error)?
+                as u64,
+            unknown_over_15m: row.try_get::<i64, _>("unknown_over_15m").map_err(map_error)?
+                as u64,
+            refund_pending_over_30m: row
+                .try_get::<i64, _>("refund_pending_over_30m")
+                .map_err(map_error)? as u64,
+            notifications_last_hour: row
+                .try_get::<i64, _>("notifications_last_hour")
+                .map_err(map_error)? as u64,
+        })
+    }
+
+    async fn list_attempts_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 \
+             AND created_at >= to_timestamp($2) AND created_at < to_timestamp($3) \
+             ORDER BY created_at, id LIMIT $4"
+        );
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(from_unix as i64)
+            .bind(to_unix as i64)
+            .bind(limit as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(attempt_from_row).collect()
+    }
+
+    async fn list_refunds_between(
+        &self,
+        tenant_id: &str,
+        from_unix: u64,
+        to_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        let query = format!(
+            "{REFUND_SELECT} WHERE tenant_id = $1 \
+             AND created_at >= to_timestamp($2) AND created_at < to_timestamp($3) \
+             ORDER BY created_at, id LIMIT $4"
+        );
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(from_unix as i64)
+            .bind(to_unix as i64)
+            .bind(limit as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(refund_from_row).collect()
     }
 }

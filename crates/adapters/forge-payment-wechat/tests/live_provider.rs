@@ -29,6 +29,7 @@ async fn live_wechat_native_minimum_payment() {
         required("FORGE_WECHAT_PAY_TEST_PRIVATE_KEY_FILE").expect("test key file");
     let notify_url = required("FORGE_WECHAT_PAY_TEST_NOTIFY_URL").expect("test notify URL");
     let private_key_pem = std::fs::read(private_key_path).expect("read test private key");
+    let refund_notify_url = format!("{}/refund", notify_url.trim_end_matches('/'));
     let credentials = WechatCredentials {
         app_id: app_id.clone(),
         merchant_id: merchant_id.clone(),
@@ -36,6 +37,7 @@ async fn live_wechat_native_minimum_payment() {
         private_key_pem,
         cert_serial,
         notify_url,
+        refund_notify_url,
         platform_certificates: Vec::new(),
         platform_public_keys: Vec::new(),
     };
@@ -73,14 +75,12 @@ async fn live_wechat_native_minimum_payment() {
         config_version: 1,
         trust_keys: Vec::new(),
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let request = PaymentOrderRequest {
-        out_trade_no: format!(
-            "forge-live-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis()
-        ),
+        out_trade_no: format!("forge-live-{now}"),
         amount_minor: 1,
         currency: "CNY".into(),
         description: "Forge live adapter verification".into(),
@@ -91,6 +91,8 @@ async fn live_wechat_native_minimum_payment() {
             return_url: None,
         },
         return_url: None,
+        timeout_minutes: Some(30),
+        expires_at_unix: Some(now + 1_800),
     };
     let result = adapter
         .create_order(&context, &request)

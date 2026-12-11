@@ -1,14 +1,16 @@
 use crate::model::{PaymentAttemptRecord, PaymentMethodRecord};
+use crate::rate_limit::{PaymentRateLimiter, PaymentRateLimits};
 use crate::store::{CreateAttemptResult, PaymentStore};
 use crate::PaymentRuntime;
 use forge_events::EventEnvelope;
 use forge_jobs::{enqueue_requested_event, JobEnqueueRequest};
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
-    PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentClose, PaymentError,
-    PaymentFuture, PaymentMethodId, PaymentMethodView, PaymentOrderRequest, PaymentPayerAuth,
-    PaymentPrincipal, PaymentRefundId, PaymentRefundStatus, PaymentRefundView, PaymentResult,
-    PaymentScene, PaymentService, RefundQuery, RefundRequest,
+    PaymentAttemptDetail, PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentClose,
+    PaymentError, PaymentFuture, PaymentMethodId, PaymentMethodView, PaymentOperatorService,
+    PaymentOrderRequest, PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId,
+    PaymentRefundStatus, PaymentRefundView, PaymentResult, PaymentScene, PaymentService,
+    RefundQuery, RefundRequest,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -60,6 +62,8 @@ pub struct DefaultPaymentService {
     resolvers: Arc<PayableResolverRegistry>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
+    rate_limiter: Option<Arc<dyn PaymentRateLimiter>>,
+    rate_limits: PaymentRateLimits,
 }
 
 impl DefaultPaymentService {
@@ -78,6 +82,35 @@ impl DefaultPaymentService {
             resolvers,
             clock,
             ids,
+            rate_limiter: None,
+            rate_limits: PaymentRateLimits::default(),
+        }
+    }
+
+    pub fn with_rate_limiter(mut self, limiter: Arc<dyn PaymentRateLimiter>) -> Self {
+        self.rate_limiter = Some(limiter);
+        self
+    }
+
+    pub fn with_rate_limits(mut self, limits: PaymentRateLimits) -> Self {
+        self.rate_limits = limits;
+        self
+    }
+
+    async fn check_rate(&self, key: &str, limit: u32) -> Result<(), PaymentError> {
+        let Some(limiter) = &self.rate_limiter else {
+            return Ok(());
+        };
+        match limiter.hit(key, limit, 60).await {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                forge_web_axum::record_domain_event("payment_rate_limit", "blocked");
+                Err(PaymentError::RateLimited(format!(
+                    "rate limit exceeded for {key}"
+                )))
+            }
+            Err(PaymentError::Unavailable(message)) => Err(PaymentError::Unavailable(message)),
+            Err(error) => Err(PaymentError::Unavailable(error.to_string())),
         }
     }
 
@@ -130,6 +163,256 @@ impl DefaultPaymentService {
             amount_minor: refund.amount_minor,
             currency: refund.currency,
         }
+    }
+
+    fn attempt_detail_from(attempt: PaymentAttemptRecord) -> PaymentAttemptDetail {
+        let action = attempt.action();
+        PaymentAttemptDetail {
+            id: attempt.id,
+            method_id: attempt.method_id,
+            binding_id: attempt.binding_id,
+            scene: attempt.scene,
+            application_id: attempt.application_id,
+            merchant_credential_id: attempt.merchant_credential_id,
+            source: attempt.source,
+            payable_id: attempt.payable_id,
+            out_trade_no: attempt.out_trade_no,
+            provider_trade_no: attempt.provider_trade_no,
+            amount_minor: attempt.amount_minor,
+            currency: attempt.currency,
+            status: attempt.status,
+            action,
+            failure_code: attempt.failure_code,
+            failure_message: attempt.failure_message,
+            expires_at_unix: attempt.expires_at_unix,
+            paid_at_unix: attempt.paid_at_unix,
+            created_at_unix: attempt.created_at_unix,
+            updated_at_unix: attempt.updated_at_unix,
+            config_version: attempt.config_version,
+            merchant_key_version_id: attempt.merchant_key_version_id,
+        }
+    }
+
+    fn refund_detail_from(refund: crate::PaymentRefundRecord) -> PaymentRefundDetail {
+        PaymentRefundDetail {
+            id: refund.id,
+            attempt_id: refund.attempt_id,
+            out_refund_no: refund.out_refund_no,
+            provider_refund_id: refund.provider_refund_id,
+            status: refund.status,
+            amount_minor: refund.amount_minor,
+            currency: refund.currency,
+            failure_code: refund.failure_code,
+            failure_message: refund.failure_message,
+            created_at_unix: refund.created_at_unix,
+            updated_at_unix: refund.updated_at_unix,
+        }
+    }
+
+    async fn refund_inner(
+        &self,
+        tenant_id: &str,
+        owner: Option<&PaymentPrincipal>,
+        input: CreateRefundInput,
+    ) -> Result<crate::PaymentRefundRecord, PaymentError> {
+        if input.idempotency_key.trim().is_empty() {
+            return Err(PaymentError::InvalidRequest(
+                "refund idempotency_key required".into(),
+            ));
+        }
+        if input.idempotency_key.len() > 128 {
+            return Err(PaymentError::InvalidRequest(
+                "refund idempotency_key too long".into(),
+            ));
+        }
+        if let Some(principal) = owner {
+            self.check_rate(
+                &format!("payment:refund:{}", principal.payer_id),
+                self.rate_limits.refund_per_minute,
+            )
+            .await?;
+        }
+        let attempt = self
+            .store
+            .get_attempt(tenant_id, &input.attempt_id)
+            .await
+            .map_err(PaymentError::Internal)?
+            .ok_or(PaymentError::NotFound)?;
+        if let Some(principal) = owner {
+            let _ = self
+                .resolvers
+                .resolve(
+                    principal,
+                    &PayableRef {
+                        source: attempt.source.clone(),
+                        payable_id: attempt.payable_id.clone(),
+                    },
+                )
+                .await?;
+        }
+        let request_sha256 = Self::refund_request_hash(&input)?;
+        let existing = self
+            .store
+            .list_refunds_for_attempt(tenant_id, &input.attempt_id)
+            .await
+            .map_err(PaymentError::Internal)?
+            .into_iter()
+            .find(|refund| refund.idempotency_key == input.idempotency_key);
+        if let Some(existing) = existing {
+            if existing.request_sha256 != request_sha256 {
+                return Err(PaymentError::Conflict(
+                    "refund idempotency key reused with different request".into(),
+                ));
+            }
+            forge_web_axum::record_domain_event("payment_refund", "replayed");
+            return Ok(existing);
+        }
+        if !matches!(
+            attempt.status,
+            PaymentAttemptStatus::Paid
+                | PaymentAttemptStatus::Refunding
+                | PaymentAttemptStatus::PartiallyRefunded
+        ) {
+            return Err(PaymentError::Conflict(
+                "only paid or partially refunded payments can be refunded".into(),
+            ));
+        }
+        let reserved: i64 = self
+            .store
+            .list_refunds_for_attempt(tenant_id, &input.attempt_id)
+            .await
+            .map_err(PaymentError::Internal)?
+            .into_iter()
+            .filter(|refund| {
+                !matches!(
+                    refund.status,
+                    PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
+                )
+            })
+            .map(|refund| refund.amount_minor)
+            .sum();
+        if input.amount_minor <= 0
+            || input.amount_minor > attempt.amount_minor.saturating_sub(reserved)
+        {
+            return Err(PaymentError::AmountMismatch(
+                "refund exceeds remaining refundable amount".into(),
+            ));
+        }
+        let snapshot = self.runtime.current(tenant_id).await.ok_or_else(|| {
+            PaymentError::PaymentConfigUnavailable(
+                "payment configuration has not been applied".into(),
+            )
+        })?;
+        let method_runtime = snapshot
+            .method(attempt.method_id.as_str())
+            .cloned()
+            .ok_or(PaymentError::NotFound)?;
+        validate_attempt_runtime_identity(&attempt, &method_runtime)?;
+        let now = self.clock.now_unix();
+        let refund = crate::PaymentRefundRecord {
+            id: PaymentRefundId::new(self.ids.next_id("refund")),
+            tenant_id: tenant_id.to_string(),
+            attempt_id: attempt.id.clone(),
+            out_refund_no: self.ids.next_id("refund_trade"),
+            amount_minor: input.amount_minor,
+            currency: attempt.currency.clone(),
+            status: PaymentRefundStatus::Submitting,
+            provider_refund_id: None,
+            idempotency_key: input.idempotency_key.clone(),
+            request_sha256,
+            failure_code: None,
+            failure_message: None,
+            created_at_unix: now,
+            updated_at_unix: now,
+        };
+        let created = self
+            .store
+            .create_refund(refund.clone())
+            .await
+            .map_err(|error| {
+                if error.contains("PAYMENT_IDEMPOTENCY_CONFLICT") {
+                    PaymentError::Conflict(error)
+                } else {
+                    PaymentError::Internal(error)
+                }
+            })?;
+        if created.id != refund.id {
+            forge_web_axum::record_domain_event("payment_refund", "replayed");
+            return Ok(created);
+        }
+        let result = method_runtime
+            .adapter
+            .create_refund(
+                &method_runtime.context,
+                &RefundRequest {
+                    out_trade_no: attempt.out_trade_no.clone(),
+                    out_refund_no: refund.out_refund_no.clone(),
+                    amount_minor: refund.amount_minor,
+                    original_amount_minor: attempt.amount_minor,
+                    currency: refund.currency.clone(),
+                    reason: input.reason,
+                },
+            )
+            .await;
+        let mut updated = refund;
+        updated.updated_at_unix = self.clock.now_unix();
+        let mut result_error = None;
+        match result {
+            Ok(result) => {
+                if result.amount_minor != updated.amount_minor || result.currency != updated.currency
+                {
+                    updated.status = PaymentRefundStatus::Failed;
+                    updated.failure_code = Some("PAYMENT_AMOUNT_MISMATCH".into());
+                    updated.failure_message =
+                        Some("provider refund amount or currency mismatch".into());
+                    result_error = Some(PaymentError::AmountMismatch(
+                        "provider refund amount or currency mismatch".into(),
+                    ));
+                } else {
+                    updated.status = result.status;
+                    updated.provider_refund_id = result.provider_refund_id;
+                }
+            }
+            Err(PaymentError::TimeoutUnknown(message)) => {
+                updated.status = PaymentRefundStatus::Unknown;
+                updated.failure_code = Some("PAYMENT_TIMEOUT_UNKNOWN".into());
+                updated.failure_message = Some(message);
+            }
+            Err(PaymentError::ProviderUnavailable(message)) => {
+                updated.status = PaymentRefundStatus::Unknown;
+                updated.failure_code = Some("PAYMENT_PROVIDER_UNAVAILABLE".into());
+                updated.failure_message = Some(message);
+            }
+            Err(error) => {
+                updated.status = PaymentRefundStatus::Failed;
+                updated.failure_code = Some(error.code().into());
+                updated.failure_message = Some(error.to_string());
+            }
+        }
+        let enqueue = matches!(
+            updated.status,
+            PaymentRefundStatus::Pending | PaymentRefundStatus::Unknown
+        )
+        .then(|| refund_enqueue_event(&updated))
+        .transpose()?;
+        let updated = self
+            .store
+            .apply_refund_result(updated, PaymentRefundStatus::Submitting, enqueue)
+            .await
+            .map_err(PaymentError::Internal)?;
+        let outcome = match updated.status {
+            PaymentRefundStatus::Succeeded => "succeeded",
+            PaymentRefundStatus::Pending => "pending",
+            PaymentRefundStatus::Unknown => "pending",
+            PaymentRefundStatus::Failed => "failed",
+            PaymentRefundStatus::Closed => "failed",
+            PaymentRefundStatus::Created | PaymentRefundStatus::Submitting => "created",
+        };
+        forge_web_axum::record_domain_event("payment_refund", outcome);
+        if let Some(error) = result_error {
+            return Err(error);
+        }
+        Ok(updated)
     }
 
     fn refund_request_hash(input: &CreateRefundInput) -> Result<String, PaymentError> {
@@ -220,6 +503,11 @@ impl PaymentService for DefaultPaymentService {
                     "idempotency_key too long".into(),
                 ));
             }
+            self.check_rate(
+                &format!("payment:create:{}", principal.payer_id),
+                self.rate_limits.create_per_minute,
+            )
+            .await?;
             let payable = self.resolvers.resolve(principal, &input.payable).await?;
             let request_sha256 = Self::request_hash(&input)?;
             if let Some(existing) = self
@@ -327,7 +615,7 @@ impl PaymentService for DefaultPaymentService {
                 client_action_json: None,
                 failure_code: None,
                 failure_message: None,
-                expires_at_unix: None,
+                expires_at_unix: Some(now + forge_module_payment_api::PAYMENT_ATTEMPT_TTL_SECS),
                 paid_at_unix: None,
                 created_at_unix: now,
                 updated_at_unix: now,
@@ -357,6 +645,10 @@ impl PaymentService for DefaultPaymentService {
                 payer_id: payer_subject,
                 client_context: input.client_context.clone(),
                 return_url: input.client_context.return_url.clone(),
+                timeout_minutes: Some(
+                    (forge_module_payment_api::PAYMENT_ATTEMPT_TTL_SECS / 60) as u32,
+                ),
+                expires_at_unix: attempt.expires_at_unix,
             };
             match adapter.create_order(context, &request).await {
                 Ok(result) => {
@@ -598,199 +890,10 @@ impl PaymentService for DefaultPaymentService {
         input: CreateRefundInput,
     ) -> PaymentFuture<'a, PaymentRefundView> {
         Box::pin(async move {
-            if input.idempotency_key.trim().is_empty() {
-                return Err(PaymentError::InvalidRequest(
-                    "refund idempotency_key required".into(),
-                ));
-            }
-            if input.idempotency_key.len() > 128 {
-                return Err(PaymentError::InvalidRequest(
-                    "refund idempotency_key too long".into(),
-                ));
-            }
-            let attempt = self
-                .store
-                .get_attempt(&principal.tenant_id, &input.attempt_id)
-                .await
-                .map_err(PaymentError::Internal)?
-                .ok_or(PaymentError::NotFound)?;
-            let _ = self
-                .resolvers
-                .resolve(
-                    principal,
-                    &PayableRef {
-                        source: attempt.source.clone(),
-                        payable_id: attempt.payable_id.clone(),
-                    },
-                )
+            let refund = self
+                .refund_inner(&principal.tenant_id, Some(principal), input)
                 .await?;
-            let request_sha256 = Self::refund_request_hash(&input)?;
-            let existing = self
-                .store
-                .list_refunds_for_attempt(&principal.tenant_id, &input.attempt_id)
-                .await
-                .map_err(PaymentError::Internal)?
-                .into_iter()
-                .find(|refund| refund.idempotency_key == input.idempotency_key);
-            if let Some(existing) = existing {
-                if existing.request_sha256 != request_sha256 {
-                    return Err(PaymentError::Conflict(
-                        "refund idempotency key reused with different request".into(),
-                    ));
-                }
-                return Ok(Self::refund_view(existing));
-            }
-            if !matches!(
-                attempt.status,
-                PaymentAttemptStatus::Paid
-                    | PaymentAttemptStatus::Refunding
-                    | PaymentAttemptStatus::PartiallyRefunded
-            ) {
-                return Err(PaymentError::Conflict(
-                    "only paid or partially refunded payments can be refunded".into(),
-                ));
-            }
-            let reserved: i64 = self
-                .store
-                .list_refunds_for_attempt(&principal.tenant_id, &input.attempt_id)
-                .await
-                .map_err(PaymentError::Internal)?
-                .into_iter()
-                .filter(|refund| {
-                    !matches!(
-                        refund.status,
-                        PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
-                    )
-                })
-                .map(|refund| refund.amount_minor)
-                .sum();
-            if input.amount_minor <= 0
-                || input.amount_minor > attempt.amount_minor.saturating_sub(reserved)
-            {
-                return Err(PaymentError::AmountMismatch(
-                    "refund exceeds remaining refundable amount".into(),
-                ));
-            }
-            let snapshot = self
-                .runtime
-                .current(&principal.tenant_id)
-                .await
-                .ok_or_else(|| {
-                    PaymentError::PaymentConfigUnavailable(
-                        "payment configuration has not been applied".into(),
-                    )
-                })?;
-            let method_runtime = snapshot
-                .method(attempt.method_id.as_str())
-                .cloned()
-                .ok_or(PaymentError::NotFound)?;
-            validate_attempt_runtime_identity(&attempt, &method_runtime)?;
-            let now = self.clock.now_unix();
-            let refund = crate::PaymentRefundRecord {
-                id: PaymentRefundId::new(self.ids.next_id("refund")),
-                tenant_id: principal.tenant_id.clone(),
-                attempt_id: attempt.id.clone(),
-                out_refund_no: self.ids.next_id("refund_trade"),
-                amount_minor: input.amount_minor,
-                currency: attempt.currency.clone(),
-                status: PaymentRefundStatus::Submitting,
-                provider_refund_id: None,
-                idempotency_key: input.idempotency_key.clone(),
-                request_sha256,
-                failure_code: None,
-                failure_message: None,
-                created_at_unix: now,
-                updated_at_unix: now,
-            };
-            let created = self
-                .store
-                .create_refund(refund.clone())
-                .await
-                .map_err(|error| {
-                    if error.contains("PAYMENT_IDEMPOTENCY_CONFLICT") {
-                        PaymentError::Conflict(error)
-                    } else {
-                        PaymentError::Internal(error)
-                    }
-                })?;
-            if created.id != refund.id {
-                forge_web_axum::record_domain_event("payment_refund", "idempotent_replay");
-                return Ok(Self::refund_view(created));
-            }
-            let result = method_runtime
-                .adapter
-                .create_refund(
-                    &method_runtime.context,
-                    &RefundRequest {
-                        out_trade_no: attempt.out_trade_no.clone(),
-                        out_refund_no: refund.out_refund_no.clone(),
-                        amount_minor: refund.amount_minor,
-                        original_amount_minor: attempt.amount_minor,
-                        currency: refund.currency.clone(),
-                        reason: input.reason,
-                    },
-                )
-                .await;
-            let mut updated = refund;
-            updated.updated_at_unix = self.clock.now_unix();
-            let mut result_error = None;
-            match result {
-                Ok(result) => {
-                    if result.amount_minor != updated.amount_minor
-                        || result.currency != updated.currency
-                    {
-                        updated.status = PaymentRefundStatus::Failed;
-                        updated.failure_code = Some("PAYMENT_AMOUNT_MISMATCH".into());
-                        updated.failure_message =
-                            Some("provider refund amount or currency mismatch".into());
-                        result_error = Some(PaymentError::AmountMismatch(
-                            "provider refund amount or currency mismatch".into(),
-                        ));
-                    } else {
-                        updated.status = result.status;
-                        updated.provider_refund_id = result.provider_refund_id;
-                    }
-                }
-                Err(PaymentError::TimeoutUnknown(message)) => {
-                    updated.status = PaymentRefundStatus::Unknown;
-                    updated.failure_code = Some("PAYMENT_TIMEOUT_UNKNOWN".into());
-                    updated.failure_message = Some(message);
-                }
-                Err(PaymentError::ProviderUnavailable(message)) => {
-                    updated.status = PaymentRefundStatus::Unknown;
-                    updated.failure_code = Some("PAYMENT_PROVIDER_UNAVAILABLE".into());
-                    updated.failure_message = Some(message);
-                }
-                Err(error) => {
-                    updated.status = PaymentRefundStatus::Failed;
-                    updated.failure_code = Some(error.code().into());
-                    updated.failure_message = Some(error.to_string());
-                }
-            }
-            let enqueue = matches!(
-                updated.status,
-                PaymentRefundStatus::Pending | PaymentRefundStatus::Unknown
-            )
-            .then(|| refund_enqueue_event(&updated))
-            .transpose()?;
-            let updated = self
-                .store
-                .apply_refund_result(updated, PaymentRefundStatus::Submitting, enqueue)
-                .await
-                .map_err(PaymentError::Internal)?;
-            let outcome = match updated.status {
-                PaymentRefundStatus::Succeeded => "succeeded",
-                PaymentRefundStatus::Pending => "pending",
-                PaymentRefundStatus::Unknown => "unknown",
-                PaymentRefundStatus::Failed => "failed",
-                PaymentRefundStatus::Closed => "closed",
-                PaymentRefundStatus::Created | PaymentRefundStatus::Submitting => "submitting",
-            };
-            forge_web_axum::record_domain_event("payment_refund", outcome);
-            if let Some(error) = result_error {
-                return Err(error);
-            }
-            Ok(Self::refund_view(updated))
+            Ok(Self::refund_view(refund))
         })
     }
 
@@ -870,6 +973,51 @@ impl PaymentService for DefaultPaymentService {
                 .await
                 .map_err(PaymentError::Internal)?;
             Ok(Self::refund_view(updated))
+        })
+    }
+}
+
+impl PaymentOperatorService for DefaultPaymentService {
+    fn attempt_detail<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        attempt_id: &'a PaymentAttemptId,
+    ) -> PaymentFuture<'a, PaymentAttemptDetail> {
+        Box::pin(async move {
+            let attempt = self
+                .store
+                .get_attempt(tenant_id, attempt_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .ok_or(PaymentError::NotFound)?;
+            Ok(Self::attempt_detail_from(attempt))
+        })
+    }
+
+    fn refund_as_operator<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        input: CreateRefundInput,
+    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+        Box::pin(async move {
+            let refund = self.refund_inner(tenant_id, None, input).await?;
+            Ok(Self::refund_detail_from(refund))
+        })
+    }
+
+    fn refund_detail<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        refund_id: &'a PaymentRefundId,
+    ) -> PaymentFuture<'a, PaymentRefundDetail> {
+        Box::pin(async move {
+            let refund = self
+                .store
+                .get_refund(tenant_id, refund_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .ok_or(PaymentError::NotFound)?;
+            Ok(Self::refund_detail_from(refund))
         })
     }
 }

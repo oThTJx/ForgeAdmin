@@ -5,6 +5,7 @@ mod capabilities;
 mod config;
 mod jobs;
 mod model;
+mod rate_limit;
 mod reconcile;
 mod recovery;
 mod routes_member;
@@ -31,6 +32,9 @@ pub use model::{
     PaymentRefundRecord,
 };
 pub use reconcile::{PaymentReconciler, ReconcileResult};
+pub use rate_limit::{MemoryPaymentRateLimiter, PaymentRateLimiter, PaymentRateLimits};
+#[cfg(feature = "postgres")]
+pub use rate_limit::PgPaymentRateLimiter;
 pub use recovery::{PaymentRecovery, RecoveryReport};
 pub use routes_member::{
     public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
@@ -45,7 +49,7 @@ pub use service::{
 pub use store::PgPaymentStore;
 pub use store::{
     AttemptTransition, CreateAttemptResult, CreateNotificationResult, MemoryPaymentStore,
-    PaymentStore,
+    PaymentHealth, PaymentStore,
 };
 pub use webhooks::PaymentWebhookService;
 
@@ -58,7 +62,9 @@ use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_module_payment_api::{PaymentPayerAuth, PaymentService, SettlementSinkRegistry};
+use forge_module_payment_api::{
+    PaymentOperatorService, PaymentPayerAuth, PaymentService, SettlementSinkRegistry,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -74,6 +80,7 @@ pub struct PaymentModuleRuntime {
     pub recovery: Arc<PaymentRecovery>,
     pub jobs: Arc<dyn forge_jobs::JobQueue>,
     pub service: Arc<dyn PaymentService>,
+    pub operator: Arc<dyn PaymentOperatorService>,
     pub webhooks: Arc<PaymentWebhookService>,
     pub payer_auth: Arc<dyn PaymentPayerAuth>,
     pub sinks: Arc<SettlementSinkRegistry>,
@@ -292,6 +299,7 @@ impl ContributedModule for PaymentModule {
                 loader: self.runtime.loader.clone(),
                 reconciler: self.runtime.reconciler.clone(),
                 jobs: self.runtime.jobs.clone(),
+                operator: self.runtime.operator.clone(),
                 audit: self.runtime.audit.clone(),
             }),
             ..ModuleContributions::default()

@@ -3,14 +3,17 @@ use forge_module_integrations_api::{
     MerchantCredential, MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord, PaymentBindingRuntime,
-    PaymentClock, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime, PaymentRuntime,
+    MemoryPaymentRateLimiter, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
+    PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
+    PaymentMethodRuntime, PaymentRateLimits, PaymentRefundRecord, PaymentRuntime,
     PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
 };
 use forge_module_payment_api::{
-    AdapterCapabilities, PaymentAdapter, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId,
-    PaymentContext, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentScene,
-    RawNotification, VerifiedNotification,
+    AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentAttemptId,
+    PaymentAttemptStatus, PaymentBindingId, PaymentContext, PaymentFuture, PaymentMethodId,
+    PaymentNotificationVerifier, PaymentRefundId, PaymentRefundNotificationVerifier,
+    PaymentRefundStatus, PaymentScene, RawNotification, VerifiedNotification,
+    VerifiedRefundNotification,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -78,7 +81,7 @@ impl PaymentNotificationVerifier for NotifyAdapter {
 
     fn verify_notification<'a>(
         &'a self,
-        _context: &'a forge_module_payment_api::NotificationContext,
+        _context: &'a NotificationContext,
         raw: RawNotification,
     ) -> PaymentFuture<'a, VerifiedNotification> {
         Box::pin(async move {
@@ -93,6 +96,40 @@ impl PaymentNotificationVerifier for NotifyAdapter {
                 currency: "CNY".into(),
                 trade_state: "SUCCESS".into(),
                 succeeded: true,
+            })
+        })
+    }
+}
+
+struct FakeRefundVerifier {
+    merchant_id: String,
+    amount_minor: i64,
+    total_amount_minor: i64,
+    refund_status: String,
+    out_refund_no: String,
+}
+
+impl PaymentRefundNotificationVerifier for FakeRefundVerifier {
+    fn provider(&self) -> ProviderKey {
+        ProviderKey::wechat()
+    }
+
+    fn verify_refund_notification<'a>(
+        &'a self,
+        _context: &'a NotificationContext,
+        raw: RawNotification,
+    ) -> PaymentFuture<'a, VerifiedRefundNotification> {
+        Box::pin(async move {
+            Ok(VerifiedRefundNotification {
+                provider_event_id: event_id(&raw),
+                provider_refund_id: "wx-refund-1".into(),
+                out_refund_no: self.out_refund_no.clone(),
+                out_trade_no: "trade_1".into(),
+                merchant_id: self.merchant_id.clone(),
+                amount_minor: self.amount_minor,
+                total_amount_minor: self.total_amount_minor,
+                currency: "CNY".into(),
+                refund_status: self.refund_status.clone(),
             })
         })
     }
@@ -264,6 +301,7 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
                     verifier: Arc::new(NotifyAdapter {
                         merchant_id: merchant_id.into(),
                     }),
+                    refund_verifier: None,
                 },
                 PaymentBindingRuntime {
                     binding: second_binding,
@@ -280,6 +318,7 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
                     verifier: Arc::new(NotifyAdapter {
                         merchant_id: merchant_id.into(),
                     }),
+                    refund_verifier: None,
                 },
             ],
         ))
@@ -401,4 +440,385 @@ async fn a_late_notification_for_a_paid_attempt_is_a_duplicate_without_another_s
         notification.status,
         forge_module_payment_api::PaymentNotificationStatus::Duplicate
     );
+}
+
+async fn fixture_refund_service(
+    refund_status: &str,
+    amount_minor: i64,
+    attempt_status: PaymentAttemptStatus,
+) -> (Arc<MemoryPaymentStore>, PaymentWebhookService) {
+    let (store, _) = fixture_service("mch-1").await;
+    store
+        .transition_attempt(
+            "acme",
+            &PaymentAttemptId::new("attempt-1"),
+            PaymentAttemptStatus::Pending,
+            attempt_status,
+            50,
+        )
+        .await
+        .unwrap();
+    store
+        .create_refund(PaymentRefundRecord {
+            id: PaymentRefundId::new("refund-1"),
+            tenant_id: "acme".into(),
+            attempt_id: PaymentAttemptId::new("attempt-1"),
+            out_refund_no: "refund_1".into(),
+            amount_minor,
+            currency: "CNY".into(),
+            status: PaymentRefundStatus::Pending,
+            provider_refund_id: None,
+            idempotency_key: "refund-idem-1".into(),
+            request_sha256: "refund-hash-1".into(),
+            failure_code: None,
+            failure_message: None,
+            created_at_unix: 50,
+            updated_at_unix: 50,
+        })
+        .await
+        .unwrap();
+    let integration_snapshot = integration_fixture();
+    let method = PaymentMethodRecord {
+        id: PaymentMethodId::new("pm-1"),
+        tenant_id: "acme".into(),
+        binding_id: PaymentBindingId::new("binding-1"),
+        provider: ProviderKey::wechat(),
+        scene: PaymentScene::WechatNative,
+        display_name: "Native".into(),
+        allowed_return_urls: Vec::new(),
+        enabled: true,
+        config_version: 1,
+    };
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "bind-public-1".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            vec![PaymentMethodRuntime {
+                method,
+                binding: binding.clone(),
+                context: PaymentContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "bind-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    scene: PaymentScene::WechatNative,
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    merchant_key_version_id: "merchant-1:1".into(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                adapter: Arc::new(NotifyAdapter {
+                    merchant_id: "mch-1".into(),
+                }),
+            }],
+            vec![PaymentBindingRuntime {
+                binding,
+                context: NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "bind-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NotifyAdapter {
+                    merchant_id: "mch-1".into(),
+                }),
+                refund_verifier: Some(Arc::new(FakeRefundVerifier {
+                    merchant_id: "mch-1".into(),
+                    amount_minor,
+                    total_amount_minor: 100,
+                    refund_status: refund_status.into(),
+                    out_refund_no: "refund_1".into(),
+                })),
+            }],
+        ))
+        .await
+        .unwrap();
+    let service = PaymentWebhookService::new(
+        store.clone(),
+        runtime,
+        Arc::new(FixedClock),
+        Arc::new(SequentialIds(AtomicU64::new(10))),
+    );
+    (store, service)
+}
+
+#[tokio::test]
+async fn refund_notification_applies_success() {
+    let (store, service) =
+        fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
+    service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .await
+        .unwrap();
+    let refund = store
+        .get_refund("acme", &PaymentRefundId::new("refund-1"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refund.status, PaymentRefundStatus::Succeeded);
+    assert_eq!(
+        store
+            .get_attempt("acme", &PaymentAttemptId::new("attempt-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Refunded
+    );
+}
+
+#[tokio::test]
+async fn refund_notification_is_idempotent() {
+    let (store, service) =
+        fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
+    service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .await
+        .unwrap();
+    let first = store
+        .get_refund("acme", &PaymentRefundId::new("refund-1"))
+        .await
+        .unwrap()
+        .unwrap()
+        .updated_at_unix;
+    service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-2"))
+        .await
+        .unwrap();
+    let second = store
+        .get_refund("acme", &PaymentRefundId::new("refund-1"))
+        .await
+        .unwrap()
+        .unwrap()
+        .updated_at_unix;
+    assert_eq!(first, second);
+}
+
+#[tokio::test]
+async fn refund_notification_for_other_binding_is_rejected() {
+    let (_, service) = fixture_refund_service("SUCCESS", 100, PaymentAttemptStatus::Paid).await;
+    let err = service
+        .handle_refund("wechat", "bind-public-2", notification_with_id("refund-evt-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_NOT_FOUND");
+}
+
+#[tokio::test]
+async fn refund_notification_amount_mismatch_is_rejected() {
+    let (store, _service) =
+        fixture_refund_service("SUCCESS", 50, PaymentAttemptStatus::Paid).await;
+    // Override verifier amount via a second service would be heavy; mutate refund and use
+    // a verifier that reports 99 against local 50.
+    let integration_snapshot = integration_fixture();
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "bind-public-1".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            vec![],
+            vec![PaymentBindingRuntime {
+                binding,
+                context: NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "bind-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NotifyAdapter {
+                    merchant_id: "mch-1".into(),
+                }),
+                refund_verifier: Some(Arc::new(FakeRefundVerifier {
+                    merchant_id: "mch-1".into(),
+                    amount_minor: 99,
+                    total_amount_minor: 100,
+                    refund_status: "SUCCESS".into(),
+                    out_refund_no: "refund_1".into(),
+                })),
+            }],
+        ))
+        .await
+        .unwrap();
+    let service = PaymentWebhookService::new(
+        store.clone(),
+        runtime,
+        Arc::new(FixedClock),
+        Arc::new(SequentialIds(AtomicU64::new(10))),
+    );
+    let err = service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+    assert_eq!(
+        store
+            .get_refund("acme", &PaymentRefundId::new("refund-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentRefundStatus::Pending
+    );
+}
+
+#[tokio::test]
+async fn refund_abnormal_then_success_recovers() {
+    let (store, service) =
+        fixture_refund_service("ABNORMAL", 100, PaymentAttemptStatus::Paid).await;
+    service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .get_refund("acme", &PaymentRefundId::new("refund-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentRefundStatus::Failed
+    );
+
+    let integration_snapshot = integration_fixture();
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "bind-public-1".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            vec![],
+            vec![PaymentBindingRuntime {
+                binding,
+                context: NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "bind-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NotifyAdapter {
+                    merchant_id: "mch-1".into(),
+                }),
+                refund_verifier: Some(Arc::new(FakeRefundVerifier {
+                    merchant_id: "mch-1".into(),
+                    amount_minor: 100,
+                    total_amount_minor: 100,
+                    refund_status: "SUCCESS".into(),
+                    out_refund_no: "refund_1".into(),
+                })),
+            }],
+        ))
+        .await
+        .unwrap();
+    let service = PaymentWebhookService::new(
+        store.clone(),
+        runtime,
+        Arc::new(FixedClock),
+        Arc::new(SequentialIds(AtomicU64::new(20))),
+    );
+    service
+        .handle_refund("wechat", "bind-public-1", notification_with_id("refund-evt-2"))
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .get_refund("acme", &PaymentRefundId::new("refund-1"))
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentRefundStatus::Succeeded
+    );
+}
+
+#[tokio::test]
+async fn late_callback_for_expired_attempt_is_rejected() {
+    let (store, service) = fixture_service("mch-1").await;
+    store
+        .transition_attempt(
+            "acme",
+            &PaymentAttemptId::new("attempt-1"),
+            PaymentAttemptStatus::Pending,
+            PaymentAttemptStatus::Expired,
+            100,
+        )
+        .await
+        .unwrap();
+    let err = service
+        .handle("wechat", "bind-public-1", notification())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_CONFLICT");
+    assert!(store.outbox_events().await.is_empty());
+    let notification = store
+        .get_notification(&PaymentBindingId::new("binding-1"), "evt-1")
+        .await
+        .unwrap()
+        .expect("rejected late notification is retained");
+    assert_eq!(
+        notification.status,
+        forge_module_payment_api::PaymentNotificationStatus::Rejected
+    );
+}
+
+#[tokio::test]
+async fn callback_is_rate_limited_by_binding() {
+    let (store, service) = fixture_service("mch-1").await;
+    let service = service
+        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(FixedClock))))
+        .with_rate_limits(PaymentRateLimits {
+            create_per_minute: 10,
+            refund_per_minute: 5,
+            webhook_per_minute: 2,
+        });
+    service
+        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-1"))
+        .await
+        .unwrap();
+    // Second call is a duplicate event path after first settle — still counts as a hit.
+    let _ = service
+        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-2"))
+        .await;
+    let err = service
+        .handle("wechat", "bind-public-1", notification_with_id("evt-rate-3"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_RATE_LIMITED");
+    let _ = store;
 }

@@ -8,6 +8,7 @@ description = "WeChat Pay API v3 adapter"
 publish = false
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 forge-module-payment-api = { workspace = true }
 forge-module-integrations-api = { workspace = true }
 wxpay-rs = { workspace = true }

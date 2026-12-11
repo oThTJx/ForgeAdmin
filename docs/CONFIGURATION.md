@@ -293,3 +293,13 @@ through the integrations vault. Payment bindings and methods are stored by
 `forge.module.payment`. Admin writes rebuild an immutable runtime snapshot and
 atomically publish it; an invalid candidate leaves the previous generation
 active.
+
+Attempt TTL is fixed at 1800s (`PAYMENT_ATTEMPT_TTL_SECS`). Order-not-found
+grace before expiry is 600s. Shared rate limits default to create 10/min per
+payer, refund 5/min per payer, webhook 6000/min per binding; limiter store
+errors fail closed (503). WeChat refund notify URL is
+`{FORGE_PUBLIC_URL}/webhooks/payment/wechat/{binding_public_id}/refund`.
+Admin health is `GET /admin/payment-health`; CSV export is
+`GET /admin/payment-report?from=YYYY-MM-DD&to=YYYY-MM-DD` (≤31 days). Health
+thresholds: pending >35m, unknown >15m, refund pending >30m, notifications in
+the last hour.

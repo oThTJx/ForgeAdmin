@@ -4,10 +4,11 @@
 //! only the normalized payment contracts.
 
 use forge_module_payment_api::{
-    AdapterCapabilities, PaymentAction, PaymentAdapter, PaymentContext, PaymentError,
-    PaymentFuture, PaymentNotificationVerifier, PaymentOrderRequest, PaymentOrderResult,
-    PaymentQuery, PaymentQueryResult, PaymentRefundStatus, PaymentScene, PaymentStatus,
-    RawNotification, RefundQuery, RefundRequest, RefundResult, VerifiedNotification,
+    AdapterCapabilities, NotificationContext, PaymentAction, PaymentAdapter, PaymentContext,
+    PaymentError, PaymentFuture, PaymentNotificationVerifier, PaymentOrderRequest,
+    PaymentOrderResult, PaymentQuery, PaymentQueryResult, PaymentRefundNotificationVerifier,
+    PaymentRefundStatus, PaymentScene, PaymentStatus, RawNotification, RefundQuery, RefundRequest,
+    RefundResult, VerifiedNotification, VerifiedRefundNotification,
 };
 use std::sync::Arc;
 use wxpay_rs::notify::NotifyHeaders;
@@ -16,6 +17,7 @@ use wxpay_rs::services::payments::h5::{H5Info, H5Request, SceneInfo};
 use wxpay_rs::services::payments::jsapi::Amount;
 use wxpay_rs::services::payments::jsapi::{JsapiRequest, Payer};
 use wxpay_rs::services::payments::native::NativeRequest;
+use wxpay_rs::services::payments::PaymentOptions;
 use wxpay_rs::services::refund::{
     RefundAmount as WxRefundAmount, RefundRequest as WxRefundRequest,
 };
@@ -29,6 +31,7 @@ pub struct WechatCredentials {
     pub private_key_pem: Vec<u8>,
     pub cert_serial: String,
     pub notify_url: String,
+    pub refund_notify_url: String,
     pub platform_certificates: Vec<Vec<u8>>,
     pub platform_public_keys: Vec<(String, Vec<u8>)>,
 }
@@ -42,6 +45,7 @@ impl std::fmt::Debug for WechatCredentials {
             .field("private_key_pem", &"[REDACTED]")
             .field("cert_serial", &self.cert_serial)
             .field("notify_url", &self.notify_url)
+            .field("refund_notify_url", &self.refund_notify_url)
             .field("platform_certificates", &self.platform_certificates.len())
             .field("platform_public_keys", &self.platform_public_keys.len())
             .finish()
@@ -51,6 +55,7 @@ impl std::fmt::Debug for WechatCredentials {
 pub struct WechatNativeAdapter {
     client: Arc<WxPayClient>,
     notify_url: String,
+    refund_notify_url: String,
     scene: PaymentScene,
 }
 
@@ -67,6 +72,7 @@ impl WechatNativeAdapter {
         Ok(Self {
             client,
             notify_url: credentials.notify_url,
+            refund_notify_url: credentials.refund_notify_url,
             scene,
         })
     }
@@ -92,18 +98,29 @@ impl WechatNativeAdapter {
         Ok(Arc::new(client))
     }
 
-    pub fn from_client(client: Arc<WxPayClient>, notify_url: impl Into<String>) -> Self {
-        Self::from_client_for_scene(client, notify_url, PaymentScene::WechatNative)
+    pub fn from_client(
+        client: Arc<WxPayClient>,
+        notify_url: impl Into<String>,
+        refund_notify_url: impl Into<String>,
+    ) -> Self {
+        Self::from_client_for_scene(
+            client,
+            notify_url,
+            refund_notify_url,
+            PaymentScene::WechatNative,
+        )
     }
 
     pub fn from_client_for_scene(
         client: Arc<WxPayClient>,
         notify_url: impl Into<String>,
+        refund_notify_url: impl Into<String>,
         scene: PaymentScene,
     ) -> Self {
         Self {
             client,
             notify_url: notify_url.into(),
+            refund_notify_url: refund_notify_url.into(),
             scene,
         }
     }
@@ -123,6 +140,24 @@ impl WechatNativeAdapter {
             ));
         }
         Ok(())
+    }
+
+    fn payment_options(
+        request: &PaymentOrderRequest,
+    ) -> Result<PaymentOptions, PaymentError> {
+        let time_expire = match request.expires_at_unix {
+            Some(expires) => {
+                let instant = chrono::DateTime::from_timestamp(expires as i64, 0).ok_or_else(
+                    || PaymentError::InvalidRequest("expires_at_unix is out of range".into()),
+                )?;
+                Some(instant.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+            }
+            None => None,
+        };
+        Ok(PaymentOptions {
+            time_expire,
+            ..Default::default()
+        })
     }
 }
 
@@ -165,19 +200,23 @@ impl PaymentAdapter for WechatNativeAdapter {
                 })?,
                 currency: Some(request.currency.clone()),
             });
+            let options = Self::payment_options(request)?;
             let action = match self.scene {
                 PaymentScene::WechatNative => {
                     let response = self
                         .client
                         .native()
-                        .create_order(&NativeRequest {
-                            appid: context.application.app_id.clone(),
-                            mchid: context.merchant.merchant_id.clone(),
-                            description: request.description.clone(),
-                            out_trade_no: request.out_trade_no.clone(),
-                            amount,
-                            notify_url: Some(self.notify_url.clone()),
-                        })
+                        .create_order_with_options(
+                            &NativeRequest {
+                                appid: context.application.app_id.clone(),
+                                mchid: context.merchant.merchant_id.clone(),
+                                description: request.description.clone(),
+                                out_trade_no: request.out_trade_no.clone(),
+                                amount,
+                                notify_url: Some(self.notify_url.clone()),
+                            },
+                            &options,
+                        )
                         .await
                         .map_err(map_sdk_error)?;
                     PaymentAction::QrCodeUrl {
@@ -193,21 +232,24 @@ impl PaymentAdapter for WechatNativeAdapter {
                     let response = self
                         .client
                         .h5()
-                        .create_order(&H5Request {
-                            appid: context.application.app_id.clone(),
-                            mchid: context.merchant.merchant_id.clone(),
-                            description: request.description.clone(),
-                            out_trade_no: request.out_trade_no.clone(),
-                            amount,
-                            notify_url: Some(self.notify_url.clone()),
-                            scene_info: Some(SceneInfo {
-                                payer_client_ip: Some(ip),
-                                device_id: None,
-                                h5_info: Some(H5Info {
-                                    r#type: "Wap".into(),
+                        .create_order_with_options(
+                            &H5Request {
+                                appid: context.application.app_id.clone(),
+                                mchid: context.merchant.merchant_id.clone(),
+                                description: request.description.clone(),
+                                out_trade_no: request.out_trade_no.clone(),
+                                amount,
+                                notify_url: Some(self.notify_url.clone()),
+                                scene_info: Some(SceneInfo {
+                                    payer_client_ip: Some(ip),
+                                    device_id: None,
+                                    h5_info: Some(H5Info {
+                                        r#type: "Wap".into(),
+                                    }),
                                 }),
-                            }),
-                        })
+                            },
+                            &options,
+                        )
                         .await
                         .map_err(map_sdk_error)?;
                     PaymentAction::RedirectUrl {
@@ -218,14 +260,17 @@ impl PaymentAdapter for WechatNativeAdapter {
                     let response = self
                         .client
                         .app()
-                        .create_order(&AppRequest {
-                            appid: context.application.app_id.clone(),
-                            mchid: context.merchant.merchant_id.clone(),
-                            description: request.description.clone(),
-                            out_trade_no: request.out_trade_no.clone(),
-                            amount,
-                            notify_url: Some(self.notify_url.clone()),
-                        })
+                        .create_order_with_options(
+                            &AppRequest {
+                                appid: context.application.app_id.clone(),
+                                mchid: context.merchant.merchant_id.clone(),
+                                description: request.description.clone(),
+                                out_trade_no: request.out_trade_no.clone(),
+                                amount,
+                                notify_url: Some(self.notify_url.clone()),
+                            },
+                            &options,
+                        )
                         .await
                         .map_err(map_sdk_error)?;
                     let params = self
@@ -258,15 +303,18 @@ impl PaymentAdapter for WechatNativeAdapter {
                     let response = self
                         .client
                         .jsapi()
-                        .create_order(&JsapiRequest {
-                            appid: context.application.app_id.clone(),
-                            mchid: context.merchant.merchant_id.clone(),
-                            description: request.description.clone(),
-                            out_trade_no: request.out_trade_no.clone(),
-                            amount,
-                            payer: Some(Payer { openid }),
-                            notify_url: Some(self.notify_url.clone()),
-                        })
+                        .create_order_with_options(
+                            &JsapiRequest {
+                                appid: context.application.app_id.clone(),
+                                mchid: context.merchant.merchant_id.clone(),
+                                description: request.description.clone(),
+                                out_trade_no: request.out_trade_no.clone(),
+                                amount,
+                                payer: Some(Payer { openid }),
+                                notify_url: Some(self.notify_url.clone()),
+                            },
+                            &options,
+                        )
                         .await
                         .map_err(map_sdk_error)?;
                     let params = self
@@ -412,7 +460,7 @@ impl PaymentAdapter for WechatNativeAdapter {
                         })?,
                         currency: request.currency.clone(),
                     },
-                    notify_url: None,
+                    notify_url: Some(self.refund_notify_url.clone()),
                 })
                 .await
                 .map_err(map_sdk_error)?;
@@ -483,11 +531,11 @@ impl PaymentNotificationVerifier for WechatNativeAdapter {
 
     fn verify_notification<'a>(
         &'a self,
-        context: &'a forge_module_payment_api::NotificationContext,
+        context: &'a NotificationContext,
         raw: RawNotification,
     ) -> PaymentFuture<'a, VerifiedNotification> {
         Box::pin(async move {
-            if context.provider != self.provider() {
+            if context.provider != forge_module_integrations_api::ProviderKey::wechat() {
                 return Err(PaymentError::ProviderRejected(
                     "notification provider does not match adapter".into(),
                 ));
@@ -537,6 +585,71 @@ impl PaymentNotificationVerifier for WechatNativeAdapter {
                 currency: amount.currency.clone(),
                 trade_state: payment.trade_state,
                 succeeded,
+            })
+        })
+    }
+}
+
+impl PaymentRefundNotificationVerifier for WechatNativeAdapter {
+    fn provider(&self) -> forge_module_integrations_api::ProviderKey {
+        forge_module_integrations_api::ProviderKey::wechat()
+    }
+
+    fn verify_refund_notification<'a>(
+        &'a self,
+        context: &'a NotificationContext,
+        raw: RawNotification,
+    ) -> PaymentFuture<'a, VerifiedRefundNotification> {
+        Box::pin(async move {
+            if context.provider != forge_module_integrations_api::ProviderKey::wechat() {
+                return Err(PaymentError::ProviderRejected(
+                    "notification provider does not match adapter".into(),
+                ));
+            }
+            let handler = self
+                .client
+                .notify_handler()
+                .map_err(map_notification_error)?;
+            let verified = handler
+                .verify_and_parse(
+                    NotifyHeaders {
+                        timestamp: unique_header(&raw.headers, "wechatpay-timestamp")?,
+                        nonce: unique_header(&raw.headers, "wechatpay-nonce")?,
+                        serial: unique_header(&raw.headers, "wechatpay-serial")?,
+                        signature: unique_header(&raw.headers, "wechatpay-signature")?,
+                    },
+                    &raw.body,
+                )
+                .await
+                .map_err(map_notification_error)?;
+            let refund = handler
+                .handle_verified_refund_notify(&verified)
+                .await
+                .map_err(map_notification_error)?;
+            let amount = refund.amount.as_ref().ok_or_else(|| {
+                PaymentError::ProviderRejected("WeChat refund notification missing amount".into())
+            })?;
+            if amount.refund > amount.total {
+                return Err(PaymentError::ProviderRejected(
+                    "WeChat refund amount exceeds order total".into(),
+                ));
+            }
+            let amount_minor = i64::try_from(amount.refund).map_err(|_| {
+                PaymentError::ProviderRejected("WeChat refund amount overflow".into())
+            })?;
+            let total_amount_minor = i64::try_from(amount.total).map_err(|_| {
+                PaymentError::ProviderRejected("WeChat refund total amount overflow".into())
+            })?;
+            Ok(VerifiedRefundNotification {
+                provider_event_id: verified.request().id.clone(),
+                provider_refund_id: refund.refund_id,
+                out_refund_no: refund.out_refund_no,
+                out_trade_no: refund.out_trade_no,
+                merchant_id: refund.mchid,
+                amount_minor,
+                total_amount_minor,
+                currency: "CNY".into(),
+                refund_status: refund.refund_status,
             })
         })
     }
@@ -613,6 +726,14 @@ fn map_sdk_error(error: WxPayError) -> PaymentError {
         | WxPayError::NotifySignatureVerificationFailed
         | WxPayError::InvalidSignatureFormat(_) => {
             PaymentError::SignatureInvalid("WeChat signature verification failed".into())
+        }
+        WxPayError::ApiError { code, .. }
+            if matches!(
+                code.as_str(),
+                "ORDER_NOT_EXIST" | "NOT_FOUND" | "RESOURCE_NOT_FOUND"
+            ) =>
+        {
+            PaymentError::OrderNotFound(code)
         }
         WxPayError::ApiError { code, .. } => PaymentError::ProviderRejected(code),
         WxPayError::UnexpectedStatusCode(status) if status >= 500 => {
