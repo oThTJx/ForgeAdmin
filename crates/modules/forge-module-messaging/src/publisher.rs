@@ -213,9 +213,18 @@ impl MessagingService {
     async fn resolve_address(
         &self,
         ch: Channel,
+        kind: RecipientKind,
         user_id: &str,
     ) -> Result<Option<String>, ApiError> {
-        let contact = self.recipients.lookup(user_id).await?.unwrap_or_default();
+        let recipient = Recipient {
+            kind,
+            id: user_id.to_string(),
+        };
+        let contact = self
+            .recipients
+            .lookup_recipient(&recipient)
+            .await?
+            .unwrap_or_default();
         Ok(match ch {
             Channel::Email => contact
                 .email
@@ -233,6 +242,7 @@ impl MessagingService {
     async fn deliver_channel(
         &self,
         ch: Channel,
+        kind: RecipientKind,
         user_id: &str,
         title: &str,
         body: &str,
@@ -251,7 +261,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
-                    recipient_kind: "operator".into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -272,7 +282,7 @@ impl MessagingService {
             return Ok(());
         }
 
-        let address = self.resolve_address(ch, user_id).await?;
+        let address = self.resolve_address(ch, kind, user_id).await?;
         let Some(address) = address else {
             self.campaigns
                 .save_delivery(DeliveryRecord {
@@ -280,7 +290,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
-                    recipient_kind: "operator".into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -320,7 +330,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
-                    recipient_kind: "operator".into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: Some(address),
                     status: "skipped".into(),
@@ -347,7 +357,7 @@ impl MessagingService {
                 campaign_id,
                 notification_id,
                 user_id: user_id.into(),
-                recipient_kind: "operator".into(),
+                recipient_kind: kind.as_str().into(),
                 channel: channel_name(ch).into(),
                 address: Some(address.clone()),
                 status: "pending".into(),
@@ -904,9 +914,9 @@ impl MessagingService {
             }
 
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
-                let address = self.resolve_address(ch, user_id).await?;
+                let address = self.resolve_address(ch, camp_kind, user_id).await?;
                 let channel = channel_name(ch);
-                let delivery_id = deterministic_delivery_id(RecipientKind::Operator, campaign_id, user_id, channel);
+                let delivery_id = deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
                     self.policy.as_ref().and_then(|p| {
@@ -999,7 +1009,7 @@ impl MessagingService {
                         campaign_id: Some(campaign_id.to_string()),
                         notification_id: note_id.clone(),
                         user_id: user_id.clone(),
-                        recipient_kind: "operator".into(),
+                        recipient_kind: camp.recipient_kind.clone(),
                         channel: channel.into(),
                         address: address.clone(),
                         status: "pending".into(),
@@ -1588,6 +1598,7 @@ impl MessagingService {
                 for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                     self.deliver_channel(
                         ch,
+                        RecipientKind::Operator,
                         user_id,
                         &req.title,
                         &req.body,
@@ -1695,6 +1706,7 @@ impl MessagePublisher for MessagingService {
             for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
                 self.deliver_channel(
                     ch,
+                    RecipientKind::Operator,
                     &req.user_id,
                     &req.title,
                     &req.body,
@@ -2038,7 +2050,10 @@ impl MessagePublisher for MessagingService {
                     .map(str::to_string)
                 {
                     Some(address) => address,
-                    None => match self.resolve_address(channel, &row.user_id).await? {
+                    None => match self
+                        .resolve_address(channel, RecipientKind::parse(&row.recipient_kind), &row.user_id)
+                        .await?
+                    {
                         Some(address) => address,
                         None => {
                             outcome.skipped += 1;

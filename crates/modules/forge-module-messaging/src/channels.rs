@@ -1,9 +1,9 @@
 //! Default log / disabled channel transports (SMTP lives in `forge-messaging-smtp`).
 
 use forge_module_messaging_api::{
-    normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
-    RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass, SendFuture,
-    SenderInfo, SmsMessage, SmsTransport,
+  normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
+  Recipient, RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass,
+  SendFuture, SenderInfo, SmsMessage, SmsTransport,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -259,6 +259,16 @@ impl RecipientDirectory for KindDispatchDirectory {
     fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
         // Legacy callers (operator campaigns) keep using the operator directory.
         self.operator.lookup(user_id)
+    }
+
+    fn lookup_recipient<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        match recipient.kind {
+            RecipientKind::Operator => self.operator.lookup(&recipient.id),
+            RecipientKind::Member => self.member.lookup(&recipient.id),
+        }
     }
 }
 

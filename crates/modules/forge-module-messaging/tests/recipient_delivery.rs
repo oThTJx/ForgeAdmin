@@ -1,0 +1,154 @@
+//! Delivery identity: a member delivery must resolve through the member
+//! directory and stay stamped as `member`.
+
+mod support;
+
+use forge_kernel::core::{ActorKind, Identity, ModuleContext};
+use forge_module_messaging::{
+    CampaignStore, DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver,
+};
+use forge_module_messaging_api::{
+    DeliveryReceipt, EmailMessage, EmailTransport, MessagePublisher, RecipientContact,
+    SendFuture, SenderInfo, SmsMessage, SmsTransport,
+};
+use std::sync::{Arc, Mutex};
+
+struct RecordingEmail {
+    sent: Arc<Mutex<Vec<String>>>,
+}
+
+impl EmailTransport for RecordingEmail {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("test")
+    }
+
+    fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
+        let sent = self.sent.clone();
+        Box::pin(async move {
+            sent.lock()
+                .expect("sent log")
+                .push(message.to.clone());
+            Ok(DeliveryReceipt::accepted(Some("rec".into())))
+        })
+    }
+}
+
+struct NoopSms;
+
+impl SmsTransport for NoopSms {
+    fn sender(&self) -> SenderInfo {
+        SenderInfo::configured("test")
+    }
+
+    fn send_message<'a>(&'a self, _message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
+        Box::pin(async { Ok(DeliveryReceipt::accepted(Some("rec".into()))) })
+    }
+}
+
+fn ctx() -> ModuleContext {
+    ModuleContext {
+        identity: Identity {
+            user_id: Some("op1".into()),
+            entry: None,
+            attrs: Default::default(),
+            perm_version: 1,
+        },
+        tenant: None,
+        trace_id: "test".into(),
+        actor: ActorKind::User,
+    }
+}
+
+fn contact(email: &str) -> RecipientContact {
+    RecipientContact {
+        email: Some(email.into()),
+        phone: None,
+    }
+}
+
+fn member_delivery() -> DeliveryRecord {
+    DeliveryRecord {
+        id: "d-member".into(),
+        campaign_id: None,
+        notification_id: None,
+        user_id: "shared".into(),
+        recipient_kind: "member".into(),
+        channel: "email".into(),
+        address: None,
+        status: "failed".into(),
+        error: Some("missing email".into()),
+        attempts: 0,
+        updated_at_unix: 1,
+        title: Some("Title".into()),
+        body: Some("Body".into()),
+        payload_json: None,
+        provider: None,
+        provider_message_id: None,
+        error_class: None,
+        next_attempt_at: None,
+        lease_until: None,
+    }
+}
+
+/// The same id exists in both identity spaces with different addresses. A member
+/// delivery must be re-resolved through the member directory, never the
+/// operator one, and must keep its `member` stamp.
+#[tokio::test]
+async fn member_delivery_resolves_member_address_and_keeps_member_kind() {
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    campaigns
+        .insert_delivery_if_absent(member_delivery())
+        .await
+        .expect("seed delivery");
+
+    let directory = Arc::new(KindDispatchDirectory::new(
+        Arc::new(MapRecipientDirectory::from_pairs([(
+            "shared",
+            contact("ops@example.test"),
+        )])),
+        Arc::new(MapRecipientDirectory::from_pairs([(
+            "shared",
+            contact("member@example.test"),
+        )])),
+    ));
+
+    let service = MessagingService::from_parts(
+        Arc::new(MemoryInboxStore::new()),
+        campaigns.clone(),
+        Arc::new(StaticAudienceResolver {
+            all_user_ids: vec!["shared".into()],
+        }),
+        directory,
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(RecordingEmail { sent: sent.clone() }),
+        Arc::new(NoopSms),
+    );
+
+    let outcome = service
+        .retry_deliveries(&ctx(), &["d-member".to_string()])
+        .await
+        .expect("retry");
+    assert_eq!(outcome.retried, 1, "the row must be re-queued: {outcome:?}");
+
+    // With no job queue bound, retry resets the row to `pending`; the sweeper
+    // would claim it in production, so drive the send directly here.
+    service.deliver_once("d-member").await.expect("deliver");
+
+    assert_eq!(
+        sent.lock().expect("sent log").as_slice(),
+        ["member@example.test"],
+        "member delivery must resolve through the member directory"
+    );
+
+    let (rows, _) = campaigns
+        .list_deliveries(DeliveryListFilter::page(0, 10))
+        .await
+        .expect("list");
+    assert_eq!(rows[0].recipient_kind, "member");
+    assert_eq!(rows[0].address.as_deref(), Some("member@example.test"));
+}

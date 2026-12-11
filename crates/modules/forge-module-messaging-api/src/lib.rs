@@ -789,6 +789,16 @@ pub struct RecipientContact {
 /// Look up email/phone before channel delivery (never invent addresses).
 pub trait RecipientDirectory: Send + Sync {
     fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>>;
+
+    /// Kind-aware lookup. Defaults to the untyped path so single-identity hosts
+    /// keep working; a host that serves more than one identity space (operator
+    /// accounts and C-end members) overrides this and dispatches on the kind.
+    fn lookup_recipient<'a>(
+        &'a self,
+        recipient: &'a crate::Recipient,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        self.lookup(&recipient.id)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
