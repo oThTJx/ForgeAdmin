@@ -4,8 +4,11 @@ use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
-use crate::store::{FileRecord, FileUploadIntent, StorageState, UploadIntentPhase};
+use crate::store::{
+    FileRecord, FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase,
+};
 use crate::FileFormat;
+use std::time::Duration;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -13,7 +16,9 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_contracts::storage::{ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError};
+use forge_contracts::storage::{
+    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStore, ObjectStoreError,
+};
 use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
@@ -46,6 +51,27 @@ fn can_access(user: &CurrentUser, rec: &FileRecord) -> bool {
         user.user.permissions.iter().map(|s| s.as_str()),
         "storage.access.all",
     ) || rec.uploaded_by.as_deref() == Some(user.user.id.as_str())
+}
+
+pub(crate) fn tenant_attr(
+    user: &CurrentUser,
+    tenant_scoped: bool,
+) -> Result<Option<String>, WebError> {
+    match user.user.attrs.get("tenant") {
+        Some(tenant) if !tenant.trim().is_empty() => Ok(Some(tenant.to_string())),
+        _ if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) fn tenant_scope(
+    user: &CurrentUser,
+    tenant_scoped: bool,
+) -> Result<Option<String>, WebError> {
+    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*") {
+        return Ok(None);
+    }
+    tenant_attr(user, tenant_scoped)
 }
 
 fn backend_ref(provider: &str, fingerprint: &str) -> ObjectBackendRef {
@@ -236,15 +262,34 @@ async fn list_files(
 
 async fn storage_capabilities(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
+    let state = &http.storage;
     let active = state.registry().active().map_err(map_object_err)?;
-    let policy = default_upload_policy(&state).await?;
+    let policy = default_upload_policy(state).await?;
+    let probe_key = ObjectKey::new("forge/probe").map_err(map_object_err)?;
+    let upload_mode = match active
+        .store
+        .presign_put(
+            &probe_key,
+            "application/octet-stream",
+            Duration::from_secs(60),
+        )
+        .await
+    {
+        Ok(_) => "direct",
+        Err(error) => {
+            if !matches!(error, ObjectStoreError::Unsupported(_)) {
+                tracing::warn!(error = %error, "capabilities presign probe failed; reporting api_proxy");
+            }
+            "api_proxy"
+        }
+    };
     Ok(Json(json!({
         "provider": active.backend.provider,
         "backend_fingerprint": active.backend.fingerprint,
-        "upload_mode": "api_proxy",
+        "upload_mode": upload_mode,
         "quota_bytes_per_owner": policy.quota_bytes_per_owner,
         "default_policy": policy,
         "format_catalog": policy_routes::format_catalog_json(),
@@ -262,14 +307,17 @@ struct UploadUrlIn {
 
 async fn create_upload_url(
     user: CurrentUser,
-    State(state): State<SharedStorage>,
+    State(http): State<StorageHttpState>,
     payload: Result<Json<UploadUrlIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
     let Json(input) = payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))?;
-    let reserved = state
+    let tenant = tenant_attr(&user, http.tenant_scoped)?.unwrap_or_else(|| "default".into());
+    let reserved = http
+        .storage
         .reserve_upload(
             &user.user.id,
+            &tenant,
             DEFAULT_POLICY_KEY,
             UploadIntentInput {
                 filename: input.filename,
@@ -283,12 +331,12 @@ async fn create_upload_url(
 
     Ok(Json(json!({
         "intent_id": reserved.intent_id,
-        "delivery": "api_proxy",
+        "delivery": reserved.delivery,
+        "method": reserved.method,
         "url": reserved.url,
         "key": reserved.object_key,
         "expires_at": reserved.expires_at_unix,
         "headers": reserved.headers,
-        "expected_sha256": reserved.expected_sha256,
     })))
 }
 
@@ -458,6 +506,11 @@ async fn local_upload_proxy(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if intent.delivery != UploadDelivery::ApiProxy {
+        return Err(WebError::BadRequest(
+            "direct upload intent cannot use the API proxy".into(),
+        ));
+    }
     if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
         return Err(WebError::BadRequest(
             "upload intent already completed".into(),
@@ -709,6 +762,7 @@ fn ascii_filename(name: &str) -> String {
 pub struct StorageHttpState {
     pub storage: SharedStorage,
     pub audit: SharedAudit,
+    pub tenant_scoped: bool,
 }
 
 impl axum::extract::FromRef<StorageHttpState> for SharedStorage {

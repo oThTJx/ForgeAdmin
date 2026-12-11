@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
-use forge_contracts::storage::ObjectKey;
+use forge_contracts::storage::{ObjectKey, ObjectStoreError};
 use forge_storage::sign_upload_token;
 use serde::Serialize;
 use uuid::Uuid;
@@ -24,12 +25,13 @@ pub struct UploadIntentInput {
 #[derive(Debug, Clone, Serialize)]
 pub struct ReservedUpload {
     pub intent_id: String,
+    pub delivery: UploadDelivery,
     pub url: String,
+    pub method: String,
     pub object_key: String,
     pub expires_at_unix: u64,
     pub headers: BTreeMap<String, String>,
     pub policy_digest: String,
-    pub expected_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,13 +59,27 @@ impl fmt::Display for UploadReservationError {
 
 impl Error for UploadReservationError {}
 
+fn validate_expected_sha256(value: Option<&str>) -> Result<Option<String>, UploadReservationError> {
+    let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.len() != 64 || !raw.chars().all(|ch| matches!(ch, '0'..='9' | 'a'..='f')) {
+        return Err(UploadReservationError::Invalid(
+            "expected_sha256 must be 64 lowercase hex characters".into(),
+        ));
+    }
+    Ok(Some(raw.to_string()))
+}
+
 impl StorageState {
     pub async fn reserve_upload(
         &self,
         owner: &str,
+        tenant: &str,
         policy_key: &str,
         input: UploadIntentInput,
     ) -> Result<ReservedUpload, UploadReservationError> {
+        let expected_sha256 = validate_expected_sha256(input.expected_sha256.as_deref())?;
         let boundary = self
             .policy_store()
             .get_boundary()
@@ -88,31 +104,78 @@ impl StorageState {
             input.expected_size,
             &policy,
         )?;
-        self.enforce_quota(owner, input.expected_size, policy.quota_bytes_per_owner)
-            .await?;
+        self.enforce_quota(
+            tenant,
+            owner,
+            input.expected_size,
+            policy.quota_bytes_per_owner,
+        )
+        .await?;
 
         let active = self
             .registry()
             .active()
             .map_err(|error| UploadReservationError::Internal(error.to_string()))?;
         let intent_id = Uuid::new_v4().to_string();
-        let object_key = format!("uploads/{}.{}", Uuid::new_v4(), extension);
-        ObjectKey::new(object_key.clone())
-            .map_err(|error| UploadReservationError::Internal(error.to_string()))?;
+        let key = ObjectKey::generate("uploads", &extension);
+        let object_key = key.as_str().to_string();
         let expires_at_unix = forge_auth::unix_now().saturating_add(policy.upload_intent_ttl_secs);
         let policy_digest = policy
             .digest()
             .map_err(|error| UploadReservationError::Internal(error.to_string()))?;
+        let content_type = format.descriptor().content_type.to_string();
+
+        let (delivery, url, method, headers, expires_at_unix) = match active
+            .store
+            .presign_put(
+                &key,
+                &content_type,
+                Duration::from_secs(policy.upload_intent_ttl_secs),
+            )
+            .await
+        {
+            Ok(signed) => (
+                UploadDelivery::Direct,
+                signed.url,
+                signed.method,
+                signed.headers,
+                signed.expires_at_unix,
+            ),
+            Err(error) => {
+                if !matches!(error, ObjectStoreError::Unsupported(_)) {
+                    tracing::warn!(error = %error, "presign_put failed; falling back to api_proxy");
+                }
+                let token = sign_upload_token(
+                    self.upload_signing_key(),
+                    &intent_id,
+                    &object_key,
+                    &content_type,
+                    input.expected_size,
+                    &policy_digest,
+                    expires_at_unix.saturating_mul(1000),
+                );
+                let mut headers = BTreeMap::new();
+                headers.insert("content-type".into(), content_type.clone());
+                (
+                    UploadDelivery::ApiProxy,
+                    format!("/files/upload?token={token}"),
+                    "PUT".into(),
+                    headers,
+                    expires_at_unix,
+                )
+            }
+        };
+
         let intent = FileUploadIntent {
             id: intent_id.clone(),
             object_key: object_key.clone(),
             filename: input.filename,
-            content_type: format.descriptor().content_type.to_string(),
+            content_type: content_type.clone(),
             expected_size: input.expected_size,
-            expected_sha256: input.expected_sha256.clone(),
+            expected_sha256,
             uploaded_by: owner.to_string(),
-            tenant_id: "default".into(),
-            delivery: UploadDelivery::ApiProxy,
+            tenant_id: tenant.to_string(),
+            delivery,
             file_id: None,
             storage_provider: active.backend.provider.clone(),
             storage_fingerprint: active.backend.fingerprint.clone(),
@@ -130,33 +193,21 @@ impl StorageState {
             .await
             .map_err(UploadReservationError::Internal)?;
 
-        let token = sign_upload_token(
-            self.upload_signing_key(),
-            &intent_id,
-            &object_key,
-            &format.descriptor().content_type,
-            input.expected_size,
-            &policy_digest,
-            expires_at_unix.saturating_mul(1000),
-        );
-        let mut headers = BTreeMap::new();
-        headers.insert(
-            "content-type".into(),
-            format.descriptor().content_type.to_string(),
-        );
         Ok(ReservedUpload {
             intent_id,
-            url: format!("/files/upload?token={token}"),
+            delivery,
+            url,
+            method,
             object_key,
             expires_at_unix,
             headers,
             policy_digest,
-            expected_sha256: input.expected_sha256,
         })
     }
 
     async fn enforce_quota(
         &self,
+        tenant: &str,
         owner: &str,
         additional_bytes: u64,
         quota: u64,
@@ -166,7 +217,7 @@ impl StorageState {
         }
         let used = self
             .store()
-            .owner_usage_bytes("default".into(), owner.to_string())
+            .owner_usage_bytes(tenant.to_string(), owner.to_string())
             .await
             .map_err(UploadReservationError::Internal)?;
         if used.saturating_add(additional_bytes) > quota {

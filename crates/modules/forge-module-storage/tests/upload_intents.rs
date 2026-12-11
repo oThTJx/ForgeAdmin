@@ -504,7 +504,7 @@ mod postgres {
 }
 
 mod http {
-    use crate::support::{body_json, call, storage_app};
+    use crate::support::{body_json, call, call_raw, storage_app};
     use axum::Router;
     use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
     use forge_auth::{
@@ -512,19 +512,20 @@ mod http {
     };
     use forge_contracts::storage::{
         ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
-        ObjectStoreFuture, PutObject,
+        ObjectStoreFuture, PresignedUpload, PutObject,
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
         BoundaryDraft, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-        SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
+        SharedStorage, StorageConfig, StorageState, UploadDelivery, UploadIntentPhase,
     };
-    use forge_storage::ObjectStoreRegistry;
+    use forge_storage::{sign_upload_token, ObjectStoreRegistry};
     use futures_util::StreamExt;
     use http::StatusCode;
-    use serde_json::Value;
-    use std::collections::HashMap;
+    use serde_json::{json, Value};
+    use std::collections::{BTreeMap, HashMap};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     #[derive(Default)]
     struct FakeObjectStore {
@@ -624,6 +625,54 @@ mod http {
         }
     }
 
+    struct PresignStore {
+        inner: Arc<FakeObjectStore>,
+    }
+
+    impl ObjectStore for PresignStore {
+        fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
+            self.inner.put(object)
+        }
+        fn put_stream<'a>(
+            &'a self,
+            key: ObjectKey,
+            content_type: String,
+            max_bytes: u64,
+            body: ObjectByteStream,
+        ) -> ObjectStoreFuture<'a, ObjectMetadata> {
+            self.inner.put_stream(key, content_type, max_bytes, body)
+        }
+        fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead> {
+            self.inner.open(key)
+        }
+        fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
+            self.inner.head(key)
+        }
+        fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
+            self.inner.delete(key)
+        }
+        fn presign_put<'a>(
+            &'a self,
+            key: &'a ObjectKey,
+            content_type: &'a str,
+            expires: Duration,
+        ) -> ObjectStoreFuture<'a, PresignedUpload> {
+            Box::pin(async move {
+                let mut headers = BTreeMap::new();
+                headers.insert("content-type".into(), content_type.to_string());
+                Ok(PresignedUpload {
+                    url: format!(
+                        "https://cdn.example.com/bucket/{}?X-Amz-Signature=x",
+                        key.as_str()
+                    ),
+                    method: "PUT".into(),
+                    headers,
+                    expires_at_unix: forge_auth::unix_now() + expires.as_secs(),
+                })
+            })
+        }
+    }
+
     struct Fx {
         router: Router,
         objects: Arc<FakeObjectStore>,
@@ -633,7 +682,7 @@ mod http {
         bob: String,
     }
 
-    async fn fx(_direct_upload: bool) -> Fx {
+    async fn fx(direct_upload: bool) -> Fx {
         let users = Arc::new(MemoryUserDirectory::new());
         let sessions = Arc::new(MemorySessionStore::new());
         let svc = AuthService::new(users.clone(), sessions);
@@ -673,11 +722,14 @@ mod http {
         let bob = auth.login("bob", "secret").await.unwrap().session_id;
         let objects = FakeObjectStore::new();
         let metadata = MemoryFileStore::shared();
-        let registry = Arc::new(ObjectStoreRegistry::single(
-            "local",
-            "local:test",
-            objects.clone(),
-        ));
+        let store: Arc<dyn ObjectStore> = if direct_upload {
+            Arc::new(PresignStore {
+                inner: objects.clone(),
+            })
+        } else {
+            objects.clone()
+        };
+        let registry = Arc::new(ObjectStoreRegistry::single("local", "local:test", store));
         let storage: SharedStorage = Arc::new(StorageState::new(
             StorageConfig {
                 absolute_max_upload_bytes: 1024 * 1024,
@@ -698,6 +750,79 @@ mod http {
             alice,
             bob,
         }
+    }
+
+    #[tokio::test]
+    async fn upload_url_returns_direct_when_backend_presigns() {
+        let fx = fx(true).await;
+        let body = body_json(
+            call(
+                &fx.router,
+                "POST",
+                "/admin/files/upload-url",
+                &fx.alice,
+                json!({
+                    "filename": "a.png",
+                    "content_type": "image/png",
+                    "expected_size": 7
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(body["delivery"], "direct");
+        assert_eq!(body["method"], "PUT");
+        assert_eq!(body["headers"]["content-type"], "image/png");
+        assert!(!body["url"].as_str().unwrap().contains("/files/upload"));
+    }
+
+    #[tokio::test]
+    async fn proxy_put_rejects_direct_intent() {
+        let fx = fx(true).await;
+        let bytes = super::png_bytes(1, 1);
+        let mut intent = super::sample_intent("direct-1", "alice");
+        intent.delivery = UploadDelivery::Direct;
+        intent.expected_size = bytes.len() as u64;
+        fx.metadata
+            .create_upload_intent(intent.clone())
+            .await
+            .unwrap();
+        let token = sign_upload_token(
+            b"test-upload-key",
+            &intent.id,
+            &intent.object_key,
+            &intent.content_type,
+            intent.expected_size,
+            &intent.policy.digest().unwrap(),
+            intent.expires_at_unix * 1000,
+        );
+        let response = call_raw(
+            &fx.router,
+            "PUT",
+            &format!("/files/upload?token={token}"),
+            "x",
+            bytes,
+            Some("image/png"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn capabilities_report_proxy_without_presign_support() {
+        let fx = fx(false).await;
+        let body = body_json(
+            call(
+                &fx.router,
+                "GET",
+                "/admin/files/capabilities",
+                &fx.alice,
+                Value::Null,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(body["upload_mode"], "api_proxy");
     }
 
     async fn issue_intent(fx: &Fx) -> (String, String, Vec<u8>) {

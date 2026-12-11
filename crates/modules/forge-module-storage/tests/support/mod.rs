@@ -11,7 +11,20 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 pub fn storage_app(auth: SharedAuth, storage: SharedStorage, audit: SharedAudit) -> Router {
-    let state = StorageHttpState { storage, audit };
+    storage_app_with_tenant(auth, storage, audit, false)
+}
+
+pub fn storage_app_with_tenant(
+    auth: SharedAuth,
+    storage: SharedStorage,
+    audit: SharedAudit,
+    tenant_scoped: bool,
+) -> Router {
+    let state = StorageHttpState {
+        storage,
+        audit,
+        tenant_scoped,
+    };
     let public = storage_public_routes(state.clone());
     let protected = storage_protected_routes(state)
         .router
