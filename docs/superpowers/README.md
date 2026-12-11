@@ -17,18 +17,18 @@ each can be approved and implemented on its own.
 
 ## Current Program (2026-12-10, parallel track B) — AI assistant hardening
 
-**Execution baseline (2026-12-11):** `master@c8332f1d` contains Plan A
-Task 1–8 only. Branch `feature/ai-assistant-hardening-p0@f1606596` contains the
-implementation of all four plans (152 files, +14.5k). The checkboxes in the
-plans describe that branch, not `master`; do not use them as `master` progress.
-Review/merge the branch or execute only the explicit remaining list.
+**Execution baseline (2026-12-11):** AI Plans A–D are on `master` (merged).
+`OutcomeUnknown` terminalize + B11/B12 contracts landed after the merge.
+Checkpoint F (PostgreSQL + process kill + SSE reconnect) is still open; B11
+live provider probe remains a stub; Plan C2 (Phase 2 deepening) is planned
+only. Treat plan checkboxes as implementation history, not a re-run queue.
 
 | Order | Track | Spec | Plan | Status |
 |---|---|---|---|---|
-| P0 | Truthful kernel | [design](specs/2026-12-10-ai-assistant-hardening-design.md) | [Plan A](plans/2026-12-10-ai-assistant-hardening-phase0.md) | **Implemented on branch; `master` partial** — A1–A8 landed, A9–A11 absent on `master` |
-| P1 | Governed capabilities | same design, §9 | [Plan B](plans/2026-12-10-ai-assistant-governance.md) | **Implemented on branch; docs draft on `master`** |
-| P2 | Product surface | same design, §5.10, §9 | [Plan C](plans/2026-12-10-ai-assistant-experience.md) | **Implemented on branch; docs draft on `master`** |
-| P3 | Operational excellence | same design, §7, §9 | [Plan D](plans/2026-12-10-ai-assistant-operations.md) | **Implemented on branch; docs draft on `master`** |
+| P0 | Truthful kernel | [design](specs/2026-12-10-ai-assistant-hardening-design.md) | [Plan A](plans/2026-12-10-ai-assistant-hardening-phase0.md) | **Implemented (merged)** - Checkpoint F open |
+| P1 | Governed capabilities | same design, §9 | [Plan B](plans/2026-12-10-ai-assistant-governance.md) | **Implemented (merged)** - B11 live probe remains |
+| P2 | Product surface | same design, §5.10, §9 | [Plan C](plans/2026-12-10-ai-assistant-experience.md) | **Implemented (merged)** - Phase 2b in Plan C2 |
+| P3 | Operational excellence | same design, §7, §9 | [Plan D](plans/2026-12-10-ai-assistant-operations.md) | **Implemented (merged)** - SLO wiring pending |
 
 The four plans are sequential capability phases. P1 starts after P0's
 end-to-end scenario is green; P2 after P1's policy gates. P3 has two streams:
@@ -37,18 +37,18 @@ They are deliberately separate review units; do not merge them into one branch.
 
 ### Open review findings (2026-12-11)
 
-- **P0 release gate:** Checkpoint E is the memory walking skeleton only;
-  Checkpoint F (PostgreSQL + process kill + SSE reconnect) is not implemented.
-- **OutcomeUnknown:** now defined as terminal-but-explicitly-recoverable; the
-  terminal write and `active_run_id` clear must match that rule.
-- **Server-side SSE/Admin HTTP:** now owned by Plan B B11/B12; implementation
-  is still pending.
-- **Phase 2 deepening:** store seams, LISTEN streams, partial unique index, and
-  KB status/stale policy are listed as "Deferred within Phase 2" in Plan C.
-- **SLO gaps:** Plan D D1/D2 now add an event-append histogram and a cost
-  coverage denominator; implementation is still pending.
-- **Plan size:** B and C should be split by subsystem before execution; the
-  task lists are too large for one review unit.
+- **P0 release gate:** Checkpoint E is the memory walking skeleton; Checkpoint F
+  (PostgreSQL + process kill + SSE reconnect) remains open.
+- **OutcomeUnknown:** fixed — terminal `RunFailed` is written, `active_run_id`
+  is cleared, and explicit reconcile/recover still works.
+- **B11/B12:** B12 (`id`/`Last-Event-ID`/`gap`/`ping`/`stream_timeout`) landed;
+  B11 landed `If-Match`/`ETag`/typed `version_conflict`. The live provider probe
+  in `POST /connections/{id}/test` remains a documented stub.
+- **Phase 2 deepening:** store seams, LISTEN streams, partial unique index, KB
+  status, search/profile, and message parts have tasks in
+  [Plan C2](plans/2026-12-11-ai-assistant-phase2b.md).
+- **SLO gaps:** Plan D D1/D2 specify an event-append histogram and a cost
+  coverage denominator; wiring them is still pending.
 
 ## Current Program (2026-12-09) — AI runtime convergence
 

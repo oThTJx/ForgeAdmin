@@ -24,14 +24,21 @@ Vitest.
 
 ## Execution Status (2026-12-11)
 
-- `master@c8332f1d`: Task 1–8 implemented; Task 9/10/11 and Checkpoint E are
-  **not** on `master`.
-- `feature/ai-assistant-hardening-p0@f1606596`: all four plans implemented.
-- The `[x]` marks below describe that branch. On `master`, treat Task 9/10/11
-  and Checkpoint E as open.
-- Checkpoint E currently uses the memory store and a new service in the same
-  process; it does **not** satisfy the spec's process-kill/PG/SSE gate. The
-  host-level gate is Checkpoint F.
+- Plans A–D implementation is on `master` (merged from
+  `feature/ai-assistant-hardening-p0`); Task 1–11 and Checkpoints A–E are
+  present. Treat plan checkboxes as history, not a re-run queue.
+- `OutcomeUnknown` commits terminal `RunFailed{outcome_unknown}` and clears
+  `active_run_id`; automatic resume does **not** select it; explicit
+  reconcile/abandon remains.
+- B11 (`If-Match` / `ETag` / `version_conflict`) and B12 (SSE `id` /
+  `Last-Event-ID` / `gap` / `ping` / `stream_timeout`, approval non-terminal)
+  are landed. Live `POST /connections/{id}/test` provider probe remains a stub.
+- Checkpoint E is the memory walking skeleton; **Checkpoint F** (PostgreSQL +
+  process kill + SSE `?after=` reconnect) is still the open P0 release gate.
+  Do **not** treat `apps/forge-admin/server/tests/assistant_runtime.rs` as F —
+  that file is OpenAPI/fixture smoke only. F belongs in a dedicated host test
+  (proposed: `apps/forge-admin/server/tests/assistant_checkpoint_f.rs`).
+- `finish_turn` has been removed from the store trait and both implementations.
 
 ## Global Constraints
 
@@ -1104,12 +1111,14 @@ Expected: PASS.
   terminal event and no duplicate messages. This is the memory smoke test; it
   is **not** the release gate.
 - [ ] **Checkpoint F (host release gate, PG + process + SSE):**
-  `apps/forge-admin/server/tests/assistant_runtime.rs` starts the host against
-  PostgreSQL, sends a turn over HTTP, reads SSE until two deltas, pauses for
-  approval, reconnects with `?after=<lastSeq>`, kills the worker process,
-  starts a new process, resumes the run, and asserts one terminal event and no
-  duplicate messages. Vitest covers the browser parser against the same
-  frames. This is the Phase 0 release gate and must be green before P1 starts.
+  Add `apps/forge-admin/server/tests/assistant_checkpoint_f.rs` (not
+  `assistant_runtime.rs`, which is OpenAPI/fixture smoke). Soft-skip without
+  `FORGE_DATABASE_URL` + `module-assistant`. When live: start the host against
+  PostgreSQL, send a turn over HTTP, read SSE until two deltas, pause for
+  approval, reconnect with `?after=<lastSeq>` (and `Last-Event-ID`), kill the
+  worker/host process, start a new process, resume the run, and assert one
+  terminal event and no duplicate messages. Vitest covers the browser parser
+  against the same frames. This is the Phase 0 release gate.
 
 ## Deferred to Phase 1
 
@@ -1119,7 +1128,7 @@ Expected: PASS.
 | Conformance gating for routing/realtime/media | Requires seed/admin changes and conformance fixtures |
 | Approval TOCTOU revalidation + guardrails | Larger contract change; Phase 1 plan |
 | KB tenant/UTF-8/citations | Phase 1 plan |
-| Admin ETag/tenant scoping/MCP schema | Phase 1 plan |
+| Admin tenant scoping / MCP schema / live connection probe | Phase 1 (B11 ETag landed; live probe still open) |
 | Retention jobs/backup tombstone replay/eval CI | Phase 1/ops plan |
 | Turn idempotency (`client_turn_id`) | Phase 1 plan |
 

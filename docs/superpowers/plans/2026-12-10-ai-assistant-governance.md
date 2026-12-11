@@ -595,6 +595,32 @@ Expected: PASS with the fixed fixture; FAIL with the broken fixture.
 
 ---
 
+## Contract Additions (2026-12-11)
+
+These were added after the original ten tasks and are now part of the merged
+baseline.
+
+### B11 — Admin HTTP version contract
+
+- `PUT /admin/ai/routes/{key}` accepts `If-Match` (`"<version>"` or `*`),
+  rejects stale versions with `409 version_conflict`, and returns `ETag`.
+- Rate-limit optimistic conflicts use `AI_VERSION_CONFLICT` and map to `409`.
+- Covered by `crates/modules/forge-module-ai/tests/admin_http.rs`
+  (`route_put_requires_matching_if_match_and_returns_etag`) and the
+  `if_match_*` unit tests.
+- **Open:** `POST /admin/ai/connections/{id}/test` still reports the V1
+  authentication-only probe; a bounded live provider probe is not implemented.
+
+### B12 — Server SSE contract
+
+- `id: <seq>`, `Last-Event-ID`/`?after=` equivalence, `gap`, `ping`, and
+  `error {code: stream_timeout}` are implemented in
+  `forge-module-assistant/src/http/operator.rs`.
+- `ApprovalRequired` is no longer treated as terminal; the stream stays open
+  until a real terminal event or error.
+- Covered by the `approval_required_is_not_a_terminal_sse_frame` and
+  `idle_sse_emits_ping_then_stream_timeout` unit tests.
+
 ## Checkpoints
 
 - [x] **Checkpoint 1 (after B1–B3):**

@@ -509,6 +509,17 @@ Expected: PASS.
   `node scripts/check-admin-frontends.mjs`
   Review: sanitization, states, feedback.
 
+## Deferred within Phase 2
+
+These spec §5.10/§5.8 items are intentionally not in C1–C9; they now have tasks
+in [`2026-12-11-ai-assistant-phase2b.md`](2026-12-11-ai-assistant-phase2b.md):
+
+- conversation search (`q`) and profile panel;
+- message-part reducer (`message_interrupted`/`message_restarted`);
+- eval results visible to operators;
+- store seams, LISTEN-driven streams, and the non-terminal partial unique
+  index.
+
 ## Self-Review
 
 - **Spec coverage:** §5.10 conversation management (C1/C3), actions (C4),
