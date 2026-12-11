@@ -4,7 +4,7 @@ import { type MessagingCampaignRow, type MessagingDeliveryStats, type MessagingD
 import { newIdempotencyKey } from "@/core/http/idempotency";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { timeAgo } from "@/core/platform/format";
-import { hasPermission } from "@/core/resources/resource-registry";
+import { hasPermission, messagingTemplatesResource } from "@/core/resources/resource-registry";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -180,6 +180,48 @@ export default function MessagingCampaignsPage() {
     queryFn: () => adminApi.messagingSuppressions({ start: 0, limit: 50 }),
     ...queryPolicy.reference,
   });
+  const campaignIntent = categoryIntent(watchedCategory);
+  const smsTemplatesQuery = useQuery({
+    queryKey: ["messaging", "sms-templates", campaignIntent],
+    enabled: open && watchedChannels.includes("sms"),
+    queryFn: async () => {
+      const res = await adminApi.listResource(messagingTemplatesResource, {
+        start: 0,
+        limit: 200,
+        filters: {
+          channel: "sms",
+          intent: campaignIntent,
+          enabled: true,
+        },
+      });
+      return (res.data ?? []).filter((row) => {
+        const mapping = row.sms_mapping;
+        if (mapping == null || mapping === "") return false;
+        if (campaignIntent !== "marketing") return true;
+        if (typeof mapping === "string") {
+          try {
+            const parsed = JSON.parse(mapping) as { opt_out?: unknown };
+            return parsed.opt_out != null;
+          } catch {
+            return false;
+          }
+        }
+        if (typeof mapping === "object" && !Array.isArray(mapping)) {
+          return (mapping as { opt_out?: unknown }).opt_out != null;
+        }
+        return false;
+      });
+    },
+    ...queryPolicy.reference,
+  });
+  const smsTemplateOptions = useMemo(
+    () =>
+      (smsTemplatesQuery.data ?? []).map((row) => {
+        const key = String(row.template_key ?? row.id ?? "");
+        return { value: key, label: key };
+      }).filter((option) => option.value),
+    [smsTemplatesQuery.data],
+  );
   const channelCaps = channelsQuery.data?.data as ChannelCapabilitiesView | undefined;
   const channelSelectOptions = useMemo(() => {
     if (!channelCaps) {
@@ -503,7 +545,7 @@ export default function MessagingCampaignsPage() {
             },
             idempotencyKeyRef.current,
           );
-          message.success(t("messaging.sent"));
+          message.success(t("messaging.accepted"));
           setOpen(false);
           form.resetFields();
           setDraftId(null);
@@ -1149,16 +1191,14 @@ export default function MessagingCampaignsPage() {
               >
                 <Select
                   showSearch
-                  options={[
-                    {
-                      value: "notification.broadcast",
-                      label: "notification.broadcast",
-                    },
-                    {
-                      value: "notification.transactional",
-                      label: "notification.transactional",
-                    },
-                  ]}
+                  loading={smsTemplatesQuery.isFetching}
+                  options={smsTemplateOptions}
+                  placeholder={t("messaging.smsTemplateKey")}
+                  notFoundContent={
+                    smsTemplatesQuery.isFetching
+                      ? undefined
+                      : t("messaging.smsTemplateEmpty")
+                  }
                 />
               </Form.Item>
               <Form.Item

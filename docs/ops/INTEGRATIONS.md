@@ -198,7 +198,7 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
 | `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base for provider callbacks and messaging unsubscribe links |
-| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | required off loopback with marketing email | HMAC key for public unsubscribe tokens |
+| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | for marketing email | HMAC key for public unsubscribe tokens; without it marketing email stays unavailable |
 | `FORGE_PAYMENT_LIVE` | off | Explicit opt-in for live provider tests; never enable in ordinary CI |
 
 Also: `FORGE_SMTP_*` (including optional `FORGE_SMTP_FROM_NAME` bootstrap),

@@ -51,19 +51,21 @@ impl MessagingRuntime {
 
 /// Resolve unsubscribe signer from env.
 ///
-/// Loopback: missing key/url → ephemeral signer + warning.
-/// Non-loopback: both `FORGE_MESSAGING_UNSUBSCRIBE_KEY` and `FORGE_PUBLIC_URL` required.
+/// - Both key + public URL → live signer.
+/// - Loopback with either missing → ephemeral signer + warning (dev only).
+/// - Non-loopback with either missing → `None` (marketing email stays unavailable;
+///   publish / capability fail closed via `require_signer_for_marketing_email`).
 pub fn resolve_unsubscribe_signer(
     key: Option<&str>,
     public_url: Option<&str>,
     loopback: bool,
-) -> Result<Arc<UnsubscribeSigner>, String> {
+) -> Result<Option<Arc<UnsubscribeSigner>>, String> {
     let key_raw = key.map(str::trim).filter(|s| !s.is_empty());
     let url_raw = public_url.map(str::trim).filter(|s| !s.is_empty());
     match (key_raw, url_raw) {
         (Some(secret), Some(url)) => {
             let key = UnsubscribeSigner::key_from_secret(secret.as_bytes());
-            Ok(Arc::new(UnsubscribeSigner::new(key, url.to_string())))
+            Ok(Some(Arc::new(UnsubscribeSigner::new(key, url.to_string()))))
         }
         _ if loopback => {
             tracing::warn!(
@@ -71,11 +73,13 @@ pub fn resolve_unsubscribe_signer(
             );
             let key = UnsubscribeSigner::key_from_secret(b"forge-dev-unsubscribe-key");
             let url = url_raw.unwrap_or("http://127.0.0.1").to_string();
-            Ok(Arc::new(UnsubscribeSigner::new(key, url)))
+            Ok(Some(Arc::new(UnsubscribeSigner::new(key, url))))
         }
-        _ => Err(
-            "FORGE_MESSAGING_UNSUBSCRIBE_KEY and FORGE_PUBLIC_URL are required for non-loopback binds"
-                .into(),
-        ),
+        _ => {
+            tracing::warn!(
+                "FORGE_MESSAGING_UNSUBSCRIBE_KEY / FORGE_PUBLIC_URL unset; marketing email disabled until both are set"
+            );
+            Ok(None)
+        }
     }
 }

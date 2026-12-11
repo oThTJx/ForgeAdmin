@@ -37,7 +37,7 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | Verification code returns 403 in test mode | Destination is not provisioned as a test-only member | Mark the member test-only under Members, then add it to the channel allowlist |
 | SMS provider accepted configuration but verification does not send | Approved verification template ID/Code is missing or incorrect | Fix `template_code` / `template_id` in the active SMS provider |
 | Campaign SMS channel disabled / publish rejected | Missing `sms_mapping` or opt-out mode on the messaging template for that intent | Edit **Messaging → Templates**, set provider mapping + opt-out, then retry |
-| Marketing email unsubscribe unavailable / boot fails | Missing `FORGE_MESSAGING_UNSUBSCRIBE_KEY` or `FORGE_PUBLIC_URL` off loopback | Set both env vars to a stable HMAC key and absolute HTTPS origin |
+| Marketing email channel disabled / unsubscribe unavailable | Missing `FORGE_MESSAGING_UNSUBSCRIBE_KEY` or `FORGE_PUBLIC_URL` | Set both env vars; marketing email stays off until configured (boot continues) |
 | Delivery stuck `uncertain` | Ambiguous provider response or expired send lease | Use manual retry from deliveries; uncertain rows are not auto-retried |
 | Marketing skipped but transactional still expected | Recipient is suppressed / opted out for marketing | Check suppressions; transactional intent is not blocked by marketing opt-out |
 | Email channel unselectable in campaigns | SMTP not configured / not the active default | Configure and enable SMTP under Integrations, then refresh capabilities |

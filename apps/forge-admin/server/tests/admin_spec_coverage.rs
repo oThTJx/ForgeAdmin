@@ -26,6 +26,7 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
         "messaging.inbox",
         "messaging.campaigns",
         "messaging.deliveries",
+        "messaging.templates",
     ]);
     #[cfg(feature = "orders")]
     {

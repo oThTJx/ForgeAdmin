@@ -153,11 +153,12 @@ authoritative; env values only seed the pre-apply default.
 | `FORGE_SMTP_TLS` | No | `starttls` or `wrapper` (implicit TLS); plaintext SMTP is rejected |
 | `FORGE_SMTP_USER` | No | Must be paired with password |
 | `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
-| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | off loopback when marketing email is configured | HMAC key for public unsubscribe tokens; loopback may mint an ephemeral key with a warning |
-| `FORGE_PUBLIC_URL` | with unsubscribe key off loopback | Absolute HTTPS origin used to build unsubscribe links |
+| `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | for marketing email | HMAC key for public unsubscribe tokens; loopback may mint an ephemeral key with a warning |
+| `FORGE_PUBLIC_URL` | with unsubscribe key | Absolute HTTPS origin used to build unsubscribe links |
 
-Startup fails closed off loopback when marketing email is configured and either
-`FORGE_MESSAGING_UNSUBSCRIBE_KEY` or `FORGE_PUBLIC_URL` is missing.
+Off loopback, missing key or `FORGE_PUBLIC_URL` leaves the signer unset: marketing
+email capability stays off and publish rejects that channel until both are set
+(transactional email/SMS still work). Loopback mints an ephemeral signer.
 
 Channel capability truth comes from the live drivers: unconfigured email/SMS is
 reported as disabled with a reason, and campaign publish rejects that channel.

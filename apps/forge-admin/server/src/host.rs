@@ -142,7 +142,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         Arc::new(forge_module_messaging::PgOptoutStore::new(db.clone()));
     let messaging_runtime = wiring::messaging_runtime::MessagingRuntime::new(
         &db,
-        Some(unsubscribe_signer),
+        unsubscribe_signer,
         optouts,
     );
 
