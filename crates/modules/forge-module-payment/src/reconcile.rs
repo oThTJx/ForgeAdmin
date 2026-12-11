@@ -117,9 +117,17 @@ impl PaymentReconciler {
             })?;
             let event =
                 settlement_event(&attempt, &method, provider_trade_no, &provider.trade_state);
+            let enqueue = crate::settlement_job_enqueue_event(&event)
+                .map_err(PaymentError::Internal)?;
             match self
                 .store
-                .settle_attempt_from_query(tenant_id, transition, provider_trade_no, event)
+                .settle_attempt_from_query(
+                    tenant_id,
+                    transition,
+                    provider_trade_no,
+                    event,
+                    enqueue,
+                )
                 .await
             {
                 Ok(attempt) => attempt,
@@ -214,7 +222,7 @@ impl PaymentReconciler {
         updated.provider_refund_id = result.provider_refund_id;
         updated.updated_at_unix = self.clock.now_unix();
         self.store
-            .apply_refund_result(updated, refund.status)
+            .apply_refund_result(updated, refund.status, None)
             .await
             .map_err(PaymentError::Internal)
     }

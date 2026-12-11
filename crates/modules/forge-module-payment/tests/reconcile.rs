@@ -235,7 +235,16 @@ async fn unknown_attempt_is_paid_and_settlement_is_enqueued_once() {
         .unwrap();
     assert_eq!(result.attempt.status, PaymentAttemptStatus::Paid);
     assert_eq!(result.attempt.updated_at_unix, 200);
-    assert_eq!(store.outbox_events().await.len(), 1);
+    let events = store.outbox_events().await;
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().any(|e| e.name == "payment.settled"));
+    let enqueue = events
+        .iter()
+        .find(|e| e.name == forge_jobs::TOPIC_JOB_ENQUEUE_REQUESTED)
+        .expect("job.enqueue_requested");
+    let request = forge_jobs::parse_enqueue_request(enqueue).unwrap();
+    assert_eq!(request.name, forge_module_payment::JOB_PAYMENT_SETTLED);
+    assert!(request.unique_key.starts_with("payment.settled:"));
 }
 
 #[tokio::test]

@@ -1,14 +1,20 @@
 //! Task / jobs Admin HTTP routes.
 
 use crate::{JobAdminState, SharedJobAdmin};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_jobs::{parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, ScheduleSpec};
+use forge_jobs::{
+    parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobRunListQuery,
+    JobRunStatus, ScheduleSpec,
+};
 use forge_kernel::core::permissions_grant;
-use forge_web_axum::{record_domain_event, RouteCatalog, RouterContribution, WebError, DOMAIN_JOB};
+use forge_web_axum::{
+    record_domain_event, record_job_enqueued, set_jobs_backlog, set_oldest_pending_seconds,
+    set_schedule_lag_seconds, RouteCatalog, RouterContribution, WebError, DOMAIN_JOB,
+};
 use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -30,6 +36,57 @@ struct EnqueueIn {
     payload: Option<Value>,
 }
 
+#[derive(Deserialize)]
+struct RunsQuery {
+    status: Option<String>,
+    name: Option<String>,
+    job_id: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+async fn list_runs(
+    user: CurrentUser,
+    State(admin): State<SharedJobAdmin>,
+    Query(query): Query<RunsQuery>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.access")?;
+    let status = match query.status.as_deref() {
+        None | Some("") => None,
+        Some(raw) => Some(
+            JobRunStatus::parse(raw)
+                .ok_or_else(|| WebError::BadRequest(format!("invalid run status: {raw}")))?,
+        ),
+    };
+    let list = admin
+        .runs
+        .list(JobRunListQuery {
+            status,
+            name: query.name.filter(|s| !s.is_empty()),
+            job_id: query.job_id.filter(|s| !s.is_empty()),
+            limit: query.limit.unwrap_or(50),
+            offset: query.offset.unwrap_or(0),
+        })
+        .await
+        .map_err(|e| WebError::Internal(e.to_string()))?;
+    Ok(Json(json!({ "data": { "total": list.total, "items": list.items } })))
+}
+
+async fn get_run(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(admin): State<SharedJobAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.access")?;
+    let run = admin
+        .runs
+        .get(id)
+        .await
+        .map_err(|e| WebError::Internal(e.to_string()))?
+        .ok_or(WebError::NotFound)?;
+    Ok(Json(json!({ "data": run })))
+}
+
 async fn list_jobs(
     user: CurrentUser,
     State(admin): State<SharedJobAdmin>,
@@ -41,6 +98,15 @@ async fn list_jobs(
         .stats()
         .await
         .map_err(|e| WebError::Internal(e.to_string()))?;
+    set_jobs_backlog(
+        backlog.pending,
+        backlog.running,
+        backlog.retrying,
+        backlog.failed,
+    );
+    if let Ok(oldest) = admin.queue.oldest_pending_age_secs().await {
+        set_oldest_pending_seconds(oldest);
+    }
     let dead = admin
         .queue
         .dead_letters()
@@ -52,7 +118,16 @@ async fn list_jobs(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let _ = now;
+    for schedule in &schedules {
+        if !schedule.enabled {
+            continue;
+        }
+        let lag = schedule
+            .next_fire_at_unix
+            .map(|next| now.saturating_sub(next) as f64)
+            .unwrap_or(0.0);
+        set_schedule_lag_seconds(&schedule.id, lag);
+    }
     let schedules_out: Vec<Value> = schedules.into_iter().map(|s| schedule_json(&s)).collect();
     let definitions: Vec<Value> = admin
         .registry
@@ -128,6 +203,12 @@ async fn enqueue_job(
         .await
         .map_err(|e| WebError::Internal(e.to_string()))?;
     record_domain_event(DOMAIN_JOB, "enqueued");
+    let job_label = if admin.registry.get(&envelope.name).is_some() {
+        envelope.name.as_str()
+    } else {
+        "unknown"
+    };
+    record_job_enqueued(job_label);
     {
         let mut g = admin.recent.lock().expect("poison");
         g.insert(0, envelope.clone());
@@ -323,12 +404,19 @@ async fn create_schedule(
         serde_json::to_value(&spec).ok(),
     )
     .await?;
+    let id = spec.id.clone();
     admin
         .schedules
-        .save(spec.clone())
+        .save(spec)
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": spec })))
+    let saved = admin
+        .schedules
+        .get(id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::Internal("schedule missing after save".into()))?;
+    Ok(Json(json!({ "data": saved })))
 }
 
 async fn update_schedule(
@@ -358,12 +446,19 @@ async fn update_schedule(
         serde_json::to_value(&spec).ok(),
     )
     .await?;
+    let id = spec.id.clone();
     admin
         .schedules
-        .save(spec.clone())
+        .save(spec)
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": spec })))
+    let saved = admin
+        .schedules
+        .get(id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::Internal("schedule missing after save".into()))?;
+    Ok(Json(json!({ "data": saved })))
 }
 
 async fn delete_schedule(
@@ -664,6 +759,8 @@ pub fn protected_routes(state: TaskHttpState) -> RouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/jobs")
         .route(Method::POST, "/admin/jobs")
+        .route(Method::GET, "/admin/jobs/runs")
+        .route(Method::GET, "/admin/jobs/runs/{id}")
         .route(Method::POST, "/admin/jobs/dead/{id}/requeue")
         .route(Method::DELETE, "/admin/jobs/dead/{id}")
         .route(Method::POST, "/admin/jobs/dead/purge")
@@ -677,6 +774,8 @@ pub fn protected_routes(state: TaskHttpState) -> RouterContribution {
         .route(Method::POST, "/admin/job-schedules/preview");
     let router = Router::new()
         .route("/admin/jobs", get(list_jobs).post(enqueue_job))
+        .route("/admin/jobs/runs", get(list_runs))
+        .route("/admin/jobs/runs/{id}", get(get_run))
         .route("/admin/jobs/dead/{id}/requeue", post(requeue_dead))
         .route("/admin/jobs/dead/{id}", delete(discard_dead))
         .route("/admin/jobs/dead/purge", post(purge_dead_letters))
@@ -702,6 +801,7 @@ mod tests {
     use crate::MemoryScheduleStore;
     use forge_jobs::{
         JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobRegistry, MemoryJobQueue,
+        MemoryJobRunStore,
     };
     use std::sync::Arc;
 
@@ -725,6 +825,7 @@ mod tests {
             Arc::new(MemoryJobQueue::new()),
             Arc::new(registry),
             Arc::new(MemoryScheduleStore::new()),
+            Arc::new(MemoryJobRunStore::new()),
         )
     }
 
@@ -845,6 +946,73 @@ mod tests {
         merge_unchanged_runtime(&existing, &mut updated);
         assert_eq!(updated.next_fire_at_unix, Some(123));
         assert_eq!(updated.last_error.as_deref(), Some("old"));
+    }
+
+    #[tokio::test]
+    async fn list_runs_returns_total_and_filters_by_name() {
+        use forge_jobs::{run_id, JobRun, JobRunStatus};
+        let admin = admin();
+        let id_a = run_id("j1", 1);
+        let id_b = run_id("j2", 1);
+        admin
+            .runs
+            .start(JobRun {
+                id: id_a.clone(),
+                job_id: "j1".into(),
+                name: "demo.echo".into(),
+                attempt: 1,
+                delivery: 1,
+                worker_id: "w".into(),
+                status: JobRunStatus::Succeeded,
+                scheduled_for: None,
+                started_at: 20,
+                finished_at: Some(21),
+                duration_ms: Some(1),
+                error: None,
+                trace_id: None,
+                schedule_id: None,
+            })
+            .await
+            .unwrap();
+        admin
+            .runs
+            .start(JobRun {
+                id: id_b,
+                job_id: "j2".into(),
+                name: "other".into(),
+                attempt: 1,
+                delivery: 1,
+                worker_id: "w".into(),
+                status: JobRunStatus::Failed,
+                scheduled_for: None,
+                started_at: 10,
+                finished_at: Some(11),
+                duration_ms: Some(1),
+                error: Some("x".into()),
+                trace_id: None,
+                schedule_id: None,
+            })
+            .await
+            .unwrap();
+        let list = admin
+            .runs
+            .list(forge_jobs::JobRunListQuery {
+                status: None,
+                name: Some("demo.echo".into()),
+                job_id: None,
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.items[0].id, id_a);
+    }
+
+    #[tokio::test]
+    async fn get_run_missing_is_none() {
+        let admin = admin();
+        assert!(admin.runs.get("missing".into()).await.unwrap().is_none());
     }
 
     #[tokio::test]

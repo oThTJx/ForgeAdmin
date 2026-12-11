@@ -331,6 +331,12 @@ pub trait JobQueue: Send + Sync {
         Box::pin(async { Ok(JobQueueStats::default()) })
     }
 
+    /// Age in seconds of the oldest due pending job (`available_at <= now`).
+    /// Returns `0.0` when the queue has no due pending work.
+    fn oldest_pending_age_secs(&self) -> JobQueueFuture<'_, f64> {
+        Box::pin(async { Ok(0.0) })
+    }
+
     /// Drop dead-letter rows older than `older_than_secs` (retention). Default: unsupported.
     fn purge_dead_letters(&self, _older_than_secs: u64) -> JobQueueFuture<'_, u64> {
         Box::pin(async { Err(JobError::Denied("dead_letter_purge_unsupported")) })
@@ -540,6 +546,21 @@ impl JobQueue for MemoryJobQueue {
                 retrying,
                 failed,
             })
+        })
+    }
+
+    fn oldest_pending_age_secs(&self) -> JobQueueFuture<'_, f64> {
+        Box::pin(async move {
+            let now = now_ms();
+            let queue = self.inner.lock().expect("queue");
+            let oldest = queue
+                .iter()
+                .filter(|job| !job_is_running(job, now) && job.available_at_ms <= now)
+                .map(|job| job.available_at_ms)
+                .min();
+            Ok(oldest
+                .map(|at| (now.saturating_sub(at) as f64) / 1000.0)
+                .unwrap_or(0.0))
         })
     }
 

@@ -51,13 +51,13 @@ async fn panic_is_dead_lettered_and_worker_keeps_draining() {
     let outcomes = worker.drain(&principal).await;
     assert_eq!(outcomes.len(), 2, "both jobs must be processed");
     match &outcomes[0] {
-        JobOutcome::Failed { message } => {
+        JobOutcome::DeadLettered { message } => {
             assert!(
                 message.contains("panic"),
-                "panic must be reported as a failure: {message}"
+                "panic must be reported as a dead letter: {message}"
             );
         }
-        other => panic!("expected Failed for panic job, got {other:?}"),
+        other => panic!("expected DeadLettered for panic job, got {other:?}"),
     }
     assert_eq!(outcomes[1], JobOutcome::Succeeded);
     assert_eq!(

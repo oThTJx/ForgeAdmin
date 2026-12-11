@@ -501,8 +501,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     resolvers,
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
-                )
-                .with_job_queue(shared_job_queue.clone()),
+                ),
             );
             let reconciler = Arc::new(forge_module_payment::PaymentReconciler::new(
                 store.clone(),

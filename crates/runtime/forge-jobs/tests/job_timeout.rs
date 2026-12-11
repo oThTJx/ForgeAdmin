@@ -46,8 +46,10 @@ async fn timeout_is_dead_lettered_without_blocking_the_worker() {
         "timeout must cancel the handler promptly"
     );
     match outcome {
-        JobOutcome::Failed { message } => assert!(message.contains("timed out"), "{message}"),
-        other => panic!("expected Failed, got {other:?}"),
+        JobOutcome::DeadLettered { message } => {
+            assert!(message.contains("timed out"), "{message}")
+        }
+        other => panic!("expected DeadLettered, got {other:?}"),
     }
     assert_eq!(queue.dead_letters().len(), 1);
 }

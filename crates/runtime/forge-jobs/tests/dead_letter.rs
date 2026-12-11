@@ -36,12 +36,13 @@ async fn memory_queue_records_dead_letter() {
         .await
         .expect("enqueue");
     let outcome = worker.run_once(&principal).await.expect("run");
-    assert!(matches!(outcome, JobOutcome::Failed { .. }));
+    assert!(matches!(outcome, JobOutcome::DeadLettered { .. }));
 
     let dead = queue.dead_letters();
     assert_eq!(dead.len(), 1, "terminal failure must be dead-lettered");
     assert_eq!(dead[0].0.id, env.id);
     assert_eq!(dead[0].1, "boom");
+    assert_eq!(dead[0].0.deliveries, 1);
 }
 
 #[tokio::test]
@@ -64,12 +65,13 @@ async fn file_queue_records_dead_letter() {
         .await
         .expect("enqueue");
     let outcome = worker.run_once(&principal).await.expect("run");
-    assert!(matches!(outcome, JobOutcome::Failed { .. }));
+    assert!(matches!(outcome, JobOutcome::DeadLettered { .. }));
 
     let dead = queue.dead_letters().expect("dead letters");
     assert_eq!(dead.len(), 1, "terminal failure must be persisted");
     assert_eq!(dead[0].envelope.id, env.id);
     assert!(dead[0].error.contains("boom"));
+    assert_eq!(dead[0].envelope.deliveries, 1);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

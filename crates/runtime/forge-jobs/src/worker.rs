@@ -2,6 +2,7 @@ use crate::actor::JobActor;
 use crate::error::JobError;
 use crate::job::{JobDefinition, JobInvokeContext, JobPrincipal, JobRegistry};
 use crate::queue::{Claim, ClaimedJob, JobEnvelope, JobOutcome, JobQueue};
+use crate::run::{run_id, JobRun, JobRunStatus, JobRunStore};
 use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_kernel::core::Cancellation;
 use futures_util::future::FutureExt;
@@ -11,7 +12,7 @@ use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
 pub trait JobActorValidator: Send + Sync {
@@ -19,6 +20,12 @@ pub trait JobActorValidator: Send + Sync {
         &'a self,
         actor: &'a JobActor,
     ) -> Pin<Box<dyn Future<Output = Result<(), JobError>> + Send + 'a>>;
+}
+
+/// Host-side delivery observer (metrics / tracing). Kept out of Prometheus crates.
+pub trait JobDeliveryObserver: Send + Sync {
+    fn on_started(&self, job_name: &str);
+    fn on_finished(&self, job_name: &str, outcome: &JobOutcome, duration: Duration);
 }
 
 /// Closure-based [`JobActorValidator`] for apps that already have a user directory.
@@ -50,6 +57,9 @@ pub struct JobWorker {
     queue: Arc<dyn JobQueue>,
     cancel: Cancellation,
     actor_validator: Option<Arc<dyn JobActorValidator>>,
+    run_store: Option<Arc<dyn JobRunStore>>,
+    observer: Option<Arc<dyn JobDeliveryObserver>>,
+    worker_id: String,
 }
 
 /// Aborts the lease heartbeat on drop (including panic/cancel unwinds).
@@ -117,11 +127,32 @@ impl JobWorker {
             queue,
             cancel: Cancellation::new(),
             actor_validator: None,
+            run_store: None,
+            observer: None,
+            worker_id: "unknown".into(),
         }
     }
 
     pub fn with_actor_validator(mut self, validator: Arc<dyn JobActorValidator>) -> Self {
         self.actor_validator = Some(validator);
+        self
+    }
+
+    /// Persist a per-delivery run history row (Plan B). Store errors are logged
+    /// and never change queue outcomes.
+    pub fn with_run_store(mut self, store: Arc<dyn JobRunStore>, worker_id: String) -> Self {
+        self.run_store = Some(store);
+        self.worker_id = if worker_id.is_empty() {
+            "unknown".into()
+        } else {
+            worker_id
+        };
+        self
+    }
+
+    /// Observe started/finished deliveries without coupling to a metrics backend.
+    pub fn with_observer(mut self, observer: Arc<dyn JobDeliveryObserver>) -> Self {
+        self.observer = Some(observer);
         self
     }
 
@@ -252,6 +283,100 @@ impl JobWorker {
             claim,
             deliveries,
         } = claimed;
+        let started = Instant::now();
+        if let Some(observer) = &self.observer {
+            observer.on_started(&envelope.name);
+        }
+        self.record_start(&envelope, deliveries).await;
+        let outcome = self
+            .execute_claimed(worker_principal, envelope.clone(), claim, deliveries)
+            .await;
+        let duration = started.elapsed();
+        if let Some(observer) = &self.observer {
+            observer.on_finished(&envelope.name, &outcome, duration);
+        }
+        self.record_finish(&envelope, deliveries, &outcome, started)
+            .await;
+        outcome
+    }
+
+    async fn record_start(&self, envelope: &JobEnvelope, deliveries: u32) {
+        let Some(store) = &self.run_store else {
+            return;
+        };
+        let now = unix_now();
+        let run = JobRun {
+            id: run_id(&envelope.id, deliveries),
+            job_id: envelope.id.clone(),
+            name: envelope.name.clone(),
+            attempt: envelope.attempt,
+            delivery: deliveries,
+            worker_id: self.worker_id.clone(),
+            status: JobRunStatus::Running,
+            scheduled_for: None,
+            started_at: now,
+            finished_at: None,
+            duration_ms: None,
+            error: None,
+            trace_id: envelope
+                .trace_context
+                .as_ref()
+                .map(|t| t.trace_id.clone()),
+            schedule_id: envelope.schedule_id.clone(),
+        };
+        if let Err(err) = store.start(run).await {
+            tracing::warn!(
+                job_id = %envelope.id,
+                deliveries,
+                error = %err,
+                "job run start failed; continuing delivery"
+            );
+        }
+    }
+
+    async fn record_finish(
+        &self,
+        envelope: &JobEnvelope,
+        deliveries: u32,
+        outcome: &JobOutcome,
+        started: Instant,
+    ) {
+        let Some(store) = &self.run_store else {
+            return;
+        };
+        let (status, error) = match outcome {
+            JobOutcome::Succeeded => (JobRunStatus::Succeeded, None),
+            JobOutcome::Failed { message } => (JobRunStatus::Failed, Some(message.clone())),
+            JobOutcome::DeadLettered { message } => (JobRunStatus::Dead, Some(message.clone())),
+            JobOutcome::Cancelled => (JobRunStatus::Cancelled, None),
+            JobOutcome::LeaseLost => (JobRunStatus::LeaseLost, None),
+            JobOutcome::Denied { reason } => {
+                (JobRunStatus::Failed, Some(format!("denied:{reason}")))
+            }
+        };
+        let finished_at = unix_now();
+        let duration_ms = started.elapsed().as_millis() as u64;
+        let id = run_id(&envelope.id, deliveries);
+        if let Err(err) = store
+            .finish(&id, status, finished_at, duration_ms, error)
+            .await
+        {
+            tracing::warn!(
+                job_id = %envelope.id,
+                deliveries,
+                error = %err,
+                "job run finish failed; queue outcome unchanged"
+            );
+        }
+    }
+
+    async fn execute_claimed(
+        &self,
+        worker_principal: &JobPrincipal,
+        envelope: JobEnvelope,
+        claim: Claim,
+        deliveries: u32,
+    ) -> JobOutcome {
         if self.cancel.is_cancelled() {
             let _ = self
                 .queue
@@ -288,8 +413,13 @@ impl JobWorker {
 
         let Some(registered) = self.registry.get(&envelope.name) else {
             let msg = format!("unknown job: {}", envelope.name);
-            let _ = self.queue.abandon(claim, false, &msg).await;
-            return JobOutcome::Failed { message: msg };
+            return match self.queue.abandon(claim, false, &msg).await {
+                Ok(()) => JobOutcome::DeadLettered { message: msg },
+                Err(JobError::LeaseLost) => JobOutcome::LeaseLost,
+                Err(other) => JobOutcome::Failed {
+                    message: format!("{msg}; abandon failed: {other}"),
+                },
+            };
         };
 
         if deliveries > registered.def.effective_max_deliveries() {
@@ -518,7 +648,11 @@ impl JobWorker {
             error = %message,
             "job failure recorded"
         );
-        JobOutcome::Failed { message }
+        if retry {
+            JobOutcome::Failed { message }
+        } else {
+            JobOutcome::DeadLettered { message }
+        }
     }
 }
 
@@ -530,4 +664,11 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     } else {
         "unknown panic".to_string()
     }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }

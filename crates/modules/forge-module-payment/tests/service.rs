@@ -1,4 +1,3 @@
-use forge_jobs::JobQueue;
 use forge_module_integrations_api::{
     ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationSnapshot,
     MerchantCredential, MerchantCredentialId, ProviderKey,
@@ -235,22 +234,13 @@ async fn fixture_service_parts(
     mode: AdapterMode,
     amount_minor: i64,
 ) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
-    fixture_service_parts_with_options(mode, amount_minor, true, None).await
-}
-
-async fn fixture_service_parts_with_queue(
-    mode: AdapterMode,
-    amount_minor: i64,
-    jobs: Option<Arc<dyn forge_jobs::JobQueue>>,
-) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
-    fixture_service_parts_with_options(mode, amount_minor, true, jobs).await
+    fixture_service_parts_with_options(mode, amount_minor, true).await
 }
 
 async fn fixture_service_parts_with_options(
     mode: AdapterMode,
     amount_minor: i64,
     payable: bool,
-    jobs: Option<Arc<dyn forge_jobs::JobQueue>>,
 ) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
     let store = Arc::new(MemoryPaymentStore::new());
     let integration_snapshot = integration_fixture();
@@ -323,7 +313,7 @@ async fn fixture_service_parts_with_options(
         ))
         .await
         .unwrap();
-    let mut service = DefaultPaymentService::new(
+    let service = DefaultPaymentService::new(
         store.clone(),
         runtime,
         Arc::new(NoopPayerAuth),
@@ -337,9 +327,6 @@ async fn fixture_service_parts_with_options(
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
     );
-    if let Some(jobs) = jobs {
-        service = service.with_job_queue(jobs);
-    }
     (service, store)
 }
 
@@ -394,20 +381,23 @@ async fn timeout_after_submit_becomes_unknown() {
 
 #[tokio::test]
 async fn timeout_enqueues_idempotent_reconciliation_job() {
-    let queue = Arc::new(forge_jobs::MemoryJobQueue::new());
-    let (service, _) =
-        fixture_service_parts_with_queue(AdapterMode::Timeout, 100, Some(queue.clone())).await;
+    let (service, store) = fixture_service_parts(AdapterMode::Timeout, 100).await;
     service
         .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
         .await
         .unwrap();
-    assert_eq!(queue.len().await.unwrap(), 1);
+    let events = store.outbox_events().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].name, forge_jobs::TOPIC_JOB_ENQUEUE_REQUESTED);
+    let request = forge_jobs::parse_enqueue_request(&events[0]).unwrap();
+    assert_eq!(request.name, forge_module_payment::JOB_PAYMENT_RECONCILE);
+    assert!(request.unique_key.starts_with("payment:reconcile:"));
 }
 
 #[tokio::test]
 async fn idempotent_replay_returns_existing_attempt_after_payable_closes() {
     let (service, store) =
-        fixture_service_parts_with_options(AdapterMode::Success, 100, false, None).await;
+        fixture_service_parts_with_options(AdapterMode::Success, 100, false).await;
     let input = fixture_input("pm_wechat_native");
     let request_sha256 = hex::encode(Sha256::digest(
         serde_json::to_vec(&serde_json::json!({
@@ -793,7 +783,7 @@ async fn attempt_for_amount(
 #[tokio::test]
 async fn query_remains_readable_after_the_payable_amount_changes() {
     let (service, store) =
-        fixture_service_parts_with_options(AdapterMode::Success, 250, true, None).await;
+        fixture_service_parts_with_options(AdapterMode::Success, 250, true).await;
     let attempt_id = attempt_for_amount(&store, PaymentAttemptStatus::Pending).await;
 
     let view = service
@@ -807,7 +797,7 @@ async fn query_remains_readable_after_the_payable_amount_changes() {
 #[tokio::test]
 async fn refund_uses_the_attempt_snapshot_after_the_payable_amount_changes() {
     let (service, store) =
-        fixture_service_parts_with_options(AdapterMode::Success, 250, true, None).await;
+        fixture_service_parts_with_options(AdapterMode::Success, 250, true).await;
     let attempt_id = attempt_for_amount(&store, PaymentAttemptStatus::Paid).await;
 
     let refund = service

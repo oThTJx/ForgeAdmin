@@ -6,7 +6,9 @@ mod routes;
 mod schedules;
 
 pub use echo::EchoJob;
-pub use retention::{PurgeDeadLettersJob, RETENTION_JOB_NAME};
+pub use retention::{
+    PurgeDeadLettersJob, PurgeJobRunsJob, RETENTION_JOB_NAME, RUN_RETENTION_JOB_NAME,
+};
 pub use routes::{protected_routes as task_protected_routes, TaskHttpState};
 
 #[cfg(feature = "postgres")]
@@ -24,7 +26,7 @@ pub use pg_schedules::{
 
 use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};
-use forge_jobs::{JobEnvelope, JobQueue, JobRegistry};
+use forge_jobs::{JobEnvelope, JobQueue, JobRegistry, JobRunStore};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -47,6 +49,7 @@ pub struct JobAdminState {
     pub(crate) queue: Arc<dyn JobQueue>,
     pub(crate) registry: Arc<JobRegistry>,
     pub(crate) schedules: Arc<dyn ScheduleStore>,
+    pub(crate) runs: Arc<dyn JobRunStore>,
     pub(crate) recent: Arc<Mutex<Vec<JobEnvelope>>>,
     pub(crate) scheduler_failures: Arc<Mutex<Vec<SchedulerFailure>>>,
 }
@@ -56,11 +59,13 @@ impl JobAdminState {
         queue: Arc<dyn JobQueue>,
         registry: Arc<JobRegistry>,
         schedules: Arc<dyn ScheduleStore>,
+        runs: Arc<dyn JobRunStore>,
     ) -> Self {
         Self {
             queue,
             registry,
             schedules,
+            runs,
             recent: Arc::new(Mutex::new(Vec::new())),
             scheduler_failures: Arc::new(Mutex::new(Vec::new())),
         }
@@ -72,6 +77,10 @@ impl JobAdminState {
 
     pub fn schedules(&self) -> Arc<dyn ScheduleStore> {
         self.schedules.clone()
+    }
+
+    pub fn runs(&self) -> Arc<dyn JobRunStore> {
+        self.runs.clone()
     }
 
     pub fn scheduler_failures(&self) -> Arc<Mutex<Vec<SchedulerFailure>>> {

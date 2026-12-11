@@ -88,7 +88,7 @@ impl PaymentRecovery {
                     Some("process interrupted while refund request was in flight".into());
                 recovered.updated_at_unix = now;
                 self.store
-                    .apply_refund_result(recovered, PaymentRefundStatus::Submitting)
+                    .apply_refund_result(recovered, PaymentRefundStatus::Submitting, None)
                     .await
                     .map_err(PaymentError::Internal)?;
                 report.refunds_recovered += 1;

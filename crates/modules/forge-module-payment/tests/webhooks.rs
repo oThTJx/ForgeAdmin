@@ -341,7 +341,22 @@ async fn duplicate_callback_appends_one_outbox_event() {
         .handle("wechat", "bind-public-1", notification())
         .await
         .unwrap();
-    assert_eq!(store.outbox_events().await.len(), 1);
+    let events = store.outbox_events().await;
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.name == "payment.settled")
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.name == forge_jobs::TOPIC_JOB_ENQUEUE_REQUESTED)
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -368,7 +383,15 @@ async fn a_late_notification_for_a_paid_attempt_is_a_duplicate_without_another_s
         .await
         .unwrap();
 
-    assert_eq!(store.outbox_events().await.len(), 1);
+    let events = store.outbox_events().await;
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.name == "payment.settled")
+            .count(),
+        1
+    );
     let notification = store
         .get_notification(&PaymentBindingId::new("binding-1"), "evt-2")
         .await

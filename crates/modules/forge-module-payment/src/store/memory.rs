@@ -339,6 +339,7 @@ impl PaymentStore for MemoryPaymentStore {
         transition: AttemptTransition,
         provider_trade_no: &str,
         settlement_event: EventEnvelope,
+        enqueue_event: EventEnvelope,
     ) -> Result<PaymentAttemptRecord, String> {
         let mut attempts = self.attempts.lock().await;
         let attempt = attempts
@@ -360,6 +361,9 @@ impl PaymentStore for MemoryPaymentStore {
         if !outbox.iter().any(|event| event.id == settlement_event.id) {
             outbox.push(settlement_event);
         }
+        if !outbox.iter().any(|event| event.id == enqueue_event.id) {
+            outbox.push(enqueue_event);
+        }
         Ok(updated)
     }
 
@@ -373,6 +377,7 @@ impl PaymentStore for MemoryPaymentStore {
         failure_code: Option<&str>,
         failure_message: Option<&str>,
         updated_at_unix: u64,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentAttemptRecord, String> {
         let mut guard = self.attempts.lock().await;
         let attempt = guard
@@ -390,7 +395,15 @@ impl PaymentStore for MemoryPaymentStore {
         attempt.failure_code = failure_code.map(str::to_string);
         attempt.failure_message = failure_message.map(str::to_string);
         attempt.updated_at_unix = updated_at_unix;
-        Ok(attempt.clone())
+        let updated = attempt.clone();
+        drop(guard);
+        if let Some(event) = enqueue_event {
+            let mut outbox = self.outbox.lock().await;
+            if !outbox.iter().any(|existing| existing.id == event.id) {
+                outbox.push(event);
+            }
+        }
+        Ok(updated)
     }
 
     async fn create_notification(
@@ -475,6 +488,7 @@ impl PaymentStore for MemoryPaymentStore {
         notification: PaymentNotificationRecord,
         transition: Option<AttemptTransition>,
         settlement_event: Option<EventEnvelope>,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<CreateNotificationResult, String> {
         let mut by_event = self.notifications.lock().await;
         let event_key = (
@@ -509,8 +523,16 @@ impl PaymentStore for MemoryPaymentStore {
             ),
             notification.clone(),
         );
+        let mut outbox = self.outbox.lock().await;
         if let Some(event) = settlement_event {
-            self.outbox.lock().await.push(event);
+            if !outbox.iter().any(|existing| existing.id == event.id) {
+                outbox.push(event);
+            }
+        }
+        if let Some(event) = enqueue_event {
+            if !outbox.iter().any(|existing| existing.id == event.id) {
+                outbox.push(event);
+            }
         }
         Ok(CreateNotificationResult::Created(notification))
     }
@@ -674,6 +696,7 @@ impl PaymentStore for MemoryPaymentStore {
         &self,
         refund: PaymentRefundRecord,
         expected_status: PaymentRefundStatus,
+        enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentRefundRecord, String> {
         let mut refunds = self.refunds.lock().await;
         let key = (refund.tenant_id.clone(), refund.id.as_str().to_string());
@@ -721,6 +744,21 @@ impl PaymentStore for MemoryPaymentStore {
             PaymentAttemptStatus::Paid
         };
         attempt.updated_at_unix = refund.updated_at_unix;
+        drop(attempts);
+        if let Some(event) = enqueue_event {
+            let mut outbox = self.outbox.lock().await;
+            if !outbox.iter().any(|existing| existing.id == event.id) {
+                outbox.push(event);
+            }
+        }
         Ok(refund)
+    }
+
+    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String> {
+        let mut outbox = self.outbox.lock().await;
+        if !outbox.iter().any(|existing| existing.id == event.id) {
+            outbox.push(event);
+        }
+        Ok(())
     }
 }

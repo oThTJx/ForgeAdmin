@@ -10,7 +10,7 @@ use axum::Router;
 use forge_compose::{HostKind, ResolvedProfile};
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
-use forge_jobs::{JobQueue, PgJobQueue};
+use forge_jobs::{JobQueue, JobRunStore, PgJobQueue, PgJobRunStore};
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
     AudienceResolverSlot, CampaignStoreSlot, EmailTransportSlot, InboxStoreSlot, JobQueueSlot,
@@ -123,7 +123,11 @@ pub async fn run(config: AppConfig, resolved: ResolvedProfile) -> Result<(), Str
         let queue = job_queue
             .clone()
             .ok_or_else(|| "minimal worker requires FORGE_DATABASE_URL".to_string())?;
-        start_minimal_worker(&config, &mut modules, &mut roles, queue)?;
+        let database = db
+            .as_ref()
+            .ok_or_else(|| "minimal worker requires FORGE_DATABASE_URL".to_string())?;
+        let runs: Arc<dyn JobRunStore> = Arc::new(PgJobRunStore::new(database.clone()));
+        start_minimal_worker(&config, &mut modules, &mut roles, queue, runs)?;
     }
     if role_plan.scheduler {
         return Err("minimal host does not support --role scheduler yet".into());
@@ -176,9 +180,10 @@ fn start_minimal_worker(
     modules: &mut ModuleAssembly,
     roles: &mut runtime::RoleRuntime,
     queue: Arc<dyn JobQueue>,
+    runs: Arc<dyn JobRunStore>,
 ) -> Result<(), String> {
     let handlers = std::mem::take(&mut modules.job_handlers);
-    let host = build_worker_host(handlers, queue, config)?;
+    let host = build_worker_host(handlers, queue, runs, config)?;
     // Minimal worker profile has no Admin user directory; use an empty shared stub.
     let users: SharedUsers = Arc::new(forge_auth::MemoryUserDirectory::new());
     run_worker_host(host, users, roles);

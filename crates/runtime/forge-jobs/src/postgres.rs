@@ -7,6 +7,7 @@ use crate::queue::{
     options_from_envelope, retry_backoff_secs, Claim, ClaimedJob, DeadLetter, JobEnvelope,
     JobQueue, JobQueueFuture, JobQueueStats,
 };
+use crate::run::{JobRun, JobRunFuture, JobRunList, JobRunListQuery, JobRunStatus, JobRunStore};
 use forge_contracts::jobs::{EnqueueOptions, EnqueueResult};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
@@ -73,6 +74,31 @@ ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_by JSONB;
 ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS trace_context JSONB;
 ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
 ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ;
+"#;
+
+pub const RUNS_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_job_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    attempt INT NOT NULL DEFAULT 0,
+    delivery INT NOT NULL DEFAULT 1,
+    worker_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    scheduled_for TIMESTAMPTZ,
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ,
+    duration_ms BIGINT,
+    error TEXT,
+    trace_id TEXT,
+    schedule_id TEXT
+);
+CREATE INDEX IF NOT EXISTS forge_job_runs_job_id_idx ON forge_job_runs (job_id);
+CREATE INDEX IF NOT EXISTS forge_job_runs_status_started_idx
+  ON forge_job_runs (status, started_at DESC);
+CREATE INDEX IF NOT EXISTS forge_job_runs_finished_idx
+  ON forge_job_runs (finished_at)
+  WHERE finished_at IS NOT NULL;
 "#;
 
 const LEASE_SECS: i64 = 300;
@@ -476,9 +502,11 @@ impl JobQueue for PgJobQueue {
                     Option<JsonValue>,
                     Option<JsonValue>,
                     String,
+                    i32,
                 ),
             >(
-                "SELECT id, name, payload, attempt, enqueued_by, trace_context, last_error
+                "SELECT id, name, payload, attempt, enqueued_by, trace_context, last_error,
+                        deliveries
                  FROM forge_jobs_dead ORDER BY failed_at DESC LIMIT 200",
             )
             .fetch_all(self.db.pool())
@@ -487,14 +515,23 @@ impl JobQueue for PgJobQueue {
             Ok(rows
                 .into_iter()
                 .map(
-                    |(id, name, payload, attempt, enqueued_by, trace_context, last_error)| {
+                    |(
+                        id,
+                        name,
+                        payload,
+                        attempt,
+                        enqueued_by,
+                        trace_context,
+                        last_error,
+                        deliveries,
+                    )| {
                         DeadLetter {
                             envelope: JobEnvelope {
                                 id,
                                 name,
                                 payload,
                                 attempt: attempt as u32,
-                                deliveries: 0,
+                                deliveries: deliveries as u32,
                                 schedule_id: None,
                                 enqueued_by: enqueued_by
                                     .and_then(|v| serde_json::from_value::<JobActor>(v).ok()),
@@ -562,6 +599,25 @@ impl JobQueue for PgJobQueue {
                 retrying: retrying as u64,
                 failed: failed as u64,
             })
+        })
+    }
+
+    fn oldest_pending_age_secs(&self) -> JobQueueFuture<'_, f64> {
+        Box::pin(async move {
+            let age: Option<(Option<f64>,)> = sqlx::query_as(
+                "SELECT EXTRACT(EPOCH FROM (NOW() - MIN(available_at)))
+                 FROM forge_jobs
+                 WHERE status = 'pending'
+                   AND (locked_until IS NULL OR locked_until <= NOW())
+                   AND available_at <= NOW()",
+            )
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            Ok(age
+                .and_then(|(v,)| v)
+                .unwrap_or(0.0)
+                .max(0.0))
         })
     }
 
@@ -660,6 +716,317 @@ impl JobQueue for PgJobQueue {
             .map_err(map_sqlx)?;
             tx.commit().await.map_err(map_sqlx)?;
             Ok(envelope)
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct PgJobRunStore {
+    db: PgDatabase,
+}
+
+impl PgJobRunStore {
+    pub fn new(db: PgDatabase) -> Self {
+        Self { db }
+    }
+
+    pub async fn ensure_schema(&self) -> JobResult<()> {
+        sqlx::raw_sql(RUNS_SCHEMA_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    fn map_row(
+        id: String,
+        job_id: String,
+        name: String,
+        attempt: i32,
+        delivery: i32,
+        worker_id: String,
+        status: String,
+        scheduled_for: Option<i64>,
+        started_at: i64,
+        finished_at: Option<i64>,
+        duration_ms: Option<i64>,
+        error: Option<String>,
+        trace_id: Option<String>,
+        schedule_id: Option<String>,
+    ) -> JobResult<JobRun> {
+        Ok(JobRun {
+            id,
+            job_id,
+            name,
+            attempt: attempt as u32,
+            delivery: delivery as u32,
+            worker_id,
+            status: JobRunStatus::parse(&status).ok_or_else(|| {
+                JobError::Message(format!("unknown job run status: {status}"))
+            })?,
+            scheduled_for: scheduled_for.map(|v| v as u64),
+            started_at: started_at as u64,
+            finished_at: finished_at.map(|v| v as u64),
+            duration_ms: duration_ms.map(|v| v as u64),
+            error,
+            trace_id,
+            schedule_id,
+        })
+    }
+}
+
+impl JobRunStore for PgJobRunStore {
+    fn start(&self, run: JobRun) -> JobRunFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "INSERT INTO forge_job_runs (
+                    id, job_id, name, attempt, delivery, worker_id, status,
+                    scheduled_for, started_at, finished_at, duration_ms, error,
+                    trace_id, schedule_id
+                 ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7,
+                    CASE WHEN $8::BIGINT IS NULL THEN NULL ELSE to_timestamp($8) END,
+                    to_timestamp($9), NULL, NULL, NULL, $10, $11
+                 )
+                 ON CONFLICT (id) DO UPDATE SET
+                    job_id = EXCLUDED.job_id,
+                    name = EXCLUDED.name,
+                    attempt = EXCLUDED.attempt,
+                    delivery = EXCLUDED.delivery,
+                    worker_id = EXCLUDED.worker_id,
+                    status = EXCLUDED.status,
+                    scheduled_for = EXCLUDED.scheduled_for,
+                    started_at = EXCLUDED.started_at,
+                    finished_at = NULL,
+                    duration_ms = NULL,
+                    error = NULL,
+                    trace_id = EXCLUDED.trace_id,
+                    schedule_id = EXCLUDED.schedule_id",
+            )
+            .bind(&run.id)
+            .bind(&run.job_id)
+            .bind(&run.name)
+            .bind(run.attempt as i32)
+            .bind(run.delivery as i32)
+            .bind(&run.worker_id)
+            .bind(run.status.as_str())
+            .bind(run.scheduled_for.map(|v| v as i64))
+            .bind(run.started_at as i64)
+            .bind(&run.trace_id)
+            .bind(&run.schedule_id)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            Ok(())
+        })
+    }
+
+    fn finish(
+        &self,
+        id: &str,
+        status: JobRunStatus,
+        finished_at: u64,
+        duration_ms: u64,
+        error: Option<String>,
+    ) -> JobRunFuture<'_, ()> {
+        let id = id.to_string();
+        Box::pin(async move {
+            let result = sqlx::query(
+                "UPDATE forge_job_runs
+                 SET status = $2,
+                     finished_at = to_timestamp($3),
+                     duration_ms = $4,
+                     error = $5
+                 WHERE id = $1",
+            )
+            .bind(&id)
+            .bind(status.as_str())
+            .bind(finished_at as i64)
+            .bind(duration_ms as i64)
+            .bind(error)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            if result.rows_affected() == 0 {
+                tracing::warn!(
+                    run_id = %id,
+                    status = status.as_str(),
+                    "job run finish updated 0 rows (missing start?)"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    fn get(&self, id: String) -> JobRunFuture<'_, Option<JobRun>> {
+        Box::pin(async move {
+            let row = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    String,
+                    i32,
+                    i32,
+                    String,
+                    String,
+                    Option<i64>,
+                    i64,
+                    Option<i64>,
+                    Option<i64>,
+                    Option<String>,
+                    Option<String>,
+                    Option<String>,
+                ),
+            >(
+                "SELECT id, job_id, name, attempt, delivery, worker_id, status,
+                        EXTRACT(EPOCH FROM scheduled_for)::BIGINT,
+                        EXTRACT(EPOCH FROM started_at)::BIGINT,
+                        EXTRACT(EPOCH FROM finished_at)::BIGINT,
+                        duration_ms, error, trace_id, schedule_id
+                 FROM forge_job_runs WHERE id = $1",
+            )
+            .bind(&id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            row.map(
+                |(
+                    id,
+                    job_id,
+                    name,
+                    attempt,
+                    delivery,
+                    worker_id,
+                    status,
+                    scheduled_for,
+                    started_at,
+                    finished_at,
+                    duration_ms,
+                    error,
+                    trace_id,
+                    schedule_id,
+                )| {
+                    Self::map_row(
+                        id,
+                        job_id,
+                        name,
+                        attempt,
+                        delivery,
+                        worker_id,
+                        status,
+                        scheduled_for,
+                        started_at,
+                        finished_at,
+                        duration_ms,
+                        error,
+                        trace_id,
+                        schedule_id,
+                    )
+                },
+            )
+            .transpose()
+        })
+    }
+
+    fn list(&self, query: JobRunListQuery) -> JobRunFuture<'_, JobRunList> {
+        Box::pin(async move {
+            let query = query.clamped();
+            let status = query.status.map(|s| s.as_str().to_string());
+            let rows = sqlx::query_as::<
+                _,
+                (
+                    i64,
+                    String,
+                    String,
+                    String,
+                    i32,
+                    i32,
+                    String,
+                    String,
+                    Option<i64>,
+                    i64,
+                    Option<i64>,
+                    Option<i64>,
+                    Option<String>,
+                    Option<String>,
+                    Option<String>,
+                ),
+            >(
+                "SELECT COUNT(*) OVER() AS total,
+                        id, job_id, name, attempt, delivery, worker_id, status,
+                        EXTRACT(EPOCH FROM scheduled_for)::BIGINT,
+                        EXTRACT(EPOCH FROM started_at)::BIGINT,
+                        EXTRACT(EPOCH FROM finished_at)::BIGINT,
+                        duration_ms, error, trace_id, schedule_id
+                 FROM forge_job_runs
+                 WHERE ($1::TEXT IS NULL OR status = $1)
+                   AND ($2::TEXT IS NULL OR name = $2)
+                   AND ($3::TEXT IS NULL OR job_id = $3)
+                 ORDER BY started_at DESC, id DESC
+                 LIMIT $4 OFFSET $5",
+            )
+            .bind(status)
+            .bind(query.name)
+            .bind(query.job_id)
+            .bind(query.limit as i64)
+            .bind(query.offset as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let total = rows.first().map(|(t, ..)| *t as u64).unwrap_or(0);
+            let mut items = Vec::with_capacity(rows.len());
+            for (
+                _,
+                id,
+                job_id,
+                name,
+                attempt,
+                delivery,
+                worker_id,
+                status,
+                scheduled_for,
+                started_at,
+                finished_at,
+                duration_ms,
+                error,
+                trace_id,
+                schedule_id,
+            ) in rows
+            {
+                items.push(Self::map_row(
+                    id,
+                    job_id,
+                    name,
+                    attempt,
+                    delivery,
+                    worker_id,
+                    status,
+                    scheduled_for,
+                    started_at,
+                    finished_at,
+                    duration_ms,
+                    error,
+                    trace_id,
+                    schedule_id,
+                )?);
+            }
+            Ok(JobRunList { total, items })
+        })
+    }
+
+    fn purge_finished(&self, older_than_unix: u64) -> JobRunFuture<'_, u64> {
+        Box::pin(async move {
+            let res = sqlx::query(
+                "DELETE FROM forge_job_runs
+                 WHERE finished_at IS NOT NULL
+                   AND finished_at < to_timestamp($1)",
+            )
+            .bind(older_than_unix as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            Ok(res.rows_affected())
         })
     }
 }
