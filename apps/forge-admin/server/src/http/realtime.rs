@@ -48,8 +48,17 @@ pub async fn realtime_ws(
         .on_upgrade(move |socket| handle_socket(socket, user_id, hub)))
 }
 
+fn extract_payload_seq(value: &serde_json::Value) -> Option<i64> {
+    value
+        .get("payload")
+        .and_then(|p| p.get("seq"))
+        .and_then(|s| s.as_i64())
+        .or_else(|| value.get("seq").and_then(|s| s.as_i64()))
+}
+
 async fn handle_socket(mut socket: WebSocket, user_id: String, hub: SharedRealtimeHub) {
     let mut rx = hub.subscribe(&user_id);
+    let mut last_sent_seq: Option<i64> = None;
     let hello = json!({
         "type": "realtime.hello",
         "user_id": user_id,
@@ -83,12 +92,25 @@ async fn handle_socket(mut socket: WebSocket, user_id: String, hub: SharedRealti
             event = rx.recv() => {
                 match event {
                     Ok(value) => {
+                        if let Some(seq) = extract_payload_seq(&value) {
+                            last_sent_seq = Some(seq);
+                        }
                         let body = value.to_string();
                         if socket.send(Message::Text(body.into())).await.is_err() {
                             break;
                         }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let after_seq = last_sent_seq.unwrap_or(0);
+                        let gap = json!({
+                            "type": "realtime.gap",
+                            "after_seq": after_seq,
+                        })
+                        .to_string();
+                        if socket.send(Message::Text(gap.into())).await.is_err() {
+                            break;
+                        }
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }

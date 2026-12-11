@@ -707,6 +707,9 @@ pub struct InboxMessage {
     pub source_module: Option<String>,
     pub read_at_unix: Option<u64>,
     pub created_at_unix: u64,
+    /// Monotonic per-table cursor for gap catch-up (`list_since` / realtime.gap).
+    #[serde(default)]
+    pub seq: i64,
 }
 
 fn default_operator_kind() -> String {

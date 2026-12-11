@@ -879,14 +879,15 @@ impl MessagingService {
                         source_module: Some(crate::MODULE_ID.into()),
                         read_at_unix: None,
                         created_at_unix: now,
+                        seq: 0,
                     };
-                    let inserted = self
+                    let inserted_seq = self
                         .inbox
                         .create_if_absent(row.clone())
                         .await
                         .map_err(ApiError::Internal)?;
                     note_id = Some(row.id.clone());
-                    if inserted {
+                    if let Some(seq) = inserted_seq {
                         self.hub.publish_notification(
                             user_id,
                             json!({
@@ -895,6 +896,7 @@ impl MessagingService {
                                 "level": row.level,
                                 "campaign_id": campaign_id,
                                 "unread_hint": true,
+                                "seq": seq,
                             }),
                         );
                     }
@@ -1561,14 +1563,15 @@ impl MessagingService {
                         source_module: Some(crate::MODULE_ID.into()),
                         read_at_unix: None,
                         created_at_unix: now,
+                        seq: 0,
                     };
-                    let inserted = self
+                    let inserted_seq = self
                         .inbox
                         .create_if_absent(row.clone())
                         .await
                         .map_err(ApiError::Internal)?;
                     note_id = Some(row.id.clone());
-                    if inserted {
+                    if let Some(seq) = inserted_seq {
                     self.hub.publish_notification(
                         user_id,
                         json!({
@@ -1577,6 +1580,7 @@ impl MessagingService {
                             "level": row.level,
                             "campaign_id": campaign_id,
                             "unread_hint": true,
+                            "seq": seq,
                         }),
                     );
                     }
@@ -1670,19 +1674,23 @@ impl MessagePublisher for MessagingService {
                 let mut notification_id = String::new();
                 if let Some(row) = inbox_row {
                 notification_id = row.id.clone();
-                self.inbox
-                        .create_if_absent(row.clone())
+                let inserted_seq = self
+                    .inbox
+                    .create_if_absent(row.clone())
                     .await
                     .map_err(ApiError::Internal)?;
-                self.hub.publish_notification(
-                    &req.user_id,
-                    json!({
-                        "id": row.id,
-                        "title": row.title,
-                        "level": row.level,
-                        "unread_hint": true,
-                    }),
-                );
+                if let Some(seq) = inserted_seq {
+                    self.hub.publish_notification(
+                        &req.user_id,
+                        json!({
+                            "id": row.id,
+                            "title": row.title,
+                            "level": row.level,
+                            "unread_hint": true,
+                            "seq": seq,
+                        }),
+                    );
+                }
             }
             for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
                 self.deliver_channel(

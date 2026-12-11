@@ -35,7 +35,7 @@ impl InboxStore for BoomInbox {
         Box::pin(async { Err("boom".into()) })
     }
 
-    fn create_if_absent<'a>(&'a self, _record: InboxRecord) -> InboxFuture<'a, bool> {
+    fn create_if_absent<'a>(&'a self, _record: InboxRecord) -> InboxFuture<'a, Option<i64>> {
         Box::pin(async { Err("boom".into()) })
     }
 
@@ -45,6 +45,15 @@ impl InboxStore for BoomInbox {
         _filter: InboxFilter,
     ) -> InboxFuture<'a, (Vec<InboxRecord>, u64, u64)> {
         Box::pin(async { Ok((Vec::new(), 0, 0)) })
+    }
+
+    fn list_since<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _after_seq: Option<i64>,
+        _limit: u32,
+    ) -> InboxFuture<'a, Vec<InboxRecord>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     fn unread_counts<'a>(

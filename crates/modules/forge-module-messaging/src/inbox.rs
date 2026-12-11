@@ -29,6 +29,9 @@ pub struct InboxRecord {
     pub source_module: Option<String>,
     pub read_at_unix: Option<u64>,
     pub created_at_unix: u64,
+    /// Assigned on create (memory counter / DB `nextval`). `0` means unset.
+    #[serde(default)]
+    pub seq: i64,
 }
 
 impl InboxRecord {
@@ -51,6 +54,7 @@ impl InboxRecord {
             source_module: None,
             read_at_unix: None,
             created_at_unix: now,
+            seq: 0,
         }
     }
 
@@ -89,6 +93,7 @@ impl InboxRecord {
             source_module: self.source_module,
             read_at_unix: self.read_at_unix,
             created_at_unix: self.created_at_unix,
+            seq: self.seq,
         }
     }
 }
@@ -146,8 +151,8 @@ pub struct InboxCategoryCount {
 
 pub trait InboxStore: Send + Sync {
     fn create<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, ()>;
-    /// Insert once by id. Returns false when the id already exists.
-    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool>;
+    /// Insert once by id. Returns `Some(seq)` when inserted, `None` when the id already exists.
+    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, Option<i64>>;
     /// Filtered page. Returns `(rows, filtered_total, unread_total)` where
     /// `unread_total` spans all of the recipient's messages (badge / clear-read state).
     fn page<'a>(
@@ -155,6 +160,13 @@ pub trait InboxStore: Send + Sync {
         recipient: &'a Recipient,
         filter: InboxFilter,
     ) -> InboxFuture<'a, (Vec<InboxRecord>, u64, u64)>;
+    /// Cursor catch-up: rows with `seq > after_seq` (default 0), ordered `seq ASC`.
+    fn list_since<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+        after_seq: Option<i64>,
+        limit: u32,
+    ) -> InboxFuture<'a, Vec<InboxRecord>>;
     /// Per-category totals + unread for the recipient (message-center tabs / badges).
     fn unread_counts<'a>(
         &'a self,
@@ -193,32 +205,49 @@ pub trait InboxStore: Send + Sync {
 }
 
 #[derive(Default)]
+struct MemoryInboxInner {
+    next_seq: i64,
+    rows: Vec<InboxRecord>,
+}
+
+#[derive(Default)]
 pub struct MemoryInboxStore {
-    inner: Mutex<Vec<InboxRecord>>,
+    inner: Mutex<MemoryInboxInner>,
 }
 
 impl MemoryInboxStore {
     pub fn new() -> Self {
         Self::default()
     }
+
+    fn assign_seq(inner: &mut MemoryInboxInner, mut record: InboxRecord) -> InboxRecord {
+        if record.seq <= 0 {
+            inner.next_seq += 1;
+            record.seq = inner.next_seq;
+        } else if record.seq > inner.next_seq {
+            inner.next_seq = record.seq;
+        }
+        record
+    }
 }
 
 impl InboxStore for MemoryInboxStore {
     fn create<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, ()> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(record);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let record = Self::assign_seq(&mut guard, record);
+        guard.rows.push(record);
         Box::pin(async { Ok(()) })
     }
 
-    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool> {
+    fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, Option<i64>> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.iter().any(|existing| existing.id == record.id) {
-            return Box::pin(async { Ok(false) });
+        if guard.rows.iter().any(|existing| existing.id == record.id) {
+            return Box::pin(async { Ok(None) });
         }
-        guard.push(record);
-        Box::pin(async { Ok(true) })
+        let record = Self::assign_seq(&mut guard, record);
+        let seq = record.seq;
+        guard.rows.push(record);
+        Box::pin(async move { Ok(Some(seq)) })
     }
 
     fn page<'a>(
@@ -228,11 +257,13 @@ impl InboxStore for MemoryInboxStore {
     ) -> InboxFuture<'a, (Vec<InboxRecord>, u64, u64)> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let unread = guard
+            .rows
             .iter()
             .filter(|n| n.matches(recipient) && n.read_at_unix.is_none())
             .count() as u64;
         let needle = filter.q.as_deref().map(str::to_lowercase);
         let mut rows: Vec<InboxRecord> = guard
+            .rows
             .iter()
             .filter(|n| n.matches(recipient))
             .filter(|n| !filter.unread_only || n.read_at_unix.is_none())
@@ -264,6 +295,26 @@ impl InboxStore for MemoryInboxStore {
         Box::pin(async move { Ok((items, total, unread)) })
     }
 
+    fn list_since<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+        after_seq: Option<i64>,
+        limit: u32,
+    ) -> InboxFuture<'a, Vec<InboxRecord>> {
+        let after = after_seq.unwrap_or(0);
+        let limit = limit.max(1) as usize;
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows: Vec<InboxRecord> = guard
+            .rows
+            .iter()
+            .filter(|n| n.matches(recipient) && n.seq > after)
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| a.seq.cmp(&b.seq).then_with(|| a.id.cmp(&b.id)));
+        rows.truncate(limit);
+        Box::pin(async move { Ok(rows) })
+    }
+
     fn unread_counts<'a>(
         &'a self,
         recipient: &'a Recipient,
@@ -273,6 +324,7 @@ impl InboxStore for MemoryInboxStore {
             .inner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .rows
             .iter()
             .filter(|n| n.matches(recipient))
         {
@@ -300,17 +352,21 @@ impl InboxStore for MemoryInboxStore {
             return Box::pin(async { Ok(0) });
         }
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let before = guard.len();
-        guard.retain(|n| !(n.matches(recipient) && ids.contains(&n.id)));
-        let removed = (before - guard.len()) as u64;
+        let before = guard.rows.len();
+        guard
+            .rows
+            .retain(|n| !(n.matches(recipient) && ids.contains(&n.id)));
+        let removed = (before - guard.rows.len()) as u64;
         Box::pin(async move { Ok(removed) })
     }
 
     fn clear_read<'a>(&'a self, recipient: &'a Recipient) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let before = guard.len();
-        guard.retain(|n| !(n.matches(recipient) && n.read_at_unix.is_some()));
-        let removed = (before - guard.len()) as u64;
+        let before = guard.rows.len();
+        guard
+            .rows
+            .retain(|n| !(n.matches(recipient) && n.read_at_unix.is_some()));
+        let removed = (before - guard.rows.len()) as u64;
         Box::pin(async move { Ok(removed) })
     }
 
@@ -322,7 +378,7 @@ impl InboxStore for MemoryInboxStore {
     ) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
-        for n in guard.iter_mut() {
+        for n in guard.rows.iter_mut() {
             if n.matches(recipient) && n.read_at_unix.is_none() && ids.contains(&n.id) {
                 n.read_at_unix = Some(now);
                 updated += 1;
@@ -338,7 +394,7 @@ impl InboxStore for MemoryInboxStore {
     ) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
-        for n in guard.iter_mut() {
+        for n in guard.rows.iter_mut() {
             if n.matches(recipient) && n.read_at_unix.is_some() && ids.contains(&n.id) {
                 n.read_at_unix = None;
                 updated += 1;
@@ -350,7 +406,7 @@ impl InboxStore for MemoryInboxStore {
     fn mark_all_read<'a>(&'a self, recipient: &'a Recipient, now: u64) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
-        for n in guard.iter_mut() {
+        for n in guard.rows.iter_mut() {
             if n.matches(recipient) && n.read_at_unix.is_none() {
                 n.read_at_unix = Some(now);
                 updated += 1;
@@ -370,7 +426,7 @@ impl InboxStore for MemoryInboxStore {
         }
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
-        for n in guard.iter_mut() {
+        for n in guard.rows.iter_mut() {
             if n.matches(from) && ids.contains(&n.id) {
                 n.user_id = to.id.clone();
                 n.recipient_kind = to.kind.as_str().into();
@@ -404,6 +460,7 @@ mod pg {
         Option<String>,
         Option<i64>,
         i64,
+        i64,
     );
 
     fn row_to_record(r: Row) -> InboxRecord {
@@ -420,6 +477,7 @@ mod pg {
             source_module,
             read_at,
             created_at,
+            seq,
         ) = r;
         InboxRecord {
             id,
@@ -434,6 +492,7 @@ mod pg {
             source_module,
             read_at_unix: read_at.map(|v| v.max(0) as u64),
             created_at_unix: created_at.max(0) as u64,
+            seq,
         }
     }
 
@@ -479,14 +538,15 @@ mod pg {
             })
         }
 
-        fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, bool> {
+        fn create_if_absent<'a>(&'a self, record: InboxRecord) -> InboxFuture<'a, Option<i64>> {
             Box::pin(async move {
-                let result = sqlx::query(
+                let seq: Option<(i64,)> = sqlx::query_as(
                     "INSERT INTO forge_notifications
                        (id, user_id, recipient_kind, title, body, level, link, category,
                         campaign_id, source_module, read_at, created_at)
                      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-                     ON CONFLICT (id) DO NOTHING",
+                     ON CONFLICT (id) DO NOTHING
+                     RETURNING seq",
                 )
                 .bind(&record.id)
                 .bind(&record.user_id)
@@ -500,10 +560,10 @@ mod pg {
                 .bind(&record.source_module)
                 .bind(record.read_at_unix.map(|v| v as i64))
                 .bind(record.created_at_unix as i64)
-                .execute(self.db.pool())
+                .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
-                Ok(result.rows_affected() > 0)
+                Ok(seq.map(|(s,)| s))
             })
         }
 
@@ -548,7 +608,7 @@ mod pg {
                 .map_err(map_sqlx)?;
                 let rows = sqlx::query_as::<_, Row>(
                     "SELECT id, user_id, recipient_kind, title, body, level, link,
-                            category, campaign_id, source_module, read_at, created_at
+                            category, campaign_id, source_module, read_at, created_at, seq
                      FROM forge_notifications
                      WHERE recipient_kind = $1 AND user_id = $2
                        AND ($3::text IS NULL OR category = $3)
@@ -574,6 +634,34 @@ mod pg {
                     total.max(0) as u64,
                     unread.max(0) as u64,
                 ))
+            })
+        }
+
+        fn list_since<'a>(
+            &'a self,
+            recipient: &'a Recipient,
+            after_seq: Option<i64>,
+            limit: u32,
+        ) -> InboxFuture<'a, Vec<InboxRecord>> {
+            Box::pin(async move {
+                let after = after_seq.unwrap_or(0);
+                let limit = limit.max(1) as i64;
+                let rows = sqlx::query_as::<_, Row>(
+                    "SELECT id, user_id, recipient_kind, title, body, level, link,
+                            category, campaign_id, source_module, read_at, created_at, seq
+                     FROM forge_notifications
+                     WHERE recipient_kind = $1 AND user_id = $2 AND seq > $3
+                     ORDER BY seq ASC
+                     LIMIT $4",
+                )
+                .bind(recipient.kind.as_str())
+                .bind(&recipient.id)
+                .bind(after)
+                .bind(limit)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(rows.into_iter().map(row_to_record).collect())
             })
         }
 

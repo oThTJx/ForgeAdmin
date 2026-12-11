@@ -136,6 +136,34 @@ async fn list_inbox(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
+    let recipient = Recipient::operator(&user.user.id);
+    if let Some(after_raw) = params.get("after_seq") {
+        let after_seq: i64 = after_raw
+            .parse()
+            .map_err(|_| WebError::BadRequest("after_seq must be an integer".into()))?;
+        let (_, limit) = parse_page(&params);
+        let rows = store
+            .list_since(&recipient, Some(after_seq), limit as u32)
+            .await
+            .map_err(WebError::Internal)?;
+        let unread = store
+            .page(&recipient, InboxFilter::page(0, 1))
+            .await
+            .map(|(_, _, unread)| unread)
+            .map_err(WebError::Internal)?;
+        let categories = store
+            .category_counts(&recipient)
+            .await
+            .map_err(WebError::Internal)?;
+        let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
+        let total = data.len() as u64;
+        return Ok(Json(json!({
+            "data": data,
+            "total": total,
+            "unread": unread,
+            "categories": categories,
+        })));
+    }
     let (start, limit) = parse_page(&params);
     let unread_only = matches!(params.get("unread").map(String::as_str), Some("1" | "true"));
     let mut filter = InboxFilter {
@@ -149,11 +177,11 @@ async fn list_inbox(
         filter = filter.with_search(q);
     }
     let (rows, total, unread) = store
-        .page(&Recipient::operator(&user.user.id), filter)
+        .page(&recipient, filter)
         .await
         .map_err(WebError::Internal)?;
     let categories = store
-        .category_counts(&Recipient::operator(&user.user.id))
+        .category_counts(&recipient)
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
