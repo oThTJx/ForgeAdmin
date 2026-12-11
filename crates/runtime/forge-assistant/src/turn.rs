@@ -26,6 +26,7 @@ use crate::authority::{
     assert_resume_authority, assert_tool_still_authorized, AssistantRunMetadata,
 };
 use crate::events::StoreEventSink;
+use crate::history::{build_history, DEFAULT_HISTORY};
 use crate::sources::{AUDIENCE_ATTR, PERMISSIONS_ATTR};
 use crate::tool_source::AssistantAuthority;
 
@@ -70,6 +71,16 @@ pub struct TurnAccept {
     pub status: AgentRunStatus,
 }
 
+/// Explicit context for accepting a turn (authority + prompt + message).
+#[derive(Debug, Clone)]
+pub struct TurnInput {
+    pub authority: AssistantAuthority,
+    pub conversation_id: String,
+    pub message: String,
+    pub page_context: Option<AssistantPageContext>,
+    pub system_prompt: String,
+}
+
 #[derive(Clone)]
 pub struct AssistantTurnService {
     pub model: Arc<dyn StreamingModelGateway>,
@@ -100,13 +111,14 @@ impl AssistantTurnService {
 
     /// Persist the turn accept (thread claim + RunStarted) without driving.
     /// HTTP hosts return this then resume under a lease; tests use [`Self::start_turn`].
-    pub async fn accept_turn(
-        &self,
-        authority: AssistantAuthority,
-        conversation_id: String,
-        message: String,
-        context: Option<AssistantPageContext>,
-    ) -> Result<TurnAccept, AssistantTurnError> {
+    pub async fn accept_turn(&self, input: TurnInput) -> Result<TurnAccept, AssistantTurnError> {
+        let TurnInput {
+            authority,
+            conversation_id,
+            message,
+            page_context: context,
+            system_prompt,
+        } = input;
         if let Some(ctx) = &context {
             ctx.validate().map_err(AssistantTurnError::Invalid)?;
         }
@@ -160,15 +172,30 @@ impl AssistantTurnService {
                     .any(|allowed| allowed == &schema.name)
             })
             .collect();
-        let mut state = AgentRunState::new(
+        let prior = self
+            .store
+            .load_recent_messages(
+                &authority.actor_user_id,
+                &scope_key,
+                &conversation_id,
+                DEFAULT_HISTORY.max_messages,
+            )
+            .await?;
+        let history = build_history(prior, DEFAULT_HISTORY);
+        let mut state = AgentRunState::with_history_and_system(
             run_id.clone(),
             conversation_id.clone(),
             message.clone(),
+            history,
+            Some(system_prompt),
             schemas,
-        );
+        )
+        .map_err(|e| AssistantTurnError::Invalid(e.to_string()))?;
         if let Some(ctx) = &context {
+            // Insert after prior history and before the current user message so
+            // history_len still marks the start of newly persisted messages.
             state.messages.insert(
-                0,
+                state.history_len,
                 AgentMessage {
                     // Page context is untrusted user-context data, never a system instruction.
                     role: AgentRole::User,
@@ -210,16 +237,8 @@ impl AssistantTurnService {
     }
 
     /// Accept then drive to a terminal/pause status (deterministic tests).
-    pub async fn start_turn(
-        &self,
-        authority: AssistantAuthority,
-        conversation_id: String,
-        message: String,
-        context: Option<AssistantPageContext>,
-    ) -> Result<TurnAccept, AssistantTurnError> {
-        let accept = self
-            .accept_turn(authority, conversation_id, message, context)
-            .await?;
+    pub async fn start_turn(&self, input: TurnInput) -> Result<TurnAccept, AssistantTurnError> {
+        let accept = self.accept_turn(input).await?;
         let owner_id = format!("turn:{}", Uuid::new_v4());
         let outcome = self.resume_run(&accept.run_id, &owner_id).await?;
         let status = match outcome {
@@ -534,14 +553,14 @@ impl AssistantTurnService {
             };
 
             if let Some(kind) = terminal {
-                if let Some((_ver, final_state)) = self
-                    .store
-                    .load_run_state(&actor_user_id, &scope_key, run_id)
-                    .await?
-                {
-                    let meta = AssistantRunMetadata::load_from(&final_state)
-                        .map_err(AssistantTurnError::Invalid)?;
-                    if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
+                if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
+                    if let Some((_ver, final_state)) = self
+                        .store
+                        .load_run_state(&actor_user_id, &scope_key, run_id)
+                        .await?
+                    {
+                        let meta = AssistantRunMetadata::load_from(&final_state)
+                            .map_err(AssistantTurnError::Invalid)?;
                         if let Some(mut thread) = self
                             .store
                             .load_thread(
@@ -552,31 +571,12 @@ impl AssistantTurnService {
                             )
                             .await?
                         {
-                            self.store.finish_turn(&mut thread, &final_state).await?;
+                            let _written = self
+                                .store
+                                .commit_terminal(&mut thread, &final_state, kind)
+                                .await?;
                         }
                     }
-                    let seq = self
-                        .store
-                        .events_after(&actor_user_id, &scope_key, run_id, 0, 10_000)
-                        .await?
-                        .last()
-                        .map(|event| event.seq + 1)
-                        .unwrap_or(1);
-                    self.store
-                        .save_event(
-                            AssistantRunEvent {
-                                run_id: run_id.to_string(),
-                                tenant: tenant.clone(),
-                                scope_key: scope_key.clone(),
-                                actor_user_id: actor_user_id.clone(),
-                                conversation_id: final_state.conversation_id,
-                                seq,
-                                kind,
-                                at_unix: now_unix(),
-                            },
-                            seq,
-                        )
-                        .await?;
                 }
             }
             Ok(())

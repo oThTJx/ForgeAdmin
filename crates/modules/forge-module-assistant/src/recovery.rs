@@ -8,6 +8,8 @@ pub struct RecoveryReport {
     pub expired_leases: usize,
     pub interrupted_attempts: usize,
     pub unknown_effects: usize,
+    /// Orphaned non-terminal runs that should be resumed by the host.
+    pub resumable: Vec<String>,
 }
 
 /// Release expired leases so a new owner can acquire with a greater fencing token.
@@ -26,7 +28,8 @@ pub async fn recover_stale_work(
     Ok(report)
 }
 
-/// Host tick: expired leases, stale model attempts, stale in-flight effects.
+/// Host tick: expired leases, stale model attempts, stale in-flight effects,
+/// and orphaned non-terminal runs ready to resume.
 pub async fn recover_assistant_tick(
     store: &dyn AssistantAgentStore,
     now_unix: u64,
@@ -39,5 +42,8 @@ pub async fn recover_assistant_tick(
     report.interrupted_attempts = usize::try_from(interrupted).unwrap_or(usize::MAX);
     let marked = store.mark_inflight_effects_unknown(cutoff).await?;
     report.unknown_effects = usize::try_from(marked).unwrap_or(usize::MAX);
+    report.resumable = store
+        .list_resumable_runs(now_unix, effect_stale_secs, 32)
+        .await?;
     Ok(report)
 }

@@ -210,7 +210,7 @@ pub fn reduce(
             next.pending_model_call = Some(forge_contracts::agent::ModelRequest {
                 run_id: next.run_id.clone(),
                 turn: next.turn.saturating_add(1),
-                system: None,
+                system: next.system.clone(),
                 messages: next.messages.clone(),
                 tools: next.tools.clone(),
                 metadata: serde_json::json!({ "attempt_id": attempt_id }),

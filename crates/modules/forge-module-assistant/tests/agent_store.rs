@@ -85,26 +85,158 @@ async fn only_one_active_run_can_own_conversation() {
     assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
 }
 
+fn ev_kind(kind: AssistantRunEventKind) -> AssistantRunEvent {
+    AssistantRunEvent {
+        run_id: "r1".into(),
+        tenant: TenantScope::SingleTenant,
+        scope_key: TenantScope::SingleTenant.scope_key(),
+        actor_user_id: "u1".into(),
+        conversation_id: "c1".into(),
+        seq: 0,
+        kind,
+        at_unix: 0,
+    }
+}
+
+#[tokio::test]
+async fn terminal_commit_is_idempotent() {
+    let store = MemoryAssistantAgentStore::new();
+    let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
+    let state = AgentRunState::new("r1", "c1", "hi", vec![]);
+    store
+        .create_run(
+            &mut t,
+            1,
+            &state,
+            AssistantRunEvent {
+                run_id: "r1".into(),
+                tenant: TenantScope::SingleTenant,
+                scope_key: TenantScope::SingleTenant.scope_key(),
+                actor_user_id: "u1".into(),
+                conversation_id: "c1".into(),
+                seq: 1,
+                kind: AssistantRunEventKind::RunStarted,
+                at_unix: 1,
+            },
+        )
+        .await
+        .unwrap();
+    let mut done = state.clone();
+    done.status = forge_contracts::agent::AgentRunStatus::Done;
+    done.messages.push(AgentMessage {
+        role: AgentRole::Assistant,
+        content: "bye".into(),
+        name: None,
+        tool_call_id: None,
+        tool_calls: vec![],
+    });
+    let first = store
+        .commit_terminal(&mut t, &done, AssistantRunEventKind::RunFinished)
+        .await
+        .unwrap();
+    assert!(first);
+    let msgs_after = store
+        .load_messages(
+            "u1",
+            &TenantScope::SingleTenant.scope_key(),
+            "c1",
+            0,
+            20,
+        )
+        .await
+        .unwrap()
+        .len();
+    let second = store
+        .commit_terminal(&mut t, &done, AssistantRunEventKind::RunFinished)
+        .await
+        .unwrap();
+    assert!(!second);
+    let msgs_again = store
+        .load_messages(
+            "u1",
+            &TenantScope::SingleTenant.scope_key(),
+            "c1",
+            0,
+            20,
+        )
+        .await
+        .unwrap()
+        .len();
+    assert_eq!(msgs_after, msgs_again);
+    let terminals: Vec<_> = store
+        .events_after("u1", &TenantScope::SingleTenant.scope_key(), "r1", 0, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| matches!(e.kind, AssistantRunEventKind::RunFinished))
+        .collect();
+    assert_eq!(terminals.len(), 1);
+}
+
+#[tokio::test]
+async fn append_event_allocates_contiguous_seq() {
+    let store = MemoryAssistantAgentStore::new();
+    let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
+    let state = AgentRunState::new("r1", "c1", "hi", vec![]);
+    store
+        .create_run(
+            &mut t,
+            1,
+            &state,
+            AssistantRunEvent {
+                run_id: "r1".into(),
+                tenant: TenantScope::SingleTenant,
+                scope_key: TenantScope::SingleTenant.scope_key(),
+                actor_user_id: "u1".into(),
+                conversation_id: "c1".into(),
+                seq: 1,
+                kind: AssistantRunEventKind::RunStarted,
+                at_unix: 1,
+            },
+        )
+        .await
+        .unwrap();
+    for expected in 2..=52u64 {
+        let saved = store
+            .append_event(ev_kind(AssistantRunEventKind::RunStarted))
+            .await
+            .unwrap();
+        assert_eq!(saved.seq, expected);
+    }
+}
+
 #[tokio::test]
 async fn event_sequence_contiguous_and_idempotent_conflict() {
     let store = MemoryAssistantAgentStore::new();
     let scope = TenantScope::SingleTenant.scope_key();
-    let ev = |seq| AssistantRunEvent {
-        run_id: "r1".into(),
-        tenant: TenantScope::SingleTenant,
-        scope_key: scope.clone(),
-        actor_user_id: "u1".into(),
-        conversation_id: "c1".into(),
-        seq,
-        kind: AssistantRunEventKind::RunStarted,
-        at_unix: 1,
-    };
-    store.save_event(ev(1), 1).await.unwrap();
-    store.save_event(ev(2), 2).await.unwrap();
-    let err = store.save_event(ev(2), 2).await.unwrap_err();
-    assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
-    let err = store.save_event(ev(4), 4).await.unwrap_err();
-    assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
+    let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
+    let state = AgentRunState::new("r1", "c1", "hi", vec![]);
+    store
+        .create_run(
+            &mut t,
+            1,
+            &state,
+            AssistantRunEvent {
+                run_id: "r1".into(),
+                tenant: TenantScope::SingleTenant,
+                scope_key: scope.clone(),
+                actor_user_id: "u1".into(),
+                conversation_id: "c1".into(),
+                seq: 1,
+                kind: AssistantRunEventKind::RunStarted,
+                at_unix: 1,
+            },
+        )
+        .await
+        .unwrap();
+    let second = store
+        .append_event(ev_kind(AssistantRunEventKind::TextDelta {
+            attempt_id: "a".into(),
+            text: "x".into(),
+        }))
+        .await
+        .unwrap();
+    assert_eq!(second.seq, 2);
     let later = store.events_after("u1", &scope, "r1", 1, 10).await.unwrap();
     assert_eq!(later.len(), 1);
     assert_eq!(later[0].seq, 2);
@@ -145,19 +277,16 @@ async fn forced_event_failure_does_not_advance_run_when_rolled_back_by_caller() 
         .unwrap();
     store.set_fail_event_insert(true);
     let err = store
-        .save_event(
-            AssistantRunEvent {
-                run_id: "r1".into(),
-                tenant: TenantScope::SingleTenant,
-                scope_key: scope.clone(),
-                actor_user_id: "u1".into(),
-                conversation_id: "c1".into(),
-                seq: 1,
-                kind: AssistantRunEventKind::RunStarted,
-                at_unix: 1,
-            },
-            1,
-        )
+        .append_event(AssistantRunEvent {
+            run_id: "r1".into(),
+            tenant: TenantScope::SingleTenant,
+            scope_key: scope.clone(),
+            actor_user_id: "u1".into(),
+            conversation_id: "c1".into(),
+            seq: 0,
+            kind: AssistantRunEventKind::RunStarted,
+            at_unix: 1,
+        })
         .await
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::Storage(_)));
@@ -378,21 +507,8 @@ async fn retention_clears_content_keeps_audit_refs() {
         .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
         .await
         .unwrap();
-    store.finish_turn(&mut t, &state).await.unwrap();
     store
-        .save_event(
-            AssistantRunEvent {
-                run_id: "r1".into(),
-                tenant: TenantScope::SingleTenant,
-                scope_key: scope.clone(),
-                actor_user_id: "u1".into(),
-                conversation_id: "c1".into(),
-                seq: 1,
-                kind: AssistantRunEventKind::RunFinished,
-                at_unix: 1,
-            },
-            1,
-        )
+        .commit_terminal(&mut t, &state, AssistantRunEventKind::RunFinished)
         .await
         .unwrap();
     store
@@ -435,6 +551,27 @@ async fn append_message_requires_contiguous_seq() {
     store.append_message(msg(1), 1).await.unwrap();
     let err = store.append_message(msg(3), 3).await.unwrap_err();
     assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
+}
+
+#[tokio::test]
+async fn wait_cancel_requested_stays_pending_when_idle() {
+    let store = MemoryAssistantAgentStore::new();
+    let scope = TenantScope::SingleTenant.scope_key();
+    let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
+    store.claim_active_run(&mut t, "r-idle", 1).await.unwrap();
+    let fut = store.wait_cancel_requested("r-idle");
+    let timed_out = tokio::time::timeout(std::time::Duration::from_millis(100), fut)
+        .await
+        .is_err();
+    assert!(timed_out, "idle wait must stay pending");
+    store
+        .request_cancel("u1", &scope, "r-idle")
+        .await
+        .unwrap();
+    store
+        .wait_cancel_requested("r-idle")
+        .await
+        .expect("cancel observed");
 }
 
 #[tokio::test]

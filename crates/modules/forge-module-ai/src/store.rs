@@ -312,8 +312,8 @@ impl ControlPlaneStore {
                 let row = sqlx::query(
                     r#"INSERT INTO forge_ai_route
                        (route_key, tenant_id, owner, operation, requirements, params,
-                        prompt_binding, admission_policy_id, version)
-                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1)
+                        prompt_binding, admission_policy_id, budget_policy_id, version)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1)
                        ON CONFLICT (route_key, tenant_id) DO UPDATE SET
                          owner=EXCLUDED.owner,
                          operation=EXCLUDED.operation,
@@ -321,6 +321,7 @@ impl ControlPlaneStore {
                          params=EXCLUDED.params,
                          prompt_binding=EXCLUDED.prompt_binding,
                          admission_policy_id=EXCLUDED.admission_policy_id,
+                         budget_policy_id=EXCLUDED.budget_policy_id,
                          version=forge_ai_route.version+1
                        RETURNING version"#,
                 )
@@ -332,6 +333,7 @@ impl ControlPlaneStore {
                 .bind(&params)
                 .bind(&prompt_binding)
                 .bind(&route.admission)
+                .bind(&route.budget_policy_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_db)?;
@@ -341,8 +343,9 @@ impl ControlPlaneStore {
                 let res = sqlx::query(
                     r#"UPDATE forge_ai_route
                        SET owner=$3, operation=$4, requirements=$5, params=$6,
-                           prompt_binding=$7, admission_policy_id=$8, version=version+1
-                       WHERE route_key=$1 AND tenant_id=$2 AND version=$9"#,
+                           prompt_binding=$7, admission_policy_id=$8, budget_policy_id=$9,
+                           version=version+1
+                       WHERE route_key=$1 AND tenant_id=$2 AND version=$10"#,
                 )
                 .bind(route.key.as_str())
                 .bind(&tenant)
@@ -352,6 +355,7 @@ impl ControlPlaneStore {
                 .bind(&params)
                 .bind(&prompt_binding)
                 .bind(&route.admission)
+                .bind(&route.budget_policy_id)
                 .bind(v as i64)
                 .execute(self.db.pool())
                 .await
@@ -657,7 +661,7 @@ impl ControlPlaneStore {
 
         let route_rows = sqlx::query(
             r#"SELECT route_key, tenant_id, owner, operation, requirements, params,
-                      prompt_binding, admission_policy_id, version
+                      prompt_binding, admission_policy_id, budget_policy_id, version
                FROM forge_ai_route"#,
         )
         .fetch_all(self.db.pool())
@@ -709,6 +713,7 @@ impl ControlPlaneStore {
                 requirements: serde_json::from_value(requirements).unwrap_or_default(),
                 params: serde_json::from_value(params).unwrap_or_default(),
                 admission: row.get("admission_policy_id"),
+                budget_policy_id: row.get("budget_policy_id"),
                 version: row.get::<i64, _>("version") as u64,
                 tenant_id: tenant_opt.clone(),
             };
@@ -1560,15 +1565,13 @@ impl BudgetLedger for PgBudgetLedger {
             let updated = sqlx::query(
                 r#"UPDATE forge_ai_budget_window
                    SET reserved_micros = reserved_micros + $2,
-                       budget_micros = GREATEST(budget_micros, $3),
-                       updated_at_unix_ms = $4
+                       updated_at_unix_ms = $3
                    WHERE tenant_id = $1
-                     AND spent_micros + reserved_micros + $2 <= $3
+                     AND spent_micros + reserved_micros + $2 <= budget_micros
                    RETURNING tenant_id"#,
             )
             .bind(&request.tenant_id)
             .bind(request.reserve_micros as i64)
-            .bind(request.budget_micros as i64)
             .bind(now_unix_ms())
             .fetch_optional(&mut *tx)
             .await

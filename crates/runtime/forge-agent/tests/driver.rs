@@ -21,12 +21,24 @@ use serde_json::{json, Value};
 
 struct ScriptedModel {
     rounds: Mutex<Vec<ModelResponse>>,
+    calls: AtomicUsize,
+    delay: Option<std::time::Duration>,
 }
 
 impl ScriptedModel {
     fn new(rounds: Vec<ModelResponse>) -> Self {
         Self {
             rounds: Mutex::new(rounds),
+            calls: AtomicUsize::new(0),
+            delay: None,
+        }
+    }
+
+    fn with_delay(rounds: Vec<ModelResponse>, delay: std::time::Duration) -> Self {
+        Self {
+            rounds: Mutex::new(rounds),
+            calls: AtomicUsize::new(0),
+            delay: Some(delay),
         }
     }
 }
@@ -34,6 +46,10 @@ impl ScriptedModel {
 impl ModelGateway for ScriptedModel {
     fn complete<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
         Box::pin(async move {
+            if let Some(delay) = self.delay {
+                tokio::time::sleep(delay).await;
+            }
+            self.calls.fetch_add(1, Ordering::SeqCst);
             let mut guard = self.rounds.lock().expect("poison");
             if guard.is_empty() {
                 return Ok(ModelResponse {
@@ -57,6 +73,25 @@ impl StreamingModelGateway for ScriptedModel {
             let response = ModelGateway::complete(self, request).await?;
             Ok(ModelTurnEvent::Completed(response))
         }))
+    }
+}
+
+struct FlakyOnceControl {
+    calls: AtomicUsize,
+}
+
+impl RunControl for FlakyOnceControl {
+    fn wait_cancelled<'a>(
+        &'a self,
+        _: &'a str,
+    ) -> Pin<Box<dyn std::future::Future<Output = AgentContractResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(AgentContractError::Message("transient".into()));
+            }
+            std::future::pending::<()>().await;
+            Ok(())
+        })
     }
 }
 
@@ -454,4 +489,38 @@ async fn durable_cancel_lookup_error_stops_driver() {
     assert!(err
         .to_string()
         .contains("durable cancellation lookup failed"));
+}
+
+#[tokio::test]
+async fn flaky_control_does_not_cancel() {
+    let model = Arc::new(ScriptedModel::with_delay(
+        vec![response_with_calls("ok", vec![])],
+        std::time::Duration::from_millis(150),
+    ));
+    let store = MemoryAgentRunStore::new();
+    let state = AgentRunState::new("run-flaky", "c", "hi", vec![]);
+    store.save_versioned(&state, None).await.unwrap();
+    let driver = AgentDriver {
+        model: model.clone(),
+        tools: ToolRegistry::new(),
+        approvals: forge_agent::ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal: AgentPrincipal::new("u1", std::iter::empty::<&str>()),
+    };
+    let outcome = driver
+        .drive(
+            &store,
+            "run-flaky",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &FlakyOnceControl {
+                calls: AtomicUsize::new(0),
+            },
+            &MemoryEventSink::new(),
+        )
+        .await
+        .expect("drive");
+    assert_eq!(outcome, DriverOutcome::Finished);
+    assert_eq!(model.calls.load(Ordering::SeqCst), 1);
 }

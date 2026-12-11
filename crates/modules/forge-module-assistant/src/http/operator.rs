@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use forge_assistant::{
     read_tenant_scope_from_identity, AssistantAuthority, AssistantPageContext,
     AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
+    TurnInput,
 };
 use forge_auth::CurrentUser;
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
@@ -159,7 +160,13 @@ pub async fn start_turn(
     )?;
     let turns = Arc::clone(&state.operator.turns);
     let accept: TurnAccept = turns
-        .accept_turn(auth, conversation_id, body.message, body.context)
+        .accept_turn(TurnInput {
+            authority: auth,
+            conversation_id,
+            message: body.message,
+            page_context: body.context,
+            system_prompt: state.operator.profile.instructions.clone(),
+        })
         .await
         .map_err(map_turn_err)?;
     let run_id = accept.run_id.clone();

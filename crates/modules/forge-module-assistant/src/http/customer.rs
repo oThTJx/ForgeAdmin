@@ -11,7 +11,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use forge_assistant::{
     customer_tool_allowlist, read_tenant_scope_from_identity, require_customer, AssistantAuthority,
-    AssistantPageContext, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
+    AssistantPageContext, AssistantStoreError, AssistantTurnError, Audience, TurnAccept, TurnInput,
 };
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
 use forge_kernel::core::{AttrMap, Identity};
@@ -258,7 +258,13 @@ pub async fn start_turn(
     let auth = customer_authority(&principal, &customer.profile)?;
     let turns = Arc::clone(&customer.turns);
     let accept: TurnAccept = turns
-        .accept_turn(auth, conversation_id, body.message, body.context)
+        .accept_turn(TurnInput {
+            authority: auth,
+            conversation_id,
+            message: body.message,
+            page_context: body.context,
+            system_prompt: customer.profile.instructions.clone(),
+        })
         .await
         .map_err(map_turn_err)?;
     let run_id = accept.run_id.clone();

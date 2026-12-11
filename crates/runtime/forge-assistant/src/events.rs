@@ -123,35 +123,18 @@ impl AgentEventSink for StoreEventSink {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AgentContractResult<()>> + Send + 'a>>
     {
         Box::pin(async move {
-            // Allocate from the durable max so state-changing events committed
-            // by the store between delta emits cannot collide.
-            let current = self
-                .store
-                .events_after(
-                    &self.actor_user_id,
-                    &self.scope_key,
-                    &self.run_id,
-                    0,
-                    10_000,
-                )
-                .await
-                .map_err(|e| AgentContractError::Message(e.to_string()))?
-                .last()
-                .map(|e| e.seq + 1)
-                .unwrap_or(1);
-            let seq = current;
             let event = AssistantRunEvent {
                 run_id: self.run_id.clone(),
                 tenant: self.tenant.clone(),
                 scope_key: self.scope_key.clone(),
                 actor_user_id: self.actor_user_id.clone(),
                 conversation_id: self.conversation_id.clone(),
-                seq,
+                seq: 0, // ignored; store allocates
                 kind: project_event(event),
                 at_unix: now_unix(),
             };
             self.store
-                .save_event(event, seq)
+                .append_event(event)
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?;
             Ok(())

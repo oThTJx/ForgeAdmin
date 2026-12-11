@@ -183,6 +183,10 @@ pub enum SnapshotError {
     UnknownPrompt(String),
     #[error("unknown admission policy `{0}`")]
     UnknownAdmissionPolicy(String),
+    #[error("unknown budget policy `{0}`")]
+    UnknownBudgetPolicy(String),
+    #[error("budget policy `{0}` scope conflicts with route")]
+    BudgetPolicyScopeMismatch(String),
     #[error("deployment `{0}` operation mismatch with route")]
     DeploymentOperationMismatch(String),
     #[error("duplicate route target `{0}`")]
@@ -296,6 +300,22 @@ fn validate_candidate(candidate: &ControlPlaneCandidate) -> Result<(), SnapshotE
         if let Some(policy) = &route.admission {
             if !candidate.admission_policies.by_id.contains_key(policy) {
                 return Err(SnapshotError::UnknownAdmissionPolicy(policy.clone()));
+            }
+        }
+        if let Some(policy_id) = &route.budget_policy_id {
+            let Some(policy) = candidate.budget_policies.by_id.get(policy_id) else {
+                return Err(SnapshotError::UnknownBudgetPolicy(policy_id.clone()));
+            };
+            if policy
+                .tenant_id
+                .as_deref()
+                .is_some_and(|t| route.tenant_id.as_deref() != Some(t))
+                || policy
+                    .route
+                    .as_deref()
+                    .is_some_and(|r| r != route.key.as_str())
+            {
+                return Err(SnapshotError::BudgetPolicyScopeMismatch(policy_id.clone()));
             }
         }
     }

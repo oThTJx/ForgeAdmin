@@ -6,7 +6,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use forge_contracts::agent::{AgentRole, AgentRunState, EffectStatus, PendingEffect, ToolOrigin};
+use forge_contracts::agent::{
+    AgentRole, AgentRunState, AgentRunStatus, EffectStatus, PendingEffect, ToolOrigin,
+};
 use forge_contracts::capability::{EffectClass, TenantScope};
 
 use crate::profile::Audience;
@@ -59,6 +61,11 @@ CREATE TABLE IF NOT EXISTS assistant_run_event (
   payload JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (run_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS assistant_run_seq (
+  run_id TEXT PRIMARY KEY,
+  next_seq BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS assistant_effect_outbox (
@@ -254,6 +261,15 @@ pub trait AssistantAgentStore: Send + Sync {
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>>;
 
+    /// Newest-first window of messages for turn context (ascending on return).
+    fn load_recent_messages<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>>;
+
     fn append_message<'a>(
         &'a self,
         message: AssistantMessage,
@@ -282,6 +298,12 @@ pub trait AssistantAgentStore: Send + Sync {
         expected_seq: u64,
     ) -> AssistantStoreFuture<'a, AssistantRunEvent>;
 
+    /// Allocate the next contiguous `seq` for the run (input `seq` ignored).
+    fn append_event<'a>(
+        &'a self,
+        event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, AssistantRunEvent>;
+
     fn events_after<'a>(
         &'a self,
         actor_user_id: &'a str,
@@ -296,6 +318,15 @@ pub trait AssistantAgentStore: Send + Sync {
         thread: &'a mut AssistantThread,
         state: &'a AgentRunState,
     ) -> AssistantStoreFuture<'a, ()>;
+
+    /// Idempotent terminal commit: append new messages + clear active run +
+    /// one terminal event. `Ok(false)` means a replayed no-op.
+    fn commit_terminal<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        state: &'a AgentRunState,
+        kind: AssistantRunEventKind,
+    ) -> AssistantStoreFuture<'a, bool>;
 
     fn request_cancel<'a>(
         &'a self,
@@ -399,6 +430,19 @@ pub trait AssistantAgentStore: Send + Sync {
         })
     }
 
+    /// Non-terminal runs with no live lease, stale for at least `stale_after_secs`.
+    fn list_resumable_runs<'a>(
+        &'a self,
+        now_unix: u64,
+        stale_after_secs: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            let _ = (now_unix, stale_after_secs, limit);
+            Ok(Vec::new())
+        })
+    }
+
     /// Mark stale in-flight outbox rows as unknown (default: no-op).
     fn mark_inflight_effects_unknown<'a>(
         &'a self,
@@ -450,6 +494,8 @@ struct Inner {
     threads: HashMap<String, AssistantThread>,
     messages: BTreeMap<(String, String, String, u64), AssistantMessage>,
     events: BTreeMap<(String, u64), AssistantRunEvent>,
+    /// Next seq to allocate per run (after RunStarted at seq 1, starts at 2).
+    seqs: HashMap<String, u64>,
     runs: HashMap<String, (u64, AgentRunState, String, String, TenantScope)>,
     leases: HashMap<String, RunLease>,
     controls: HashMap<String, (String, String, bool)>,
@@ -550,6 +596,34 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                         break;
                     }
                 }
+            }
+            Ok(out)
+        })
+    }
+
+    fn load_recent_messages<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>> {
+        Box::pin(async move {
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let mut out: Vec<AssistantMessage> = g
+                .messages
+                .iter()
+                .filter(|((sk, actor, cid, _), _)| {
+                    sk == scope_key && actor == actor_user_id && cid == conversation_id
+                })
+                .map(|(_, msg)| msg.clone())
+                .collect();
+            out.sort_by_key(|m| m.message_seq);
+            if out.len() > limit {
+                out = out.split_off(out.len() - limit);
             }
             Ok(out)
         })
@@ -735,6 +809,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 false,
             ));
             g.events.insert((event.run_id.clone(), event.seq), event);
+            g.seqs.insert(state.run_id.clone(), 2);
             Ok(1)
         })
     }
@@ -744,40 +819,40 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         event: AssistantRunEvent,
         expected_seq: u64,
     ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
+        // Compatibility shim: prefer append_event for new call sites.
+        Box::pin(async move {
+            let saved = self.append_event(event).await?;
+            if saved.seq != expected_seq {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: saved.seq,
+                });
+            }
+            Ok(saved)
+        })
+    }
+
+    fn append_event<'a>(
+        &'a self,
+        mut event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
         Box::pin(async move {
             if *self.fail_event_insert.lock().expect("poison") {
                 return Err(AssistantStoreError::Storage(
                     "forced event insert failure".into(),
                 ));
             }
-            if event.seq != expected_seq {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: event.seq,
-                });
-            }
             let mut g = self
                 .inner
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
-            let next = g
-                .events
-                .keys()
-                .filter(|(rid, _)| rid == &event.run_id)
-                .map(|(_, seq)| *seq)
-                .max()
-                .map(|s| s + 1)
-                .unwrap_or(1);
-            if expected_seq != next {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: next,
-                });
-            }
+            let next = *g.seqs.entry(event.run_id.clone()).or_insert(2);
+            event.seq = next;
+            g.seqs.insert(event.run_id.clone(), next.saturating_add(1));
             if g.events.contains_key(&(event.run_id.clone(), event.seq)) {
                 return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: expected_seq,
+                    expected: event.seq,
+                    actual: event.seq,
                 });
             }
             g.events
@@ -821,6 +896,21 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         thread: &'a mut AssistantThread,
         state: &'a AgentRunState,
     ) -> AssistantStoreFuture<'a, ()> {
+        // Temporary shim until callers migrate fully to commit_terminal.
+        Box::pin(async move {
+            let _ = self
+                .commit_terminal(thread, state, AssistantRunEventKind::RunFinished)
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn commit_terminal<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        state: &'a AgentRunState,
+        kind: AssistantRunEventKind,
+    ) -> AssistantStoreFuture<'a, bool> {
         Box::pin(async move {
             let mut g = self
                 .inner
@@ -832,6 +922,26 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 thread.audience,
                 &thread.conversation_id,
             );
+            let stored = g
+                .threads
+                .get(&key)
+                .ok_or(AssistantStoreError::NotFound)?
+                .clone();
+            let already_terminal = g.events.values().any(|ev| {
+                ev.run_id == state.run_id
+                    && matches!(
+                        ev.kind,
+                        AssistantRunEventKind::RunFinished
+                            | AssistantRunEventKind::RunCancelled
+                            | AssistantRunEventKind::RunFailed { .. }
+                    )
+            });
+            if stored.active_run_id.as_deref() != Some(state.run_id.as_str()) && already_terminal {
+                thread.version = stored.version;
+                thread.active_run_id = stored.active_run_id.clone();
+                thread.summary = stored.summary.clone();
+                return Ok(false);
+            }
             if !g.threads.contains_key(&key) {
                 return Err(AssistantStoreError::NotFound);
             }
@@ -846,7 +956,8 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .map(|(_, _, _, seq)| *seq)
                 .max()
                 .unwrap_or(0);
-            for (seq, msg) in (next_seq.saturating_add(1)..).zip(&state.messages) {
+            let new_messages = state.messages.get(state.history_len..).unwrap_or(&[]);
+            for (seq, msg) in (next_seq.saturating_add(1)..).zip(new_messages) {
                 let am = AssistantMessage {
                     conversation_id: thread.conversation_id.clone(),
                     scope_key: thread.scope_key.clone(),
@@ -878,7 +989,26 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             thread.active_run_id = None;
             thread.version = stored.version;
             thread.summary = stored.summary.clone();
-            Ok(())
+
+            if already_terminal {
+                return Ok(false);
+            }
+            let seq = *g.seqs.entry(state.run_id.clone()).or_insert(2);
+            g.seqs
+                .insert(state.run_id.clone(), seq.saturating_add(1));
+            let event = AssistantRunEvent {
+                run_id: state.run_id.clone(),
+                tenant: thread.tenant.clone(),
+                scope_key: thread.scope_key.clone(),
+                actor_user_id: thread.actor_user_id.clone(),
+                conversation_id: thread.conversation_id.clone(),
+                seq,
+                kind,
+                at_unix: now_unix(),
+            };
+            g.events
+                .insert((event.run_id.clone(), event.seq), event);
+            Ok(true)
         })
     }
 
@@ -918,7 +1048,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
 
     fn wait_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            for _ in 0..50 {
+            loop {
                 {
                     let g = self
                         .inner
@@ -930,7 +1060,6 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            Err(AssistantStoreError::NotFound)
         })
     }
 
@@ -1151,16 +1280,11 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             };
             let mut stored = state.clone();
             stored.store_version = next;
-            let mut seq = g
-                .events
-                .keys()
-                .filter(|(rid, _)| rid == &state.run_id)
-                .map(|(_, seq)| *seq)
-                .max()
-                .unwrap_or(0);
             let mut new_events = Vec::with_capacity(events.len());
             for kind in events {
-                seq = seq.saturating_add(1);
+                let seq = *g.seqs.entry(state.run_id.clone()).or_insert(2);
+                g.seqs
+                    .insert(state.run_id.clone(), seq.saturating_add(1));
                 new_events.push(AssistantRunEvent {
                     run_id: state.run_id.clone(),
                     tenant: tenant.clone(),
@@ -1350,6 +1474,45 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .cloned()
                 .collect();
             out.truncate(limit);
+            Ok(out)
+        })
+    }
+
+    fn list_resumable_runs<'a>(
+        &'a self,
+        now_unix: u64,
+        stale_after_secs: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            let _ = stale_after_secs; // memory has no updated_at; lease absence is enough
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let mut out = Vec::new();
+            for (run_id, (_ver, state, _, _, _)) in g.runs.iter() {
+                let resumable = matches!(
+                    state.status,
+                    AgentRunStatus::AwaitingModel
+                        | AgentRunStatus::AwaitingTools
+                        | AgentRunStatus::Running
+                );
+                if !resumable {
+                    continue;
+                }
+                let live_lease = g
+                    .leases
+                    .get(run_id)
+                    .is_some_and(|l| l.expires_at_unix > now_unix);
+                if live_lease {
+                    continue;
+                }
+                out.push(run_id.clone());
+                if out.len() >= limit {
+                    break;
+                }
+            }
             Ok(out)
         })
     }

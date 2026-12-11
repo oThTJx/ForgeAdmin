@@ -21,6 +21,18 @@ pub const DROP_LEGACY_CONVERSATION_SQL: &str = r#"
 DROP TABLE IF EXISTS assistant_conversation;
 "#;
 
+/// Per-run atomic event sequence counter (Phase 0 Task 4).
+pub const ASSISTANT_RUN_SEQ_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS assistant_run_seq (
+  run_id TEXT PRIMARY KEY,
+  next_seq BIGINT NOT NULL
+);
+INSERT INTO assistant_run_seq (run_id, next_seq)
+SELECT run_id, COALESCE(MAX(seq), 0) + 1
+  FROM assistant_run_event GROUP BY run_id
+ON CONFLICT (run_id) DO NOTHING;
+"#;
+
 pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "assistant-menu-owner-remap", MENU_OWNER_REMAP_SQL),
@@ -42,5 +54,6 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
             "assistant-retention-tombstone",
             ASSISTANT_RETENTION_SCHEMA_SQL,
         ),
+        MigrationFragment::new(7, "assistant-run-seq", ASSISTANT_RUN_SEQ_SQL),
     ]
 }

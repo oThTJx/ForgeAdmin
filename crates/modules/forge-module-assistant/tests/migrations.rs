@@ -15,12 +15,14 @@ fn migration_fragments_contain_remap_fts_agent_and_drop() {
             "assistant-agent-store",
             "assistant-drop-legacy-conversation",
             "assistant-retention-tombstone",
+            "assistant-run-seq",
         ]
     );
     assert!(contrib.fragments.iter().all(|f| f.module_id == MODULE_ID));
     assert_eq!(contrib.fragments[0].local_version, 1);
     assert_eq!(contrib.fragments[4].local_version, 5);
     assert_eq!(contrib.fragments[5].local_version, 6);
+    assert_eq!(contrib.fragments[6].local_version, 7);
 }
 
 #[test]

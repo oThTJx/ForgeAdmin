@@ -498,6 +498,26 @@ impl AdminPlane {
                     )));
                 }
             }
+            if let Some(policy_id) = &route.budget_policy_id {
+                let Some(policy) = state.budgets.get(policy_id) else {
+                    return Err(AiError::invalid_request(format!(
+                        "unknown budget policy `{policy_id}`"
+                    )));
+                };
+                if policy
+                    .tenant_id
+                    .as_deref()
+                    .is_some_and(|t| route.tenant_id.as_deref() != Some(t))
+                    || policy
+                        .route
+                        .as_deref()
+                        .is_some_and(|r| r != route.key.as_str())
+                {
+                    return Err(AiError::invalid_request(format!(
+                        "budget policy `{policy_id}` scope mismatch"
+                    )));
+                }
+            }
             for target in &route.targets {
                 if !state.deployments.contains_key(&target.deployment_id) {
                     return Err(AiError::invalid_request(format!(

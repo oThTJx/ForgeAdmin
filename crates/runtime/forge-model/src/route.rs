@@ -60,6 +60,9 @@ pub struct RouteDefinition {
     pub params: ParameterOverrides,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission: Option<String>,
+    /// Bound budget policy id; required for tenant-scoped calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_policy_id: Option<String>,
     pub version: u64,
     /// Optional tenant scope; `None` means global.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +113,7 @@ pub struct ResolvedTarget {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedRoute {
+    pub route_key: RouteKey,
     pub definition_version: u64,
     pub operation: OperationKind,
     pub prompt_binding: Option<PromptBinding>,
@@ -119,6 +123,8 @@ pub struct ResolvedRoute {
     pub control_plane_version: u64,
     /// Bound rate-limit policy id from the route definition (if any).
     pub admission: Option<String>,
+    /// Bound budget policy id from the route definition (if any).
+    pub budget_policy_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -183,6 +189,7 @@ impl RouteResolver {
         }
 
         Ok(ResolvedRoute {
+            route_key: ctx.route.clone(),
             definition_version: definition.version,
             operation: definition.operation,
             prompt_binding: definition.prompt_binding.clone(),
@@ -191,6 +198,7 @@ impl RouteResolver {
             params: definition.params.clone(),
             control_plane_version: snapshot.version,
             admission: definition.admission.clone(),
+            budget_policy_id: definition.budget_policy_id.clone(),
         })
     }
 }

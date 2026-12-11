@@ -129,17 +129,28 @@ impl AssistantRuntimeSlot {
         self.inner.has_knowledge
     }
 
-    /// One recovery pass over expired leases / stale in-flight effects.
+    /// One recovery pass over expired leases / stale in-flight effects, then
+    /// resume each orphaned non-terminal run under a single owner format.
     pub async fn recover_tick(&self, now_unix: u64) -> Result<crate::RecoveryReport, String> {
         let state = self
             .get()
             .ok_or_else(|| "assistant runtime not initialized".to_string())?;
-        crate::recover_assistant_tick(state.operator.turns.store.as_ref(), now_unix, 5 * 60)
-            .await
-            .map_err(|e| e.to_string())
+        let report =
+            crate::recover_assistant_tick(state.operator.turns.store.as_ref(), now_unix, 5 * 60)
+                .await
+                .map_err(|e| e.to_string())?;
+        let pid = std::process::id();
+        for run_id in &report.resumable {
+            let owner = format!("recovery:{pid}:{run_id}");
+            if let Err(err) = self.wake_run(run_id, &owner).await {
+                tracing::warn!(run_id = %run_id, error = %err, "recovery resume skipped");
+            }
+        }
+        Ok(report)
     }
 
     /// Lease + `resume_run` after `NOTIFY assistant_run_wake` (or recovery).
+    /// Owner format for recovery must be `recovery:<pid>:<run_id>` only.
     pub async fn wake_run(&self, run_id: &str, owner_id: &str) -> Result<(), String> {
         let state = self
             .get()

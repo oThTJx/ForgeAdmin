@@ -7,6 +7,7 @@ mod audit_registry;
 mod authority;
 mod customer;
 mod events;
+mod history;
 #[cfg(feature = "postgres")]
 mod pg_agent_store;
 mod profile;
@@ -34,6 +35,7 @@ pub use authority::{
 };
 pub use customer::{customer_tool_allowlist, require_customer, HandoffLog, HandoffRecord};
 pub use events::{effect_for_approval, project_event, tool_summary, StoreEventSink};
+pub use history::{build_history, HistoryPolicy, DEFAULT_HISTORY};
 pub use forge_agent::{IdempotencySupport, ToolDefinition};
 pub use forge_contracts::agent::ModelAttemptStore;
 pub use forge_contracts::capability::EffectClass;
@@ -59,4 +61,6 @@ pub use tool_source::{
     builtin_tool_schema, AssistantAuthority, AssistantTool, AssistantToolCatalog, ToolCall,
     ToolExecutionContext, ToolResult, ToolSource, ToolSourceError,
 };
-pub use turn::{AssistantTurnError, AssistantTurnService, TurnAccept, PERMISSION_APPROVAL_REVIEW};
+pub use turn::{
+    AssistantTurnError, AssistantTurnService, TurnAccept, TurnInput, PERMISSION_APPROVAL_REVIEW,
+};
