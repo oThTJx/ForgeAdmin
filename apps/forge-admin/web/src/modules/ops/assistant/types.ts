@@ -27,6 +27,20 @@ export type AssistantConversationResponse = {
   }>;
 };
 
+export type AssistantThreadSummary = {
+  conversation_id: string;
+  summary: string;
+  updated_at_unix: number;
+  message_count: number;
+  active_run_id: string | null;
+  active_run_status: AssistantRunStatus | string | null;
+};
+
+export type AssistantConversationListResponse = {
+  items: AssistantThreadSummary[];
+  next_before: number | null;
+};
+
 export type AssistantPageContext = {
   route: string;
   resource_id?: string | null;
@@ -55,4 +69,45 @@ export type AssistantRunEvent = {
   seq: number;
   kind: { kind: AssistantEventKind; payload?: unknown } | AssistantEventKind;
   at_unix?: number;
+};
+
+export type AssistantCitation = {
+  path: string;
+  version: string;
+  heading?: string | null;
+  char_offset: number;
+  snippet: string;
+};
+
+export type ToolResultPayload = {
+  tool: string;
+  status: "ok" | "failed" | string;
+  summary: string;
+  citations: AssistantCitation[];
+};
+
+export type ToolTimelineItem = {
+  toolCallKey: string;
+  tool: string;
+  status: string;
+  summary: string;
+  argumentsPreview?: unknown;
+  decision?: "approve" | "reject" | null;
+  citations: AssistantCitation[];
+};
+
+export type AssistantTokenUsage = {
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type AssistantRunSummary = {
+  run_id: string;
+  status: AssistantRunStatus | string;
+  usage: AssistantTokenUsage | null;
+  model: string | null;
+  route: string | null;
+  prompt_version: string | null;
+  latency_ms: number | null;
+  cost_micros: number | null;
 };

@@ -843,6 +843,32 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     assistant: {
+      listConversations: (query?: { limit?: number; before?: number }) => {
+        const params = new URLSearchParams();
+        if (query?.limit != null) params.set("limit", String(query.limit));
+        if (query?.before != null) params.set("before", String(query.before));
+        const qs = params.toString();
+        return client.get<{
+          items: Array<{
+            conversation_id: string;
+            summary: string;
+            updated_at_unix: number;
+            message_count: number;
+            active_run_id: string | null;
+            active_run_status: string | null;
+          }>;
+          next_before: number | null;
+        }>(`/admin/assistant/conversations${qs ? `?${qs}` : ""}`);
+      },
+      renameConversation: (conversationId: string, summary: string) =>
+        client.patch<{ ok: boolean }>(
+          `/admin/assistant/conversations/${encodeURIComponent(conversationId)}`,
+          { summary },
+        ),
+      deleteConversation: (conversationId: string) =>
+        client.del<{ ok: boolean }>(
+          `/admin/assistant/conversations/${encodeURIComponent(conversationId)}`,
+        ),
       startTurn: (
         conversationId: string,
         body: {
@@ -864,6 +890,15 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/assistant/conversations/${encodeURIComponent(conversationId)}/turns`,
           body,
         ),
+      regenerateConversation: (conversationId: string) =>
+        client.post<{
+          conversation_id: string;
+          run_id: string;
+          status: string;
+        }>(
+          `/admin/assistant/conversations/${encodeURIComponent(conversationId)}/regenerate`,
+          {},
+        ),
       getConversation: (conversationId: string) =>
         client.get<{
           conversation_id: string;
@@ -883,6 +918,36 @@ export function createAdminApi(client: AdminApiHttpClient) {
         client.get<{ events: unknown[] }>(
           `/admin/assistant/runs/${encodeURIComponent(runId)}/events?after=${after}`,
         ),
+      getRun: (runId: string) =>
+        client.get<{
+          run_id: string;
+          status: string;
+          usage: { input_tokens: number; output_tokens: number } | null;
+          model: string | null;
+          route: string | null;
+          prompt_version: string | null;
+          latency_ms: number | null;
+          cost_micros: number | null;
+        }>(`/admin/assistant/runs/${encodeURIComponent(runId)}`),
+      getFeedback: (runId: string) =>
+        client.get<{
+          run_id: string;
+          conversation_id?: string;
+          rating: 1 | -1 | null;
+          comment?: string | null;
+          created_at_unix?: number;
+        }>(`/admin/assistant/runs/${encodeURIComponent(runId)}/feedback`),
+      submitFeedback: (
+        runId: string,
+        body: { rating: 1 | -1; comment?: string },
+      ) =>
+        client.post<{
+          run_id: string;
+          conversation_id: string;
+          rating: 1 | -1;
+          comment: string | null;
+          created_at_unix: number;
+        }>(`/admin/assistant/runs/${encodeURIComponent(runId)}/feedback`, body),
       approve: (
         runId: string,
         body: {

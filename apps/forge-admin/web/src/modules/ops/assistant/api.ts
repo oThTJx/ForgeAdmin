@@ -1,9 +1,29 @@
 import { adminApi, API_URL } from "@/runtime/forge-client";
 import type {
+  AssistantConversationListResponse,
   AssistantConversationResponse,
   AssistantPageContext,
+  AssistantRunSummary,
   AssistantTurnResponse,
 } from "./types";
+
+export async function listAssistantConversations(query?: {
+  limit?: number;
+  before?: number;
+}): Promise<AssistantConversationListResponse> {
+  return adminApi.assistant.listConversations(query);
+}
+
+export async function renameAssistantConversation(
+  conversationId: string,
+  summary: string,
+) {
+  return adminApi.assistant.renameConversation(conversationId, summary);
+}
+
+export async function deleteAssistantConversation(conversationId: string) {
+  return adminApi.assistant.deleteConversation(conversationId);
+}
 
 export async function startAssistantTurn(
   conversationId: string,
@@ -11,6 +31,12 @@ export async function startAssistantTurn(
   context?: AssistantPageContext,
 ): Promise<AssistantTurnResponse> {
   return adminApi.assistant.startTurn(conversationId, { message, context });
+}
+
+export async function regenerateAssistantConversation(
+  conversationId: string,
+): Promise<AssistantTurnResponse> {
+  return adminApi.assistant.regenerateConversation(conversationId);
 }
 
 export async function loadAssistantConversation(
@@ -21,6 +47,24 @@ export async function loadAssistantConversation(
 
 export async function loadAssistantEvents(runId: string, after = 0) {
   return adminApi.assistant.listEvents(runId, after);
+}
+
+export async function loadAssistantRunSummary(
+  runId: string,
+): Promise<AssistantRunSummary> {
+  return adminApi.assistant.getRun(runId);
+}
+
+export async function loadAssistantFeedback(runId: string) {
+  return adminApi.assistant.getFeedback(runId);
+}
+
+export async function submitAssistantFeedback(
+  runId: string,
+  rating: 1 | -1,
+  comment?: string,
+) {
+  return adminApi.assistant.submitFeedback(runId, { rating, comment });
 }
 
 /** Open durable event SSE (`Accept: text/event-stream`). */
