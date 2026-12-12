@@ -1,3 +1,4 @@
+use forge_module_messaging_api::RecipientKind;
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use forge_module_messaging::{
@@ -59,7 +60,7 @@ impl App {
 
     async fn opted_out(&self, user_id: &str) -> bool {
         self.optouts
-            .is_opted_out(user_id, Channel::Email)
+            .is_opted_out(RecipientKind::Operator, user_id, Channel::Email)
             .await
             .unwrap()
     }

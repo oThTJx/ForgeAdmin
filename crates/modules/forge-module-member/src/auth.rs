@@ -1,4 +1,4 @@
-//! Public `/member/auth/*` routes (C-end).
+//! Public + member-authenticated `/member/auth/*` routes (C-end).
 
 use crate::store::{oauth_dry_run, Member, SharedMembers, SharedWeChatLogin};
 use crate::verification_service::{VerificationServiceError, VerificationServiceSlot};
@@ -7,11 +7,18 @@ use axum::http::request::Parts;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::SharedAudit;
+use forge_auth::{
+    bearer_token_from_headers, AuthError, MemberPrincipal, MemberSessionResolver,
+};
 use forge_module_messaging_api::VerificationChannel;
-use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
+use forge_web_axum::{
+    MemberRouterContribution, PublicRouterContribution, RouteCatalog, RouterContribution, WebError,
+};
 use http::{HeaderMap, Method};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 use std::{net::SocketAddr, sync::Arc};
 use uuid::Uuid;
@@ -67,20 +74,40 @@ async fn finish_login(
     Ok((token, refreshed))
 }
 
-async fn extract_bearer(headers: &http::HeaderMap) -> Result<Option<String>, WebError> {
-    let Some(raw) = headers.get(http::header::AUTHORIZATION) else {
-        return Ok(None);
-    };
-    let s = raw
-        .to_str()
-        .map_err(|_| WebError::Unauthorized("bad auth header".into()))?;
-    let Some(token) = s
-        .strip_prefix("Bearer ")
-        .or_else(|| s.strip_prefix("bearer "))
-    else {
-        return Ok(None);
-    };
-    Ok(Some(token.trim().to_string()))
+/// `MemberSessionResolver` backed by [`SharedMembers`].
+pub struct MembersSessionResolver {
+    members: SharedMembers,
+}
+
+impl MembersSessionResolver {
+    pub fn new(members: SharedMembers) -> Self {
+        Self { members }
+    }
+}
+
+impl MemberSessionResolver for MembersSessionResolver {
+    fn resolve<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<MemberPrincipal>, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let member = self
+                .members
+                .resolve_session(token)
+                .await
+                .map_err(AuthError::Message)?;
+            let Some(member) = member else {
+                return Ok(None);
+            };
+            if member.status != "active" {
+                return Ok(None);
+            }
+            Ok(Some(MemberPrincipal {
+                member_id: member.id,
+                test_only: member.test_only,
+            }))
+        })
+    }
 }
 
 pub trait ClientAddressResolver: Send + Sync {
@@ -145,17 +172,14 @@ impl ClientAddressResolver for DefaultClientAddressResolver {
 }
 
 async fn me(
-    headers: HeaderMap,
+    principal: MemberPrincipal,
     State(store): State<SharedMembers>,
 ) -> Result<Json<Value>, WebError> {
-    let token = extract_bearer(&headers)
-        .await?
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
     let member = store
-        .resolve_session(&token)
+        .get(&principal.member_id)
         .await
         .map_err(WebError::Internal)?
-        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
+        .ok_or(WebError::NotFound)?;
     assert_member_active(&member)?;
     Ok(Json(json!({ "member": member_json(&member) })))
 }
@@ -234,26 +258,23 @@ struct VerificationBindIn {
 }
 
 async fn verification_bind(
+    principal: MemberPrincipal,
     headers: HeaderMap,
     PeerAddress(peer): PeerAddress,
-    State(store): State<SharedMembers>,
     State(verification): State<VerificationServiceSlot>,
     State(client_address): State<Arc<dyn ClientAddressResolver>>,
     Json(body): Json<VerificationBindIn>,
 ) -> Result<Json<Value>, WebError> {
-    let token = extract_bearer(&headers)
-        .await?
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
-    let member = store
-        .resolve_session(&token)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
-    assert_member_active(&member)?;
     let ip = client_address.resolve(&headers, peer);
     let updated = verification
         .0
-        .verify_for_bind(&member.id, body.channel, &body.destination, &body.code, &ip)
+        .verify_for_bind(
+            &principal.member_id,
+            body.channel,
+            &body.destination,
+            &body.code,
+            &ip,
+        )
         .await
         .map_err(verification_web_error)?;
     Ok(Json(json!({ "member": member_json(&updated) })))
@@ -513,11 +534,11 @@ async fn oauth_callback(
 }
 
 async fn logout(
+    _principal: MemberPrincipal,
     headers: HeaderMap,
     State(store): State<SharedMembers>,
 ) -> Result<Json<Value>, WebError> {
-    let token = extract_bearer(&headers)
-        .await?
+    let token = bearer_token_from_headers(&headers)
         .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
     let revoked = store
         .revoke_session_token(&token)
@@ -533,24 +554,15 @@ struct ProfileIn {
 }
 
 async fn update_profile(
-    headers: HeaderMap,
+    principal: MemberPrincipal,
     State(store): State<SharedMembers>,
     Json(body): Json<ProfileIn>,
 ) -> Result<Json<Value>, WebError> {
-    let token = extract_bearer(&headers)
-        .await?
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
-    let member = store
-        .resolve_session(&token)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
-    assert_member_active(&member)?;
     if body.nickname.is_none() && body.avatar.is_none() {
         return Err(WebError::BadRequest("nickname or avatar required".into()));
     }
     let updated = store
-        .update_profile(&member.id, body.nickname, body.avatar)
+        .update_profile(&principal.member_id, body.nickname, body.avatar)
         .await
         .map_err(|e| {
             if e.contains("invalid") {
@@ -589,26 +601,18 @@ impl axum::extract::FromRef<MemberPublicState> for Arc<dyn ClientAddressResolver
     }
 }
 
-/// Public `/member/auth/*` routes (state already applied).
+/// Public `/member/auth/*` routes (login / OAuth; no session required).
 pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
     let catalog = RouteCatalog::new()
-        .route(Method::GET, "/member/auth/me")
-        .route(Method::POST, "/member/auth/logout")
-        .route(Method::POST, "/member/auth/profile")
         .route(Method::POST, "/member/auth/verification/send")
         .route(Method::POST, "/member/auth/verification/login")
-        .route(Method::POST, "/member/auth/verification/bind")
         .route(Method::POST, "/member/auth/wechat/mnp/login")
         .route(Method::POST, "/member/auth/wechat/oa/login")
         .route(Method::GET, "/member/auth/oauth/{provider}/start")
         .route(Method::POST, "/member/auth/oauth/{provider}/callback");
     let router = Router::new()
-        .route("/member/auth/me", get(me))
-        .route("/member/auth/logout", post(logout))
-        .route("/member/auth/profile", post(update_profile))
         .route("/member/auth/verification/send", post(verification_send))
         .route("/member/auth/verification/login", post(verification_login))
-        .route("/member/auth/verification/bind", post(verification_bind))
         .route("/member/auth/wechat/mnp/login", post(wechat_mnp_login))
         .route("/member/auth/wechat/oa/login", post(wechat_oa_login))
         .route("/member/auth/oauth/{provider}/start", get(oauth_start))
@@ -618,6 +622,49 @@ pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
         )
         .with_state(state);
     PublicRouterContribution::new(router, catalog)
+}
+
+/// State for Bearer-authenticated member self-service routes (ADR-029).
+#[derive(Clone)]
+pub struct MemberAuthHttpState {
+    pub members: SharedMembers,
+    pub verification: VerificationServiceSlot,
+    pub client_address: Arc<dyn ClientAddressResolver>,
+}
+
+macro_rules! member_auth_from_ref {
+    ($field:ident, $ty:ty) => {
+        impl axum::extract::FromRef<MemberAuthHttpState> for $ty {
+            fn from_ref(state: &MemberAuthHttpState) -> Self {
+                state.$field.clone()
+            }
+        }
+    };
+}
+member_auth_from_ref!(members, SharedMembers);
+member_auth_from_ref!(verification, VerificationServiceSlot);
+
+impl axum::extract::FromRef<MemberAuthHttpState> for Arc<dyn ClientAddressResolver> {
+    fn from_ref(state: &MemberAuthHttpState) -> Self {
+        state.client_address.clone()
+    }
+}
+
+/// Authenticated `/member/auth/{me,profile,verification/bind,logout}` (host mounts behind
+/// `member_session_required`).
+pub fn authenticated_routes(state: MemberAuthHttpState) -> MemberRouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/member/auth/me")
+        .route(Method::POST, "/member/auth/logout")
+        .route(Method::POST, "/member/auth/profile")
+        .route(Method::POST, "/member/auth/verification/bind");
+    let router = Router::new()
+        .route("/member/auth/me", get(me))
+        .route("/member/auth/logout", post(logout))
+        .route("/member/auth/profile", post(update_profile))
+        .route("/member/auth/verification/bind", post(verification_bind))
+        .with_state(state);
+    MemberRouterContribution::new(router, catalog)
 }
 
 #[derive(Clone)]

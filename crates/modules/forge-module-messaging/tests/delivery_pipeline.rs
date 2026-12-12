@@ -92,6 +92,7 @@ impl Harness {
             templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
             policy: None,
+            member_audience: None,
         });
         Self {
             svc,
@@ -114,6 +115,7 @@ impl Harness {
             campaign_id: Some("camp-1".into()),
             notification_id: None,
             user_id: "u1".into(),
+            recipient_kind: "operator".into(),
             channel: "email".into(),
             address: Some("u1@example.com".into()),
             status: "pending".into(),
@@ -156,6 +158,7 @@ impl Harness {
             campaign_id: Some("camp-crash".into()),
             notification_id: None,
             user_id: "u-crash".into(),
+            recipient_kind: "operator".into(),
             channel: "email".into(),
             address: Some("crash@example.com".into()),
             status: "sending".into(),

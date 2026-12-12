@@ -44,9 +44,9 @@ describe("buildPages", () => {
 });
 
 describe("registry module", () => {
-  it("discovers all 45 page modules and activates the profile's keys", async () => {
+  it("discovers all 46 page modules and activates the profile's keys", async () => {
     const registry = await import("@/runtime/registry");
-    expect(registry.declared.size).toBe(45);
+    expect(registry.declared.size).toBe(46);
     expect(registry.pages.size).toBeGreaterThanOrEqual(40);
     expect(registry.pages.size).toBeLessThanOrEqual(45);
   });

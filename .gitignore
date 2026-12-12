@@ -52,6 +52,9 @@ scripts/check-docs-claims.fixtures/.run/
 # --- Agent worktrees ---
 .worktrees/
 
+# --- Agent planning scratch (SDD ledgers, briefs, review packages) ---
+.superpowers/
+
 # --- Local scratch / agent logs (never commit) ---
 .tmp/
 *.log
@@ -63,4 +66,3 @@ scripts/check-docs-claims.fixtures/.run/
 /shots/
 /shots-*/
 /files-perf/
-

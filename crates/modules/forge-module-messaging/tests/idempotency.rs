@@ -11,7 +11,7 @@ use forge_module_messaging::{
     MemoryInboxStore, MemorySuppressionStore, MessagingService, MessagingServiceDeps, RealtimeHub,
     StaticAudienceResolver, SCOPE_NOTIFY,
 };
-use forge_module_messaging_api::{ApiError, MessagePublisher, NotifyRequest};
+use forge_module_messaging_api::{ApiError, MessagePublisher, NotifyRequest, Recipient};
 
 fn ctx() -> ModuleContext {
     ModuleContext {
@@ -35,52 +35,80 @@ impl InboxStore for BoomInbox {
         Box::pin(async { Err("boom".into()) })
     }
 
-    fn create_if_absent<'a>(&'a self, _record: InboxRecord) -> InboxFuture<'a, bool> {
+    fn create_if_absent<'a>(&'a self, _record: InboxRecord) -> InboxFuture<'a, Option<i64>> {
         Box::pin(async { Err("boom".into()) })
+    }
+
+    fn get<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _id: &'a str,
+    ) -> InboxFuture<'a, Option<InboxRecord>> {
+        Box::pin(async { Ok(None) })
     }
 
     fn page<'a>(
         &'a self,
-        _user_id: &'a str,
+        _recipient: &'a Recipient,
         _filter: InboxFilter,
     ) -> InboxFuture<'a, (Vec<InboxRecord>, u64, u64)> {
         Box::pin(async { Ok((Vec::new(), 0, 0)) })
     }
 
-    fn category_counts<'a>(&'a self, _user_id: &'a str) -> InboxFuture<'a, Vec<InboxCategoryCount>> {
+    fn list_since<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _after_seq: Option<i64>,
+        _limit: u32,
+    ) -> InboxFuture<'a, Vec<InboxRecord>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn unread_counts<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+    ) -> InboxFuture<'a, Vec<InboxCategoryCount>> {
         Box::pin(async { Ok(Vec::new()) })
     }
 
     fn mark_read<'a>(
         &'a self,
-        _user_id: &'a str,
+        _recipient: &'a Recipient,
         _ids: &'a [String],
         _now: u64,
     ) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
-    fn mark_unread<'a>(&'a self, _user_id: &'a str, _ids: &'a [String]) -> InboxFuture<'a, u64> {
+    fn mark_unread<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _ids: &'a [String],
+    ) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
-    fn mark_all_read<'a>(&'a self, _user_id: &'a str, _now: u64) -> InboxFuture<'a, u64> {
+    fn mark_all_read<'a>(&'a self, _recipient: &'a Recipient, _now: u64) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
-    fn delete<'a>(&'a self, _user_id: &'a str, _ids: &'a [String]) -> InboxFuture<'a, u64> {
+    fn delete<'a>(
+        &'a self,
+        _recipient: &'a Recipient,
+        _ids: &'a [String],
+    ) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
-    fn clear_read<'a>(&'a self, _user_id: &'a str) -> InboxFuture<'a, u64> {
+    fn clear_read<'a>(&'a self, _recipient: &'a Recipient) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
     fn assign<'a>(
         &'a self,
-        _from_user_id: &'a str,
+        _from: &'a Recipient,
         _ids: &'a [String],
-        _to_user_id: &'a str,
+        _to: &'a Recipient,
     ) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
@@ -110,6 +138,7 @@ fn harness_ok() -> NotifyHarness {
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     });
     NotifyHarness { store, svc }
 }
@@ -133,6 +162,7 @@ fn harness_failing_inbox() -> NotifyHarness {
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     });
     NotifyHarness { store, svc }
 }

@@ -8,6 +8,9 @@ pub enum WebError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    #[error("unprocessable: {0}")]
+    Unprocessable(String),
+
     #[error("validation failed")]
     Validation(Vec<ValidationIssue>),
 
@@ -56,6 +59,7 @@ impl WebError {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::BadRequest(_) | Self::Validation(_) => StatusCode::BAD_REQUEST,
+            Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Unauthorized(_) | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
@@ -75,6 +79,7 @@ impl WebError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::BadRequest(_) => "bad_request",
+            Self::Unprocessable(_) => "unprocessable",
             Self::Validation(_) => "validation_failed",
             Self::NotFound => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",

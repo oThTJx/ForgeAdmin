@@ -15,7 +15,7 @@ use forge_module_messaging::{
     MemoryOptoutStore, MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
     StaticAudienceResolver, TemplateService, TestSendLimiter,
 };
-use forge_module_messaging_api::MessagePublisher;
+use forge_module_messaging_api::{MessagePublisher, Recipient};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -175,8 +175,8 @@ async fn inbox_requires_auth_and_read_permission() {
 #[tokio::test]
 async fn inbox_delete_requires_manage_and_is_self_scoped() {
     let h = harness();
-    let mine = InboxRecord::new("u1", "mine", "body", 10);
-    let their = InboxRecord::new("u2", "theirs", "body", 11);
+    let mine = InboxRecord::new(&Recipient::operator("u1"), "mine", "body", 10);
+    let their = InboxRecord::new(&Recipient::operator("u2"), "theirs", "body", 11);
     let mine_id = mine.id.clone();
     let their_id = their.id.clone();
     h.inbox.create(mine).await.unwrap();
@@ -225,13 +225,13 @@ async fn inbox_delete_requires_manage_and_is_self_scoped() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (mine_rows, _, _) = h
         .inbox
-        .page("u1", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert!(mine_rows.is_empty());
     let (their_rows, _, _) = h
         .inbox
-        .page("u2", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u2"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert_eq!(their_rows.len(), 1);
@@ -240,12 +240,12 @@ async fn inbox_delete_requires_manage_and_is_self_scoped() {
 #[tokio::test]
 async fn inbox_clear_read_keeps_unread() {
     let h = harness();
-    let unread = InboxRecord::new("u1", "unread", "body", 10);
-    let read = InboxRecord::new("u1", "read", "body", 11);
+    let unread = InboxRecord::new(&Recipient::operator("u1"), "unread", "body", 10);
+    let read = InboxRecord::new(&Recipient::operator("u1"), "read", "body", 11);
     let read_id = read.id.clone();
     h.inbox.create(unread).await.unwrap();
     h.inbox.create(read).await.unwrap();
-    h.inbox.mark_read("u1", &[read_id], 20).await.unwrap();
+    h.inbox.mark_read(&Recipient::operator("u1"), &[read_id], 20).await.unwrap();
 
     let manager = user_with(&["messaging.inbox.read", "messaging.inbox.manage"]);
     let res = h
@@ -263,7 +263,7 @@ async fn inbox_clear_read_keeps_unread() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (rows, total, _) = h
         .inbox
-        .page("u1", forge_module_messaging::InboxFilter::page(0, 10))
+        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
         .await
         .unwrap();
     assert_eq!(total, 1);
@@ -311,6 +311,7 @@ async fn retry_writes_an_audit_entry() {
             campaign_id: Some("c1".into()),
             notification_id: None,
             user_id: "u1".into(),
+            recipient_kind: "operator".into(),
             channel: "email".into(),
             address: Some("u1@example.com".into()),
             status: "failed".into(),
@@ -367,6 +368,7 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
             created_by: Some("u2".into()),
             created_at_unix: 1,
             sent_at_unix: None,
+            recipient_kind: "operator".into(),
             category: "announce".into(),
             idempotency_key: None,
             locale: "zh".into(),
@@ -549,4 +551,175 @@ fn templates_resource_is_audited_and_versioned() {
     assert_eq!(spec.id, "messaging.templates");
     assert_eq!(spec.version_field.as_deref(), Some("version"));
     assert!(spec.capabilities.audit);
+}
+
+fn sample_delivery(status: &str) -> DeliveryRecord {
+    DeliveryRecord {
+        id: format!("d-{status}"),
+        campaign_id: Some("c-progress".into()),
+        notification_id: None,
+        user_id: "u1".into(),
+        recipient_kind: "operator".into(),
+        channel: "email".into(),
+        address: Some("alice@example.com".into()),
+        status: status.into(),
+        error: Some("smtp failed for alice@example.com".into()),
+        attempts: 1,
+        updated_at_unix: 100,
+        title: Some("Hi".into()),
+        body: Some("Body".into()),
+        payload_json: None,
+        provider: None,
+        provider_message_id: None,
+        error_class: None,
+        next_attempt_at: None,
+        lease_until: None,
+    }
+}
+
+#[tokio::test]
+async fn campaign_progress_is_in_flight_while_deliveries_are_pending() {
+    let h = harness();
+    h.campaigns
+        .save_campaign(CampaignRecord {
+            id: "c-progress".into(),
+            title: "Progress".into(),
+            body: "Body".into(),
+            level: "info".into(),
+            link: None,
+            audience_kind: "all".into(),
+            audience_json: json!({}),
+            channels_json: json!(["email"]),
+            status: "sending".into(),
+            created_by: Some("u1".into()),
+            created_at_unix: 1,
+            sent_at_unix: None,
+            recipient_kind: "operator".into(),
+            category: "announce".into(),
+            idempotency_key: None,
+            locale: "zh".into(),
+            fanout_cursor: None,
+            snapshot_frozen: false,
+            fanout_attempts: 0,
+            fanout_updated_at: None,
+            sms_template_key: None,
+            sms_params_json: json!({}),
+        })
+        .await
+        .unwrap();
+    h.campaigns
+        .save_delivery(sample_delivery("pending"))
+        .await
+        .unwrap();
+    h.campaigns
+        .save_delivery({
+            let mut row = sample_delivery("sent");
+            row.id = "d-sent".into();
+            row.address = Some("bob@example.com".into());
+            row.error = None;
+            row
+        })
+        .await
+        .unwrap();
+
+    let reader = user_with(&["messaging.campaign.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/campaigns/c-progress",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    assert_eq!(body["truth"], json!("in_flight"));
+    assert_eq!(body["progress"]["pending"], json!(1));
+    assert_eq!(body["progress"]["sent"], json!(1));
+    assert_eq!(body["progress"]["sending"], json!(0));
+}
+
+#[tokio::test]
+async fn deliveries_address_and_error_are_masked_without_pii_permission() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    let row = &body["data"][0];
+    assert_eq!(row["address"], json!("a***@example.com"));
+    assert_ne!(row["error"], json!("smtp failed for alice@example.com"));
+    assert!(!row["error"].as_str().unwrap_or("").contains("alice@example.com"));
+}
+
+#[tokio::test]
+async fn deliveries_address_is_plaintext_with_pii_permission() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read", "messaging.delivery.pii"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries?include_address=1",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    let row = &body["data"][0];
+    assert_eq!(row["address"], json!("alice@example.com"));
+    assert_eq!(row["error"], json!("smtp failed for alice@example.com"));
+}
+
+#[tokio::test]
+async fn export_header_lists_redacted_columns() {
+    let h = harness();
+    h.campaigns
+        .save_delivery(sample_delivery("failed"))
+        .await
+        .unwrap();
+    let reader = user_with(&["messaging.delivery.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/deliveries/export",
+            Some(&reader),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    let header = csv.lines().next().unwrap();
+    assert!(header.contains("address_redacted"));
+    assert!(header.contains("error_redacted"));
+    assert!(!header.split(',').any(|c| c == "address"));
+    assert!(!csv.contains("alice@example.com"));
 }

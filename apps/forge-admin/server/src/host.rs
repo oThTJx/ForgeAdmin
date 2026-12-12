@@ -268,14 +268,49 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     // `requires("jobs.queue")` with the same instance workers later claim from.
     let shared_job_queue: Arc<dyn forge_jobs::JobQueue> =
         Arc::new(forge_jobs::PgJobQueue::new(db.clone()));
+    // Member store is created before messaging so KindDispatchDirectory can wrap it.
+    #[cfg(feature = "member")]
+    let early_member_store: Option<forge_module_member::SharedMembers> = if member_enabled {
+        Some(Arc::new(forge_module_member::PgMemberStore::new(db.clone())))
+    } else {
+        None
+    };
+    #[cfg(not(feature = "member"))]
+    let early_member_store: Option<()> = None;
+    let _ = &early_member_store;
+
     let (messaging_slots, messaging_route_parts, messaging_publisher) = if messaging_enabled {
         let audience = Arc::new(wiring::audience::CatalogAudienceResolver::new(
             users.clone(),
             catalog.clone(),
         ));
-        let recipients = Arc::new(forge_module_messaging::AttrRecipientDirectory::new(
-            users.clone(),
-        ));
+        let operator_dir: Arc<dyn forge_module_messaging_api::RecipientDirectory> =
+            Arc::new(forge_module_messaging::AttrRecipientDirectory::new(
+                users.clone(),
+            ));
+        #[cfg(feature = "member")]
+        let recipients: Arc<dyn forge_module_messaging_api::RecipientDirectory> =
+            if let Some(store) = early_member_store.clone() {
+                Arc::new(forge_module_messaging::KindDispatchDirectory::new(
+                    operator_dir,
+                    Arc::new(MemberRecipientDirectory { members: store }),
+                ))
+            } else {
+                operator_dir
+            };
+        #[cfg(not(feature = "member"))]
+        let recipients = operator_dir;
+        #[cfg(feature = "member")]
+        let member_audience: Option<Arc<dyn forge_module_messaging_api::MemberAudienceResolver>> =
+            early_member_store.clone().map(|members| {
+                let resolver: Arc<dyn forge_module_messaging_api::MemberAudienceResolver> =
+                    Arc::new(MemberAudienceDirectory { members });
+                resolver
+            });
+        #[cfg(not(feature = "member"))]
+        let member_audience: Option<
+            Arc<dyn forge_module_messaging_api::MemberAudienceResolver>,
+        > = None;
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
         let messaging_idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
@@ -298,6 +333,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 templates: messaging_runtime.templates.clone(),
                 template_store: messaging_runtime.template_store.clone(),
                 policy: messaging_runtime.policy.clone(),
+                member_audience,
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
@@ -338,8 +374,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     #[cfg(feature = "member")]
     let (member_slots, payment_payer_auth, member_route_parts) = if member_enabled {
-        let store: Arc<dyn forge_module_member::MemberStore> =
-            Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
+        let store = early_member_store.expect("member store when member_enabled");
         let payer_auth: Arc<dyn forge_module_payment_api::PaymentPayerAuth> =
             Arc::new(HostPaymentPayerAuth {
                 store: store.clone(),
@@ -869,20 +904,38 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 },
             );
     #[cfg(feature = "member")]
-    let (member_public, member_protected) = match member_route_parts {
-        Some((members, wechat, verification, client_address)) => (
-            Some(forge_module_member::MemberPublicState {
-                members: members.clone(),
-                wechat,
-                verification,
-                client_address,
-            }),
-            Some(forge_module_member::MemberProtectedState {
-                members,
-                audit: audit.clone(),
-            }),
-        ),
-        None => (None, None),
+    let (member_public, member_authenticated, member_protected, member_auth) =
+        match member_route_parts {
+            Some((members, wechat, verification, client_address)) => (
+                Some(forge_module_member::MemberPublicState {
+                    members: members.clone(),
+                    wechat,
+                    verification: verification.clone(),
+                    client_address: client_address.clone(),
+                }),
+                Some(forge_module_member::MemberAuthHttpState {
+                    members: members.clone(),
+                    verification,
+                    client_address,
+                }),
+                Some(forge_module_member::MemberProtectedState {
+                    members: members.clone(),
+                    audit: audit.clone(),
+                }),
+                Some(forge_auth::MemberAuthState {
+                    resolver: forge_module_member::MemberModule::resolver(members),
+                }),
+            ),
+            None => (None, None, None, None),
+        };
+    #[cfg(feature = "member")]
+    let messaging_member = if messaging_enabled && member_auth.is_some() {
+        Some(forge_module_messaging::MessagingMemberState {
+            inbox: inbox_store.clone(),
+            preferences: messaging_runtime.preferences.clone(),
+        })
+    } else {
+        None
     };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
@@ -901,6 +954,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.public_catalog,
         modules.protected_routes,
         modules.protected_catalog,
+        modules.member_routes,
+        modules.member_catalog,
         wiring::route_mount::RouteMountInput {
             auth: auth.clone(),
             users: users_dyn.clone(),
@@ -940,6 +995,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             #[cfg(feature = "member")]
             member_public,
             #[cfg(feature = "member")]
+            member_authenticated,
+            #[cfg(feature = "member")]
+            messaging_member,
+            #[cfg(feature = "member")]
             member_protected,
             #[cfg(feature = "mcp-http")]
             mcp: Some(crate::http::mcp::McpHttpState {
@@ -959,6 +1018,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         public_catalog: mounted.public_catalog,
         protected_routes: mounted.protected,
         protected_catalog: mounted.protected_catalog,
+        member_routes: mounted.member,
+        member_catalog: mounted.member_catalog,
+        #[cfg(feature = "member")]
+        member_auth,
+        #[cfg(not(feature = "member"))]
+        member_auth: None,
         objects,
         job_queue: shared_job_queue,
         messaging_enabled,
@@ -1454,6 +1519,116 @@ async fn optional_payment_secret(
                 "unable to read payment secret field `{field}`"
             ))
         })
+}
+
+/// Member address directory: `test_only` members never expose email/phone.
+#[cfg(feature = "member")]
+struct MemberRecipientDirectory {
+    members: forge_module_member::SharedMembers,
+}
+
+/// C-end audience resolution for member campaigns. Only active, non-`test_only`
+/// members are targeted, so a test identity never receives production broadcasts.
+#[cfg(feature = "member")]
+struct MemberAudienceDirectory {
+    members: forge_module_member::SharedMembers,
+}
+
+#[cfg(feature = "member")]
+impl forge_module_messaging_api::MemberAudienceResolver for MemberAudienceDirectory {
+    fn resolve_member_ids<'a>(
+        &'a self,
+        audience: &'a forge_module_messaging_api::MemberAudience,
+    ) -> forge_module_messaging_api::MsgFuture<'a, Vec<String>> {
+        use forge_module_messaging_api::{ApiError, MemberAudience};
+        Box::pin(async move {
+            let usable = |member: &forge_module_member::Member| {
+                member.status == "active" && !member.test_only
+            };
+            match audience {
+                MemberAudience::Members { ids } => {
+                    let mut out = Vec::with_capacity(ids.len());
+                    for id in ids {
+                        match self.members.get(id).await {
+                            Ok(Some(member)) if usable(&member) => out.push(member.id),
+                            Ok(_) => {}
+                            Err(e) => return Err(ApiError::Internal(e)),
+                        }
+                    }
+                    out.sort();
+                    out.dedup();
+                    Ok(out)
+                }
+                MemberAudience::All => {
+                    const PAGE: u64 = 200;
+                    let mut start = 0u64;
+                    let mut out = Vec::new();
+                    loop {
+                        let (rows, total) = self
+                            .members
+                            .list_page(start, PAGE, None, Some("active"))
+                            .await
+                            .map_err(ApiError::Internal)?;
+                        let fetched = rows.len() as u64;
+                        for member in rows {
+                            if usable(&member) {
+                                out.push(member.id);
+                            }
+                        }
+                        start += fetched;
+                        if fetched == 0 || start >= total {
+                            break;
+                        }
+                    }
+                    out.sort();
+                    out.dedup();
+                    Ok(out)
+                }
+            }
+        })
+    }
+}
+
+#[cfg(feature = "member")]
+impl forge_module_messaging_api::RecipientDirectory for MemberRecipientDirectory {
+    fn lookup<'a>(
+        &'a self,
+        user_id: &'a str,
+    ) -> forge_module_messaging_api::MsgFuture<'a, Option<forge_module_messaging_api::RecipientContact>>
+    {
+        Box::pin(async move {
+            let Some(member) = self
+                .members
+                .get(user_id)
+                .await
+                .map_err(|e| forge_module_messaging_api::ApiError::Internal(e))?
+            else {
+                return Ok(None);
+            };
+            if member.test_only || member.status != "active" {
+                return Ok(None);
+            }
+            let email = member
+                .email
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let phone = member
+                .mobile
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if email.is_none() && phone.is_none() {
+                return Ok(None);
+            }
+            Ok(Some(forge_module_messaging_api::RecipientContact {
+                email,
+                phone,
+            }))
+        })
+    }
 }
 
 #[cfg(feature = "member")]

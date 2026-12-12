@@ -10,6 +10,85 @@ use thiserror::Error;
 
 pub const MODULE_ID: &str = "forge.module.messaging";
 
+/// Identity namespace for a message recipient. Operator and member ids do not share a space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipientKind {
+    Operator,
+    Member,
+}
+
+impl Default for RecipientKind {
+    /// Operator is the historical meaning of an untyped recipient.
+    fn default() -> Self {
+        Self::Operator
+    }
+}
+
+impl RecipientKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Member => "member",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "member" => Self::Member,
+            _ => Self::Operator,
+        }
+    }
+}
+
+/// Typed recipient used by inbox / delivery / preference scopes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Recipient {
+    pub kind: RecipientKind,
+    pub id: String,
+}
+
+impl Recipient {
+    pub fn operator(id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Operator,
+            id: id.into(),
+        }
+    }
+
+    pub fn member(id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Member,
+            id: id.into(),
+        }
+    }
+}
+
+/// Product preference for a (category, channel) pair. Distinct from compliance opt-out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreferenceState {
+    Allowed,
+    Denied,
+}
+
+impl PreferenceState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allowed => "allowed",
+            Self::Denied => "denied",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "allowed" => Some(Self::Allowed),
+            "denied" => Some(Self::Denied),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ApiError {
     #[error("forbidden")]
@@ -20,6 +99,9 @@ pub enum ApiError {
     Invalid(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    /// The capability is not available in this host (HTTP 503, not 500).
+    #[error("unavailable: {0}")]
+    Unavailable(String),
     #[error("internal: {0}")]
     Internal(String),
 }
@@ -577,6 +659,67 @@ impl NotifyRequest {
     }
 }
 
+/// C-end audience markers. Members are a separate identity space from operator
+/// users, so operator [`Audience`] (`All`/`Users`/`Roles`/`Depts`) never applies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberAudience {
+    All,
+    Members { ids: Vec<String> },
+}
+
+/// Notify one recipient in **any** identity space.
+///
+/// This is the C-end counterpart of [`NotifyRequest`]: the recipient carries its
+/// kind, so inbox rows, delivery rows and address resolution all stay inside the
+/// same identity space. `NotifyRequest` remains the operator-only fast path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipientNotifyRequest {
+    pub recipient: Recipient,
+    pub title: String,
+    pub body: String,
+    #[serde(default = "default_level")]
+    pub level: String,
+    pub link: Option<String>,
+    #[serde(default)]
+    pub category: Option<MessageCategory>,
+    #[serde(default)]
+    pub source_module: Option<String>,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+}
+
+/// Resolve a C-end audience without depending on the member Module impl.
+pub trait MemberAudienceResolver: Send + Sync {
+    fn resolve_member_ids<'a>(
+        &'a self,
+        audience: &'a MemberAudience,
+    ) -> MsgFuture<'a, Vec<String>>;
+}
+
+/// A broadcast inside the member identity space. Mirrors [`CampaignRequest`] but
+/// carries [`MemberAudience`] instead of the operator-shaped [`Audience`], so the
+/// two identity spaces cannot be mixed by accident.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberCampaignRequest {
+    pub title: String,
+    pub body: String,
+    #[serde(default = "default_level")]
+    pub level: String,
+    pub link: Option<String>,
+    #[serde(default)]
+    pub category: Option<MessageCategory>,
+    pub audience: MemberAudience,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub locale: Option<MessageLocale>,
+    #[serde(default)]
+    pub sms_template_key: Option<String>,
+    #[serde(default)]
+    pub sms_params: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignRequest {
     pub title: String,
@@ -624,6 +767,8 @@ pub struct RetryOutcome {
 pub struct InboxMessage {
     pub id: String,
     pub user_id: String,
+    #[serde(default = "default_operator_kind")]
+    pub recipient_kind: String,
     pub title: String,
     pub body: String,
     pub level: String,
@@ -633,6 +778,13 @@ pub struct InboxMessage {
     pub source_module: Option<String>,
     pub read_at_unix: Option<u64>,
     pub created_at_unix: u64,
+    /// Monotonic per-table cursor for gap catch-up (`list_since` / realtime.gap).
+    #[serde(default)]
+    pub seq: i64,
+}
+
+fn default_operator_kind() -> String {
+    RecipientKind::Operator.as_str().into()
 }
 
 /// Resolve campaign audiences without depending on system impl.
@@ -648,6 +800,44 @@ pub trait MessagePublisher: Send + Sync {
         key: &'a IdempotencyKey,
         req: NotifyRequest,
     ) -> MsgFuture<'a, String>;
+
+    /// Notify one recipient in any identity space. Required (no default) so a
+    /// publisher cannot silently support only operator users.
+    fn notify_recipient<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: RecipientNotifyRequest,
+    ) -> MsgFuture<'a, String>;
+
+    /// Broadcast inside the member identity space. Defaults to `Unavailable` so a
+    /// publisher that has no C-end audience resolver refuses instead of
+    /// mis-targeting operator users.
+    fn publish_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        _key: &'a IdempotencyKey,
+        _req: MemberCampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async {
+            Err(ApiError::Unavailable(
+                "member campaigns are not supported by this publisher".into(),
+            ))
+        })
+    }
+
+    /// Resolve a member campaign's audience without sending.
+    fn preview_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        _req: &'a MemberCampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async {
+            Err(ApiError::Unavailable(
+                "member campaigns are not supported by this publisher".into(),
+            ))
+        })
+    }
 
     fn publish_campaign<'a>(
         &'a self,
@@ -708,6 +898,16 @@ pub struct RecipientContact {
 /// Look up email/phone before channel delivery (never invent addresses).
 pub trait RecipientDirectory: Send + Sync {
     fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>>;
+
+    /// Kind-aware lookup. Defaults to the untyped path so single-identity hosts
+    /// keep working; a host that serves more than one identity space (operator
+    /// accounts and C-end members) overrides this and dispatches on the kind.
+    fn lookup_recipient<'a>(
+        &'a self,
+        recipient: &'a crate::Recipient,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        self.lookup(&recipient.id)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

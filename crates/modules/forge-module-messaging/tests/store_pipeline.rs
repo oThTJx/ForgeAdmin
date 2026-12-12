@@ -6,6 +6,7 @@ fn pending(id: &str) -> DeliveryRecord {
         campaign_id: Some("c1".into()),
         notification_id: None,
         user_id: "u1".into(),
+        recipient_kind: "operator".into(),
         channel: "email".into(),
         address: Some("a@b.c".into()),
         status: "pending".into(),

@@ -23,6 +23,9 @@ mod webauthn;
 mod extract;
 
 #[cfg(feature = "web")]
+mod member;
+
+#[cfg(feature = "web")]
 mod middleware;
 
 #[cfg(feature = "postgres")]
@@ -71,6 +74,12 @@ pub use webauthn::{
 
 #[cfg(feature = "web")]
 pub use extract::{memory_auth, BearerToken, CurrentUser, DefaultAuthService};
+
+#[cfg(feature = "web")]
+pub use member::{
+    bearer_token_from_headers, member_session_required, MemberAuthState, MemberPrincipal,
+    MemberSessionRequiredLayer, MemberSessionRequiredService, MemberSessionResolver,
+};
 
 #[cfg(feature = "web")]
 pub use middleware::{

@@ -72,6 +72,30 @@ CREATE INDEX IF NOT EXISTS forge_notifications_campaign_idx
     ON forge_notifications(campaign_id);
 "#;
 
+const NOTIFICATIONS_RECIPIENT_KIND_SEQ_SQL: &str = r#"
+-- SEQUENCE must precede nextval default / backfill.
+ALTER TABLE forge_notifications
+    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
+ALTER TABLE forge_notifications ADD COLUMN IF NOT EXISTS seq BIGINT;
+CREATE SEQUENCE IF NOT EXISTS forge_notifications_seq;
+ALTER TABLE forge_notifications ALTER COLUMN seq SET DEFAULT nextval('forge_notifications_seq');
+
+DO $$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT id FROM forge_notifications WHERE seq IS NULL
+             ORDER BY created_at, id LOOP
+        UPDATE forge_notifications SET seq = nextval('forge_notifications_seq') WHERE id = r.id;
+    END LOOP;
+END $$;
+
+ALTER TABLE forge_notifications ALTER COLUMN seq SET NOT NULL;
+CREATE INDEX IF NOT EXISTS forge_notifications_recipient_seq_idx
+    ON forge_notifications (recipient_kind, user_id, seq);
+CREATE INDEX IF NOT EXISTS forge_notifications_recipient_unread_idx
+    ON forge_notifications (recipient_kind, user_id, read_at, created_at DESC);
+"#;
+
 const JOBS_CLAIM_FENCING_SQL: &str = r#"
 ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
 ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS lease_token TEXT;
@@ -296,6 +320,11 @@ fn host_migrations() -> Vec<Migration> {
             "jobs-schedule-rebaseline-marker",
             JOBS_SCHEDULE_REBASELINE_SQL.to_string(),
         ),
+        Migration::new(
+            29,
+            "notifications-recipient-kind-seq",
+            NOTIFICATIONS_RECIPIENT_KIND_SEQ_SQL.to_string(),
+        ),
     ];
     migrations
 }
@@ -410,9 +439,9 @@ mod tests {
     use super::host_migrations;
 
     /// The host ledger is append-only: versions ascend without duplicates, and
-    /// the run-history migration is the newest row.
+    /// frozen earlier rows keep their text while the newest migration sits last.
     #[test]
-    fn host_ledger_is_append_only_and_ends_with_job_run_history() {
+    fn host_ledger_is_append_only_and_preserves_frozen_text() {
         let migrations = host_migrations();
         let versions: Vec<i64> = migrations.iter().map(|m| m.version).collect();
         let mut sorted = versions.clone();
@@ -421,9 +450,17 @@ mod tests {
         assert_eq!(versions, sorted, "host versions must ascend and be unique");
 
         let last = migrations.last().expect("host ledger is never empty");
-        assert_eq!(last.version, 28);
-        assert_eq!(last.name, "jobs-schedule-rebaseline-marker");
-        assert!(last.up_sql.contains("needs_rebaseline BOOLEAN"));
+        assert_eq!(last.version, 29);
+        assert_eq!(last.name, "notifications-recipient-kind-seq");
+        assert!(last.up_sql.contains("forge_notifications_seq"));
+        assert!(last.up_sql.contains("recipient_kind"));
+
+        let rebaseline = migrations
+            .iter()
+            .find(|m| m.version == 28)
+            .expect("migration 28 must stay in the ledger");
+        assert_eq!(rebaseline.name, "jobs-schedule-rebaseline-marker");
+        assert!(rebaseline.up_sql.contains("needs_rebaseline BOOLEAN"));
 
         let schedules = migrations
             .iter()

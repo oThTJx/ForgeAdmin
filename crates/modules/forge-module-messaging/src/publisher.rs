@@ -23,9 +23,10 @@ use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
-    MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-    RecipientDirectory, RetryOutcome, SendError, SendErrorClass, SenderInfo, SmsMessage,
-    SmsTransport,
+      MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
+      MemberAudience, MemberAudienceResolver, MemberCampaignRequest, Recipient, RecipientDirectory,
+      RecipientKind, RecipientNotifyRequest, RetryOutcome, SendError, SendErrorClass, SenderInfo,
+      SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -40,10 +41,31 @@ pub const FANOUT_PAGE_SIZE: u64 = 250;
 pub const MAX_SNAPSHOT_RECIPIENTS: usize = 50_000;
 const PREVIEW_SAMPLE: usize = 10;
 
+/// Scope key distinguishing operator vs member deliveries for the same id string.
+pub fn delivery_scope_key(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+) -> String {
+    format!("{}\0{}\0{}", kind.as_str(), campaign_id, recipient_id)
+}
+
 /// Stable inbox id so fan-out chunk replays never duplicate rows.
-pub fn deterministic_inbox_id(campaign_id: &str, user_id: &str) -> String {
+pub fn deterministic_inbox_id(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+) -> String {
     use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(format!("inbox|{campaign_id}|{user_id}").as_bytes());
+    let digest = Sha256::digest(
+        format!(
+            "campaign\0{}\0{}\0{}",
+            kind.as_str(),
+            campaign_id,
+            recipient_id
+        )
+        .as_bytes(),
+    );
     format!(
         "n{}",
         digest
@@ -54,11 +76,24 @@ pub fn deterministic_inbox_id(campaign_id: &str, user_id: &str) -> String {
     )
 }
 
-/// Stable delivery id for `(campaign, user, channel)` scope inserts.
-pub fn deterministic_delivery_id(campaign_id: &str, user_id: &str, channel: &str) -> String {
+/// Stable delivery id for `(campaign, kind, user, channel)` scope inserts.
+pub fn deterministic_delivery_id(
+    kind: RecipientKind,
+    campaign_id: &str,
+    recipient_id: &str,
+    channel: &str,
+) -> String {
     use sha2::{Digest, Sha256};
-    let digest =
-        Sha256::digest(format!("delivery|{campaign_id}|{user_id}|{channel}").as_bytes());
+    let digest = Sha256::digest(
+        format!(
+            "delivery\0{}\0{}\0{}\0{}",
+            kind.as_str(),
+            campaign_id,
+            recipient_id,
+            channel
+        )
+        .as_bytes(),
+    );
     format!(
         "d{}",
         digest
@@ -91,6 +126,8 @@ pub struct MessagingService {
     templates: Arc<dyn TemplateCatalog>,
     template_store: Arc<dyn TemplateStore>,
     policy: Option<Arc<MessagingPolicy>>,
+    /// Resolves C-end audiences; absent means member campaigns are refused (503).
+    member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 pub struct MessagingServiceDeps {
@@ -108,6 +145,7 @@ pub struct MessagingServiceDeps {
     pub templates: Arc<dyn TemplateCatalog>,
     pub template_store: Arc<dyn TemplateStore>,
     pub policy: Option<Arc<MessagingPolicy>>,
+    pub member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 impl MessagingService {
@@ -127,6 +165,7 @@ impl MessagingService {
             templates: deps.templates,
             template_store: deps.template_store,
             policy: deps.policy,
+            member_audience: deps.member_audience,
         }
     }
 
@@ -161,7 +200,120 @@ impl MessagingService {
             templates,
             template_store,
             policy: None,
+            member_audience: None,
         })
+    }
+
+    /// Shared notify pipeline: claim the idempotency key, write the inbox row in
+    /// the recipient's own identity space, then fan out non-in-app channels with
+    /// that same kind. `notify_user` and `notify_recipient` both land here.
+    pub async fn notify_recipient_with_hash(
+        &self,
+        _ctx: &ModuleContext,
+        key: &IdempotencyKey,
+        req: RecipientNotifyRequest,
+        hash: String,
+    ) -> Result<String, ApiError> {
+        if let Some(link) = req.link.as_deref() {
+            validate_in_app_link(link).map_err(ApiError::Invalid)?;
+        }
+        let channels = if req.channels.is_empty() {
+            vec![Channel::InApp]
+        } else {
+            req.channels.clone()
+        };
+        let now = unix_now();
+        let recipient = req.recipient.clone();
+
+        let mut inbox_row = None;
+        if channels.contains(&Channel::InApp) {
+            let mut row = InboxRecord::new(&recipient, &req.title, &req.body, now);
+            row.level = req.level.clone();
+            row.link = req.link.clone();
+            row.category = req
+                .category
+                .unwrap_or(MessageCategory::System)
+                .as_str()
+                .into();
+            row.source_module = req.source_module.clone();
+            inbox_row = Some(row);
+        }
+        let subject_id = inbox_row
+            .as_ref()
+            .map(|r| r.id.clone())
+            .unwrap_or_else(|| key.as_str().to_string());
+
+        match self
+            .idempotency
+            .claim(SCOPE_NOTIFY, key.as_str(), &hash)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
+            ClaimOutcome::InProgress => {
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key claim already in progress".into(),
+                ));
+            }
+            ClaimOutcome::Conflict => {
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key already used with a different payload".into(),
+                ));
+            }
+            ClaimOutcome::New => {}
+        }
+
+        let result = async {
+            let mut notification_id = String::new();
+            if let Some(row) = inbox_row {
+                notification_id = row.id.clone();
+                let inserted_seq = self
+                    .inbox
+                    .create_if_absent(row.clone())
+                    .await
+                    .map_err(ApiError::Internal)?;
+                if let Some(seq) = inserted_seq {
+                    self.hub.publish_notification(
+                        &recipient.id,
+                        json!({
+                            "id": row.id,
+                            "title": row.title,
+                            "level": row.level,
+                            "unread_hint": true,
+                            "seq": seq,
+                        }),
+                    );
+                }
+            }
+            for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
+                self.deliver_channel(
+                    ch,
+                    recipient.kind,
+                    &recipient.id,
+                    &req.title,
+                    &req.body,
+                    None,
+                    if notification_id.is_empty() {
+                        None
+                    } else {
+                        Some(notification_id.clone())
+                    },
+                    now,
+                )
+                .await?;
+            }
+            self.idempotency
+                .commit(SCOPE_NOTIFY, key.as_str(), &subject_id)
+                .await
+                .map_err(ApiError::Internal)?;
+            Ok(subject_id.clone())
+        }
+        .await;
+
+        if result.is_err() {
+            let _ = self.idempotency.release(SCOPE_NOTIFY, key.as_str()).await;
+        }
+        result
     }
 
     pub fn hub(&self) -> &RealtimeHub {
@@ -179,9 +331,18 @@ impl MessagingService {
     async fn resolve_address(
         &self,
         ch: Channel,
+        kind: RecipientKind,
         user_id: &str,
     ) -> Result<Option<String>, ApiError> {
-        let contact = self.recipients.lookup(user_id).await?.unwrap_or_default();
+        let recipient = Recipient {
+            kind,
+            id: user_id.to_string(),
+        };
+        let contact = self
+            .recipients
+            .lookup_recipient(&recipient)
+            .await?
+            .unwrap_or_default();
         Ok(match ch {
             Channel::Email => contact
                 .email
@@ -195,10 +356,11 @@ impl MessagingService {
         })
     }
 
-    /// Deliver one channel attempt. Missing address / disabled SMS → `failed`, never `sent`.
+    /// Deliver one channel attempt. Missing address / disabled SMS 閳?`failed`, never `sent`.
     async fn deliver_channel(
         &self,
         ch: Channel,
+        kind: RecipientKind,
         user_id: &str,
         title: &str,
         body: &str,
@@ -217,6 +379,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -237,7 +400,7 @@ impl MessagingService {
             return Ok(());
         }
 
-        let address = self.resolve_address(ch, user_id).await?;
+        let address = self.resolve_address(ch, kind, user_id).await?;
         let Some(address) = address else {
             self.campaigns
                 .save_delivery(DeliveryRecord {
@@ -245,6 +408,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: None,
                     status: "failed".into(),
@@ -284,6 +448,7 @@ impl MessagingService {
                     campaign_id,
                     notification_id,
                     user_id: user_id.into(),
+                    recipient_kind: kind.as_str().into(),
                     channel: channel_name(ch).into(),
                     address: Some(address),
                     status: "skipped".into(),
@@ -310,6 +475,7 @@ impl MessagingService {
                 campaign_id,
                 notification_id,
                 user_id: user_id.into(),
+                recipient_kind: kind.as_str().into(),
                 channel: channel_name(ch).into(),
                 address: Some(address.clone()),
                 status: "pending".into(),
@@ -525,12 +691,14 @@ impl MessagingService {
     fn build_record(
         id: String,
         req: &CampaignRequest,
+        kind: RecipientKind,
+        audience: (String, serde_json::Value),
         status: &str,
         created_by: Option<String>,
         now: u64,
         idempotency_key: Option<String>,
     ) -> CampaignRecord {
-        let (audience_kind, audience_json) = Self::audience_parts(&req.audience);
+        let (audience_kind, audience_json) = audience;
         let channels = if req.channels.is_empty() {
             vec![Channel::InApp]
         } else {
@@ -552,6 +720,7 @@ impl MessagingService {
             created_by,
             created_at_unix: now,
             sent_at_unix: None,
+            recipient_kind: kind.as_str().into(),
             category: req
                 .category
                 .unwrap_or(MessageCategory::Announce)
@@ -579,6 +748,36 @@ impl MessagingService {
             "category": req.category,
             "locale": req.locale,
             "draft_id": req.draft_id,
+            "sms_template_key": req.sms_template_key,
+            "sms_params": req.sms_params,
+        }))
+    }
+
+    fn recipient_notify_payload_hash(req: &RecipientNotifyRequest) -> String {
+        payload_hash_json(&json!({
+            "kind": req.recipient.kind,
+            "recipient": req.recipient.id,
+            "title": req.title,
+            "body": req.body,
+            "level": req.level,
+            "link": req.link,
+            "category": req.category,
+            "source_module": req.source_module,
+            "channels": req.channels,
+        }))
+    }
+
+    fn member_campaign_payload_hash(req: &MemberCampaignRequest) -> String {
+        payload_hash_json(&json!({
+            "kind": "member",
+            "audience": req.audience,
+            "title": req.title,
+            "body": req.body,
+            "level": req.level,
+            "link": req.link,
+            "channels": req.channels,
+            "category": req.category,
+            "locale": req.locale,
             "sms_template_key": req.sms_template_key,
             "sms_params": req.sms_params,
         }))
@@ -639,6 +838,71 @@ impl MessagingService {
             ));
         }
         Ok(())
+    }
+
+    /// Resolve the targets of an already-stored campaign inside its own identity
+    /// space. Operator campaigns re-derive the audience from the record; member
+    /// campaigns use the persisted member audience and the host resolver.
+    async fn resolve_record_targets(
+        &self,
+        camp: &CampaignRecord,
+        kind: RecipientKind,
+    ) -> Result<Vec<String>, ApiError> {
+        match kind {
+            RecipientKind::Operator => {
+                let audience = Self::audience_from_record(camp)?;
+                self.audience.resolve_user_ids(&audience).await
+            }
+            RecipientKind::Member => {
+                let audience = Self::member_audience_from_record(camp)?;
+                self.resolve_member_ids(&audience).await
+            }
+        }
+    }
+
+    /// Bind the C-end audience resolver. Without it member campaigns are refused
+    /// (503) instead of silently targeting the operator identity space.
+    pub fn with_member_audience(mut self, resolver: Arc<dyn MemberAudienceResolver>) -> Self {
+        self.member_audience = Some(resolver);
+        self
+    }
+
+    fn member_audience_parts(audience: &MemberAudience) -> (String, serde_json::Value) {
+        match audience {
+            MemberAudience::All => ("member_all".into(), json!({})),
+            MemberAudience::Members { ids } => ("member_ids".into(), json!({ "ids": ids })),
+        }
+    }
+
+    fn member_audience_from_record(camp: &CampaignRecord) -> Result<MemberAudience, ApiError> {
+        let ids: Vec<String> = camp
+            .audience_json
+            .get("ids")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        match camp.audience_kind.as_str() {
+            "member_all" => Ok(MemberAudience::All),
+            "member_ids" => Ok(MemberAudience::Members { ids }),
+            other => Err(ApiError::Internal(format!(
+                "campaign {} is not a member audience ({other})",
+                camp.id
+            ))),
+        }
+    }
+
+    async fn resolve_member_ids(
+        &self,
+        audience: &MemberAudience,
+    ) -> Result<Vec<String>, ApiError> {
+        let resolver = self.member_audience.as_ref().ok_or_else(|| {
+            ApiError::Unavailable("member audience resolver is not configured for this host".into())
+        })?;
+        resolver.resolve_member_ids(audience).await
     }
 
     fn audience_from_record(camp: &CampaignRecord) -> Result<Audience, ApiError> {
@@ -727,9 +991,9 @@ impl MessagingService {
         }
 
         let now = unix_now();
+        let kind = RecipientKind::parse(&camp.recipient_kind);
         if !camp.snapshot_frozen {
-            let audience = Self::audience_from_record(&camp)?;
-            let mut user_ids = self.audience.resolve_user_ids(&audience).await?;
+            let mut user_ids = self.resolve_record_targets(&camp, kind).await?;
             user_ids.sort();
             user_ids.dedup();
             if user_ids.is_empty() {
@@ -751,7 +1015,7 @@ impl MessagingService {
                 )));
             }
             self.snapshot
-                .insert_many(campaign_id, &user_ids)
+                .insert_many(campaign_id, kind, &user_ids)
                 .await
                 .map_err(ApiError::Internal)?;
             camp.snapshot_frozen = true;
@@ -766,7 +1030,7 @@ impl MessagingService {
         let cursor = camp.fanout_cursor.clone().unwrap_or_default();
         let page = self
             .snapshot
-            .page_after(campaign_id, &cursor, FANOUT_PAGE_SIZE)
+            .page_after(campaign_id, kind, &cursor, FANOUT_PAGE_SIZE)
             .await
             .map_err(ApiError::Internal)?;
         if page.is_empty() {
@@ -804,44 +1068,70 @@ impl MessagingService {
             }
 
             let mut note_id = None;
+            let camp_category = MessageCategory::parse(&camp.category);
+            let camp_kind = RecipientKind::parse(&camp.recipient_kind);
             if channels.contains(&Channel::InApp) {
-                let row = InboxRecord {
-                    id: deterministic_inbox_id(campaign_id, user_id),
-                    user_id: user_id.clone(),
-                    title: camp.title.clone(),
-                    body: camp.body.clone(),
-                    level: camp.level.clone(),
-                    link: camp.link.clone(),
-                    category: camp.category.clone(),
-                    campaign_id: Some(campaign_id.to_string()),
-                    source_module: Some(crate::MODULE_ID.into()),
-                    read_at_unix: None,
-                    created_at_unix: now,
+                let skip_in_app = if let Some(policy) = &self.policy {
+                    matches!(
+                        policy
+                            .policy_check(
+                                Channel::InApp,
+                                camp_kind,
+                                user_id,
+                                "",
+                                camp_category,
+                                camp_category.intent(),
+                                now,
+                            )
+                            .await
+                            .map_err(ApiError::Internal)?,
+                        Decision::Skip(_)
+                    )
+                } else {
+                    false
                 };
-                let inserted = self
-                    .inbox
-                    .create_if_absent(row.clone())
-                    .await
-                    .map_err(ApiError::Internal)?;
-                note_id = Some(row.id.clone());
-                if inserted {
-                    self.hub.publish_notification(
-                        user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "campaign_id": campaign_id,
-                            "unread_hint": true,
-                        }),
-                    );
+                if !skip_in_app {
+                    let row = InboxRecord {
+                        id: deterministic_inbox_id(camp_kind, campaign_id, user_id),
+                        user_id: user_id.clone(),
+                        recipient_kind: camp.recipient_kind.clone(),
+                        title: camp.title.clone(),
+                        body: camp.body.clone(),
+                        level: camp.level.clone(),
+                        link: camp.link.clone(),
+                        category: camp.category.clone(),
+                        campaign_id: Some(campaign_id.to_string()),
+                        source_module: Some(crate::MODULE_ID.into()),
+                        read_at_unix: None,
+                        created_at_unix: now,
+                        seq: 0,
+                    };
+                    let inserted_seq = self
+                        .inbox
+                        .create_if_absent(row.clone())
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    note_id = Some(row.id.clone());
+                    if let Some(seq) = inserted_seq {
+                        self.hub.publish_notification(
+                            user_id,
+                            json!({
+                                "id": row.id,
+                                "title": row.title,
+                                "level": row.level,
+                                "campaign_id": campaign_id,
+                                "unread_hint": true,
+                                "seq": seq,
+                            }),
+                        );
+                    }
                 }
             }
 
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
-                let address = self.resolve_address(ch, user_id).await?;
+                let address = self.resolve_address(ch, camp_kind, user_id).await?;
                 let channel = channel_name(ch);
-                let delivery_id = deterministic_delivery_id(campaign_id, user_id, channel);
+                let delivery_id = deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
                     self.policy.as_ref().and_then(|p| {
@@ -934,6 +1224,7 @@ impl MessagingService {
                         campaign_id: Some(campaign_id.to_string()),
                         notification_id: note_id.clone(),
                         user_id: user_id.clone(),
+                        recipient_kind: camp.recipient_kind.clone(),
                         channel: channel.into(),
                         address: address.clone(),
                         status: "pending".into(),
@@ -972,7 +1263,7 @@ impl MessagingService {
                     .as_deref()
                     .is_some_and(|s| !s.trim().is_empty())
                 {
-                    // Sync fallback when no queue is bound — reuse claim/send path.
+                    // Sync fallback when no queue is bound 閳?reuse claim/send path.
                     self.deliver_once(&delivery_id).await?;
                 } else {
                     let missing = match ch {
@@ -1027,7 +1318,7 @@ impl MessagingService {
         }
     }
 
-    /// Claim → send → finish/defer for one delivery. Duplicate claims are no-ops.
+    /// Claim 閳?send 閳?finish/defer for one delivery. Duplicate claims are no-ops.
     pub async fn deliver_once(&self, delivery_id: &str) -> Result<(), ApiError> {
         let now = self
             .policy
@@ -1118,10 +1409,11 @@ impl MessagingService {
         } else {
             None
         };
-        let intent = campaign
+        let category = campaign
             .as_ref()
-            .map(|c| MessageCategory::parse(&c.category).intent())
-            .unwrap_or(MessageIntent::Transactional);
+            .map(|c| MessageCategory::parse(&c.category))
+            .unwrap_or(MessageCategory::System);
+        let intent = category.intent();
         let template_key = row
             .payload_json
             .as_ref()
@@ -1146,7 +1438,15 @@ impl MessagingService {
         let started = std::time::Instant::now();
         if let Some(policy) = &self.policy {
             match policy
-                .policy_check(channel, &row.user_id, address, intent, now)
+                .policy_check(
+                    channel,
+                    RecipientKind::parse(&row.recipient_kind),
+                    &row.user_id,
+                    address,
+                    category,
+                    intent,
+                    now,
+                )
                 .await
                 .map_err(ApiError::Internal)?
             {
@@ -1472,8 +1772,9 @@ impl MessagingService {
                 let mut note_id = None;
                 if channels.contains(&Channel::InApp) {
                     let row = InboxRecord {
-                        id: deterministic_inbox_id(campaign_id, user_id),
+                        id: deterministic_inbox_id(RecipientKind::Operator, campaign_id, user_id),
                         user_id: user_id.clone(),
+                        recipient_kind: "operator".into(),
                         title: req.title.clone(),
                         body: req.body.clone(),
                         level: req.level.clone(),
@@ -1487,14 +1788,15 @@ impl MessagingService {
                         source_module: Some(crate::MODULE_ID.into()),
                         read_at_unix: None,
                         created_at_unix: now,
+                        seq: 0,
                     };
-                    let inserted = self
+                    let inserted_seq = self
                         .inbox
                         .create_if_absent(row.clone())
                         .await
                         .map_err(ApiError::Internal)?;
                     note_id = Some(row.id.clone());
-                    if inserted {
+                    if let Some(seq) = inserted_seq {
                     self.hub.publish_notification(
                         user_id,
                         json!({
@@ -1503,6 +1805,7 @@ impl MessagingService {
                             "level": row.level,
                             "campaign_id": campaign_id,
                             "unread_hint": true,
+                            "seq": seq,
                         }),
                     );
                     }
@@ -1510,6 +1813,7 @@ impl MessagingService {
                 for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                     self.deliver_channel(
                         ch,
+                        RecipientKind::Operator,
                         user_id,
                         &req.title,
                         &req.body,
@@ -1537,108 +1841,34 @@ fn channel_name(ch: Channel) -> &'static str {
 impl MessagePublisher for MessagingService {
     fn notify_user<'a>(
         &'a self,
-        _ctx: &'a ModuleContext,
+        ctx: &'a ModuleContext,
         key: &'a IdempotencyKey,
         req: NotifyRequest,
     ) -> MsgFuture<'a, String> {
-        Box::pin(async move {
-            if let Some(link) = req.link.as_deref() {
-                validate_in_app_link(link).map_err(ApiError::Invalid)?;
-            }
-            let channels = if req.channels.is_empty() {
-                vec![Channel::InApp]
-            } else {
-                req.channels.clone()
-            };
-            let now = unix_now();
-            let hash = Self::notify_payload_hash(&req);
+        // Operator notifications are the historical case; both entry points share
+        // one implementation so the identity kind cannot be forgotten on one of them.
+        let hash = Self::notify_payload_hash(&req);
+        let converted = RecipientNotifyRequest {
+            recipient: Recipient::operator(&req.user_id),
+            title: req.title,
+            body: req.body,
+            level: req.level,
+            link: req.link,
+            category: req.category,
+            source_module: req.source_module,
+            channels: req.channels,
+        };
+        Box::pin(async move { self.notify_recipient_with_hash(ctx, key, converted, hash).await })
+    }
 
-            // Generate the inbox id before claiming so commit can record it.
-            let mut inbox_row = None;
-            if channels.contains(&Channel::InApp) {
-                let mut row = InboxRecord::new(&req.user_id, &req.title, &req.body, now);
-                row.level = req.level.clone();
-                row.link = req.link.clone();
-                row.category = req
-                    .category
-                    .unwrap_or(MessageCategory::System)
-                    .as_str()
-                    .into();
-                row.source_module = req.source_module.clone();
-                inbox_row = Some(row);
-            }
-            let subject_id = inbox_row
-                .as_ref()
-                .map(|r| r.id.clone())
-                .unwrap_or_else(|| key.as_str().to_string());
-
-            match self
-                .idempotency
-                .claim(SCOPE_NOTIFY, key.as_str(), &hash)
-                .await
-                .map_err(ApiError::Internal)?
-            {
-                ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
-                ClaimOutcome::InProgress => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key claim already in progress".into(),
-                    ));
-                }
-                ClaimOutcome::Conflict => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key already used with a different payload".into(),
-                    ));
-                }
-                ClaimOutcome::New => {}
-            }
-
-            let result = async {
-                let mut notification_id = String::new();
-                if let Some(row) = inbox_row {
-                notification_id = row.id.clone();
-                self.inbox
-                        .create_if_absent(row.clone())
-                    .await
-                    .map_err(ApiError::Internal)?;
-                self.hub.publish_notification(
-                    &req.user_id,
-                    json!({
-                        "id": row.id,
-                        "title": row.title,
-                        "level": row.level,
-                        "unread_hint": true,
-                    }),
-                );
-            }
-            for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
-                self.deliver_channel(
-                    ch,
-                    &req.user_id,
-                    &req.title,
-                    &req.body,
-                    None,
-                    if notification_id.is_empty() {
-                        None
-                    } else {
-                        Some(notification_id.clone())
-                    },
-                    now,
-                )
-                .await?;
-            }
-                self.idempotency
-                    .commit(SCOPE_NOTIFY, key.as_str(), &subject_id)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                Ok(subject_id.clone())
-            }
-            .await;
-
-            if result.is_err() {
-                let _ = self.idempotency.release(SCOPE_NOTIFY, key.as_str()).await;
-            }
-            result
-        })
+    fn notify_recipient<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: RecipientNotifyRequest,
+    ) -> MsgFuture<'a, String> {
+        let hash = Self::recipient_notify_payload_hash(&req);
+        Box::pin(async move { self.notify_recipient_with_hash(ctx, key, req, hash).await })
     }
 
     fn publish_campaign<'a>(
@@ -1700,7 +1930,7 @@ impl MessagePublisher for MessagingService {
                         && !crate::unsubscribe::marketing_sms_window_open(now)
                     {
                         return Err(ApiError::Invalid(
-                            "marketing SMS is only allowed 08:00–21:00 Asia/Shanghai".into(),
+                            "marketing SMS is only allowed 08:00閳?1:00 Asia/Shanghai".into(),
                         ));
                     }
                 }
@@ -1765,6 +1995,8 @@ impl MessagePublisher for MessagingService {
                 let row = Self::build_record(
                     id.clone(),
                     &req,
+                    RecipientKind::Operator,
+                    Self::audience_parts(&req.audience),
                         initial_status,
                     created_by,
                     now,
@@ -1802,6 +2034,125 @@ impl MessagePublisher for MessagingService {
                     .idempotency
                     .release(SCOPE_CAMPAIGN, key.as_str())
                     .await;
+            }
+            result
+        })
+    }
+
+    fn preview_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        req: &'a MemberCampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let ids = self.resolve_member_ids(&req.audience).await?;
+            let sample = ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
+            Ok(CampaignPreview {
+                count: ids.len() as u64,
+                sample,
+            })
+        })
+    }
+
+    fn publish_member_campaign<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: MemberCampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let channels = if req.channels.is_empty() {
+                vec![Channel::InApp]
+            } else {
+                req.channels.clone()
+            };
+            let intent = req.category.unwrap_or(MessageCategory::Announce).intent();
+            // Operator-shaped view so the existing channel / template guards apply
+            // unchanged; the audience comes from the member resolver instead.
+            let view = CampaignRequest {
+                title: req.title.clone(),
+                body: req.body.clone(),
+                level: req.level.clone(),
+                link: req.link.clone(),
+                category: req.category,
+                audience: Audience::All,
+                channels: channels.clone(),
+                draft_id: None,
+                locale: req.locale,
+                sms_template_key: req.sms_template_key.clone(),
+                sms_params: req.sms_params.clone(),
+            };
+            self.validate_campaign_sms(&view, &channels, intent).await?;
+            self.validate_campaign_email(&channels, intent).await?;
+            if let Some(policy) = &self.policy {
+                policy
+                    .require_signer_for_marketing(&channels, intent)
+                    .map_err(ApiError::Invalid)?;
+            }
+
+            // Resolve before claiming: an unconfigured/empty member audience is a
+            // capability gap, not a consumed idempotency key.
+            let ids = self.resolve_member_ids(&req.audience).await?;
+            if ids.is_empty() {
+                return Err(ApiError::Invalid(
+                    "audience resolved to zero members".into(),
+                ));
+            }
+
+            let hash = Self::member_campaign_payload_hash(&req);
+            match self
+                .idempotency
+                .claim(SCOPE_CAMPAIGN, key.as_str(), &hash)
+                .await
+                .map_err(ApiError::Internal)?
+            {
+                ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
+                ClaimOutcome::InProgress => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key claim already in progress".into(),
+                    ));
+                }
+                ClaimOutcome::Conflict => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key already used with a different payload".into(),
+                    ));
+                }
+                ClaimOutcome::New => {}
+            }
+
+            let now = unix_now();
+            let id = new_campaign_id();
+            let row = Self::build_record(
+                id.clone(),
+                &view,
+                RecipientKind::Member,
+                Self::member_audience_parts(&req.audience),
+                "queued",
+                ctx.identity.user_id.clone(),
+                now,
+                Some(key.as_str().to_string()),
+            );
+            let result = async {
+                self.campaigns
+                    .save_campaign(row)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                self.run_fanout_until_idle(&id).await?;
+                self.idempotency
+                    .commit(SCOPE_CAMPAIGN, key.as_str(), &id)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                Ok(id.clone())
+            }
+            .await;
+            if result.is_err() {
+                let _ = self.idempotency.release(SCOPE_CAMPAIGN, key.as_str()).await;
             }
             result
         })
@@ -1879,6 +2230,8 @@ impl MessagePublisher for MessagingService {
             let row = Self::build_record(
                 id.clone(),
                 &req,
+                RecipientKind::Operator,
+                Self::audience_parts(&req.audience),
                 "draft",
                 ctx.identity.user_id.clone(),
                 now,
@@ -1956,7 +2309,10 @@ impl MessagePublisher for MessagingService {
                     .map(str::to_string)
                 {
                     Some(address) => address,
-                    None => match self.resolve_address(channel, &row.user_id).await? {
+                    None => match self
+                        .resolve_address(channel, RecipientKind::parse(&row.recipient_kind), &row.user_id)
+                        .await?
+                    {
                         Some(address) => address,
                         None => {
                             outcome.skipped += 1;
@@ -1996,7 +2352,7 @@ impl MessagePublisher for MessagingService {
                         }
                     },
                 };
-                // Atomic failed/uncertain → pending claim (attempts reset to 0).
+                // Atomic failed/uncertain 閳?pending claim (attempts reset to 0).
                 if !self
                     .campaigns
                     .claim_retryable_delivery(id, &address, unix_now())

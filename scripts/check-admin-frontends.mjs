@@ -124,6 +124,7 @@ const PAGE_OPENAPI_PREFIXES = {
   "ops.messaging.inbox": ["/admin/messaging/inbox"],
   "ops.messaging.campaigns": ["/admin/messaging/campaigns"],
   "ops.messaging.deliveries": ["/admin/messaging/deliveries"],
+  "ops.messaging.suppressions": ["/admin/messaging/suppressions"],
   "ops.messaging.templates": ["/admin/messaging/templates"],
   "ops.assistant": [
     "/admin/assistant/conversations/{conversation_id}/turns",

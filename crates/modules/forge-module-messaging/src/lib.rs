@@ -8,6 +8,8 @@ mod idempotency;
 mod inbox;
 mod jobs;
 mod link;
+mod member_routes;
+mod preferences;
 mod publisher;
 mod render;
 mod routes;
@@ -18,9 +20,8 @@ mod unsubscribe;
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
     CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
-    SCHEMA_SQL_V9,
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
-    SCHEMA_SQL, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5,
+    SCHEMA_SQL, SCHEMA_SQL_V11, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5, SCHEMA_SQL_V9,
 };
 pub use idempotency::{
     payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, JOB_IDEMPOTENCY_GC,
@@ -28,17 +29,21 @@ pub use idempotency::{
 };
 // JOB_IDEMPOTENCY_GC is also re-exported for host schedule wiring.
 pub use channels::{
-    mask_address, AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, LogEmailTransport, LogSmsTransport, MapRecipientDirectory,
-    RateLimitedEmailTransport, SharedRecipients,
+    mask_address, mask_delivery_address, mask_error, AttrRecipientDirectory,
+    DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport, KindDispatchDirectory,
+    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, RateLimitedEmailTransport,
+    SharedRecipients,
+};
+pub use member_routes::{
+    member_routes as messaging_member_routes, MessagingMemberState, SharedPreferences,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{
     InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
 };
 pub use publisher::{
-    deterministic_delivery_id, deterministic_inbox_id, MessagingService, MessagingServiceDeps,
-    FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
+    delivery_scope_key, deterministic_delivery_id, deterministic_inbox_id, MessagingService,
+    MessagingServiceDeps, FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
 };
 pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
@@ -56,9 +61,13 @@ pub use routes::{
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
 };
+pub use preferences::{
+    validate_preference_set, MemoryPreferenceStore, PreferenceRecord, PreferenceStore,
+    SCHEMA_SQL_V13,
+};
 pub use unsubscribe::{
     marketing_sms_window_open, next_marketing_sms_open, Decision, MemoryOptoutStore,
-    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner,
+    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner, SCHEMA_SQL_V12,
 };
 
 #[cfg(feature = "postgres")]
@@ -71,6 +80,8 @@ pub use inbox::PgInboxStore;
 pub use suppress::PgSuppressionStore;
 #[cfg(feature = "postgres")]
 pub use templates::PgTemplateStore;
+#[cfg(feature = "postgres")]
+pub use preferences::PgPreferenceStore;
 #[cfg(feature = "postgres")]
 pub use unsubscribe::PgOptoutStore;
 
@@ -181,6 +192,9 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(8, "messaging-templates", SCHEMA_SQL_V8),
         MigrationFragment::new(9, "messaging-campaign-sms-mapping", SCHEMA_SQL_V9),
         MigrationFragment::new(10, "messaging-templates-bootstrap", schema_sql_v10()),
+        MigrationFragment::new(11, "messaging-recipient-kind", SCHEMA_SQL_V11),
+        MigrationFragment::new(12, "messaging-optouts-recipient-kind", SCHEMA_SQL_V12),
+        MigrationFragment::new(13, "messaging-preferences", SCHEMA_SQL_V13),
     ]
 }
 
@@ -194,7 +208,9 @@ fn permission_codes() -> Vec<&'static str> {
         "messaging.campaign.audience_dept",
         "messaging.campaign.audience_all",
         "messaging.delivery.read",
+        "messaging.delivery.pii",
         "messaging.suppression.manage",
+        "messaging.preference.manage",
         "messaging.template.read",
         "messaging.template.manage",
         "messaging.template.test_send",
@@ -309,10 +325,40 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         ),
         button_seed(
             "ops.messaging.deliveries",
+            "messaging.delivery.pii",
+            "查看投递明文地址",
+            "View delivery PII",
+            1,
+            MODULE_ID,
+        ),
+        MenuSeed {
+            id: "ops.messaging.suppressions".into(),
+            parent_id: Some("ops.messaging".into()),
+            title: "抑制名单".into(),
+            title_i18n: i18n_map("抑制名单", "Suppressions"),
+            path: Some("/ops/messaging/suppressions".into()),
+            component_key: Some("ops.messaging.suppressions".into()),
+            permission: Some("messaging.suppression.manage".into()),
+            menu_type: "menu".into(),
+            sort: 4,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:forbid-line".into()),
+            ..MenuSeed::default()
+        },
+        button_seed(
+            "ops.messaging.suppressions",
             "messaging.suppression.manage",
             "管理退订名单",
             "Manage suppressions",
             1,
+            MODULE_ID,
+        ),
+        button_seed(
+            "ops.messaging.inbox",
+            "messaging.preference.manage",
+            "管理消息偏好",
+            "Manage preferences",
+            2,
             MODULE_ID,
         ),
         MenuSeed {
@@ -324,7 +370,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("ops.messaging.templates".into()),
             permission: Some("messaging.template.read".into()),
             menu_type: "menu".into(),
-            sort: 4,
+            sort: 5,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:file-text-line".into()),
             ..MenuSeed::default()
@@ -522,6 +568,7 @@ impl MessagingModule {
             templates,
             template_store,
             policy,
+            member_audience: None,
         }));
         Self {
             inbox,

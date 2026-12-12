@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
@@ -53,6 +54,28 @@ function stubMatchMedia() {
   });
 }
 
+/** HeaderActions renders NotificationBell, which needs the query client. */
+function renderHeader(compact: boolean) {
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <HeaderActions
+                compact={compact}
+                assistantPath="/ops/assistant"
+                onOpenCommand={() => undefined}
+                onOpenSettings={() => undefined}
+              />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
 describe("header icon-only controls", () => {
   beforeAll(async () => {
     stubMatchMedia();
@@ -66,22 +89,7 @@ describe("header icon-only controls", () => {
   afterEach(() => cleanup());
 
   it("exposes a11y labels for settings, notifications, language, search, fullscreen, and lock", () => {
-    render(
-      <MemoryRouter>
-        <I18nextProvider i18n={i18n}>
-          <ConfigProvider>
-            <App>
-              <HeaderActions
-                compact={false}
-                assistantPath="/ops/assistant"
-                onOpenCommand={() => undefined}
-                onOpenSettings={() => undefined}
-              />
-            </App>
-          </ConfigProvider>
-        </I18nextProvider>
-      </MemoryRouter>,
-    );
+    renderHeader(false);
 
     expect(screen.getByRole("button", { name: i18n.t("a11y.settings") })).toBeTruthy();
     expect(screen.getByRole("button", { name: i18n.t("a11y.notifications") })).toBeTruthy();
@@ -94,22 +102,7 @@ describe("header icon-only controls", () => {
   });
 
   it("keeps settings/lock/assistant reachable from the user menu when compact", () => {
-    render(
-      <MemoryRouter>
-        <I18nextProvider i18n={i18n}>
-          <ConfigProvider>
-            <App>
-              <HeaderActions
-                compact
-                assistantPath="/ops/assistant"
-                onOpenCommand={() => undefined}
-                onOpenSettings={() => undefined}
-              />
-            </App>
-          </ConfigProvider>
-        </I18nextProvider>
-      </MemoryRouter>,
-    );
+    renderHeader(true);
 
     expect(screen.queryByRole("button", { name: i18n.t("layout.fullscreen") })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: i18n.t("layout.profile") }));

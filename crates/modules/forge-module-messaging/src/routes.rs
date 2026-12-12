@@ -1,6 +1,7 @@
 //! Inbox + campaign HTTP routes.
 
-use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter};
+use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter, DeliveryRecord};
+use crate::channels::{mask_delivery_address, mask_error};
 use crate::inbox::{InboxFilter, InboxStore};
 use crate::render::render_template;
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
@@ -16,7 +17,7 @@ use forge_auth::{unix_now, CurrentUser};
 use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
-    NotifyRequest,
+    NotifyRequest, Recipient, RecipientKind,
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -126,6 +127,7 @@ fn map_api(err: forge_module_messaging_api::ApiError) -> WebError {
         ApiError::NotFound => WebError::NotFound,
         ApiError::Invalid(m) => WebError::BadRequest(m),
         ApiError::Conflict(m) => WebError::Conflict(m),
+        ApiError::Unavailable(m) => WebError::Unavailable(m),
         ApiError::Internal(m) => WebError::Internal(m),
     }
 }
@@ -136,6 +138,34 @@ async fn list_inbox(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
+    let recipient = Recipient::operator(&user.user.id);
+    if let Some(after_raw) = params.get("after_seq") {
+        let after_seq: i64 = after_raw
+            .parse()
+            .map_err(|_| WebError::BadRequest("after_seq must be an integer".into()))?;
+        let (_, limit) = parse_page(&params);
+        let rows = store
+            .list_since(&recipient, Some(after_seq), limit as u32)
+            .await
+            .map_err(WebError::Internal)?;
+        let unread = store
+            .page(&recipient, InboxFilter::page(0, 1))
+            .await
+            .map(|(_, _, unread)| unread)
+            .map_err(WebError::Internal)?;
+        let categories = store
+            .category_counts(&recipient)
+            .await
+            .map_err(WebError::Internal)?;
+        let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
+        let total = data.len() as u64;
+        return Ok(Json(json!({
+            "data": data,
+            "total": total,
+            "unread": unread,
+            "categories": categories,
+        })));
+    }
     let (start, limit) = parse_page(&params);
     let unread_only = matches!(params.get("unread").map(String::as_str), Some("1" | "true"));
     let mut filter = InboxFilter {
@@ -149,11 +179,11 @@ async fn list_inbox(
         filter = filter.with_search(q);
     }
     let (rows, total, unread) = store
-        .page(&user.user.id, filter)
+        .page(&recipient, filter)
         .await
         .map_err(WebError::Internal)?;
     let categories = store
-        .category_counts(&user.user.id)
+        .category_counts(&recipient)
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
@@ -172,7 +202,7 @@ async fn delete_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let deleted = store
-        .delete(&user.user.id, &input.ids)
+        .delete(&Recipient::operator(&user.user.id), &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -184,7 +214,7 @@ async fn clear_read_inbox(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.manage")?;
     let deleted = store
-        .clear_read(&user.user.id)
+        .clear_read(&Recipient::operator(&user.user.id))
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -202,7 +232,7 @@ async fn mark_read(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_read(&user.user.id, &input.ids, unix_now())
+        .mark_read(&Recipient::operator(&user.user.id), &input.ids, unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -215,7 +245,7 @@ async fn mark_unread(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_unread(&user.user.id, &input.ids)
+        .mark_unread(&Recipient::operator(&user.user.id), &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -240,7 +270,7 @@ async fn assign_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let updated = store
-        .assign(&user.user.id, &input.ids, input.user_id.trim())
+        .assign(&Recipient::operator(&user.user.id), &input.ids, &Recipient::operator(input.user_id.trim()))
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -252,7 +282,7 @@ async fn read_all(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_all_read(&user.user.id, unix_now())
+        .mark_all_read(&Recipient::operator(&user.user.id), unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -658,7 +688,33 @@ async fn get_campaign(
         .delivery_stats(Some(&id))
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": row, "stats": stats })))
+    Ok(Json(json!({
+        "data": row,
+        "stats": stats,
+        "progress": stats.progress_json(),
+        "truth": stats.truth(),
+    })))
+}
+
+fn want_plaintext_pii(user: &CurrentUser, params: &BTreeMap<String, String>) -> bool {
+    matches!(params.get("include_address").map(String::as_str), Some("1" | "true"))
+        && has_perm(user, "messaging.delivery.pii")
+}
+
+fn delivery_json(row: &DeliveryRecord, plaintext: bool) -> Value {
+    let mut value = serde_json::to_value(row).unwrap_or_else(|_| json!({}));
+    if plaintext {
+        return value;
+    }
+    if let Some(object) = value.as_object_mut() {
+        if let Some(address) = row.address.as_deref() {
+            object.insert("address".into(), json!(mask_delivery_address(address)));
+        }
+        if let Some(error) = row.error.as_deref() {
+            object.insert("error".into(), json!(mask_error(error)));
+        }
+    }
+    value
 }
 
 async fn list_deliveries(
@@ -683,8 +739,10 @@ async fn list_deliveries(
         .list_deliveries(filter)
         .await
         .map_err(WebError::Internal)?;
+    let plaintext = want_plaintext_pii(&user, &params);
+    let data: Vec<Value> = rows.iter().map(|row| delivery_json(row, plaintext)).collect();
     Ok(Json(
-        json!({ "data": rows, "total": total, "stats": stats }),
+        json!({ "data": data, "total": total, "stats": stats }),
     ))
 }
 
@@ -790,20 +848,42 @@ fn csv_escape(raw: &str) -> String {
     }
 }
 
-fn deliveries_to_csv(rows: &[crate::campaign::DeliveryRecord]) -> String {
-    let mut out = String::from(
-        "id,campaign_id,user_id,channel,address,status,error,attempts,updated_at_unix\n",
-    );
+fn deliveries_to_csv(rows: &[DeliveryRecord], plaintext: bool) -> String {
+    // When masked, header names themselves list the redacted columns.
+    let header = if plaintext {
+        "id,campaign_id,user_id,channel,address,status,error,attempts,updated_at_unix\n"
+    } else {
+        "id,campaign_id,user_id,channel,address_redacted,status,error_redacted,attempts,updated_at_unix\n"
+    };
+    let mut out = String::from(header);
     for row in rows {
+        let address = row.address.as_deref().unwrap_or("");
+        let error = row.error.as_deref().unwrap_or("");
+        let (address_out, error_out) = if plaintext {
+            (address.to_string(), error.to_string())
+        } else {
+            (
+                if address.is_empty() {
+                    String::new()
+                } else {
+                    mask_delivery_address(address)
+                },
+                if error.is_empty() {
+                    String::new()
+                } else {
+                    mask_error(error)
+                },
+            )
+        };
         out.push_str(&format!(
             "{},{},{},{},{},{},{},{},{}\n",
             csv_escape(&row.id),
             csv_escape(row.campaign_id.as_deref().unwrap_or("")),
             csv_escape(&row.user_id),
             csv_escape(&row.channel),
-            csv_escape(row.address.as_deref().unwrap_or("")),
+            csv_escape(&address_out),
             csv_escape(&row.status),
-            csv_escape(row.error.as_deref().unwrap_or("")),
+            csv_escape(&error_out),
             row.attempts,
             row.updated_at_unix,
         ));
@@ -830,7 +910,8 @@ async fn export_deliveries(
         .await
         .map_err(WebError::Internal)?;
     let row_count = rows.len();
-    let csv = deliveries_to_csv(&rows);
+    let plaintext = want_plaintext_pii(&user, &params);
+    let csv = deliveries_to_csv(&rows, plaintext);
     let _ = audit
         .append(AuditEntry::new(
             Some(user.user.id.clone()),
@@ -842,6 +923,7 @@ async fn export_deliveries(
                 "rows": row_count,
                 "campaign_id": params.get("campaign_id"),
                 "status": params.get("status"),
+                "include_address": plaintext,
             })),
         ))
         .await;
@@ -1173,7 +1255,7 @@ async fn revoke_optout(
         }
     };
     let removed = optouts
-        .revoke(&user_id, channel)
+        .revoke(RecipientKind::Operator, &user_id, channel)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "ok": true, "removed": removed })))
@@ -1284,7 +1366,7 @@ async fn unsubscribe_post(
     let now = unix_now();
     state
         .optouts
-        .put(&claims.user_id, claims.channel, "unsubscribe", now)
+        .put(RecipientKind::Operator, &claims.user_id, claims.channel, "unsubscribe", now)
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(

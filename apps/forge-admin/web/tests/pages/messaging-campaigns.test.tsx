@@ -8,11 +8,24 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import MessagingCampaignsPage from "../../src/modules/ops/messaging/campaigns/page";
 
-const listCampaigns = vi.fn(async () => ({ data: [], total: 0 }));
+type CampaignRowStub = {
+  id: string;
+  title: string;
+  body: string;
+  level: string;
+  status: string;
+  audience_kind: string;
+  created_at_unix: number;
+  stats?: Record<string, number>;
+};
+
+const listCampaigns = vi.fn(
+  async (): Promise<{ data: CampaignRowStub[]; total: number }> => ({ data: [], total: 0 }),
+);
 const channelMocks = vi.hoisted(() => ({
   channels: vi.fn(),
-  suppressions: vi.fn(),
 }));
+const getCampaign = vi.fn();
 const sendCampaign = vi.fn(
   async (_body: unknown, _idempotencyKey?: string) => ({ data: { id: "campaign-1" } }),
 );
@@ -21,13 +34,9 @@ vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     messagingCampaigns: () => listCampaigns(),
     messagingChannels: channelMocks.channels,
-    messagingSuppressions: channelMocks.suppressions,
     sendMessagingCampaign: (body: unknown, idempotencyKey?: string) =>
       sendCampaign(body, idempotencyKey),
-    messagingCampaign: async (id: string) => ({
-      data: { id, title: "", body: "", level: "info", status: "draft", audience_kind: "all", created_at_unix: 0 },
-      stats: { total: 0, pending: 0, sent: 0, failed: 0, skipped: 0 },
-    }),
+    messagingCampaign: (id: string) => getCampaign(id),
     systemUsers: async () => ({ data: [], total: 0 }),
     systemRoles: async () => ({ data: [], total: 0 }),
     systemDepts: async () => ({ data: [], total: 0 }),
@@ -38,6 +47,22 @@ vi.mock("@/core/auth/identity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/core/auth/identity")>()),
   useIdentity: () => ({ data: { permissions: ["*"] } }),
 }));
+
+function renderPage(client = new QueryClient()) {
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <MessagingCampaignsPage />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
 
 describe("MessagingCampaignsPage", () => {
   beforeAll(async () => {
@@ -63,8 +88,21 @@ describe("MessagingCampaignsPage", () => {
   });
 
   beforeEach(() => {
-    listCampaigns.mockClear();
+    listCampaigns.mockReset().mockResolvedValue({ data: [], total: 0 });
     sendCampaign.mockClear();
+    getCampaign.mockReset().mockResolvedValue({
+      data: {
+        id: "c1",
+        title: "",
+        body: "",
+        level: "info",
+        status: "draft",
+        audience_kind: "all",
+        created_at_unix: 0,
+      },
+      stats: { total: 0, pending: 0, sent: 0, failed: 0, skipped: 0 },
+      truth: "accepted",
+    });
     channelMocks.channels.mockReset().mockResolvedValue({
       data: {
         in_app: {
@@ -84,10 +122,6 @@ describe("MessagingCampaignsPage", () => {
         },
       },
     });
-    channelMocks.suppressions.mockReset().mockResolvedValue({
-      data: [],
-      total: 0,
-    });
   });
 
   afterEach(() => {
@@ -97,19 +131,7 @@ describe("MessagingCampaignsPage", () => {
   it(
     "requires a final audience confirmation before sending a broadcast",
     async () => {
-      render(
-        <MemoryRouter>
-          <QueryClientProvider client={new QueryClient()}>
-            <I18nextProvider i18n={i18n}>
-              <ConfigProvider>
-                <App>
-                  <MessagingCampaignsPage />
-                </App>
-              </ConfigProvider>
-            </I18nextProvider>
-          </QueryClientProvider>
-        </MemoryRouter>,
-      );
+      renderPage();
 
       await waitFor(() => expect(listCampaigns).toHaveBeenCalled());
       const composeButtons = await screen.findAllByRole("button", {
@@ -151,12 +173,95 @@ describe("MessagingCampaignsPage", () => {
     );
 
     const view = render(tree("visible"));
-    await waitFor(() => expect(channelMocks.suppressions).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(channelMocks.channels).toHaveBeenCalledTimes(1));
     view.rerender(tree("hidden"));
     view.rerender(tree("visible"));
 
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(channelMocks.channels).toHaveBeenCalledTimes(1);
-    expect(channelMocks.suppressions).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it("polls campaign detail while status is queued or sending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    listCampaigns.mockResolvedValue({
+      data: [
+        {
+          id: "c-live",
+          title: "Live campaign",
+          body: "Body",
+          level: "info",
+          status: "sending",
+          audience_kind: "all",
+          created_at_unix: 1,
+          stats: { total: 2, pending: 1, sent: 1, failed: 0, skipped: 0 },
+        },
+      ],
+      total: 1,
+    });
+    getCampaign.mockResolvedValue({
+      data: {
+        id: "c-live",
+        title: "Live campaign",
+        body: "Body",
+        level: "info",
+        status: "sending",
+        audience_kind: "all",
+        created_at_unix: 1,
+      },
+      stats: { total: 2, pending: 1, sending: 0, sent: 1, failed: 0, skipped: 0 },
+      progress: { total: 2, pending: 1, sending: 0, sent: 1, failed: 0, skipped: 0 },
+      truth: "in_flight",
+    });
+
+    renderPage(
+      new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      }),
+    );
+
+    await waitFor(() => expect(listCampaigns).toHaveBeenCalled());
+    fireEvent.click(await screen.findByText("Live campaign"));
+    await waitFor(() => expect(getCampaign).toHaveBeenCalled());
+    const firstCalls = getCampaign.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2_100);
+    await waitFor(() => expect(getCampaign.mock.calls.length).toBeGreaterThan(firstCalls));
+    vi.useRealTimers();
+  }, 30_000);
+
+  it("shows in_flight rather than accepted while deliveries are pending", async () => {
+    listCampaigns.mockResolvedValue({
+      data: [
+        {
+          id: "c-flight",
+          title: "In flight campaign",
+          body: "Body",
+          level: "info",
+          status: "sending",
+          audience_kind: "all",
+          created_at_unix: 1,
+        },
+      ],
+      total: 1,
+    });
+    getCampaign.mockResolvedValue({
+      data: {
+        id: "c-flight",
+        title: "In flight campaign",
+        body: "Body",
+        level: "info",
+        status: "sending",
+        audience_kind: "all",
+        created_at_unix: 1,
+      },
+      stats: { total: 2, pending: 1, sent: 1, failed: 0, skipped: 0 },
+      progress: { total: 2, pending: 1, sent: 1, failed: 0, skipped: 0 },
+      truth: "in_flight",
+    });
+
+    renderPage();
+    await waitFor(() => expect(listCampaigns).toHaveBeenCalled());
+    fireEvent.click(await screen.findByText("In flight campaign"));
+    expect(await screen.findByText("In flight")).toBeTruthy();
+    expect(screen.queryByText("Accepted")).toBeNull();
   }, 30_000);
 });

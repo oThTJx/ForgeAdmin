@@ -244,6 +244,7 @@ const SHELL_KEYS = [
   "ops.messaging.inbox",
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
+  "ops.messaging.suppressions",
   "ops.messaging.templates",
   "ops.assistant",
   "ops.kb",

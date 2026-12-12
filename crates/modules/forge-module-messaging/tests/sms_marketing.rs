@@ -156,6 +156,7 @@ impl Harness {
             templates: Arc::new(TemplateService::new(templates.clone())),
             template_store: templates.clone(),
             policy: Some(policy),
+            member_audience: None,
         });
         Self {
             svc,

@@ -108,7 +108,9 @@ Hard edges ignore optional / dev / build dependencies.
 - TanStack Query is the canonical frontend cache for page resources. Explicit
   query keys replace custom resource-cache entries and manual invalidation maps.
 - `forge-assembly` owns the fixed typed Module Contribution aggregate. Kernel
-  contributions are not a `TypeId`/`Any` bag.
+  contributions are not a `TypeId`/`Any` bag. HTTP route families are
+  `PublicRouterContribution` / `RouterContribution` / `MemberRouterContribution`
+  (ADR-029: Bearer-only `MemberPrincipal`, empty-body 401).
 - `modules.toml` is the generated source for the feature-gated product module
   registry; a drift check rejects hand-edited output.
 ## Payment contracts

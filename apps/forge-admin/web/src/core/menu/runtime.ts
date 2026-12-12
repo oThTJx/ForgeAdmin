@@ -158,18 +158,48 @@ export function flattenMenus(
   return out;
 }
 
+export type NavBadge = {
+  badgeDot?: boolean;
+  badgeText?: string | null;
+};
+
+export type ToNavTreeOptions = {
+  isKnown?: (componentKey: string) => boolean;
+  /** Optional live badge overlay (e.g. unread). Pure: does not fetch. */
+  badgeOf?: (node: MenuNode) => NavBadge | null | undefined;
+};
+
+function applyBadge(node: MenuNode, base: NavBadge, badgeOf?: ToNavTreeOptions["badgeOf"]): NavBadge {
+  const overlay = badgeOf?.(node);
+  if (!overlay) return base;
+  return {
+    badgeDot: overlay.badgeDot ?? base.badgeDot,
+    badgeText: overlay.badgeText !== undefined ? overlay.badgeText : base.badgeText,
+  };
+}
+
 /** Sidebar / command palette tree — drops invisible nodes; may promote single children. */
 export function toNavTree(
   nodes: MenuNode[],
   locale: Locale,
-  isKnown?: (componentKey: string) => boolean,
+  isKnownOrOptions?: ((componentKey: string) => boolean) | ToNavTreeOptions,
 ): NavNode[] {
+  const options: ToNavTreeOptions =
+    typeof isKnownOrOptions === "function"
+      ? { isKnown: isKnownOrOptions }
+      : (isKnownOrOptions ?? {});
+  const { isKnown, badgeOf } = options;
   const out: NavNode[] = [];
   for (const node of nodes) {
     if (node.enabled === false || node.visible === false) continue;
 
     if (node.menu_type === "link") {
       if (node.iframe && node.path) {
+        const badge = applyBadge(
+          node,
+          { badgeDot: Boolean(node.badge_dot), badgeText: node.badge_text },
+          badgeOf,
+        );
         out.push({
           key: normalizePath(node.path),
           path: appendQuery(normalizePath(node.path), node.query_params),
@@ -178,10 +208,14 @@ export function toNavTree(
           permission: node.permission,
           activePath: node.active_path,
           iframe: true,
-          badgeDot: Boolean(node.badge_dot),
-          badgeText: node.badge_text,
+          ...badge,
         });
       } else if (node.link_url) {
+        const badge = applyBadge(
+          node,
+          { badgeDot: Boolean(node.badge_dot), badgeText: node.badge_text },
+          badgeOf,
+        );
         out.push({
           key: `link:${node.id}`,
           path: appendQuery(node.link_url, node.query_params),
@@ -189,8 +223,7 @@ export function toNavTree(
           icon: node.icon,
           permission: node.permission,
           external: true,
-          badgeDot: Boolean(node.badge_dot),
-          badgeText: node.badge_text,
+          ...badge,
         });
       }
       continue;
@@ -201,6 +234,11 @@ export function toNavTree(
       if (node.component_key && isKnown && !isKnown(node.component_key)) {
         continue;
       }
+      const badge = applyBadge(
+        node,
+        { badgeDot: Boolean(node.badge_dot), badgeText: node.badge_text },
+        badgeOf,
+      );
       out.push({
         key: normalizePath(node.path),
         path: appendQuery(normalizePath(node.path), node.query_params),
@@ -208,29 +246,32 @@ export function toNavTree(
         icon: node.icon,
         permission: node.permission,
         activePath: node.active_path,
-        badgeDot: Boolean(node.badge_dot),
-        badgeText: node.badge_text,
+        ...badge,
       });
       continue;
     }
 
     // dir
     const children = node.children?.length
-      ? toNavTree(node.children, locale, isKnown)
+      ? toNavTree(node.children, locale, options)
       : [];
     if (!children.length) continue;
     if (node.always_show === false && children.length === 1) {
       out.push(children[0]!);
       continue;
     }
+    const badge = applyBadge(
+      node,
+      { badgeDot: Boolean(node.badge_dot), badgeText: node.badge_text },
+      badgeOf,
+    );
     out.push({
       key: `dir:${node.id}`,
       title: resolveI18n(node.title_i18n, node.title, locale),
       icon: node.icon ?? children[0]?.icon,
       children,
       permission: node.permission,
-      badgeDot: Boolean(node.badge_dot),
-      badgeText: node.badge_text,
+      ...badge,
     });
   }
   return out;

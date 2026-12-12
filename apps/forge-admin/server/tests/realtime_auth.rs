@@ -179,3 +179,82 @@ async fn invalid_cookie_returns_401_via_http_probe() {
     let response = router.oneshot(req).await.unwrap().into_response();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn lagged_subscriber_receives_gap_frame_with_last_seq() {
+    use serde_json::json;
+
+    let (auth, token, hub) = authed().await;
+    let addr = free_addr().await;
+    let router = app(auth, hub.clone());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let serve = tokio::spawn(async move {
+        serve_with_shutdown(addr, router, async move {
+            let _ = shutdown_rx.await;
+        })
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let url = format!("ws://{addr}/realtime/ws");
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().insert(
+        http::header::COOKIE,
+        HeaderValue::from_str(&format!("{SESSION_COOKIE_NAME}={token}")).unwrap(),
+    );
+    req.headers_mut().insert(
+        http::header::ORIGIN,
+        HeaderValue::from_str(&format!("http://{addr}")).unwrap(),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req)
+        .await
+        .expect("authed same-origin upgrade");
+    let hello = ws.next().await.unwrap().unwrap();
+    let Message::Text(hello_body) = hello else {
+        panic!("expected text hello, got {hello:?}");
+    };
+    assert!(hello_body.contains("realtime.hello"), "{hello_body}");
+
+    hub.publish_notification(
+        "u1",
+        json!({ "id": "n0", "title": "first", "seq": 42 }),
+    );
+    let first = ws.next().await.unwrap().unwrap();
+    let Message::Text(first_body) = first else {
+        panic!("expected first notification text, got {first:?}");
+    };
+    assert!(
+        first_body.contains("notification.created") && first_body.contains("42"),
+        "{first_body}"
+    );
+
+    // Capacity is 64; flood past the buffer so the subscriber lags.
+    for i in 1..=65 {
+        hub.publish_notification(
+            "u1",
+            json!({ "id": format!("n{i}"), "title": "flood", "seq": 42 + i }),
+        );
+    }
+
+    let mut saw_gap = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while tokio::time::Instant::now() < deadline {
+        let next = tokio::time::timeout(Duration::from_millis(200), ws.next()).await;
+        let Ok(Some(Ok(Message::Text(body)))) = next else {
+            continue;
+        };
+        if body.contains("realtime.gap") {
+            assert!(
+                body.contains("\"after_seq\":42") || body.contains("\"after_seq\": 42"),
+                "gap must report last delivered seq=42, got {body}"
+            );
+            saw_gap = true;
+            break;
+        }
+    }
+    assert!(saw_gap, "expected realtime.gap after lag");
+
+    let _ = ws.close(None).await;
+    let _ = shutdown_tx.send(());
+    let _ = serve.await;
+}

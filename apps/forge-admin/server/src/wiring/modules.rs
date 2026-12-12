@@ -36,6 +36,8 @@ pub struct ModuleAssembly {
     pub public_catalog: RouteCatalog,
     pub protected_routes: axum::Router,
     pub protected_catalog: RouteCatalog,
+    pub member_routes: axum::Router,
+    pub member_catalog: RouteCatalog,
     pub resources: Vec<AdminResourceSpec>,
     pub providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
     pub migration_fragments: Vec<MigrationFragment>,
@@ -134,6 +136,7 @@ pub fn build_modules(
         return Err("Admin profile requires at least one migration contribution".into());
     }
     let protected = std::mem::take(&mut contributed.protected_routes);
+    let member = std::mem::take(&mut contributed.member_routes);
     let resources = std::mem::take(&mut contributed.resources).resources;
     let migrations = std::mem::take(&mut contributed.migrations);
     let job_handlers = std::mem::take(&mut contributed.jobs);
@@ -149,6 +152,8 @@ pub fn build_modules(
         public_catalog: public.catalog,
         protected_routes: protected.router,
         protected_catalog: protected.catalog,
+        member_routes: member.router,
+        member_catalog: member.catalog,
         resources,
         providers,
         migration_fragments: migrations.fragments,

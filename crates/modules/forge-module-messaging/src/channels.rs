@@ -1,9 +1,9 @@
 //! Default log / disabled channel transports (SMTP lives in `forge-messaging-smtp`).
 
 use forge_module_messaging_api::{
-    normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
-    RecipientContact, RecipientDirectory, SendError, SendErrorClass, SendFuture, SenderInfo,
-    SmsMessage, SmsTransport,
+  normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
+  Recipient, RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass,
+  SendFuture, SenderInfo, SmsMessage, SmsTransport,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -161,6 +161,36 @@ pub fn mask_address(channel: Channel, address: &str) -> String {
     }
 }
 
+/// Channel-agnostic address mask for Admin delivery JSON / CSV.
+pub fn mask_delivery_address(raw: &str) -> String {
+    if raw.contains('@') {
+        mask_address(Channel::Email, raw)
+    } else {
+        mask_address(Channel::Sms, raw)
+    }
+}
+
+/// Mask delivery error text so addresses / long digit runs never leave the API.
+pub fn mask_error(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains('@') {
+        return mask_address(Channel::Email, trimmed);
+    }
+    let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() >= 7 {
+        return mask_address(Channel::Sms, &digits);
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 6 {
+        "***".into()
+    } else {
+        format!("{}***", chars.iter().take(4).collect::<String>())
+    }
+}
+
 /// Empty directory — every lookup misses (forces missing-address failure paths).
 #[derive(Default)]
 pub struct EmptyRecipientDirectory;
@@ -198,6 +228,49 @@ impl RecipientDirectory for MapRecipientDirectory {
 }
 
 pub type SharedRecipients = Arc<dyn RecipientDirectory>;
+
+/// Dispatch address lookup by [`RecipientKind`] (operator vs member backends).
+pub struct KindDispatchDirectory {
+    pub operator: Arc<dyn RecipientDirectory>,
+    pub member: Arc<dyn RecipientDirectory>,
+}
+
+impl KindDispatchDirectory {
+    pub fn new(
+        operator: Arc<dyn RecipientDirectory>,
+        member: Arc<dyn RecipientDirectory>,
+    ) -> Self {
+        Self { operator, member }
+    }
+
+    pub fn lookup_kind<'a>(
+        &'a self,
+        kind: RecipientKind,
+        id: &'a str,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        match kind {
+            RecipientKind::Operator => self.operator.lookup(id),
+            RecipientKind::Member => self.member.lookup(id),
+        }
+    }
+}
+
+impl RecipientDirectory for KindDispatchDirectory {
+    fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
+        // Legacy callers (operator campaigns) keep using the operator directory.
+        self.operator.lookup(user_id)
+    }
+
+    fn lookup_recipient<'a>(
+        &'a self,
+        recipient: &'a Recipient,
+    ) -> MsgFuture<'a, Option<RecipientContact>> {
+        match recipient.kind {
+            RecipientKind::Operator => self.operator.lookup(&recipient.id),
+            RecipientKind::Member => self.member.lookup(&recipient.id),
+        }
+    }
+}
 
 /// Reads `email` and `phone`/`mobile` from [`forge_kernel::core::AttrMap`] on the account.
 pub struct AttrRecipientDirectory {
@@ -242,5 +315,25 @@ impl RecipientDirectory for AttrRecipientDirectory {
             }
             Ok(Some(RecipientContact { email, phone }))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mask_delivery_address_hides_email_local_part() {
+        assert_eq!(
+            mask_delivery_address("alice@example.com"),
+            "a***@example.com"
+        );
+    }
+
+    #[test]
+    fn mask_error_redacts_embedded_email() {
+        let masked = mask_error("smtp failed for alice@example.com");
+        assert!(!masked.contains("alice@example.com"));
+        assert!(masked.contains('@'));
     }
 }
