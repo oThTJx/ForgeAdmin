@@ -343,6 +343,8 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
   },
   "messaging.templates": {
     titleKey: "messaging.templatesTitle",
+    // Must match backend `AdminResourceSpec::route_prefix("/admin/templates")`.
+    routes: { listPath: "/admin/templates", writePath: "/admin/templates" },
     untranslated: [...TECH_FIELDS, "sms_mapping", "variables", "html_body"],
     fields: {
       template_key: { labelKey: "messaging.templateKey" },

@@ -126,7 +126,13 @@ export function AdminLayout() {
     settings.sidebarScheme === "minimal" && effectiveNav !== "top";
   const locale = i18n.language as Locale;
 
-  const route = useMemo(() => ({ path: "/", routes: toProRoutes(nav) }), [nav]);
+  // ProLayout 3.1.x memoizes menuData on `route.children`, not `route.routes`.
+  // Keep the same array on both keys so an asynchronously hydrated nav tree
+  // actually reaches the sider instead of leaving it empty after boot.
+  const route = useMemo(() => {
+    const routes = toProRoutes(nav);
+    return { path: "/", children: routes, routes };
+  }, [nav]);
 
   const preloadByPath = useMemo(() => {
     const map = new Map<string, string>();

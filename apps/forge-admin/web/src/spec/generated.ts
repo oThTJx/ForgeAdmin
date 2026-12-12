@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 046e5f0d5bb38b7c74e935fc53cec01981bb4bc716184629ab7104fb06231b62
+ * SHA-256: 8f5e040189d83a9c6f73194a19422e992fedcc0e01d408e98b9e9bad38f0f8f7
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "29334c37ecb10e87" as const;
-export const ADMIN_SCHEMA_SHA256 = "046e5f0d5bb38b7c74e935fc53cec01981bb4bc716184629ab7104fb06231b62" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "aa646586490ef733" as const;
+export const ADMIN_SCHEMA_SHA256 = "8f5e040189d83a9c6f73194a19422e992fedcc0e01d408e98b9e9bad38f0f8f7" as const;
 
 export const RESOURCE_IDS = [
   "activities",

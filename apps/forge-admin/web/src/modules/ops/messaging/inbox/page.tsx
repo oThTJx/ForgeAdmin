@@ -433,7 +433,7 @@ export default function MessagingInboxPage() {
                 dataIndex: "level",
                 width: 92,
                 render: (level: string) => (
-                  <Tag color={LEVEL_COLOR[level] ?? "blue"} bordered={false}>
+                  <Tag color={LEVEL_COLOR[level] ?? "blue"} variant="filled">
                     {t(`messaging.levelValues.${level || "info"}`, {
                       defaultValue: level || "info",
                     })}
@@ -455,7 +455,7 @@ export default function MessagingInboxPage() {
                 dataIndex: "category",
                 width: 110,
                 render: (value?: string) => (
-                  <Tag bordered={false}>{categoryLabel(value || "system")}</Tag>
+                  <Tag variant="filled">{categoryLabel(value || "system")}</Tag>
                 ),
               },
               {
@@ -511,14 +511,14 @@ export default function MessagingInboxPage() {
           <div className="fa-inbox-detail">
             <Typography.Title level={4}>{detail.title}</Typography.Title>
             <Space wrap size={8}>
-              <Tag color={LEVEL_COLOR[detail.level ?? "info"] ?? "blue"} bordered={false}>
+              <Tag color={LEVEL_COLOR[detail.level ?? "info"] ?? "blue"} variant="filled">
                 {t(`messaging.levelValues.${detail.level || "info"}`, {
                   defaultValue: detail.level || "info",
                 })}
               </Tag>
-              <Tag bordered={false}>{categoryLabel(detail.category || "system")}</Tag>
+              <Tag variant="filled">{categoryLabel(detail.category || "system")}</Tag>
               {detail.source_module ? (
-                <Tag bordered={false}>{detail.source_module}</Tag>
+                <Tag variant="filled">{detail.source_module}</Tag>
               ) : null}
             </Space>
             <Typography.Text type="secondary" className="fa-inbox-detail-meta">

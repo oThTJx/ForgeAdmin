@@ -22,7 +22,7 @@
 
 .fa-dict-type-item {
   cursor: pointer;
-  padding-inline: var(--fa-space-4) !important;
+  padding: var(--fa-space-3) var(--fa-space-4);
   transition: background-color var(--fa-duration) var(--fa-ease);
 }
 

@@ -22,7 +22,7 @@ export function StreamStatusBanner({ kind, label }: StreamStatusBannerProps) {
         : "error";
   return (
     <div data-testid="assistant-stream-banner">
-      <Alert type={type} showIcon message={label} />
+      <Alert type={type} showIcon title={label} />
     </div>
   );
 }

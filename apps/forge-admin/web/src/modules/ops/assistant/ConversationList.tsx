@@ -1,5 +1,5 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { Button, Dropdown, List, Typography } from "antd";
+import { Button, Dropdown, Listy, Typography } from "antd";
 import type { MenuProps } from "antd";
 import type { AssistantThreadSummary } from "./types";
 
@@ -54,41 +54,59 @@ export function ConversationList({
           {newLabel}
         </Button>
       </div>
-      <List
-        size="small"
-        locale={{ emptyText: emptyLabel }}
-        dataSource={items}
-        renderItem={(item) => {
-          const selected = item.conversation_id === selectedId;
-          const title = item.summary.trim() || untitledLabel;
-          const menu: MenuProps = {
-            items: [
-              {
-                key: "rename",
-                icon: <EditOutlined />,
-                label: renameLabel,
-                onClick: () => onRename(item.conversation_id, item.summary),
-              },
-              {
-                key: "delete",
-                icon: <DeleteOutlined />,
-                danger: true,
-                label: deleteLabel,
-                onClick: () => onDelete(item.conversation_id),
-              },
-            ],
-          };
-          return (
-            <List.Item
-              style={{
-                padding: "6px 8px",
-                cursor: "pointer",
-                background: selected ? "rgba(0,0,0,0.04)" : undefined,
-                borderRadius: 4,
-              }}
-              onClick={() => onSelect(item.conversation_id)}
-              actions={[
-                <Dropdown key="more" menu={menu} trigger={["click"]}>
+      {items.length === 0 ? (
+        <Typography.Text type="secondary">{emptyLabel}</Typography.Text>
+      ) : (
+        <Listy
+          items={items}
+          rowKey="conversation_id"
+          itemRender={(item) => {
+            const selected = item.conversation_id === selectedId;
+            const title = item.summary.trim() || untitledLabel;
+            const menu: MenuProps = {
+              items: [
+                {
+                  key: "rename",
+                  icon: <EditOutlined />,
+                  label: renameLabel,
+                  onClick: () => onRename(item.conversation_id, item.summary),
+                },
+                {
+                  key: "delete",
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  label: deleteLabel,
+                  onClick: () => onDelete(item.conversation_id),
+                },
+              ],
+            };
+            return (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "6px 8px",
+                  cursor: "pointer",
+                  background: selected ? "rgba(0,0,0,0.04)" : undefined,
+                  borderRadius: 4,
+                }}
+                onClick={() => onSelect(item.conversation_id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect(item.conversation_id);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selected}
+              >
+                <Typography.Text ellipsis style={{ maxWidth: 160 }} title={title}>
+                  {title}
+                </Typography.Text>
+                <Dropdown menu={menu} trigger={["click"]}>
                   <Button
                     type="text"
                     size="small"
@@ -98,16 +116,12 @@ export function ConversationList({
                   >
                     ···
                   </Button>
-                </Dropdown>,
-              ]}
-            >
-              <Typography.Text ellipsis style={{ maxWidth: 160 }} title={title}>
-                {title}
-              </Typography.Text>
-            </List.Item>
-          );
-        }}
-      />
+                </Dropdown>
+              </div>
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -303,31 +303,28 @@ function CrudPage({
     q: listQ,
     filters: listFilters,
     sort: listSort,
-    patchInput,
+    applyQuery,
     setPage,
     setPageSize,
+    setSort,
     invalidate,
     refetch,
   } = list;
   const listPage = { current: listCurrentPage, pageSize: listPageSize };
   const listReady = !listPending;
 
-  const updateList = useCallback(
-    (overrides?: {
-      current?: number;
-      pageSize?: number;
-      formValues?: Record<string, unknown>;
-      sort?: ResourceSort;
-    }) => {
-      const formValues =
-        overrides?.formValues ??
+  /** Search / saved-view commits only — never used for pagination or sort clicks. */
+  const applySearch = useCallback(
+    (formValues?: Record<string, unknown>) => {
+      const values =
+        formValues ??
         (compact
           ? (filterForm.getFieldsValue(true) as Record<string, unknown>)
           : ((searchFormRef.current?.getFieldsValue?.() as Record<string, unknown> | undefined) ??
             {}));
-      const q = formValues.q ? String(formValues.q) : undefined;
+      const q = values.q ? String(values.q) : undefined;
       const filters = {
-        ...listFilterValues(searchColumns, formValues),
+        ...listFilterValues(searchColumns, values),
         ...(fixedFilters ?? {}),
       };
       const queryFilters = {
@@ -335,16 +332,9 @@ function CrudPage({
         ...(fixedFilters ?? {}),
       };
       listViews.setFilters(filters);
-      patchInput({
-        page: overrides?.current,
-        pageSize: overrides?.pageSize,
-        q,
-        filters: queryFilters,
-        sort: overrides?.sort,
-        formResetPage: Boolean(overrides?.formValues),
-      });
+      applyQuery({ q, filters: queryFilters });
     },
-    [compact, filterForm, fixedFilters, listViews, patchInput, searchColumns],
+    [applyQuery, compact, filterForm, fixedFilters, listViews.setFilters, searchColumns],
   );
 
   const setListPage = useCallback(
@@ -356,6 +346,14 @@ function CrudPage({
       setPage(next.current);
     },
     [listPageSize, setPage, setPageSize],
+  );
+
+  const setListSort = useCallback(
+    (next: ResourceSort | undefined) => {
+      setSort(next);
+      setPage(1);
+    },
+    [setPage, setSort],
   );
 
   const reload = useCallback(() => {
@@ -512,6 +510,14 @@ function CrudPage({
               ? { true: { text: t("common.yes") }, false: { text: t("common.no") } }
               : undefined,
         sorter: !tree,
+        // Controlled sort: AntD must not own sorter state or it will fight
+        // `useCrudList` and re-emit table onChange on data commits.
+        sortOrder:
+          !tree && listSort?.field === column.key
+            ? listSort.direction === "desc"
+              ? "descend"
+              : "ascend"
+            : null,
         render: cellRenderByKey.get(column.key),
       });
     }
@@ -604,6 +610,7 @@ function CrudPage({
     extraActions,
     hideSearch,
     isRowReadOnly,
+    listSort,
     message,
     modal,
     openCreate,
@@ -751,21 +758,10 @@ function CrudPage({
     }
   }, [message, resource.writePath]);
 
-  const columnsState = useMemo(
-    () => ({
-      value: Object.fromEntries(
-        columns.map((column) => [column.key, { show: listViews.visible.includes(column.key) }]),
-      ),
-      onChange: (state: Record<string, { show?: boolean }>) => {
-        const next = columns
-          .filter((column) => state[column.key]?.show !== false)
-          .map((column) => column.key);
-        listViews.setVisible(next.length ? next : columns.map((column) => column.key));
-      },
-    }),
-    [columns, listViews],
-  );
-
+  // Column visibility is owned by ListViewBar + `visibleColumns` filtering.
+  // Do not pass controlled `columnsState` into ProTable: ProComponents 3
+  // echoes `columnsState.onChange` from `setColumnsMap` during sync, which
+  // feeds setState → new value → sync → Maximum update depth.
 
   const overflowActions = useMemo(
     () =>
@@ -877,13 +873,13 @@ function CrudPage({
               const values = filterForm.getFieldsValue(true) as Record<string, unknown>;
               searchFormRef.current?.setFieldsValue(values);
               recountFilters();
-              updateList({ current: 1 });
+              applySearch(values);
             }}
             onReset={() => {
               filterForm.resetFields();
               searchFormRef.current?.resetFields();
               recountFilters();
-              updateList({ current: 1, formValues: {} });
+              applySearch({});
             }}
           >
             <Form form={filterForm} layout="vertical" requiredMark="optional">
@@ -924,14 +920,15 @@ function CrudPage({
         <ListViewBar
           api={listViews}
           onApply={(filters) => {
-            filterForm.setFieldsValue({ q: undefined, ...filters });
-            searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-            updateList({ current: 1 });
+            const values = { q: undefined, ...filters };
+            filterForm.setFieldsValue(values);
+            searchFormRef.current?.setFieldsValue(values);
+            applySearch(values);
           }}
           onReset={() => {
             filterForm.resetFields();
             searchFormRef.current?.resetFields();
-            updateList({ current: 1, formValues: {} });
+            applySearch({});
           }}
         />
         <ActionOverflow compact actions={overflowActions} moreLabel={t("common.more")} />
@@ -993,7 +990,6 @@ function CrudPage({
         rowKey={(row) => String(row[resource.idField])}
         formRef={searchFormRef}
         columns={tableColumnsDef}
-        columnsState={columnsState}
         scroll={{ x: "max-content" }}
         dataSource={listRows}
         loading={tableLoading(
@@ -1010,6 +1006,11 @@ function CrudPage({
                 showSizeChanger: true,
                 pageSizeOptions: CRUD_PAGE_SIZE_OPTIONS,
                 showTotal: (total) => t("common.total", { total }),
+                // Page ownership lives here — not on Table `onChange`, which
+                // AntD/ProTable also fire when dataSource/total commits.
+                onChange: (current, pageSize) => {
+                  setListPage({ current, pageSize });
+                },
               }
         }
         rowSelection={
@@ -1024,35 +1025,30 @@ function CrudPage({
         }
         search={compact || hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
         onSubmit={(values) => {
-          updateList({
-            current: 1,
-            formValues: values as Record<string, unknown>,
-          });
+          applySearch(values as Record<string, unknown>);
         }}
         onReset={() => {
-          updateList({ current: 1, formValues: {} });
+          applySearch({});
         }}
-        onChange={(pagination, _filters, sorter) => {
-          if (compact || tree) return;
+        onChange={(_pagination, _filters, sorter, extra) => {
+          // Sort only. Pagination uses `pagination.onChange`; search uses
+          // onSubmit/onReset. Mixing them into one handler re-created filters
+          // on every data commit and fed Maximum update depth.
+          if (compact || tree || extra.action !== "sort") return;
           const next = Array.isArray(sorter) ? sorter[0] : sorter;
           const key = next && "field" in next ? String(next.field ?? "") : undefined;
           const order =
             next && "order" in next
               ? (next.order as "ascend" | "descend" | undefined)
               : undefined;
-          const current = Number(pagination.current ?? listPage.current);
-          const pageSize = Number(pagination.pageSize ?? listPage.pageSize);
-          updateList({
-            current,
-            pageSize,
-            sort:
-              key && order
-                ? {
-                    field: key,
-                    direction: order === "descend" ? "desc" : "asc",
-                  }
-                : undefined,
-          });
+          setListSort(
+            key && order
+              ? {
+                  field: key,
+                  direction: order === "descend" ? "desc" : "asc",
+                }
+              : undefined,
+          );
         }}
         options={
           compact
@@ -1094,17 +1090,22 @@ function CrudPage({
                   key="views"
                   api={listViews}
                   onApply={(filters) => {
-                    searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-                    updateList({ current: 1 });
+                    const values = { q: undefined, ...filters };
+                    searchFormRef.current?.setFieldsValue(values);
+                    applySearch(values);
                   }}
                   onReset={() => {
                     searchFormRef.current?.resetFields();
-                    updateList({ current: 1, formValues: {} });
+                    applySearch({});
                   }}
                 />,
               ]
         }
-        tableViewRender={(_, defaultDom) => (compact ? compactList : defaultDom)}
+        tableViewRender={(_, defaultDom) => {
+          // ProComponents 3 passes a lazy factory (`getBaseTableDom`), not an element.
+          if (compact) return compactList;
+          return typeof defaultDom === "function" ? defaultDom() : defaultDom;
+        }}
         locale={{
           emptyText: listPending ? <ListSurfacePending /> : emptyState,
         }}

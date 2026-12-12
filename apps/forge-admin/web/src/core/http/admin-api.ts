@@ -483,17 +483,19 @@ export function createAdminApi(client: AdminApiHttpClient) {
         older_than_secs: olderThanSecs,
       }),
 
-    files: (query?: { page?: number; page_size?: number; q?: string }) => {
+    files: (query?: { page?: number; pageSize?: number; q?: string }) => {
       const qs = new URLSearchParams();
-      if (query?.page) qs.set("page", String(query.page));
-      if (query?.page_size) qs.set("page_size", String(query.page_size));
+      if (query?.page != null) qs.set("pagination[page]", String(query.page));
+      if (query?.pageSize != null) {
+        qs.set("pagination[pageSize]", String(query.pageSize));
+      }
       if (query?.q) qs.set("q", query.q);
       const suffix = qs.toString() ? `?${qs}` : "";
       return client.get<{
         data: FileRow[];
         total: number;
         page?: number;
-        page_size?: number;
+        pageSize?: number;
         usage_bytes?: number;
         quota_bytes?: number;
       }>(`/admin/files${suffix}`);

@@ -206,7 +206,7 @@ export function MenuFormDrawer({
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message={t("menus.builtinHint", {
+          title={t("menus.builtinHint", {
             defaultValue: "Module-owned menu; seed sync may refresh fields unless admin-edited.",
           })}
         />

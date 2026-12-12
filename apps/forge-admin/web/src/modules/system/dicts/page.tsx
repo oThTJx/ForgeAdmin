@@ -1,7 +1,7 @@
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { dictItemsResource, dictTypesResource } from "@/core/resources/resource-registry";
 import { SettingOutlined } from "@ant-design/icons";
-import { App, Button, Drawer, List, Typography } from "antd";
+import { App, Button, Drawer, Listy, Spin, Typography } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
@@ -66,11 +66,13 @@ export default function DictsPage() {
               {t("common.refresh")}
             </Button>
           </div>
-          <List
-            size="small"
-            loading={resource.loading}
-            locale={{
-              emptyText: resource.error ? (
+          {resource.loading && types.length === 0 ? (
+            <div className="fa-dict-empty">
+              <Spin />
+            </div>
+          ) : types.length === 0 ? (
+            <div className="fa-dict-empty">
+              {resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
@@ -86,30 +88,34 @@ export default function DictsPage() {
                   title={t("states.noDictTypesTitle")}
                   description={t("states.noDictTypesBody")}
                 />
-              ),
-            }}
-            dataSource={types}
-            renderItem={(row) => (
-              <List.Item
-                className={`fa-dict-type-item${row.code === selectedCode ? " is-active" : ""}`}
-                onClick={() => setSelectedCode(row.code)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelectedCode(row.code);
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                aria-pressed={row.code === selectedCode}
-              >
-                <div className="fa-dict-type-main">
-                  <span className="fa-dict-type-name">{row.name}</span>
-                  <code className="fa-code">{row.code}</code>
+              )}
+            </div>
+          ) : (
+            <Listy
+              items={types}
+              rowKey="id"
+              itemRender={(row) => (
+                <div
+                  className={`fa-dict-type-item${row.code === selectedCode ? " is-active" : ""}`}
+                  onClick={() => setSelectedCode(row.code)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedCode(row.code);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={row.code === selectedCode}
+                >
+                  <div className="fa-dict-type-main">
+                    <span className="fa-dict-type-name">{row.name}</span>
+                    <code className="fa-code">{row.code}</code>
+                  </div>
                 </div>
-              </List.Item>
-            )}
-          />
+              )}
+            />
+          )}
         </aside>
 
         <section className="fa-dict-main">

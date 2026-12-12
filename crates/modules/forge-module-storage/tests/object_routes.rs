@@ -1084,7 +1084,7 @@ async fn list_with_huge_page_number_is_ok() {
     let response = call(
         &fx.router,
         "GET",
-        "/admin/files?page=18446744073709551615&page_size=200",
+        "/admin/files?pagination%5Bpage%5D=18446744073709551615&pagination%5BpageSize%5D=200",
         &fx.session,
         Value::Null,
     )

@@ -810,7 +810,7 @@ export default function MessagingCampaignsPage() {
               dataIndex: "category",
               width: 100,
               render: (value?: string) => (
-                <Tag bordered={false}>
+                <Tag variant="filled">
                   {t(`messaging.categoryValues.${value || "announce"}`, {
                     defaultValue: value || "announce",
                   })}
@@ -1117,7 +1117,7 @@ export default function MessagingCampaignsPage() {
             <Alert
               type="info"
               showIcon
-              message={channelDisabledHints.join(" · ")}
+              title={channelDisabledHints.join(" · ")}
             />
           ) : null}
           {previewText ? <p className="fa-muted">{previewText}</p> : null}

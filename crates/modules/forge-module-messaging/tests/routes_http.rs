@@ -561,6 +561,7 @@ async fn preview_and_test_send_are_gated() {
 fn templates_resource_is_audited_and_versioned() {
     let spec = forge_module_messaging::templates_resource_definition();
     assert_eq!(spec.id, "messaging.templates");
+    assert_eq!(spec.admin_route_prefix(), "/admin/templates");
     assert_eq!(spec.version_field.as_deref(), Some("version"));
     assert!(spec.capabilities.audit);
 }

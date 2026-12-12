@@ -315,7 +315,7 @@ export function ProviderWorkbench({
         <Alert
           type="error"
           showIcon
-          message={t("integrations.lastFailure")}
+          title={t("integrations.lastFailure")}
           description={connection.last_probe_error}
         />
       ) : null}
@@ -323,7 +323,7 @@ export function ProviderWorkbench({
         <Alert
           type="error"
           showIcon
-          message={t("integrations.applyFailedTitle")}
+          title={t("integrations.applyFailedTitle")}
           description={t("integrations.applyFailedBody")}
         />
       ) : null}

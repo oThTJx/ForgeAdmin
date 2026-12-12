@@ -132,6 +132,7 @@ export function AudiencePickerDialog({
             <Tree
               checkable
               defaultExpandAll
+              motion={false}
               treeData={deptTreeData}
               checkedKeys={selected}
               onCheck={(keys) =>

@@ -1,7 +1,7 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 046e5f0d5bb38b7c74e935fc53cec01981bb4bc716184629ab7104fb06231b62
+ * SHA-256: 8f5e040189d83a9c6f73194a19422e992fedcc0e01d408e98b9e9bad38f0f8f7
  *
  * Component keys this deployment may render. runtime/registry.ts filters the
  * discovered page modules against this list.

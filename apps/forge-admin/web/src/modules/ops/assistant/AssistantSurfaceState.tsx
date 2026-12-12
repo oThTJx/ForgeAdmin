@@ -59,7 +59,7 @@ export function AssistantSurfaceState({
   if (kind === "offline") {
     return (
       <div data-testid="assistant-surface-offline">
-        <Alert type="warning" showIcon message={offlineLabel} />
+        <Alert type="warning" showIcon title={offlineLabel} />
       </div>
     );
   }
@@ -67,7 +67,7 @@ export function AssistantSurfaceState({
   if (kind === "failed") {
     return (
       <div data-testid="assistant-surface-failed" style={{ display: "grid", gap: 8 }}>
-        <Alert type="error" showIcon message={failedLabel} />
+        <Alert type="error" showIcon title={failedLabel} />
         {onRetry ? (
           <Button data-testid="assistant-surface-retry" onClick={onRetry}>
             {retryLabel}
@@ -83,7 +83,7 @@ export function AssistantSurfaceState({
         <Alert
           type={kind === "reconnecting" ? "info" : "warning"}
           showIcon
-          message={kind === "reconnecting" ? loadingLabel : failedLabel}
+          title={kind === "reconnecting" ? loadingLabel : failedLabel}
         />
       </div>
     );

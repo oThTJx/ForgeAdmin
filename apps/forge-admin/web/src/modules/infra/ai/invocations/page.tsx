@@ -77,7 +77,7 @@ export default function InvocationsPage() {
         </AiPageToolbar>
       }
     >
-      {leaked ? <Alert type="error" showIcon message={t("ai.secretLeak")} /> : null}
+      {leaked ? <Alert type="error" showIcon title={t("ai.secretLeak")} /> : null}
       <section className="fa-ai-panel">
         <header className="fa-ai-panel-head">
           <div>
@@ -231,7 +231,7 @@ export default function InvocationsPage() {
                 type="warning"
                 showIcon
                 data-testid="detail-outcome-unknown"
-                message={t("ai.outcomeUnknown")}
+                title={t("ai.outcomeUnknown")}
                 description={t("ai.overviewSafetyRules")}
               />
             ) : null}

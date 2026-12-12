@@ -13,6 +13,40 @@ use forge_data_postgres::PgDatabase;
 
 pub const SCHEMA_SQL: &str = include_str!("schema_baseline.sql");
 
+/// Idempotent built-in boundary + policies. Safe after an empty baseline was
+/// already applied (migration version 1 will not re-run changed SQL).
+pub const SEED_SQL: &str = r#"
+INSERT INTO forge_storage_upload_boundary
+    (id, revision, max_file_bytes, allowed_formats, max_image_width,
+     max_image_height, max_image_pixels, quota_bytes_per_owner,
+     upload_intent_ttl_secs, updated_at_unix, updated_by)
+VALUES
+    (1, 1, 20971520,
+     '["gif","jpeg","png","webp","pdf","txt","csv","json","docx","xlsx","pptx","zip"]'::jsonb,
+     8192, 8192, 32000000, 0, 900, 0, 'system')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO forge_storage_upload_policies
+    (key, name_zh, name_en, description_zh, description_en, enabled,
+     built_in, revision, overrides, updated_at_unix, updated_by)
+VALUES
+    ('default', '默认文件', 'Default files', '继承全局上传边界。',
+     'Inherits the global upload boundary.', TRUE, TRUE, 1, '{}'::jsonb, 0, 'system'),
+    ('image', '普通图片', 'Images', 'JPEG、PNG、WebP 和 GIF 图片。',
+     'JPEG, PNG, WebP, and GIF images.', TRUE, TRUE, 1,
+     '{"allowed_formats":["jpeg","png","webp","gif"],"max_image_width":8192,"max_image_height":8192,"max_image_pixels":32000000}'::jsonb,
+     0, 'system'),
+    ('avatar', '头像', 'Avatar', '适用于用户头像和成员资料图片。',
+     'For user and member profile images.', TRUE, TRUE, 1,
+     '{"max_file_bytes":2097152,"allowed_formats":["jpeg","png","webp"],"min_image_width":64,"min_image_height":64,"max_image_width":2048,"max_image_height":2048,"max_image_pixels":4000000}'::jsonb,
+     0, 'system'),
+    ('document', '办公文档', 'Documents', 'PDF、文本、JSON 和 Office 文档。',
+     'PDF, text, JSON, and Office documents.', TRUE, TRUE, 1,
+     '{"allowed_formats":["pdf","txt","csv","json","docx","xlsx","pptx"]}'::jsonb,
+     0, 'system')
+ON CONFLICT (key) DO NOTHING;
+"#;
+
 type BoundaryRow = (
     i64,
     i64,
@@ -55,6 +89,15 @@ impl PgUploadPolicyStore {
 
     pub async fn ensure_schema(&self) -> Result<(), PolicyStoreError> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
+            .execute(self.db.pool())
+            .await
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    /// Insert built-in boundary/policies when missing (no-op if already present).
+    pub async fn ensure_seeded(&self) -> Result<(), PolicyStoreError> {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SEED_SQL))
             .execute(self.db.pool())
             .await
             .map_err(sql_error)?;

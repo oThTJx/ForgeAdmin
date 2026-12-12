@@ -61,7 +61,7 @@ export function renderCrudCell(
           {list.map((item) => {
             const id = String(item);
             return (
-              <Tag key={id} bordered={false}>
+              <Tag key={id} variant="filled">
                 {relations?.get(id) ?? id}
               </Tag>
             );

@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/runtime/forge-client";
+import { subscribeRealtimeInbox } from "@/runtime/realtime-ws";
 import { useMessagingUnreadCount } from "@/runtime/use-messaging-unread";
 import { useTabs } from "@/runtime/tab-context";
 import { useCompactLayout } from "@/ui/compact";
@@ -20,12 +21,6 @@ const LEVEL_COLOR: Record<string, string> = {
 };
 
 const INBOX_LIMIT = 8;
-
-function realtimeWsUrl(): string {
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  const host = window.location.host;
-  return `${proto}://${host}/realtime/ws`;
-}
 
 export function NotificationBell() {
   const { t, i18n } = useTranslation();
@@ -54,32 +49,7 @@ export function NotificationBell() {
     window.dispatchEvent(new Event("forge:messaging"));
   }, [queryClient]);
 
-  useEffect(() => {
-    let closed = false;
-    let retry: number | undefined;
-    let socket: WebSocket | null = null;
-    const connect = () => {
-      if (closed) return;
-      try {
-        const ws = new WebSocket(realtimeWsUrl());
-        socket = ws;
-        ws.onmessage = () => refreshInbox();
-        ws.onclose = () => {
-          if (!closed) retry = window.setTimeout(connect, 15_000);
-        };
-        ws.onerror = () => ws.close();
-      } catch {
-        /* fall back to the query's refetch interval */
-      }
-    };
-    connect();
-
-    return () => {
-      closed = true;
-      if (retry) window.clearTimeout(retry);
-      socket?.close();
-    };
-  }, [refreshInbox]);
+  useEffect(() => subscribeRealtimeInbox(refreshInbox), [refreshInbox]);
 
   const openPanel = (next: boolean) => {
     setOpen(next);
@@ -130,7 +100,7 @@ export function NotificationBell() {
               <div className="fa-notification-head">
                 <span className="fa-notification-title">
                   {row.level ? (
-                    <Tag bordered={false} color={LEVEL_COLOR[row.level] ?? "blue"}>
+                    <Tag variant="filled" color={LEVEL_COLOR[row.level] ?? "blue"}>
                       {t(`messaging.levelValues.${row.level}`, {
                         defaultValue: row.level,
                       })}

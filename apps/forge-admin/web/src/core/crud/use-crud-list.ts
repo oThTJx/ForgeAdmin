@@ -44,9 +44,17 @@ export type UseCrudListResult<T> = {
   selection: string[];
   setSelection: (ids: string[]) => void;
   input: ResourceListInput;
-  patchInput: (
-    overrides: Partial<ResourceListInput> & { formResetPage?: boolean },
-  ) => void;
+  /**
+   * Apply a search/filter commit (and optional sort). Always resets to page 1
+   * unless `page` is provided explicitly.
+   */
+  applyQuery: (next: {
+    q?: string | undefined;
+    filters: ListFilterValues;
+    sort?: ResourceSort | undefined;
+    page?: number;
+    pageSize?: number;
+  }) => void;
   refetch: () => void;
   invalidate: () => void;
 };
@@ -54,6 +62,11 @@ export type UseCrudListResult<T> = {
 /**
  * Resource-scoped list state + TanStack Query fetch.
  * Callers supply `load` so tree / fixed-filter pipelines stay page-local.
+ *
+ * Ownership:
+ * - page / pageSize → `setPage` / `setPageSize` (pagination UI only)
+ * - sort → `setSort` (column header only)
+ * - q / filters → `applyQuery` (search submit / reset / saved-view apply)
  */
 export function useCrudList<T>(
   resource: CrudResource,
@@ -111,17 +124,19 @@ export function useCrudList<T>(
     setPageState(1);
   }, []);
 
-  const patchInput = useCallback(
-    (overrides: Partial<ResourceListInput> & { formResetPage?: boolean }) => {
-      if (overrides.pageSize != null) setPageSizeState(overrides.pageSize);
-      if (overrides.q !== undefined) setSearch(overrides.q);
-      if (overrides.filters) setFiltersState(overrides.filters);
-      if (overrides.sort !== undefined) setSort(overrides.sort);
-      if (overrides.page != null) {
-        setPageState(overrides.page);
-      } else if (overrides.formResetPage || overrides.pageSize != null) {
-        setPageState(1);
-      }
+  const applyQuery = useCallback(
+    (next: {
+      q?: string | undefined;
+      filters: ListFilterValues;
+      sort?: ResourceSort | undefined;
+      page?: number;
+      pageSize?: number;
+    }) => {
+      setSearch(next.q);
+      setFiltersState(next.filters);
+      if ("sort" in next) setSort(next.sort);
+      if (next.pageSize != null) setPageSizeState(next.pageSize);
+      setPageState(next.page ?? 1);
     },
     [],
   );
@@ -158,7 +173,7 @@ export function useCrudList<T>(
     selection,
     setSelection,
     input,
-    patchInput,
+    applyQuery,
     refetch,
     invalidate,
   };

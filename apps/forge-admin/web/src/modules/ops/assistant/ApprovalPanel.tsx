@@ -159,7 +159,7 @@ export function ApprovalPanel({
       </Typography.Text>
       {showError ? (
         <div data-testid="assistant-approval-error">
-          <Alert type="error" showIcon message={errorLabel} />
+          <Alert type="error" showIcon title={errorLabel} />
         </div>
       ) : null}
       {state.busy ? (

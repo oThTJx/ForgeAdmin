@@ -34,8 +34,21 @@ function toLocalView(view: SavedView, defaults: string[]): SavedListView {
   };
 }
 
+type LocalPrefs = {
+  visible: string[];
+  filters: ListViewFilters;
+  /** Used only when `remote` is false (or while remote has never resolved). */
+  localViews: SavedListView[];
+};
+
 /**
- * Column visibility (local) + named saved views (server-first with local fallback).
+ * Column visibility + named saved views.
+ *
+ * Ownership:
+ * - `visible` / `filters` are local prefs (localStorage).
+ * - When `remote`, named `views` are derived from the TanStack Query cache —
+ *   never copied back into React state via an effect (that echo caused update loops).
+ * - When local-only, `views` live in local prefs.
  */
 export function useListViews(
   resourceId: string,
@@ -48,7 +61,14 @@ export function useListViews(
   const defaults = useMemo(() => columns.map((column) => column.key), [columns]);
   const signature = defaults.join("|");
   const localKey = `resource:${resourceId}`;
-  const [state, setState] = useState<ListViewsState>(() => loadListViews(localKey, defaults));
+  const [prefs, setPrefs] = useState<LocalPrefs>(() => {
+    const loaded = loadListViews(localKey, defaults);
+    return {
+      visible: loaded.visible,
+      filters: loaded.filters,
+      localViews: loaded.views,
+    };
+  });
   const provider = useMemo(() => createSavedViewProvider(client), []);
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => savedViewsKey(resourceId), [resourceId]);
@@ -62,23 +82,16 @@ export function useListViews(
   const lastError = useRef<unknown>(null);
 
   useEffect(() => {
-    setState(loadListViews(localKey, defaults));
+    const loaded = loadListViews(localKey, defaults);
+    setPrefs({
+      visible: loaded.visible,
+      filters: loaded.filters,
+      localViews: loaded.views,
+    });
     // `signature` is the content identity of `defaults`; array identity churn
     // must not reset the user's visibility on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localKey, signature]);
-
-  useEffect(() => {
-    if (!remote || !savedViews.data) return;
-    setState((prev) => {
-      const next: ListViewsState = {
-        ...prev,
-        views: savedViews.data.map((view) => toLocalView(view, defaults)),
-      };
-      saveListViews(localKey, next);
-      return next;
-    });
-  }, [defaults, localKey, remote, savedViews.data]);
 
   useEffect(() => {
     if (!savedViews.error || savedViews.error === lastError.current) return;
@@ -86,10 +99,22 @@ export function useListViews(
     message.warning(t("listViews.syncFailed"));
   }, [message, savedViews.error, t]);
 
-  const persistLocal = useCallback(
-    (next: ListViewsState) => {
-      setState(next);
-      saveListViews(localKey, next);
+  const views = useMemo(() => {
+    if (remote && savedViews.data) {
+      return savedViews.data.map((view) => toLocalView(view, defaults));
+    }
+    return prefs.localViews;
+  }, [defaults, prefs.localViews, remote, savedViews.data]);
+
+  const persistPrefs = useCallback(
+    (next: LocalPrefs) => {
+      setPrefs(next);
+      const snapshot: ListViewsState = {
+        visible: next.visible,
+        filters: next.filters,
+        views: next.localViews,
+      };
+      saveListViews(localKey, snapshot);
     },
     [localKey],
   );
@@ -97,19 +122,41 @@ export function useListViews(
   const setVisible = useCallback(
     (next: string[]) => {
       if (!next.length) return;
-      persistLocal({ ...state, visible: next });
+      setPrefs((prev) => {
+        if (
+          next.length === prev.visible.length &&
+          next.every((key, index) => key === prev.visible[index])
+        ) {
+          return prev;
+        }
+        const updated = { ...prev, visible: next };
+        saveListViews(localKey, {
+          visible: updated.visible,
+          filters: updated.filters,
+          views: updated.localViews,
+        });
+        return updated;
+      });
     },
-    [persistLocal, state],
+    [localKey],
   );
 
   const setFilters = useCallback(
     (next: ListViewFilters) => {
-      const current = state.filters;
-      const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
-      if ([...keys].every((key) => current[key] === next[key])) return;
-      persistLocal({ ...state, filters: next });
+      setPrefs((prev) => {
+        const current = prev.filters;
+        const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
+        if ([...keys].every((key) => current[key] === next[key])) return prev;
+        const updated = { ...prev, filters: next };
+        saveListViews(localKey, {
+          visible: updated.visible,
+          filters: updated.filters,
+          views: updated.localViews,
+        });
+        return updated;
+      });
     },
-    [persistLocal, state],
+    [localKey],
   );
 
   const saveView = useCallback(
@@ -117,7 +164,17 @@ export function useListViews(
       const trimmed = name.trim();
       if (!trimmed) return;
       if (!remote) {
-        persistLocal(addSavedView(state, trimmed));
+        const nextState: ListViewsState = {
+          visible: prefs.visible,
+          filters: prefs.filters,
+          views: prefs.localViews,
+        };
+        const withView = addSavedView(nextState, trimmed);
+        persistPrefs({
+          visible: withView.visible,
+          filters: withView.filters,
+          localViews: withView.views,
+        });
         message.success(t("listViews.saved"));
         return;
       }
@@ -126,13 +183,8 @@ export function useListViews(
           resource_id: resourceId,
           name: trimmed,
           visibility: "private",
-          columns: state.visible,
-          filters: state.filters,
-        });
-        const local = toLocalView(created, defaults);
-        persistLocal({
-          ...state,
-          views: [...state.views.filter((view) => view.name !== trimmed && view.id !== local.id), local],
+          columns: prefs.visible,
+          filters: prefs.filters,
         });
         queryClient.setQueryData<SavedView[]>(queryKey, (previous = []) => [
           created,
@@ -146,22 +198,38 @@ export function useListViews(
       }
     },
     [
-      defaults,
       message,
-      persistLocal,
+      persistPrefs,
+      prefs.filters,
+      prefs.localViews,
+      prefs.visible,
       provider,
       queryClient,
       queryKey,
       remote,
       resourceId,
-      state,
       t,
     ],
   );
 
   const applyView = useCallback(
-    (view: SavedListView) => persistLocal(applySavedView(state, view, defaults)),
-    [defaults, persistLocal, state],
+    (view: SavedListView) => {
+      const applied = applySavedView(
+        {
+          visible: prefs.visible,
+          filters: prefs.filters,
+          views: prefs.localViews,
+        },
+        view,
+        defaults,
+      );
+      persistPrefs({
+        visible: applied.visible,
+        filters: applied.filters,
+        localViews: prefs.localViews,
+      });
+    },
+    [defaults, persistPrefs, prefs.filters, prefs.localViews, prefs.visible],
   );
 
   const deleteView = useCallback(
@@ -170,47 +238,68 @@ export function useListViews(
         try {
           await provider.remove(id);
         } catch {
-          /* still drop local copy */
+          /* still drop cache copy */
         }
-      }
-      persistLocal({
-        ...state,
-        views: state.views.filter((view) => view.id !== id),
-      });
-      if (remote) {
         queryClient.setQueryData<SavedView[]>(queryKey, (previous = []) =>
           previous.filter((view) => view.id !== id),
         );
+        return;
       }
+      persistPrefs({
+        ...prefs,
+        localViews: prefs.localViews.filter((view) => view.id !== id),
+      });
     },
-    [persistLocal, provider, queryClient, queryKey, remote, state],
+    [persistPrefs, prefs, provider, queryClient, queryKey, remote],
   );
 
   const reset = useCallback(
-    () => persistLocal({ ...state, visible: defaults, filters: {} }),
-    [defaults, persistLocal, state],
+    () =>
+      persistPrefs({
+        ...prefs,
+        visible: defaults,
+        filters: {},
+      }),
+    [defaults, persistPrefs, prefs],
   );
 
   const toggle = useCallback(
     (columnKey: string) => {
-      const next = toggleColumn(state.visible, columnKey, defaults);
-      if (next.length) persistLocal({ ...state, visible: next });
+      const next = toggleColumn(prefs.visible, columnKey, defaults);
+      if (next.length) persistPrefs({ ...prefs, visible: next });
     },
-    [defaults, persistLocal, state],
+    [defaults, persistPrefs, prefs],
   );
 
-  return {
-    columns,
-    visible: state.visible,
-    filters: state.filters,
-    views: state.views,
-    syncing: remote && savedViews.isFetching,
-    setVisible,
-    setFilters,
-    toggle,
-    saveView,
-    applyView,
-    deleteView,
-    reset,
-  };
+  return useMemo(
+    () => ({
+      columns,
+      visible: prefs.visible,
+      filters: prefs.filters,
+      views,
+      syncing: remote && savedViews.isFetching,
+      setVisible,
+      setFilters,
+      toggle,
+      saveView,
+      applyView,
+      deleteView,
+      reset,
+    }),
+    [
+      applyView,
+      columns,
+      deleteView,
+      prefs.filters,
+      prefs.visible,
+      remote,
+      reset,
+      saveView,
+      savedViews.isFetching,
+      setFilters,
+      setVisible,
+      toggle,
+      views,
+    ],
+  );
 }

@@ -106,7 +106,7 @@ export default function OverviewPage() {
     >
       <div className="fa-ai-overview">
         {leakedSecret ? (
-          <Alert type="error" showIcon message={t("ai.secretLeak")} />
+          <Alert type="error" showIcon title={t("ai.secretLeak")} />
         ) : null}
 
         <section

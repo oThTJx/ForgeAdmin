@@ -156,16 +156,8 @@ async fn list_files(
     require_perm(&user, "storage.access")?;
     let state = &http.storage;
     let tenant = tenant_scope(&user, http.tenant_scoped)?;
-    let page = params
-        .get("page")
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(1)
-        .max(1);
-    let page_size = params
-        .get("page_size")
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(20)
-        .clamp(1, 200);
+    let page = forge_admin_runtime::parse_page_request(&params, 20, 200)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let search = params
         .get("q")
         .map(|value| value.trim().to_string())
@@ -178,15 +170,14 @@ async fn list_files(
     } else {
         Some(user.user.id.clone())
     };
-    let offset = page.saturating_sub(1).saturating_mul(page_size);
     let page_rows = state
         .store()
         .list(crate::FileListQuery {
             tenant_id: tenant.clone(),
             owner_id,
             search,
-            limit: page_size,
-            offset,
+            limit: page.page_size,
+            offset: page.offset(),
         })
         .await
         .map_err(WebError::Internal)?;
@@ -205,8 +196,8 @@ async fn list_files(
     Ok(Json(json!({
         "data": data,
         "total": total,
-        "page": page,
-        "page_size": page_size,
+        "page": page.page,
+        "pageSize": page.page_size,
         "usage_bytes": usage,
         "quota_bytes": boundary.quota_bytes_per_owner,
     })))

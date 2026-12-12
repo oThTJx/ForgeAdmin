@@ -90,7 +90,7 @@ export default function FilesPage() {
   const resource = useAsyncResource(
     adminQueryKeys.storage.files(page, pageSize, query),
     useCallback(
-      () => adminApi.files({ page, page_size: pageSize, q: query || undefined }),
+      () => adminApi.files({ page, pageSize, q: query || undefined }),
       [page, pageSize, query],
     ),
     {

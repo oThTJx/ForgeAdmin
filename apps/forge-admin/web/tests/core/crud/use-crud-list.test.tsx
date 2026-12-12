@@ -128,6 +128,47 @@ describe("useCrudList (resource-scoped)", () => {
     expect(result.current.selection).toEqual(["a"]);
   });
 
+  it("keeps pagination independent of applyQuery filter commits", async () => {
+    const { wrapper } = harness();
+    const load = vi.fn(async (input: { page: number; filters?: Record<string, unknown> }) => ({
+      rows: [{ id: `${input.page}-${input.filters?.status ?? ""}` }],
+      total: 40,
+    }));
+
+    const { result } = renderHook(
+      () =>
+        useCrudList<{ id: string }>(
+          resource,
+          { page: 1, pageSize: 20, tree: false },
+          load,
+        ),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.rows[0]?.id).toBe("1-"));
+
+    act(() => {
+      result.current.setPage(2);
+    });
+    await waitFor(() => expect(result.current.page).toBe(2));
+    const pageCalls = load.mock.calls.length;
+
+    act(() => {
+      result.current.setPage(2);
+    });
+    expect(result.current.page).toBe(2);
+    expect(load.mock.calls.length).toBe(pageCalls);
+
+    act(() => {
+      result.current.applyQuery({ filters: { status: "open" } });
+    });
+    await waitFor(() => {
+      expect(result.current.page).toBe(1);
+      expect(result.current.filters.status).toBe("open");
+      expect(result.current.rows[0]?.id).toBe("1-open");
+    });
+  });
+
   it("keeps the previous page visible while the next page loads", async () => {
     const { wrapper } = harness();
     let finishSecond!: (value: {

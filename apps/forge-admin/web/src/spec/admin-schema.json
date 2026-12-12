@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "29334c37ecb10e87",
+  "checksum": "aa646586490ef733",
   "resources": [
     {
       "id": "activities",
@@ -2899,6 +2899,7 @@
     },
     {
       "id": "messaging.templates",
+      "route_prefix": "/admin/templates",
       "version": 1,
       "owner_id": "forge.module.messaging",
       "labels": null,

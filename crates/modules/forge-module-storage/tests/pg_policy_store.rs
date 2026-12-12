@@ -18,7 +18,9 @@ async fn open_store() -> PgUploadPolicyStore {
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let store = PgUploadPolicyStore::new(db);
-    store.ensure_schema().await.expect("policy schema");
+    // Prefer migration-applied schema; seed is idempotent for empty baselines.
+    let _ = store.ensure_schema().await;
+    store.ensure_seeded().await.expect("policy seed");
     store
 }
 

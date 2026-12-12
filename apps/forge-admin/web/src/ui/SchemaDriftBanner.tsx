@@ -14,7 +14,7 @@ export function SchemaDriftBanner() {
       showIcon
       banner
       className="fa-schema-drift-banner"
-      message={t("schema.driftTitle")}
+      title={t("schema.driftTitle")}
       description={
         <Space orientation="vertical" size={4}>
           <Typography.Text>

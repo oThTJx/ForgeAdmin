@@ -32,7 +32,7 @@ export function LockScreen() {
             type="error"
             showIcon
             closable
-            message={error}
+            title={error}
             style={{ marginBottom: 16 }}
             onClose={() => setError(null)}
           />

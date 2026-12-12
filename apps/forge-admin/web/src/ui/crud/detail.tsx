@@ -125,7 +125,7 @@ export function CrudDetailDrawer({
               {audit.length ? (
                 <Timeline
                   items={audit.map((entry) => ({
-                    children: (
+                    content: (
                       <Space orientation="vertical" size={2}>
                         <span>
                           <Tag color="processing">{entry.action}</Tag>

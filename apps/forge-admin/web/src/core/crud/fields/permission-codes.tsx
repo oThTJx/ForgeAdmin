@@ -88,12 +88,25 @@ export function PermissionCodesField(props: {
 
   const allKeys = useMemo(() => rows.map((row) => row.id), [rows]);
   const filteredKeys = useMemo(() => filtered.map((row) => row.id), [filtered]);
-  const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const searching = deferredKeyword.trim().length > 0;
+  const autoExpandedKeys = searching ? filteredKeys : allKeys;
+  const [expandedKeys, setExpandedKeys] = useState<Key[] | null>(null);
 
+  // Re-seed only when search mode / key set content changes — never when the
+  // array identity churns. Combined with motion={false}, this avoids the
+  // @rc-component/tree NodeList onVisibleChange → onMotionEnd update loop.
   useEffect(() => {
-    setExpandedKeys(searching ? filteredKeys : allKeys);
-  }, [allKeys, filteredKeys, searching]);
+    setExpandedKeys((previous) => {
+      if (
+        previous &&
+        previous.length === autoExpandedKeys.length &&
+        previous.every((key, index) => key === autoExpandedKeys[index])
+      ) {
+        return previous;
+      }
+      return autoExpandedKeys;
+    });
+  }, [autoExpandedKeys]);
 
   return (
     <div className="fa-perm-tree">
@@ -130,7 +143,10 @@ export function PermissionCodesField(props: {
         <Tree
           checkable
           selectable={false}
-          expandedKeys={expandedKeys}
+          // antd defaults to collapse motion; `false` is kept (`??`), `null` is not.
+          // Motion + bulk expand triggers NodeList max-update-depth (TabErrorBoundary).
+          motion={false}
+          expandedKeys={expandedKeys ?? autoExpandedKeys}
           onExpand={(keys) => setExpandedKeys(keys)}
           treeData={treeData}
           checkedKeys={checked}

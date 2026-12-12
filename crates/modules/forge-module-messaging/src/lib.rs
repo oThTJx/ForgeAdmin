@@ -396,8 +396,13 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
 }
 
 pub fn templates_resource_definition() -> AdminResourceSpec {
+    // Keep the leaf path `/admin/templates` so the Admin web derive (leaf slug)
+    // and the host CRUD mount agree. Default `admin_route_prefix` would be
+    // `/admin/messaging.templates`, which the UI never calls — list 404s and
+    // the tab looks like it "exits".
     AdminResourceSpec::new(TEMPLATES_RESOURCE_ID, "messaging.template.read")
         .owner(MODULE_ID)
+        .route_prefix("/admin/templates")
         .entries(["admin"])
         .optimistic_lock("version")
         .require_audit()

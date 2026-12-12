@@ -92,7 +92,7 @@ export function RouteResolvePreview({ routeKey }: Props) {
             type={failure.kind === "credential_cooldown" ? "warning" : "error"}
             showIcon
             data-testid={`resolve-failure-${failure.kind}`}
-            message={
+            title={
               failure.kind === "capability"
                 ? t("ai.resolveCapabilityFail")
                 : failure.kind === "credential_cooldown"
