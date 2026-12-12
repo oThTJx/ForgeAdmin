@@ -95,6 +95,13 @@ pub struct FilePage {
     pub total: u64,
 }
 
+/// Result of a one-shot intent completion; `AlreadyCompleted` is not an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompleteOutcome {
+    Completed,
+    AlreadyCompleted,
+}
+
 pub type FileResult<T> = Result<T, String>;
 pub type FileFuture<'a, T> = Pin<Box<dyn Future<Output = FileResult<T>> + Send + 'a>>;
 
@@ -126,10 +133,14 @@ pub trait FileStore: Send + Sync {
         id: String,
         record: FileRecord,
         quota_bytes_per_owner: u64,
-    ) -> FileFuture<'_, ()>;
+    ) -> FileFuture<'_, CompleteOutcome>;
 
     /// Sum of active file sizes for an owner within a tenant (quota accounting).
-    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64>;
+    fn owner_usage_bytes(
+        &self,
+        tenant_id: Option<String>,
+        owner_id: String,
+    ) -> FileFuture<'_, u64>;
 
     /// Claim expired intents for cleanup without dropping the cleanup trail.
     fn claim_expired_intents(
@@ -496,7 +507,7 @@ impl FileStore for MemoryFileStore {
         id: String,
         record: FileRecord,
         quota_bytes_per_owner: u64,
-    ) -> FileFuture<'_, ()> {
+    ) -> FileFuture<'_, CompleteOutcome> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
             let idx = match guard.intents.iter().position(|i| i.id == id) {
@@ -506,7 +517,7 @@ impl FileStore for MemoryFileStore {
             if guard.intents[idx].completed_at_unix.is_some()
                 || guard.intents[idx].phase == UploadIntentPhase::Completed
             {
-                return Err(format!("upload intent already completed: {id}"));
+                return Ok(CompleteOutcome::AlreadyCompleted);
             }
             let phase = guard.intents[idx].phase;
             if !matches!(
@@ -542,11 +553,15 @@ impl FileStore for MemoryFileStore {
             guard.intents[idx].phase = UploadIntentPhase::Completed;
             guard.intents[idx].file_id = Some(record.id.clone());
             guard.files.push(record);
-            Ok(())
+            Ok(CompleteOutcome::Completed)
         })
     }
 
-    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64> {
+    fn owner_usage_bytes(
+        &self,
+        tenant_id: Option<String>,
+        owner_id: String,
+    ) -> FileFuture<'_, u64> {
         Box::pin(async move {
             let used = self
                 .inner
@@ -556,7 +571,10 @@ impl FileStore for MemoryFileStore {
                 .iter()
                 .filter(|row| {
                     row.deleted_at_unix.is_none()
-                        && row.tenant_id == tenant_id
+                        && tenant_id
+                            .as_deref()
+                            .map(|tenant| row.tenant_id == tenant)
+                            .unwrap_or(true)
                         && row.uploaded_by.as_deref() == Some(owner_id.as_str())
                 })
                 .map(|row| row.size)

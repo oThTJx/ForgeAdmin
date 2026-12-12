@@ -877,3 +877,223 @@ async fn download_supports_range_etag_and_unicode_filename() {
         .to_string();
     assert!(disposition.contains("filename*=UTF-8''"));
 }
+
+#[tokio::test]
+async fn tenant_scoped_without_tenant_attr_is_forbidden() {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions);
+    let password = service.hash_password("secret").unwrap();
+    users
+        .upsert(UserAccount {
+            id: "notenant".into(),
+            username: "notenant".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec![
+                "storage.access".into(),
+                "storage.upload".into(),
+                "storage.delete".into(),
+            ],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let session = auth.login("notenant", "secret").await.unwrap().session_id;
+    let objects = FakeObjectStore::new();
+    let metadata = MemoryFileStore::shared();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata,
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let router = storage_app_with_tenant(auth, storage, audit, true);
+
+    let list = call(&router, "GET", "/admin/files", &session, Value::Null).await;
+    assert_eq!(list.status(), StatusCode::FORBIDDEN);
+    let upload = call(
+        &router,
+        "POST",
+        "/admin/files/upload-url",
+        &session,
+        serde_json::json!({
+            "filename": "a.png",
+            "content_type": "image/png",
+            "expected_size": 1
+        }),
+    )
+    .await;
+    assert_eq!(upload.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn star_permission_can_list_across_tenants() {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions);
+    let password = service.hash_password("secret").unwrap();
+    users
+        .upsert(UserAccount {
+            id: "root".into(),
+            username: "root".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec!["*".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let session = auth.login("root", "secret").await.unwrap().session_id;
+    let objects = FakeObjectStore::new();
+    let metadata = MemoryFileStore::shared();
+    metadata
+        .insert(record_in(
+            "tenant-a",
+            "f-a",
+            "uploads/f-a.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    metadata
+        .insert(record_in(
+            "tenant-b",
+            "f-b",
+            "uploads/f-b.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata,
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let router = storage_app_with_tenant(auth, storage, audit, true);
+    let list = body_json(call(&router, "GET", "/admin/files", &session, Value::Null).await).await;
+    assert_eq!(list["total"], 2);
+}
+
+#[tokio::test]
+async fn cross_tenant_delete_is_not_found() {
+    let fx = tenant_fixture().await;
+    fx.metadata
+        .insert(record_in(
+            "tenant-b",
+            "f-b",
+            "uploads/f-b.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    let denied = call(
+        &fx.router,
+        "DELETE",
+        "/admin/files/f-b",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    let row = fx.metadata.get("f-b".into()).await.unwrap().unwrap();
+    assert!(row.deleted_at_unix.is_none());
+}
+
+#[tokio::test]
+async fn cross_tenant_complete_is_not_found() {
+    use forge_module_storage::{
+        resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, FileUploadIntent,
+        UploadDelivery, UploadIntentPhase,
+    };
+
+    let fx = tenant_fixture().await;
+    let boundary = seeded_upload_boundary();
+    let policy = seeded_upload_policies()
+        .into_iter()
+        .find(|policy| policy.key == "default")
+        .unwrap();
+    let effective = resolve_upload_policy(&boundary, &policy).unwrap();
+    fx.metadata
+        .create_upload_intent(FileUploadIntent {
+            id: "intent-b".into(),
+            object_key: "uploads/intent-b.png".into(),
+            filename: "b.png".into(),
+            content_type: "image/png".into(),
+            expected_size: 1,
+            expected_sha256: None,
+            uploaded_by: "alice".into(),
+            tenant_id: "tenant-b".into(),
+            delivery: UploadDelivery::ApiProxy,
+            file_id: None,
+            storage_provider: "local".into(),
+            storage_fingerprint: "local:test".into(),
+            expires_at_unix: 4_000_000_000,
+            completed_at_unix: None,
+            cleanup_attempted_at_unix: None,
+            cleanup_error: None,
+            policy: effective,
+            phase: UploadIntentPhase::Uploaded,
+            upload_lease_until_unix: None,
+            uploaded_at_unix: Some(2),
+        })
+        .await
+        .unwrap();
+    let denied = call(
+        &fx.router,
+        "POST",
+        "/admin/files/intent-b/complete",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn list_with_huge_page_number_is_ok() {
+    let fx = fixture().await;
+    let response = call(
+        &fx.router,
+        "GET",
+        "/admin/files?page=18446744073709551615&page_size=200",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}

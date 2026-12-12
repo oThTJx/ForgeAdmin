@@ -96,6 +96,9 @@ const ops = {
     uploadProgress: "上传中… {{percent}}%",
     cancelUpload: "取消上传",
     uploadCancelled: "已取消上传",
+    uploadTimedOut: "上传超时，请重试。",
+    uploadModeDirect: "直传：文件直接上传到对象存储。",
+    uploadModeProxy: "代理上传：文件经 Admin API 转发。",
   },
   messaging: {
     inboxTitle: "收件箱",

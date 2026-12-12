@@ -466,6 +466,46 @@ async fn declared_sha256_mismatch_deletes_object() {
 }
 
 #[tokio::test]
+async fn quota_exceeded_on_complete_deletes_uploaded_object() {
+    let fixture = fixture(100).await;
+    let mut existing = sample_record("existing", "uploads/existing.txt");
+    existing.size = 50;
+    fixture.metadata.insert(existing).await.unwrap();
+    let mut seeded = intent("q", "uploads/q.txt", 60, forge_auth::unix_now() + 600);
+    seeded.policy.quota_bytes_per_owner = 100;
+    fixture
+        .metadata
+        .create_upload_intent(seeded)
+        .await
+        .unwrap();
+    fixture
+        .objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/q.txt").unwrap(),
+            bytes: vec![b'a'; 60].into(),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .unwrap();
+    mark_uploaded(&fixture, "q").await;
+    let response = call(
+        &fixture.router,
+        "POST",
+        "/admin/files/q/complete",
+        &fixture.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(fixture
+        .objects
+        .deletes
+        .lock()
+        .unwrap()
+        .contains(&"uploads/q.txt".into()));
+}
+
+#[tokio::test]
 async fn quota_blocks_upload_intent() {
     let fixture = fixture(5).await;
     let response = call(

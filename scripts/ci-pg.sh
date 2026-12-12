@@ -21,6 +21,7 @@ cargo test -p forge-auth --features postgres -- --ignored --test-threads=1
 cargo test -p forge-data-postgres -- --ignored --test-threads=1
 cargo test -p forge-jobs --features postgres -- --ignored --test-threads=1
 cargo test -p forge-module-system --features postgres -- --ignored --test-threads=1
+cargo test -p forge-module-storage --features postgres -- --ignored --test-threads=1
 cargo test -p forge-assistant --features postgres --test pg_agent_store -- --test-threads=1
 cargo test -p forge-agent-postgres -- --ignored --test-threads=1 || \
   cargo test -p forge-agent-postgres --tests -- --test-threads=1

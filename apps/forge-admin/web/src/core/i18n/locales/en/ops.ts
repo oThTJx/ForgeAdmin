@@ -97,6 +97,9 @@ const ops = {
     uploadProgress: "Uploading… {{percent}}%",
     cancelUpload: "Cancel upload",
     uploadCancelled: "Upload cancelled",
+    uploadTimedOut: "Upload timed out. Please retry.",
+    uploadModeDirect: "Direct upload: bytes go straight to object storage.",
+    uploadModeProxy: "Proxy upload: bytes go through the Admin API.",
   },
   messaging: {
     inboxTitle: "Inbox",

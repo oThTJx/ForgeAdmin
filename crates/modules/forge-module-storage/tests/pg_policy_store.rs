@@ -1,30 +1,31 @@
 #![cfg(feature = "postgres")]
 
+//! Postgres policy-store cases are `#[ignore]` without a live DB. Run with:
+//! `FORGE_DATABASE_URL=postgres://... cargo test -p forge-module-storage --features postgres --test pg_policy_store -- --ignored`
+
 use forge_data_postgres::PgDatabase;
 use forge_module_storage::{
     BoundaryDraft, PgUploadPolicyStore, PolicyStoreError, UploadPolicyStore,
 };
 
-async fn open_store() -> Option<PgUploadPolicyStore> {
-    let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
-        eprintln!("FORGE_DATABASE_URL unset — explicit Postgres skip");
-        return None;
-    };
-    if url.trim().is_empty() {
-        eprintln!("FORGE_DATABASE_URL empty — explicit Postgres skip");
-        return None;
-    }
+fn database_url() -> Option<String> {
+    std::env::var("FORGE_DATABASE_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+}
+
+async fn open_store() -> PgUploadPolicyStore {
+    let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let store = PgUploadPolicyStore::new(db);
     store.ensure_schema().await.expect("policy schema");
-    Some(store)
+    store
 }
 
 #[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_seeded_policy_settings_roundtrip() {
-    let Some(store) = open_store().await else {
-        return;
-    };
+    let store = open_store().await;
     let boundary = store.get_boundary().await.unwrap();
     assert!(boundary.max_file_bytes > 0);
     assert!(boundary
@@ -39,10 +40,9 @@ async fn pg_seeded_policy_settings_roundtrip() {
 }
 
 #[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_stale_boundary_revision_returns_conflict_without_mutation() {
-    let Some(store) = open_store().await else {
-        return;
-    };
+    let store = open_store().await;
     let before = store.get_boundary().await.unwrap();
     let mut draft: BoundaryDraft = before.clone().into();
     draft.max_file_bytes = before.max_file_bytes.saturating_sub(1).max(1);

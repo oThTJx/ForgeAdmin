@@ -171,7 +171,7 @@ async fn enforce_quota(
     }
     let used = state
         .store()
-        .owner_usage_bytes(tenant_id.to_string(), owner_id.to_string())
+        .owner_usage_bytes(Some(tenant_id.to_string()), owner_id.to_string())
         .await
         .map_err(WebError::Internal)?;
     if used.saturating_add(additional_bytes) > quota {
@@ -232,6 +232,7 @@ async fn list_files(
     } else {
         Some(user.user.id.clone())
     };
+    let offset = page.saturating_sub(1).saturating_mul(page_size);
     let page_rows = state
         .store()
         .list(crate::FileListQuery {
@@ -239,23 +240,19 @@ async fn list_files(
             owner_id,
             search,
             limit: page_size,
-            offset: (page - 1) * page_size,
+            offset,
         })
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<Value> = page_rows
         .rows
         .into_iter()
-        .filter(|row| visible_in_tenant(row, tenant.as_deref()) && can_access(&user, row))
         .map(|row| json!(row))
         .collect();
     let total = page_rows.total;
-    let usage_tenant = tenant
-        .clone()
-        .unwrap_or_else(|| "default".into());
     let usage = state
         .store()
-        .owner_usage_bytes(usage_tenant, user.user.id.clone())
+        .owner_usage_bytes(tenant.clone(), user.user.id.clone())
         .await
         .unwrap_or(0);
     let boundary = state
@@ -463,14 +460,20 @@ async fn complete_upload(
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
-    enforce_quota(
+    if let Err(error) = enforce_quota(
         state,
         &intent.tenant_id,
         &user.user.id,
         inspected.size,
         intent.policy.quota_bytes_per_owner,
     )
-    .await?;
+    .await
+    {
+        if matches!(error, WebError::PayloadTooLarge(_)) {
+            let _ = objects.delete(&key).await;
+        }
+        return Err(error);
+    }
 
     let record = FileRecord {
         id: Uuid::new_v4().to_string(),
@@ -492,17 +495,17 @@ async fn complete_upload(
         tenant_id: intent.tenant_id.clone(),
         deleted_at_unix: None,
     };
-    if let Err(error) = state
+    let outcome = state
         .store()
         .complete_upload_intent(
             intent_id.clone(),
             record.clone(),
             intent.policy.quota_bytes_per_owner,
         )
-        .await
-    {
-        let lower = error.to_lowercase();
-        if lower.contains("already") || lower.contains("completed") {
+        .await;
+    match outcome {
+        Ok(crate::store::CompleteOutcome::Completed) => {}
+        Ok(crate::store::CompleteOutcome::AlreadyCompleted) => {
             // Another request won the race. Never delete object bytes here —
             // soft-deleted winners still own the key until purge.
             let reloaded = state
@@ -517,13 +520,25 @@ async fn complete_upload(
                         return Ok(Json(json!({ "data": existing })));
                     }
                     Some(_) => return Err(WebError::NotFound),
-                    None => return Err(WebError::Conflict(error)),
+                    None => {
+                        return Err(WebError::Conflict(
+                            "completed upload intent has no file record".into(),
+                        ))
+                    }
                 }
             }
-            return Err(WebError::Conflict(error));
+            return Err(WebError::Conflict(
+                "completed upload intent has no file record".into(),
+            ));
         }
-        let _ = objects.delete(&key).await;
-        return Err(WebError::Internal(error));
+        Err(error) => {
+            if error.to_lowercase().contains("quota") {
+                let _ = objects.delete(&key).await;
+                return Err(WebError::PayloadTooLarge(error));
+            }
+            let _ = objects.delete(&key).await;
+            return Err(WebError::Internal(error));
+        }
     }
     append_audit(
         &*audit,
@@ -758,11 +773,13 @@ async fn delete_file(
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
     let now = forge_auth::unix_now();
-    state
-        .store()
-        .mark_deleted(id.clone(), now)
-        .await
-        .map_err(WebError::Internal)?;
+    if let Err(error) = state.store().mark_deleted(id.clone(), now).await {
+        let lower = error.to_lowercase();
+        if lower.contains("not found") {
+            return Err(WebError::NotFound);
+        }
+        return Err(WebError::Internal(error));
+    }
     append_audit(
         &**audit,
         Some(&user.user.id),

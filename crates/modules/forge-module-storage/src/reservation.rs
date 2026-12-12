@@ -217,7 +217,7 @@ impl StorageState {
         }
         let used = self
             .store()
-            .owner_usage_bytes(tenant.to_string(), owner.to_string())
+            .owner_usage_bytes(Some(tenant.to_string()), owner.to_string())
             .await
             .map_err(UploadReservationError::Internal)?;
         if used.saturating_add(additional_bytes) > quota {

@@ -2,8 +2,8 @@
 #![cfg(feature = "postgres")]
 
 use crate::store::{
-    FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore, FileUploadIntent,
-    UploadDelivery, UploadIntentPhase,
+    CompleteOutcome, FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore,
+    FileUploadIntent, UploadDelivery, UploadIntentPhase,
 };
 use crate::{EffectiveUploadPolicy, FileFormat};
 use forge_data_postgres::PgDatabase;
@@ -632,7 +632,7 @@ impl FileStore for PgFileStore {
         id: String,
         record: FileRecord,
         quota_bytes_per_owner: u64,
-    ) -> FileFuture<'_, ()> {
+    ) -> FileFuture<'_, CompleteOutcome> {
         Box::pin(async move {
             let mut tx = self.db.pool().begin().await.map_err(|e| e.to_string())?;
             if quota_bytes_per_owner > 0 {
@@ -712,32 +712,40 @@ impl FileStore for PgFileStore {
                 .await
                 .map_err(|e| e.to_string())?;
                 let existing = existing.as_ref().map(intent_from_row).transpose()?;
-                let err = match existing {
+                return match existing {
                     Some(intent) if intent.completed_at_unix.is_some() => {
-                        format!("upload intent already completed: {id}")
+                        Ok(CompleteOutcome::AlreadyCompleted)
                     }
-                    Some(_) => format!("upload intent already completed: {id}"),
-                    None => format!("upload intent not found: {id}"),
+                    Some(_) => Err(format!("upload intent is not completable: {id}")),
+                    None => Err(format!("upload intent not found: {id}")),
                 };
-                return Err(err);
             }
 
             tx.commit().await.map_err(|e| e.to_string())?;
-            Ok(())
+            Ok(CompleteOutcome::Completed)
         })
     }
 
-    fn owner_usage_bytes(&self, tenant_id: String, owner_id: String) -> FileFuture<'_, u64> {
+    fn owner_usage_bytes(
+        &self,
+        tenant_id: Option<String>,
+        owner_id: String,
+    ) -> FileFuture<'_, u64> {
         Box::pin(async move {
-            let (sum,): (Option<i64>,) = sqlx::query_as(
+            let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
                 "SELECT COALESCE(SUM(size), 0) FROM forge_files
-                 WHERE uploaded_by = $1 AND tenant_id = $2 AND deleted_at_unix IS NULL",
-            )
-            .bind(&owner_id)
-            .bind(&tenant_id)
-            .fetch_one(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
+                 WHERE uploaded_by = ",
+            );
+            qb.push_bind(&owner_id);
+            qb.push(" AND deleted_at_unix IS NULL");
+            if let Some(tenant_id) = tenant_id.as_deref() {
+                qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
+            }
+            let (sum,): (Option<i64>,) = qb
+                .build_query_as()
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
             Ok(sum.unwrap_or(0) as u64)
         })
     }

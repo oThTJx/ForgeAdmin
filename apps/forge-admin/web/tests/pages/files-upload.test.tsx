@@ -32,17 +32,22 @@ vi.mock("@/runtime/forge-client", () => ({
   client: { baseUrl: "/api" },
 }));
 
+const uploadHelpers = vi.hoisted(() => ({
+  sha256Hex: vi.fn(async (): Promise<string | null> => "a".repeat(64)),
+  uploadWithProgress: vi.fn(() => ({
+    promise: Promise.resolve(),
+    abort: vi.fn(),
+  })),
+}));
+
 vi.mock("@/modules/infra/storage/upload", async () => {
   const actual = await vi.importActual<typeof import("@/modules/infra/storage/upload")>(
     "@/modules/infra/storage/upload",
   );
   return {
     ...actual,
-    sha256Hex: vi.fn(async () => "a".repeat(64)),
-    uploadWithProgress: vi.fn(() => ({
-      promise: Promise.resolve(),
-      abort: vi.fn(),
-    })),
+    sha256Hex: uploadHelpers.sha256Hex,
+    uploadWithProgress: uploadHelpers.uploadWithProgress,
   };
 });
 
@@ -314,6 +319,13 @@ describe("files page upload capabilities", () => {
   beforeEach(() => {
     cleanup();
     for (const fn of Object.values(api)) fn.mockReset();
+    uploadHelpers.sha256Hex.mockReset();
+    uploadHelpers.uploadWithProgress.mockReset();
+    uploadHelpers.sha256Hex.mockResolvedValue("a".repeat(64));
+    uploadHelpers.uploadWithProgress.mockReturnValue({
+      promise: Promise.resolve(),
+      abort: vi.fn(),
+    });
     api.files.mockResolvedValue({
       data: [],
       total: 0,
@@ -324,10 +336,11 @@ describe("files page upload capabilities", () => {
     api.createUploadUrl.mockResolvedValue({
       intent_id: "intent-1",
       delivery: "api_proxy",
+      method: "PUT",
       url: "/files/upload?token=abc",
       key: "objects/a",
       expires_at: 1,
-      headers: {},
+      headers: { "content-type": "image/jpeg" },
     });
     api.completeUpload.mockResolvedValue({
       data: {
@@ -352,6 +365,16 @@ describe("files page upload capabilities", () => {
     expect(await screen.findByText(/2 MiB/)).toBeTruthy();
     expect(screen.queryByText(/20 MB/)).toBeNull();
   });
+
+  it(
+    "shows the proxy upload hint from capabilities",
+    async () => {
+      wrap(<FilesPage />);
+      await openUploadModal();
+      expect(await screen.findByText(/Proxy upload/i)).toBeTruthy();
+    },
+    30_000,
+  );
 
   it(
     "rejects an unknown extension before creating an upload intent",
@@ -381,6 +404,120 @@ describe("files page upload capabilities", () => {
             expected_sha256: "a".repeat(64),
           }),
         ),
+      );
+    },
+    30_000,
+  );
+
+  it(
+    "omits expected_sha256 when WebCrypto is unavailable",
+    async () => {
+      uploadHelpers.sha256Hex.mockResolvedValue(null);
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() => expect(api.createUploadUrl).toHaveBeenCalled());
+      const body = api.createUploadUrl.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(body).toMatchObject({
+        filename: "photo.jpeg",
+        content_type: "image/jpeg",
+        expected_size: 1,
+      });
+      expect(body).not.toHaveProperty("expected_sha256");
+    },
+    30_000,
+  );
+
+  it(
+    "uses direct upload target headers and still completes",
+    async () => {
+      api.createUploadUrl.mockResolvedValue({
+        intent_id: "intent-direct",
+        delivery: "direct",
+        method: "PUT",
+        url: "https://cdn.example.com/objects/a?sig=1",
+        key: "objects/a",
+        expires_at: 1,
+        headers: { "content-type": "image/jpeg", "x-amz-acl": "private" },
+      });
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() => expect(uploadHelpers.uploadWithProgress).toHaveBeenCalled());
+      expect(uploadHelpers.uploadWithProgress).toHaveBeenCalledWith(
+        {
+          url: "https://cdn.example.com/objects/a?sig=1",
+          method: "PUT",
+          headers: { "content-type": "image/jpeg", "x-amz-acl": "private" },
+        },
+        expect.any(File),
+        expect.any(Function),
+      );
+      await waitFor(() =>
+        expect(api.completeUpload).toHaveBeenCalledWith("intent-direct"),
+      );
+    },
+    30_000,
+  );
+
+  it(
+    "does not complete after the XHR is aborted",
+    async () => {
+      uploadHelpers.uploadWithProgress.mockImplementation(() => ({
+        promise: new Promise<void>((_resolve, reject) => {
+          queueMicrotask(() => reject({ status: 0, aborted: true }));
+        }),
+        abort: vi.fn(),
+      }));
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() => expect(uploadHelpers.uploadWithProgress).toHaveBeenCalled());
+      await waitFor(() => expect(api.createUploadUrl).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByText(/Upload cancelled|已取消上传/i)).toBeTruthy(),
+      );
+      expect(api.completeUpload).not.toHaveBeenCalled();
+    },
+    30_000,
+  );
+
+  it(
+    "does not start the XHR when cancelled while creating the intent",
+    async () => {
+      let resolveCreate: (value: unknown) => void = () => undefined;
+      api.createUploadUrl.mockReturnValue(
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+      );
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() => expect(api.createUploadUrl).toHaveBeenCalled());
+      const cancelButtons = screen.getAllByRole("button", {
+        name: /Cancel upload/i,
+      });
+      fireEvent.click(cancelButtons[cancelButtons.length - 1]!);
+      resolveCreate({
+        intent_id: "intent-cancel",
+        delivery: "api_proxy",
+        method: "PUT",
+        url: "/files/upload?token=x",
+        key: "objects/a",
+        expires_at: 1,
+        headers: {},
+      });
+      await waitFor(() =>
+        expect(uploadHelpers.uploadWithProgress).not.toHaveBeenCalled(),
+      );
+      expect(api.completeUpload).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(screen.getByText(/Upload cancelled|已取消上传/i)).toBeTruthy(),
       );
     },
     30_000,

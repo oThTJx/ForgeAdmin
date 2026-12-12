@@ -297,3 +297,26 @@ async fn memory_object_store_reads_a_byte_range() {
     }
     assert_eq!(out, b"234");
 }
+
+#[tokio::test]
+async fn local_object_store_reads_a_byte_range() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = LocalObjectStore::new(dir.path().to_path_buf()).expect("local store");
+    let key = ObjectKey::new("range.bin").unwrap();
+    store
+        .put(PutObject {
+            key: key.clone(),
+            bytes: Bytes::from_static(b"0123456789"),
+            content_type: "application/octet-stream".into(),
+        })
+        .await
+        .unwrap();
+    let mut read = store.open_range(&key, 2, 4).await.unwrap();
+    assert_eq!(read.metadata.size, 3);
+    assert_eq!(read.metadata.content_type, "application/octet-stream");
+    let mut out = Vec::new();
+    while let Some(chunk) = read.body.next().await {
+        out.extend_from_slice(&chunk.unwrap());
+    }
+    assert_eq!(out, b"234");
+}

@@ -47,14 +47,14 @@ async fn owner_usage_counts_only_own_files() {
     store.insert(record("2", "bob", 50)).await.unwrap();
     assert_eq!(
         store
-            .owner_usage_bytes("default".into(), "alice".into())
+            .owner_usage_bytes(Some("default".into()), "alice".into())
             .await
             .unwrap(),
         10
     );
     assert_eq!(
         store
-            .owner_usage_bytes("default".into(), "bob".into())
+            .owner_usage_bytes(Some("default".into()), "bob".into())
             .await
             .unwrap(),
         50

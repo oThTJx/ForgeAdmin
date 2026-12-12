@@ -1,13 +1,14 @@
 //! Upload-intent metadata store coverage (Plan 06 Task 2).
 //!
-//! Postgres cases soft-skip without `FORGE_DATABASE_URL` when built with `--features postgres`.
+//! Postgres cases are `#[ignore]` without a live DB. Run with:
+//! `FORGE_DATABASE_URL=postgres://... cargo test -p forge-module-storage --features postgres -- --ignored`
 
 mod support;
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
-    EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, FileStore, FileUploadIntent,
-    MemoryFileStore, UploadIntentPhase,
+    CompleteOutcome, EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, FileStore,
+    FileUploadIntent, MemoryFileStore, UploadIntentPhase,
 };
 use image::{DynamicImage, ImageFormat};
 use std::io::Cursor;
@@ -178,6 +179,43 @@ async fn memory_soft_delete_excludes_from_list() {
 }
 
 #[tokio::test]
+async fn memory_owner_usage_excludes_soft_deleted() {
+    let store = MemoryFileStore::new();
+    store
+        .insert(record_with("live", "default", "alice", "live.png"))
+        .await
+        .unwrap();
+    store
+        .insert(record_with("gone", "default", "alice", "gone.png"))
+        .await
+        .unwrap();
+    store.mark_deleted("gone".into(), 10).await.unwrap();
+    let used = store
+        .owner_usage_bytes(Some("default".into()), "alice".into())
+        .await
+        .unwrap();
+    assert_eq!(used, sample_record("live", "alice", "uploads/live.bin").size);
+}
+
+#[tokio::test]
+async fn memory_owner_usage_without_tenant_sums_all_tenants() {
+    let store = MemoryFileStore::new();
+    store
+        .insert(record_with("a", "tenant-a", "alice", "a.png"))
+        .await
+        .unwrap();
+    store
+        .insert(record_with("b", "tenant-b", "alice", "b.png"))
+        .await
+        .unwrap();
+    let used = store
+        .owner_usage_bytes(None, "alice".into())
+        .await
+        .unwrap();
+    assert_eq!(used, 24);
+}
+
+#[tokio::test]
 async fn memory_create_get_preserves_ownership_fields() {
     let store = MemoryFileStore::new();
     let intent = sample_intent("intent-1", "alice");
@@ -293,14 +331,11 @@ async fn memory_complete_is_one_time() {
             .stored_name,
         intent.object_key
     );
-    let err = store
+    let outcome = store
         .complete_upload_intent("intent-2".into(), record, 0)
         .await
-        .expect_err("already completed");
-    assert!(
-        err.to_lowercase().contains("already") || err.to_lowercase().contains("completed"),
-        "unexpected error: {err}"
-    );
+        .expect("idempotent completion");
+    assert_eq!(outcome, CompleteOutcome::AlreadyCompleted);
 }
 
 #[tokio::test]
@@ -339,19 +374,18 @@ mod postgres {
         format!("{ms}-{n}")
     }
 
-    async fn open_store() -> Option<PgFileStore> {
-        let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
-            eprintln!("FORGE_DATABASE_URL unset — explicit Postgres skip");
-            return None;
-        };
-        if url.trim().is_empty() {
-            eprintln!("FORGE_DATABASE_URL empty — explicit Postgres skip");
-            return None;
-        }
+    fn database_url() -> Option<String> {
+        std::env::var("FORGE_DATABASE_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty())
+    }
+
+    async fn open_store() -> PgFileStore {
+        let url = database_url().expect("FORGE_DATABASE_URL");
         let db = PgDatabase::connect(&url).await.expect("connect");
         let store = PgFileStore::new(db);
         store.ensure_schema().await.expect("schema");
-        Some(store)
+        store
     }
 
     async fn mark_uploaded(store: &PgFileStore, intent_id: &str) {
@@ -367,10 +401,9 @@ mod postgres {
     }
 
     #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
     async fn pg_create_get_complete_roundtrip() {
-        let Some(store) = open_store().await else {
-            return;
-        };
+        let store = open_store().await;
         let suffix = unique_suffix();
         let intent_id = format!("intent-{suffix}");
         let file_id = format!("file-{suffix}");
@@ -406,10 +439,9 @@ mod postgres {
     }
 
     #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
     async fn pg_claim_expired_intents_uses_retry_lease() {
-        let Some(store) = open_store().await else {
-            return;
-        };
+        let store = open_store().await;
         let suffix = unique_suffix();
         let expired_id = format!("intent-expired-{suffix}");
         let mut expired = sample_intent(&expired_id, "frank");
@@ -427,10 +459,9 @@ mod postgres {
     }
 
     #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
     async fn pg_complete_rolls_back_when_file_insert_conflicts() {
-        let Some(store) = open_store().await else {
-            return;
-        };
+        let store = open_store().await;
         let suffix = unique_suffix();
         let intent_id = format!("intent-conflict-{suffix}");
         let file_id = format!("file-conflict-{suffix}");
@@ -472,10 +503,9 @@ mod postgres {
     }
 
     #[tokio::test]
+    #[ignore = "requires FORGE_DATABASE_URL"]
     async fn pg_complete_enforces_quota_inside_transaction() {
-        let Some(store) = open_store().await else {
-            return;
-        };
+        let store = open_store().await;
         let suffix = unique_suffix();
         let owner = format!("quota-{suffix}");
         store

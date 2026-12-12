@@ -18,6 +18,7 @@ use forge_module_task::{
     SharedJobAdmin, RETENTION_JOB_NAME, RUN_RETENTION_JOB_NAME,
 };
 use std::sync::Arc;
+use std::time::Duration;
 
 pub struct JobsBundle {
     pub job_admin: SharedJobAdmin,
@@ -225,13 +226,15 @@ pub async fn build(
         handlers.entries.push(JobHandlerEntry {
             definition: JobDefinition::new(REAP_INTENTS_JOB)
                 .permission("storage.delete")
-                .retryable(false),
+                .retryable(true)
+                .timeout(Duration::from_secs(600)),
             handler: Arc::new(ReapUploadIntentsJob::new(storage.clone(), audit.clone())),
         });
         handlers.entries.push(JobHandlerEntry {
             definition: JobDefinition::new(PURGE_DELETED_JOB)
                 .permission("storage.delete")
-                .retryable(false),
+                .retryable(true)
+                .timeout(Duration::from_secs(600)),
             handler: Arc::new(PurgeDeletedFilesJob::new(storage, audit)),
         });
         if role_plan.scheduler

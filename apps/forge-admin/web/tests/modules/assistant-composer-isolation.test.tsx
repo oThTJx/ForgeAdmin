@@ -52,6 +52,9 @@ describe("assistant composer isolation", () => {
               youLabel="You"
               systemLabel="System"
               botLabel="Bot"
+              copyLabel="Copy"
+              editLabel="Edit"
+              regenerateLabel="Regenerate"
             />
           </Harness>
           <AssistantComposer

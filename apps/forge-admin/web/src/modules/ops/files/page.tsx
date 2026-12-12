@@ -14,7 +14,8 @@ import {
 } from "@/modules/infra/storage/model";
 import type { StorageCapabilities } from "@/modules/infra/storage/types";
 import {
-  describeUploadFailure,
+  formatApiError,
+  formatUploadFailureMessage,
   sha256Hex,
   uploadWithProgress,
   type UploadFailure,
@@ -32,7 +33,7 @@ import {
   Typography,
   Upload,
 } from "antd";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
@@ -76,6 +77,15 @@ export default function FilesPage() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  const cancelledRef = useRef(false);
+  const uploadingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.();
+      abortRef.current = null;
+    };
+  }, []);
 
   const resource = useAsyncResource(
     adminQueryKeys.storage.files(page, pageSize, query),
@@ -134,7 +144,7 @@ export default function FilesPage() {
   };
 
   const upload = async () => {
-    if (!file || !capsReady) return;
+    if (uploading || !file || !capsReady) return;
     const invalid = translateValidation(validateCandidateFile(file, policy, catalog));
     if (invalid) {
       message.error(invalid);
@@ -146,16 +156,26 @@ export default function FilesPage() {
       return;
     }
     setUploading(true);
+    uploadingRef.current = true;
+    cancelledRef.current = false;
     setProgress(0);
     let delivery = "api_proxy";
     try {
       const expected_sha256 = await sha256Hex(file);
+      if (cancelledRef.current) {
+        message.info(t("files.uploadCancelled"));
+        return;
+      }
       const intent = await adminApi.createUploadUrl({
         filename: file.name,
         content_type: format.content_type,
         expected_size: file.size,
-        expected_sha256,
+        ...(expected_sha256 ? { expected_sha256 } : {}),
       });
+      if (cancelledRef.current) {
+        message.info(t("files.uploadCancelled"));
+        return;
+      }
       delivery = intent.delivery;
       const target = resolveUploadTarget(client.baseUrl, intent);
       const headers = { ...target.headers };
@@ -171,6 +191,10 @@ export default function FilesPage() {
       );
       abortRef.current = abort;
       await promise;
+      if (cancelledRef.current) {
+        message.info(t("files.uploadCancelled"));
+        return;
+      }
       await adminApi.completeUpload(intent.intent_id);
       message.success(t("common.uploaded"));
       setUploadOpen(false);
@@ -182,18 +206,13 @@ export default function FilesPage() {
         typeof failure?.status === "number" &&
         typeof failure?.aborted === "boolean"
       ) {
-        message.error(
-          t(
-            describeUploadFailure(delivery, {
-              status: failure.status,
-              aborted: failure.aborted,
-            }),
-          ),
-        );
+        message.error(formatUploadFailureMessage(delivery, failure, t));
       } else {
-        message.error((error as Error).message);
+        message.error(formatApiError(error, t));
       }
     } finally {
+      uploadingRef.current = false;
+      cancelledRef.current = false;
       abortRef.current = null;
       setUploading(false);
       setProgress(null);
@@ -390,11 +409,14 @@ export default function FilesPage() {
       <Modal
         title={t("files.uploadTitle")}
         open={uploadOpen}
-        confirmLoading={uploading}
-        okButtonProps={{ disabled: !file || !capsReady || uploading }}
+        okButtonProps={{
+          disabled: !file || !capsReady || uploading,
+          loading: uploading,
+        }}
         onOk={() => void upload()}
         onCancel={() => {
-          if (uploading) {
+          if (uploadingRef.current) {
+            cancelledRef.current = true;
             abortRef.current?.();
             return;
           }
@@ -439,6 +461,13 @@ export default function FilesPage() {
               : t("files.uploadHintUnavailable")}
           </p>
         </Upload.Dragger>
+        {capsReady ? (
+          <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
+            {capabilities.data.upload_mode === "direct"
+              ? t("files.uploadModeDirect")
+              : t("files.uploadModeProxy")}
+          </Typography.Paragraph>
+        ) : null}
         {progress != null ? (
           <div style={{ marginTop: 16 }}>
             <Progress percent={Math.round(progress * 100)} status={uploading ? "active" : undefined} />

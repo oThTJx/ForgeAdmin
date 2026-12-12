@@ -37,8 +37,8 @@ pub use routes::{
     SharedStorage, StorageHttpState,
 };
 pub use store::{
-    sha256_hex, FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore,
-    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadDelivery,
+    sha256_hex, CompleteOutcome, FileFuture, FileListQuery, FilePage, FileRecord, FileResult,
+    FileStore, FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadDelivery,
     UploadIntentPhase,
 };
 

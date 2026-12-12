@@ -23,7 +23,17 @@ pub(crate) fn parse_range(value: Option<&str>, size: u64) -> RangeRequest {
         return RangeRequest::Full;
     };
     if start_raw.is_empty() {
-        return RangeRequest::Full;
+        let Ok(suffix_len) = end_raw.parse::<u64>() else {
+            return RangeRequest::Full;
+        };
+        if size == 0 || suffix_len == 0 {
+            return RangeRequest::Unsatisfiable;
+        }
+        let start = size.saturating_sub(suffix_len);
+        return RangeRequest::Partial {
+            start,
+            end: size - 1,
+        };
     }
     let Ok(start) = start_raw.parse::<u64>() else {
         return RangeRequest::Full;
@@ -40,7 +50,7 @@ pub(crate) fn parse_range(value: Option<&str>, size: u64) -> RangeRequest {
         parsed.min(size - 1)
     };
     if start > end {
-        return RangeRequest::Unsatisfiable;
+        return RangeRequest::Full;
     }
     RangeRequest::Partial { start, end }
 }
@@ -111,12 +121,16 @@ pub(crate) fn if_none_match_hits(header: Option<&str>, etag: &str) -> bool {
     if header == "*" {
         return true;
     }
-    header.split(',').any(|candidate| candidate.trim() == etag)
+    header.split(',').any(|candidate| {
+        let candidate = candidate.trim();
+        let candidate = candidate.strip_prefix("W/").unwrap_or(candidate);
+        candidate == etag
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{attachment_disposition, parse_range, RangeRequest};
+    use super::{attachment_disposition, if_none_match_hits, parse_range, RangeRequest};
 
     #[test]
     fn range_parsing_covers_open_ended_and_invalid() {
@@ -143,5 +157,27 @@ mod tests {
             .to_string();
         assert!(value.contains("filename*=UTF-8''"));
         assert!(!value.contains('\r') && !value.contains('\n'));
+    }
+
+    #[test]
+    fn range_parsing_ignores_invalid_and_supports_suffix() {
+        assert!(matches!(
+            parse_range(Some("bytes=5-3"), 10),
+            RangeRequest::Full
+        ));
+        assert!(matches!(
+            parse_range(Some("bytes=-4"), 10),
+            RangeRequest::Partial { start: 6, end: 9 }
+        ));
+        assert!(matches!(
+            parse_range(Some("bytes=-0"), 10),
+            RangeRequest::Unsatisfiable
+        ));
+    }
+
+    #[test]
+    fn weak_etag_matches_strong_candidate() {
+        assert!(if_none_match_hits(Some("W/\"abc\""), "\"abc\""));
+        assert!(!if_none_match_hits(Some("W/\"def\""), "\"abc\""));
     }
 }
