@@ -169,13 +169,7 @@ impl IntegrationsRuntime {
         let Some(row) = self.store.get(provider_key).await? else {
             return Ok(());
         };
-        if is_legacy_ai_provider(provider_key) {
-            tracing::info!(
-                provider = %provider_key,
-                "ignoring legacy AI integrations card; use forge.module.ai"
-            );
-            return Ok(());
-        }
+
         if row.kind == "storage" {
             return self.apply_storage_provider(&row).await;
         }
@@ -229,10 +223,6 @@ impl IntegrationsRuntime {
     }
 }
 
-fn is_legacy_ai_provider(provider_key: &str) -> bool {
-    provider_key == "openai_compat" || provider_key.starts_with("ai.")
-}
-
 #[async_trait::async_trait]
 impl IntegrationApply for IntegrationsRuntime {
     async fn after_save(&self, provider_key: &str) -> Result<(), String> {
@@ -240,11 +230,6 @@ impl IntegrationApply for IntegrationsRuntime {
     }
 
     async fn probe(&self, provider_key: &str, target: Option<&str>) -> Result<(), String> {
-        if is_legacy_ai_provider(provider_key) {
-            return Err(format!(
-                "AI model credentials moved to forge.module.ai; use AI Admin (not `{provider_key}`)"
-            ));
-        }
         match provider_key {
             "smtp" => {
                 let to = target

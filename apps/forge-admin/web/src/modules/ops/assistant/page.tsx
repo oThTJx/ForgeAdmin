@@ -344,7 +344,7 @@ export default function AssistantPage() {
 
   const conversationsQuery = useQuery({
     queryKey: adminQueryKeys.assistant.conversations(),
-    queryFn: () => listAssistantConversations({ limit: 50 }),
+    queryFn: () => listAssistantConversations({ pageSize: 50 }),
   });
 
   const selectConversation = useCallback(

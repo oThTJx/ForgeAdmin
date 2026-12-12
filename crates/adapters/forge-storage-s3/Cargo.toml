@@ -10,9 +10,7 @@ publish = false
 [dependencies]
 forge-contracts = { workspace = true }
 forge-storage = { workspace = true }
-bytes = { workspace = true }
-futures-util = { workspace = true }
-opendal = { workspace = true, features = ["services-s3", "reqwest-rustls-tls"] }
+opendal = { workspace = true, features = ["services-s3", "http-transport-reqwest-rustls", "reqsign-rustcrypto"] }
 sha2 = { workspace = true }
 hex = { workspace = true }
 serde_json = { workspace = true }

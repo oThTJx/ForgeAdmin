@@ -7,7 +7,6 @@ use crate::render::render_template;
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
 use crate::templates::{validate_template, TemplateStore};
 use crate::unsubscribe::{OptoutStore, UnsubscribeSigner};
-use forge_module_messaging_api::{EmailMessage, EmailTransport};
 use axum::extract::{Path, Query, State};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -21,14 +20,15 @@ use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
     NotifyRequest, Recipient, RecipientKind,
 };
-use std::collections::HashMap;
-use std::sync::Mutex;
+use forge_module_messaging_api::{EmailMessage, EmailTransport};
 use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
 use http::{header, HeaderMap, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use uuid::Uuid;
 
 pub type SharedInbox = Arc<dyn InboxStore>;
@@ -74,20 +74,10 @@ fn user_ctx(user: &CurrentUser) -> ModuleContext {
     }
 }
 
-pub(crate) fn parse_page(params: &BTreeMap<String, String>) -> (u64, u64) {
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("start"))
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0);
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .or_else(|| params.get("pageSize"))
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(LIST_PAGE)
-        .clamp(1, 100);
-    (start, limit)
+pub(crate) fn parse_page(params: &BTreeMap<String, String>) -> Result<(u64, u64), WebError> {
+    let page = forge_admin_runtime::parse_page_request(params, LIST_PAGE, 100)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    Ok((page.offset(), page.page_size))
 }
 
 fn client_idempotency_key(
@@ -130,7 +120,7 @@ async fn list_inbox(
         let after_seq: i64 = after_raw
             .parse()
             .map_err(|_| WebError::BadRequest("after_seq must be an integer".into()))?;
-        let (_, limit) = parse_page(&params);
+        let (_, limit) = parse_page(&params)?;
         let rows = store
             .list_since(&recipient, Some(after_seq), limit as u32)
             .await
@@ -153,7 +143,7 @@ async fn list_inbox(
             "categories": categories,
         })));
     }
-    let (start, limit) = parse_page(&params);
+    let (start, limit) = parse_page(&params)?;
     let unread_only = matches!(params.get("unread").map(String::as_str), Some("1" | "true"));
     let mut filter = InboxFilter {
         unread_only,
@@ -257,7 +247,11 @@ async fn assign_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let updated = store
-        .assign(&Recipient::operator(&user.user.id), &input.ids, &Recipient::operator(input.user_id.trim()))
+        .assign(
+            &Recipient::operator(&user.user.id),
+            &input.ids,
+            &Recipient::operator(input.user_id.trim()),
+        )
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -527,7 +521,7 @@ async fn list_suppressions(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.suppression.manage")
         .or_else(|_| require_perm(&user, "messaging.campaign.read"))?;
-    let (start, limit) = parse_page(&params);
+    let (start, limit) = parse_page(&params)?;
     let (rows, total) = store.list(start, limit).await.map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows, "total": total })))
 }
@@ -626,7 +620,7 @@ async fn list_campaigns(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.read")?;
-    let (start, limit) = parse_page(&params);
+    let (start, limit) = parse_page(&params)?;
     let mut filter = CampaignListFilter::page(start, limit);
     if let Some(status) = params.get("status") {
         filter = filter.with_status(status);
@@ -684,8 +678,10 @@ async fn get_campaign(
 }
 
 fn want_plaintext_pii(user: &CurrentUser, params: &BTreeMap<String, String>) -> bool {
-    matches!(params.get("include_address").map(String::as_str), Some("1" | "true"))
-        && has_perm(user, "messaging.delivery.pii")
+    matches!(
+        params.get("include_address").map(String::as_str),
+        Some("1" | "true")
+    ) && has_perm(user, "messaging.delivery.pii")
 }
 
 fn delivery_json(row: &DeliveryRecord, plaintext: bool) -> Value {
@@ -710,7 +706,7 @@ async fn list_deliveries(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
-    let (start, limit) = parse_page(&params);
+    let (start, limit) = parse_page(&params)?;
     let mut filter = DeliveryListFilter::page(start, limit);
     if let Some(campaign_id) = params.get("campaign_id").filter(|s| !s.trim().is_empty()) {
         filter.campaign_id = Some(campaign_id.clone());
@@ -727,7 +723,10 @@ async fn list_deliveries(
         .await
         .map_err(WebError::Internal)?;
     let plaintext = want_plaintext_pii(&user, &params);
-    let data: Vec<Value> = rows.iter().map(|row| delivery_json(row, plaintext)).collect();
+    let data: Vec<Value> = rows
+        .iter()
+        .map(|row| delivery_json(row, plaintext))
+        .collect();
     Ok(Json(
         json!({ "data": data, "total": total, "stats": stats }),
     ))
@@ -1139,9 +1138,7 @@ fn operator_self_emails(user: &CurrentUser) -> Vec<String> {
     .into_iter()
     .flatten()
     {
-        if let Ok(normalized) =
-            forge_module_messaging_api::normalize_address(Channel::Email, raw)
-        {
+        if let Ok(normalized) = forge_module_messaging_api::normalize_address(Channel::Email, raw) {
             if !out.iter().any(|e| e == &normalized) {
                 out.push(normalized);
             }
@@ -1197,7 +1194,9 @@ async fn test_send_template(
     let rendered = render_template(&template, &body.variables).map_err(map_api)?;
     let subject = format!(
         "[TEST] {}",
-        rendered.subject.unwrap_or_else(|| template.template_key.clone())
+        rendered
+            .subject
+            .unwrap_or_else(|| template.template_key.clone())
     );
     email
         .send(&EmailMessage {
@@ -1349,7 +1348,13 @@ async fn unsubscribe_post(
     let now = unix_now();
     state
         .optouts
-        .put(RecipientKind::Operator, &claims.user_id, claims.channel, "unsubscribe", now)
+        .put(
+            RecipientKind::Operator,
+            &claims.user_id,
+            claims.channel,
+            "unsubscribe",
+            now,
+        )
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(

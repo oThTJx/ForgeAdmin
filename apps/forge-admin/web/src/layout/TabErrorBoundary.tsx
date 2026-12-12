@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { Button } from "antd";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

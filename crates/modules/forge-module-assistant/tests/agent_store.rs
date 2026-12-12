@@ -51,7 +51,10 @@ async fn messages_survive_reload_and_finish_clears_active_run() {
     });
     // `new` already seeds the user input message.
     assert_eq!(state.messages.len(), 2);
-    store.finish_turn(&mut t, &state).await.unwrap();
+    store
+        .commit_terminal(&mut t, &state, AssistantRunEventKind::RunFinished)
+        .await
+        .unwrap();
     assert!(t.active_run_id.is_none());
 
     let reloaded = store
@@ -138,13 +141,7 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(first);
     let msgs_after = store
-        .load_messages(
-            "u1",
-            &TenantScope::SingleTenant.scope_key(),
-            "c1",
-            0,
-            20,
-        )
+        .load_messages("u1", &TenantScope::SingleTenant.scope_key(), "c1", 0, 20)
         .await
         .unwrap()
         .len();
@@ -154,13 +151,7 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(!second);
     let msgs_again = store
-        .load_messages(
-            "u1",
-            &TenantScope::SingleTenant.scope_key(),
-            "c1",
-            0,
-            20,
-        )
+        .load_messages("u1", &TenantScope::SingleTenant.scope_key(), "c1", 0, 20)
         .await
         .unwrap()
         .len();
@@ -607,10 +598,7 @@ async fn wait_cancel_requested_stays_pending_when_idle() {
         .await
         .is_err();
     assert!(timed_out, "idle wait must stay pending");
-    store
-        .request_cancel("u1", &scope, "r-idle")
-        .await
-        .unwrap();
+    store.request_cancel("u1", &scope, "r-idle").await.unwrap();
     store
         .wait_cancel_requested("r-idle")
         .await
@@ -682,9 +670,8 @@ async fn conversation_list_rename_delete_scopes_and_paginates() {
     // Other actor / other tenant must see none.
     store.upsert_thread(thread("u2", "c-other")).await.unwrap();
     let mut other_tenant = thread("u1", "c-tenant");
-    other_tenant.tenant = TenantScope::Tenant(
-        forge_kernel::core::TenantId::new("acme").expect("tenant"),
-    );
+    other_tenant.tenant =
+        TenantScope::Tenant(forge_kernel::core::TenantId::new("acme").expect("tenant"));
     other_tenant.scope_key = other_tenant.tenant.scope_key();
     store.upsert_thread(other_tenant).await.unwrap();
 

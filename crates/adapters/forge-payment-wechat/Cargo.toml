@@ -8,7 +8,7 @@ description = "WeChat Pay API v3 adapter"
 publish = false
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+time = { workspace = true }
 forge-module-payment-api = { workspace = true }
 forge-module-integrations-api = { workspace = true }
 wxpay-rs = { workspace = true }
@@ -19,4 +19,4 @@ url = "2"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 async-trait = "0.1"
 aes-gcm = "0.11"
-base64 = "0.23"
+base64 = { workspace = true }

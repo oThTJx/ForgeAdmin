@@ -657,62 +657,51 @@ async fn publish_prompt(
     Ok(Json(json!({ "ok": true })))
 }
 
-#[derive(Debug, Deserialize)]
-struct InvocationQuery {
-    #[serde(default)]
-    route: Option<String>,
-    #[serde(default)]
-    tenant_id: Option<String>,
-    #[serde(default)]
-    status: Option<String>,
-    #[serde(default)]
-    from: Option<String>,
-    #[serde(default)]
-    to: Option<String>,
-    #[serde(default = "default_limit")]
-    limit: i64,
-    #[serde(default)]
-    offset: i64,
-}
-
-fn default_limit() -> i64 {
-    50
-}
-
 fn parse_unix_ms(raw: Option<&str>) -> Option<i64> {
-    let raw = raw?;
-    if let Ok(n) = raw.parse::<i64>() {
-        return Some(n);
-    }
-    None
+    raw?.parse::<i64>().ok()
 }
 
 async fn list_invocations(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-    Query(q): Query<InvocationQuery>,
+    Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.invocation.read")?;
+    let page = forge_admin_runtime::parse_page_request(&params, 50, 200)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let route = params.get("route").cloned();
+    let tenant_id = params.get("tenant_id").cloned();
+    let status = params.get("status").cloned();
+    let from = params.get("from").cloned();
+    let to = params.get("to").cloned();
     #[cfg(feature = "postgres")]
     {
         let items = plane
             .list_invocations(
-                q.route.as_deref(),
-                q.tenant_id.as_deref(),
-                q.status.as_deref(),
-                parse_unix_ms(q.from.as_deref()),
-                parse_unix_ms(q.to.as_deref()),
-                q.limit,
-                q.offset,
+                route.as_deref(),
+                tenant_id.as_deref(),
+                status.as_deref(),
+                parse_unix_ms(from.as_deref()),
+                parse_unix_ms(to.as_deref()),
+                page.page_size as i64,
+                page.offset() as i64,
             )
             .await
             .map_err(map_ai)?;
-        Ok(Json(json!({ "items": items })))
+        Ok(Json(json!({
+            "items": items,
+            "page": page.page,
+            "pageSize": page.page_size,
+        })))
     }
     #[cfg(not(feature = "postgres"))]
     {
-        let _ = (plane, q);
-        Ok(Json(json!({ "items": [] })))
+        let _ = (plane, route, tenant_id, status, from, to);
+        Ok(Json(json!({
+            "items": [],
+            "page": page.page,
+            "pageSize": page.page_size,
+        })))
     }
 }
 
@@ -871,17 +860,6 @@ pub fn owned_admin_paths() -> &'static [&'static str] {
         "/admin/ai/prompts",
         "/admin/ai/invocations",
         "/admin/ai/usage",
-    ]
-}
-
-/// Retired Admin paths that must not remain mounted after AI cutover.
-pub fn legacy_admin_paths() -> &'static [&'static str] {
-    &[
-        "/admin/ai/policy",
-        "/admin/ai/providers",
-        "/admin/ai/routing",
-        "/admin/ai/resolve",
-        "/admin/ai/reset",
     ]
 }
 

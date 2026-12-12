@@ -1,7 +1,7 @@
 //! Axum router assembly, OpenAPI document, URL generator.
 
 use crate::config::AppConfig;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -15,7 +15,7 @@ use forge_web_axum::{
     access_log_middleware, cors_middleware, idempotency_middleware, install_metrics,
     rate_limit_middleware, request_id_middleware, security_headers_middleware, timeout_middleware,
     CorsConfig, IdempotencyStore, Metrics, OpenApiBuilder, OpenApiInfo, RateLimitConfig,
-    RouteCatalog, TracingAccessLog, UrlGenerator,
+    RouteCatalog, TracingAccessLog,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -79,14 +79,33 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     catalog.merge(protected_catalog);
     let member_has_routes = !member_catalog.routes().is_empty();
     catalog.merge(member_catalog);
-    catalog = catalog
-        .route(http::Method::GET, "/health")
-        .route(http::Method::GET, "/ready")
-        .route(http::Method::GET, "/metrics");
+    let host_routes = [
+        (http::Method::GET, "/health"),
+        (http::Method::GET, "/ready"),
+        (http::Method::GET, "/metrics"),
+    ];
+    for (method, path) in host_routes {
+        let key = format!("{method} {path}");
+        if catalog.routes().contains_key(&key) {
+            return Err(format!(
+                "host route collides with a Module contribution: {key}"
+            ));
+        }
+        catalog = catalog.route(method, path);
+    }
     if config.expose_docs {
-        catalog = catalog
-            .route(http::Method::GET, "/docs")
-            .route(http::Method::GET, "/openapi.json");
+        for (method, path) in [
+            (http::Method::GET, "/docs"),
+            (http::Method::GET, "/openapi.json"),
+        ] {
+            let key = format!("{method} {path}");
+            if catalog.routes().contains_key(&key) {
+                return Err(format!(
+                    "host route collides with a Module contribution: {key}"
+                ));
+            }
+            catalog = catalog.route(method, path);
+        }
     }
 
     let mut openapi_docs = crate::openapi::with_product_schemas(
@@ -196,7 +215,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
 
     let mut cors = CorsConfig::default();
     if !config.member_cors_origins.is_empty() {
-        cors = cors.allow_origins(config.member_cors_origins.clone());
+        cors = cors
+            .allow_origins(config.member_cors_origins.clone())
+            .map_err(|error| format!("FORGE_MEMBER_CORS_ORIGINS: {error}"))?;
     }
     let cors = cors;
     let access_log = Arc::new(TracingAccessLog);
@@ -233,21 +254,35 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
             }
         }))
         .layer(axum::middleware::from_fn(security_headers_middleware))
-        .layer(axum::middleware::from_fn(|req, next| async move {
-            timeout_middleware(Duration::from_secs(30), req, next).await
-        }));
-
-    // Fail closed on named-route catalog / public URL shape (no request-time locator).
-    let mut urls = UrlGenerator::try_from_catalog(&catalog)
-        .map_err(|e| format!("named route URL map: {e}"))?;
-    if let Some(base) = config.public_url.as_deref() {
-        urls = urls
-            .with_base(base)
-            .map_err(|e| format!("FORGE_PUBLIC_URL: {e}"))?;
-    }
-    let _urls = urls;
+        .layer(axum::middleware::from_fn(
+            |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                if bypasses_request_timeout(&req) {
+                    next.run(req).await
+                } else {
+                    timeout_middleware(Duration::from_secs(30), req, next).await
+                }
+            },
+        ));
 
     Ok(HttpBundle { router: api })
+}
+
+/// Streaming and long-lived responses own their lifetime; a generic request
+/// deadline must not cut them at 30 seconds.
+fn bypasses_request_timeout(req: &axum::extract::Request) -> bool {
+    let path = req.uri().path();
+    if path == "/realtime/ws"
+        || path.starts_with("/mcp")
+        || path.starts_with("/files/")
+        || path.starts_with("/admin/files/")
+        || path.ends_with("/events")
+    {
+        return true;
+    }
+    req.headers()
+        .get(http::header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("text/event-stream"))
 }
 
 fn catalog_has_prefix(catalog: &RouteCatalog, prefix: &str) -> bool {
@@ -263,12 +298,12 @@ async fn openapi_handler(State(state): State<HostHttpState>) -> Json<Value> {
 
 async fn metrics_handler(
     State(state): State<HostHttpState>,
-    Query(query): Query<crate::http::MetricsQuery>,
+    headers: http::HeaderMap,
 ) -> Result<Response, forge_web_axum::WebError> {
     if let Some(expected) = &state.metrics_token {
-        if query.token.as_deref() != Some(expected.as_str()) {
+        if crate::http::bearer_token(&headers) != Some(expected.as_str()) {
             return Err(forge_web_axum::WebError::Unauthorized(
-                "metrics token required".into(),
+                "metrics bearer token required".into(),
             ));
         }
     }

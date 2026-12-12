@@ -1,7 +1,7 @@
 //! Task 25: opportunity title/stage contract + customer relation filters.
 
 use forge_admin_runtime::{
-    parse_refine_query, validate_create_record, AdminError, AdminPrincipal, AdminRuntime,
+    parse_list_query, validate_create_record, AdminError, AdminPrincipal, AdminRuntime,
     CompiledFieldValidator, MemoryKvProvider, PermissionPolicy, Record, RecordId,
 };
 use forge_data::MemoryDatabase;
@@ -196,11 +196,13 @@ async fn relation_filter_isolates_by_customer_id() {
         .unwrap();
 
     let mut params = BTreeMap::new();
-    params.insert("customer_id".into(), "c-a".into());
+    params.insert("filters[0][field]".into(), "customer_id".into());
+    params.insert("filters[0][operator]".into(), "eq".into());
+    params.insert("filters[0][value]".into(), "c-a".into());
     let page = runtime
         .list_request(
             &principal,
-            parse_refine_query("contacts", &params).expect("parse"),
+            parse_list_query("contacts", &params).expect("parse"),
         )
         .await
         .unwrap();

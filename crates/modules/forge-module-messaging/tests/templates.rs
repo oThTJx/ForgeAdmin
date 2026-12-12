@@ -88,10 +88,7 @@ fn missing_and_oversize_fail() {
 #[test]
 fn seeds_cover_intents() {
     let s = seed_templates();
-    assert_eq!(
-        s.iter().filter(|t| t.channel == Channel::Email).count(),
-        6
-    );
+    assert_eq!(s.iter().filter(|t| t.channel == Channel::Email).count(), 6);
     assert!(s
         .iter()
         .any(|t| t.channel == Channel::Sms && t.intent == MessageIntent::Marketing));
@@ -145,7 +142,7 @@ async fn fanout_stores_rendered_payload() {
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(TemplateService::seeded_memory()),
-            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
+        template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     }));
     let key = IdempotencyKey::new("template-fanout-key-0001").unwrap();
@@ -163,8 +160,8 @@ async fn fanout_stores_rendered_payload() {
                 category: Some(MessageCategory::Ops),
                 locale: None,
                 draft_id: None,
-            sms_template_key: None,
-            sms_params: Default::default(),
+                sms_template_key: None,
+                sms_params: Default::default(),
             },
         )
         .await

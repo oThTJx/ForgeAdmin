@@ -52,7 +52,11 @@ pub struct S3Config {
 }
 
 impl S3Config {
-    fn validate_endpoint(endpoint: &str, allow_http: bool, label: &str) -> Result<(), ObjectStoreError> {
+    fn validate_endpoint(
+        endpoint: &str,
+        allow_http: bool,
+        label: &str,
+    ) -> Result<(), ObjectStoreError> {
         let endpoint = endpoint.trim();
         if endpoint.is_empty() {
             return Err(ObjectStoreError::Invalid(format!(
@@ -157,7 +161,7 @@ fn build_operator(config: &S3Config, endpoint: Option<&str>) -> Result<Operator,
             builder = builder.external_id(external_id);
         }
     }
-    Ok(Operator::new(builder).map_err(map_opendal_error)?.finish())
+    Operator::new(builder).map_err(map_opendal_error)
 }
 
 pub struct S3ObjectStore {

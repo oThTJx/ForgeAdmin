@@ -40,10 +40,7 @@ pub fn classify_provider_error(code: &str) -> RetryClass {
 
 /// Force [`RetryClass::OutcomeUnknown`] for post-send timeouts without an
 /// idempotency key (unsafe to retry).
-pub fn classify_with_idempotency(
-    code: &str,
-    idempotency_key: Option<&str>,
-) -> RetryClass {
+pub fn classify_with_idempotency(code: &str, idempotency_key: Option<&str>) -> RetryClass {
     let class = classify_provider_error(code);
     if code == error_codes::AI_DEADLINE_EXCEEDED && idempotency_key.is_none() {
         return RetryClass::OutcomeUnknown;

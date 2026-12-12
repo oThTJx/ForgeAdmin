@@ -168,9 +168,7 @@ impl MessageCategory {
     pub fn intent(self) -> MessageIntent {
         match self {
             Self::Announce => MessageIntent::Marketing,
-            Self::System | Self::Security | Self::Ops | Self::Biz => {
-                MessageIntent::Transactional
-            }
+            Self::System | Self::Security | Self::Ops | Self::Biz => MessageIntent::Transactional,
         }
     }
 }
@@ -328,7 +326,10 @@ impl SendErrorClass {
 
     /// Terminal classes never auto-retry.
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Permanent | Self::Disabled | Self::UnknownOutcome)
+        matches!(
+            self,
+            Self::Permanent | Self::Disabled | Self::UnknownOutcome
+        )
     }
 }
 
@@ -453,10 +454,7 @@ impl SmsMessage {
 
 pub trait SmsTransport: Send + Sync {
     fn sender(&self) -> SenderInfo;
-    fn send_message<'a>(
-        &'a self,
-        message: &'a SmsMessage,
-    ) -> SendFuture<'a, DeliveryReceipt>;
+    fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt>;
 }
 
 /// Declared opt-out mechanism for a marketing SMS template.
@@ -649,7 +647,6 @@ impl NotifyRequest {
         self.source_module = Some(module_id.into());
         self
     }
-
 }
 
 /// Notify one recipient in **any** identity space.

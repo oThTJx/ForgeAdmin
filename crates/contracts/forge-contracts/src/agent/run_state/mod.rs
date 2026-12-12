@@ -553,7 +553,7 @@ impl AgentRunState {
                 "approval expired".into(),
             ));
         }
-        // Refresh frozen contract at decision time if still empty (legacy rows).
+        // Rows persisted before the contract hash was frozen get it at decision time.
         if entry.schema_hash.is_empty() {
             entry.schema_hash = call.schema_hash.clone();
         }

@@ -52,7 +52,7 @@ function clampPercent(value: number): number {
 export default function DashboardPage() {
   const { t, i18n } = useTranslation();
   const { openTab } = useTabs();
-  const { data: identity } = useIdentity<{ name?: string; id?: string }>();
+  const { data: identity } = useIdentity();
   const locale = i18n.language as "zh-CN" | "en-US";
   const dashboardQuery = useQuery({
     queryKey: adminQueryKeys.dashboard.stats(),
@@ -161,8 +161,8 @@ export default function DashboardPage() {
     day: "numeric",
     year: "numeric",
   }).format(new Date());
-  const greeting = identity?.name
-    ? t("dashboard.welcome", { name: identity.name })
+  const greeting = identity?.displayName
+    ? t("dashboard.welcome", { name: identity.displayName })
     : t("dashboard.welcomeBack");
   const systemLabel =
     dbOk === false

@@ -1,10 +1,10 @@
-//! Refine / simple-rest query string parsing into an unsecured request.
+//! Canonical list query string parsing into an unsecured request.
 
 use forge_data::{FilterExpr, FilterOperator, Pagination, SortDirection, SortSpec, Value};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-/// Errors from parsing untrusted Refine-style query parameters.
+/// Errors from parsing untrusted list query parameters.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum QueryParseError {
     #[error("unknown filter operator: {0}")]
@@ -13,8 +13,60 @@ pub enum QueryParseError {
     InvalidIndex(String),
     #[error("invalid filter value: {0}")]
     InvalidValue(String),
-    #[error("conflicting pagination modes in query")]
-    ConflictingPagination,
+    #[error("unsupported list query parameter: {0}")]
+    UnsupportedParameter(String),
+    #[error("invalid pagination page size")]
+    InvalidPageSize,
+}
+
+/// Canonical page request shared by CRUD and custom list endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageRequest {
+    pub page: u64,
+    pub page_size: u64,
+}
+
+impl PageRequest {
+    pub fn offset(self) -> u64 {
+        self.page.saturating_sub(1).saturating_mul(self.page_size)
+    }
+}
+
+pub const PAGE_PARAM: &str = "pagination[page]";
+pub const PAGE_SIZE_PARAM: &str = "pagination[pageSize]";
+
+const LEGACY_PAGE_KEYS: &[&str] = &["_start", "_end", "_limit", "offset", "limit", "start"];
+const LEGACY_SORT_KEYS: &[&str] = &["_sort", "_order", "sort", "order"];
+
+/// Reject legacy pagination and sort aliases (canonical keys only).
+pub fn reject_legacy_list_aliases(
+    params: &BTreeMap<String, String>,
+) -> Result<(), QueryParseError> {
+    for key in LEGACY_PAGE_KEYS.iter().chain(LEGACY_SORT_KEYS.iter()) {
+        if params.contains_key(*key) {
+            return Err(QueryParseError::UnsupportedParameter((*key).to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Parse canonical `pagination[page]` / `pagination[pageSize]`.
+pub fn parse_page_request(
+    params: &BTreeMap<String, String>,
+    default_page_size: u64,
+    max_page_size: u64,
+) -> Result<PageRequest, QueryParseError> {
+    reject_legacy_list_aliases(params)?;
+    let default_page_size = default_page_size.clamp(1, max_page_size.max(1));
+    let page = parse_u64_opt(params.get(PAGE_PARAM))?.unwrap_or(1).max(1);
+    let page_size = parse_u64_opt(params.get(PAGE_SIZE_PARAM))?.unwrap_or(default_page_size);
+    if page_size == 0 {
+        return Err(QueryParseError::InvalidPageSize);
+    }
+    Ok(PageRequest {
+        page,
+        page_size: page_size.min(max_page_size.max(1)),
+    })
 }
 
 /// Parsed but not yet authorized list request.
@@ -84,68 +136,54 @@ impl UnsecuredQueryRequest {
     }
 }
 
-/// Parse Refine nested filters / sorters / pagination plus legacy simple-rest keys.
-pub fn parse_refine_query(
+/// Parse the canonical list query:
+/// `pagination[page]`, `pagination[pageSize]`, `sorters[i][field|order]`,
+/// `filters[i][field|operator|value]`, and `q`.
+pub fn parse_list_query(
     resource_id: &str,
     params: &BTreeMap<String, String>,
 ) -> Result<UnsecuredQueryRequest, QueryParseError> {
+    reject_unknown_parameters(params)?;
+    reject_legacy_list_aliases(params)?;
+
     let nested_filters = collect_indexed(params, "filters")?;
     let nested_sorters = collect_indexed(params, "sorters")?;
 
-    // Conflicting: nested page pagination together with legacy _start/_end/offset/limit.
-    let has_page_pagination =
-        params.contains_key("pagination[page]") || params.contains_key("pagination[pageSize]");
-    let has_range_pagination = ["_start", "_end", "offset", "limit", "_limit"]
-        .iter()
-        .any(|k| params.contains_key(*k));
-    if has_page_pagination && has_range_pagination {
-        return Err(QueryParseError::ConflictingPagination);
-    }
-
     let mut filters = Vec::new();
-    if !nested_filters.is_empty() {
-        for (_idx, fields) in nested_filters {
-            filters.push(parse_nested_filter(&fields)?);
-        }
-    } else {
-        filters.extend(parse_flat_filters(params)?);
+    for (_idx, fields) in nested_filters {
+        filters.push(parse_nested_filter(&fields)?);
     }
 
     let mut sorts = Vec::new();
-    if !nested_sorters.is_empty() {
-        for (_idx, fields) in nested_sorters {
-            let field = fields
-                .get("field")
-                .cloned()
-                .ok_or_else(|| QueryParseError::InvalidValue("sorters missing field".into()))?;
-            let direction = match fields.get("order").map(|s| s.as_str()).unwrap_or("asc") {
-                "desc" | "DESC" | "Desc" => SortDirection::Desc,
-                "asc" | "ASC" | "Asc" => SortDirection::Asc,
-                other => {
-                    return Err(QueryParseError::InvalidValue(format!(
-                        "invalid sorter order: {other}"
-                    )))
-                }
-            };
-            sorts.push(SortSpec { field, direction });
-        }
-    } else if let Some(field) = params.get("_sort").or_else(|| params.get("sort")) {
-        let direction = params
-            .get("_order")
-            .or_else(|| params.get("order"))
-            .map(|s| s.eq_ignore_ascii_case("desc"))
-            .unwrap_or(false);
-        sorts.push(SortSpec {
-            field: field.clone(),
-            direction: if direction {
-                SortDirection::Desc
-            } else {
-                SortDirection::Asc
-            },
-        });
+    for (_idx, fields) in nested_sorters {
+        let field = fields
+            .get("field")
+            .cloned()
+            .ok_or_else(|| QueryParseError::InvalidValue("sorters missing field".into()))?;
+        let direction = match fields.get("order").map(|s| s.as_str()).unwrap_or("asc") {
+            "desc" | "DESC" | "Desc" => SortDirection::Desc,
+            "asc" | "ASC" | "Asc" => SortDirection::Asc,
+            other => {
+                return Err(QueryParseError::InvalidValue(format!(
+                    "invalid sorter order: {other}"
+                )))
+            }
+        };
+        sorts.push(SortSpec { field, direction });
     }
 
-    let pagination = parse_pagination(params)?;
+    let pagination = if params.contains_key(PAGE_PARAM) || params.contains_key(PAGE_SIZE_PARAM) {
+        Some(
+            parse_page_request(params, 20, crate::MAX_LIST_PAGE_SIZE).map(|page| {
+                Pagination::Offset {
+                    start: page.offset(),
+                    limit: page.page_size,
+                }
+            })?,
+        )
+    } else {
+        None
+    };
 
     let search = params
         .get("q")
@@ -160,86 +198,6 @@ pub fn parse_refine_query(
         pagination,
         search,
     })
-}
-
-fn parse_pagination(
-    params: &BTreeMap<String, String>,
-) -> Result<Option<Pagination>, QueryParseError> {
-    if params.contains_key("pagination[page]") || params.contains_key("pagination[pageSize]") {
-        let page = parse_u64_opt(params.get("pagination[page]"))?
-            .unwrap_or(1)
-            .max(1);
-        let page_size = parse_u64_opt(params.get("pagination[pageSize]"))?.unwrap_or(10);
-        let start = page.saturating_sub(1).saturating_mul(page_size);
-        return Ok(Some(Pagination::Offset {
-            start,
-            limit: page_size,
-        }));
-    }
-
-    let start = parse_u64_opt(params.get("_start").or_else(|| params.get("offset")))?;
-    let end = parse_u64_opt(params.get("_end"))?;
-    let limit = parse_u64_opt(params.get("_limit").or_else(|| params.get("limit")))?;
-
-    let limit = match (start, end, limit) {
-        (Some(s), Some(e), _) if e >= s => Some(e - s),
-        (_, _, Some(l)) => Some(l),
-        (Some(_), None, None) => None,
-        _ => limit,
-    };
-
-    if start.is_none() && limit.is_none() {
-        return Ok(None);
-    }
-
-    Ok(Some(Pagination::Offset {
-        start: start.unwrap_or(0),
-        limit: limit.unwrap_or(0),
-    }))
-}
-
-fn parse_flat_filters(
-    params: &BTreeMap<String, String>,
-) -> Result<Vec<FilterExpr>, QueryParseError> {
-    const RESERVED: &[&str] = &[
-        "_start",
-        "_end",
-        "_limit",
-        "_sort",
-        "_order",
-        "offset",
-        "limit",
-        "sort",
-        "order",
-        "q",
-        "pagination[page]",
-        "pagination[pageSize]",
-    ];
-
-    let mut out = Vec::new();
-    for (k, v) in params {
-        if RESERVED.iter().any(|r| r == k) {
-            continue;
-        }
-        if k.starts_with("filters[") || k.starts_with("sorters[") || k.starts_with("pagination[") {
-            continue;
-        }
-        if let Some(field) = k.strip_suffix("_contains") {
-            if field.is_empty() {
-                return Err(QueryParseError::InvalidValue(
-                    "empty field for _contains".into(),
-                ));
-            }
-            out.push(FilterExpr::contains(field, v.clone()));
-        } else {
-            out.push(FilterExpr::compare(
-                k.clone(),
-                FilterOperator::Eq,
-                Value::String(v.clone()),
-            ));
-        }
-    }
-    Ok(out)
 }
 
 fn parse_nested_filter(fields: &BTreeMap<String, String>) -> Result<FilterExpr, QueryParseError> {
@@ -359,6 +317,20 @@ fn parse_u64_opt(raw: Option<&String>) -> Result<Option<u64>, QueryParseError> {
     }
 }
 
+fn reject_unknown_parameters(params: &BTreeMap<String, String>) -> Result<(), QueryParseError> {
+    for key in params.keys() {
+        let allowed = key == "q"
+            || key == PAGE_PARAM
+            || key == PAGE_SIZE_PARAM
+            || key.starts_with("filters[")
+            || key.starts_with("sorters[");
+        if !allowed {
+            return Err(QueryParseError::UnsupportedParameter(key.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// Collect `prefix[i][field]=value` into ordered index → field map.
 fn collect_indexed(
     params: &BTreeMap<String, String>,
@@ -398,7 +370,7 @@ mod tests {
     #[test]
     fn keyword_search_survives_the_provider_bridge() {
         let params = BTreeMap::from([("q".to_string(), "alice".to_string())]);
-        let parsed = parse_refine_query("users", &params).expect("query");
+        let parsed = parse_list_query("users", &params).expect("query");
         let query = parsed.into_user_query();
         assert_eq!(query.search.as_deref(), Some("alice"));
     }

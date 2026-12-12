@@ -93,7 +93,7 @@ export default function KbPage() {
         </Button>
       }
     >
-      <Space direction="vertical" size="large" style={{ width: "100%" }}>
+      <Space orientation="vertical" size="large" style={{ width: "100%" }}>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
           {status
             ? t("kb.statusLine", {

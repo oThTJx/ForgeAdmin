@@ -122,8 +122,11 @@ async fn recovery_resumes_after_owner_drop() {
         "Write",
         "LocalKey",
     );
-    let def =
-        ToolDefinition::from_schema(schema.clone(), "orders.refund", IdempotencySupport::LocalKey);
+    let def = ToolDefinition::from_schema(
+        schema.clone(),
+        "orders.refund",
+        IdempotencySupport::LocalKey,
+    );
     let mut tools = ToolRegistry::new();
     tools.register(
         def,
@@ -203,7 +206,10 @@ async fn recovery_resumes_after_owner_drop() {
     );
 
     let outcome = svc2
-        .resume_run(&accept.run_id, &format!("recovery:{}:{}", std::process::id(), accept.run_id))
+        .resume_run(
+            &accept.run_id,
+            &format!("recovery:{}:{}", std::process::id(), accept.run_id),
+        )
         .await
         .expect("resume after owner drop");
     assert!(matches!(outcome, forge_agent::DriverOutcome::Finished));

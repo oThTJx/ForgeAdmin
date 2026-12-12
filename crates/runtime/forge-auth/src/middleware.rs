@@ -27,14 +27,12 @@ pub fn session_credential_from_headers(headers: &http::HeaderMap) -> Option<Stri
         .get(http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     {
-        let header = header.trim();
-        if let Some(token) = header
-            .strip_prefix("Bearer ")
-            .or_else(|| header.strip_prefix("bearer "))
-        {
-            let token = token.trim();
-            if !token.is_empty() {
-                return Some(token.to_string());
+        if let Some((scheme, token)) = header.trim().split_once(' ') {
+            if scheme.eq_ignore_ascii_case("bearer") {
+                let token = token.trim();
+                if !token.is_empty() {
+                    return Some(token.to_string());
+                }
             }
         }
     }

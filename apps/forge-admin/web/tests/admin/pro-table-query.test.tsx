@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useProTableCache } from "@/core/query/pro-table";
 
 type Params = { current?: number; pageSize?: number; q?: string };
-type Input = { start: number; limit: number; q?: string };
+type Input = { page: number; pageSize: number; q?: string };
 type Row = { id: number };
 
 function harness() {
@@ -27,7 +27,7 @@ describe("useProTableCache", () => {
   it("reuses cached pages and bypasses them after explicit reload", async () => {
     const { wrapper } = harness();
     const load = vi.fn(async (input: Input) => ({
-      data: [{ id: input.start }] as Row[],
+      data: [{ id: input.page }] as Row[],
       total: 2,
     }));
     const { result } = renderHook(
@@ -35,8 +35,8 @@ describe("useProTableCache", () => {
         useProTableCache<Params, Input, Row>({
           keyPrefix: ["admin", "test", "list"],
           selectInput: (params) => ({
-            start: ((params.current ?? 1) - 1) * (params.pageSize ?? 20),
-            limit: params.pageSize ?? 20,
+            page: params.current ?? 1,
+            pageSize: params.pageSize ?? 20,
             q: params.q,
           }),
           load,

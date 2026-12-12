@@ -225,13 +225,19 @@ async fn inbox_delete_requires_manage_and_is_self_scoped() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (mine_rows, _, _) = h
         .inbox
-        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
+        .page(
+            &Recipient::operator("u1"),
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
         .await
         .unwrap();
     assert!(mine_rows.is_empty());
     let (their_rows, _, _) = h
         .inbox
-        .page(&Recipient::operator("u2"), forge_module_messaging::InboxFilter::page(0, 10))
+        .page(
+            &Recipient::operator("u2"),
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
         .await
         .unwrap();
     assert_eq!(their_rows.len(), 1);
@@ -245,7 +251,10 @@ async fn inbox_clear_read_keeps_unread() {
     let read_id = read.id.clone();
     h.inbox.create(unread).await.unwrap();
     h.inbox.create(read).await.unwrap();
-    h.inbox.mark_read(&Recipient::operator("u1"), &[read_id], 20).await.unwrap();
+    h.inbox
+        .mark_read(&Recipient::operator("u1"), &[read_id], 20)
+        .await
+        .unwrap();
 
     let manager = user_with(&["messaging.inbox.read", "messaging.inbox.manage"]);
     let res = h
@@ -263,7 +272,10 @@ async fn inbox_clear_read_keeps_unread() {
     assert_eq!(json_body(res).await["deleted"], json!(1));
     let (rows, total, _) = h
         .inbox
-        .page(&Recipient::operator("u1"), forge_module_messaging::InboxFilter::page(0, 10))
+        .page(
+            &Recipient::operator("u1"),
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
         .await
         .unwrap();
     assert_eq!(total, 1);
@@ -666,7 +678,10 @@ async fn deliveries_address_and_error_are_masked_without_pii_permission() {
     let row = &body["data"][0];
     assert_eq!(row["address"], json!("a***@example.com"));
     assert_ne!(row["error"], json!("smtp failed for alice@example.com"));
-    assert!(!row["error"].as_str().unwrap_or("").contains("alice@example.com"));
+    assert!(!row["error"]
+        .as_str()
+        .unwrap_or("")
+        .contains("alice@example.com"));
 }
 
 #[tokio::test]

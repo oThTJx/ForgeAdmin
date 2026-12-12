@@ -44,7 +44,7 @@ export default function MessagingInboxPage() {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
   const { openTab } = useTabs();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const allowManage = hasPermission(
     identity?.permissions ?? [],
     "messaging.inbox",
@@ -67,8 +67,8 @@ export default function MessagingInboxPage() {
     useCallback(
       () =>
         adminApi.messagingInbox({
-          start: (page - 1) * pageSize,
-          limit: pageSize,
+          page,
+          pageSize,
           unreadOnly,
           category: category === "all" ? undefined : category,
           q: keyword || undefined,
@@ -477,7 +477,7 @@ export default function MessagingInboxPage() {
 
       <Drawer
         open={Boolean(detail)}
-        width={DIALOG_WIDTHS.compactDetail}
+        size={DIALOG_WIDTHS.compactDetail}
         title={t("messaging.detailTitle")}
         onClose={() => setDetail(null)}
         footer={

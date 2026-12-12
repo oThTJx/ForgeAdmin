@@ -49,15 +49,18 @@ handoff_queue = "ops"
     .into_iter()
     .next()
     .unwrap();
-    let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
-        operator: OperatorRuntimeState {
-            turns: support::turns(),
-            profile,
-            invocations: None,
+    let slot = AssistantRuntimeSlot::from_ready(
+        AssistantRuntimeState {
+            operator: OperatorRuntimeState {
+                turns: support::turns(),
+                profile,
+                invocations: None,
+            },
+            customer: None,
+            kb: None,
         },
-        customer: None,
-        kb: None,
-    });
+        None,
+    );
 
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
@@ -147,7 +150,7 @@ async fn uninitialized_slot_returns_503() {
         [operator]
         instructions = "ops"
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value)).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
     assert!(slot.get().is_none());
 
     let users = Arc::new(MemoryUserDirectory::new());

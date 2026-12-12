@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { findHomePath } from "@/core/menu/runtime";
 import {
   createContext,
@@ -313,7 +312,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         navigate(path);
       }
     },
-    [location.pathname, navigate, tabs],
+    [location.pathname, navigate],
   );
 
   const closeLeft = useCallback(
@@ -328,7 +327,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [homePath, location.pathname, navigate, tabs],
+    [homePath, location.pathname, navigate],
   );
 
   const closeRight = useCallback(
@@ -343,7 +342,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [homePath, location.pathname, navigate, tabs],
+    [homePath, location.pathname, navigate],
   );
 
   const closeAll = useCallback(() => {
@@ -354,7 +353,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
     });
     setRemountKeys({});
     navigate(homePath, { replace: true });
-  }, [flat, homePath, navigate, tabs]);
+  }, [flat, homePath, navigate]);
 
   const reorderTabs = useCallback((activePath: string, overPath: string) => {
     setTabs((prev) => reorderTabList(prev, activePath, overPath));

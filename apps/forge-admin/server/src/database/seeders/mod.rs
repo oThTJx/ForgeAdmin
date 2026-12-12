@@ -2,7 +2,6 @@
 
 mod admin;
 mod menus;
-mod rbac_v2;
 mod samples;
 
 use forge_admin_runtime::MenuSeed;
@@ -15,7 +14,6 @@ use std::sync::Arc;
 
 pub use admin::AdminSeeder;
 pub use menus::MenusSeeder;
-pub use rbac_v2::RbacV2Seeder;
 pub use samples::{CrmSampleSeeder, OrdersSampleSeeder, TenantHostSampleSeeder};
 
 /// Inputs required to build the product seeder registry.
@@ -39,9 +37,6 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         catalog: input.catalog.clone(),
         menus: input.menus,
         active_owner_ids: input.active_owner_ids,
-    }))?;
-    registry.register(Arc::new(RbacV2Seeder {
-        catalog: input.catalog.clone(),
     }))?;
     let seed_samples = input.seed_samples;
     let sample_password = input.admin_password.clone();

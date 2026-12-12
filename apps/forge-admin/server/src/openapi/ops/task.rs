@@ -27,6 +27,23 @@ pub fn document_task_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "RecordEnvelope"),
         )
         .operation(
+            Method::GET,
+            "/admin/jobs/runs",
+            protected("listJobRuns", "List durable job runs", "ops", "task.access")
+                .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/jobs/runs/{id}",
+            protected(
+                "getJobRun",
+                "Read one durable job run",
+                "ops",
+                "task.access",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
             Method::POST,
             "/admin/jobs/dead/{id}/requeue",
             protected(

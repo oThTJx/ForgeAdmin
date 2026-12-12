@@ -12,13 +12,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Ledger fragment v12 — recipient_kind on optouts.
-pub const SCHEMA_SQL_V12: &str = r#"
-ALTER TABLE messaging_optouts ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
-ALTER TABLE messaging_optouts DROP CONSTRAINT IF EXISTS messaging_optouts_pkey;
-ALTER TABLE messaging_optouts ADD PRIMARY KEY (recipient_kind, user_id, channel);
-"#;
-
 type HmacSha256 = Hmac<Sha256>;
 
 pub type OptoutFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
@@ -60,7 +53,10 @@ impl UnsubscribeSigner {
     pub fn sign(&self, user_id: &str, channel: Channel) -> String {
         let mac_hex = self.mac_hex(user_id, channel);
         let payload = format!("v1.{user_id}.{}.{mac_hex}", channel.as_str());
-        base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, payload.as_bytes())
+        base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            payload.as_bytes(),
+        )
     }
 
     pub fn verify(&self, token: &str) -> Result<UnsubscribeClaims, String> {
@@ -71,7 +67,9 @@ impl UnsubscribeSigner {
         .map_err(|_| "invalid unsubscribe token".to_string())?;
         let text = String::from_utf8(raw).map_err(|_| "invalid unsubscribe token".to_string())?;
         let mut parts = text.splitn(4, '.');
-        let ver = parts.next().ok_or_else(|| "invalid unsubscribe token".to_string())?;
+        let ver = parts
+            .next()
+            .ok_or_else(|| "invalid unsubscribe token".to_string())?;
         let user_id = parts
             .next()
             .ok_or_else(|| "invalid unsubscribe token".to_string())?;
@@ -84,7 +82,8 @@ impl UnsubscribeSigner {
         if ver != "v1" || user_id.is_empty() || mac_hex.is_empty() {
             return Err("invalid unsubscribe token".into());
         }
-        let channel = parse_channel(channel_raw).ok_or_else(|| "invalid unsubscribe token".to_string())?;
+        let channel =
+            parse_channel(channel_raw).ok_or_else(|| "invalid unsubscribe token".to_string())?;
         let provided = hex_decode(mac_hex).map_err(|_| "invalid unsubscribe token".to_string())?;
         let mut mac = HmacSha256::new_from_slice(&self.key)
             .map_err(|_| "unsubscribe key invalid".to_string())?;
@@ -182,11 +181,14 @@ impl OptoutStore for MemoryOptoutStore {
         _source: &'a str,
         _now: u64,
     ) -> OptoutFuture<'a, ()> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).insert((
-            kind.as_str().to_string(),
-            user_id.to_string(),
-            channel.as_str().to_string(),
-        ));
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((
+                kind.as_str().to_string(),
+                user_id.to_string(),
+                channel.as_str().to_string(),
+            ));
         Box::pin(async { Ok(()) })
     }
 
@@ -274,9 +276,7 @@ impl MessagingPolicy {
         now: u64,
     ) -> Result<Decision, String> {
         // Order: suppression (elsewhere) → optout(marketing) → preference → template.
-        if intent.is_marketing()
-            && self.optouts.is_opted_out(kind, user_id, channel).await?
-        {
+        if intent.is_marketing() && self.optouts.is_opted_out(kind, user_id, channel).await? {
             return Ok(Decision::Skip("opted_out".into()));
         }
         let recipient = Recipient {
@@ -320,7 +320,6 @@ impl MessagingPolicy {
         }
         Ok(())
     }
-
 }
 
 /// Marketing SMS may only send 08:00–21:00 Asia/Shanghai (UTC+8, no DST).

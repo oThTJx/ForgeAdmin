@@ -22,14 +22,6 @@ import {
 import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
 
-type LoginVars = {
-  username: string;
-  password: string;
-  entry?: string;
-  captcha_id?: string;
-  captcha_code?: string;
-};
-
 type FormValues = {
   username: string;
   password: string;
@@ -359,7 +351,7 @@ export function LoginPage() {
         footer={null}
         centered
         destroyOnHidden
-        maskClosable={!isPending}
+        mask={{ closable: !isPending }}
         keyboard={!isPending}
         width={400}
         className="fa-slider-captcha-modal"

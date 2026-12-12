@@ -15,9 +15,7 @@ forge-module-distribution-api = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-data = { workspace = true }
 axum = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -329,7 +329,7 @@ export default function RoutesPage() {
           setOpen(false);
           setEditing(null);
         }}
-        width={DIALOG_WIDTHS.formDrawerWide}
+        size={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
@@ -376,7 +376,7 @@ export default function RoutesPage() {
           </AiSection>
 
           <AiSection title={t("ai.sectionTargets")} description={t("ai.sectionTargetsHint")}>
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               {targets.map((target, index) => (
                 <div
                   key={`${target.deployment_id}-${index}`}

@@ -294,15 +294,14 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
 }
 
 #[tokio::test]
-async fn menu_grant_does_not_stamp_the_role_model() {
-    // The grant is a maintenance write (`menu_ids` only). Stamping `updated_at`
-    // would make the one-shot RBAC v2 migration treat a genuine legacy role as
-    // v2-authored and preserve it instead of deriving scope / builtin / grants.
+async fn menu_grant_leaves_role_timestamps_untouched() {
+    // The grant is a maintenance write (`menu_ids` only), not an operator edit,
+    // so role timestamps stay untouched.
     let store = MemoryCatalog::new();
     store
         .save_role(RoleRecord {
-            id: "legacy-ops".into(),
-            name: "Legacy ops".into(),
+            id: "ops-without-grants".into(),
+            name: "Ops without grants".into(),
             menu_ids: Vec::new(),
             created_at: 7,
             updated_at: 0,
@@ -325,7 +324,11 @@ async fn menu_grant_does_not_stamp_the_role_model() {
             .unwrap(),
         1
     );
-    let role = store.get_role("legacy-ops".into()).await.unwrap().unwrap();
+    let role = store
+        .get_role("ops-without-grants".into())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(role.menu_ids, vec!["biz.new".to_string()]);
     assert_eq!(role.created_at, 7, "the maintenance grant touches no stamp");
     assert_eq!(

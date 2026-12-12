@@ -100,7 +100,7 @@ pub trait PaymentStore: Send + Sync {
         cutoff_unix: u64,
         limit: u64,
     ) -> Result<Vec<PaymentAttemptRecord>, String>;
-    /// Non-terminal attempts whose `expires_at` has elapsed (legacy NULL never matches).
+    /// Non-terminal attempts whose `expires_at` has elapsed (NULL never matches).
     async fn list_expirable_attempts(
         &self,
         cutoff_unix: u64,

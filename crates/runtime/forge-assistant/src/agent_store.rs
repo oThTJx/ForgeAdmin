@@ -15,130 +15,8 @@ use crate::profile::Audience;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Migration SQL for assistant-owned durable tables + scoped agent run columns.
-pub const ASSISTANT_AGENT_SCHEMA_SQL: &str = r#"
-ALTER TABLE forge_agent_runs
-  ADD COLUMN IF NOT EXISTS tenant_id TEXT,
-  ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'single-tenant',
-  ADD COLUMN IF NOT EXISTS actor_user_id TEXT NOT NULL DEFAULT '';
-
-CREATE INDEX IF NOT EXISTS forge_agent_runs_scope_actor_idx
-  ON forge_agent_runs (scope_key, actor_user_id, updated_at);
-
-CREATE TABLE IF NOT EXISTS assistant_thread (
-  conversation_id TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  tenant_id TEXT,
-  scope_key TEXT NOT NULL,
-  audience TEXT NOT NULL,
-  summary TEXT NOT NULL DEFAULT '',
-  active_run_id TEXT,
-  version BIGINT NOT NULL DEFAULT 1,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (scope_key, actor_user_id, audience, conversation_id)
-);
-
-CREATE TABLE IF NOT EXISTS assistant_message (
-  conversation_id TEXT NOT NULL,
-  scope_key TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  message_seq BIGINT NOT NULL,
-  role TEXT NOT NULL,
-  payload JSONB NOT NULL,
-  run_id TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (scope_key, actor_user_id, conversation_id, message_seq)
-);
-
-CREATE TABLE IF NOT EXISTS assistant_run_event (
-  run_id TEXT NOT NULL,
-  tenant_id TEXT,
-  scope_key TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL,
-  seq BIGINT NOT NULL,
-  kind TEXT NOT NULL,
-  payload JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (run_id, seq)
-);
-
-CREATE TABLE IF NOT EXISTS assistant_run_seq (
-  run_id TEXT PRIMARY KEY,
-  next_seq BIGINT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS assistant_effect_outbox (
-  effect_id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL,
-  scope_key TEXT NOT NULL,
-  transition_version BIGINT NOT NULL,
-  sequence BIGINT NOT NULL,
-  kind TEXT NOT NULL,
-  payload JSONB NOT NULL,
-  status TEXT NOT NULL,
-  attempts INT NOT NULL DEFAULT 0,
-  claimed_at TIMESTAMPTZ,
-  finished_at TIMESTAMPTZ,
-  UNIQUE (run_id, transition_version, sequence)
-);
-
-CREATE TABLE IF NOT EXISTS assistant_run_control (
-  run_id TEXT PRIMARY KEY,
-  tenant_id TEXT,
-  scope_key TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
-  requested_at TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS assistant_run_lease (
-  run_id TEXT PRIMARY KEY,
-  scope_key TEXT NOT NULL,
-  owner_id TEXT NOT NULL,
-  fencing_token BIGINT NOT NULL,
-  heartbeat_at TIMESTAMPTZ NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS assistant_model_attempt (
-  run_id TEXT NOT NULL,
-  turn INT NOT NULL,
-  attempt_id TEXT NOT NULL,
-  status TEXT NOT NULL,
-  started_at TIMESTAMPTZ NOT NULL,
-  finished_at TIMESTAMPTZ,
-  PRIMARY KEY (run_id, attempt_id)
-);
-"#;
-
-/// Content-free retention markers used to prevent backup restores from
-/// resurrecting deleted assistant history.
-pub const ASSISTANT_RETENTION_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS assistant_run_tombstone (
-  run_id TEXT PRIMARY KEY,
-  tenant_id TEXT,
-  scope_key TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL,
-  terminal_status TEXT NOT NULL,
-  audit_refs JSONB NOT NULL DEFAULT '{}'::jsonb,
-  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-"#;
-
-/// Idempotent turn-accept keys `(scope, actor, conversation, client_turn_id)`.
-pub const ASSISTANT_TURN_DEDUPE_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS assistant_turn_dedupe (
-  scope_key TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL,
-  client_turn_id TEXT NOT NULL,
-  run_id TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (scope_key, actor_user_id, conversation_id, client_turn_id)
-);
-"#;
+/// Final assistant-owned durable schema used by standalone Postgres tests.
+pub const ASSISTANT_AGENT_SCHEMA_SQL: &str = include_str!("assistant_schema_baseline.sql");
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssistantThread {
@@ -168,31 +46,6 @@ pub struct AssistantThreadSummary {
     pub active_run_id: Option<String>,
     pub active_run_status: Option<AgentRunStatus>,
 }
-
-/// Migration: soft-delete + list index for conversation management.
-pub const ASSISTANT_THREAD_LIST_SCHEMA_SQL: &str = r#"
-ALTER TABLE assistant_thread
-  ADD COLUMN IF NOT EXISTS deleted_at_unix BIGINT NULL;
-
-CREATE INDEX IF NOT EXISTS assistant_thread_list_idx
-  ON assistant_thread (scope_key, actor_user_id, deleted_at_unix, updated_at DESC);
-"#;
-
-/// Operator thumbs feedback (Plan C Task C9). Unique per run + actor.
-pub const ASSISTANT_FEEDBACK_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS assistant_feedback (
-  run_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  scope_key TEXT NOT NULL,
-  rating SMALLINT NOT NULL,
-  comment TEXT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (run_id, actor_user_id)
-);
-CREATE INDEX IF NOT EXISTS assistant_feedback_scope_idx
-  ON assistant_feedback (scope_key, created_at DESC);
-"#;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssistantFeedback {
@@ -436,10 +289,7 @@ pub trait AssistantAgentStore: Send + Sync {
             let msgs = self
                 .load_recent_messages(actor_user_id, scope_key, conversation_id, 64)
                 .await?;
-            Ok(msgs
-                .into_iter()
-                .rev()
-                .find(|m| m.role == AgentRole::User))
+            Ok(msgs.into_iter().rev().find(|m| m.role == AgentRole::User))
         })
     }
 
@@ -465,12 +315,6 @@ pub trait AssistantAgentStore: Send + Sync {
         event: AssistantRunEvent,
     ) -> AssistantStoreFuture<'a, u64>;
 
-    fn save_event<'a>(
-        &'a self,
-        event: AssistantRunEvent,
-        expected_seq: u64,
-    ) -> AssistantStoreFuture<'a, AssistantRunEvent>;
-
     /// Allocate the next contiguous `seq` for the run (input `seq` ignored).
     fn append_event<'a>(
         &'a self,
@@ -485,12 +329,6 @@ pub trait AssistantAgentStore: Send + Sync {
         after_seq: u64,
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<AssistantRunEvent>>;
-
-    fn finish_turn<'a>(
-        &'a self,
-        thread: &'a mut AssistantThread,
-        state: &'a AgentRunState,
-    ) -> AssistantStoreFuture<'a, ()>;
 
     /// Idempotent terminal commit: append new messages + clear active run +
     /// one terminal event. `Ok(false)` means a replayed no-op.
@@ -865,8 +703,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .lock()
                 .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
-            Ok(g
-                .threads
+            Ok(g.threads
                 .get(&key)
                 .filter(|t| t.deleted_at_unix.is_none())
                 .cloned())
@@ -912,16 +749,13 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     .messages
                     .keys()
                     .filter(|(sk, actor, cid, _)| {
-                        sk == &t.scope_key
-                            && actor == &t.actor_user_id
-                            && cid == &t.conversation_id
+                        sk == &t.scope_key && actor == &t.actor_user_id && cid == &t.conversation_id
                     })
                     .count() as u64;
-                let active_run_status = t.active_run_id.as_ref().and_then(|run_id| {
-                    g.runs
-                        .get(run_id)
-                        .map(|(_, state, _, _, _)| state.status)
-                });
+                let active_run_status = t
+                    .active_run_id
+                    .as_ref()
+                    .and_then(|run_id| g.runs.get(run_id).map(|(_, state, _, _, _)| state.status));
                 out.push(AssistantThreadSummary {
                     conversation_id: t.conversation_id,
                     summary: t.summary,
@@ -1319,8 +1153,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     thread.tenant.clone(),
                 ),
             );
-            g.run_updated_at
-                .insert(state.run_id.clone(), now_unix());
+            g.run_updated_at.insert(state.run_id.clone(), now_unix());
             g.controls.entry(state.run_id.clone()).or_insert((
                 thread.scope_key.clone(),
                 thread.actor_user_id.clone(),
@@ -1329,24 +1162,6 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             g.events.insert((event.run_id.clone(), event.seq), event);
             g.seqs.insert(state.run_id.clone(), 2);
             Ok(1)
-        })
-    }
-
-    fn save_event<'a>(
-        &'a self,
-        event: AssistantRunEvent,
-        expected_seq: u64,
-    ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
-        // Compatibility shim: prefer append_event for new call sites.
-        Box::pin(async move {
-            let saved = self.append_event(event).await?;
-            if saved.seq != expected_seq {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: saved.seq,
-                });
-            }
-            Ok(saved)
         })
     }
 
@@ -1406,20 +1221,6 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 }
             }
             Ok(out)
-        })
-    }
-
-    fn finish_turn<'a>(
-        &'a self,
-        thread: &'a mut AssistantThread,
-        state: &'a AgentRunState,
-    ) -> AssistantStoreFuture<'a, ()> {
-        // Temporary shim until callers migrate fully to commit_terminal.
-        Box::pin(async move {
-            let _ = self
-                .commit_terminal(thread, state, AssistantRunEventKind::RunFinished)
-                .await?;
-            Ok(())
         })
     }
 
@@ -1514,8 +1315,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 return Ok(false);
             }
             let seq = *g.seqs.entry(state.run_id.clone()).or_insert(2);
-            g.seqs
-                .insert(state.run_id.clone(), seq.saturating_add(1));
+            g.seqs.insert(state.run_id.clone(), seq.saturating_add(1));
             let event = AssistantRunEvent {
                 run_id: state.run_id.clone(),
                 tenant: thread.tenant.clone(),
@@ -1526,8 +1326,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 kind,
                 at_unix: now_unix(),
             };
-            g.events
-                .insert((event.run_id.clone(), event.seq), event);
+            g.events.insert((event.run_id.clone(), event.seq), event);
             Ok(true)
         })
     }
@@ -1803,8 +1602,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
             let mut new_events = Vec::with_capacity(events.len());
             for kind in events {
                 let seq = *g.seqs.entry(state.run_id.clone()).or_insert(2);
-                g.seqs
-                    .insert(state.run_id.clone(), seq.saturating_add(1));
+                g.seqs.insert(state.run_id.clone(), seq.saturating_add(1));
                 new_events.push(AssistantRunEvent {
                     run_id: state.run_id.clone(),
                     tenant: tenant.clone(),
@@ -1899,8 +1697,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     tenant.clone(),
                 ),
             );
-            g.run_updated_at
-                .insert(state.run_id.clone(), now_unix());
+            g.run_updated_at.insert(state.run_id.clone(), now_unix());
             g.controls.entry(state.run_id.clone()).or_insert((
                 scope_key.to_string(),
                 actor_user_id.to_string(),

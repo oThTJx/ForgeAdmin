@@ -215,10 +215,7 @@ async fn lagged_subscriber_receives_gap_frame_with_last_seq() {
     };
     assert!(hello_body.contains("realtime.hello"), "{hello_body}");
 
-    hub.publish_notification(
-        "u1",
-        json!({ "id": "n0", "title": "first", "seq": 42 }),
-    );
+    hub.publish_notification("u1", json!({ "id": "n0", "title": "first", "seq": 42 }));
     let first = ws.next().await.unwrap().unwrap();
     let Message::Text(first_body) = first else {
         panic!("expected first notification text, got {first:?}");

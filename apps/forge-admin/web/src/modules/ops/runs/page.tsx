@@ -18,7 +18,7 @@ export default function RunsPage() {
     ["runs", "list"],
     useCallback(async () => {
       const [body, kindBody] = await Promise.all([
-        adminApi.runs.list({ limit: 100 }),
+        adminApi.runs.list({ page: 1, pageSize: 100 }),
         adminApi.runs.kinds().catch(() => ({ data: [] as string[], total: 0 })),
       ]);
       return { rows: body.data ?? [], kinds: kindBody.data ?? [] };
@@ -171,7 +171,7 @@ export default function RunsPage() {
 
       <Drawer
         open={!!detail}
-        width={DIALOG_WIDTHS.detailDrawer}
+        size={DIALOG_WIDTHS.detailDrawer}
         title={detail ? t("runs.detailTitle", { id: detail.id }) : ""}
         onClose={() => setDetail(null)}
         extra={
@@ -187,7 +187,7 @@ export default function RunsPage() {
         }
       >
         {detail ? (
-          <Space direction="vertical" style={{ width: "100%" }} size="large">
+          <Space orientation="vertical" style={{ width: "100%" }} size="large">
             <Typography.Paragraph>
               <Typography.Text type="secondary">{t("runs.kind")}: </Typography.Text>
               {detail.kind}

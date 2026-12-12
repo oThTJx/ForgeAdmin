@@ -16,7 +16,7 @@ export function SchemaDriftBanner() {
       className="fa-schema-drift-banner"
       message={t("schema.driftTitle")}
       description={
-        <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size={4}>
           <Typography.Text>
             {t("schema.driftBody", {
               expected: status.expected,

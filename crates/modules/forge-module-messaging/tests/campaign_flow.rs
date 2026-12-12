@@ -5,9 +5,8 @@ mod support;
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
     require_audience_scope, CampaignListFilter, CampaignStore, EmptyRecipientDirectory,
-    InboxFilter, InboxStore, MemoryCampaignStore,
-    MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
-    StaticAudienceResolver,
+    InboxFilter, InboxStore, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, Recipient,
@@ -103,7 +102,10 @@ async fn double_send_same_key_returns_same_campaign() {
         .unwrap();
     assert_eq!(total, 1);
     // Fan-out must not run twice.
-    let (page, _, _) = inbox.page(&Recipient::operator("a"), InboxFilter::page(0, 20)).await.unwrap();
+    let (page, _, _) = inbox
+        .page(&Recipient::operator("a"), InboxFilter::page(0, 20))
+        .await
+        .unwrap();
     assert_eq!(page.len(), 1);
 }
 
@@ -169,7 +171,10 @@ async fn send_draft_transitions_to_sent() {
     let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
     assert_eq!(camp.status, "sent");
     assert!(camp.idempotency_key.is_some());
-    let (page, _, _) = inbox.page(&Recipient::operator("a"), InboxFilter::page(0, 10)).await.unwrap();
+    let (page, _, _) = inbox
+        .page(&Recipient::operator("a"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(page.len(), 1);
 }
 
@@ -185,7 +190,10 @@ async fn chunked_fan_out_covers_large_audience() {
         .unwrap();
     let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
     assert_eq!(camp.status, "sent");
-    let (page, total, _) = inbox.page(&Recipient::operator("u0"), InboxFilter::page(0, 5)).await.unwrap();
+    let (page, total, _) = inbox
+        .page(&Recipient::operator("u0"), InboxFilter::page(0, 5))
+        .await
+        .unwrap();
     assert_eq!(page.len(), 1);
     // Spot-check last user also received.
     let (last, _, _) = inbox
@@ -241,7 +249,10 @@ async fn campaign_category_lands_in_inbox_and_list_filters() {
     let camp = campaigns.get_campaign(&ops_id).await.unwrap().unwrap();
     assert_eq!(camp.category, "ops");
     let (rows, total, _) = inbox
-        .page(&Recipient::operator("a"), InboxFilter::page(0, 10).with_category("ops"))
+        .page(
+            &Recipient::operator("a"),
+            InboxFilter::page(0, 10).with_category("ops"),
+        )
         .await
         .unwrap();
     assert_eq!(total, 1);

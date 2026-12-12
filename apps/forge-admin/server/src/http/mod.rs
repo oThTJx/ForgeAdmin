@@ -8,7 +8,7 @@ pub mod realtime;
 #[cfg(feature = "agent-run")]
 pub mod runs;
 
-pub use handlers::{docs, health, DbPing, MetricsDoc, MetricsQuery, OpenApiDoc, ReadyDeps};
+pub use handlers::{bearer_token, docs, health, DbPing, MetricsDoc, OpenApiDoc, ReadyDeps};
 #[cfg(feature = "mcp-http")]
 pub use mcp::{mcp_audit, mcp_http, mcp_tools, McpHttpGateway};
 pub use realtime::{realtime_ws, RealtimeState};

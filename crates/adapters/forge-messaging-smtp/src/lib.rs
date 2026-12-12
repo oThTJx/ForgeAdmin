@@ -9,12 +9,12 @@ use forge_module_messaging_api::{
     VerificationDelivery, VerificationDeliveryError, VerificationDeliveryReceipt,
     VerificationFuture, VerificationRequest,
 };
-use std::collections::BTreeMap;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Mailbox, Message, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -195,7 +195,10 @@ impl SmtpEmailTransport {
         })
     }
 
-    pub fn shared(cfg: &SmtpConfig, templates: Arc<dyn TemplateCatalog>) -> Result<Arc<Self>, String> {
+    pub fn shared(
+        cfg: &SmtpConfig,
+        templates: Arc<dyn TemplateCatalog>,
+    ) -> Result<Arc<Self>, String> {
         Ok(Arc::new(Self::try_new(cfg, templates)?))
     }
 
@@ -309,8 +312,7 @@ impl SmtpEmailTransport {
             auto_submitted: true,
             message_id: None,
         };
-        self.build_message(&message)
-            .map_err(|error| error.message)
+        self.build_message(&message).map_err(|error| error.message)
     }
 }
 
@@ -322,16 +324,11 @@ impl EmailTransport for SmtpEmailTransport {
     fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
             let email = self.build_message(message)?;
-            let provider_message_id = email
-                .headers()
-                .get_raw("Message-ID")
-                .map(str::to_string);
+            let provider_message_id = email.headers().get_raw("Message-ID").map(str::to_string);
             // overall request timeout (separate from lettre connection/I/O timeout)
             tokio::time::timeout(self.timeout, self.mailer.send(email))
                 .await
-                .map_err(|_| {
-                    SendError::new(SendErrorClass::UnknownOutcome, "smtp send timed out")
-                })?
+                .map_err(|_| SendError::new(SendErrorClass::UnknownOutcome, "smtp send timed out"))?
                 .map_err(classify_smtp_error)?;
             tracing::info!(
                 channel = "email",
@@ -376,9 +373,7 @@ impl VerificationDelivery for SmtpEmailTransport {
                     let classified = classify_smtp_error(error);
                     match classified.class {
                         SendErrorClass::Permanent => VerificationDeliveryError::ProviderRejected {
-                            code: classified
-                                .code
-                                .unwrap_or_else(|| "smtp_permanent".into()),
+                            code: classified.code.unwrap_or_else(|| "smtp_permanent".into()),
                             request_id: None,
                         },
                         SendErrorClass::Transient | SendErrorClass::RateLimited => {
@@ -463,7 +458,10 @@ mod tests {
             expires_in_secs: 300,
             locale: forge_module_messaging_api::MessageLocale::En,
         };
-        let message = transport.build_verification_message(&request).await.unwrap();
+        let message = transport
+            .build_verification_message(&request)
+            .await
+            .unwrap();
         let rendered = String::from_utf8(message.formatted()).unwrap();
         assert!(rendered.contains("To: member@example.com"));
         assert!(rendered.contains("From: noreply@example.com"));

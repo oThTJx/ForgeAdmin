@@ -34,7 +34,8 @@ pub(super) async fn list_users(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.access")?;
     let tenant = actor_tenant(&user, &scope)?;
-    let page = crate::paging::parse(&params, LIST_PAGE);
+    let page = crate::paging::parse(&params, LIST_PAGE)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let (list, total) = match tenant.as_deref() {
         // Isolate **before** paging: slicing first and filtering afterwards would
         // report a deployment-wide `total` and shift the page window per tenant.
@@ -407,7 +408,7 @@ pub(super) async fn update_user(
     if let Some(dept) = input.dept_id {
         let next = (!dept.trim().is_empty()).then_some(dept);
         // Only a *changed* assignment is validated. A form re-sends the stored
-        // value on every edit, and a stored legacy dept (a row from before the
+        // value on every edit, and a stored stored dept (a row from before the
         // required-mode flip, still carrying a NULL tenant) would otherwise make
         // the account un-updatable forever.
         if next != extra.dept_id {
@@ -431,7 +432,7 @@ pub(super) async fn update_user(
             .map_err(WebError::Forbidden)?;
         // A whole-map profile replacement must not wipe server-owned attrs:
         // otherwise a plain profile edit would drop the data scope and leave the
-        // account on the legacy owner fallback.
+        // account on the single-owner fallback.
         let preserved: Vec<(String, String)> = SERVER_OWNED_ATTRS
             .iter()
             .filter_map(|key| {
@@ -1667,12 +1668,15 @@ mod user_route_tests {
             State(users.clone()),
             State(catalog.clone()),
             State(on()),
-            Query(params(&[("_start", "1"), ("_limit", "2")])),
+            Query(params(&[
+                ("pagination[page]", "2"),
+                ("pagination[pageSize]", "1"),
+            ])),
         )
         .await
         .unwrap();
         assert_eq!(out.0["total"], json!(3));
-        assert_eq!(usernames(&out.0), vec!["a2", "a3"]);
+        assert_eq!(usernames(&out.0), vec!["a2"]);
     }
 
     /// Search stays inside the tenant: a foreign name is not even a miss, it is
@@ -1821,18 +1825,18 @@ mod user_route_tests {
         assert_eq!(out.0["data"]["username"], json!("alice"));
     }
 
-    /// A stored legacy dept (a row from before the required-mode flip, still
+    /// A stored stored dept (a row from before the required-mode flip, still
     /// NULL-tenant) must not freeze its user: only a *changed* assignment is
     /// validated, so an ordinary edit — which re-sends the stored value — still
     /// succeeds, while moving the account to any other tenant's dept does not.
     #[tokio::test]
-    async fn required_mode_legacy_department_does_not_block_updates() {
+    async fn required_mode_stored_department_does_not_block_updates() {
         let memory = MemoryCatalog::new();
         for row in [
             crate::catalog::DeptRecord {
-                id: "d-legacy".into(),
+                id: "d-stored".into(),
                 parent_id: None,
-                name: "legacy".into(),
+                name: "stored".into(),
                 sort: 0,
                 status: "active".into(),
                 tenant_id: None,
@@ -1856,7 +1860,7 @@ mod user_route_tests {
                 "alice".into(),
                 UserProfileExtra {
                     role_ids: vec![],
-                    dept_id: Some("d-legacy".into()),
+                    dept_id: Some("d-stored".into()),
                 },
             )
             .await
@@ -1880,10 +1884,10 @@ mod user_route_tests {
         .unwrap();
         assert_eq!(out.0["data"]["status"], json!("disabled"));
 
-        // A form edit re-sends the stored (unchanged) legacy dept.
+        // A form edit re-sends the stored (unchanged) stored dept.
         let mut resend = write("alice2");
         resend.status = Some("active".into());
-        resend.dept_id = Some("d-legacy".into());
+        resend.dept_id = Some("d-stored".into());
         let out = update_user(
             tenant_actor("root", &["*"], "a"),
             Path("alice".into()),
@@ -1898,7 +1902,7 @@ mod user_route_tests {
         .await
         .unwrap();
         assert_eq!(out.0["data"]["username"], json!("alice2"));
-        assert_eq!(out.0["data"]["dept_id"], json!("d-legacy"));
+        assert_eq!(out.0["data"]["dept_id"], json!("d-stored"));
 
         // A changed assignment into another tenant is still refused.
         let mut foreign = write("alice2");
@@ -1918,7 +1922,7 @@ mod user_route_tests {
         .unwrap_err();
         assert!(format!("{err:?}").contains("NotFound"), "{err:?}");
         let extra = catalog.get_user_extra("alice".into()).await.unwrap();
-        assert_eq!(extra.dept_id.as_deref(), Some("d-legacy"));
+        assert_eq!(extra.dept_id.as_deref(), Some("d-stored"));
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-data-postgres"
 version.workspace = true
 edition.workspace = true
@@ -9,9 +10,8 @@ description = "PostgreSQL Data Adapter via sqlx (ADR-012)"
 [dependencies]
 forge-data = { workspace = true }
 forge-contracts = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",

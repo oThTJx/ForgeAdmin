@@ -132,7 +132,7 @@ impl InboxFilter {
     }
 }
 
-/// Legacy rows may carry an empty category; treat them as `system` everywhere.
+/// Rows with an empty category are treated as `system` everywhere.
 pub(crate) fn effective_category(raw: &str) -> &str {
     if raw.trim().is_empty() {
         "system"
@@ -732,7 +732,11 @@ mod pg {
             })
         }
 
-        fn delete<'a>(&'a self, recipient: &'a Recipient, ids: &'a [String]) -> InboxFuture<'a, u64> {
+        fn delete<'a>(
+            &'a self,
+            recipient: &'a Recipient,
+            ids: &'a [String],
+        ) -> InboxFuture<'a, u64> {
             Box::pin(async move {
                 if ids.is_empty() {
                     return Ok(0);
@@ -839,8 +843,7 @@ mod pg {
             to: &'a Recipient,
         ) -> InboxFuture<'a, u64> {
             Box::pin(async move {
-                if from.kind != to.kind || from.id == to.id || to.id.is_empty() || ids.is_empty()
-                {
+                if from.kind != to.kind || from.id == to.id || to.id.is_empty() || ids.is_empty() {
                     return Ok(0);
                 }
                 let result = sqlx::query(
@@ -870,18 +873,36 @@ mod tests {
     async fn page_is_scoped_and_orders_newest_first() {
         let store = MemoryInboxStore::new();
         store
-            .create(InboxRecord::new(&Recipient::operator("alice"), "old", "body", 10))
+            .create(InboxRecord::new(
+                &Recipient::operator("alice"),
+                "old",
+                "body",
+                10,
+            ))
             .await
             .unwrap();
         store
-            .create(InboxRecord::new(&Recipient::operator("alice"), "new", "body", 20))
+            .create(InboxRecord::new(
+                &Recipient::operator("alice"),
+                "new",
+                "body",
+                20,
+            ))
             .await
             .unwrap();
         store
-            .create(InboxRecord::new(&Recipient::operator("bob"), "other", "body", 30))
+            .create(InboxRecord::new(
+                &Recipient::operator("bob"),
+                "other",
+                "body",
+                30,
+            ))
             .await
             .unwrap();
-        let (rows, total, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+        let (rows, total, unread) = store
+            .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+            .await
+            .unwrap();
         assert_eq!(total, 2);
         assert_eq!(unread, 2);
         assert_eq!(rows[0].title, "new");
@@ -890,19 +911,37 @@ mod tests {
     #[tokio::test]
     async fn category_search_counts_and_purge() {
         let store = MemoryInboxStore::new();
-        let mut security = InboxRecord::new(&Recipient::operator("alice"), "New login", "from Shenzhen", 10);
+        let mut security = InboxRecord::new(
+            &Recipient::operator("alice"),
+            "New login",
+            "from Shenzhen",
+            10,
+        );
         security.category = "security".into();
         store.create(security).await.unwrap();
         store
-            .create(InboxRecord::new(&Recipient::operator("alice"), "Welcome", "hello world", 20))
+            .create(InboxRecord::new(
+                &Recipient::operator("alice"),
+                "Welcome",
+                "hello world",
+                20,
+            ))
             .await
             .unwrap();
         store
-            .create(InboxRecord::new(&Recipient::operator("bob"), "Other", "hello", 30))
+            .create(InboxRecord::new(
+                &Recipient::operator("bob"),
+                "Other",
+                "hello",
+                30,
+            ))
             .await
             .unwrap();
 
-        let counts = store.unread_counts(&Recipient::operator("alice")).await.unwrap();
+        let counts = store
+            .unread_counts(&Recipient::operator("alice"))
+            .await
+            .unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!(
             counts
@@ -914,7 +953,8 @@ mod tests {
         );
 
         let (rows, total, _) = store
-            .page(&Recipient::operator("alice"),
+            .page(
+                &Recipient::operator("alice"),
                 InboxFilter::page(0, 10)
                     .with_category("security")
                     .with_search("shENz"),
@@ -931,26 +971,45 @@ mod tests {
                 .unwrap(),
             1
         );
-        assert_eq!(store.clear_read(&Recipient::operator("alice")).await.unwrap(), 1);
-        let (_, total, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
-        assert_eq!((total, unread), (1, 1));
-
-        let (_, _, _) = store.page(&Recipient::operator("bob"), InboxFilter::page(0, 10)).await.unwrap();
         assert_eq!(
             store
-                .delete(&Recipient::operator("bob"),
-                    &[
-                        store.page(&Recipient::operator("bob"), InboxFilter::page(0, 10)).await.unwrap().0[0]
-                            .id
-                            .clone()
-                    ]
+                .clear_read(&Recipient::operator("alice"))
+                .await
+                .unwrap(),
+            1
+        );
+        let (_, total, unread) = store
+            .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+            .await
+            .unwrap();
+        assert_eq!((total, unread), (1, 1));
+
+        let (_, _, _) = store
+            .page(&Recipient::operator("bob"), InboxFilter::page(0, 10))
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .delete(
+                    &Recipient::operator("bob"),
+                    &[store
+                        .page(&Recipient::operator("bob"), InboxFilter::page(0, 10))
+                        .await
+                        .unwrap()
+                        .0[0]
+                        .id
+                        .clone()]
                 )
                 .await
                 .unwrap(),
             1
         );
         assert_eq!(
-            store.page(&Recipient::operator("bob"), InboxFilter::page(0, 10)).await.unwrap().1,
+            store
+                .page(&Recipient::operator("bob"), InboxFilter::page(0, 10))
+                .await
+                .unwrap()
+                .1,
             0
         );
     }

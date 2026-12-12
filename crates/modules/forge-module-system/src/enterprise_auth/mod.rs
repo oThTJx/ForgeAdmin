@@ -67,5 +67,9 @@ CREATE TABLE IF NOT EXISTS forge_mfa_pending (
 "#;
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(1, "enterprise-auth", SCHEMA_SQL)]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        include_str!("../schema_baseline.sql"),
+    )]
 }

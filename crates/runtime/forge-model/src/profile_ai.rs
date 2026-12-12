@@ -62,7 +62,7 @@ pub fn load_ai_profile_value(
         ] {
             if table.contains_key(banned) {
                 return Err(AiProfileError::Invalid(format!(
-                    "legacy key `[ai].{banned}` is no longer supported; use enabled/bootstrap_seed only"
+                    "unsupported key `[ai].{banned}`; use enabled/bootstrap_seed only"
                 )));
             }
         }

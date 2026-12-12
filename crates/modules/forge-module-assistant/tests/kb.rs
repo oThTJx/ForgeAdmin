@@ -94,15 +94,18 @@ tools = []
     )
     .unwrap()
     .remove(0);
-    let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
-        operator: OperatorRuntimeState {
-            turns: support::turns(),
-            profile: operator,
-            invocations: None,
+    let slot = AssistantRuntimeSlot::from_ready(
+        AssistantRuntimeState {
+            operator: OperatorRuntimeState {
+                turns: support::turns(),
+                profile: operator,
+                invocations: None,
+            },
+            customer: None,
+            kb: Some(gateway),
         },
-        customer: None,
-        kb: Some(gateway),
-    });
+        None,
+    );
 
     let mounted = kb_routes(slot);
     let router = Router::new()
@@ -196,7 +199,7 @@ async fn uninitialized_slot_returns_503() {
         [knowledge]
         enabled = true
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value)).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
     assert!(slot.has_knowledge());
     assert!(slot.get().is_none());
 

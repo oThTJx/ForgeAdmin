@@ -4,6 +4,49 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
+- Hardened the runtime boundary: resolved Profile once per boot, typed the
+  session-cookie Secure flag, trusted forwarded client IP only when configured,
+  made route collisions fail closed, and excluded SSE/WebSocket/file streaming
+  from the generic request timeout.
+- Replaced unmaintained `chrono` with `time` in payment code and adapters.
+- Modernized dependency lines: OpenTelemetry/tonic 0.33/0.14, reqwest 0.13,
+  TOML 1.x, tower-http 0.7, image 0.25, tokio-tungstenite 0.29, and shared
+  workspace base64; removed duplicate axum 0.7 / tower 0.4 / reqwest 0.12 lines.
+- Raised the MSRV to Rust 1.98 to match current adapter floors; CI now runs a
+  full all-target/all-feature check on 1.98.
+- Raised frontend quality gates to strict unused checks, zero lint warnings, and
+  canonical list-query emission; removed the duplicate auth provider and legacy
+  menu-cache cleanup path.
+
+### Removed
+
+- Removed unused host cache configuration, unused direct Cargo dependencies,
+  assistant store compatibility shims, empty OTEL compatibility test, and the
+  request-time customer-secret environment lookup.
+
+### Fixed
+
+- Fixed metrics authentication to use `Authorization: Bearer` only, fixed
+  nginx SSE/file timeouts and upload buffering, fixed MIT-0 license admission,
+  and refreshed stale advisories/ignored dependency entries.
+- Hardened CORS origin parsing (HTTP(S)-only, no wildcard/userinfo/path/query),
+  preflight rejection, `Vary: Origin`, strict forwarded-IP validation, and
+  fail-closed config parsing for malformed session TTL / test-send allowlists.
+
 ### Added
 
 - Payment hardening: 30-minute attempt TTL with provider timeouts, close-then-
@@ -72,6 +115,19 @@
   `idempotency_key`/`reason` and skip the audit row on idempotent replay.
 
 ### Changed
+
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
 
 - Admin messaging deliveries default to masked `address` / `error` on
   `GET /admin/messaging/deliveries` and CSV export (`address_redacted` /
@@ -185,6 +241,19 @@
 
 ### Changed
 
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
+
 - Documentation now has a complete live-doc entry path: quick start, configuration
   reference, user guide, AI platform operations, AI collaboration protocol,
   testing, troubleshooting, contribution, security, and PR guidance. The
@@ -223,6 +292,19 @@
 Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
+
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
 
 - Product narrative and live-doc gates now match shipped reality: README leads
   with typed contracts / compile-time trim / fail-closed / single binary;
@@ -292,6 +374,19 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
+
 - **Product-first frontend layout:** removed multi-shell `web-*` templates and root `packages/admin-*` / `@forge/admin-*` workspace packages; Admin contract/runtime now lives inside `apps/forge-admin/web/src/{spec,admin}` as a single frontend package (mainstream single-product SPA practice).
 - Ant Design Pro UI rebuilt: light/dark + compact themes, theme drawer, command palette, breadcrumb topbar, multi-tabs, charts dashboard, config-driven CRUD, tree menus/depts, role→menu assignment, user password reset.
 - CI frontend gate uses workspace `pnpm install --frozen-lockfile` + lint/typecheck/test/build + `check-admin-frontends` for the single product web.
@@ -325,6 +420,19 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
+
 - `CrudTable` owns soft-delete / Excel / batch-delete / optimistic version; `orders.tsx` is a thin config like CRM.
 - Completed i18n plans moved to `docs/archive/superpowers/`.
 
@@ -339,6 +447,19 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - Deeper OpenAPI catalog (`apps/forge-admin/server/src/openapi_catalog.rs`) with CRM/entity schemas and documented resource CRUD.
 
 ### Changed
+
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
 
 - Workspace layout: `crates/{kernel,runtime,adapters,plugins,umbrella,tools}`; product docs under `docs/`; research archived to `docs/archive/`; deploy assets under `deploy/`; golden-path UI nested at `examples/golden-path/ui`.
 - Merge six kernel crates into single `forge-kernel` (`core` / `di` / `lifecycle` / `module` / `config` / `context` modules); imports are `forge_kernel::*`.
@@ -364,6 +485,19 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - 伞形 feature `auth-argon2`（Argon2 现为 `forge-auth` 必选依赖）
 
 ### Changed
+
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
 
 - `MemoryNotesStore` 委托 `MemoryJsonStore`，去掉重复 CRUD 实现
 - `basic-api` 用 `Arc<dyn Executor>` 消掉 Memory/Postgres 双份业务逻辑

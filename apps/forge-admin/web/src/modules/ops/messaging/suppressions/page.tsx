@@ -25,7 +25,7 @@ export default function MessagingSuppressionsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowManage = hasPermission(permissions, "messaging.suppression", "manage");
   const [open, setOpen] = useState(false);
@@ -34,7 +34,7 @@ export default function MessagingSuppressionsPage() {
 
   const resource = useQuery({
     queryKey: adminQueryKeys.messaging.suppressions(),
-    queryFn: () => adminApi.messagingSuppressions({ start: 0, limit: 200 }),
+    queryFn: () => adminApi.messagingSuppressions({ page: 1, pageSize: 200 }),
     ...queryPolicy.page,
   });
   const rows = (resource.data?.data ?? []) as SuppressionRow[];

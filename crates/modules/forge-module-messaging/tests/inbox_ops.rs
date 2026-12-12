@@ -1,10 +1,10 @@
 //! Inbox read/unread/assign and delivery CSV export (Task 16).
 
-use forge_module_messaging_api::Recipient;
 use forge_module_messaging::{
     CampaignStore, DeliveryListFilter, DeliveryRecord, InboxFilter, InboxRecord, InboxStore,
     MemoryCampaignStore, MemoryInboxStore,
 };
+use forge_module_messaging_api::Recipient;
 
 #[tokio::test]
 async fn read_unread_all_read_and_assign() {
@@ -16,17 +16,27 @@ async fn read_unread_all_read_and_assign() {
     store.create(a).await.unwrap();
     store.create(b).await.unwrap();
 
-    let (_, _, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+    let (_, _, unread) = store
+        .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(unread, 2);
 
     assert_eq!(
         store
-            .mark_read(&Recipient::operator("alice"), std::slice::from_ref(&id_a), 30)
+            .mark_read(
+                &Recipient::operator("alice"),
+                std::slice::from_ref(&id_a),
+                30
+            )
             .await
             .unwrap(),
         1
     );
-    let (_, _, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+    let (_, _, unread) = store
+        .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(unread, 1);
 
     assert_eq!(
@@ -36,11 +46,23 @@ async fn read_unread_all_read_and_assign() {
             .unwrap(),
         1
     );
-    let (_, _, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+    let (_, _, unread) = store
+        .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(unread, 2);
 
-    assert_eq!(store.mark_all_read(&Recipient::operator("alice"), 40).await.unwrap(), 2);
-    let (_, _, unread) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+    assert_eq!(
+        store
+            .mark_all_read(&Recipient::operator("alice"), 40)
+            .await
+            .unwrap(),
+        2
+    );
+    let (_, _, unread) = store
+        .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(unread, 0);
 
     let moved = store
@@ -52,10 +74,16 @@ async fn read_unread_all_read_and_assign() {
         .await
         .unwrap();
     assert_eq!(moved, 2);
-    let (alice_rows, alice_total, _) = store.page(&Recipient::operator("alice"), InboxFilter::page(0, 10)).await.unwrap();
+    let (alice_rows, alice_total, _) = store
+        .page(&Recipient::operator("alice"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(alice_total, 0);
     assert!(alice_rows.is_empty());
-    let (bob_rows, bob_total, _) = store.page(&Recipient::operator("bob"), InboxFilter::page(0, 10)).await.unwrap();
+    let (bob_rows, bob_total, _) = store
+        .page(&Recipient::operator("bob"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(bob_total, 2);
     assert_eq!(bob_rows.len(), 2);
 }

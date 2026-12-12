@@ -8,16 +8,16 @@
 
 - React / React DOM 19.x
 - React Router 7 Data Router（`createBrowserRouter` + `RouterProvider`）
-- Refine Core 5 / Refine AntD 6 / Refine React Router 2
 - TanStack Query 5
-- Ant Design 5 + `@ant-design/v5-patch-for-react-19`
+- Ant Design 6 + `@ant-design/pro-components` 3
+- Vite 8 / Vitest 5 / TypeScript 6
 
 标签页缓存使用 React 19 `<Activity mode="visible|hidden">`。隐藏页由 React
 暂停 Effect，并保留组件状态；不得重新引入手写 `hidden` / `opacity` /
 双 rAF 的 keep-alive 补丁。菜单与多标签切换直接更新 React Router 路由，不使用
 整页 `viewTransition`：后台已用 React `Activity` 保证切换帧有可见页面，浏览器
 级整壳快照只会放大表格页的切换成本。不得通过 CSS 动画掩盖路由替换空帧。升级
-React、Router、Refine 或 Ant Design 时必须按整套 peer 矩阵验证，禁止只单向
+React、Router 或 Ant Design 时必须按整套 peer 矩阵验证，禁止只单向
 升级其中一个包。
 
 生产构建把 chunk 划分交给 Vite / Rollup 的静态分析与动态 import，不按 npm

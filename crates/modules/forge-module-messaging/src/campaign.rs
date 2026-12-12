@@ -1,13 +1,15 @@
 //! Campaign + delivery persistence (module-owned tables).
 
+use forge_module_messaging_api::RecipientKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use forge_module_messaging_api::RecipientKind;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 use uuid::Uuid;
+
+type CampaignDeliveryCountsRow = (String, i64, i64, i64, i64, i64, i64, i64);
 
 pub type CampaignFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
@@ -265,10 +267,7 @@ pub trait CampaignStore: Send + Sync {
 
     /// Insert a delivery once. Returns false when the id (or campaign scope
     /// `(campaign_id, user_id, channel)`) already exists.
-    fn insert_delivery_if_absent<'a>(
-        &'a self,
-        row: DeliveryRecord,
-    ) -> CampaignFuture<'a, bool>;
+    fn insert_delivery_if_absent<'a>(&'a self, row: DeliveryRecord) -> CampaignFuture<'a, bool>;
 
     /// Claim a `pending` row (or an expired `sending` lease) for work.
     fn claim_delivery<'a>(
@@ -350,7 +349,11 @@ pub trait RecipientSnapshotStore: Send + Sync {
         after_user_id: &'a str,
         limit: u64,
     ) -> CampaignFuture<'a, Vec<String>>;
-    fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool>;
+    fn is_empty<'a>(
+        &'a self,
+        campaign_id: &'a str,
+        kind: RecipientKind,
+    ) -> CampaignFuture<'a, bool>;
 }
 
 #[derive(Default)]
@@ -372,7 +375,9 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
         user_ids: &'a [String],
     ) -> CampaignFuture<'a, u64> {
         let mut guard = self.rows.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = guard.entry((campaign_id.to_string(), kind.as_str())).or_default();
+        let entry = guard
+            .entry((campaign_id.to_string(), kind.as_str()))
+            .or_default();
         let mut inserted = 0u64;
         for user_id in user_ids {
             if !entry.iter().any(|existing| existing == user_id) {
@@ -407,7 +412,11 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
         Box::pin(async move { Ok(page) })
     }
 
-    fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool> {
+    fn is_empty<'a>(
+        &'a self,
+        campaign_id: &'a str,
+        kind: RecipientKind,
+    ) -> CampaignFuture<'a, bool> {
         let empty = self
             .rows
             .lock()
@@ -660,10 +669,7 @@ impl CampaignStore for MemoryCampaignStore {
         Box::pin(async move { Ok(out) })
     }
 
-    fn insert_delivery_if_absent<'a>(
-        &'a self,
-        row: DeliveryRecord,
-    ) -> CampaignFuture<'a, bool> {
+    fn insert_delivery_if_absent<'a>(&'a self, row: DeliveryRecord) -> CampaignFuture<'a, bool> {
         let mut guard = self.deliveries.lock().unwrap_or_else(|e| e.into_inner());
         if guard.iter().any(|existing| existing.id == row.id) {
             return Box::pin(async { Ok(false) });
@@ -693,10 +699,7 @@ impl CampaignStore for MemoryCampaignStore {
         };
         let claimable = row.status == "pending"
             || (row.status == "sending"
-                && row
-                    .lease_until
-                    .map(|lease| lease < now)
-                    .unwrap_or(true));
+                && row.lease_until.map(|lease| lease < now).unwrap_or(true));
         if !claimable {
             return Box::pin(async { Ok(false) });
         }
@@ -754,11 +757,7 @@ impl CampaignStore for MemoryCampaignStore {
         let mut guard = self.deliveries.lock().unwrap_or_else(|e| e.into_inner());
         let mut count = 0u64;
         for row in guard.iter_mut() {
-            if row.status == "sending"
-                && row
-                    .lease_until
-                    .map(|lease| lease < now)
-                    .unwrap_or(false)
+            if row.status == "sending" && row.lease_until.map(|lease| lease < now).unwrap_or(false)
             {
                 row.status = "uncertain".into();
                 row.error_class = Some("unknown".into());
@@ -783,10 +782,7 @@ impl CampaignStore for MemoryCampaignStore {
             .filter(|row| {
                 row.status == "pending"
                     && row.attempts < 5
-                    && row
-                        .next_attempt_at
-                        .map(|at| at <= now)
-                        .unwrap_or(true)
+                    && row.next_attempt_at.map(|at| at <= now).unwrap_or(true)
             })
             .cloned()
             .collect();
@@ -808,10 +804,7 @@ impl CampaignStore for MemoryCampaignStore {
             .iter()
             .filter(|row| {
                 matches!(row.status.as_str(), "queued" | "sending")
-                    && row
-                        .fanout_updated_at
-                        .map(|at| at < cutoff)
-                        .unwrap_or(true)
+                    && row.fanout_updated_at.map(|at| at < cutoff).unwrap_or(true)
             })
             .cloned()
             .collect();
@@ -841,9 +834,10 @@ impl CampaignStore for MemoryCampaignStore {
         now: u64,
     ) -> CampaignFuture<'a, bool> {
         let mut guard = self.deliveries.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(row) = guard.iter_mut().find(|row| {
-            row.id == id && matches!(row.status.as_str(), "failed" | "uncertain")
-        }) else {
+        let Some(row) = guard
+            .iter_mut()
+            .find(|row| row.id == id && matches!(row.status.as_str(), "failed" | "uncertain"))
+        else {
             return Box::pin(async { Ok(false) });
         };
         row.status = "pending".into();
@@ -865,129 +859,6 @@ pub fn new_campaign_id() -> String {
 pub fn new_delivery_id() -> String {
     Uuid::new_v4().to_string()
 }
-
-/// Module-owned DDL (campaigns + deliveries). Inbox columns are host N+1.
-pub const SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS messaging_campaigns (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    level TEXT NOT NULL DEFAULT 'info',
-    link TEXT,
-    audience_kind TEXT NOT NULL,
-    audience_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-    channels_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-    status TEXT NOT NULL DEFAULT 'draft',
-    created_by TEXT,
-    created_at BIGINT NOT NULL,
-    sent_at BIGINT,
-    idempotency_key TEXT
-);
-CREATE INDEX IF NOT EXISTS messaging_campaigns_created_idx
-    ON messaging_campaigns(created_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS messaging_campaigns_idem_idx
-    ON messaging_campaigns(idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS messaging_deliveries (
-    id TEXT PRIMARY KEY,
-    campaign_id TEXT,
-    notification_id TEXT,
-    user_id TEXT NOT NULL,
-    channel TEXT NOT NULL,
-    address TEXT,
-    status TEXT NOT NULL DEFAULT 'pending',
-    error TEXT,
-    attempts INT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS messaging_deliveries_campaign_idx
-    ON messaging_deliveries(campaign_id);
-CREATE INDEX IF NOT EXISTS messaging_deliveries_status_idx
-    ON messaging_deliveries(status, updated_at);
-"#;
-
-/// Ledger fragment v2 — durable client idempotency keys on campaigns.
-pub const SCHEMA_SQL_V2: &str = r#"
-ALTER TABLE messaging_campaigns
-    ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS messaging_campaigns_idem_idx
-    ON messaging_campaigns(idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
-"#;
-
-/// Ledger fragment v4 — campaign category, retry payload snapshot, list index.
-pub const SCHEMA_SQL_V4: &str = r#"
-ALTER TABLE messaging_campaigns
-    ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'announce';
-CREATE INDEX IF NOT EXISTS messaging_campaigns_status_idx
-    ON messaging_campaigns(status, created_at DESC);
-ALTER TABLE messaging_deliveries ADD COLUMN IF NOT EXISTS title TEXT;
-ALTER TABLE messaging_deliveries ADD COLUMN IF NOT EXISTS body TEXT;
-"#;
-
-/// Ledger fragment v5 — delivery state machine, fan-out snapshot, stats columns.
-pub const SCHEMA_SQL_V5: &str = r#"
-DELETE FROM messaging_deliveries a USING messaging_deliveries b
-WHERE a.campaign_id IS NOT NULL AND a.campaign_id = b.campaign_id
-  AND a.user_id = b.user_id AND a.channel = b.channel
-  AND (a.updated_at < b.updated_at OR (a.updated_at = b.updated_at AND a.id < b.id));
-CREATE UNIQUE INDEX IF NOT EXISTS messaging_deliveries_scope_idx
-    ON messaging_deliveries (campaign_id, user_id, channel)
-    WHERE campaign_id IS NOT NULL;
-ALTER TABLE messaging_deliveries
-    ADD COLUMN IF NOT EXISTS payload_json JSONB,
-    ADD COLUMN IF NOT EXISTS provider TEXT,
-    ADD COLUMN IF NOT EXISTS provider_message_id TEXT,
-    ADD COLUMN IF NOT EXISTS error_class TEXT,
-    ADD COLUMN IF NOT EXISTS next_attempt_at BIGINT,
-    ADD COLUMN IF NOT EXISTS lease_until BIGINT;
-ALTER TABLE messaging_campaigns
-    ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'zh',
-    ADD COLUMN IF NOT EXISTS fanout_cursor TEXT,
-    ADD COLUMN IF NOT EXISTS snapshot_frozen BOOLEAN NOT NULL DEFAULT FALSE,
-    ADD COLUMN IF NOT EXISTS fanout_attempts INT NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS fanout_updated_at BIGINT;
-CREATE TABLE IF NOT EXISTS messaging_campaign_recipients (
-    campaign_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    PRIMARY KEY (campaign_id, user_id)
-);
-CREATE INDEX IF NOT EXISTS messaging_deliveries_due_idx
-    ON messaging_deliveries (status, next_attempt_at, attempts)
-    WHERE status = 'pending';
-CREATE INDEX IF NOT EXISTS messaging_deliveries_lease_idx
-    ON messaging_deliveries (status, lease_until)
-    WHERE status = 'sending';
-"#;
-
-/// Ledger fragment v9 — campaign SMS template mapping fields.
-pub const SCHEMA_SQL_V9: &str = r#"
-ALTER TABLE messaging_campaigns
-    ADD COLUMN IF NOT EXISTS sms_template_key TEXT,
-    ADD COLUMN IF NOT EXISTS sms_params_json JSONB NOT NULL DEFAULT '{}'::jsonb;
-"#;
-
-/// Ledger fragment v11 — recipient_kind on campaigns / recipients / deliveries.
-pub const SCHEMA_SQL_V11: &str = r#"
-ALTER TABLE messaging_campaigns
-    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
-ALTER TABLE messaging_campaign_recipients
-    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
-ALTER TABLE messaging_campaign_recipients
-    DROP CONSTRAINT IF EXISTS messaging_campaign_recipients_pkey;
-ALTER TABLE messaging_campaign_recipients
-    ADD PRIMARY KEY (campaign_id, recipient_kind, user_id);
-
-ALTER TABLE messaging_deliveries
-    ADD COLUMN IF NOT EXISTS recipient_kind TEXT NOT NULL DEFAULT 'operator';
-DROP INDEX IF EXISTS messaging_deliveries_scope_idx;
-CREATE UNIQUE INDEX messaging_deliveries_scope_idx
-    ON messaging_deliveries (campaign_id, recipient_kind, user_id, channel)
-    WHERE campaign_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS messaging_deliveries_kind_status_idx
-    ON messaging_deliveries (recipient_kind, campaign_id, status);
-"#;
 
 #[cfg(feature = "postgres")]
 pub use pg::{PgCampaignStore, PgRecipientSnapshotStore};
@@ -1194,7 +1065,11 @@ mod pg {
             })
         }
 
-        fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool> {
+        fn is_empty<'a>(
+            &'a self,
+            campaign_id: &'a str,
+            kind: RecipientKind,
+        ) -> CampaignFuture<'a, bool> {
             Box::pin(async move {
                 let (count,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FROM messaging_campaign_recipients
@@ -1273,7 +1148,7 @@ mod pg {
         fn get_campaign<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<CampaignRecord>> {
             Box::pin(async move {
                 let sql = format!("{CAMP_SELECT} WHERE id = $1");
-                let row = sqlx::query_as::<_, CampRow>(&sql)
+                let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
                     .bind(id)
                     .fetch_optional(self.db.pool())
                     .await
@@ -1288,7 +1163,7 @@ mod pg {
         ) -> CampaignFuture<'a, Option<CampaignRecord>> {
             Box::pin(async move {
                 let sql = format!("{CAMP_SELECT} WHERE idempotency_key = $1");
-                let row = sqlx::query_as::<_, CampRow>(&sql)
+                let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
                     .bind(key)
                     .fetch_optional(self.db.pool())
                     .await
@@ -1327,7 +1202,7 @@ mod pg {
                      ORDER BY created_at DESC
                      LIMIT $3 OFFSET $4"
                 );
-                let rows = sqlx::query_as::<_, CampRow>(&sql)
+                let rows = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
                     .bind(&filter.status)
                     .bind(&pattern)
                     .bind(filter.limit as i64)
@@ -1399,7 +1274,7 @@ mod pg {
         fn get_delivery<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<DeliveryRecord>> {
             Box::pin(async move {
                 let sql = format!("{DEL_SELECT} WHERE id = $1");
-                let row = sqlx::query_as::<_, DelRow>(&sql)
+                let row = sqlx::query_as::<_, DelRow>(sqlx::AssertSqlSafe(sql))
                     .bind(id)
                     .fetch_optional(self.db.pool())
                     .await
@@ -1456,7 +1331,7 @@ mod pg {
                      ORDER BY updated_at DESC
                      LIMIT $3 OFFSET $4"
                 );
-                let rows = sqlx::query_as::<_, DelRow>(&sql)
+                let rows = sqlx::query_as::<_, DelRow>(sqlx::AssertSqlSafe(sql))
                     .bind(&filter.campaign_id)
                     .bind(&filter.status)
                     .bind(filter.limit as i64)
@@ -1505,7 +1380,7 @@ mod pg {
                      ORDER BY updated_at DESC
                      LIMIT $2"
                 );
-                let rows = sqlx::query_as::<_, DelRow>(&sql)
+                let rows = sqlx::query_as::<_, DelRow>(sqlx::AssertSqlSafe(sql))
                     .bind(campaign_id)
                     .bind(limit as i64)
                     .fetch_all(self.db.pool())
@@ -1568,7 +1443,7 @@ mod pg {
                 if campaign_ids.is_empty() {
                     return Ok(out);
                 }
-                let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+                let rows: Vec<super::CampaignDeliveryCountsRow> = sqlx::query_as(
                     "SELECT campaign_id,
                             COUNT(*),
                             COUNT(*) FILTER (WHERE status IN ('pending', 'queued')),
@@ -1773,7 +1648,7 @@ mod pg {
                      ORDER BY updated_at ASC
                      LIMIT $2"
                 );
-                let rows = sqlx::query_as::<_, DelRow>(&sql)
+                let rows = sqlx::query_as::<_, DelRow>(sqlx::AssertSqlSafe(sql))
                     .bind(now as i64)
                     .bind(limit as i64)
                     .fetch_all(self.db.pool())
@@ -1796,7 +1671,7 @@ mod pg {
                        AND (fanout_updated_at IS NULL OR fanout_updated_at < $1)
                      ORDER BY created_at ASC"
                 );
-                let rows = sqlx::query_as::<_, CampRow>(&sql)
+                let rows = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
                     .bind(cutoff)
                     .fetch_all(self.db.pool())
                     .await

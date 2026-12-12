@@ -26,7 +26,8 @@ pub(super) async fn list_login_logs(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.login_log.access")?;
-    let page = crate::paging::parse(&params, LIST_PAGE);
+    let page = crate::paging::parse(&params, LIST_PAGE)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let (logs, total) = catalog
         .login_logs_page(page.q.clone(), page.start, page.limit)
         .await
@@ -92,7 +93,7 @@ pub(super) async fn access_check_handler(
     Query(q): Query<BTreeMap<String, String>>,
     State(admin): State<SharedAdminRuntime>,
 ) -> Result<Json<Value>, WebError> {
-    // Permission-code checks (system pages) and Refine resource/action checks.
+    // Permission-code checks (system pages) and resource/action checks.
     if let Some(code) = q.get("permission") {
         let ok = permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
             || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*");

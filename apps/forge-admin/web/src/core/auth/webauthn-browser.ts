@@ -1,6 +1,6 @@
 import type { WebAuthnAssertFinish, WebAuthnAssertOptions } from "@/core/platform/types";
 
-function b64urlToBytes(value: string): Uint8Array {
+function b64urlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/");
   const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
   const binary = atob(padded + pad);
@@ -16,11 +16,11 @@ function bytesToB64url(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function credentialIdBytes(id: string): Uint8Array {
+function credentialIdBytes(id: string): Uint8Array<ArrayBuffer> {
   try {
     return b64urlToBytes(id);
   } catch {
-    return new TextEncoder().encode(id);
+    return new TextEncoder().encode(id) as Uint8Array<ArrayBuffer>;
   }
 }
 

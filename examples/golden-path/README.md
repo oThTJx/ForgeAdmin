@@ -16,6 +16,7 @@ cargo run -p golden-path
 # 登录（notes 要求 entry=console-a|admin）
 curl -s -X POST http://127.0.0.1:3010/auth/login \
   -H "content-type: application/json" \
+  -H "X-Forge-Return-Token: true" \
   -d '{"username":"alice","password":"alice","entry":"console-a"}'
 
 # 列表（把 TOKEN 换成上一步返回）

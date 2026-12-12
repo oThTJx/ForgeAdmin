@@ -52,7 +52,7 @@ export function useVerificationPolicy(
 ) {
   const { message, modal } = App.useApp();
   const { t } = useTranslation();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const canReveal = hasPermission(
     identity?.permissions ?? [],
     "integrations",
@@ -141,7 +141,7 @@ export function useVerificationPolicy(
         modal.info({
           title: t("integrations.verification.testCodeTitle"),
           content: (
-            <Space direction="vertical">
+            <Space orientation="vertical">
               <Typography.Text>{row.destination_masked}</Typography.Text>
               <Typography.Title level={3} copyable style={{ margin: 0 }}>
                 {response.code}
@@ -248,7 +248,7 @@ export function VerificationPolicySection({
         title={t("integrations.verification.testInbox")}
         open={policy.inboxOpen}
         onClose={policy.closeInbox}
-        width={720}
+        size={720}
         destroyOnHidden
       >
         <Table<TestMessage>

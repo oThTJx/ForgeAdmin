@@ -2,7 +2,6 @@
 #![cfg(feature = "postgres")]
 
 use crate::format::FileFormat;
-use crate::pg_store::UPLOAD_INTENT_POLICY_SQL;
 use crate::policy::{
     resolve_upload_policy, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,
 };
@@ -10,85 +9,9 @@ use crate::policy_store::{
     ensure_revision, now_unix, validate_policy_key, BoundaryDraft, CreateUploadPolicy,
     PolicyStoreError, PolicyStoreFuture, UploadPolicyDraft, UploadPolicyStore,
 };
-use forge_admin_runtime::MigrationFragment;
 use forge_data_postgres::PgDatabase;
 
-pub const UPLOAD_POLICY_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS forge_storage_upload_boundary (
-    id SMALLINT PRIMARY KEY CHECK (id = 1),
-    revision BIGINT NOT NULL CHECK (revision > 0),
-    max_file_bytes BIGINT NOT NULL CHECK (max_file_bytes > 0),
-    allowed_formats JSONB NOT NULL CHECK (jsonb_array_length(allowed_formats) > 0),
-    max_image_width INTEGER NOT NULL CHECK (max_image_width > 0),
-    max_image_height INTEGER NOT NULL CHECK (max_image_height > 0),
-    max_image_pixels BIGINT NOT NULL CHECK (max_image_pixels > 0),
-    quota_bytes_per_owner BIGINT NOT NULL CHECK (quota_bytes_per_owner >= 0),
-    upload_intent_ttl_secs BIGINT NOT NULL CHECK (upload_intent_ttl_secs > 0),
-    updated_at_unix BIGINT NOT NULL CHECK (updated_at_unix >= 0),
-    updated_by TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS forge_storage_upload_policies (
-    key TEXT PRIMARY KEY,
-    name_zh TEXT NOT NULL,
-    name_en TEXT NOT NULL,
-    description_zh TEXT NOT NULL,
-    description_en TEXT NOT NULL,
-    enabled BOOLEAN NOT NULL,
-    built_in BOOLEAN NOT NULL,
-    revision BIGINT NOT NULL CHECK (revision > 0),
-    overrides JSONB NOT NULL,
-    updated_at_unix BIGINT NOT NULL CHECK (updated_at_unix >= 0),
-    updated_by TEXT NOT NULL
-);
-
-INSERT INTO forge_storage_upload_boundary
-    (id, revision, max_file_bytes, allowed_formats, max_image_width,
-     max_image_height, max_image_pixels, quota_bytes_per_owner,
-     upload_intent_ttl_secs, updated_at_unix, updated_by)
-VALUES
-    (1, 1, 20971520,
-     '["gif","jpeg","png","webp","pdf","txt","csv","json","docx","xlsx","pptx","zip"]'::jsonb,
-     8192, 8192, 32000000, 0, 900, 0, 'system')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO forge_storage_upload_policies
-    (key, name_zh, name_en, description_zh, description_en, enabled,
-     built_in, revision, overrides, updated_at_unix, updated_by)
-VALUES
-    ('default', '默认文件', 'Default files', '继承全局上传边界。',
-     'Inherits the global upload boundary.', TRUE, TRUE, 1, '{}'::jsonb, 0, 'system'),
-    ('image', '普通图片', 'Images', 'JPEG、PNG、WebP 和 GIF 图片。',
-     'JPEG, PNG, WebP, and GIF images.', TRUE, TRUE, 1,
-     '{"allowed_formats":["jpeg","png","webp","gif"],"max_image_width":8192,"max_image_height":8192,"max_image_pixels":32000000}'::jsonb,
-     0, 'system'),
-    ('avatar', '头像', 'Avatar', '适用于用户头像和成员资料图片。',
-     'For user and member profile images.', TRUE, TRUE, 1,
-     '{"max_file_bytes":2097152,"allowed_formats":["jpeg","png","webp"],"min_image_width":64,"min_image_height":64,"max_image_width":2048,"max_image_height":2048,"max_image_pixels":4000000}'::jsonb,
-     0, 'system'),
-    ('document', '办公文档', 'Documents', 'PDF、文本、JSON 和 Office 文档。',
-     'PDF, text, JSON, and Office documents.', TRUE, TRUE, 1,
-     '{"allowed_formats":["pdf","txt","csv","json","docx","xlsx","pptx"]}'::jsonb,
-     0, 'system')
-ON CONFLICT (key) DO NOTHING;
-"#;
-
-pub fn upload_policy_migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        MigrationFragment::new(1, "upload-policy-v1", UPLOAD_POLICY_SCHEMA_SQL),
-        MigrationFragment::new(2, "upload-intent-policy-v2", UPLOAD_INTENT_POLICY_SQL),
-        MigrationFragment::new(
-            3,
-            "file-inspection-metadata-v3",
-            crate::pg_store::FILE_INSPECTION_METADATA_SQL,
-        ),
-        MigrationFragment::new(
-            4,
-            "file-delivery-tenant-v4",
-            crate::pg_store::FILE_DELIVERY_TENANT_SQL,
-        ),
-    ]
-}
+pub const SCHEMA_SQL: &str = include_str!("schema_baseline.sql");
 
 type BoundaryRow = (
     i64,
@@ -131,7 +54,7 @@ impl PgUploadPolicyStore {
     }
 
     pub async fn ensure_schema(&self) -> Result<(), PolicyStoreError> {
-        sqlx::raw_sql(UPLOAD_POLICY_SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(sql_error)?;
@@ -144,7 +67,7 @@ impl UploadPolicyStore for PgUploadPolicyStore {
         Box::pin(async move {
             let sql =
                 format!("SELECT {BOUNDARY_COLS} FROM forge_storage_upload_boundary WHERE id = 1");
-            let row = sqlx::query_as::<_, BoundaryRow>(&sql)
+            let row = sqlx::query_as::<_, BoundaryRow>(sqlx::AssertSqlSafe(sql))
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(sql_error)?
@@ -157,7 +80,7 @@ impl UploadPolicyStore for PgUploadPolicyStore {
         Box::pin(async move {
             let sql =
                 format!("SELECT {POLICY_COLS} FROM forge_storage_upload_policies ORDER BY key");
-            let rows = sqlx::query_as::<_, PolicyRow>(&sql)
+            let rows = sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(sql))
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(sql_error)?;
@@ -186,7 +109,7 @@ impl UploadPolicyStore for PgUploadPolicyStore {
             let boundary_sql = format!(
                 "SELECT {BOUNDARY_COLS} FROM forge_storage_upload_boundary WHERE id = 1 FOR UPDATE"
             );
-            let current = sqlx::query_as::<_, BoundaryRow>(&boundary_sql)
+            let current = sqlx::query_as::<_, BoundaryRow>(sqlx::AssertSqlSafe(boundary_sql))
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(sql_error)?
@@ -213,7 +136,7 @@ impl UploadPolicyStore for PgUploadPolicyStore {
             let policy_sql = format!(
                 "SELECT {POLICY_COLS} FROM forge_storage_upload_policies WHERE enabled = TRUE ORDER BY key FOR UPDATE"
             );
-            let policies = sqlx::query_as::<_, PolicyRow>(&policy_sql)
+            let policies = sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(policy_sql))
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(sql_error)?;
@@ -374,7 +297,7 @@ where
     let suffix = if for_update { " FOR UPDATE" } else { "" };
     let sql =
         format!("SELECT {POLICY_COLS} FROM forge_storage_upload_policies WHERE key = $1{suffix}");
-    sqlx::query_as::<_, PolicyRow>(&sql)
+    sqlx::query_as::<_, PolicyRow>(sqlx::AssertSqlSafe(sql))
         .bind(key)
         .fetch_optional(executor)
         .await
@@ -387,7 +310,7 @@ async fn lock_boundary(
     let sql = format!(
         "SELECT {BOUNDARY_COLS} FROM forge_storage_upload_boundary WHERE id = 1 FOR UPDATE"
     );
-    let row = sqlx::query_as::<_, BoundaryRow>(&sql)
+    let row = sqlx::query_as::<_, BoundaryRow>(sqlx::AssertSqlSafe(sql))
         .fetch_optional(&mut **tx)
         .await
         .map_err(sql_error)?

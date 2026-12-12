@@ -39,7 +39,13 @@ impl Harness {
     async fn optout(&self, user_id: &str, channel: Channel) {
         self.policy
             .optouts
-            .put(RecipientKind::Operator, user_id, channel, "unsubscribe", unix_now())
+            .put(
+                RecipientKind::Operator,
+                user_id,
+                channel,
+                "unsubscribe",
+                unix_now(),
+            )
             .await
             .unwrap();
     }
@@ -104,8 +110,7 @@ async fn optout_blocks_marketing_only_and_window_defers() {
     ));
     let h = harness_at(23);
     assert!(matches!(
-        h.decide("u1", Channel::Sms, MessageIntent::Marketing)
-            .await,
+        h.decide("u1", Channel::Sms, MessageIntent::Marketing).await,
         Decision::Defer(_)
     ));
 }

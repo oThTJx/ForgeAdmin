@@ -165,7 +165,9 @@ pub async fn build(
 
     #[cfg(feature = "agent-run")]
     {
-        use crate::ops::{PurgeAgentRunsJob, SharedRunStore, RUN_RETENTION_JOB_NAME as AGENT_RUN_RETENTION};
+        use crate::ops::{
+            PurgeAgentRunsJob, SharedRunStore, RUN_RETENTION_JOB_NAME as AGENT_RUN_RETENTION,
+        };
         use forge_run::{PgRunStore, RunLifecycleStore};
         let run_store = PgRunStore::shared(db);
         let shared = SharedRunStore::new(run_store as Arc<dyn RunLifecycleStore>);

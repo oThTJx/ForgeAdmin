@@ -151,7 +151,7 @@ pub trait AdminPolicy: Send + Sync {
 /// values fail closed to `None`; a dept-type scope whose resource does not
 /// declare `dept_field` also fails closed to `None`.
 ///
-/// When no `data_scope` attr is present the legacy fallback stays available:
+/// When no `data_scope` attr is present the attribute/owner fallback applies:
 /// `scope_attr` match   AttrBound; otherwise owner-bound / None.
 #[derive(Debug, Clone)]
 pub struct PermissionPolicy {
@@ -370,7 +370,7 @@ impl AdminPolicy for PermissionPolicy {
             }
             Some("self") => owner_scope(principal, &resource, &self.owner_field),
             Some(_) => RecordScope::None,
-            // No materialized scope attr: keep the legacy attr/owner fallback for
+            // No materialized scope attr: keep the attr/owner fallback for
             // principals constructed without the system module (tests, tools).
             None => {
                 if let Some(key) = &self.scope_attr {
@@ -427,7 +427,7 @@ impl AdminPolicy for PermissionPolicy {
     }
 }
 
-/// Secure a legacy flat [`UserQuery`] by converting it to [`UnsecuredQueryRequest`].
+/// Secure a flat [`UserQuery`] by converting it to [`UnsecuredQueryRequest`].
 pub fn secure_query(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,

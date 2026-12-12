@@ -1,8 +1,5 @@
 //! CRM business module (ADR-021).
 //!
-//! Schema fragments (versions 100/101) are contributed via [`MigrationContribution`];
-//! the profile host owns the linear ledger. Names stay frozen for checksum stability.
-//!
 //! Host feature: `crm` (default on).
 
 use forge_admin_runtime::{
@@ -24,75 +21,7 @@ use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.crm";
 
-/// Host migration version 100 body (kept here so the host can embed it).
-pub const SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS crm_customers (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    industry TEXT,
-    owner_id TEXT,
-    dept_id TEXT,
-    status TEXT NOT NULL DEFAULT 'active',
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version BIGINT NOT NULL DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS crm_contacts (
-    id TEXT PRIMARY KEY,
-    customer_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    phone TEXT,
-    email TEXT,
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version BIGINT NOT NULL DEFAULT 1
-);
-CREATE INDEX IF NOT EXISTS crm_contacts_customer_idx ON crm_contacts(customer_id);
-CREATE TABLE IF NOT EXISTS crm_opportunities (
-    id TEXT PRIMARY KEY,
-    customer_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    amount BIGINT NOT NULL DEFAULT 0,
-    stage TEXT NOT NULL DEFAULT 'qualify',
-    owner_id TEXT,
-    dept_id TEXT,
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version BIGINT NOT NULL DEFAULT 1
-);
-CREATE INDEX IF NOT EXISTS crm_opportunities_customer_idx ON crm_opportunities(customer_id);
-CREATE TABLE IF NOT EXISTS crm_activities (
-    id TEXT PRIMARY KEY,
-    customer_id TEXT,
-    opportunity_id TEXT,
-    kind TEXT NOT NULL DEFAULT 'call',
-    subject TEXT NOT NULL,
-    due_at TEXT,
-    owner_id TEXT,
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version BIGINT NOT NULL DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS crm_products (
-    id TEXT PRIMARY KEY,
-    sku TEXT NOT NULL,
-    name TEXT NOT NULL,
-    price BIGINT NOT NULL DEFAULT 0,
-    unit TEXT NOT NULL DEFAULT 'ea',
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version BIGINT NOT NULL DEFAULT 1
-);
-CREATE UNIQUE INDEX IF NOT EXISTS crm_products_sku_uidx ON crm_products(sku) WHERE deleted = FALSE;
-"#;
-
-/// Host migration version 101 body.
-pub const SCOPE_COLUMNS_SQL: &str = r#"
-ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS owner_id TEXT;
-ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS dept_id TEXT;
-UPDATE crm_contacts c
-   SET owner_id = cu.owner_id,
-       dept_id = cu.dept_id
-  FROM crm_customers cu
- WHERE c.owner_id IS NULL AND cu.id = c.customer_id;
-ALTER TABLE crm_products ADD COLUMN IF NOT EXISTS owner_id TEXT;
-ALTER TABLE crm_products ADD COLUMN IF NOT EXISTS dept_id TEXT;
-"#;
+const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
 
 fn crm_views(list: &[&str], form: &[&str]) -> ResourceViews {
     ResourceViews {
@@ -706,17 +635,12 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
     vec![customers, contacts, opportunities, activities, products]
 }
 
-/// Linear ledger fragments for this module (checksum-frozen names).
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        // Historical name prefix `forge.extension.crm` is immutable (applied checksums).
-        MigrationFragment::new(100, "forge.extension.crm:crm-init", SCHEMA_SQL),
-        MigrationFragment::new(
-            101,
-            "forge.extension.crm:crm-scope-columns",
-            SCOPE_COLUMNS_SQL,
-        ),
-    ]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 pub fn migration_contribution() -> MigrationContribution {

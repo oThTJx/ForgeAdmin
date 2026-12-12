@@ -336,23 +336,6 @@ pub struct MenuSeedSyncReport {
     pub role_links_removed: u64,
 }
 
-/// Outcome of the legacy (permission-list) -> v2 (node grant) RBAC migration.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct RbacMigrationReport {
-    /// Rows whose grants were (re)derived from the legacy permission list.
-    pub roles_migrated: u64,
-    /// Rows left untouched because they were not legacy rows: an empty legacy
-    /// list, a `builtin` seed row, or any row already written by the v2 model
-    /// (`updated_at > 0`).
-    pub roles_preserved: u64,
-    pub permissions_column_dropped: bool,
-}
-
-/// Bound applied to the `lock_timeout` of the RBAC v2 migration transaction
-/// (30s). A concurrent session stuck on the `forge_roles` DDL aborts the
-/// migration instead of blocking host boot forever.
-pub const RBAC_MIGRATION_LOCK_TIMEOUT_MS: u64 = 30_000;
-
 /// Persistence contract for roles / menus / org / dicts / params / login logs /
 /// user extras. Async so a database backend fits; implementations decide storage.
 pub trait CatalogStore: Send + Sync {
@@ -374,10 +357,7 @@ pub trait CatalogStore: Send + Sync {
         ordered_ids: Vec<String>,
     ) -> CatalogFuture<'_, ()>;
     /// Maintenance grant: give every enabled non-button node to roles that have
-    /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only —
-    /// `updated_at` is deliberately left untouched so the one-shot RBAC v2
-    /// migration still sees these rows as legacy (see
-    /// [`Self::migrate_rbac_v2`]).
+    /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only.
     fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64>;
     fn sync_menu_seeds(
         &self,
@@ -465,37 +445,6 @@ pub trait CatalogStore: Send + Sync {
     /// is preserved (memory: `Vec` retain; PG: `WITH ORDINALITY` +
     /// `jsonb_agg(elem ORDER BY ord)`).
     fn remove_dept_from_roles(&self, dept_id: String) -> CatalogFuture<'_, Vec<String>>;
-
-    /// One-shot legacy RBAC -> v2 data migration: map each role's legacy
-    /// `permissions` list onto menu-node grants ([`crate::role_model::
-    /// plan_legacy_role`]), infer the data scope, mark former wildcard roles
-    /// (and `role-admin`) as `builtin`, then `DROP COLUMN permissions`.
-    ///
-    /// Rows that are not legacy rows are **not** re-derived; the discriminator
-    /// is `updated_at` (every v2 write stamps it, the legacy binary never did).
-    /// See [`crate::role_model::legacy_row_is_preserved`] and
-    /// [`RbacMigrationReport::roles_preserved`].
-    ///
-    /// Gated on `information_schema` presence of `forge_roles.permissions`:
-    /// once dropped this returns an empty report (`roles_migrated = 0`,
-    /// `permissions_column_dropped = false`), so re-running is a no-op. Invoke
-    /// it from a **ledger-backed seeder** (single run per database), never from
-    /// a per-boot consumer path. Backends without legacy columns (in-memory)
-    /// report an empty run.
-    fn migrate_rbac_v2(&self) -> CatalogFuture<'_, RbacMigrationReport> {
-        Box::pin(async { Ok(RbacMigrationReport::default()) })
-    }
-
-    /// [`Self::migrate_rbac_v2`] with a bounded lock wait: the migrating
-    /// transaction applies `SET LOCAL lock_timeout` so a stuck session cannot
-    /// hang boot. Backends without DDL ignore the bound.
-    fn migrate_rbac_v2_bounded(
-        &self,
-        lock_timeout_ms: u64,
-    ) -> CatalogFuture<'_, RbacMigrationReport> {
-        let _ = lock_timeout_ms;
-        self.migrate_rbac_v2()
-    }
 
     fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value>;
 
@@ -672,9 +621,8 @@ impl CatalogStore for MemoryCatalog {
                 if role.builtin || !role.menu_ids.is_empty() {
                     continue;
                 }
-                // `menu_ids` only: stamping `updated_at` here would make the
-                // one-shot RBAC v2 migration treat a genuine legacy row as
-                // v2-authored and preserve it (see the PG implementation).
+                // Maintenance write: grants only, not an operator edit, so the
+                // role's `created_at` / `updated_at` stamps stay untouched.
                 role.menu_ids = enabled_ids.clone();
                 touched += 1;
             }

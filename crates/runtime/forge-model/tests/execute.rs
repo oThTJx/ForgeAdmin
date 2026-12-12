@@ -376,7 +376,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
             tools: Vec::new(),
             params: Default::default(),
             provider_options: serde_json::Value::Null,
-        prompt_vars: Default::default(),
+            prompt_vars: Default::default(),
         }),
     )
 }
@@ -1167,13 +1167,13 @@ async fn invocation_ids_are_unique_across_gateway_instances() {
     let r1 = completed(
         h1.gateway
             .invoke(ctx(), chat_invocation("ops.chat", "one"))
-        .await
+            .await
             .expect("first"),
     );
     let r2 = completed(
         h2.gateway
             .invoke(ctx(), chat_invocation("ops.chat", "two"))
-        .await
+            .await
             .expect("second"),
     );
     assert_ne!(r1.invocation_id, r2.invocation_id);
@@ -1422,8 +1422,8 @@ async fn prompt_binding_fails_closed_before_admission() {
 #[tokio::test]
 async fn prompt_binding_injects_system_before_user() {
     use forge_model::{
-        PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore, PromptVariable,
-        PromptVarType, PromptVersion, shared_prompt_store,
+        shared_prompt_store, PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore,
+        PromptVarType, PromptVariable, PromptVersion,
     };
     use serde_json::json;
 
@@ -1561,8 +1561,8 @@ async fn prompt_binding_injects_system_before_user() {
 #[tokio::test]
 async fn prompt_missing_variable_fails_before_start() {
     use forge_model::{
-        PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore, PromptVariable,
-        PromptVarType, PromptVersion, shared_prompt_store,
+        shared_prompt_store, PromptDefinition, PromptMessageTemplate, PromptStatus, PromptStore,
+        PromptVarType, PromptVariable, PromptVersion,
     };
 
     let adapter = ScriptedAdapter::chat("scripted_chat").script(
@@ -1688,4 +1688,3 @@ async fn prompt_missing_variable_fails_before_start() {
     assert!(invocations.starts().is_empty());
     assert_eq!(adapter.call_count(), 0);
 }
-

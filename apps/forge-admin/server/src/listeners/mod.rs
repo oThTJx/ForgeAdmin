@@ -2,9 +2,7 @@
 
 use crate::events;
 use forge_events::{EventDispatcher, EventEnvelope, EventError, EventHandler};
-use forge_jobs::{
-    parse_enqueue_request, JobQueue, TOPIC_JOB_ENQUEUE_REQUESTED,
-};
+use forge_jobs::{parse_enqueue_request, JobQueue, TOPIC_JOB_ENQUEUE_REQUESTED};
 use std::sync::Arc;
 
 /// Logs outbox deliveries for demo observability (idempotent / retry-safe).

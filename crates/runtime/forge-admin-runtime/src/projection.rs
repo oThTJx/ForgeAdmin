@@ -1,7 +1,7 @@
 //! Admin projection of Capability contracts (Plan 4A).
 //!
-//! Builds compatibility [`AdminResourceSpec`]s from catalog-bound capabilities.
-//! Legacy [`AdminResourceContribution`] resources win on `resource_id` collisions.
+//! Builds [`AdminResourceSpec`]s from catalog-bound capabilities.
+//! Directly registered [`AdminResourceContribution`] resources win on `resource_id` collisions.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +22,7 @@ pub struct AdminProjection {
     pub actions: Vec<ActionSpec>,
 }
 
-/// Module Contribution slot for Admin projections (additive to legacy resources).
+/// Module Contribution slot for Admin projections (additive to directly registered resources).
 #[derive(Debug, Default, Clone)]
 pub struct AdminProjectionContribution {
     pub projections: Vec<AdminProjection>,
@@ -93,11 +93,11 @@ impl std::error::Error for ProjectionError {}
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectAdminOutput {
     pub resources: Vec<AdminResourceSpec>,
-    /// Soft diagnostics (e.g. legacy resource_id collisions). Hard failures return `Err`.
+    /// Soft diagnostics (e.g. resource_id collisions). Hard failures return `Err`.
     pub diagnostics: Vec<ProjectionError>,
 }
 
-/// Builds compatibility Admin resources from capability contracts.
+/// Builds Admin resources from capability contracts.
 ///
 /// Existing resources win on `resource_id` collisions (recorded as
 /// [`ProjectionError::Conflict`]); they are never silently overwritten.
@@ -106,7 +106,7 @@ pub fn project_admin(
     projections: &[AdminProjection],
     existing: &[AdminResourceSpec],
 ) -> Result<ProjectAdminOutput, ProjectionError> {
-    let legacy_ids: BTreeSet<String> = existing.iter().map(|r| r.id.clone()).collect();
+    let existing_ids: BTreeSet<String> = existing.iter().map(|r| r.id.clone()).collect();
     let mut diagnostics = Vec::new();
     let mut buckets: BTreeMap<String, Vec<&AdminProjection>> = BTreeMap::new();
 
@@ -123,9 +123,9 @@ pub fn project_admin(
                 proj.capability_id
             )));
         }
-        if legacy_ids.contains(&proj.resource_id) {
+        if existing_ids.contains(&proj.resource_id) {
             diagnostics.push(ProjectionError::Conflict(format!(
-                "resource_id `{}` kept from legacy AdminResourceContribution; projection for `{}` skipped",
+                "resource_id `{}` kept from an existing AdminResourceContribution; projection for `{}` skipped",
                 proj.resource_id, proj.capability_id
             )));
             continue;

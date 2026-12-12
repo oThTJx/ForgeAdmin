@@ -2,7 +2,8 @@
 
 use super::PeerAddr;
 use super::{
-    mfa, public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
+    mfa, public_user, return_session_token, SecureSessionCookie, SharedCaptchas, SharedCatalog,
+    SharedHasher, SharedSessions, SharedUsers, TrustForwarded,
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::LoginLogRecord;
@@ -125,7 +126,10 @@ pub(super) async fn login(
     State(catalog): State<SharedCatalog>,
     State(captchas): State<SharedCaptchas>,
     State(mfa): State<SharedLoginMfa>,
+    State(cookie): State<SecureSessionCookie>,
+    State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
+    headers: http::HeaderMap,
     Json(input): Json<LoginIn>,
 ) -> Result<Response, WebError> {
     if captchas.required {
@@ -156,7 +160,7 @@ pub(super) async fn login(
             return Err(WebError::BadRequest("captcha invalid".into()));
         }
     }
-    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let client_ip = super::client_ip(&headers, peer, trust.0);
     match auth
         .login_with_context(
             &input.username,
@@ -235,14 +239,14 @@ pub(super) async fn login(
                 .expires_at_unix
                 .map(|exp| exp.saturating_sub(unix_now()))
                 .unwrap_or(60 * 60 * 12);
+            let mut body = json!({ "expires_at": session.expires_at_unix });
+            if return_session_token(&headers) {
+                body["token"] = json!(session.session_id);
+            }
             json_response_with_cookie(
                 StatusCode::OK,
-                &json!({
-                    // Token still returned for M2M / CLI; SPA uses HttpOnly cookie.
-                    "token": session.session_id,
-                    "expires_at": session.expires_at_unix,
-                }),
-                set_session_cookie(&session.session_id, max_age),
+                &body,
+                set_session_cookie(&session.session_id, max_age, cookie.0),
             )
         }
         Err(e) => {
@@ -277,6 +281,7 @@ pub(super) async fn me(
 pub(super) async fn logout(
     user: CurrentUser,
     State(auth): State<SharedAuth>,
+    State(cookie): State<SecureSessionCookie>,
 ) -> Result<Response, WebError> {
     auth.logout(&user.session_id)
         .await
@@ -284,7 +289,7 @@ pub(super) async fn logout(
     json_response_with_cookie(
         StatusCode::OK,
         &json!({ "ok": true }),
-        clear_session_cookie(),
+        clear_session_cookie(cookie.0),
     )
 }
 
@@ -392,6 +397,7 @@ mod login_mfa_gate_tests {
     use crate::enterprise_auth::{
         MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, WebAuthnCredStore,
     };
+    use crate::routes::{SecureSessionCookie, TrustForwarded};
     use crate::routes::{SharedCaptchas, SharedCatalog};
     use axum::body::to_bytes;
     use axum::extract::State;
@@ -463,7 +469,10 @@ mod login_mfa_gate_tests {
             State(catalog),
             State(captchas),
             State(mfa),
+            State(SecureSessionCookie(false)),
+            State(TrustForwarded(false)),
             PeerAddr(None),
+            http::HeaderMap::new(),
             Json(LoginIn {
                 username: "ada".into(),
                 password: "secret".into(),

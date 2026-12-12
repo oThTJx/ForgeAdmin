@@ -120,7 +120,10 @@ impl MemoryJobRunStore {
 impl JobRunStore for MemoryJobRunStore {
     fn start(&self, run: JobRun) -> JobRunFuture<'_, ()> {
         Box::pin(async move {
-            let mut guard = self.inner.lock().map_err(|_| JobError::Message("poison".into()))?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| JobError::Message("poison".into()))?;
             if let Some(idx) = guard.iter().position(|r| r.id == run.id) {
                 guard[idx] = run;
             } else {
@@ -140,7 +143,10 @@ impl JobRunStore for MemoryJobRunStore {
     ) -> JobRunFuture<'_, ()> {
         let id = id.to_string();
         Box::pin(async move {
-            let mut guard = self.inner.lock().map_err(|_| JobError::Message("poison".into()))?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| JobError::Message("poison".into()))?;
             if let Some(row) = guard.iter_mut().find(|r| r.id == id) {
                 row.status = status;
                 row.finished_at = Some(finished_at);
@@ -159,7 +165,10 @@ impl JobRunStore for MemoryJobRunStore {
 
     fn get(&self, id: String) -> JobRunFuture<'_, Option<JobRun>> {
         Box::pin(async move {
-            let guard = self.inner.lock().map_err(|_| JobError::Message("poison".into()))?;
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| JobError::Message("poison".into()))?;
             Ok(guard.iter().find(|r| r.id == id).cloned())
         })
     }
@@ -167,7 +176,10 @@ impl JobRunStore for MemoryJobRunStore {
     fn list(&self, query: JobRunListQuery) -> JobRunFuture<'_, JobRunList> {
         Box::pin(async move {
             let query = query.clamped();
-            let guard = self.inner.lock().map_err(|_| JobError::Message("poison".into()))?;
+            let guard = self
+                .inner
+                .lock()
+                .map_err(|_| JobError::Message("poison".into()))?;
             let mut items: Vec<JobRun> = guard
                 .iter()
                 .filter(|r| {
@@ -179,14 +191,21 @@ impl JobRunStore for MemoryJobRunStore {
                 .collect();
             items.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
             let total = items.len() as u64;
-            let items = items.into_iter().skip(query.offset).take(query.limit).collect();
+            let items = items
+                .into_iter()
+                .skip(query.offset)
+                .take(query.limit)
+                .collect();
             Ok(JobRunList { total, items })
         })
     }
 
     fn purge_finished(&self, older_than_unix: u64) -> JobRunFuture<'_, u64> {
         Box::pin(async move {
-            let mut guard = self.inner.lock().map_err(|_| JobError::Message("poison".into()))?;
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| JobError::Message("poison".into()))?;
             let before = guard.len();
             guard.retain(|r| {
                 r.status == JobRunStatus::Running

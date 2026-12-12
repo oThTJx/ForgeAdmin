@@ -20,11 +20,7 @@ pub fn forge_module_storage(_host: &HostServices) -> ModuleResult<Arc<dyn Contri
 pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
     let slots = host.require_messaging()?;
     let exec = host.require_executor()?;
-    forge_module_messaging::build(
-        slots.publisher.clone(),
-        slots.idempotency.clone(),
-        exec,
-    )
+    forge_module_messaging::build(slots.publisher.clone(), slots.idempotency.clone(), exec)
 }
 
 pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {

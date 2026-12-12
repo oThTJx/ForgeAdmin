@@ -142,15 +142,20 @@ impl WechatNativeAdapter {
         Ok(())
     }
 
-    fn payment_options(
-        request: &PaymentOrderRequest,
-    ) -> Result<PaymentOptions, PaymentError> {
+    fn payment_options(request: &PaymentOrderRequest) -> Result<PaymentOptions, PaymentError> {
         let time_expire = match request.expires_at_unix {
             Some(expires) => {
-                let instant = chrono::DateTime::from_timestamp(expires as i64, 0).ok_or_else(
-                    || PaymentError::InvalidRequest("expires_at_unix is out of range".into()),
-                )?;
-                Some(instant.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                let instant =
+                    time::OffsetDateTime::from_unix_timestamp(expires as i64).map_err(|_| {
+                        PaymentError::InvalidRequest("expires_at_unix is out of range".into())
+                    })?;
+                Some(
+                    instant
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .map_err(|_| {
+                            PaymentError::InvalidRequest("expires_at_unix is out of range".into())
+                        })?,
+                )
             }
             None => None,
         };

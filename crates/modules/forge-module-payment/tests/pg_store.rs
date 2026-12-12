@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     .await
     .expect("bootstrap parents");
     for fragment in payment_migration_fragments() {
-        sqlx::raw_sql(&fragment.up_sql)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(fragment.up_sql))
             .execute(db.pool())
             .await
             .unwrap_or_else(|error| panic!("migrate {}: {error}", fragment.name));
@@ -143,9 +143,16 @@ async fn concurrent_idempotent_create_keeps_one_attempt() {
     let b = b.unwrap();
     assert!(matches!(
         (&a, &b),
-        (CreateAttemptResult::Created(_), CreateAttemptResult::Existing(_))
-            | (CreateAttemptResult::Existing(_), CreateAttemptResult::Created(_))
-            | (CreateAttemptResult::Existing(_), CreateAttemptResult::Existing(_))
+        (
+            CreateAttemptResult::Created(_),
+            CreateAttemptResult::Existing(_)
+        ) | (
+            CreateAttemptResult::Existing(_),
+            CreateAttemptResult::Created(_)
+        ) | (
+            CreateAttemptResult::Existing(_),
+            CreateAttemptResult::Existing(_)
+        )
     ));
     let (rows, total) = store.list_attempts("acme", 0, 10).await.unwrap();
     assert_eq!(total, 1);

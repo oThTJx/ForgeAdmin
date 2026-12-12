@@ -4,18 +4,7 @@ use forge_data::{Executor, Statement, Value as DataValue};
 use forge_module_distribution_api::AccrualId;
 use std::sync::Arc;
 
-/// CREATE TABLE for namespaced migration fragment.
-pub const DISTRIBUTION_ACCRUAL_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS distribution_accrual (
-    id TEXT PRIMARY KEY,
-    idempotency_key TEXT NOT NULL UNIQUE,
-    order_id TEXT NOT NULL,
-    total_cents BIGINT NOT NULL,
-    commission_bps INTEGER NOT NULL,
-    buyer_id TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-"#;
+pub const DISTRIBUTION_ACCRUAL_SCHEMA_SQL: &str = include_str!("schema_baseline.sql");
 
 /// Columns exposed through Admin `TableResourceProvider`.
 pub const DISTRIBUTION_ACCRUAL_COLUMNS: &[&str] = &[

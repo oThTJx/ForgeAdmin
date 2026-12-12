@@ -148,7 +148,7 @@ pub trait AuditSink: Send + Sync {
         _tx: &'a dyn Transaction,
         entry: AuditEntry,
     ) -> AuditFuture<'a, AuditResult<()>> {
-        // Default: fall back to non-transactional append (legacy / memory demos).
+        // Default: memory / demo sinks append without a surrounding transaction.
         self.append(entry)
     }
 }

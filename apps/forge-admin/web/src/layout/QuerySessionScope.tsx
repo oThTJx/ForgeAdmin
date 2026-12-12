@@ -14,7 +14,7 @@ const QUERY_SCOPE_USER_KEY = "forge_query_scope_user";
  */
 export function QuerySessionScope({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const { data: identity, isLoading } = useIdentity<{ id?: string }>();
+  const { data: identity, isLoading } = useIdentity();
 
   useEffect(() => {
     registerQueryClient(queryClient);

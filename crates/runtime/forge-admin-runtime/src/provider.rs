@@ -470,7 +470,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         .await
     }
 
-    /// List using a Refine / typed unsecured request (preserves operators).
+    /// List using a typed unsecured request (preserves operators).
     pub async fn list_request(
         &self,
         principal: &AdminPrincipal,
@@ -1407,7 +1407,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_view(&self.policy, principal, resource, record)
     }
 
-    /// Refine / AdminJS style access check for a resource action.
+    /// AdminJS-style access check for a resource action.
     pub fn can(
         &self,
         principal: &AdminPrincipal,

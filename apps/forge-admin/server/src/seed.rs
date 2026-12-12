@@ -252,9 +252,14 @@ async fn ensure_welcome_message(inbox: Option<&dyn InboxStore>) -> Result<(), St
     if !existing.is_empty() {
         return Ok(());
     }
-    let mut record = InboxRecord::new(&Recipient::operator(ADMIN_USER_ID), WELCOME_TITLE, WELCOME_BODY, now_unix())
-        .with_level("success")
-        .with_link("/");
+    let mut record = InboxRecord::new(
+        &Recipient::operator(ADMIN_USER_ID),
+        WELCOME_TITLE,
+        WELCOME_BODY,
+        now_unix(),
+    )
+    .with_level("success")
+    .with_link("/");
     record.source_module = Some(WELCOME_SOURCE.into());
     store.create(record).await?;
     Ok(())
@@ -379,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn rbac_v2_seeder_sits_between_menu_seeds_and_the_admin_seed() {
+    fn menu_seeder_runs_before_the_admin_seed() {
         let registry = product_seed_registry(ProductSeedInput {
             admin_password: PASSWORD.into(),
             catalog: Arc::new(MemoryCatalog::new()),
@@ -399,19 +404,11 @@ mod tests {
                 .position(|seeder| seeder.id() == id)
                 .unwrap_or_else(|| panic!("seeder {id} is not registered"))
         };
-        let (menus, rbac, admin) = (
-            position("forge.module.system.menus"),
-            position("forge.module.system.rbac_v2"),
-            position("forge.host.admin"),
-        );
-        assert!(
-            menus < rbac && rbac < admin,
-            "menus ({menus}) < rbac_v2 ({rbac}) < admin ({admin})"
-        );
-        // v10 -> v11 (button nodes) and v1 -> v2 (RBAC v2 marks) force a re-run.
+        let menus = position("forge.module.system.menus");
+        let admin = position("forge.host.admin");
+        assert!(menus < admin, "menus ({menus}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 11);
         assert_eq!(ordered[menus].checksum(), "v11-rbac-buttons");
-        assert_eq!(ordered[rbac].version(), 1);
         assert_eq!(ordered[admin].version(), 2);
     }
 
@@ -459,7 +456,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rerun_repairs_legacy_rows_without_clobbering_operator_edits() {
+    async fn rerun_repairs_seeded_rows_without_clobbering_operator_edits() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
         catalog
@@ -574,7 +571,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_tenant_b_account_moves_onto_its_own_department() {
+    async fn tenant_b_account_moves_onto_its_own_department() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
         seed(&catalog, &users).await;
@@ -677,7 +674,10 @@ mod tests {
         .await
         .expect("first seed");
         let (rows, total, _) = inbox
-            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
+            .page(
+                &Recipient::operator(ADMIN_USER_ID),
+                InboxFilter::page(0, 10),
+            )
             .await
             .unwrap();
         assert_eq!(total, 1, "one welcome notice");
@@ -700,15 +700,18 @@ mod tests {
         .await
         .expect("re-run");
         let (_, total, unread) = inbox
-            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
+            .page(
+                &Recipient::operator(ADMIN_USER_ID),
+                InboxFilter::page(0, 10),
+            )
             .await
             .unwrap();
         assert_eq!(total, 1, "re-run must not duplicate the welcome notice");
         assert_eq!(unread, 0, "the read state is untouched");
 
         // A v1 notice (no `source_module`) is still recognised by its title.
-        let legacy_inbox = MemoryInboxStore::new();
-        legacy_inbox
+        let existing_inbox = MemoryInboxStore::new();
+        existing_inbox
             .create(InboxRecord::new(
                 &Recipient::operator(ADMIN_USER_ID),
                 WELCOME_TITLE,
@@ -722,15 +725,18 @@ mod tests {
             &catalog,
             &PlaintextPasswordHasher,
             PASSWORD,
-            Some(&legacy_inbox),
+            Some(&existing_inbox),
         )
         .await
-        .expect("legacy inbox seed");
-        let (_, total, _) = legacy_inbox
-            .page(&Recipient::operator(ADMIN_USER_ID), InboxFilter::page(0, 10))
+        .expect("existing inbox seed");
+        let (_, total, _) = existing_inbox
+            .page(
+                &Recipient::operator(ADMIN_USER_ID),
+                InboxFilter::page(0, 10),
+            )
             .await
             .unwrap();
-        assert_eq!(total, 1, "a legacy welcome row is not duplicated either");
+        assert_eq!(total, 1, "a existing welcome row is not duplicated either");
     }
 
     #[tokio::test]

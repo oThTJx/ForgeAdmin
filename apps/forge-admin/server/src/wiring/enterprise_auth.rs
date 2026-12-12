@@ -14,7 +14,7 @@ use forge_module_system::{
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-use crate::config::{AppConfig, TenantMode};
+use crate::config::{validate_secret, AppConfig, TenantMode};
 
 pub struct EnterpriseAuthBundle {
     pub totp: SharedTotpStore,
@@ -79,19 +79,13 @@ fn webauthn_rp(config: &AppConfig) -> (String, String) {
     let origin = config
         .webauthn_origin
         .clone()
-        .or_else(|| config.public_url.clone())
         .unwrap_or_else(|| "http://127.0.0.1:5180".into());
     let rp_id = config.webauthn_rp_id.clone().unwrap_or_else(|| {
         origin
-            .trim_start_matches("https://")
-            .trim_start_matches("http://")
-            .split('/')
-            .next()
-            .unwrap_or("localhost")
-            .split(':')
-            .next()
-            .unwrap_or("localhost")
-            .to_string()
+            .parse::<http::Uri>()
+            .ok()
+            .and_then(|uri| uri.host().map(str::to_string))
+            .unwrap_or_else(|| "localhost".into())
     });
     (rp_id, origin)
 }
@@ -102,11 +96,12 @@ fn resolve_pepper(
     env_name: &str,
 ) -> Result<Vec<u8>, String> {
     if let Some(raw) = configured {
-        let bytes = raw.as_bytes().to_vec();
-        if bytes.is_empty() {
+        if !loopback {
+            validate_secret(raw, env_name, 32)?;
+        } else if raw.is_empty() {
             return Err(format!("{env_name} is empty"));
         }
-        return Ok(bytes);
+        return Ok(raw.as_bytes().to_vec());
     }
     if loopback {
         tracing::warn!("{env_name} unset; using ephemeral loopback pepper (dev only)");

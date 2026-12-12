@@ -8,20 +8,6 @@ use forge_data::{Executor, Statement, Value};
 use serde_json::json;
 use std::sync::Arc;
 
-pub const STATUS_HISTORY_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS orders_status_history (
-    id TEXT PRIMARY KEY,
-    order_id TEXT NOT NULL,
-    from_status TEXT,
-    to_status TEXT NOT NULL,
-    actor_user_id TEXT,
-    reason TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_orders_status_history_order
-    ON orders_status_history (order_id, created_at DESC);
-"#;
-
 /// Returns Ok(new_status) when the transition is legal.
 pub fn transition(from: &str, to: &str) -> Result<(), AdminError> {
     let ok = matches!(

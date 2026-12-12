@@ -1109,23 +1109,6 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
-    fn save_event<'a>(
-        &'a self,
-        event: AssistantRunEvent,
-        expected_seq: u64,
-    ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
-        Box::pin(async move {
-            let saved = self.append_event(event).await?;
-            if saved.seq != expected_seq {
-                return Err(AssistantStoreError::VersionConflict {
-                    expected: expected_seq,
-                    actual: saved.seq,
-                });
-            }
-            Ok(saved)
-        })
-    }
-
     fn append_event<'a>(
         &'a self,
         mut event: AssistantRunEvent,
@@ -1173,8 +1156,9 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 .first()
                 .map(|r| row_i64(r, "seq"))
                 .transpose()?
-                .ok_or_else(|| AssistantStoreError::Storage("append_event returned no seq".into()))?
-                as u64;
+                .ok_or_else(|| {
+                    AssistantStoreError::Storage("append_event returned no seq".into())
+                })? as u64;
             event.seq = seq;
             Ok(event)
         })
@@ -1229,19 +1213,6 @@ impl AssistantAgentStore for PgAssistantAgentStore {
                 });
             }
             Ok(out)
-        })
-    }
-
-    fn finish_turn<'a>(
-        &'a self,
-        thread: &'a mut AssistantThread,
-        state: &'a AgentRunState,
-    ) -> AssistantStoreFuture<'a, ()> {
-        Box::pin(async move {
-            let _ = self
-                .commit_terminal(thread, state, AssistantRunEventKind::RunFinished)
-                .await?;
-            Ok(())
         })
     }
 

@@ -3,21 +3,7 @@
 use forge_data::{Executor, Statement, Value as DataValue};
 use std::sync::Arc;
 
-pub const MALL_ORDER_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS mall_order (
-    id TEXT PRIMARY KEY,
-    buyer_id TEXT NOT NULL,
-    total_cents BIGINT NOT NULL,
-    accrual_id TEXT,
-    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'cancelled')),
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    version INTEGER NOT NULL DEFAULT 1,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-ALTER TABLE mall_order ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';
-ALTER TABLE mall_order ADD COLUMN IF NOT EXISTS deleted BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE mall_order ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
-"#;
+pub const MALL_ORDER_SCHEMA_SQL: &str = include_str!("schema_baseline.sql");
 
 pub const MALL_ORDER_COLUMNS: &[&str] = &[
     "id",

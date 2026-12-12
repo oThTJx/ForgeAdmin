@@ -141,7 +141,12 @@ pub async fn run(config: AppConfig, resolved: ResolvedProfile) -> Result<(), Str
         .map_err(|e| format!("seal module app: {e}"))?;
 
     let router = prepare_router(router, config.max_body_bytes());
-    let addr = config.listen.socket_addr().expect("listen addr");
+    let addr = config.listen.socket_addr().map_err(|error| {
+        format!(
+            "invalid listen address {}:{}: {error}",
+            config.listen.host, config.listen.port
+        )
+    })?;
 
     if role_plan.http {
         println!(

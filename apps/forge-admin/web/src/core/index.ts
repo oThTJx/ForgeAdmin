@@ -35,12 +35,7 @@ export {
   type ListFilterValues,
 } from "@/core/query/list-filters";
 
-export {
-  createAuthProvider,
-  type AuthProvider,
-  type Identity,
-  type LoginVars,
-} from "@/core/auth/provider";
+export type { Identity, LoginVars } from "@/core/platform/types";
 export { useIdentity } from "@/core/auth/identity";
 export { createAccessProvider, type AccessProvider } from "@/core/access/access";
 
@@ -114,7 +109,6 @@ export {
   type DashboardStats,
   type AuditRow,
   type FileRow,
-  type ListQuery,
   type ImportResult,
   type BatchDeleteResult,
 } from "@/core/platform/types";

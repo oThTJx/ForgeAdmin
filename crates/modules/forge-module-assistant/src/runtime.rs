@@ -21,6 +21,7 @@ use crate::metrics_telemetry::MetricsTelemetry;
 
 use crate::config::{knowledge_enabled, knowledge_section, resolve_kb_index_path};
 use crate::http::kb::KbGateway;
+use crate::http::CustomerSessionSigner;
 
 /// Fail-closed startup errors for assistant Module boot.
 #[derive(Debug, thiserror::Error)]
@@ -66,6 +67,7 @@ struct SlotInner {
     profiles: Vec<AssistantProfile>,
     has_customer: bool,
     has_knowledge: bool,
+    customer_signer: Option<Arc<CustomerSessionSigner>>,
     state: OnceLock<AssistantRuntimeState>,
 }
 
@@ -77,7 +79,10 @@ pub struct AssistantRuntimeSlot {
 
 impl AssistantRuntimeSlot {
     /// Parse assistant config. Rejects an empty profile list.
-    pub fn new(assistant: Option<toml::Value>) -> Result<Self, AssistantStartupError> {
+    pub fn new(
+        assistant: Option<toml::Value>,
+        customer_signer: Option<Arc<CustomerSessionSigner>>,
+    ) -> Result<Self, AssistantStartupError> {
         let profiles = load_profiles_from_value(assistant.as_ref())?;
         if profiles.is_empty() {
             return Err(AssistantStartupError::Message(
@@ -92,13 +97,17 @@ impl AssistantRuntimeSlot {
                 profiles,
                 has_customer,
                 has_knowledge,
+                customer_signer,
                 state: OnceLock::new(),
             }),
         })
     }
 
     /// Test / fixture helper: slot already holding ready state.
-    pub fn from_ready(state: AssistantRuntimeState) -> Self {
+    pub fn from_ready(
+        state: AssistantRuntimeState,
+        customer_signer: Option<Arc<CustomerSessionSigner>>,
+    ) -> Self {
         let has_customer = state.customer.is_some();
         let has_knowledge = state.kb.is_some();
         let profiles = {
@@ -116,6 +125,7 @@ impl AssistantRuntimeSlot {
                 profiles,
                 has_customer,
                 has_knowledge,
+                customer_signer,
                 state: slot,
             }),
         }
@@ -131,6 +141,10 @@ impl AssistantRuntimeSlot {
 
     pub fn has_knowledge(&self) -> bool {
         self.inner.has_knowledge
+    }
+
+    pub fn customer_signer(&self) -> Option<Arc<CustomerSessionSigner>> {
+        self.inner.customer_signer.clone()
     }
 
     /// One recovery pass over expired leases / stale in-flight effects, then
@@ -296,7 +310,8 @@ impl AssistantRuntimeSlot {
                 turns = turns.with_telemetry(Arc::new(telem));
             }
             if let Some(sink) = invocations.as_ref() {
-                turns = turns.with_cost_lookup(Arc::new(InvocationCostLookup::new(Arc::clone(sink))));
+                turns =
+                    turns.with_cost_lookup(Arc::new(InvocationCostLookup::new(Arc::clone(sink))));
             }
             let turns = Arc::new(turns);
 

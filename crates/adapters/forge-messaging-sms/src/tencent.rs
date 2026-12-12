@@ -354,38 +354,6 @@ struct TencentSendStatus {
     code: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn client() -> TencentSmsClient {
-        let config = TencentSmsConfig::try_new(
-            "test-secret-id".into(),
-            "test-secret-key".into(),
-            "1400000000".into(),
-            "Forge".into(),
-            "1234567".into(),
-            0,
-            "ap-guangzhou".into(),
-            None,
-        )
-        .unwrap();
-        TencentSmsClient::new(config, reqwest::Client::new()).unwrap()
-    }
-
-    #[test]
-    fn produces_known_tc3_signature_vector() {
-        let body = br#"{"PhoneNumberSet":["+8613900000000"],"SignName":"Forge","SmsSdkAppId":"1400000000","TemplateId":"1234567","TemplateParamSet":["654321"]}"#;
-        let authorization = client()
-            .authorization_for(body, "sms.tencentcloudapi.com", 1_796_860_800)
-            .unwrap();
-        assert_eq!(
-            authorization,
-            "TC3-HMAC-SHA256 Credential=test-secret-id/2026-12-10/sms/tc3_request,SignedHeaders=content-type;host,Signature=61c461741f1fa881119fba349793d89b4e4d556e1831e0b572d7c35bcc8c97a2"
-        );
-    }
-}
-
 // --- SmsTransport (campaign) surface -------------------------------------
 
 impl SmsTransport for TencentSmsClient {
@@ -408,8 +376,7 @@ impl SmsTransport for TencentSmsClient {
             let response = match self.http.execute(request).await {
                 Ok(response) => response,
                 Err(error) => {
-                    let mut classified =
-                        classify_tencent("", None, !error.is_connect());
+                    let mut classified = classify_tencent("", None, !error.is_connect());
                     classified.message = format!("tencent transport: {error}");
                     return Err(classified);
                 }
@@ -435,8 +402,7 @@ impl SmsTransport for TencentSmsClient {
                     },
                 });
             if let Some(error) = payload.response.error {
-                let mut classified =
-                    classify_tencent(&error.code, Some(status.as_u16()), true);
+                let mut classified = classify_tencent(&error.code, Some(status.as_u16()), true);
                 classified.code = Some(error.code);
                 if !error.message.is_empty() {
                     classified.message = error.message;
@@ -450,7 +416,8 @@ impl SmsTransport for TencentSmsClient {
                 ));
             };
             if send_status.code != "Ok" {
-                let mut classified = classify_tencent(&send_status.code, Some(status.as_u16()), true);
+                let mut classified =
+                    classify_tencent(&send_status.code, Some(status.as_u16()), true);
                 classified.code = Some(send_status.code.clone());
                 classified.message = format!("tencent send status {}", send_status.code);
                 return Err(classified);
@@ -509,5 +476,37 @@ pub fn classify_tencent(code: &str, status: Option<u16>, wrote_request: bool) ->
             SendErrorClass::Transient,
             "tencent transport failed before request write",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client() -> TencentSmsClient {
+        let config = TencentSmsConfig::try_new(
+            "test-secret-id".into(),
+            "test-secret-key".into(),
+            "1400000000".into(),
+            "Forge".into(),
+            "1234567".into(),
+            0,
+            "ap-guangzhou".into(),
+            None,
+        )
+        .unwrap();
+        TencentSmsClient::new(config, reqwest::Client::new()).unwrap()
+    }
+
+    #[test]
+    fn produces_known_tc3_signature_vector() {
+        let body = br#"{"PhoneNumberSet":["+8613900000000"],"SignName":"Forge","SmsSdkAppId":"1400000000","TemplateId":"1234567","TemplateParamSet":["654321"]}"#;
+        let authorization = client()
+            .authorization_for(body, "sms.tencentcloudapi.com", 1_796_860_800)
+            .unwrap();
+        assert_eq!(
+            authorization,
+            "TC3-HMAC-SHA256 Credential=test-secret-id/2026-12-10/sms/tc3_request,SignedHeaders=content-type;host,Signature=61c461741f1fa881119fba349793d89b4e4d556e1831e0b572d7c35bcc8c97a2"
+        );
     }
 }

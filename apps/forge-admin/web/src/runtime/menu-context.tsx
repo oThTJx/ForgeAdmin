@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { useIdentity } from "@/core/auth/identity";
 import {
   fetchMenuTree,
@@ -60,7 +59,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
-  const { data: identity, isLoading: identityLoading } = useIdentity<{ id?: string }>();
+  const { data: identity, isLoading: identityLoading } = useIdentity();
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;

@@ -83,13 +83,6 @@ for (const rel of scanRoots) {
     if (allowPathHints.some((h) => relFile.includes(h))) continue;
     for (const { re, note } of forbiddenProduction) {
       if (re.test(text)) {
-        // DROP TABLE migration intentionally mentions assistant_conversation.
-        if (
-          note === "assistant_conversation" &&
-          /DROP TABLE IF EXISTS assistant_conversation/.test(text)
-        ) {
-          continue;
-        }
         // Test assertions that the old route is absent are allowed.
         if (
           note === "/admin/assistant/chat" &&

@@ -36,7 +36,7 @@ describe("relation option loading", () => {
       type: "asyncSelect",
       endpoint: "/admin/depts",
     });
-    expect(getMock).toHaveBeenCalledWith("/admin/depts?_limit=50");
+    expect(getMock).toHaveBeenCalledWith("/admin/depts?pagination[page]=1&pagination[pageSize]=50");
 
     getMock.mockClear();
     await loadRelationOptions({
@@ -44,7 +44,7 @@ describe("relation option loading", () => {
       endpoint: "/admin/depts",
       limit: 80,
     });
-    expect(getMock).toHaveBeenCalledWith("/admin/depts?_limit=80");
+    expect(getMock).toHaveBeenCalledWith("/admin/depts?pagination[page]=1&pagination[pageSize]=80");
   });
 
   it("uses the reference query policy for staleTime", () => {

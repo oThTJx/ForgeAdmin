@@ -217,18 +217,27 @@ impl Metrics {
 
     pub fn assistant_turn_started(&self, outcome: &str) {
         let outcome = Self::bounded_assistant_label(outcome);
-        let mut guard = self.assistant_turn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .assistant_turn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *guard.entry(outcome).or_insert(0) += 1;
     }
 
     pub fn assistant_ttft_seconds(&self, seconds: f64) {
-        let mut guard = self.assistant_ttft.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .assistant_ttft
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         Self::observe_seconds(&mut guard, seconds);
     }
 
     pub fn assistant_event_appended(&self, kind: &str) {
         let kind = Self::bounded_assistant_label(kind);
-        let mut guard = self.assistant_event.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .assistant_event
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *guard.entry(kind).or_insert(0) += 1;
     }
 
@@ -306,10 +315,7 @@ impl Metrics {
             outcome.trim().to_string()
         };
         {
-            let mut guard = self
-                .job_finished
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.job_finished.lock().unwrap_or_else(|e| e.into_inner());
             *guard
                 .entry(JobOutcomeKey {
                     job: job.clone(),
@@ -318,10 +324,7 @@ impl Metrics {
                 .or_insert(0) += 1;
         }
         let seconds = duration.as_secs_f64();
-        let mut guard = self
-            .job_duration
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.job_duration.lock().unwrap_or_else(|e| e.into_inner());
         let series = guard.entry(job).or_default();
         series.count += 1;
         series.sum_seconds += seconds;
@@ -573,7 +576,9 @@ impl Metrics {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let _ = writeln!(out, "forge_jobs_oldest_pending_seconds {oldest:.3}");
-        out.push_str("# HELP forge_jobs_schedule_lag_seconds Overdue seconds for known schedules\n");
+        out.push_str(
+            "# HELP forge_jobs_schedule_lag_seconds Overdue seconds for known schedules\n",
+        );
         out.push_str("# TYPE forge_jobs_schedule_lag_seconds gauge\n");
         let lags = self
             .schedule_lag_seconds
@@ -587,11 +592,12 @@ impl Metrics {
             );
         }
 
-        out.push_str(
-            "# HELP forge_assistant_turn_total Assistant turns accepted by outcome\n",
-        );
+        out.push_str("# HELP forge_assistant_turn_total Assistant turns accepted by outcome\n");
         out.push_str("# TYPE forge_assistant_turn_total counter\n");
-        let turns = self.assistant_turn.lock().unwrap_or_else(|e| e.into_inner());
+        let turns = self
+            .assistant_turn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         for (outcome, count) in turns.iter() {
             let _ = writeln!(
                 out,
@@ -603,7 +609,10 @@ impl Metrics {
         out.push_str("# HELP forge_assistant_ttft_seconds Time to first text delta\n");
         out.push_str("# TYPE forge_assistant_ttft_seconds histogram\n");
         {
-            let series = self.assistant_ttft.lock().unwrap_or_else(|e| e.into_inner());
+            let series = self
+                .assistant_ttft
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let mut cumulative = 0u64;
             for (i, bound) in BUCKETS.iter().enumerate() {
                 cumulative += series.buckets[i];
@@ -638,9 +647,7 @@ impl Metrics {
                 count
             );
         }
-        out.push_str(
-            "# HELP forge_assistant_approval_wait_seconds Approval pending duration\n",
-        );
+        out.push_str("# HELP forge_assistant_approval_wait_seconds Approval pending duration\n");
         out.push_str("# TYPE forge_assistant_approval_wait_seconds histogram\n");
         {
             let series = self

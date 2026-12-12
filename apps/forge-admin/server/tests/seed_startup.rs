@@ -40,12 +40,14 @@ async fn startup_twice_is_idempotent() {
     let _ = host::build(HostBuildInput {
         config: test_config(&url, true, true),
         database: db.clone(),
+        profile: support::admin_profile(),
     })
     .await
     .expect("first build");
     let _ = host::build(HostBuildInput {
         config: test_config(&url, true, true),
         database: db.clone(),
+        profile: support::admin_profile(),
     })
     .await
     .expect("second build");
@@ -53,7 +55,6 @@ async fn startup_twice_is_idempotent() {
     for id in [
         "forge.host.admin",
         "forge.module.system.menus",
-        "forge.module.system.rbac_v2",
         #[cfg(feature = "orders")]
         "forge.module.orders.sample",
         #[cfg(feature = "crm")]
@@ -80,6 +81,7 @@ async fn disabled_seeding_writes_nothing() {
     let _ = host::build(HostBuildInput {
         config: test_config(&url, false, false),
         database: db,
+        profile: support::admin_profile(),
     })
     .await
     .expect("build with seeds disabled");
@@ -107,6 +109,7 @@ async fn samples_opt_in_default_off() {
     let _ = host::build(HostBuildInput {
         config: test_config(&url, true, false),
         database: db,
+        profile: support::admin_profile(),
     })
     .await
     .expect("build without sample seeds");

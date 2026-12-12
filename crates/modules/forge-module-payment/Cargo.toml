@@ -25,16 +25,15 @@ forge-web-axum = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 async-trait = "0.1"
 tokio = { workspace = true, features = ["sync"] }
 uuid = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 tracing = { workspace = true }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+time = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",

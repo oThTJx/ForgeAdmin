@@ -11,9 +11,9 @@ use forge_contracts::storage::{
     ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
     ObjectStoreFuture, PutObject,
 };
-use forge_kernel::core::AttrMap;
 use forge_jobs::{JobHandler, JobInvokeContext, JobPrincipal};
 use forge_kernel::context::{ExecutionContext, JobContext};
+use forge_kernel::core::AttrMap;
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     FileRecord, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
@@ -473,11 +473,7 @@ async fn quota_exceeded_on_complete_deletes_uploaded_object() {
     fixture.metadata.insert(existing).await.unwrap();
     let mut seeded = intent("q", "uploads/q.txt", 60, forge_auth::unix_now() + 600);
     seeded.policy.quota_bytes_per_owner = 100;
-    fixture
-        .metadata
-        .create_upload_intent(seeded)
-        .await
-        .unwrap();
+    fixture.metadata.create_upload_intent(seeded).await.unwrap();
     fixture
         .objects
         .put(PutObject {

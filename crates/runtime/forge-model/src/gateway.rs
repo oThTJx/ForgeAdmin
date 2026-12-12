@@ -618,7 +618,10 @@ impl UnifiedModelGateway {
                 format!("budget policy `{id}` missing"),
             )
         })?;
-        if policy.tenant_id.as_deref().is_some_and(|t| Some(t) != tenant)
+        if policy
+            .tenant_id
+            .as_deref()
+            .is_some_and(|t| Some(t) != tenant)
             || policy
                 .route
                 .as_deref()

@@ -7,9 +7,8 @@ use forge_auth::{
 };
 use forge_module_messaging::{
     messaging_member_routes, Decision, EmptyRecipientDirectory, InboxFilter, InboxRecord,
-    InboxStore, KindDispatchDirectory, MapRecipientDirectory, MemoryInboxStore,
-    MemoryOptoutStore, MemoryPreferenceStore, MessagingMemberState, MessagingPolicy,
-    PreferenceStore,
+    InboxStore, KindDispatchDirectory, MapRecipientDirectory, MemoryInboxStore, MemoryOptoutStore,
+    MemoryPreferenceStore, MessagingMemberState, MessagingPolicy, PreferenceStore,
 };
 use forge_module_messaging_api::{
     Channel, MessageCategory, MessageIntent, PreferenceState, Recipient, RecipientContact,
@@ -46,9 +45,11 @@ fn app(
         inbox,
         preferences: prefs,
     });
-    mounted.router.layer(member_session_required(MemberAuthState {
-        resolver: Arc::new(FixedMemberResolver { principal }),
-    }))
+    mounted
+        .router
+        .layer(member_session_required(MemberAuthState {
+            resolver: Arc::new(FixedMemberResolver { principal }),
+        }))
 }
 
 #[tokio::test]
@@ -322,10 +323,7 @@ async fn announce_in_app_deny_skips_inbox_row() {
     assert!(matches!(decision, Decision::Skip(reason) if reason == "preference_denied"));
 
     // Fan-out / notify honor Skip by not creating an inbox row.
-    let (_, total, _) = inbox
-        .page(&member, InboxFilter::page(0, 10))
-        .await
-        .unwrap();
+    let (_, total, _) = inbox.page(&member, InboxFilter::page(0, 10)).await.unwrap();
     assert_eq!(total, 0);
 }
 
@@ -336,14 +334,16 @@ async fn member_routes_require_bearer_without_body() {
         preferences: Arc::new(MemoryPreferenceStore::new()),
     });
     let keys: Vec<String> = mounted.catalog.routes().keys().cloned().collect();
-    let router = mounted.router.layer(member_session_required(MemberAuthState {
-        resolver: Arc::new(FixedMemberResolver {
-            principal: MemberPrincipal {
-                member_id: "a".into(),
-                test_only: false,
-            },
-        }),
-    }));
+    let router = mounted
+        .router
+        .layer(member_session_required(MemberAuthState {
+            resolver: Arc::new(FixedMemberResolver {
+                principal: MemberPrincipal {
+                    member_id: "a".into(),
+                    test_only: false,
+                },
+            }),
+        }));
     for key in keys {
         let (method, path) = key.split_once(' ').unwrap();
         let path = path.replace("{id}", "x");

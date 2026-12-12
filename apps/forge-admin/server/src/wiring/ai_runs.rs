@@ -59,10 +59,6 @@ pub async fn build_agent_runs(
     use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunTrigger};
 
     let store = PgRunStore::shared(db);
-    store
-        .ensure_schema()
-        .await
-        .map_err(|e| format!("agent_run schema: {e}"))?;
     let shared = crate::ops::SharedRunStore::new(store.clone() as Arc<dyn RunLifecycleStore>);
     let dedupe = Arc::new(PgDedupe::new(db));
     let enabled = agent_runs_enabled();

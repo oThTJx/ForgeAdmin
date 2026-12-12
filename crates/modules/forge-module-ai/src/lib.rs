@@ -17,10 +17,10 @@ pub use admin_plane::{
 pub use catalog::{credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS};
 pub use noop_gateway::NoopAiGateway;
 pub use routes::{
-    build_http_state, legacy_admin_paths, owned_admin_paths, protected_routes, AiHttpState,
-    AiModuleBuildInput, SharedAdminPlane, SharedAiGateway,
+    build_http_state, owned_admin_paths, protected_routes, AiHttpState, AiModuleBuildInput,
+    SharedAdminPlane, SharedAiGateway,
 };
-pub use schema::{migration_fragments, schema_mentions_legacy_policy, SCHEMA_SQL};
+pub use schema::{migration_fragments, SCHEMA_SQL};
 pub use seed::{AiBootstrapSeed, SeedPrompt, SeedRateLimitPolicy, SeedReport};
 
 #[cfg(feature = "postgres")]

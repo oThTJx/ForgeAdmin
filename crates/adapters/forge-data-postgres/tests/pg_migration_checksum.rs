@@ -53,101 +53,37 @@ async fn owned_ledgers_are_independent_under_canonical_table() {
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let host = PgMigrationStore::new(db.clone());
-    let extension = PgMigrationStore::for_owner(
-        db.clone(),
-        MigrationOwner::extension("forge.extension.orders"),
-    );
+    let orders =
+        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.orders"));
 
     host.ensure_table().await.unwrap();
-    extension.ensure_table().await.unwrap();
-    // Isolate from other ignored suites that may leave host/extension rows.
+    orders.ensure_table().await.unwrap();
     sqlx::query(
         "DELETE FROM forge_schema_migrations
          WHERE (owner_kind = 'host' AND owner_id = 'forge.host')
-            OR (owner_kind = 'extension' AND owner_id = 'forge.extension.orders')",
+            OR (owner_kind = 'module' AND owner_id = 'forge.module.orders')",
     )
     .execute(db.pool())
     .await
     .unwrap();
 
     let host_mig = Migrator::new(vec![Migration::new(9210, "host", "SELECT 1")]).unwrap();
-    let ext_mig = Migrator::new(vec![Migration::new(9210, "ext", "SELECT 1")]).unwrap();
+    let orders_mig = Migrator::new(vec![Migration::new(9210, "orders", "SELECT 1")]).unwrap();
     host_mig.up(&host).await.unwrap();
-    ext_mig.up(&extension).await.unwrap();
+    orders_mig.up(&orders).await.unwrap();
 
     assert_eq!(host.applied_versions().await.unwrap(), vec![9210]);
-    assert_eq!(extension.applied_versions().await.unwrap(), vec![9210]);
+    assert_eq!(orders.applied_versions().await.unwrap(), vec![9210]);
 
     sqlx::query(
         "DELETE FROM forge_schema_migrations
          WHERE version = 9210
            AND (
              (owner_kind = 'host' AND owner_id = 'forge.host')
-             OR (owner_kind = 'extension' AND owner_id = 'forge.extension.orders')
+             OR (owner_kind = 'module' AND owner_id = 'forge.module.orders')
            )",
     )
     .execute(db.pool())
     .await
     .unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires FORGE_DATABASE_URL"]
-async fn pre_cutover_fixture_converts_to_canonical_ledger() {
-    let url = database_url().expect("FORGE_DATABASE_URL");
-    let db = PgDatabase::connect(&url).await.expect("connect");
-
-    // Reset any prior cutover state for this smoke test.
-    sqlx::query("DROP TABLE IF EXISTS forge_schema_migration_attempts")
-        .execute(db.pool())
-        .await
-        .ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_schema_migrations")
-        .execute(db.pool())
-        .await
-        .ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_migrations")
-        .execute(db.pool())
-        .await
-        .ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_plugin_migrations")
-        .execute(db.pool())
-        .await
-        .ok();
-
-    let fixture = include_str!("fixtures/pre-cutover-ledgers.sql");
-    sqlx::raw_sql(fixture)
-        .execute(db.pool())
-        .await
-        .expect("load fixture");
-
-    let store = PgMigrationStore::new(db.clone());
-    store.ensure_table().await.expect("cutover");
-
-    let host_versions = store.applied_versions().await.unwrap();
-    assert_eq!(host_versions, vec![1, 2]);
-
-    let system =
-        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.system"));
-    assert_eq!(system.applied_versions().await.unwrap(), vec![1]);
-
-    let orders =
-        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.orders"));
-    assert_eq!(orders.applied_versions().await.unwrap(), vec![100]);
-
-    let legacy_host: (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'forge_migrations')",
-    )
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
-    assert!(!legacy_host.0, "legacy host ledger must be dropped");
-
-    let legacy_plugin: (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'forge_plugin_migrations')",
-    )
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
-    assert!(!legacy_plugin.0, "legacy plugin ledger must be dropped");
 }

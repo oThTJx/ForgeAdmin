@@ -7,9 +7,7 @@ use axum::http::request::Parts;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::SharedAudit;
-use forge_auth::{
-    bearer_token_from_headers, AuthError, MemberPrincipal, MemberSessionResolver,
-};
+use forge_auth::{bearer_token_from_headers, AuthError, MemberPrincipal, MemberSessionResolver};
 use forge_module_messaging_api::VerificationChannel;
 use forge_web_axum::{
     MemberRouterContribution, PublicRouterContribution, RouteCatalog, RouterContribution, WebError,
@@ -698,17 +696,8 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
         Query(params): Query<BTreeMap<String, String>>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.read")?;
-        let start = params
-            .get("_start")
-            .or_else(|| params.get("start"))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0u64);
-        let limit = params
-            .get("_limit")
-            .or_else(|| params.get("pageSize"))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(20u64)
-            .clamp(1, 100);
+        let page = forge_admin_runtime::parse_page_request(&params, 20, 100)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?;
         let q = params
             .get("q")
             .map(|s| s.as_str())
@@ -718,7 +707,7 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
             .map(|s| s.as_str())
             .filter(|s| !s.trim().is_empty());
         let (rows, total) = store
-            .list_page(start, limit, q, status)
+            .list_page(page.offset(), page.page_size, q, status)
             .await
             .map_err(WebError::Internal)?;
         let data: Vec<_> = rows.iter().map(member_json).collect();

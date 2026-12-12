@@ -3,7 +3,7 @@
 
 mod support;
 
-use forge_admin_runtime::{parse_refine_query, AdminPrincipal, RecordId};
+use forge_admin_runtime::{parse_list_query, AdminPrincipal, RecordId};
 use forge_admin_server::config::{parse_tenant_unscoped_allow, TenantMode};
 use forge_admin_server::database::migrations;
 use forge_admin_server::host::{self, HostBuildInput};
@@ -52,6 +52,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     let built = host::build(HostBuildInput {
         config: cfg,
         database: db,
+        profile: support::admin_profile(),
     })
     .await
     .expect("host::build with tenant required + samples");
@@ -63,7 +64,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         .as_ref()
         .list_request(
             &principal("default"),
-            parse_refine_query("orders", &params).expect("parse"),
+            parse_list_query("orders", &params).expect("parse"),
         )
         .await
         .expect("list default");
@@ -85,7 +86,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         .as_ref()
         .list_request(
             &principal("tenant-b"),
-            parse_refine_query("orders", &params).expect("parse"),
+            parse_list_query("orders", &params).expect("parse"),
         )
         .await
         .expect("list tenant-b");
@@ -124,7 +125,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         .as_ref()
         .list_request(
             &missing_tenant,
-            parse_refine_query("orders", &params).expect("parse"),
+            parse_list_query("orders", &params).expect("parse"),
         )
         .await;
     assert!(

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
@@ -90,10 +90,14 @@ describe("KbPage", () => {
     const view = render(pageTree(queryClient));
     await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(1));
 
-    view.rerender(pageTree(queryClient, "hidden"));
-    view.rerender(pageTree(queryClient, "visible"));
+    await act(async () => {
+      view.rerender(pageTree(queryClient, "hidden"));
+    });
+    await act(async () => {
+      view.rerender(pageTree(queryClient, "visible"));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(mocks.status).toHaveBeenCalledTimes(1);
   });
 
@@ -151,7 +155,7 @@ describe("KbPage", () => {
     fireEvent.click(screen.getByText(i18n.t("kb.search")).closest("button")!);
     await waitFor(() => expect(mocks.search).toHaveBeenCalledTimes(3));
 
-    const audience = document.querySelector(".ant-select-selector") as HTMLElement;
+    const audience = document.querySelector(".ant-select") as HTMLElement;
     fireEvent.mouseDown(audience);
     fireEvent.click(await screen.findByText(i18n.t("kb.audienceCustomer")));
     fireEvent.click(screen.getByText(i18n.t("kb.search")).closest("button")!);

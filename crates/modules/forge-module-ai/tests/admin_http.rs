@@ -7,8 +7,8 @@ use forge_auth::{AuthSession, CurrentUser, SessionRecord, UserAccount, UserStatu
 use forge_kernel::core::{AttrMap, Identity};
 use forge_model::{ProviderConnection, ProviderCredential, SnapshotStore};
 use forge_module_ai::{
-    build, legacy_admin_paths, owned_admin_paths, AdminPlane, AiBootstrapSeed, AiModuleBuildInput,
-    NoopAiGateway, SharedAiGateway,
+    build, owned_admin_paths, AdminPlane, AiBootstrapSeed, AiModuleBuildInput, NoopAiGateway,
+    SharedAiGateway,
 };
 use forge_secret::{credential_vault_ref, MemorySecretStore, SecretStore};
 use serde_json::Value;
@@ -85,7 +85,7 @@ async fn json_body(res: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
-async fn contributed_routes_own_new_admin_paths_not_legacy() {
+async fn contributed_routes_own_new_admin_paths() {
     let module = build(build_input()).unwrap();
     let contrib = module.contribute().unwrap();
     let joined = contrib
@@ -100,12 +100,6 @@ async fn contributed_routes_own_new_admin_paths_not_legacy() {
         assert!(
             joined.contains(path),
             "missing owned path {path} in:\n{joined}"
-        );
-    }
-    for path in legacy_admin_paths() {
-        assert!(
-            !joined.contains(path),
-            "legacy path {path} must not be contributed"
         );
     }
 }

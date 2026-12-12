@@ -286,8 +286,8 @@ impl ContributedModule for AffiliateModule {
             migrations: MigrationContribution::from_fragments(
                 MODULE_ID,
                 vec![MigrationFragment::new(
-                    220,
-                    "forge.module.affiliate:settlement-init",
+                    1,
+                    "schema-baseline",
                     AFFILIATE_SETTLEMENT_SCHEMA_SQL,
                 )],
             ),

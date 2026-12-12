@@ -1,7 +1,7 @@
 //! Task 24: tenant stamp (required vs optional) + qty bounds + import row errors.
 
 use forge_admin_runtime::{
-    parse_refine_query, validate_create_record, AdminError, AdminPrincipal, AdminRuntime,
+    parse_list_query, validate_create_record, AdminError, AdminPrincipal, AdminRuntime,
     CompiledFieldValidator, MemoryKvProvider, PermissionPolicy, Record, RecordId,
 };
 use forge_data::MemoryDatabase;
@@ -125,7 +125,7 @@ async fn required_tenant_stamps_and_isolates() {
     let page_b = runtime
         .list_request(
             &b,
-            parse_refine_query("orders", &params).expect("parse query"),
+            parse_list_query("orders", &params).expect("parse query"),
         )
         .await
         .unwrap();

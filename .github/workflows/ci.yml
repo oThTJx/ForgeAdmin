@@ -13,9 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rust: "1.88"
+          - rust: "1.98"
             postgres: "15"
-            node: "20"
+            node: "20.19"
             pnpm: "11.22.0"
           - rust: stable
             postgres: "16"
@@ -58,6 +58,9 @@ jobs:
         run: bash scripts/check-supported-versions.sh
       - name: Platform baseline
         run: bash scripts/check-platform-baseline.sh
+      - name: MSRV all-target all-feature check
+        if: matrix.rust == '1.98'
+        run: cargo check --workspace --all-targets --all-features
       - name: Focused workspace test
         run: |
           cargo test -p forge-contracts -p forge-compose -p forge-jobs -p forge-admin-runtime --tests
@@ -102,8 +105,9 @@ jobs:
         run: bash scripts/check-supported-versions.sh
       - name: Install cargo-deny / cargo-audit
         run: |
-          cargo install cargo-deny --locked
-          cargo install cargo-audit --locked
+          cargo install cargo-deny --version 0.22.3 --locked
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo install cargo-machete --version 0.10.1 --locked
       - name: Security audit
         run: bash scripts/security-audit.sh
       - name: Gates

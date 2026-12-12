@@ -14,8 +14,8 @@ and [`STANDARDS.md`](STANDARDS.md) after the first successful boot.
 Use the versions tracked in [`SUPPORTED-VERSIONS.md`](SUPPORTED-VERSIONS.md).
 The practical minimum is:
 
-- Rust 1.88+ with `rustfmt` and `clippy`
-- Node.js 20+ and pnpm 11.22.0 (Corepack preferred)
+- Rust 1.98+ with `rustfmt` and `clippy`
+- Node.js 20.19+ and pnpm 11.22.0 (Corepack preferred)
 - PostgreSQL 15+
 - Docker Compose, recommended for the shortest path
 - Redis 7, optional for session/cache/lockout acceleration

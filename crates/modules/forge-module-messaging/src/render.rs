@@ -13,12 +13,16 @@ pub fn render_template(
 ) -> Result<RenderedMessage, ApiError> {
     for name in &template.variables {
         if !vars.contains_key(name) {
-            return Err(ApiError::Invalid(format!("missing template variable '{name}'")));
+            return Err(ApiError::Invalid(format!(
+                "missing template variable '{name}'"
+            )));
         }
     }
     for key in vars.keys() {
         if !template.variables.iter().any(|v| v == key) {
-            return Err(ApiError::Invalid(format!("unknown template variable '{key}'")));
+            return Err(ApiError::Invalid(format!(
+                "unknown template variable '{key}'"
+            )));
         }
     }
 
@@ -89,7 +93,9 @@ fn substitute(
             return Err(ApiError::Invalid("empty template placeholder".into()));
         }
         let Some(value) = vars.get(name) else {
-            return Err(ApiError::Invalid(format!("missing template variable '{name}'")));
+            return Err(ApiError::Invalid(format!(
+                "missing template variable '{name}'"
+            )));
         };
         if escape_html {
             out.push_str(&html_escape(value));

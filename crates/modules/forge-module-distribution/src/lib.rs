@@ -293,8 +293,8 @@ impl DistributionModule {
         MigrationContribution::from_fragments(
             MODULE_ID,
             vec![MigrationFragment::new(
-                200,
-                "forge.module.distribution:accrual-init",
+                1,
+                "schema-baseline",
                 DISTRIBUTION_ACCRUAL_SCHEMA_SQL,
             )],
         )

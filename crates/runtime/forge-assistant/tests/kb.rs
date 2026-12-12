@@ -2,9 +2,7 @@
 
 #![cfg(feature = "kb")]
 
-use forge_assistant::{
-    Audience, DocAudience, DocsToolSource, MemoryKb, KB_MAX_CHARS, KB_MAX_HITS,
-};
+use forge_assistant::{Audience, DocAudience, DocsToolSource, MemoryKb, KB_MAX_CHARS, KB_MAX_HITS};
 
 #[test]
 fn chinese_snippet_is_char_safe() {

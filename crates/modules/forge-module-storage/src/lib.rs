@@ -20,9 +20,7 @@ mod pg_store;
 
 pub use format::{format_catalog, FileFormat, FormatDescriptor, FormatKind};
 pub use inspection::{inspect_upload_stream, InspectedFile, InspectionError};
-pub use jobs::{
-    PurgeDeletedFilesJob, ReapUploadIntentsJob, PURGE_DELETED_JOB, REAP_INTENTS_JOB,
-};
+pub use jobs::{PurgeDeletedFilesJob, ReapUploadIntentsJob, PURGE_DELETED_JOB, REAP_INTENTS_JOB};
 pub use policy::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     PolicyValidationError, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,
@@ -43,20 +41,10 @@ pub use store::{
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_policy_store::{
-    upload_policy_migration_fragments, PgUploadPolicyStore,
-    UPLOAD_POLICY_SCHEMA_SQL as PG_UPLOAD_POLICY_SCHEMA_SQL,
-};
+pub use pg_policy_store::PgUploadPolicyStore;
 
 #[cfg(feature = "postgres")]
-pub use pg_store::{
-    PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
-    FILE_DELIVERY_TENANT_SQL as PG_FILE_DELIVERY_TENANT_SQL,
-    FILE_INSPECTION_METADATA_SQL as PG_FILE_INSPECTION_METADATA_SQL,
-    INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
-    UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
-    UPLOAD_INTENT_POLICY_SQL as PG_UPLOAD_INTENT_POLICY_SQL,
-};
+pub use pg_store::PgFileStore;
 
 use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -70,15 +58,14 @@ pub const MODULE_ID: &str = "forge.module.storage";
 
 pub struct StorageModule;
 
+const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    #[cfg(feature = "postgres")]
-    {
-        upload_policy_migration_fragments()
-    }
-    #[cfg(not(feature = "postgres"))]
-    {
-        Vec::new()
-    }
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).

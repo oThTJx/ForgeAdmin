@@ -131,11 +131,7 @@ pub trait FileStore: Send + Sync {
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>>;
     fn delete(&self, id: String) -> FileFuture<'_, ()>;
     fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, bool>;
-    fn list_deleted_before(
-        &self,
-        before_unix: u64,
-        limit: u64,
-    ) -> FileFuture<'_, Vec<FileRecord>>;
+    fn list_deleted_before(&self, before_unix: u64, limit: u64) -> FileFuture<'_, Vec<FileRecord>>;
     fn purge_file(&self, id: String) -> FileFuture<'_, ()>;
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
@@ -156,11 +152,8 @@ pub trait FileStore: Send + Sync {
     ) -> FileFuture<'_, CompleteOutcome>;
 
     /// Sum of active file sizes for an owner within a tenant (quota accounting).
-    fn owner_usage_bytes(
-        &self,
-        tenant_id: Option<String>,
-        owner_id: String,
-    ) -> FileFuture<'_, u64>;
+    fn owner_usage_bytes(&self, tenant_id: Option<String>, owner_id: String)
+        -> FileFuture<'_, u64>;
 
     /// Claim expired intents for cleanup without dropping the cleanup trail.
     fn claim_expired_intents(
@@ -375,11 +368,7 @@ impl FileStore for MemoryFileStore {
     fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, bool> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            let Some(row) = guard
-                .files
-                .iter_mut()
-                .find(|row| row.id == id)
-            else {
+            let Some(row) = guard.files.iter_mut().find(|row| row.id == id) else {
                 return Ok(false);
             };
             row.deleted_at_unix = Some(deleted_at_unix);
@@ -387,11 +376,7 @@ impl FileStore for MemoryFileStore {
         })
     }
 
-    fn list_deleted_before(
-        &self,
-        before_unix: u64,
-        limit: u64,
-    ) -> FileFuture<'_, Vec<FileRecord>> {
+    fn list_deleted_before(&self, before_unix: u64, limit: u64) -> FileFuture<'_, Vec<FileRecord>> {
         Box::pin(async move {
             let mut rows: Vec<FileRecord> = self
                 .inner

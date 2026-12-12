@@ -91,16 +91,11 @@ export const adminQueryKeys = {
     invocations: (filter: {
       route?: string;
       tenant_id?: string;
-      operation?: string;
-      provider?: string;
-      deployment_id?: string;
       status?: string;
-      outcome_unknown?: boolean;
       from?: string;
       to?: string;
-      limit?: number;
-      offset?: number;
-      sort?: string;
+      page?: number;
+      pageSize?: number;
     } = {}) => [admin, "ai", "invocations", filter] as const,
     usage: (filter: {
       route?: string;

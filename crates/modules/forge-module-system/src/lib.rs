@@ -7,7 +7,6 @@ mod catalog;
 mod config_validate;
 pub mod dept_scope;
 pub mod enterprise_auth;
-pub mod menu_schema;
 pub mod menu_tree;
 pub mod menu_validate;
 mod notifications;
@@ -36,9 +35,8 @@ mod idempotency_pg;
 pub use idempotency_pg::{PgIdempotencyStore, SCHEMA_SQL as PG_IDEMPOTENCY_SCHEMA_SQL};
 
 pub use captcha::{
-    new_slider_challenge, verify_slider_code, CaptchaChallenge, CaptchaSettings,
-    CaptchaStore, MemoryCaptchaStore, SliderChallengeImages, CAPTCHA_TTL_SECS, PASS_MARK,
-    SLIDER_TOLERANCE,
+    new_slider_challenge, verify_slider_code, CaptchaChallenge, CaptchaSettings, CaptchaStore,
+    MemoryCaptchaStore, SliderChallengeImages, CAPTCHA_TTL_SECS, PASS_MARK, SLIDER_TOLERANCE,
 };
 
 #[cfg(feature = "postgres")]
@@ -60,16 +58,15 @@ pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 pub use catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
     LoginLogRecord, MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuWrite, ParamRecord,
-    RbacMigrationReport, RoleRecord, UserProfileExtra, RBAC_MIGRATION_LOCK_TIMEOUT_MS,
+    RoleRecord, UserProfileExtra,
 };
-pub use menu_schema::{MENU_BUTTONS_SQL, MENU_PRESENTATION_SQL};
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
     canonicalize_menu_path, validate_menu, validate_menu_delete, MenuValidationError,
 };
 pub use role_model::{
-    effective_scope, legacy_row_is_preserved, permissions_from_roles, plan_legacy_role,
-    validate_role_grants, DataScope, RoleStatus, SCOPE_ATTR, SCOPE_DEPTS_ATTR,
+    effective_scope, permissions_from_roles, validate_role_grants, DataScope, RoleStatus,
+    SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
 
 pub use enterprise_auth::{
@@ -81,9 +78,7 @@ pub use enterprise_auth::{
 #[cfg(feature = "postgres")]
 pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore};
 #[cfg(feature = "postgres")]
-pub use pg_catalog::{
-    PgCatalog, RBAC_V2_INDEX_SQL, RBAC_V2_SQL, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL,
-};
+pub use pg_catalog::PgCatalog;
 
 pub use routes::{
     protected_route_catalog, protected_routes, public_routes, PeerAddr, SharedAdminRuntime,

@@ -10,8 +10,8 @@ import { ADMIN_QUERY_CLIENT_CONFIG } from "@/runtime/query-client";
 const getIdentity = vi.hoisted(() => vi.fn());
 
 function IdentityProbe() {
-  const { data } = useIdentity<{ name?: string }>();
-  return <span>{data?.name ?? "pending"}</span>;
+  const { data } = useIdentity();
+  return <span>{data?.displayName ?? "pending"}</span>;
 }
 
 describe("identity query", () => {

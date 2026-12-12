@@ -24,28 +24,8 @@ CREATE TABLE IF NOT EXISTS forge_job_schedules (
     last_error_at TIMESTAMPTZ,
     needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE
 );
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'UTC';
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS misfire_policy TEXT NOT NULL DEFAULT 'catch_up_once';
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS next_fire_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS lease_token TEXT;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_fire_at TIMESTAMPTZ;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error TEXT;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS last_error_at TIMESTAMPTZ;
-ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
     ON forge_job_schedules (next_fire_at) WHERE enabled;
-"#;
-
-/// Frozen migration-9 SQL. Durable schedules no longer use a fire ledger.
-pub const FIRE_LEDGER_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS forge_job_schedule_fires (
-    schedule_id TEXT NOT NULL,
-    fire_minute BIGINT NOT NULL,
-    enqueued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (schedule_id, fire_minute)
-);
 "#;
 
 type Row = (
@@ -102,7 +82,7 @@ impl PgScheduleStore {
     }
 
     pub async fn ensure_schema(&self) -> ScheduleResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -175,9 +155,9 @@ impl PgScheduleStore {
 impl ScheduleStore for PgScheduleStore {
     fn list(&self) -> ScheduleFuture<'_, Vec<ScheduleSpec>> {
         Box::pin(async move {
-            let rows = sqlx::query_as::<_, Row>(&format!(
+            let rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
                 "SELECT {SELECT_COLUMNS} FROM forge_job_schedules ORDER BY id"
-            ))
+            )))
             .fetch_all(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -187,9 +167,9 @@ impl ScheduleStore for PgScheduleStore {
 
     fn get(&self, id: String) -> ScheduleFuture<'_, Option<ScheduleSpec>> {
         Box::pin(async move {
-            let row = sqlx::query_as::<_, Row>(&format!(
+            let row = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
                 "SELECT {SELECT_COLUMNS} FROM forge_job_schedules WHERE id = $1"
-            ))
+            )))
             .bind(&id)
             .fetch_optional(self.db.pool())
             .await
@@ -284,7 +264,7 @@ impl ScheduleStore for PgScheduleStore {
             }
             let token = uuid::Uuid::new_v4().to_string();
             let mut tx = self.db.pool().begin().await.map_err(|e| e.to_string())?;
-            let rows = sqlx::query_as::<_, Row>(&format!(
+            let rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
                 "WITH candidate AS (
                     SELECT id FROM forge_job_schedules
                     WHERE enabled
@@ -300,7 +280,7 @@ impl ScheduleStore for PgScheduleStore {
                  FROM candidate c
                  WHERE s.id = c.id
                  RETURNING {RETURNING_COLUMNS}"
-            ))
+            )))
             .bind(now as i64)
             .bind(limit as i64)
             .bind(&token)

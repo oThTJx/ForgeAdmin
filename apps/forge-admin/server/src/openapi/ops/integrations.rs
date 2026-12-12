@@ -230,6 +230,17 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/payment-health",
+            protected(
+                "getPaymentHealth",
+                "Payment provider and attempt health summary",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/payment-attempts/{id}",
             protected(
                 "getPaymentAttempt",
@@ -247,6 +258,17 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "Reconcile a payment attempt with the provider",
                 "payments",
                 "payment.reconcile",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/payment-attempts/{id}/refunds",
+            protected(
+                "createPaymentRefund",
+                "Create an operator refund for a payment attempt",
+                "payments",
+                "payment.refund",
             )
             .json_response("200", "OkEnvelope"),
         )
@@ -291,6 +313,30 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "List payment refunds",
                 "payments",
                 "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-report",
+            protected(
+                "getPaymentReport",
+                "Export payment attempts and refunds as CSV",
+                "payments",
+                "payment.access",
+            )
+            .query_param("from", "Inclusive start date (YYYY-MM-DD)")
+            .query_param("to", "Inclusive end date (YYYY-MM-DD)")
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-refunds/{id}",
+            protected(
+                "getPaymentRefund",
+                "Get one payment refund",
+                "payments",
+                "payment.query",
             )
             .json_response("200", "OkEnvelope"),
         )
@@ -360,6 +406,16 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             public_op(
                 "receivePaymentWebhook",
                 "Receive and verify a provider payment webhook",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/webhooks/payment/{provider}/{binding_public_id}/refund",
+            public_op(
+                "receivePaymentRefundWebhook",
+                "Receive and verify a provider refund webhook",
                 "payments",
             )
             .json_response("200", "OkEnvelope"),

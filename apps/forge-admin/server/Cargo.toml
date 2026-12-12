@@ -47,7 +47,7 @@ module-assistant = ["dep:forge-module-assistant", "module-ai"]
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
-otel = ["forge-obs/otel", "forge-web-axum/otel"]
+otel = ["forge-obs/otel"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
 mcp-http = ["dep:forge-mcp"]
 # Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
@@ -63,8 +63,6 @@ forge-auth = { workspace = true, features = ["web", "postgres", "jobs", "redis"]
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web", "postgres"] }
 forge-jobs = { workspace = true, features = ["postgres"] }
 forge-events = { workspace = true, features = ["postgres"] }
-forge-cache = { workspace = true }
-forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }
 forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
@@ -106,12 +104,10 @@ forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-bytes = { workspace = true }
-base64 = "0.22"
-hmac = "0.12"
+base64 = { workspace = true }
 sha2 = "0.10"
 async-trait = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { workspace = true }
 tokio = { workspace = true }
 http = { workspace = true }
 axum = { workspace = true }
@@ -120,8 +116,8 @@ tracing = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 futures-util = { workspace = true }
-tokio-tungstenite = "0.26"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
+tokio-tungstenite = "0.29"
+reqwest = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "postgres"] }
 tempfile = "3"
 tower = { workspace = true }

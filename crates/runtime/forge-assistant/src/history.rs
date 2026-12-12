@@ -17,10 +17,7 @@ pub const DEFAULT_HISTORY: HistoryPolicy = HistoryPolicy {
 
 /// Keep the newest messages within `max_messages` / `max_chars`.
 /// Oversized single messages are dropped whole (never truncated).
-pub fn build_history(
-    messages: Vec<AssistantMessage>,
-    policy: HistoryPolicy,
-) -> Vec<AgentMessage> {
+pub fn build_history(messages: Vec<AssistantMessage>, policy: HistoryPolicy) -> Vec<AgentMessage> {
     let mut out = Vec::new();
     let mut chars = 0usize;
     for message in messages.into_iter().rev().take(policy.max_messages) {

@@ -67,7 +67,24 @@ pub fn plaintext_hasher() -> Arc<dyn PasswordHasher> {
 ///
 /// 8–128 characters with at least one ASCII letter and one digit. This is the
 /// floor every admin surface must enforce; apps may layer stricter checks.
+const COMMON_WEAK_PASSWORDS: &[&str] = &[
+    "admin",
+    "admin123",
+    "change-me-please",
+    "change-me-please1",
+    "password",
+    "password1",
+    "12345678",
+    "forgeharness-test-only-9f3a!",
+];
+
 pub fn validate_password(raw: &str) -> Result<(), String> {
+    if COMMON_WEAK_PASSWORDS
+        .iter()
+        .any(|weak| raw.eq_ignore_ascii_case(weak))
+    {
+        return Err("password is a known weak default".into());
+    }
     let len = raw.chars().count();
     if len < 8 {
         return Err("password must be at least 8 characters".into());
@@ -88,6 +105,7 @@ mod policy_tests {
     #[test]
     fn enforces_floor() {
         assert!(validate_password("abcd1234").is_ok());
+        assert!(validate_password("admin123").is_err());
         assert!(validate_password("short1").is_err());
         assert!(validate_password("onlyletters").is_err());
         assert!(validate_password("12345678").is_err());

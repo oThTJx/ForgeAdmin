@@ -1,0 +1,57 @@
+CREATE TABLE public.forge_api_keys (
+    id text NOT NULL,
+    actor text NOT NULL,
+    prefix text NOT NULL,
+    secret_hash text NOT NULL,
+    scopes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    expires_at_unix bigint,
+    revoked boolean DEFAULT false NOT NULL,
+    last_used_at_unix bigint,
+    created_at_unix bigint NOT NULL
+);
+
+CREATE TABLE public.forge_mfa_pending (
+    token text NOT NULL,
+    user_id text NOT NULL,
+    client_ip text,
+    factors jsonb DEFAULT '[]'::jsonb NOT NULL,
+    expires_at_unix bigint NOT NULL
+);
+
+CREATE TABLE public.forge_user_mfa (
+    user_id text NOT NULL,
+    totp_ciphertext bytea NOT NULL,
+    last_timestep bigint,
+    recovery_hashes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    enabled_at_unix bigint NOT NULL,
+    confirmed boolean DEFAULT false NOT NULL
+);
+
+CREATE TABLE public.forge_webauthn_credentials (
+    id text NOT NULL,
+    user_id text NOT NULL,
+    public_key bytea NOT NULL,
+    sign_count bigint DEFAULT 0 NOT NULL,
+    origin text NOT NULL,
+    revoked boolean DEFAULT false NOT NULL,
+    created_at_unix bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.forge_api_keys
+    ADD CONSTRAINT forge_api_keys_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_api_keys
+    ADD CONSTRAINT forge_api_keys_prefix_key UNIQUE (prefix);
+
+ALTER TABLE ONLY public.forge_mfa_pending
+    ADD CONSTRAINT forge_mfa_pending_pkey PRIMARY KEY (token);
+
+ALTER TABLE ONLY public.forge_user_mfa
+    ADD CONSTRAINT forge_user_mfa_pkey PRIMARY KEY (user_id);
+
+ALTER TABLE ONLY public.forge_webauthn_credentials
+    ADD CONSTRAINT forge_webauthn_credentials_pkey PRIMARY KEY (id);
+
+CREATE INDEX forge_api_keys_actor_idx ON public.forge_api_keys USING btree (actor);
+
+CREATE INDEX forge_webauthn_user_idx ON public.forge_webauthn_credentials USING btree (user_id);

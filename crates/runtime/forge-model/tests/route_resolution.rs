@@ -413,7 +413,6 @@ fn duplicate_targets_rejected_at_snapshot_build() {
     ));
 }
 
-
 #[test]
 fn conformance_gate_excludes_contract_first_by_default() {
     let store = SnapshotStore::empty();

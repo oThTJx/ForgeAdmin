@@ -157,7 +157,7 @@ pub fn to_chat_request(request: &ModelRequest) -> AgentContractResult<ChatReques
         tools,
         params: CommonParams::default(),
         provider_options: Value::Null,
-    prompt_vars: Default::default(),
+        prompt_vars: Default::default(),
     })
 }
 

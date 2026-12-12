@@ -95,9 +95,11 @@ fn fingerprint_changes_with_identity_not_secrets() {
 
 #[tokio::test]
 async fn s3_presigned_put_binds_content_type() {
-    let store =
-        S3ObjectStore::connect(static_config(S3AddressingStyle::Path, "https://s3.example.com"))
-            .unwrap();
+    let store = S3ObjectStore::connect(static_config(
+        S3AddressingStyle::Path,
+        "https://s3.example.com",
+    ))
+    .unwrap();
     let signed = store
         .presign_put(
             &ObjectKey::new("objects/a.png").unwrap(),

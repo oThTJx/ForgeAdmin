@@ -17,6 +17,7 @@ use forge_web_axum::{
 use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -25,36 +26,29 @@ struct EnqueueIn {
     payload: Option<Value>,
 }
 
-#[derive(Deserialize)]
-struct RunsQuery {
-    status: Option<String>,
-    name: Option<String>,
-    job_id: Option<String>,
-    limit: Option<usize>,
-    offset: Option<usize>,
-}
-
 async fn list_runs(
     user: CurrentUser,
     State(admin): State<SharedJobAdmin>,
-    Query(query): Query<RunsQuery>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.access")?;
-    let status = match query.status.as_deref() {
+    let status = match params.get("status").map(String::as_str) {
         None | Some("") => None,
         Some(raw) => Some(
             JobRunStatus::parse(raw)
                 .ok_or_else(|| WebError::BadRequest(format!("invalid run status: {raw}")))?,
         ),
     };
+    let page = forge_admin_runtime::parse_page_request(&params, 50, 200)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let list = admin
         .runs
         .list(JobRunListQuery {
             status,
-            name: query.name.filter(|s| !s.is_empty()),
-            job_id: query.job_id.filter(|s| !s.is_empty()),
-            limit: query.limit.unwrap_or(50),
-            offset: query.offset.unwrap_or(0),
+            name: params.get("name").cloned().filter(|s| !s.is_empty()),
+            job_id: params.get("job_id").cloned().filter(|s| !s.is_empty()),
+            limit: page.page_size as usize,
+            offset: page.offset() as usize,
         })
         .await
         .map_err(|e| WebError::Internal(e.to_string()))?;

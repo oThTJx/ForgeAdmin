@@ -31,7 +31,7 @@ vi.mock("@/core/auth/identity", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/core/auth/identity")>();
   return {
     ...actual,
-    useIdentity: () => ({ data: { name: "admin", id: "1" } }),
+    useIdentity: () => ({ data: { displayName: "admin", id: "1" } }),
   };
 });
 

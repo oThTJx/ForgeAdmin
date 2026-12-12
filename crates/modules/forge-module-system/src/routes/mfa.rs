@@ -1,6 +1,6 @@
 //! TOTP / WebAuthn MFA enroll + login challenge.
 
-use super::PeerAddr;
+use super::{return_session_token, PeerAddr, SecureSessionCookie, TrustForwarded};
 use super::{SharedHasher, SharedSessions, SharedUsers};
 use crate::enterprise_auth::{
     SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
@@ -171,10 +171,13 @@ pub(super) async fn mfa_challenge(
     State(verifier): State<SharedTotpVerifier>,
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
+    State(cookie): State<SecureSessionCookie>,
+    State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
+    headers: http::HeaderMap,
     Json(input): Json<MfaChallengeIn>,
 ) -> Result<Response, WebError> {
-    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let client_ip = super::client_ip(&headers, peer, trust.0);
     let ticket = pending
         .consume(&input.pending_token, unix_now(), client_ip.as_deref())
         .await
@@ -220,7 +223,12 @@ pub(super) async fn mfa_challenge(
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
-    session_response(&session.session_id, session.expires_at_unix)
+    session_response(
+        &session.session_id,
+        session.expires_at_unix,
+        cookie.0,
+        return_session_token(&headers),
+    )
 }
 
 pub(super) async fn issue_pending_for_login(
@@ -240,14 +248,23 @@ pub(super) async fn issue_pending_for_login(
     Ok(ticket)
 }
 
-fn session_response(session_id: &str, expires_at: Option<u64>) -> Result<Response, WebError> {
+fn session_response(
+    session_id: &str,
+    expires_at: Option<u64>,
+    secure: bool,
+    include_token: bool,
+) -> Result<Response, WebError> {
     let max_age = expires_at
         .map(|exp| exp.saturating_sub(forge_auth::unix_now()))
         .unwrap_or(60 * 60 * 12);
+    let mut body = json!({ "expires_at": expires_at });
+    if include_token {
+        body["token"] = json!(session_id);
+    }
     json_response_with_cookie(
         StatusCode::OK,
-        &json!({ "token": session_id, "expires_at": expires_at }),
-        set_session_cookie(session_id, max_age),
+        &body,
+        set_session_cookie(session_id, max_age, secure),
     )
 }
 
@@ -424,10 +441,12 @@ pub(super) async fn webauthn_assert_begin(
     State(wa): State<SharedWebAuthn>,
     State(creds): State<SharedWebAuthnCreds>,
     State(pending): State<SharedMfaPending>,
+    State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
+    headers: http::HeaderMap,
     Json(input): Json<WebAuthnAssertBeginIn>,
 ) -> Result<Json<Value>, WebError> {
-    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let client_ip = super::client_ip(&headers, peer, trust.0);
     let ticket =
         peek_webauthn_pending(&pending, &input.pending_token, client_ip.as_deref()).await?;
     let _ = load_active_webauthn_creds(&wa, &creds, &ticket.user_id).await?;
@@ -455,10 +474,13 @@ pub(super) async fn webauthn_assert_finish(
     State(pending): State<SharedMfaPending>,
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
+    State(cookie): State<SecureSessionCookie>,
+    State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
+    headers: http::HeaderMap,
     Json(input): Json<WebAuthnAssertFinishIn>,
 ) -> Result<Response, WebError> {
-    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let client_ip = super::client_ip(&headers, peer, trust.0);
     let ticket =
         peek_webauthn_pending(&pending, &input.pending_token, client_ip.as_deref()).await?;
     let active = load_active_webauthn_creds(&wa, &creds, &ticket.user_id).await?;
@@ -520,7 +542,12 @@ pub(super) async fn webauthn_assert_finish(
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
-    session_response(&session.session_id, session.expires_at_unix)
+    session_response(
+        &session.session_id,
+        session.expires_at_unix,
+        cookie.0,
+        return_session_token(&headers),
+    )
 }
 
 #[cfg(test)]
@@ -639,7 +666,9 @@ mod webauthn_assert_tests {
             State(wa.clone()),
             State(store.clone()),
             State(pending.clone()),
+            State(TrustForwarded(false)),
             PeerAddr(None),
+            http::HeaderMap::new(),
             Json(WebAuthnAssertBeginIn {
                 pending_token: ticket.token.clone(),
             }),
@@ -674,13 +703,21 @@ mod webauthn_assert_tests {
         let (client_data, auth_data, signature) =
             authenticator.client_assertion_parts(&assertion, next_count);
 
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            "x-forge-return-token",
+            http::HeaderValue::from_static("true"),
+        );
         let resp = webauthn_assert_finish(
             State(wa),
             State(store.clone()),
             State(pending.clone()),
             State(users),
             State(sessions),
+            State(SecureSessionCookie(false)),
+            State(TrustForwarded(false)),
             PeerAddr(None),
+            headers,
             Json(WebAuthnAssertFinishIn {
                 pending_token: ticket.token.clone(),
                 challenge_id,

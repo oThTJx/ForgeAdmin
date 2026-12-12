@@ -7,9 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_auth::MemberPrincipal;
-use forge_module_messaging_api::{
-    Channel, MessageCategory, PreferenceState, Recipient,
-};
+use forge_module_messaging_api::{Channel, MessageCategory, PreferenceState, Recipient};
 use forge_web_axum::{MemberRouterContribution, RouteCatalog, WebError};
 use http::Method;
 use serde::Deserialize;
@@ -92,7 +90,10 @@ async fn list_messages(
 ) -> Result<Json<Value>, WebError> {
     let recipient = recipient(&principal);
     let unread_only = matches!(
-        params.get("unread_only").or_else(|| params.get("unread")).map(String::as_str),
+        params
+            .get("unread_only")
+            .or_else(|| params.get("unread"))
+            .map(String::as_str),
         Some("1" | "true")
     );
 
@@ -100,7 +101,7 @@ async fn list_messages(
         let after_seq: i64 = cursor_raw
             .parse()
             .map_err(|_| WebError::BadRequest("cursor must be an integer".into()))?;
-        let (_, limit) = parse_page(&params);
+        let (_, limit) = parse_page(&params)?;
         let mut rows = store
             .list_since(&recipient, Some(after_seq), limit as u32)
             .await
@@ -119,7 +120,7 @@ async fn list_messages(
         return Ok(inbox_page(rows, total, unread, categories));
     }
 
-    let (start, limit) = parse_page(&params);
+    let (start, limit) = parse_page(&params)?;
     let mut filter = InboxFilter {
         unread_only,
         ..InboxFilter::page(start, limit)
@@ -246,38 +247,22 @@ async fn put_preference(
         "ops" => MessageCategory::Ops,
         "biz" => MessageCategory::Biz,
         "announce" => MessageCategory::Announce,
-        other => {
-            return Err(WebError::BadRequest(format!(
-                "unknown category '{other}'"
-            )))
-        }
+        other => return Err(WebError::BadRequest(format!("unknown category '{other}'"))),
     };
     let channel = match body.channel.as_str() {
         "in_app" => Channel::InApp,
         "email" => Channel::Email,
         "sms" => Channel::Sms,
-        other => {
-            return Err(WebError::BadRequest(format!(
-                "unknown channel '{other}'"
-            )))
-        }
+        other => return Err(WebError::BadRequest(format!("unknown channel '{other}'"))),
     };
     let state = match body.state.as_str() {
         "allowed" => PreferenceState::Allowed,
         "denied" => PreferenceState::Denied,
-        other => {
-            return Err(WebError::BadRequest(format!("unknown state '{other}'")))
-        }
+        other => return Err(WebError::BadRequest(format!("unknown state '{other}'"))),
     };
     validate_preference_set(category, state).map_err(WebError::Unprocessable)?;
     prefs
-        .set(
-            &recipient(&principal),
-            category,
-            channel,
-            state,
-            unix_now(),
-        )
+        .set(&recipient(&principal), category, channel, state, unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "ok": true })))

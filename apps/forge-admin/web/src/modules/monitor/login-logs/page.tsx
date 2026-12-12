@@ -11,8 +11,8 @@ import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
 
 type LoginLogInput = {
-  start: number;
-  limit: number;
+  page: number;
+  pageSize: number;
   q?: string;
 };
 
@@ -23,11 +23,9 @@ export default function LoginLogsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const selectLoginLogInput = useCallback(
     (params: Record<string, unknown>): LoginLogInput => {
-      const current = Number(params.current ?? 1);
-      const limit = Number(params.pageSize ?? 20);
       return {
-        start: (current - 1) * limit,
-        limit,
+        page: Number(params.current ?? 1),
+        pageSize: Number(params.pageSize ?? 20),
         q: params.q ? String(params.q) : undefined,
       };
     },
@@ -55,11 +53,11 @@ export default function LoginLogsPage() {
 
   const columns: ProColumns<LoginLogRow>[] = [
     { title: t("common.search"), dataIndex: "q", hideInTable: true },
-    { title: t("loginLogs.username"), dataIndex: "username", hideInSearch: true },
+    { title: t("loginLogs.username"), dataIndex: "username", search: false },
     {
       title: t("loginLogs.result"),
       dataIndex: "success",
-      hideInSearch: true,
+      search: false,
       width: 110,
       render: (_, row) =>
         row.success ? (
@@ -71,7 +69,7 @@ export default function LoginLogsPage() {
     {
       title: t("common.message"),
       dataIndex: "message",
-      hideInSearch: true,
+      search: false,
       ellipsis: true,
       render: (_, row) => (
         <Typography.Text type="secondary">{row.message ?? "-"}</Typography.Text>
@@ -80,14 +78,14 @@ export default function LoginLogsPage() {
     {
       title: t("loginLogs.entry"),
       dataIndex: "entry",
-      hideInSearch: true,
+      search: false,
       width: 120,
       render: (_, row) => (row.entry ? <Tag>{row.entry}</Tag> : "-"),
     },
     {
       title: t("common.time"),
       dataIndex: "at_unix",
-      hideInSearch: true,
+      search: false,
       width: 190,
       render: (_, row) => formatDateTime(row.at_unix, i18n.language as "zh-CN" | "en-US"),
     },

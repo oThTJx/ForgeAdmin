@@ -511,28 +511,4 @@ pub trait WeChatLogin: Send + Sync {
 #[derive(Clone)]
 pub struct WeChatLoginSlot(pub Arc<dyn WeChatLogin>);
 
-/// Dev fallback when host does not bind a WeChatLogin.
-/// Dev/test WeChat login when host does not bind a real provider.
-#[allow(dead_code)]
-pub struct DevWeChatLogin;
-
-#[async_trait::async_trait]
-impl WeChatLogin for DevWeChatLogin {
-    async fn mnp_login(
-        &self,
-        _application_id: &str,
-        code: &str,
-    ) -> Result<(String, Option<String>), String> {
-        Ok((format!("dev_mnp_{code}"), None))
-    }
-
-    async fn oa_login(
-        &self,
-        _application_id: &str,
-        code: &str,
-    ) -> Result<(String, Option<String>), String> {
-        Ok((format!("dev_oa_{code}"), None))
-    }
-}
-
 pub type SharedWeChatLogin = Arc<dyn WeChatLogin>;

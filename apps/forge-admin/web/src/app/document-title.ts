@@ -8,7 +8,6 @@ const APP_TITLE = "Forge Admin";
 
 /**
  * Sets `document.title` from the active menu `title_i18n` (fallback: path segment).
- * Replaces Refine `DocumentTitleHandler` (no more stripping the word "Refine").
  * Unread count prefixes the title when the operator has inbox unread.
  */
 export function useDocumentTitle() {

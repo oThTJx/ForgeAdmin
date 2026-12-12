@@ -316,7 +316,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
             tools: Vec::new(),
             params: Default::default(),
             provider_options: serde_json::Value::Null,
-        prompt_vars: Default::default(),
+            prompt_vars: Default::default(),
         }),
     )
 }
@@ -582,4 +582,3 @@ async fn completed_tool_call_without_provider_id_fails_closed() {
     assert_eq!(starts.len(), 1);
     assert!(h.invocations.finish_of(&starts[0].invocation_id).is_some());
 }
-

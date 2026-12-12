@@ -7,7 +7,9 @@ pub fn bind_statement<'q>(
     sql: &'q str,
     parameters: &'q [Value],
 ) -> DataResult<sqlx::query::Query<'q, Postgres, PgArguments>> {
-    let mut query = sqlx::query(sql);
+    // The SQL is constructed by the trusted query compiler; user values are
+    // always bound, never interpolated. SQLx 0.9 requires this explicit audit.
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()));
     for p in parameters {
         query = match p {
             Value::Null => query.bind(Option::<String>::None),

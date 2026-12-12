@@ -13,11 +13,12 @@ use forge_assistant::{
     customer_tool_allowlist, read_tenant_scope_from_identity, require_customer, AssistantAuthority,
     AssistantPageContext, AssistantStoreError, AssistantTurnError, Audience, TurnAccept, TurnInput,
 };
+use forge_auth::bearer_token_from_headers;
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
 use forge_kernel::core::{AttrMap, Identity};
 use forge_web_axum::{PublicRouterContribution, RouteCatalog, WebError};
 use hmac::{Hmac, Mac};
-use http::{HeaderMap, Method};
+use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::Sha256;
@@ -26,8 +27,6 @@ use crate::runtime::AssistantRuntimeSlot;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Secret used to verify customer session bearer tokens.
-pub const CUSTOMER_SESSION_SECRET_ENV: &str = "FORGE_CUSTOMER_SESSION_SECRET";
 const CUSTOMER_AUDIENCE: &str = "customer";
 
 #[derive(Debug, Clone, serde::Serialize, Deserialize, PartialEq, Eq)]
@@ -134,33 +133,23 @@ impl CustomerPrincipal {
     }
 }
 
-impl<S> FromRequestParts<S> for CustomerPrincipal
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<AssistantRuntimeSlot> for CustomerPrincipal {
     type Rejection = WebError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let headers = HeaderMap::from_request_parts(parts, _state)
-            .await
-            .map_err(|_| WebError::Unauthorized("missing headers".into()))?;
-        let authorization = headers
-            .get(http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AssistantRuntimeSlot,
+    ) -> Result<Self, Self::Rejection> {
+        let token = bearer_token_from_headers(&parts.headers)
             .ok_or_else(|| WebError::Unauthorized("missing customer bearer token".into()))?;
-        let secret = std::env::var(CUSTOMER_SESSION_SECRET_ENV).map_err(|_| {
+        let signer = state.customer_signer().ok_or_else(|| {
             WebError::Unauthorized("customer session auth is not configured".into())
         })?;
-        let signer = CustomerSessionSigner::new(&secret)
-            .map_err(|_| WebError::Unauthorized("customer session auth is misconfigured".into()))?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| WebError::Unauthorized("invalid system clock".into()))?
             .as_secs();
-        let claims = signer
-            .verify(authorization, now)
-            .map_err(WebError::Unauthorized)?;
+        let claims = signer.verify(&token, now).map_err(WebError::Unauthorized)?;
         Ok(CustomerPrincipal::from_user_id(claims.sub))
     }
 }

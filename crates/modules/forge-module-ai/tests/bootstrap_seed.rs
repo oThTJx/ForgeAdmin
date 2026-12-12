@@ -12,8 +12,7 @@ fn default_seed_has_no_secret_material() {
 }
 
 #[test]
-fn schema_does_not_mention_legacy_policy_table() {
-    assert!(!forge_module_ai::schema_mentions_legacy_policy());
+fn schema_does_not_mention_removed_policy_table() {
     assert!(!forge_module_ai::SCHEMA_SQL.contains("forge_ai_policy"));
 }
 

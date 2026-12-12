@@ -38,7 +38,6 @@ pub struct Migration {
     pub version: i64,
     pub name: String,
     pub up_sql: String,
-    pub down_sql: Option<String>,
 }
 
 impl Migration {
@@ -47,13 +46,7 @@ impl Migration {
             version,
             name: name.into(),
             up_sql: up_sql.into(),
-            down_sql: None,
         }
-    }
-
-    pub fn down(mut self, sql: impl Into<String>) -> Self {
-        self.down_sql = Some(sql.into());
-        self
     }
 
     pub fn checksum(&self) -> MigrationChecksum {
@@ -66,7 +59,6 @@ impl Migration {
 pub enum MigrationOwnerKind {
     Host,
     Module,
-    Extension,
 }
 
 impl MigrationOwnerKind {
@@ -74,7 +66,6 @@ impl MigrationOwnerKind {
         match self {
             Self::Host => "host",
             Self::Module => "module",
-            Self::Extension => "extension",
         }
     }
 
@@ -82,7 +73,6 @@ impl MigrationOwnerKind {
         match raw {
             "host" => Ok(Self::Host),
             "module" => Ok(Self::Module),
-            "extension" => Ok(Self::Extension),
             other => Err(DataError::Message(format!(
                 "unknown migration owner kind: {other}"
             ))),
@@ -90,10 +80,7 @@ impl MigrationOwnerKind {
     }
 }
 
-/// Stable migration owner identity (`forge.host.*` / `forge.module.*`).
-///
-/// `MigrationOwnerKind::Extension` remains only so historical ledger rows can still
-/// deserialize; new writes must use Module/Host.
+/// Stable migration owner identity (`forge.host` / `forge.module.*`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MigrationOwner {
     pub kind: MigrationOwnerKind,
@@ -111,11 +98,6 @@ impl MigrationOwner {
         }
     }
 
-    /// Host ledger owner (`module_id = forge.host`). Prefer [`Self::host_ledger`].
-    pub fn host_admin() -> Self {
-        Self::host_ledger()
-    }
-
     /// Host ledger owner used by [`NamespacedMigrator`] (`module_id = forge.host`).
     pub fn host_ledger() -> Self {
         Self::new(MigrationOwnerKind::Host, HOST_LEDGER_MODULE_ID)
@@ -123,42 +105,6 @@ impl MigrationOwner {
 
     pub fn module(id: impl Into<String>) -> Self {
         Self::new(MigrationOwnerKind::Module, id)
-    }
-
-    /// Construct an Extension-kind owner for **historical ledger fixtures only**.
-    /// New registrations must use [`Self::module`].
-    pub fn extension(id: impl Into<String>) -> Self {
-        Self::new(MigrationOwnerKind::Extension, id)
-    }
-
-    /// Map historical `forge.plugin.*` / `forge.extension.*` ledger ids onto Module owners.
-    pub fn from_legacy_plugin_id(plugin_id: &str) -> DataResult<Self> {
-        match plugin_id {
-            "forge.plugin.system" | "system" => Ok(Self::module("forge.module.system")),
-            "forge.plugin.task" | "task" => Ok(Self::module("forge.module.task")),
-            "forge.plugin.storage" | "storage" => Ok(Self::module("forge.module.storage")),
-            "forge.plugin.orders" | "orders" | "forge.extension.orders" => {
-                Ok(Self::module("forge.module.orders"))
-            }
-            "forge.plugin.crm" | "crm" | "forge.extension.crm" => {
-                Ok(Self::module("forge.module.crm"))
-            }
-            other if other.starts_with("forge.module.") => Ok(Self::module(other)),
-            other if other.starts_with("forge.extension.") => {
-                // Historical extension ids collapse onto module ids.
-                Ok(Self::module(other.replacen(
-                    "forge.extension.",
-                    "forge.module.",
-                    1,
-                )))
-            }
-            other if other.starts_with("forge.host.") => {
-                Ok(Self::new(MigrationOwnerKind::Host, other))
-            }
-            other => Err(DataError::Message(format!(
-                "ambiguous legacy migration owner id: {other}"
-            ))),
-        }
     }
 }
 
@@ -186,7 +132,6 @@ pub enum MigrationAttemptOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MigrationAttempt {
     pub identity: MigrationIdentity,
-    pub host_version: Option<String>,
     pub started_at_unix: u64,
     pub finished_at_unix: Option<u64>,
     pub outcome: MigrationAttemptOutcome,
@@ -197,21 +142,16 @@ pub struct MigrationAttempt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedMigration {
     pub version: i64,
-    /// Present for canonical owned ledgers; absent only for pure in-memory fixtures.
-    pub owner: Option<MigrationOwner>,
+    pub owner: MigrationOwner,
     pub name: String,
-    /// `None` means a legacy row that has not been backfilled yet.
-    pub checksum: Option<MigrationChecksum>,
+    pub checksum: MigrationChecksum,
     pub applied_at_unix: u64,
-    pub host_version: Option<String>,
-    pub duration_ms: Option<u64>,
+    pub duration_ms: u64,
 }
 
 impl AppliedMigration {
-    pub fn identity(&self) -> Option<MigrationIdentity> {
-        self.owner
-            .clone()
-            .map(|owner| MigrationIdentity::new(owner, self.version))
+    pub fn identity(&self) -> MigrationIdentity {
+        MigrationIdentity::new(self.owner.clone(), self.version)
     }
 }
 
@@ -232,13 +172,6 @@ pub trait MigrationStore: Send + Sync {
         &'a self,
         version: i64,
         name: &'a str,
-        checksum: MigrationChecksum,
-    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
-
-    /// Fill a missing historical checksum exactly once. Refuses to overwrite.
-    fn backfill_checksum<'a>(
-        &'a self,
-        version: i64,
         checksum: MigrationChecksum,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
 
@@ -315,24 +248,16 @@ impl Migrator {
             self.migrations.iter().map(|m| (m.version, m)).collect();
 
         for applied in &registry {
-            let Some(current) = by_version.get(&applied.version) else {
-                // Applied versions absent from the current set are tolerated
-                // (historical down/removed); checksum checks only cover present ones.
-                continue;
-            };
-            let expected = current.checksum();
-            match applied.checksum {
-                None => {
-                    return Err(DataError::MissingChecksum {
-                        version: applied.version,
-                    });
-                }
-                Some(stored) if stored != expected => {
-                    return Err(DataError::ChecksumMismatch {
-                        version: applied.version,
-                    });
-                }
-                Some(_) => {}
+            let current = by_version.get(&applied.version).ok_or_else(|| {
+                DataError::Message(format!(
+                    "applied migration version {} is not present in the current plan",
+                    applied.version
+                ))
+            })?;
+            if applied.checksum != current.checksum() {
+                return Err(DataError::ChecksumMismatch {
+                    version: applied.version,
+                });
             }
         }
         Ok(())
@@ -396,19 +321,6 @@ impl MemoryMigrationStore {
             .map(|row| (row.version, row.name.clone()))
             .collect()
     }
-
-    /// Test helper: insert a legacy row with no checksum.
-    pub fn insert_legacy(&self, version: i64, name: impl Into<String>) {
-        self.applied.lock().expect("poison").push(AppliedMigration {
-            version,
-            owner: None,
-            name: name.into(),
-            checksum: None,
-            applied_at_unix: now_unix(),
-            host_version: None,
-            duration_ms: None,
-        });
-    }
 }
 
 impl MigrationStore for MemoryMigrationStore {
@@ -445,38 +357,13 @@ impl MigrationStore for MemoryMigrationStore {
         Box::pin(async move {
             self.applied.lock().expect("poison").push(AppliedMigration {
                 version,
-                owner: None,
+                owner: MigrationOwner::host_ledger(),
                 name: name.to_string(),
-                checksum: Some(checksum),
+                checksum,
                 applied_at_unix: now_unix(),
-                host_version: None,
-                duration_ms: None,
+                duration_ms: 0,
             });
             Ok(())
-        })
-    }
-
-    fn backfill_checksum<'a>(
-        &'a self,
-        version: i64,
-        checksum: MigrationChecksum,
-    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
-        Box::pin(async move {
-            let mut guard = self.applied.lock().expect("poison");
-            let row = guard
-                .iter_mut()
-                .find(|row| row.version == version)
-                .ok_or(DataError::NotFound)?;
-            match row.checksum {
-                Some(existing) if existing != checksum => {
-                    Err(DataError::ChecksumMismatch { version })
-                }
-                Some(_) => Ok(()),
-                None => {
-                    row.checksum = Some(checksum);
-                    Ok(())
-                }
-            }
         })
     }
 
@@ -569,20 +456,7 @@ impl MigrationStore for MemoryOwnedMigrationStoreHandle<'_> {
         &'a self,
     ) -> Pin<Box<dyn Future<Output = DataResult<Vec<AppliedMigration>>> + Send + 'a>> {
         Box::pin(async move {
-            let owner = self.owner.clone();
-            Ok(self.with_store(|store| {
-                store
-                    .applied
-                    .lock()
-                    .expect("poison")
-                    .iter()
-                    .cloned()
-                    .map(|mut row| {
-                        row.owner = Some(owner.clone());
-                        row
-                    })
-                    .collect()
-            }))
+            Ok(self.with_store(|store| store.applied.lock().expect("poison").clone()))
         })
     }
 
@@ -602,49 +476,21 @@ impl MigrationStore for MemoryOwnedMigrationStoreHandle<'_> {
                     .expect("poison")
                     .push(AppliedMigration {
                         version,
-                        owner: Some(owner.clone()),
+                        owner: owner.clone(),
                         name: name.to_string(),
-                        checksum: Some(checksum),
+                        checksum,
                         applied_at_unix: started,
-                        host_version: None,
-                        duration_ms: Some(0),
+                        duration_ms: 0,
                     });
             });
             self.ledger.record_attempt(MigrationAttempt {
                 identity: MigrationIdentity::new(owner, version),
-                host_version: None,
                 started_at_unix: started,
                 finished_at_unix: Some(started),
                 outcome: MigrationAttemptOutcome::Success,
                 error_summary: None,
             });
             Ok(())
-        })
-    }
-
-    fn backfill_checksum<'a>(
-        &'a self,
-        version: i64,
-        checksum: MigrationChecksum,
-    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
-        Box::pin(async move {
-            let mut map = self.ledger.by_owner.lock().expect("poison");
-            let store = map.get_mut(&self.key()).expect("owner store");
-            let mut guard = store.applied.lock().expect("poison");
-            let row = guard
-                .iter_mut()
-                .find(|row| row.version == version)
-                .ok_or(DataError::NotFound)?;
-            match row.checksum {
-                Some(existing) if existing != checksum => {
-                    Err(DataError::ChecksumMismatch { version })
-                }
-                Some(_) => Ok(()),
-                None => {
-                    row.checksum = Some(checksum);
-                    Ok(())
-                }
-            }
         })
     }
 

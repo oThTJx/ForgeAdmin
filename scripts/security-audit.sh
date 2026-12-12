@@ -6,11 +6,11 @@ cd "$(dirname "$0")/.."
 # Fail closed on missing tools before expensive scans (self-test stubs PATH here).
 echo "== required tools =="
 if ! cargo deny --version >/dev/null 2>&1; then
-  echo "cargo-deny not installed; install with: cargo install cargo-deny --locked" >&2
+  echo "cargo-deny not installed; install with: cargo install cargo-deny --version 0.22.3 --locked" >&2
   exit 1
 fi
 if ! cargo audit -V >/dev/null 2>&1; then
-  echo "cargo-audit not installed; install with: cargo install cargo-audit --locked" >&2
+  echo "cargo-audit not installed; install with: cargo install cargo-audit --version 0.23.0 --locked" >&2
   exit 1
 fi
 

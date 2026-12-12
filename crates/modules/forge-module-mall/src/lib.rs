@@ -408,8 +408,8 @@ impl ContributedModule for MallModule {
             migrations: MigrationContribution::from_fragments(
                 MODULE_ID,
                 vec![MigrationFragment::new(
-                    210,
-                    "forge.module.mall:order-init",
+                    1,
+                    "schema-baseline",
                     MALL_ORDER_SCHEMA_SQL,
                 )],
             ),

@@ -15,7 +15,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 thiserror = { workspace = true }
 tokio = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
 ], optional = true }

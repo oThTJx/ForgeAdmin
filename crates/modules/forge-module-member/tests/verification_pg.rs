@@ -6,8 +6,7 @@ use forge_module_member::verification::{
     VerificationRateLimitStore,
 };
 use forge_module_member::{
-    PgVerificationChallengeStore, PgVerificationRateLimitStore, MEMBERS_V2_SQL, MEMBERS_V3_SQL,
-    MEMBERS_V4_SQL, SCHEMA_SQL,
+    PgVerificationChallengeStore, PgVerificationRateLimitStore, SCHEMA_BASELINE,
 };
 use forge_module_messaging_api::VerificationDeliveryMode;
 
@@ -17,16 +16,7 @@ async fn postgres_rate_limit_is_shared_and_challenge_is_single_use() {
         return;
     };
     let db = PgDatabase::connect(&database_url).await.unwrap();
-    sqlx::raw_sql(SCHEMA_SQL).execute(db.pool()).await.unwrap();
-    sqlx::raw_sql(MEMBERS_V2_SQL)
-        .execute(db.pool())
-        .await
-        .unwrap();
-    sqlx::raw_sql(MEMBERS_V3_SQL)
-        .execute(db.pool())
-        .await
-        .unwrap();
-    sqlx::raw_sql(MEMBERS_V4_SQL)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_BASELINE))
         .execute(db.pool())
         .await
         .unwrap();

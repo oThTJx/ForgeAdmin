@@ -128,7 +128,7 @@ export function UploadPolicyDrawer({
     <Drawer
       open={open}
       onClose={requestClose}
-      width={DIALOG_WIDTHS.formDrawerWide}
+      size={DIALOG_WIDTHS.formDrawerWide}
       title={
         policy
           ? t("storagePolicy.editPolicy", {

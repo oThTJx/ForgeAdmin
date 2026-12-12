@@ -3,13 +3,13 @@
 
 mod support;
 
+use forge_kernel::core::IdempotencyKey;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, DeliveryRecord, KindDispatchDirectory, MapRecipientDirectory,
-    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
-    StaticAudienceResolver,
+    CampaignStore, DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver,
 };
-use forge_kernel::core::IdempotencyKey;
 use forge_module_messaging_api::{
     Channel, DeliveryReceipt, EmailMessage, EmailTransport, MessagePublisher, Recipient,
     RecipientContact, RecipientKind, RecipientNotifyRequest, SendFuture, SenderInfo, SmsMessage,
@@ -29,9 +29,7 @@ impl EmailTransport for RecordingEmail {
     fn send<'a>(&'a self, message: &'a EmailMessage) -> SendFuture<'a, DeliveryReceipt> {
         let sent = self.sent.clone();
         Box::pin(async move {
-            sent.lock()
-                .expect("sent log")
-                .push(message.to.clone());
+            sent.lock().expect("sent log").push(message.to.clone());
             Ok(DeliveryReceipt::accepted(Some("rec".into())))
         })
     }
@@ -198,7 +196,10 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
         source_module: Some("forge.module.mall".into()),
         channels: vec![Channel::InApp, Channel::Email],
     };
-    let id = service.notify_recipient(&ctx(), &key, build()).await.expect("notify");
+    let id = service
+        .notify_recipient(&ctx(), &key, build())
+        .await
+        .expect("notify");
     assert!(!id.is_empty());
 
     let (rows, total, _) = service
@@ -221,10 +222,16 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
         .expect("deliveries");
     assert_eq!(deliveries.len(), 1);
     assert_eq!(deliveries[0].recipient_kind, "member");
-    assert_eq!(sent.lock().expect("sent").as_slice(), ["member-m1@example.test"]);
+    assert_eq!(
+        sent.lock().expect("sent").as_slice(),
+        ["member-m1@example.test"]
+    );
 
     // Replay returns the same subject id and writes nothing new.
-    let replay = service.notify_recipient(&ctx(), &key, build()).await.expect("replay");
+    let replay = service
+        .notify_recipient(&ctx(), &key, build())
+        .await
+        .expect("replay");
     assert_eq!(id, replay);
     assert_eq!(sent.lock().expect("sent").len(), 1);
 }

@@ -6,8 +6,8 @@
   fenced by its `Claim.lease_token`. A stale token returns `lease_lost`.
 - `unique_key` is active-scoped (`pending` or `running`); see
   [UPGRADING.md](UPGRADING.md) for the one-time behavior change.
-- Schedule firing is driven by the persisted `next_fire_at`; the old
-  `forge_job_schedule_fires` ledger is removed by migration 26.
+- Schedule firing is driven by the persisted `next_fire_at`; the retired
+  `forge_job_schedule_fires` ledger is not part of the schema baseline.
 
 当前版本：`0.1.x`（SemVer）。在 `1.0.0` 之前，**次要版本也可能破坏 public API**；破坏会写入 `CHANGELOG.md`。
 
@@ -105,7 +105,6 @@ Checksum updates ship in the same change that alters the artifact.
 | `forge-contracts::cache` (`CacheKey` / `CacheTtl` / `CacheStore` / `CacheError`) | **Stable-intent** | Opaque bytes; missing/expired → `None`; backend errors never look like misses |
 | `forge-cache` memory store + namespaced `Cache` facade | **Experimental** | Umbrella feature `cache` |
 | `forge-cache-redis` adapter | **Adapter** | Umbrella feature `cache-redis`; optional Redis SDK |
-| Host `FORGE_CACHE_DRIVER=none\|memory\|redis` | **Experimental** | Default `none` (no DI binding); Redis driver requires `FORGE_REDIS_URL` |
 
 Cache is never authority for identity, permissions, user status, or sessions.
 

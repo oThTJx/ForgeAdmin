@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-auth-oidc"
 version.workspace = true
 edition.workspace = true
@@ -8,11 +9,10 @@ description = "OIDC authorization-code + PKCE adapter for forge-auth"
 
 [dependencies]
 forge-kernel = { workspace = true }
-base64 = "0.22"
+base64 = { workspace = true }
 jsonwebtoken = "9"
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde = { workspace = true }
-serde_json = { workspace = true }
 sha2 = "0.10"
 thiserror = { workspace = true }
 uuid = { workspace = true }

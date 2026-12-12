@@ -65,7 +65,7 @@ function emptyCapabilities(): StorageCapabilities {
 export default function FilesPage() {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowUpload = hasPermission(permissions, "storage", "upload");
   const allowDelete = hasPermission(permissions, "storage", "delete");

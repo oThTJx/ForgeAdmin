@@ -1,7 +1,6 @@
 //! Member (C-end) module: identity store + `/member/auth/*` public API.
 
 mod auth;
-mod schema;
 mod store;
 pub mod verification;
 pub mod verification_service;
@@ -12,13 +11,12 @@ mod pg_store;
 pub use auth::{
     assert_member_active, authenticated_routes as member_authenticated_routes,
     protected_routes as member_protected_routes, public_routes as member_public_routes,
-    ClientAddressResolver, DefaultClientAddressResolver, MemberAuthHttpState,
-    MemberProtectedState, MemberPublicState, MembersSessionResolver,
+    ClientAddressResolver, DefaultClientAddressResolver, MemberAuthHttpState, MemberProtectedState,
+    MemberPublicState, MembersSessionResolver,
 };
-pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
     oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore, SharedMembers,
-    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot, DevWeChatLogin,
+    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
 };
 pub use verification_service::{
     VerificationSendResult, VerificationService, VerificationServiceError, VerificationServiceSlot,
@@ -44,13 +42,14 @@ pub const MODULE_ID: &str = "forge.module.member";
 #[derive(Clone)]
 pub struct MemberStoreSlot(pub Arc<dyn MemberStore>);
 
+pub const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+
 fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        MigrationFragment::new(1, "member-identity", SCHEMA_SQL),
-        MigrationFragment::new(2, "member-last-login", MEMBERS_V2_SQL),
-        MigrationFragment::new(3, "member-sms-codes", MEMBERS_V3_SQL),
-        MigrationFragment::new(4, "member-verification", MEMBERS_V4_SQL),
-    ]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 fn permission_codes() -> Vec<&'static str> {

@@ -47,9 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rust: "1.88"
+          - rust: "1.98"
             postgres: "15"
-            node: "20"
+            node: "20.19"
             pnpm: "11.22.0"
           - rust: stable
             postgres: "16"

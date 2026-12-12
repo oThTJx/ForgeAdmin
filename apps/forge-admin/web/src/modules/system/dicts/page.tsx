@@ -27,7 +27,7 @@ export default function DictsPage() {
     useCallback(
       () =>
         client
-          .get<{ data: DictTypeRow[] }>("/admin/dict-types?_limit=200")
+          .get<{ data: DictTypeRow[] }>("/admin/dict-types?pagination[page]=1&pagination[pageSize]=200")
           .then((body) => body.data ?? []),
       [],
     ),
@@ -139,7 +139,7 @@ export default function DictsPage() {
 
       <Drawer
         title={t("dicts.manageTypes")}
-        width={DIALOG_WIDTHS.tableDrawer}
+        size={DIALOG_WIDTHS.tableDrawer}
         open={manageOpen}
         onClose={() => {
           setManageOpen(false);

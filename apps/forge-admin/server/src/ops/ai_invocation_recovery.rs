@@ -3,7 +3,6 @@
 //! Drop of a stream is not a durable finalizer. This scanner reconciles
 //! orphaned InFlight rows left by cancelled/incomplete streams.
 
-use forge_module_ai_api::error_codes;
 use serde::{Deserialize, Serialize};
 
 /// Scan configuration for invocation recovery.
@@ -58,7 +57,6 @@ pub fn recover_stale_invocations(
             false => report.skipped = report.skipped.saturating_add(1),
         }
     }
-    let _ = error_codes::AI_OUTCOME_UNKNOWN;
     Ok(report)
 }
 

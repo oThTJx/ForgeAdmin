@@ -79,7 +79,7 @@ export default function ProfilePage() {
     queryFn: () =>
       client
         .get<{ data: Array<{ id: string; name: string }> }>(
-          "/admin/depts?_limit=200",
+          "/admin/depts?pagination[page]=1&pagination[pageSize]=200",
         )
         .then((body) => body.data ?? []),
     ...queryPolicy.reference,
@@ -89,7 +89,7 @@ export default function ProfilePage() {
     queryFn: () =>
       client
         .get<{ data: Array<{ id: string; name: string }> }>(
-          "/admin/roles?_limit=200",
+          "/admin/roles?pagination[page]=1&pagination[pageSize]=200",
         )
         .then((body) => body.data ?? []),
     ...queryPolicy.reference,

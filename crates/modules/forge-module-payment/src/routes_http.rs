@@ -12,9 +12,7 @@ use forge_module_payment_api::{
     PaymentError, PaymentMethodId, PaymentPrincipal, PaymentRefundId, PaymentService,
     RawNotification,
 };
-use forge_web_axum::{
-    MemberRouterContribution, PublicRouterContribution, RouteCatalog, WebError,
-};
+use forge_web_axum::{MemberRouterContribution, PublicRouterContribution, RouteCatalog, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -500,10 +498,7 @@ mod tests {
                 .unwrap(),
             true,
         );
-        let response = test_router()
-            .oneshot(request)
-            .await
-            .unwrap();
+        let response = test_router().oneshot(request).await.unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
     }
 

@@ -129,17 +129,16 @@ pub fn start_scheduler(
             }
             let now = forge_auth::unix_now();
             let minute = now / 60;
-            if last_minute != Some(minute) {
-                if process_schedule_tick(
+            if last_minute != Some(minute)
+                && process_schedule_tick(
                     schedule_store.as_ref(),
                     job_queue.as_ref(),
                     &job_admin,
                     now,
                 )
                 .await
-                {
-                    last_minute = Some(minute);
-                }
+            {
+                last_minute = Some(minute);
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(15)) => {}

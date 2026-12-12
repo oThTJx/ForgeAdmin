@@ -14,61 +14,6 @@ pub const JOB_IDEMPOTENCY_GC: &str = "messaging.idempotency_gc";
 pub const SCOPE_NOTIFY: &str = "notify";
 pub const SCOPE_CAMPAIGN: &str = "campaign";
 
-/// Ledger fragment v6 — idempotency + opt-outs + suppression source/normalization.
-pub const SCHEMA_SQL_V6: &str = r#"
-CREATE TABLE IF NOT EXISTS messaging_idempotency (
-    scope TEXT NOT NULL,
-    key TEXT NOT NULL,
-    subject_id TEXT NOT NULL DEFAULT '',
-    payload_hash TEXT NOT NULL,
-    created_at BIGINT NOT NULL,
-    PRIMARY KEY (scope, key)
-);
-CREATE TABLE IF NOT EXISTS messaging_optouts (
-    user_id TEXT NOT NULL,
-    channel TEXT NOT NULL,
-    source TEXT NOT NULL,
-    created_at BIGINT NOT NULL,
-    PRIMARY KEY (user_id, channel)
-);
-ALTER TABLE messaging_suppressions
-    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'admin';
-DELETE FROM messaging_suppressions a USING messaging_suppressions b
-WHERE a.channel = b.channel
-  AND (
-    CASE
-      WHEN a.channel = 'email' THEN lower(trim(a.address))
-      WHEN a.channel = 'sms' THEN regexp_replace(a.address, '[^0-9+]', '', 'g')
-      ELSE a.address
-    END
-  ) = (
-    CASE
-      WHEN b.channel = 'email' THEN lower(trim(b.address))
-      WHEN b.channel = 'sms' THEN regexp_replace(b.address, '[^0-9+]', '', 'g')
-      ELSE b.address
-    END
-  )
-  AND (a.created_at < b.created_at OR (a.created_at = b.created_at AND a.id < b.id));
-UPDATE messaging_suppressions
-SET address = CASE
-    WHEN channel = 'email' THEN lower(trim(address))
-    WHEN channel = 'sms' THEN regexp_replace(address, '[^0-9+]', '', 'g')
-    ELSE address
-END;
-DROP INDEX IF EXISTS messaging_suppressions_addr_idx;
-CREATE UNIQUE INDEX IF NOT EXISTS messaging_suppressions_addr_idx
-    ON messaging_suppressions (channel, address);
-"#;
-
-/// Ledger fragment v7 — backfill legacy campaign idempotency keys.
-pub const SCHEMA_SQL_V7: &str = r#"
-INSERT INTO messaging_idempotency (scope, key, subject_id, payload_hash, created_at)
-SELECT 'campaign', idempotency_key, id, '', created_at
-FROM messaging_campaigns
-WHERE idempotency_key IS NOT NULL
-ON CONFLICT DO NOTHING;
-"#;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome {
     New,
@@ -123,8 +68,7 @@ fn decide_conflict(existing: &IdemRow, payload_hash: &str) -> ClaimOutcome {
     if existing.subject_id.is_empty() {
         return ClaimOutcome::InProgress;
     }
-    // Legacy backfill rows (`payload_hash=''`) replay without comparison.
-    if existing.payload_hash.is_empty() || existing.payload_hash == payload_hash {
+    if existing.payload_hash == payload_hash {
         ClaimOutcome::Replay {
             subject_id: existing.subject_id.clone(),
         }
@@ -296,13 +240,11 @@ mod pg {
 
         fn purge_before<'a>(&'a self, cutoff: u64) -> IdempotencyFuture<'a, u64> {
             Box::pin(async move {
-                let result = sqlx::query(
-                    "DELETE FROM messaging_idempotency WHERE created_at < $1",
-                )
-                .bind(cutoff as i64)
-                .execute(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
+                let result = sqlx::query("DELETE FROM messaging_idempotency WHERE created_at < $1")
+                    .bind(cutoff as i64)
+                    .execute(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
                 Ok(result.rows_affected())
             })
         }

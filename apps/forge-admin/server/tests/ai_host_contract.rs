@@ -11,8 +11,8 @@ use forge_admin_server::wiring::modules::AiAssembleSlots;
 use forge_kernel::module::ModuleError;
 use forge_model::{CredentialPool, SnapshotStore};
 use forge_module_ai::{
-    legacy_admin_paths, owned_admin_paths, AdminPlane, AdminPlaneOptions, AiBootstrapSeed,
-    NoopAiGateway, SharedAiGateway, MODULE_ID,
+    owned_admin_paths, AdminPlane, AdminPlaneOptions, AiBootstrapSeed, NoopAiGateway,
+    SharedAiGateway, MODULE_ID,
 };
 use forge_secret::MemorySecretStore;
 
@@ -25,7 +25,7 @@ fn ai_slots() -> AiAssembleSlots {
         secrets: Arc::clone(&secrets),
         store: None,
         credential_pool: Some(Arc::clone(&credential_pool)),
-    prompts: None,
+        prompts: None,
     });
     AiAssembleSlots {
         secret_store: secrets,
@@ -90,12 +90,6 @@ fn contributed_routes_own_module_paths_not_legacy() {
         assert!(
             joined.contains(path),
             "missing owned path {path} in:\n{joined}"
-        );
-    }
-    for path in legacy_admin_paths() {
-        assert!(
-            !joined.contains(path),
-            "legacy path {path} must not remain on module tree"
         );
     }
 }

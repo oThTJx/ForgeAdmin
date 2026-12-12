@@ -89,7 +89,9 @@ async fn private_loopback_rejected_unless_test_policy() {
     assert!(strict.validate_base_url("http://localhost:8080").is_err());
     assert!(strict.validate_base_url("http://10.0.0.5").is_err());
     assert!(strict.validate_base_url("http://0x7f000001").is_err());
-    assert!(strict.validate_base_url("http://[::ffff:127.0.0.1]").is_err());
+    assert!(strict
+        .validate_base_url("http://[::ffff:127.0.0.1]")
+        .is_err());
 
     let test = GuardedHttpClient::with_test_policy().unwrap();
     assert!(test.validate_base_url("http://127.0.0.1:8080").is_ok());

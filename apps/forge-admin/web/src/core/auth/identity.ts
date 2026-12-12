@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Identity } from "@/core/auth/provider";
 import { hasSessionHint } from "@/core/auth/session-hint";
 import {
   IDENTITY_QUERY_KEY,
@@ -13,13 +12,13 @@ import {
  * `["identity"]` query with `AuthProvider` so Activity pane resume does not
  * refetch while `staleTime` holds.
  */
-export function useIdentity<TData = ShellIdentity>() {
-  return useQuery({
+export function useIdentity() {
+  return useQuery<ShellIdentity>({
     queryKey: IDENTITY_QUERY_KEY,
     queryFn: loadShellIdentity,
     staleTime: IDENTITY_STALE_TIME_MS,
     refetchOnMount: false,
     retry: false,
     enabled: hasSessionHint(),
-  }) as ReturnType<typeof useQuery<TData extends Identity ? TData : ShellIdentity>>;
+  });
 }

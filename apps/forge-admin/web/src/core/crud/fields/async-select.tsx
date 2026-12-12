@@ -9,7 +9,7 @@ import type { FieldBinding } from "./types";
 
 type Row = Record<string, unknown>;
 
-/** Default `_limit` for relation / asyncSelect option fetches. */
+/** Default page size for relation / asyncSelect option fetches. */
 export const DEFAULT_RELATION_OPTION_LIMIT = 50;
 
 export function relationOptionLimit(editor: FieldEditor): number {
@@ -23,7 +23,7 @@ export async function loadRelationOptions(
   if (editor.type !== "asyncSelect" || !editor.endpoint) return Promise.resolve([]);
   const limit = relationOptionLimit(editor);
   const body = await crudHttp().get<{ data: unknown[] }>(
-    `${editor.endpoint}?_limit=${limit}`,
+    `${editor.endpoint}?pagination[page]=1&pagination[pageSize]=${limit}`,
   );
   return (body.data ?? []).map((item) => {
     if (typeof item === "string") return { label: item, value: item };

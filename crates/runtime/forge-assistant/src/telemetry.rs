@@ -38,7 +38,10 @@ impl AssistantTelemetry for NoopTelemetry {
 }
 
 /// Catch panics so a broken metrics sink never fails a turn.
-pub fn safe_telemetry(telemetry: &dyn AssistantTelemetry, op: impl FnOnce(&dyn AssistantTelemetry)) {
+pub fn safe_telemetry(
+    telemetry: &dyn AssistantTelemetry,
+    op: impl FnOnce(&dyn AssistantTelemetry),
+) {
     let _ = catch_unwind(AssertUnwindSafe(|| op(telemetry)));
 }
 
@@ -71,7 +74,9 @@ pub fn event_kind_label(kind: &crate::agent_store::AssistantRunEventKind) -> &'s
     }
 }
 
-pub fn terminal_outcome_label(kind: &crate::agent_store::AssistantRunEventKind) -> Option<&'static str> {
+pub fn terminal_outcome_label(
+    kind: &crate::agent_store::AssistantRunEventKind,
+) -> Option<&'static str> {
     use crate::agent_store::AssistantRunEventKind::*;
     match kind {
         RunFinished => Some("done"),

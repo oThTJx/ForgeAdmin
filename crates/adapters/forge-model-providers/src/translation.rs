@@ -258,7 +258,7 @@ fn build_chat_bridge_request(request: &TranslationRequest, prompt: &PromptRef) -
             ..Default::default()
         },
         provider_options: Value::Null,
-    prompt_vars: Default::default(),
+        prompt_vars: Default::default(),
     }
 }
 

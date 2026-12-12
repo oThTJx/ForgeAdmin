@@ -18,7 +18,7 @@ fn runtime_slot_starts_uninitialized_from_operator_config() {
         [operator]
         instructions = "ops"
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value)).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
     assert!(slot.get().is_none());
     assert!(!slot.has_customer());
     assert!(!slot.has_knowledge());

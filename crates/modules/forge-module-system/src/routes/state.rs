@@ -41,7 +41,17 @@ pub struct SystemState {
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
     pub tenant_scope: SharedTenantScope,
+    pub cookie_secure: bool,
+    pub trust_forwarded: bool,
 }
+
+/// Typed `Secure` flag for the session cookie (never read from process env in handlers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecureSessionCookie(pub bool);
+
+/// Whether edge-forwarded client IP headers are authoritative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrustForwarded(pub bool);
 
 macro_rules! from_ref_field {
     ($field:ident, $ty:ty) => {
@@ -72,6 +82,18 @@ from_ref_field!(webauthn, SharedWebAuthn);
 from_ref_field!(webauthn_creds, SharedWebAuthnCreds);
 from_ref_field!(api_keys, SharedApiKeys);
 from_ref_field!(tenant_scope, SharedTenantScope);
+
+impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
+    fn from_ref(state: &SystemState) -> Self {
+        Self(state.cookie_secure)
+    }
+}
+
+impl axum::extract::FromRef<SystemState> for TrustForwarded {
+    fn from_ref(state: &SystemState) -> Self {
+        Self(state.trust_forwarded)
+    }
+}
 
 /// Optional peer address from Axum `ConnectInfo` (when serve installs it).
 #[derive(Debug, Clone, Copy)]

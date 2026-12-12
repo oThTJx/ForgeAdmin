@@ -267,15 +267,6 @@ export type FileRow = {
   image_pixels?: number | null;
 };
 
-export type ListQuery = {
-  start?: number;
-  limit?: number;
-  q?: string;
-  sort?: string;
-  order?: "asc" | "desc";
-  filters?: Record<string, string | number | boolean | undefined | null>;
-};
-
 export type ImportResult = {
   created: number;
   failed: Array<{ row: number; error: string }>;

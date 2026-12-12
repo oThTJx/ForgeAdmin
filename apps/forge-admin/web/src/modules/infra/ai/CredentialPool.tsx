@@ -131,7 +131,7 @@ export function CredentialPool({
     /"secret"\s*:\s*"[^"]+"/i.test(encoded);
 
   return (
-    <Space direction="vertical" style={{ width: "100%" }} size="middle">
+    <Space orientation="vertical" style={{ width: "100%" }} size="middle">
       {leaked ? (
         <Typography.Text type="danger">{t("ai.secretLeak")}</Typography.Text>
       ) : null}
@@ -283,7 +283,7 @@ export function CredentialPool({
           setRotateTarget(null);
           form.resetFields();
         }}
-        width={DIALOG_WIDTHS.formDrawer}
+        size={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>

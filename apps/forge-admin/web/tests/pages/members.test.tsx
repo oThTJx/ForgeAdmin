@@ -7,11 +7,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import MembersPage from "../../src/modules/member/users/page";
 
-const listMembers = vi.fn(async ({ start = 0, limit = 20 }) => ({
-  data: Array.from({ length: Math.min(limit, 60 - start) }, (_, index) => ({
-    id: `member-${start + index + 1}`,
-    mobile: `1380000${String(start + index + 1).padStart(4, "0")}`,
-    nickname: `Member ${start + index + 1}`,
+const listMembers = vi.fn(async ({ page = 1, pageSize = 20 }) => ({
+  data: Array.from({ length: Math.min(pageSize, 60 - (page - 1) * pageSize) }, (_, index) => ({
+    id: `member-${(page - 1) * pageSize + index + 1}`,
+    mobile: `1380000${String((page - 1) * pageSize + index + 1).padStart(4, "0")}`,
+    nickname: `Member ${(page - 1) * pageSize + index + 1}`,
     status: "active",
   })),
   total: 60,
@@ -43,7 +43,7 @@ vi.mock("@/runtime/forge-client", () => ({
   },
   adminApi: {
     members: {
-      list: (query: { start?: number; limit?: number; q?: string }) => listMembers(query),
+      list: (query: { page?: number; pageSize?: number; q?: string }) => listMembers(query),
       get: (id: string) => getMember(id),
       setTestOnly: (id: string, testOnly: boolean) => setTestOnly(id, testOnly),
     },
@@ -100,16 +100,16 @@ describe("MembersPage", () => {
 
     await screen.findByText("Member 1");
     expect(listMembers).toHaveBeenLastCalledWith(
-      expect.objectContaining({ start: 0, limit: 20 }),
+      expect.objectContaining({ page: 1, pageSize: 20 }),
     );
 
-    const next = document.querySelector(".ant-pagination-next") as HTMLButtonElement | null;
+    const next = document.querySelector(".ant-pagination-next button") as HTMLButtonElement | null;
     expect(next).toBeTruthy();
     fireEvent.click(next!);
 
     await waitFor(() =>
       expect(listMembers).toHaveBeenLastCalledWith(
-        expect.objectContaining({ start: 20, limit: 20 }),
+        expect.objectContaining({ page: 2, pageSize: 20 }),
       ),
     );
     expect(await screen.findByText("Member 21")).toBeTruthy();

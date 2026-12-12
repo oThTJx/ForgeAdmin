@@ -44,7 +44,6 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | Test code exists but cannot be revealed | Missing `integrations.verification_test.reveal` permission or code expired | Grant the dedicated permission and generate a fresh code |
 | Verification rate limit persists after restart | Expected: limits are stored in PostgreSQL | Wait for the window/cooldown or adjust the policy through a migration-backed change |
 | `FORGE_VERIFICATION_PEPPER required` | Non-loopback process has no verification pepper | Set an independent high-entropy pepper and restart |
-| Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
 
 ## Database and migrations
 
@@ -56,8 +55,10 @@ Compose uses the service name `postgres` inside the network; a host process uses
 
 ### Migration checksum mismatch
 
-An applied migration changed. Do not edit published SQL to make the checksum
-pass. Restore the migration text or write a new forward migration. See
+Each ledger owner has a single `schema-baseline` at version 1. A checksum
+mismatch means the running binary's baseline differs from the database that
+applied it. Do not edit published SQL to silence the check: restore the matching
+baseline or recreate the database from the intended baseline. See
 [`UPGRADING.md`](UPGRADING.md).
 
 ### Seeding did not update data
@@ -150,13 +151,13 @@ the conversation — do not start a second turn.
 | `413` on upload | Admin upload boundary / named policy max size, deployment envelope `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES`, and reverse-proxy body limit |
 | Upload format rejected | Admin upload boundary / named policy allowed formats (format catalog) |
 | Direct upload fails with CORS / network hint | Bucket CORS (`PUT` + `content-type`), Admin UI origin, and S3 `public_endpoint` / `direct_upload`; or turn direct upload off to force API proxy |
-| Complete times out after a large direct PUT | Host HTTP timeout (~30s) still applies to complete; declare `expected_sha256` on the intent or raise proxy timeouts |
+| Complete times out after a large direct PUT | Raise the reverse-proxy read/body timeouts; completion streams and hashes the object, so declare `expected_sha256` on the intent when possible |
 | Soft-deleted file still in object storage | Expected until `storage.purge_deleted` runs (default 7-day retention) |
 | Cross-tenant file 404 with `access.all` | Tenant attrs still scope listing/download; `*` bypasses tenant filter |
 | WebSocket upgrade rejected | Origin allowlist, proxy Upgrade/Connection headers, and same-origin host |
 | SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
 | `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |
-| `/metrics` unauthorized | Pass the configured metrics token |
+| `/metrics` unauthorized | Send `Authorization: Bearer $FORGE_METRICS_TOKEN` |
 | `/ready` 503 | Inspect `checks.db` / `object_store` / `job_queue`; fix the false dependency |
 | Worker silent / no HTTP | Check `FORGE_WORKER_PROBE_PATH` mtime; restart `--role worker` |
 

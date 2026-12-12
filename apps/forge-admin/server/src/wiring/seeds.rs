@@ -38,10 +38,6 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         active_owner_ids,
     } = input;
     let seed_store = PgSeedStore::new(db.clone());
-    seed_store
-        .ensure_schema()
-        .await
-        .map_err(|e| format!("seed ledger schema: {e}"))?;
     let registry = product_seed_registry(ProductSeedInput {
         admin_password,
         catalog: catalog.clone(),

@@ -11,9 +11,7 @@ import {
   Drawer,
   Form,
   Input,
-  Select,
   Space,
-  Switch,
   Table,
   Tag,
   Typography,
@@ -37,9 +35,8 @@ import { containsSecretMaterial } from "../usageAggregate";
 import type { AiInvocationFilter, AiInvocationView } from "../types";
 
 const DEFAULT_FILTER: AiInvocationFilter = {
-  limit: 20,
-  offset: 0,
-  sort: "created_at_desc",
+  page: 1,
+  pageSize: 20,
 };
 
 export default function InvocationsPage() {
@@ -93,12 +90,9 @@ export default function InvocationsPage() {
           initialValues={filter}
           onFinish={(values) =>
             setFilter((previous) => ({
-              ...previous,
               ...values,
-              outcome_unknown: values.outcome_unknown ? true : undefined,
-              limit: previous.limit ?? 20,
-              offset: 0,
-              sort: values.sort ?? previous.sort,
+              page: 1,
+              pageSize: previous.pageSize ?? 20,
             }))
           }
          requiredMark="optional">
@@ -109,15 +103,6 @@ export default function InvocationsPage() {
             <Form.Item name="tenant_id" label={t("ai.tenantId")}>
               <Input data-testid="filter-tenant" allowClear />
             </Form.Item>
-            <Form.Item name="operation" label={t("ai.operation")}>
-              <Input data-testid="filter-operation" allowClear />
-            </Form.Item>
-            <Form.Item name="provider" label={t("ai.provider")}>
-              <Input data-testid="filter-provider" allowClear />
-            </Form.Item>
-            <Form.Item name="deployment_id" label={t("ai.deployment")}>
-              <Input data-testid="filter-deployment" allowClear />
-            </Form.Item>
             <Form.Item name="status" label={t("ai.status")}>
               <Input data-testid="filter-status" allowClear />
             </Form.Item>
@@ -126,28 +111,6 @@ export default function InvocationsPage() {
             </Form.Item>
             <Form.Item name="to" label={t("ai.to")}>
               <Input data-testid="filter-to" allowClear placeholder="ISO 8601" />
-            </Form.Item>
-            <Form.Item
-              name="outcome_unknown"
-              label={t("ai.outcomeUnknown")}
-              valuePropName="checked"
-            >
-              <Switch data-testid="filter-outcome-unknown" />
-            </Form.Item>
-            <Form.Item name="sort" label={t("ai.sort")}>
-              <Select
-                data-testid="filter-sort"
-                options={[
-                  { value: "created_at_desc", label: t("ai.sortNewest") },
-                  { value: "created_at_asc", label: t("ai.sortOldest") },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="limit" hidden>
-              <Input />
-            </Form.Item>
-            <Form.Item name="offset" hidden>
-              <Input />
             </Form.Item>
             <div className="fa-ai-filter-actions">
               <Button
@@ -185,14 +148,14 @@ export default function InvocationsPage() {
             ),
           }}
         pagination={{
-          current: Math.floor((filter.offset ?? 0) / (filter.limit ?? 20)) + 1,
-          pageSize: filter.limit ?? 20,
+          current: filter.page ?? 1,
+          pageSize: filter.pageSize ?? 20,
           total: listQuery.data?.total ?? 0,
           onChange: (page, pageSize) =>
             setFilter((previous) => ({
               ...previous,
-              limit: pageSize,
-              offset: (page - 1) * pageSize,
+              page,
+              pageSize,
             })),
         }}
         columns={[
@@ -258,11 +221,11 @@ export default function InvocationsPage() {
         title={detail?.id ?? ""}
         open={Boolean(detail)}
         onClose={() => setDetail(null)}
-        width={DIALOG_WIDTHS.detailDrawer}
+        size={DIALOG_WIDTHS.detailDrawer}
         destroyOnHidden
       >
         {detail ? (
-          <Space direction="vertical" style={{ width: "100%" }} size="large">
+          <Space orientation="vertical" style={{ width: "100%" }} size="large">
             {detail.outcome_unknown ? (
               <Alert
                 type="warning"

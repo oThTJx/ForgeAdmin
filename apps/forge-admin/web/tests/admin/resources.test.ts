@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAccessProvider } from "@/core/access/access";
-import { createAuthProvider } from "@/core/auth/provider";
+import { createAuthApi } from "@/core/auth/auth-api";
 import { createAdminApiClient } from "@/core/http/client";
 import { dictionaries } from "@/core/platform/i18n";
 import { crudResources, filterableColumns, tableColumns, usersResource, rolesResource, ordersResource, crmCustomersResource } from "@/core/resources/resource-registry";
@@ -129,17 +129,17 @@ describe("resource runtime + cache invalidation", () => {
       });
     });
     const client = createAdminApiClient({ baseUrl: "/api", fetchImpl });
-    const auth = createAuthProvider(client);
+    const auth = createAuthApi(client);
     const access = createAccessProvider(client);
 
-    const first = await auth.me();
+    const first = await auth.me(true);
     await access.can("orders", "list");
     expect(first.permissions).toEqual(["p1"]);
 
-    auth.onPermissionChange();
+    auth.invalidateMe();
     access.invalidate();
 
-    const second = await auth.me();
+    const second = await auth.me(true);
     await access.can("orders", "list");
     expect(second.permissions).toEqual(["p3"]);
   });

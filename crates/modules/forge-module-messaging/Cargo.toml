@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-module-messaging"
 version.workspace = true
 edition.workspace = true
@@ -13,7 +14,6 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 [dependencies]
 forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
-forge-contracts = { workspace = true }
 forge-module-messaging-api = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-auth = { workspace = true, features = ["web"] }
@@ -31,8 +31,8 @@ bytes = { workspace = true }
 http = { workspace = true }
 sha2 = { workspace = true }
 hmac = "0.12"
-base64 = "0.22"
-sqlx = { version = "0.8", default-features = false, features = [
+base64 = { workspace = true }
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",
@@ -42,4 +42,4 @@ sqlx = { version = "0.8", default-features = false, features = [
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tower = { workspace = true, features = ["util"] }
-base64 = "0.22"
+base64 = { workspace = true }

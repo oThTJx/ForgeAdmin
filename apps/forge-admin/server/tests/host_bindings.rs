@@ -1,5 +1,7 @@
 //! Host service construction without binding a TCP listener.
 
+mod support;
+
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_admin_server::config::AppConfig;
 use forge_admin_server::host::{self, HostBuildInput};
@@ -33,6 +35,7 @@ async fn host_build_seeds_local_storage_and_mounts_public_upload() {
     let built = host::build(HostBuildInput {
         config,
         database: database.clone(),
+        profile: support::admin_profile(),
     })
     .await
     .expect("host::build");

@@ -38,6 +38,21 @@ pub struct ModuleContributions {
 impl ModuleContributions {
     /// Merge another Module's contributions, rejecting ambiguous identities.
     pub fn merge(&mut self, other: Self) -> ModuleResult<()> {
+        ensure_disjoint_route_catalogs(
+            "public",
+            &self.public_routes.catalog,
+            &other.public_routes.catalog,
+        )?;
+        ensure_disjoint_route_catalogs(
+            "protected",
+            &self.protected_routes.catalog,
+            &other.protected_routes.catalog,
+        )?;
+        ensure_disjoint_route_catalogs(
+            "member",
+            &self.member_routes.catalog,
+            &other.member_routes.catalog,
+        )?;
         self.public_routes.merge(other.public_routes);
         self.protected_routes.merge(other.protected_routes);
         self.member_routes.merge(other.member_routes);
@@ -86,6 +101,9 @@ impl ModuleContributions {
                 .iter()
                 .map(|hook| hook.code().to_string()),
         )?;
+        reject_intra_catalog_collisions("public", &self.public_routes.catalog)?;
+        reject_intra_catalog_collisions("protected", &self.protected_routes.catalog)?;
+        reject_intra_catalog_collisions("member", &self.member_routes.catalog)?;
         reject_route_family_collisions(
             "public",
             &self.public_routes.catalog,
@@ -125,13 +143,56 @@ fn reject_route_family_collisions(
     right_name: &str,
     right: &RouteCatalog,
 ) -> ModuleResult<()> {
-    let left_keys = catalog_norm_keys(left);
-    let right_keys = catalog_norm_keys(right);
-    let overlap: Vec<_> = left_keys.intersection(&right_keys).cloned().collect();
-    if let Some(first) = overlap.first() {
+    let overlap = catalog_norm_keys(left)
+        .intersection(&catalog_norm_keys(right))
+        .next()
+        .cloned();
+    if let Some(first) = overlap {
         return Err(forge_kernel::module::ModuleError::Message(format!(
             "route collision between {left_name} and {right_name}: {first}"
         )));
+    }
+    Ok(())
+}
+
+fn ensure_disjoint_route_catalogs(
+    family: &str,
+    left: &RouteCatalog,
+    right: &RouteCatalog,
+) -> ModuleResult<()> {
+    let overlap = catalog_norm_keys(left)
+        .intersection(&catalog_norm_keys(right))
+        .next()
+        .cloned();
+    if let Some(first) = overlap {
+        return Err(forge_kernel::module::ModuleError::Message(format!(
+            "duplicate {family} route contribution: {first}"
+        )));
+    }
+    if let Some(first) = left
+        .named_routes()
+        .keys()
+        .find(|name| right.named_routes().contains_key(*name))
+    {
+        return Err(forge_kernel::module::ModuleError::Message(format!(
+            "duplicate {family} named route: {first}"
+        )));
+    }
+    Ok(())
+}
+
+fn reject_intra_catalog_collisions(family: &str, catalog: &RouteCatalog) -> ModuleResult<()> {
+    let mut seen = BTreeSet::new();
+    for key in catalog.routes().keys() {
+        let normalized = match key.split_once(' ') {
+            Some((method, path)) => format!("{method} {}", normalize_route_path(path)),
+            None => key.clone(),
+        };
+        if !seen.insert(normalized.clone()) {
+            return Err(forge_kernel::module::ModuleError::Message(format!(
+                "ambiguous {family} route contribution: {normalized}"
+            )));
+        }
     }
     Ok(())
 }

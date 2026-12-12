@@ -165,7 +165,7 @@ fn harness_with_recipients(n: usize) -> Harness {
         idempotency: Arc::new(MemoryIdempotencyStore::new()),
         snapshot: Arc::new(MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
-            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
+        template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     }));
     Harness {
@@ -254,13 +254,19 @@ async fn sync_path_without_queue_still_completes() {
                 category: Some(MessageCategory::Ops),
                 locale: None,
                 draft_id: None,
-            sms_template_key: None,
-            sms_params: Default::default(),
+                sms_template_key: None,
+                sms_params: Default::default(),
             },
         )
         .await
         .unwrap();
-    assert_eq!(campaigns.get_campaign(&id).await.unwrap().unwrap().status, "sent");
-    let (page, _, _) = inbox.page(&Recipient::operator("a"), InboxFilter::page(0, 10)).await.unwrap();
+    assert_eq!(
+        campaigns.get_campaign(&id).await.unwrap().unwrap().status,
+        "sent"
+    );
+    let (page, _, _) = inbox
+        .page(&Recipient::operator("a"), InboxFilter::page(0, 10))
+        .await
+        .unwrap();
     assert_eq!(page.len(), 1);
 }

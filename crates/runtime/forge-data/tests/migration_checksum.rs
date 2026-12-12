@@ -44,46 +44,20 @@ async fn changed_sql_returns_checksum_mismatch() {
 }
 
 #[tokio::test]
-async fn missing_historical_checksum_fails_until_backfilled() {
-    let store = MemoryMigrationStore::new();
-    store.insert_legacy(1, "init");
-    let migrator =
-        Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
-
-    let err = migrator.check(&store).await.expect_err("missing checksum");
-    assert!(
-        matches!(err, DataError::MissingChecksum { version: 1 }),
-        "{err:?}"
-    );
-
-    let expected = MigrationChecksum::compute("init", "CREATE TABLE t(id int)");
-    store.backfill_checksum(1, expected).await.unwrap();
-    migrator.check(&store).await.expect("after backfill");
-
-    // Never overwrite an applied checksum automatically.
-    let other = MigrationChecksum::compute("init", "CREATE TABLE t(id text)");
-    let err = store
-        .backfill_checksum(1, other)
-        .await
-        .expect_err("refuse overwrite");
-    assert!(matches!(err, DataError::ChecksumMismatch { version: 1 }));
-}
-
-#[tokio::test]
 async fn owned_ledgers_allow_same_version_under_different_owners() {
     let ledger = MemoryOwnedMigrationLedger::new();
-    let orders = ledger.for_owner(MigrationOwner::extension("forge.extension.orders"));
-    let crm = ledger.for_owner(MigrationOwner::extension("forge.extension.crm"));
+    let orders = ledger.for_owner(MigrationOwner::module("forge.module.orders"));
+    let crm = ledger.for_owner(MigrationOwner::module("forge.module.crm"));
 
     let orders_mig = Migrator::new(vec![Migration::new(
-        100,
-        "orders_init",
+        1,
+        "orders_baseline",
         "CREATE TABLE orders(id text)",
     )])
     .unwrap();
     let crm_mig = Migrator::new(vec![Migration::new(
-        100,
-        "crm_init",
+        1,
+        "crm_baseline",
         "CREATE TABLE crm(id text)",
     )])
     .unwrap();
@@ -95,32 +69,25 @@ async fn owned_ledgers_allow_same_version_under_different_owners() {
     crm_mig.check(&crm).await.unwrap();
 
     let orders_reg = orders.applied_registry().await.unwrap();
-    assert_eq!(
-        orders_reg[0].owner.as_ref().map(|o| o.id.as_str()),
-        Some("forge.extension.orders")
-    );
+    assert_eq!(orders_reg[0].owner.id, "forge.module.orders");
     assert!(!ledger.attempts().is_empty());
 
     let orders_tampered = Migrator::new(vec![Migration::new(
-        100,
-        "orders_init",
+        1,
+        "orders_baseline",
         "CREATE TABLE orders(id int)",
     )])
     .unwrap();
     assert!(matches!(
         orders_tampered.check(&orders).await.unwrap_err(),
-        DataError::ChecksumMismatch { version: 100 }
+        DataError::ChecksumMismatch { version: 1 }
     ));
     crm_mig.check(&crm).await.expect("crm ledger untouched");
 }
 
 #[test]
-fn legacy_plugin_and_extension_ids_map_to_module_owners() {
-    let system = MigrationOwner::from_legacy_plugin_id("forge.plugin.system").unwrap();
-    assert_eq!(system.id, "forge.module.system");
-    let orders = MigrationOwner::from_legacy_plugin_id("forge.plugin.orders").unwrap();
-    assert_eq!(orders.id, "forge.module.orders");
-    let legacy_orders = MigrationOwner::from_legacy_plugin_id("forge.extension.orders").unwrap();
-    assert_eq!(legacy_orders.id, "forge.module.orders");
-    assert!(MigrationOwner::from_legacy_plugin_id("forge.plugin.unknown").is_err());
+fn owner_kind_rejects_removed_extension_namespace() {
+    assert!(forge_data::MigrationOwnerKind::parse("host").is_ok());
+    assert!(forge_data::MigrationOwnerKind::parse("module").is_ok());
+    assert!(forge_data::MigrationOwnerKind::parse("extension").is_err());
 }

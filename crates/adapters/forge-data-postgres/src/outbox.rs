@@ -26,8 +26,6 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     claimed_at TIMESTAMPTZ,
     claim_expires_at TIMESTAMPTZ
 );
-ALTER TABLE forge_outbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
-ALTER TABLE forge_outbox ADD COLUMN IF NOT EXISTS claim_expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
     ON forge_outbox (created_at)
     WHERE status = 'pending';
@@ -54,7 +52,7 @@ impl PgOutboxStore {
     }
 
     pub async fn ensure_schema(&self) -> DataResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(&self.pool)
             .await
             .map_err(map_err)?;

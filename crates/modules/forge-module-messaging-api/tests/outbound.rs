@@ -75,8 +75,5 @@ fn locale_and_intent_have_stable_wire_values() {
         serde_json::to_string(&MessageIntent::Marketing).unwrap(),
         "\"marketing\""
     );
-    assert_eq!(
-        serde_json::to_string(&MessageLocale::Zh).unwrap(),
-        "\"zh\""
-    );
+    assert_eq!(serde_json::to_string(&MessageLocale::Zh).unwrap(), "\"zh\"");
 }

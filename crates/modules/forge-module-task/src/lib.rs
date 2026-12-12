@@ -19,10 +19,7 @@ pub use schedules::{
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_schedules::{
-    PgScheduleStore, FIRE_LEDGER_SCHEMA_SQL as PG_SCHEDULE_FIRES_SCHEMA_SQL,
-    SCHEMA_SQL as PG_SCHEDULES_SCHEMA_SQL,
-};
+pub use pg_schedules::{PgScheduleStore, SCHEMA_SQL as PG_SCHEDULES_SCHEMA_SQL};
 
 use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};

@@ -13,5 +13,4 @@ path = "src/main.rs"
 [dependencies]
 forge-admin-runtime = { workspace = true, default-features = false }
 forge-contracts = { workspace = true }
-serde_json = { workspace = true }
 tokio = { workspace = true }

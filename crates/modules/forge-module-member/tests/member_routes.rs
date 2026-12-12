@@ -8,8 +8,9 @@ use forge_module_member::verification::{
 };
 use forge_module_member::verification_service::{VerificationService, VerificationServiceSlot};
 use forge_module_member::{
-    member_authenticated_routes, member_public_routes, DefaultClientAddressResolver, DevWeChatLogin,
+    member_authenticated_routes, member_public_routes, DefaultClientAddressResolver,
     MemberAuthHttpState, MemberModule, MemberPublicState, MemoryMemberStore, SharedMembers,
+    WeChatLogin,
 };
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryMode,
@@ -22,6 +23,27 @@ use std::time::Duration;
 use tower::ServiceExt;
 
 struct NoopDelivery;
+
+struct DevWeChatLogin;
+
+#[async_trait::async_trait]
+impl WeChatLogin for DevWeChatLogin {
+    async fn mnp_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        Ok((format!("dev_mnp_{code}"), None))
+    }
+
+    async fn oa_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        Ok((format!("dev_oa_{code}"), None))
+    }
+}
 
 impl VerificationDelivery for NoopDelivery {
     fn channel(&self) -> VerificationChannel {

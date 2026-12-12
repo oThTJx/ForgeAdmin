@@ -191,19 +191,16 @@ async fn server_error_is_outcome_unknown_without_retry() {
 
 #[test]
 fn ordered_params_reach_tencent() {
-    let body = TencentSmsClient::new(
-        config("https://example.com".into()),
-        reqwest::Client::new(),
-    )
-    .unwrap()
-    .request_body_for(
-        "900001",
-        &[
-            ("unused_a".into(), "111".into()),
-            ("unused_b".into(), "222".into()),
-        ],
-    )
-    .unwrap();
+    let body = TencentSmsClient::new(config("https://example.com".into()), reqwest::Client::new())
+        .unwrap()
+        .request_body_for(
+            "900001",
+            &[
+                ("unused_a".into(), "111".into()),
+                ("unused_b".into(), "222".into()),
+            ],
+        )
+        .unwrap();
     let s = String::from_utf8(body).unwrap();
     assert!(s.contains("\"TemplateId\":\"900001\""));
     assert!(s.contains("\"TemplateParamSet\":[\"111\",\"222\"]"));

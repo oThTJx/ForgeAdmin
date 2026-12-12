@@ -254,7 +254,7 @@ impl SecuredQuery {
         })
     }
 
-    /// Equality filters derived from the secured plan (legacy memory helpers / tests).
+    /// Equality filters derived from the secured plan (memory helpers / tests).
     pub fn filters(&self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for expr in &self.plan.filters {

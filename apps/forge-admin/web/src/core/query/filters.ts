@@ -1,4 +1,4 @@
-/** Supported Refine / Forge list filter operators. */
+/** Supported list filter operators. */
 export const SUPPORTED_OPERATORS = [
   "eq",
   "ne",
@@ -28,18 +28,11 @@ export type CrudSorter = {
 };
 
 export type ListQueryRequest = {
-  start?: number;
-  limit?: number;
   page?: number;
   pageSize?: number;
   q?: string;
-  sort?: string;
-  order?: "asc" | "desc";
   sorters?: CrudSorter[];
   filters?: CrudFilter[] | Record<string, string | number | boolean | undefined | null>;
-  /** Relation expand names (`expand=customer,line_items`). */
-  expand?: string[];
-  meta?: Record<string, string | number | boolean | undefined | null>;
 };
 
 function assertOperator(op: string): asserts op is FilterOperator {
@@ -59,58 +52,31 @@ function appendFilter(
   qs.set(`filters[${index}][field]`, field);
   qs.set(`filters[${index}][operator]`, operator);
   if (value === undefined || value === null) return;
-  if (Array.isArray(value)) {
-    value.forEach((item, i) => {
-      qs.set(`filters[${index}][value][${i}]`, String(item));
-    });
-    return;
-  }
-  qs.set(`filters[${index}][value]`, String(value));
+  // The backend parses list values as JSON arrays or comma-separated strings.
+  qs.set(
+    `filters[${index}][value]`,
+    Array.isArray(value) ? JSON.stringify(value) : String(value),
+  );
 }
 
 /**
- * Normalize Refine filters, sorters, pagination, expand, and meta into the
- * backend query contract. Returns `URLSearchParams` (not a leading `?`).
+ * Serialize the canonical list query:
+ * page pagination, structured sorters/filters, and keyword search.
  */
 export function buildListQuery(request: ListQueryRequest): URLSearchParams {
   const qs = new URLSearchParams();
 
-  const hasPage =
-    request.page != null || request.pageSize != null;
-  const hasRange =
-    request.start != null || request.limit != null;
-  if (hasPage && hasRange) {
-    throw new Error("conflicting pagination modes");
-  }
-
-  if (hasPage) {
-    if (request.page != null) qs.set("pagination[page]", String(request.page));
-    if (request.pageSize != null) {
-      qs.set("pagination[pageSize]", String(request.pageSize));
-    }
-  } else {
-    if (request.start != null) qs.set("_start", String(request.start));
-    if (request.limit != null) {
-      qs.set("_end", String((request.start ?? 0) + request.limit));
-    }
+  if (request.page != null) qs.set("pagination[page]", String(request.page));
+  if (request.pageSize != null) {
+    qs.set("pagination[pageSize]", String(request.pageSize));
   }
 
   if (request.q) qs.set("q", request.q);
 
-  const sorters =
-    request.sorters ??
-    (request.sort
-      ? [{ field: request.sort, order: request.order ?? "asc" }]
-      : []);
-  sorters.forEach((sorter, index) => {
+  (request.sorters ?? []).forEach((sorter, index) => {
     qs.set(`sorters[${index}][field]`, sorter.field);
     qs.set(`sorters[${index}][order]`, sorter.order);
   });
-  // Legacy simple-rest sort keys for older shells.
-  if (request.sort) {
-    qs.set("_sort", request.sort);
-    qs.set("_order", request.order ?? "asc");
-  }
 
   let filterIndex = 0;
   if (Array.isArray(request.filters)) {
@@ -128,21 +94,14 @@ export function buildListQuery(request: ListQueryRequest): URLSearchParams {
       if (value === undefined || value === null || value === "") continue;
       const contains = key.endsWith("_contains");
       const field = contains ? key.slice(0, -"_contains".length) : key;
-      const operator = contains ? "contains" : "eq";
-      // Flat keys remain for simple-rest; also emit nested Refine form.
-      qs.set(key, String(value));
-      appendFilter(qs, filterIndex++, field, operator, value);
+      appendFilter(
+        qs,
+        filterIndex++,
+        field,
+        contains ? "contains" : "eq",
+        value,
+      );
     }
-  }
-
-  for (const name of request.expand ?? []) {
-    if (!name) continue;
-    qs.append("expand", name);
-  }
-
-  for (const [key, value] of Object.entries(request.meta ?? {})) {
-    if (value === undefined || value === null || value === "") continue;
-    qs.set(`meta[${key}]`, String(value));
   }
 
   return qs;

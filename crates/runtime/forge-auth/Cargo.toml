@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-auth"
 version.workspace = true
 edition.workspace = true
@@ -26,14 +27,14 @@ tower = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 serde_json = { workspace = true }
 serde = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",
 ], optional = true }
 aes-gcm = "0.10"
 argon2 = { version = "0.5" }
-base64 = "0.22"
+base64 = { workspace = true }
 hmac = { version = "0.12" }
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
@@ -47,7 +48,6 @@ redis = { version = "1.2.2", features = ["tokio-comp", "connection-manager"], op
 [dev-dependencies]
 forge-data = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
-bytes = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
 forge-web-axum = { workspace = true }

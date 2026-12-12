@@ -28,7 +28,7 @@ fn button_requires_parent_and_permission() {
     let mut no_parent = button.clone();
     no_parent.parent_id = None;
     assert_eq!(
-        validate_menu(&no_parent, &[parent.clone()])
+        validate_menu(&no_parent, std::slice::from_ref(&parent))
             .unwrap_err()
             .code(),
         "menu.button.parent_required"
@@ -175,7 +175,9 @@ fn menu_with_non_button_child_is_rejected() {
 fn unknown_menu_type_is_rejected() {
     let weird = base("x", "widget");
     assert_eq!(
-        validate_menu(&weird, &[weird.clone()]).unwrap_err().code(),
+        validate_menu(&weird, std::slice::from_ref(&weird))
+            .unwrap_err()
+            .code(),
         "menu.type.invalid"
     );
 }

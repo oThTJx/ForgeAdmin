@@ -5,7 +5,7 @@ import { useAuth } from "@/runtime/auth/auth-provider";
 
 /**
  * Gate for the authenticated shell. Cold guests (no session hint) skip `/auth/me`
- * entirely — same console-clean behaviour the Refine `<Authenticated>` path had.
+ * entirely so guest visits stay console-clean.
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();

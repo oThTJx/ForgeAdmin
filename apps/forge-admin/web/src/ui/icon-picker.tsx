@@ -165,7 +165,7 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
         open={open}
         onOpenChange={setOpen}
         arrow={false}
-        overlayClassName="fa-icon-picker-overlay"
+        classNames={{ root: "fa-icon-picker-overlay" }}
         content={panel}
       >
         <button

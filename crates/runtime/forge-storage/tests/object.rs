@@ -22,8 +22,7 @@ async fn collect(body: forge_contracts::storage::ObjectByteStream) -> Vec<u8> {
     body.collect::<Vec<_>>()
         .await
         .into_iter()
-        .map(|chunk| chunk.expect("stream chunk"))
-        .flatten()
+        .flat_map(|chunk| chunk.expect("stream chunk"))
         .collect()
 }
 

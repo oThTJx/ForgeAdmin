@@ -4,7 +4,7 @@ use axum::Router;
 use forge_assistant::{load_profiles_from_toml, HandoffLog};
 use forge_module_assistant::{
     customer_routes, AssistantRuntimeSlot, AssistantRuntimeState, CustomerRuntimeState,
-    CustomerSessionSigner, OperatorRuntimeState, CUSTOMER_SESSION_SECRET_ENV,
+    CustomerSessionSigner, OperatorRuntimeState,
 };
 use forge_web_axum::serve_with_shutdown;
 use http::StatusCode;
@@ -26,7 +26,6 @@ async fn free_addr() -> SocketAddr {
 
 async fn boot(user_id: &str) -> (SocketAddr, Arc<HandoffLog>, tokio::task::JoinHandle<()>) {
     let _ = user_id;
-    std::env::set_var(CUSTOMER_SESSION_SECRET_ENV, CUSTOMER_SECRET);
     let profile = load_profiles_from_toml(
         r#"
 name = "admin"
@@ -59,19 +58,23 @@ tools = []
     .next()
     .unwrap();
     let turns = support::turns();
-    let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
-        operator: OperatorRuntimeState {
-            turns: Arc::clone(&turns),
-            profile: operator,
-            invocations: None,
+    let signer = Arc::new(CustomerSessionSigner::new(CUSTOMER_SECRET).expect("signer"));
+    let slot = AssistantRuntimeSlot::from_ready(
+        AssistantRuntimeState {
+            operator: OperatorRuntimeState {
+                turns: Arc::clone(&turns),
+                profile: operator,
+                invocations: None,
+            },
+            customer: Some(CustomerRuntimeState {
+                turns,
+                profile,
+                handoffs: handoffs.clone(),
+            }),
+            kb: None,
         },
-        customer: Some(CustomerRuntimeState {
-            turns,
-            profile,
-            handoffs: handoffs.clone(),
-        }),
-        kb: None,
-    });
+        Some(signer),
+    );
 
     let mounted = customer_routes(slot);
     let router = Router::new().merge(mounted.router);
@@ -123,7 +126,6 @@ async fn missing_customer_header_is_401() {
 
 #[tokio::test]
 async fn malformed_customer_token_is_401() {
-    std::env::set_var(CUSTOMER_SESSION_SECRET_ENV, CUSTOMER_SECRET);
     let (addr, _h, handle) = boot("alice").await;
     let client = reqwest::Client::new();
     let resp = client
@@ -139,7 +141,6 @@ async fn malformed_customer_token_is_401() {
 
 #[tokio::test]
 async fn expired_customer_token_is_401() {
-    std::env::set_var(CUSTOMER_SESSION_SECRET_ENV, CUSTOMER_SECRET);
     let (addr, _h, handle) = boot("alice").await;
     let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
         .unwrap()
@@ -182,7 +183,7 @@ async fn missing_customer_profile_causes_no_customer_contribution() {
         [operator]
         instructions = "ops"
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value)).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
     assert!(!slot.has_customer());
     let module = forge_module_assistant::build(slot).unwrap();
     let contrib = module.contribute().unwrap();

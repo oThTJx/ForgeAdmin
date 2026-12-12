@@ -24,14 +24,6 @@ struct RelItemPath {
     related_id: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct RelListQuery {
-    #[serde(default)]
-    limit: Option<u64>,
-    #[serde(default)]
-    offset: Option<u64>,
-}
-
 pub fn mount_resource_relations<P>(
     prefix: impl AsRef<str>,
     resource_id: impl Into<String>,
@@ -57,22 +49,29 @@ where
                 move |Path(path): Path<RelPath>,
                       user: CurrentUser,
                       State(admin): State<SharedAdmin<P>>,
-                      Query(q): Query<RelListQuery>| {
+                      Query(params): Query<std::collections::BTreeMap<String, String>>| {
                     let rid = rid.clone();
                     async move {
+                        let page_request = crate::parse_page_request(&params, 50, 500)
+                            .map_err(|error| WebError::BadRequest(error.to_string()))?;
                         let page = admin
                             .list_related(
                                 &principal(&user),
                                 rid.as_str(),
                                 &path.id,
                                 &path.relation,
-                                q.limit.unwrap_or(50).clamp(1, 500),
-                                q.offset.unwrap_or(0),
+                                page_request.page_size,
+                                page_request.offset(),
                             )
                             .await
                             .map_err(WebError::from)?;
                         let data: Vec<Value> = page.items.into_iter().map(|r| r.data).collect();
-                        Ok::<_, WebError>(Json(json!({ "data": data, "total": page.total })))
+                        Ok::<_, WebError>(Json(json!({
+                            "data": data,
+                            "total": page.total,
+                            "page": page_request.page,
+                            "pageSize": page_request.page_size,
+                        })))
                     }
                 }
             })

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-contracts"
 version.workspace = true
 edition.workspace = true

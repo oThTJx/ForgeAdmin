@@ -38,8 +38,8 @@ pub use metrics::{
 };
 pub use middleware::{
     access_log_middleware, cors_middleware, rate_limit_middleware, request_id_middleware,
-    security_headers_middleware, timeout_middleware, AccessLogRecord, AccessLogSink, CorsConfig,
-    RateLimitConfig, RequestId, TracingAccessLog,
+    security_headers_middleware, timeout_middleware, trusted_client_ip, AccessLogRecord,
+    AccessLogSink, CorsConfig, RateLimitConfig, RequestId, TracingAccessLog,
 };
 pub use openapi::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc};
 pub use origin::OriginPolicy;

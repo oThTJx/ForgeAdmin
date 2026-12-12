@@ -44,7 +44,7 @@ pub(super) async fn list_roles(
             .then_with(|| a.created_at.cmp(&b.created_at))
             .then_with(|| a.id.cmp(&b.id))
     });
-    let (data, total) = page_records(roles, &params);
+    let (data, total) = page_records(roles, &params)?;
     Ok(Json(json!({ "data": data, "total": total })))
 }
 
@@ -452,7 +452,7 @@ pub(super) async fn list_depts(
         .into_iter()
         .filter(|d| tenant.is_none() || d.tenant_id.as_deref() == tenant.as_deref())
         .collect();
-    let (data, total) = page_records(depts, &params);
+    let (data, total) = page_records(depts, &params)?;
     Ok(Json(json!({ "data": data, "total": total })))
 }
 
@@ -491,8 +491,8 @@ pub(super) async fn save_dept(
             .and_then(|existing| existing.tenant_id.clone()),
     };
     // Only a *changed* parent link is validated — the same rule as a user's
-    // `dept_id`: a form re-sends the stored value on every edit, so a legacy
-    // parent (a row from before the required-mode flip) would otherwise freeze
+    // `dept_id`: a form re-sends the stored value on every edit, so a stored
+    // parent (a row predating required mode) would otherwise freeze
     // the department against renames and re-sorts.
     let next_parent = dept.parent_id.take().filter(|p| !p.trim().is_empty());
     let parent_unchanged = before.as_ref().is_some_and(|existing| {
@@ -644,7 +644,7 @@ pub(super) async fn list_dict_types(
         .list_dict_types()
         .await
         .map_err(WebError::Internal)?;
-    let (data, total) = page_records(types, &params);
+    let (data, total) = page_records(types, &params)?;
     Ok(Json(json!({
         "data": data,
         "total": total,
@@ -716,7 +716,7 @@ pub(super) async fn list_dict_items(
         .list_dict_items(params.get("type_code").map(|s| s.to_string()))
         .await
         .map_err(WebError::Internal)?;
-    let (data, total) = page_records(items, &params);
+    let (data, total) = page_records(items, &params)?;
     Ok(Json(json!({
         "data": data,
         "total": total,
@@ -787,7 +787,7 @@ pub(super) async fn list_params(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.access")?;
     let params_rows = catalog.list_params().await.map_err(WebError::Internal)?;
-    let (data, total) = page_records(params_rows, &params);
+    let (data, total) = page_records(params_rows, &params)?;
     Ok(Json(json!({
         "data": data,
         "total": total,
@@ -2275,20 +2275,20 @@ mod role_route_tests {
         assert_eq!(out.0["data"]["parent_id"], json!("d-a"));
     }
 
-    /// Same tolerance as a user's `dept_id`: an unchanged legacy parent (a row
+    /// Same tolerance as a user's `dept_id`: an unchanged stored parent (a row
     /// from before the required-mode flip) must not freeze its department, while
     /// re-pointing it at another tenant's department is still refused.
     #[tokio::test]
-    async fn required_mode_legacy_parent_does_not_block_edits() {
+    async fn required_mode_stored_parent_does_not_block_edits() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog.save_dept(dept("d-legacy", None)).await.unwrap();
+        catalog.save_dept(dept("d-stored", None)).await.unwrap();
         catalog.save_dept(dept("d-b", Some("b"))).await.unwrap();
         let mut child = dept("d-child", Some("a"));
-        child.parent_id = Some("d-legacy".into());
+        child.parent_id = Some("d-stored".into());
         catalog.save_dept(child).await.unwrap();
 
         let mut edit = dept("d-child", Some("a"));
-        edit.parent_id = Some("d-legacy".into());
+        edit.parent_id = Some("d-stored".into());
         edit.name = "renamed".into();
         let out = save_dept(
             tenant_actor("ops", &["system.dept.update"], "a"),
@@ -2326,7 +2326,7 @@ mod role_route_tests {
                 .unwrap()
                 .parent_id
                 .as_deref(),
-            Some("d-legacy")
+            Some("d-stored")
         );
     }
 

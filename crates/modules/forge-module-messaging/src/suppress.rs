@@ -67,14 +67,11 @@ impl SuppressionStore for MemorySuppressionStore {
     fn add<'a>(&'a self, row: SuppressionRecord) -> SuppressFuture<'a, ()> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let address = normalize_suppression_address(&row.channel, &row.address);
-        if let Some(existing) = g
-            .iter_mut()
-            .find(|r| {
-                r.channel == row.channel
-                    && normalize_suppression_address(&r.channel, &r.address)
-                        .eq_ignore_ascii_case(&address)
-            })
-        {
+        if let Some(existing) = g.iter_mut().find(|r| {
+            r.channel == row.channel
+                && normalize_suppression_address(&r.channel, &r.address)
+                    .eq_ignore_ascii_case(&address)
+        }) {
             *existing = SuppressionRecord { address, ..row };
         } else {
             g.push(SuppressionRecord { address, ..row });
@@ -124,19 +121,6 @@ pub fn normalize_suppression_address(channel: &str, address: &str) -> String {
 pub fn new_suppression_id() -> String {
     Uuid::new_v4().to_string()
 }
-
-pub const SCHEMA_SQL_V3: &str = r#"
-CREATE TABLE IF NOT EXISTS messaging_suppressions (
-    id TEXT PRIMARY KEY,
-    channel TEXT NOT NULL,
-    address TEXT NOT NULL,
-    reason TEXT,
-    created_by TEXT,
-    created_at BIGINT NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS messaging_suppressions_addr_idx
-    ON messaging_suppressions(channel, lower(address));
-"#;
 
 #[cfg(feature = "postgres")]
 pub use pg::PgSuppressionStore;

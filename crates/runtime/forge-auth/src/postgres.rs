@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS forge_users (
     perm_version BIGINT NOT NULL,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
-    allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb
+    allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
+    locale TEXT NOT NULL DEFAULT 'zh-CN'
 );
 CREATE TABLE IF NOT EXISTS forge_sessions (
     session_id TEXT PRIMARY KEY,
@@ -30,10 +31,6 @@ CREATE TABLE IF NOT EXISTS forge_sessions (
     expires_at_unix BIGINT
 );
 CREATE INDEX IF NOT EXISTS forge_sessions_user_idx ON forge_sessions(user_id);
-ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS created_at_unix BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS expires_at_unix BIGINT;
-ALTER TABLE forge_users ADD COLUMN IF NOT EXISTS allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb;
-ALTER TABLE forge_users ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'zh-CN';
 "#;
 
 type UserRow = (
@@ -95,7 +92,7 @@ impl PgUserDirectory {
     }
 
     pub async fn ensure_schema(&self) -> AuthResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -280,7 +277,7 @@ impl PgSessionStore {
     }
 
     pub async fn ensure_schema(&self) -> AuthResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;

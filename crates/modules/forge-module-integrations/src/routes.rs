@@ -408,7 +408,7 @@ fn validate_provider_fields(
             }
             "select" => {
                 let raw = value.as_str().unwrap_or_default();
-                if !field.options.iter().any(|option| *option == raw) {
+                if !field.options.contains(&raw) {
                     return Err(WebError::BadRequest(format!(
                         "{} must be one of: {}",
                         field.key,

@@ -191,7 +191,6 @@ export function MenuFormDrawer({
       onClose={onClose}
       width={DIALOG_WIDTHS.formDrawerWide}
       forceRender
-      destroyOnClose={false}
       title={editing ? t("common.edit") : t("common.create")}
       footer={
         <Space>
@@ -401,7 +400,7 @@ export function MenuFormDrawer({
                       defaultValue: "Query parameters",
                     })}
                   </Typography.Text>
-                  <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                  <Space orientation="vertical" size={8} style={{ width: "100%" }}>
                     {fields.map((field) => (
                       <Space.Compact key={field.key} block>
                         <Form.Item name={[field.name, "key"]} noStyle>

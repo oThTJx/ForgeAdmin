@@ -37,11 +37,11 @@ pub struct MemberAuthState {
 /// Read only `Authorization: Bearer …` (no cookie fallback).
 pub fn bearer_token_from_headers(headers: &http::HeaderMap) -> Option<String> {
     let header = headers.get(http::header::AUTHORIZATION)?.to_str().ok()?;
-    let header = header.trim();
-    let token = header
-        .strip_prefix("Bearer ")
-        .or_else(|| header.strip_prefix("bearer "))?
-        .trim();
+    let (scheme, token) = header.trim().split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let token = token.trim();
     (!token.is_empty()).then(|| token.to_string())
 }
 
@@ -133,5 +133,39 @@ where
             .get::<MemberPrincipal>()
             .cloned()
             .ok_or_else(unauthorized_empty)
+    }
+}
+
+#[cfg(test)]
+mod bearer_token_tests {
+    use super::bearer_token_from_headers;
+    use http::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn accepts_case_insensitive_and_extra_whitespace() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            http::header::AUTHORIZATION,
+            HeaderValue::from_static("bEaReR   token-value"),
+        );
+        assert_eq!(
+            bearer_token_from_headers(&headers).as_deref(),
+            Some("token-value")
+        );
+    }
+
+    #[test]
+    fn rejects_other_schemes_and_empty_tokens() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            http::header::AUTHORIZATION,
+            HeaderValue::from_static("Basic abc"),
+        );
+        assert!(bearer_token_from_headers(&headers).is_none());
+        headers.insert(
+            http::header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer   "),
+        );
+        assert!(bearer_token_from_headers(&headers).is_none());
     }
 }

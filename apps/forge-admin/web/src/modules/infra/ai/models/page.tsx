@@ -361,7 +361,7 @@ export default function ModelsPage() {
           setEditingId(null);
           form.resetFields();
         }}
-        width={DIALOG_WIDTHS.formDrawerWide}
+        size={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>

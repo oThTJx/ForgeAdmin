@@ -44,7 +44,7 @@ export function FilterSurface({
         open={open}
         onClose={() => onOpenChange(false)}
         placement="bottom"
-        height="auto"
+        size="auto"
         className="fa-filter-drawer fa-sheet-drawer"
         rootClassName="fa-filter-drawer fa-sheet-drawer"
         footer={
@@ -62,7 +62,7 @@ export function FilterSurface({
           </div>
         }
       >
-        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
           {children}
         </Space>
       </Drawer>

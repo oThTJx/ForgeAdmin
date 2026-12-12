@@ -50,11 +50,10 @@ impl SecretCipher for AesGcmSecretCipher {
             Aes256Gcm::new_from_slice(&self.key).map_err(|e| AuthError::Message(e.to_string()))?;
         let mut nonce_bytes = [0u8; AES_NONCE_LEN];
         OsRng.fill_bytes(&mut nonce_bytes);
-        #[allow(deprecated)]
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         let mut out = nonce_bytes.to_vec();
         let ct = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| AuthError::Message(e.to_string()))?;
         out.extend_from_slice(&ct);
         Ok(out)
@@ -67,10 +66,12 @@ impl SecretCipher for AesGcmSecretCipher {
         let (nonce_bytes, ct) = ciphertext.split_at(AES_NONCE_LEN);
         let cipher =
             Aes256Gcm::new_from_slice(&self.key).map_err(|e| AuthError::Message(e.to_string()))?;
-        #[allow(deprecated)]
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce_bytes: [u8; AES_NONCE_LEN] = nonce_bytes
+            .try_into()
+            .map_err(|_| AuthError::Message("invalid nonce length".into()))?;
+        let nonce = Nonce::from(nonce_bytes);
         cipher
-            .decrypt(nonce, ct)
+            .decrypt(&nonce, ct)
             .map_err(|_| AuthError::Message("secret decrypt failed".into()))
     }
 }

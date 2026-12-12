@@ -284,9 +284,7 @@ impl PaymentAdapter for AlipayAdapter {
                 ));
             }
             let total_amount = minor_to_decimal(request.amount_minor)?;
-            let timeout_express = request
-                .timeout_minutes
-                .map(|minutes| format!("{minutes}m"));
+            let timeout_express = request.timeout_minutes.map(|minutes| format!("{minutes}m"));
             let action = match self.scene {
                 PaymentScene::AlipayPage => {
                     let mut fields = vec![
@@ -757,12 +755,17 @@ fn decimal_to_minor(value: &str) -> Result<i64, PaymentError> {
 }
 
 fn alipay_timestamp() -> String {
-    use chrono::{FixedOffset, Utc};
-    let offset = FixedOffset::east_opt(8 * 60 * 60).expect("fixed UTC+8 offset");
-    Utc::now()
-        .with_timezone(&offset)
-        .format("%Y-%m-%d %H:%M:%S")
-        .to_string()
+    let timestamp = time::OffsetDateTime::now_utc()
+        .to_offset(time::UtcOffset::from_hms(8, 0, 0).expect("fixed UTC+8 offset"));
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        timestamp.year(),
+        u8::from(timestamp.month()),
+        timestamp.day(),
+        timestamp.hour(),
+        timestamp.minute(),
+        timestamp.second()
+    )
 }
 
 impl AlipaySigner {

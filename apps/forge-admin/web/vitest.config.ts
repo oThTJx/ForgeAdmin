@@ -1,7 +1,7 @@
 import { mergeConfig } from "vite";
 import { defineConfig } from "vitest/config";
 
-import viteConfig from "./vite.config";
+import viteConfig from "./vite.config.ts";
 
 // React 19 only exports `act` from the development CJS build. Ambient
 // NODE_ENV=production (common in agent/CI-adjacent shells) would otherwise make
@@ -23,7 +23,7 @@ export default mergeConfig(
       setupFiles: ["tests/setup.ts"],
       // Windows dev boxes with the full stack running collect/execute slowly;
       // jsdom + antd mounts regularly exceed the 5s default under full-suite load.
-      testTimeout: 30_000,
+      testTimeout: 60_000,
     },
   }),
 );

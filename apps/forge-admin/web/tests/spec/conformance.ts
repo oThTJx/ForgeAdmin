@@ -6,11 +6,8 @@
 export type ConformanceListOpts = {
   page?: number;
   pageSize?: number;
-  start?: number;
-  limit?: number;
   filters?: Array<{ field: string; operator: string; value?: unknown }>;
   sorters?: Array<{ field: string; order: "asc" | "desc" }>;
-  expand?: string[];
 };
 
 export type ConformanceHarness = {
@@ -93,9 +90,6 @@ export function createConformanceBackend() {
   const store = new Map<string, MockRecord>([
     ["o1", { id: "o1", data: { id: "o1", title: "alpha", customer_id: "c1" }, version: 1 }],
     ["o2", { id: "o2", data: { id: "o2", title: "beta", customer_id: "c2" }, version: 3 }],
-  ]);
-  const customers = new Map<string, MockRecord>([
-    ["c1", { id: "c1", data: { id: "c1", name: "Acme" }, version: 1 }],
   ]);
   const savedViews = new Map<
     string,
@@ -267,7 +261,7 @@ export function createConformanceBackend() {
 
     if (path === "/admin/orders" && method === "GET") {
       let rows = [...store.values()];
-      // Nested Refine filters.
+      // Structured filters.
       let index = 0;
       while (url.searchParams.has(`filters[${index}][field]`)) {
         const field = url.searchParams.get(`filters[${index}][field]`)!;
@@ -281,11 +275,8 @@ export function createConformanceBackend() {
         });
         index += 1;
       }
-      const sortField = url.searchParams.get("sorters[0][field]")
-        ?? url.searchParams.get("_sort");
-      const sortOrder = url.searchParams.get("sorters[0][order]")
-        ?? url.searchParams.get("_order")
-        ?? "asc";
+      const sortField = url.searchParams.get("sorters[0][field]");
+      const sortOrder = url.searchParams.get("sorters[0][order]") ?? "asc";
       if (sortField) {
         rows.sort((a, b) => {
           const av = String(a.data[sortField] ?? "");
@@ -293,19 +284,18 @@ export function createConformanceBackend() {
           return sortOrder === "desc" ? bv.localeCompare(av) : av.localeCompare(bv);
         });
       }
-      const start = Number(url.searchParams.get("_start") ?? "0");
-      const end = Number(
-        url.searchParams.get("_end") ?? String(start + rows.length),
-      );
-      const page = rows.slice(start, end).map((row) => {
-        const data = { ...row.data };
-        if (url.searchParams.getAll("expand").includes("customer")) {
-          const customer = customers.get(String(row.data.customer_id ?? ""));
-          (data as Record<string, unknown>).customer = customer?.data ?? null;
+      for (const legacy of ["_start", "_end", "_limit", "_sort", "_order"]) {
+        if (url.searchParams.has(legacy)) {
+          return json({ error: `legacy query parameter: ${legacy}` }, 400);
         }
-        return data;
+      }
+      const pageNumber = Number(url.searchParams.get("pagination[page]") ?? "1");
+      const pageSize = Number(url.searchParams.get("pagination[pageSize]") ?? "10");
+      const start = (pageNumber - 1) * pageSize;
+      return json({
+        data: rows.slice(start, start + pageSize).map((row) => row.data),
+        total: rows.length,
       });
-      return json({ data: page, total: rows.length });
     }
 
     if (path === "/admin/orders" && method === "POST") {
@@ -388,8 +378,8 @@ export async function runAdminProviderConformance(
     },
   });
 
-  // list + offset pagination
-  const page1 = await harness.list("orders", { start: 0, limit: 1 });
+  // list + canonical pagination
+  const page1 = await harness.list("orders", { page: 1, pageSize: 1 });
   assert.equal(page1.data.length, 1, "offset page size");
   assert.equal(page1.total, 2, "total count");
 
@@ -412,17 +402,6 @@ export async function runAdminProviderConformance(
     (sorted.data[0] as { title: string }).title,
     "beta",
     "desc sorter",
-  );
-
-  // relation expansion
-  const expanded = await harness.list("orders", {
-    filters: [{ field: "title", operator: "eq", value: "alpha" }],
-    expand: ["customer"],
-  });
-  assert.ok(
-    (expanded.data[0] as { customer?: { name?: string } }).customer?.name ===
-      "Acme",
-    "relation expand",
   );
 
   // CRUD

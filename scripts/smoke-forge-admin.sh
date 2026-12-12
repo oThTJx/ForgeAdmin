@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo build -q -p forge-admin-server
+: "${FORGE_ADMIN_PASSWORD:?Set FORGE_ADMIN_PASSWORD to the seeded admin password}"
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
 # Product requires Postgres. Default to the docker-compose database if unset.
 export FORGE_DATABASE_URL="${FORGE_DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:5432/forge}"
@@ -44,6 +46,7 @@ fi
 login() {
   curl -s -X POST "http://127.0.0.1:$PORT/auth/login" \
     -H 'content-type: application/json' \
+    -H 'X-Forge-Return-Token: true' \
     -d '{"username":"admin","password":"admin123","entry":"admin"}'
 }
 token_of() {
@@ -89,7 +92,7 @@ check "/admin/menus/tree" 200
 check "/admin/dashboard" 200
 check "/admin/users" 200
 check "/admin/roles" 200
-check "/admin/orders?_start=0&_end=10" 200
+check "/admin/orders?pagination[page]=1&pagination[pageSize]=10" 200
 check "/admin/jobs" 200
 
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/admin/users")
@@ -109,6 +112,7 @@ if [ -z "$UID_" ]; then
   exit 1
 fi
 LIM=$(curl -s -X POST "$BASE/auth/login" -H 'content-type: application/json' \
+  -H 'X-Forge-Return-Token: true' \
   -d "{\"username\":\"$UNAME\",\"password\":\"Smoke1234\",\"entry\":\"admin\"}")
 LT=$(token_of "$LIM")
 if [ -z "$LT" ]; then
@@ -123,7 +127,7 @@ for path in /admin/users /admin/orders; do
   fi
 done
 code=$(curl -s -o /tmp/fa-users.json -w '%{http_code}' \
-  "$BASE/admin/users?q=$UNAME&_start=0&_end=1" -H "Authorization: Bearer $AT")
+  "$BASE/admin/users?q=$UNAME&pagination[page]=1&pagination[pageSize]=1" -H "Authorization: Bearer $AT")
 if [ "$code" != "200" ] || ! grep -q "$UNAME" /tmp/fa-users.json; then
   echo "user search failed (status=$code)"; cat /tmp/fa-users.json; exit 1
 fi

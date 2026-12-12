@@ -19,11 +19,10 @@ pub use catalog::catalog_descriptor;
 pub use forge_assistant::{
     AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
     AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, RunLease,
-    ASSISTANT_AGENT_SCHEMA_SQL,
 };
 pub use http::{
     customer_routes, kb_routes, operator_routes, CustomerSessionSigner, KbGateway,
-    CUSTOMER_SESSION_SECRET_ENV, PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT, PERMISSION_KB,
+    PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT, PERMISSION_KB,
 };
 pub use jobs::{RetainTerminalJob, StoreRetainTerminalJob, RETENTION_JOB_NAME};
 pub use metrics_telemetry::MetricsTelemetry;

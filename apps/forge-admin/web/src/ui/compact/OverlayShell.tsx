@@ -13,7 +13,6 @@ export function OverlayShell({
   children,
   footer,
   confirmLoading,
-  destroyOnClose,
   forceRender,
 }: {
   compact: boolean;
@@ -25,7 +24,6 @@ export function OverlayShell({
   children: ReactNode;
   footer?: ReactNode;
   confirmLoading?: boolean;
-  destroyOnClose?: boolean;
   forceRender?: boolean;
 }): ReactNode {
   useEffect(() => {
@@ -54,7 +52,6 @@ export function OverlayShell({
         onCancel={onClose}
         onOk={onClose}
         confirmLoading={confirmLoading}
-        destroyOnClose={destroyOnClose}
         forceRender={forceRender}
         width={compact ? undefined : width}
         className={compact ? "fa-overlay-shell is-compact fa-overlay-confirm" : "fa-overlay-shell"}
@@ -80,10 +77,8 @@ export function OverlayShell({
       title={title}
       open={open}
       onClose={onClose}
-      width={useSheet ? undefined : drawerWidth}
-      height={useSheet ? "auto" : undefined}
+      size={useSheet ? "auto" : drawerWidth}
       placement={useSheet ? "bottom" : "right"}
-      destroyOnClose={destroyOnClose}
       forceRender={forceRender}
       className={shellClass}
       rootClassName={shellClass}

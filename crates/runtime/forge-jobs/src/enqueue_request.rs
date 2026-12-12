@@ -72,7 +72,8 @@ pub fn enqueue_requested_event(request: JobEnqueueRequest) -> Result<EventEnvelo
         unique_key: unique_key.to_string(),
         ..request
     };
-    let payload = serde_json::to_value(&normalized).map_err(|e| JobError::Message(e.to_string()))?;
+    let payload =
+        serde_json::to_value(&normalized).map_err(|e| JobError::Message(e.to_string()))?;
     Ok(EventEnvelope::new(TOPIC_JOB_ENQUEUE_REQUESTED, payload).version(1))
 }
 

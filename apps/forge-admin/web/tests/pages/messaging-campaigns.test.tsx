@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { Activity } from "react";
@@ -174,10 +174,14 @@ describe("MessagingCampaignsPage", () => {
 
     const view = render(tree("visible"));
     await waitFor(() => expect(channelMocks.channels).toHaveBeenCalledTimes(1));
-    view.rerender(tree("hidden"));
-    view.rerender(tree("visible"));
+    await act(async () => {
+      view.rerender(tree("hidden"));
+    });
+    await act(async () => {
+      view.rerender(tree("visible"));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(channelMocks.channels).toHaveBeenCalledTimes(1);
   }, 30_000);
 

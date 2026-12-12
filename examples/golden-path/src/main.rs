@@ -361,7 +361,7 @@ async fn main() {
             .description("Supports _start/_end/_sort/_order and equality field filters")
             .tag("admin")
             .bearer_auth()
-            .refine_list_query()
+            .list_query()
             .query_param("title", "Equality filter example")
             .query_param("site", "Equality filter example"),
     )
@@ -372,7 +372,7 @@ async fn main() {
             .summary("List orders")
             .tag("admin")
             .bearer_auth()
-            .refine_list_query(),
+            .list_query(),
     )
     .operation(
         Method::GET,

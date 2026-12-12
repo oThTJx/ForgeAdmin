@@ -24,11 +24,8 @@ export type AuthHttpClient = Pick<
 export type AuthApi = ReturnType<typeof createAuthApi>;
 
 /**
- * Shared auth surface for shells. Session lives in the HttpOnly `forge_session`
- * cookie; no tokens are stored client-side except the chosen entry name.
- *
- * Prefer `createAuthProvider` for new code; this keeps the historic shell API
- * (`invalidateMe`, slider captcha, locale / password helpers).
+ * Canonical auth surface. Session lives in the HttpOnly `forge_session` cookie;
+ * no tokens are stored client-side except the chosen entry name.
  */
 export function createAuthApi(client: AuthHttpClient) {
   let meCache: { at: number; value: Identity } | null = null;

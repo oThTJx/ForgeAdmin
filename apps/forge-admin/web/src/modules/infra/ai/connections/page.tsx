@@ -292,7 +292,7 @@ export default function ConnectionsPage() {
           setDraftPreset(null);
           form.resetFields();
         }}
-        width={DIALOG_WIDTHS.formDrawer}
+        size={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
@@ -344,11 +344,11 @@ export default function ConnectionsPage() {
         title={detail ? detail.display_name : ""}
         open={Boolean(detail)}
         onClose={() => setDetail(null)}
-        width={DIALOG_WIDTHS.detailDrawer}
+        size={DIALOG_WIDTHS.detailDrawer}
         destroyOnHidden
       >
         {detail ? (
-          <Space direction="vertical" style={{ width: "100%" }} size="large">
+          <Space orientation="vertical" style={{ width: "100%" }} size="large">
             <div className="fa-ai-detail-summary">
               <div className="fa-ai-detail-stat">
                 <span>{t("ai.provider")}</span>

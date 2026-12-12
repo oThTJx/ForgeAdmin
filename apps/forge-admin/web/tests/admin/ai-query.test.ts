@@ -22,9 +22,9 @@ describe("adminQueryKeys.ai", () => {
       adminQueryKeys.ai.routes({ owner: "platform" }),
     );
     expect(
-      adminQueryKeys.ai.invocations({ route: "assistant.operator.chat", limit: 20 }),
+      adminQueryKeys.ai.invocations({ route: "assistant.operator.chat", pageSize: 20 }),
     ).toEqual(
-      adminQueryKeys.ai.invocations({ route: "assistant.operator.chat", limit: 20 }),
+      adminQueryKeys.ai.invocations({ route: "assistant.operator.chat", pageSize: 20 }),
     );
     expect(adminQueryKeys.ai.usage({ from: "2026-01-01", to: "2026-01-31" })).not.toEqual(
       adminQueryKeys.ai.usage({ from: "2026-02-01", to: "2026-02-28" }),
@@ -81,8 +81,8 @@ describe("adminQueryKeys.ai", () => {
   });
 
   it("keeps filtered keys distinct so stale responses cannot overwrite a newer filter", () => {
-    const older = adminQueryKeys.ai.invocations({ route: "a", limit: 10 });
-    const newer = adminQueryKeys.ai.invocations({ route: "b", limit: 10 });
+    const older = adminQueryKeys.ai.invocations({ route: "a", pageSize: 10 });
+    const newer = adminQueryKeys.ai.invocations({ route: "b", pageSize: 10 });
     expect(older).not.toEqual(newer);
 
     const cache = new Map<string, string>();

@@ -313,10 +313,7 @@ fn snippet_for(body: &str, term: &str) -> (String, usize, usize) {
     let term_chars = term.chars().count();
     let end_char = (match_char + term_chars + 80).min(chars.len());
     let start_byte = chars.get(start_char).map(|(b, _)| *b).unwrap_or(0);
-    let end_byte = chars
-        .get(end_char)
-        .map(|(b, _)| *b)
-        .unwrap_or(body.len());
+    let end_byte = chars.get(end_char).map(|(b, _)| *b).unwrap_or(body.len());
     let mut s = body[start_byte..end_byte].to_string();
     if start_char > 0 {
         s = format!("…{s}");
@@ -477,32 +474,6 @@ impl ToolSource for DocsToolSource {
     }
 }
 
-/// Append-only upgrade: add tenant_id and composite PK for existing installs.
-pub const PG_KB_TENANT_MIGRATION_SQL: &str = r#"
-ALTER TABLE forge_kb_docs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT '';
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.table_constraints
-     WHERE table_name = 'forge_kb_docs' AND constraint_type = 'PRIMARY KEY'
-       AND constraint_name = 'forge_kb_docs_pkey'
-  ) THEN
-    ALTER TABLE forge_kb_docs DROP CONSTRAINT forge_kb_docs_pkey;
-  END IF;
-EXCEPTION WHEN undefined_table THEN
-  NULL;
-END $$;
-DO $$
-BEGIN
-  ALTER TABLE forge_kb_docs ADD PRIMARY KEY (tenant_id, path);
-EXCEPTION
-  WHEN undefined_table THEN NULL;
-  WHEN invalid_table_definition THEN NULL;
-  WHEN duplicate_table THEN NULL;
-END $$;
-CREATE INDEX IF NOT EXISTS forge_kb_docs_tenant_idx ON forge_kb_docs (tenant_id);
-"#;
-
 #[cfg(feature = "postgres")]
 pub const PG_KB_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_kb_docs (
@@ -511,18 +482,12 @@ CREATE TABLE IF NOT EXISTS forge_kb_docs (
   version TEXT NOT NULL,
   audience TEXT NOT NULL CHECK (audience IN ('public','customer','operator')),
   body TEXT NOT NULL,
-  tsv tsvector GENERATED ALWAYS AS (
-    to_tsvector(
-      CASE WHEN body ~ '[一-龥ぁ-ゖァ-ヺ가-힣]' THEN 'simple' ELSE 'english' END,
-      body
-    )
-  ) STORED,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', body)) STORED,
   PRIMARY KEY (tenant_id, path)
 );
 CREATE INDEX IF NOT EXISTS forge_kb_docs_tsv_idx ON forge_kb_docs USING GIN (tsv);
 CREATE INDEX IF NOT EXISTS forge_kb_docs_tenant_idx ON forge_kb_docs (tenant_id);
 "#;
-
 
 #[cfg(feature = "postgres")]
 #[derive(Clone)]

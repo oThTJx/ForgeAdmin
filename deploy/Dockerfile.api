@@ -12,9 +12,9 @@ WORKDIR /app
 COPY . .
 ARG CARGO_FEATURES=
 RUN if [ -n "$CARGO_FEATURES" ]; then \
-      cargo build --release -p forge-admin-server --features "$CARGO_FEATURES"; \
+      cargo build --release --locked -p forge-admin-server --features "$CARGO_FEATURES"; \
     else \
-      cargo build --release -p forge-admin-server; \
+      cargo build --release --locked -p forge-admin-server; \
     fi
 
 FROM debian:bookworm-slim AS runtime

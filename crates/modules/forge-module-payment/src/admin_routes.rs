@@ -10,7 +10,6 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{has_permission, CurrentUser};
 use forge_jobs::{JobEnvelope, JobQueue};
@@ -23,6 +22,8 @@ use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use time::format_description::well_known::{Iso8601, Rfc3339};
+use time::{Date, OffsetDateTime};
 
 #[derive(Clone)]
 pub struct PaymentAdminState {
@@ -361,10 +362,20 @@ fn validate_method_identity(
 
 #[derive(Deserialize, Default)]
 struct PageQuery {
-    #[serde(alias = "_start")]
-    start: Option<u64>,
-    #[serde(alias = "_limit")]
-    limit: Option<u64>,
+    #[serde(default, rename = "pagination[page]")]
+    page: Option<u64>,
+    #[serde(default, rename = "pagination[pageSize]")]
+    page_size: Option<u64>,
+}
+
+impl PageQuery {
+    fn offset(&self) -> u64 {
+        self.page.unwrap_or(1).saturating_sub(1) * self.limit()
+    }
+
+    fn limit(&self) -> u64 {
+        self.page_size.unwrap_or(50).clamp(1, 200)
+    }
 }
 
 async fn list_attempts(
@@ -377,8 +388,8 @@ async fn list_attempts(
         .store
         .list_attempts(
             &tenant(&user, state.tenant_scoped)?,
-            query.start.unwrap_or(0),
-            query.limit.unwrap_or(50).clamp(1, 200),
+            query.offset(),
+            query.limit(),
         )
         .await
         .map_err(WebError::Internal)?;
@@ -541,8 +552,8 @@ async fn list_notifications(
         .store
         .list_notifications(
             &tenant(&user, state.tenant_scoped)?,
-            query.start.unwrap_or(0),
-            query.limit.unwrap_or(50).clamp(1, 200),
+            query.offset(),
+            query.limit(),
         )
         .await
         .map_err(WebError::Internal)?;
@@ -664,8 +675,8 @@ async fn list_refunds(
         .store
         .list_refunds(
             &tenant(&user, state.tenant_scoped)?,
-            query.start.unwrap_or(0),
-            query.limit.unwrap_or(50).clamp(1, 200),
+            query.offset(),
+            query.limit(),
         )
         .await
         .map_err(WebError::Internal)?;
@@ -693,32 +704,30 @@ struct ReportQuery {
 }
 
 fn parse_report_range(from: &str, to: &str) -> Result<(u64, u64), WebError> {
-    let from_date = NaiveDate::parse_from_str(from, "%Y-%m-%d")
+    let from_date = Date::parse(from, &Iso8601::DATE)
         .map_err(|_| WebError::BadRequest("from must be YYYY-MM-DD".into()))?;
-    let to_date = NaiveDate::parse_from_str(to, "%Y-%m-%d")
+    let to_date = Date::parse(to, &Iso8601::DATE)
         .map_err(|_| WebError::BadRequest("to must be YYYY-MM-DD".into()))?;
     if from_date > to_date {
         return Err(WebError::BadRequest("from must not be after to".into()));
     }
-    if to_date.signed_duration_since(from_date).num_days() > 31 {
+    if (to_date - from_date).whole_days() > 31 {
         return Err(WebError::BadRequest(
             "report range must not exceed 31 days".into(),
         ));
     }
-    let from_unix = Utc
-        .from_utc_datetime(&from_date.and_hms_opt(0, 0, 0).expect("midnight"))
-        .timestamp() as u64;
-    let to_exclusive = to_date + Duration::days(1);
-    let to_unix = Utc
-        .from_utc_datetime(&to_exclusive.and_hms_opt(0, 0, 0).expect("midnight"))
-        .timestamp() as u64;
+    let from_unix = from_date.midnight().assume_utc().unix_timestamp() as u64;
+    let to_exclusive = to_date
+        .next_day()
+        .ok_or_else(|| WebError::BadRequest("to is out of range".into()))?;
+    let to_unix = to_exclusive.midnight().assume_utc().unix_timestamp() as u64;
     Ok((from_unix, to_unix))
 }
 
 fn rfc3339_utc(unix: u64) -> String {
-    Utc.timestamp_opt(unix as i64, 0)
-        .single()
-        .map(|dt| dt.to_rfc3339())
+    OffsetDateTime::from_unix_timestamp(unix as i64)
+        .ok()
+        .and_then(|dt| dt.format(&Rfc3339).ok())
         .unwrap_or_default()
 }
 

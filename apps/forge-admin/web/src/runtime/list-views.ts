@@ -63,6 +63,8 @@ export function useListViews(
 
   useEffect(() => {
     setState(loadListViews(localKey, defaults));
+    // `signature` is the content identity of `defaults`; array identity churn
+    // must not reset the user's visibility on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localKey, signature]);
 

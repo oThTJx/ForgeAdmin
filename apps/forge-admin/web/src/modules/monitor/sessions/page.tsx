@@ -16,7 +16,7 @@ import { useAsyncResource } from "@/runtime/use-async-resource";
 export default function SessionsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
   const resource = useAsyncResource(

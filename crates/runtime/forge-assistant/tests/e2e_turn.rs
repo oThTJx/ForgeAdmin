@@ -236,11 +236,11 @@ async fn walking_skeleton_system_history_deltas_approval_resume() {
         .map(|m| m.content.as_str())
         .collect();
     assert!(
-        hist_texts.iter().any(|t| *t == "hi"),
+        hist_texts.contains(&"hi"),
         "history must include first user turn: {hist_texts:?}"
     );
     assert!(
-        hist_texts.iter().any(|t| *t == "Hello"),
+        hist_texts.contains(&"Hello"),
         "history must include first assistant reply: {hist_texts:?}"
     );
 

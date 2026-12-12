@@ -10,6 +10,6 @@ fn s3_catalog_exposes_direct_upload_fields() {
     assert!(s3.fields.iter().any(|field| {
         field.key == "direct_upload"
             && field.control == "switch"
-            && field.default_value.as_deref() == Some("false")
+            && field.default_value == Some("false")
     }));
 }

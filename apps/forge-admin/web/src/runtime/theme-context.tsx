@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { prefersDark } from "@/core/platform/browser";
 import {
   createContext,

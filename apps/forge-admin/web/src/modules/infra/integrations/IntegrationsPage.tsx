@@ -11,7 +11,7 @@ type KindFilter = string | "*";
 
 export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   const { t } = useTranslation();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const allowWrite = hasPermission(identity?.permissions ?? [], "integrations", "update");
   const kindMeta = KIND_META[kind] ?? DEFAULT_KIND_META;
   const { providers, resource, summary } = useProviderCatalog(kind);

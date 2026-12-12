@@ -186,6 +186,14 @@ pub async fn build_s3_from_vault(
     ))
 }
 
+pub fn build_local_from_defaults(
+    root: &Path,
+) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
+    let store = LocalObjectStore::new(root.to_path_buf()).map_err(|error| error.to_string())?;
+    let backend = store.backend_ref().clone();
+    Ok((Arc::new(store), backend))
+}
+
 #[cfg(test)]
 mod tests {
     use super::s3_config_from_values;
@@ -206,12 +214,4 @@ mod tests {
         );
         assert!(!parsed.direct_upload);
     }
-}
-
-pub fn build_local_from_defaults(
-    root: &Path,
-) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
-    let store = LocalObjectStore::new(root.to_path_buf()).map_err(|error| error.to_string())?;
-    let backend = store.backend_ref().clone();
-    Ok((Arc::new(store), backend))
 }

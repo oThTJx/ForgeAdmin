@@ -224,13 +224,7 @@ fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord 
     record_in("default", id, key, provider, fingerprint)
 }
 
-fn record_in(
-    tenant: &str,
-    id: &str,
-    key: &str,
-    provider: &str,
-    fingerprint: &str,
-) -> FileRecord {
+fn record_in(tenant: &str, id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord {
     FileRecord {
         id: id.into(),
         name: "a.png".into(),
@@ -504,8 +498,8 @@ async fn access_all_does_not_cross_tenants() {
         ))
         .await
         .unwrap();
-    let list = body_json(call(&fx.router, "GET", "/admin/files", &fx.session, Value::Null).await)
-        .await;
+    let list =
+        body_json(call(&fx.router, "GET", "/admin/files", &fx.session, Value::Null).await).await;
     assert_eq!(list["total"], 1);
     assert_eq!(list["data"][0]["id"], "f-a");
     let denied = call(

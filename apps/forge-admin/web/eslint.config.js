@@ -20,17 +20,19 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      "react-hooks/exhaustive-deps": "warn",
-      "react-refresh/only-export-components": "warn",
+      "react-hooks/exhaustive-deps": "error",
+      // This package intentionally co-locates component factories, field
+      // adapters, and pure format helpers; Fast Refresh is a dev-only concern.
+      "react-refresh/only-export-components": "off",
       // TypeScript handles these; avoid conflicting core rules.
       "no-undef": "off",
       "no-unused-vars": "off",
       "no-empty": ["error", { allowEmptyCatch: true }],
       "@typescript-eslint/no-unused-vars": [
-        "warn",
+        "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
-      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-explicit-any": "error",
     },
   },
 );

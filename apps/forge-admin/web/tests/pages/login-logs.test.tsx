@@ -6,21 +6,24 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import LoginLogsPage from "../../src/modules/monitor/login-logs/page";
 
-const listLoginLogs = vi.fn(async ({ start = 0, limit = 20 }) => ({
-  data: Array.from({ length: Math.min(limit, 60 - start) }, (_, index) => ({
-    id: `log-${start + index + 1}`,
-    username: "admin",
-    success: true,
-    message: "ok",
-    entry: "admin",
-    at_unix: 1_760_000_000 + start + index,
-  })),
-  total: 60,
-}));
+const listLoginLogs = vi.fn(async ({ page = 1, pageSize = 20 }) => {
+  const start = (page - 1) * pageSize;
+  return {
+    data: Array.from({ length: Math.min(pageSize, 60 - start) }, (_, index) => ({
+      id: `log-${start + index + 1}`,
+      username: "admin",
+      success: true,
+      message: "ok",
+      entry: "admin",
+      at_unix: 1_760_000_000 + start + index,
+    })),
+    total: 60,
+  };
+});
 
 vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
-    loginLogs: (query: { start?: number; limit?: number; q?: string }) =>
+    loginLogs: (query: { page?: number; pageSize?: number; q?: string }) =>
       listLoginLogs(query),
   },
 }));
@@ -78,13 +81,13 @@ describe("LoginLogsPage", () => {
     render(pageTree(new QueryClient()));
     await screen.findAllByText("admin");
 
-    const next = document.querySelector(".ant-pagination-next") as HTMLButtonElement | null;
+    const next = document.querySelector(".ant-pagination-next button") as HTMLButtonElement | null;
     expect(next).toBeTruthy();
     fireEvent.click(next!);
 
     await waitFor(() =>
       expect(listLoginLogs).toHaveBeenLastCalledWith(
-        expect.objectContaining({ start: 20, limit: 20 }),
+        expect.objectContaining({ page: 2, pageSize: 20 }),
       ),
     );
   });

@@ -35,10 +35,9 @@ permissions(role) = builtin ? ["*"]
                                                    node.permission ≠ null }
 ```
 
-`RoleRecord.permissions` and the `forge_roles.permissions` column are deleted
-(outside the one-shot migration). Directory nodes carry no permission; a page or
-button node owns exactly one code, and one code may be carried by several nodes
-(union on derivation).
+`RoleRecord.permissions` and the `forge_roles.permissions` column do not exist.
+Directory nodes carry no permission; a page or button node owns exactly one
+code, and one code may be carried by several nodes (union on derivation).
 
 ### D2 — Data range is a role attribute, not a capability
 
@@ -95,18 +94,14 @@ permission-code changes, and department deletion all funnel through
 user's sessions. An unchanged result writes nothing, so re-running the backfill is
 idempotent and does not log anyone out.
 
-### D7 — Migration is one-shot, idempotent, and append-only
+### D7 — Schema baseline plus idempotent permission backfill
 
-Schema changes ship as new host migration versions (`23` menu buttons, `24` the
-`forge_roles(menu_ids)` GIN index); the frozen `SCHEMA_SQL` (migration 1) and
-`MENU_PRESENTATION_SQL` (migration 19) stay byte-identical and are guarded by a
-checksum test. The data migration (`forge.module.system.rbac_v2`, seeder order 15)
-maps legacy `permissions` to node ids, infers `data_scope`
-(`*` → `all`, any `*.scope.dept` → `dept_and_sub`, else `self`), marks legacy `*`
-roles builtin, then drops the `permissions` column, and is gated on the column
-still existing so a second run is a no-op. A startup backfill then re-materializes
-every user's permissions and scope (first upgrade revokes sessions once).
-
+Schema ships as one `schema-baseline` per ledger owner (`forge.host` and each
+`forge.module.*`). The role table carries `menu_ids`, `data_scope`, and
+`dept_ids` directly; there is no legacy `permissions` column and no RBAC data
+migration. On boot, an idempotent backfill re-materializes every user's
+permissions and scope; an unchanged result writes nothing, so it does not log
+anyone out.
 ## Consequences
 
 - One authorization source removes the "granted but unreachable" class of bug; the
@@ -126,10 +121,10 @@ every user's permissions and scope (first upgrade revokes sessions once).
   from every `role.menu_ids` but does not re-materialize holders, so a deleted
   button's code stays live on existing sessions until the next boot backfill
   (the seed report is the operator's signal to restart).
-- The first upgrade after this change revokes user sessions once (documented in
-  the release notes and [`UPGRADING.md`](../UPGRADING.md)).
-- Rollback is a database restore: the new columns carry defaults, but a binary
-  that still expects `forge_roles.permissions` cannot read the migrated schema.
+- Upgrading from a pre-baseline database requires a fresh database and data
+  import; see [`UPGRADING.md`](../UPGRADING.md).
+- Rollback is a database restore; binaries that expect legacy role columns
+  cannot read the current schema.
 
 ## Alternatives considered
 

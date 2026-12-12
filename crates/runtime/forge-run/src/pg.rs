@@ -2,7 +2,6 @@
 //!
 //! `PgRunStore` requires feature `postgres`. `SCHEMA_SQL` is always available.
 
-
 /// SQL applied on ensure / host migrate when `agent-run` is enabled.
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS agent_run (
@@ -24,7 +23,6 @@ CREATE TABLE IF NOT EXISTS agent_run_step (
   output JSONB NOT NULL,
   PRIMARY KEY (run_id, step)
 );
-ALTER TABLE agent_run ADD COLUMN IF NOT EXISTS completed_at BIGINT;
 "#;
 
 #[cfg(feature = "postgres")]
@@ -118,7 +116,7 @@ mod store {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                sqlx::query(stmt)
+                sqlx::query(sqlx::AssertSqlSafe(stmt))
                     .execute(&self.pool)
                     .await
                     .map_err(|e| RunError::Conflict(format!("schema: {e}")))?;

@@ -15,10 +15,10 @@ use forge_agent::{
 use forge_contracts::agent::{
     AgentContractError, AgentContractResult, AgentEffect, AgentRole, AgentRunStatus, AgentRunStore,
 };
-use std::time::Duration;
 use forge_kernel::core::Cancellation;
 use futures_util::stream;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 struct ScriptedModel {
     rounds: Mutex<Vec<ModelResponse>>,
@@ -434,7 +434,10 @@ async fn max_tool_calls_fails_closed() {
         .unwrap();
     assert_eq!(outcome, DriverOutcome::Cancelled);
     let (_, state) = store.load_versioned("run-m").await.unwrap().unwrap();
-    assert_eq!(state.status, forge_contracts::agent::AgentRunStatus::Cancelled);
+    assert_eq!(
+        state.status,
+        forge_contracts::agent::AgentRunStatus::Cancelled
+    );
     assert_eq!(state.failure_message.as_deref(), Some("max_tool_calls"));
     assert!(hits.load(Ordering::SeqCst) <= 2);
     assert_eq!(state.tool_calls_used, 2);
@@ -645,7 +648,10 @@ async fn limits_persisted_tool_calls_used_blocks_execution() {
 
 #[tokio::test]
 async fn limits_run_deadline_cancels_before_model() {
-    let model = Arc::new(ScriptedModel::new(vec![response_with_calls("never", vec![])]));
+    let model = Arc::new(ScriptedModel::new(vec![response_with_calls(
+        "never",
+        vec![],
+    )]));
     let store = MemoryAgentRunStore::new();
     let mut state = AgentRunState::new("run-dl", "c", "x", vec![]);
     state.run_deadline_unix = Some(
@@ -691,7 +697,9 @@ async fn approve_then_live_schema_change_is_approval_stale() {
         "transfer",
         json!({"type":"object","properties":{"amount":{"type":"integer"}},"additionalProperties":false}),
         None,
-        ToolOrigin::BuiltIn { name: "transfer".into() },
+        ToolOrigin::BuiltIn {
+            name: "transfer".into(),
+        },
         forge_contracts::agent::AgentApprovalPolicy::ConfirmByActor,
         "tools.transfer",
         "mutating",
@@ -706,7 +714,9 @@ async fn approve_then_live_schema_change_is_approval_stale() {
         arguments: json!({"amount": 1}),
         schema_hash: "h1".into(),
         approval: forge_contracts::agent::AgentApprovalPolicy::ConfirmByActor,
-        origin: ToolOrigin::BuiltIn { name: "transfer".into() },
+        origin: ToolOrigin::BuiltIn {
+            name: "transfer".into(),
+        },
     };
     let mut state = AgentRunState::new("run-stale", "c", "pay", vec![schema_v1.clone()]);
     state
@@ -730,16 +740,15 @@ async fn approve_then_live_schema_change_is_approval_stale() {
     schema_v2.fingerprint.schema_hash = "h2".into();
     let mut reg = ToolRegistry::new();
     reg.register(
-        ToolDefinition::from_schema(
-            schema_v2,
-            "tools.transfer",
-            IdempotencySupport::LocalKey,
-        ),
+        ToolDefinition::from_schema(schema_v2, "tools.transfer", IdempotencySupport::LocalKey),
         Arc::new(CountingHits { hits: hits.clone() }),
     );
 
     let store = MemoryAgentRunStore::new();
-    store.save_versioned(&approved.next_state, None).await.unwrap();
+    store
+        .save_versioned(&approved.next_state, None)
+        .await
+        .unwrap();
     let driver = AgentDriver {
         model: Arc::new(ScriptedModel::new(vec![])),
         tools: reg,
@@ -763,7 +772,8 @@ async fn approve_then_live_schema_change_is_approval_stale() {
     assert_eq!(hits.load(Ordering::SeqCst), 0);
     let (_, final_state) = store.load_versioned("run-stale").await.unwrap().unwrap();
     assert!(final_state.messages.iter().any(|m| {
-        m.role == AgentRole::Tool && (m.content.contains("APPROVAL_STALE") || m.content.contains("schema"))
+        m.role == AgentRole::Tool
+            && (m.content.contains("APPROVAL_STALE") || m.content.contains("schema"))
     }));
 }
 

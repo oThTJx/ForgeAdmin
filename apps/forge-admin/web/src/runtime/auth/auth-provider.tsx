@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import {
   createContext,
   useCallback,
@@ -10,7 +9,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import type { LoginVars } from "@/core/auth/provider";
+import type { LoginVars } from "@/core/platform/types";
 import {
   IDENTITY_QUERY_KEY,
   IDENTITY_STALE_TIME_MS,
@@ -101,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const shell: ShellIdentity = {
           ...me,
           id: me.id ?? "me",
-          name: me.display_name ?? me.username ?? "user",
+          displayName: me.display_name ?? me.username ?? "user",
         };
         queryClient.setQueryData(IDENTITY_QUERY_KEY, shell);
       }

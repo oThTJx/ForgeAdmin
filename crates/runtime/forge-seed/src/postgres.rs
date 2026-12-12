@@ -39,7 +39,7 @@ impl PgSeedStore {
     }
 
     pub async fn ensure_schema(&self) -> SeedResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(|e| SeedError::Ledger(e.to_string()))?;

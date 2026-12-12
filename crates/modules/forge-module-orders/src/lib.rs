@@ -44,22 +44,7 @@ pub const ORDERS_COLUMNS: &[&str] = &[
     "version",
 ];
 
-const TENANT_ID_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tenant_id TEXT;
-UPDATE orders SET tenant_id = 'default' WHERE tenant_id IS NULL;";
-
-const STATUS_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
-UPDATE orders SET status = 'draft' WHERE status IS NULL OR status = '';
-ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
-ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('draft', 'paid', 'cancelled'));";
-
-const PAYMENT_AMOUNT_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS amount_minor BIGINT;
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'CNY';
-ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_amount_positive;
-ALTER TABLE orders ADD CONSTRAINT orders_amount_positive
-    CHECK (amount_minor IS NULL OR amount_minor > 0);
-ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_currency_check;
-ALTER TABLE orders ADD CONSTRAINT orders_currency_check
-    CHECK (currency ~ '^[A-Z]{3}$');";
+const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
 
 fn status_field() -> AdminFieldSpec {
     let mut field = AdminFieldSpec::new("status", FieldKind::Enum)
@@ -179,12 +164,11 @@ pub fn resource_definition() -> AdminResourceSpec {
 }
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL),
-        MigrationFragment::new(2, "orders-status", STATUS_SQL),
-        MigrationFragment::new(3, "orders-status-history", lifecycle::STATUS_HISTORY_SQL),
-        MigrationFragment::new(4, "orders-payment-amount", PAYMENT_AMOUNT_SQL),
-    ]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -306,7 +290,7 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     ))
     .await
     .map_err(|e| e.to_string())?;
-    // Upgrade legacy NULL tenant on the default sample row when re-seeded.
+    // Repair a NULL tenant on the default sample row when re-seeded.
     db.execute(Statement::new(
         "UPDATE orders SET tenant_id = 'default' WHERE id = 'o1' AND tenant_id IS NULL",
         vec![],

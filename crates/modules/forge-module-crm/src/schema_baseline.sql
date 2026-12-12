@@ -1,0 +1,79 @@
+CREATE TABLE public.crm_activities (
+    id text NOT NULL,
+    customer_id text,
+    opportunity_id text,
+    kind text DEFAULT 'call'::text NOT NULL,
+    subject text NOT NULL,
+    due_at text,
+    owner_id text,
+    deleted boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 1 NOT NULL
+);
+
+CREATE TABLE public.crm_contacts (
+    id text NOT NULL,
+    customer_id text NOT NULL,
+    name text NOT NULL,
+    phone text,
+    email text,
+    deleted boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 1 NOT NULL,
+    owner_id text,
+    dept_id text
+);
+
+CREATE TABLE public.crm_customers (
+    id text NOT NULL,
+    name text NOT NULL,
+    industry text,
+    owner_id text,
+    dept_id text,
+    status text DEFAULT 'active'::text NOT NULL,
+    deleted boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 1 NOT NULL
+);
+
+CREATE TABLE public.crm_opportunities (
+    id text NOT NULL,
+    customer_id text NOT NULL,
+    title text NOT NULL,
+    amount bigint DEFAULT 0 NOT NULL,
+    stage text DEFAULT 'qualify'::text NOT NULL,
+    owner_id text,
+    dept_id text,
+    deleted boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 1 NOT NULL
+);
+
+CREATE TABLE public.crm_products (
+    id text NOT NULL,
+    sku text NOT NULL,
+    name text NOT NULL,
+    price bigint DEFAULT 0 NOT NULL,
+    unit text DEFAULT 'ea'::text NOT NULL,
+    deleted boolean DEFAULT false NOT NULL,
+    version bigint DEFAULT 1 NOT NULL,
+    owner_id text,
+    dept_id text
+);
+
+ALTER TABLE ONLY public.crm_activities
+    ADD CONSTRAINT crm_activities_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.crm_contacts
+    ADD CONSTRAINT crm_contacts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.crm_customers
+    ADD CONSTRAINT crm_customers_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.crm_opportunities
+    ADD CONSTRAINT crm_opportunities_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.crm_products
+    ADD CONSTRAINT crm_products_pkey PRIMARY KEY (id);
+
+CREATE INDEX crm_contacts_customer_idx ON public.crm_contacts USING btree (customer_id);
+
+CREATE INDEX crm_opportunities_customer_idx ON public.crm_opportunities USING btree (customer_id);
+
+CREATE UNIQUE INDEX crm_products_sku_uidx ON public.crm_products USING btree (sku) WHERE (deleted = false);

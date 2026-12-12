@@ -41,7 +41,7 @@ impl PgAuditLog {
     }
 
     pub async fn ensure_schema(&self) -> Result<(), String> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -79,7 +79,7 @@ fn insert_statement(entry: &AuditEntry) -> Statement {
     )
 }
 
-fn push_filters<'a>(query: &mut QueryBuilder<'a, Postgres>, filter: &'a AuditFilter) {
+fn push_filters(query: &mut QueryBuilder<Postgres>, filter: &AuditFilter) {
     if let Some(resource_ids) = &filter.allowed_resource_ids {
         if resource_ids.is_empty() {
             query.push(" AND FALSE");

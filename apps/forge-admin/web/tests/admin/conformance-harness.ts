@@ -19,24 +19,12 @@ export function createCoreConformanceHarness(
 
   return {
     async list(resource, opts = {}) {
-      const hasOffset = opts.start != null || opts.limit != null;
-      const qs = buildListQueryString(
-        hasOffset
-          ? {
-              start: opts.start ?? 0,
-              limit: opts.limit ?? 10,
-              filters: opts.filters,
-              sorters: opts.sorters,
-              expand: opts.expand,
-            }
-          : {
-              page: opts.page ?? 1,
-              pageSize: opts.pageSize ?? 10,
-              filters: opts.filters,
-              sorters: opts.sorters,
-              expand: opts.expand,
-            },
-      );
+      const qs = buildListQueryString({
+        page: opts.page ?? 1,
+        pageSize: opts.pageSize ?? 10,
+        filters: opts.filters,
+        sorters: opts.sorters,
+      });
       return client.get(`/admin/${resource}${qs}`);
     },
     async getOne(resource, id) {

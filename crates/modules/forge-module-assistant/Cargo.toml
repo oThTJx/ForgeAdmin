@@ -18,7 +18,6 @@ forge-assembly = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-auth = { workspace = true, features = ["web"] }
 forge-web-axum = { workspace = true }
-forge-data = { workspace = true }
 forge-data-postgres = { workspace = true }
 forge-jobs = { workspace = true }
 forge-model = { workspace = true }
@@ -31,11 +30,11 @@ toml = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 futures-util = { workspace = true }
-base64 = "0.22"
+base64 = { workspace = true }
 hmac = "0.12"
 sha2 = "0.10"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }

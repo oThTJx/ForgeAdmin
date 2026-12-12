@@ -1,4 +1,4 @@
-﻿use forge_messaging_sms::{classify_aliyun, AliyunSmsClient, AliyunSmsConfig};
+use forge_messaging_sms::{classify_aliyun, AliyunSmsClient, AliyunSmsConfig};
 use forge_module_messaging_api::{
     SendErrorClass, VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationRequest,
@@ -191,13 +191,10 @@ async fn oversized_response_is_rejected_without_buffering_success_claim() {
 
 #[test]
 fn keyed_params_reach_aliyun() {
-    let body = AliyunSmsClient::new(
-        config("https://example.com".into()),
-        reqwest::Client::new(),
-    )
-    .unwrap()
-    .request_body_for("SMS_900", &[("code".into(), "654321".into())])
-    .unwrap();
+    let body = AliyunSmsClient::new(config("https://example.com".into()), reqwest::Client::new())
+        .unwrap()
+        .request_body_for("SMS_900", &[("code".into(), "654321".into())])
+        .unwrap();
     let outer: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(outer["TemplateCode"], "SMS_900");
     let params: Value = serde_json::from_str(

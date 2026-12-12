@@ -360,11 +360,11 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         })
         .await
         .unwrap();
-    // Pre-v2 account: permission codes straight on the account, no role row.
-    let mut legacy = user("legacy-direct", UserStatus::Active);
-    legacy.permissions = vec!["orders.access".into(), "orders.export".into()];
-    legacy.attrs.insert(SCOPE_ATTR, "dept");
-    users.upsert(legacy).await.unwrap();
+    // Account without roles: keep its direct permission codes and scope.
+    let mut direct = user("direct-grants", UserStatus::Active);
+    direct.permissions = vec!["orders.access".into(), "orders.export".into()];
+    direct.attrs.insert(SCOPE_ATTR, "dept");
+    users.upsert(direct).await.unwrap();
     // A role holder is still re-materialized next to it.
     users
         .upsert(user("holder", UserStatus::Active))
@@ -387,7 +387,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
             .unwrap(),
         1
     );
-    let kept = users.find_by_id("legacy-direct").await.unwrap().unwrap();
+    let kept = users.find_by_id("direct-grants").await.unwrap().unwrap();
     assert_eq!(
         kept.permissions,
         vec!["orders.access".to_string(), "orders.export".to_string()],

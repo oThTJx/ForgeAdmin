@@ -33,23 +33,9 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     lease_token TEXT,
     schedule_id TEXT,
     last_error TEXT,
-    last_failed_at TIMESTAMPTZ
+    last_failed_at TIMESTAMPTZ,
+    trace_context JSONB
 );
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS enqueued_by JSONB;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS locked_by TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS unique_key TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS enqueue_id TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS trace_context JSONB;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS lease_token TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS schedule_id TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS last_error TEXT;
-ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS last_failed_at TIMESTAMPTZ;
-DROP INDEX IF EXISTS forge_jobs_claim_idx;
 CREATE INDEX IF NOT EXISTS forge_jobs_claim_priority_idx
     ON forge_jobs (priority DESC, available_at, created_at)
     WHERE status = 'pending';
@@ -70,10 +56,6 @@ CREATE TABLE IF NOT EXISTS forge_jobs_dead (
     deliveries INT NOT NULL DEFAULT 0,
     enqueued_at TIMESTAMPTZ
 );
-ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_by JSONB;
-ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS trace_context JSONB;
-ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS deliveries INT NOT NULL DEFAULT 0;
-ALTER TABLE forge_jobs_dead ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ;
 "#;
 
 pub const RUNS_SCHEMA_SQL: &str = r#"
@@ -130,7 +112,7 @@ impl PgJobQueue {
     }
 
     pub async fn ensure_schema(&self) -> JobResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -728,7 +710,7 @@ impl PgJobRunStore {
     }
 
     pub async fn ensure_schema(&self) -> JobResult<()> {
-        sqlx::raw_sql(RUNS_SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(RUNS_SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-workflow"
 version.workspace = true
 edition.workspace = true
@@ -8,9 +9,7 @@ description = "Engine-neutral durable workflow runtime helpers"
 
 [dependencies]
 forge-contracts = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]

@@ -469,7 +469,7 @@ impl PaymentStore for PgPaymentStore {
             "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 \
              AND payable_id = $3 AND idempotency_key = $4"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(&attempt.tenant_id)
             .bind(&attempt.source)
             .bind(&attempt.payable_id)
@@ -491,7 +491,7 @@ impl PaymentStore for PgPaymentStore {
              AND status IN ('created', 'submitting', 'pending', 'unknown') \
              ORDER BY created_at DESC LIMIT 1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(&attempt.tenant_id)
             .bind(&attempt.source)
             .bind(&attempt.payable_id)
@@ -510,7 +510,7 @@ impl PaymentStore for PgPaymentStore {
         attempt_id: &PaymentAttemptId,
     ) -> Result<Option<PaymentAttemptRecord>, String> {
         let query = format!("{ATTEMPT_SELECT} WHERE tenant_id = $1 AND id = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(attempt_id.as_str())
             .fetch_optional(self.db.pool())
@@ -534,7 +534,7 @@ impl PaymentStore for PgPaymentStore {
         let query = format!(
             "{ATTEMPT_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(limit as i64)
             .bind(offset as i64)
@@ -559,7 +559,7 @@ impl PaymentStore for PgPaymentStore {
              AND updated_at <= to_timestamp($1) \
              ORDER BY updated_at, id LIMIT $2"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(cutoff_unix as i64)
             .bind(limit as i64)
             .fetch_all(self.db.pool())
@@ -579,7 +579,7 @@ impl PaymentStore for PgPaymentStore {
              AND expires_at <= to_timestamp($1) \
              ORDER BY expires_at, id LIMIT $2"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(cutoff_unix as i64)
             .bind(limit as i64)
             .fetch_all(self.db.pool())
@@ -594,7 +594,7 @@ impl PaymentStore for PgPaymentStore {
         out_trade_no: &str,
     ) -> Result<Option<PaymentAttemptRecord>, String> {
         let query = format!("{ATTEMPT_SELECT} WHERE tenant_id = $1 AND out_trade_no = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(out_trade_no)
             .fetch_optional(self.db.pool())
@@ -614,7 +614,7 @@ impl PaymentStore for PgPaymentStore {
             "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 \
              AND payable_id = $3 AND idempotency_key = $4"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(source)
             .bind(payable_id)
@@ -635,7 +635,7 @@ impl PaymentStore for PgPaymentStore {
             "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 AND payable_id = $3 \
              ORDER BY created_at DESC LIMIT 1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(source)
             .bind(payable_id)
@@ -742,8 +742,8 @@ impl PaymentStore for PgPaymentStore {
             tx.rollback().await.map_err(map_error)?;
             return Err("PAYMENT_STATE_CONFLICT: reconcile expected state mismatch".into());
         }
-        insert_outbox_event(&mut *tx, &settlement_event).await?;
-        insert_outbox_event(&mut *tx, &enqueue_event).await?;
+        insert_outbox_event(&mut tx, &settlement_event).await?;
+        insert_outbox_event(&mut tx, &enqueue_event).await?;
         tx.commit().await.map_err(map_error)?;
         self.get_attempt(tenant_id, &transition.attempt_id)
             .await?
@@ -790,7 +790,7 @@ impl PaymentStore for PgPaymentStore {
             return Err("PAYMENT_STATE_CONFLICT: expected submitting".into());
         }
         if let Some(event) = enqueue_event {
-            insert_outbox_event(&mut *tx, &event).await?;
+            insert_outbox_event(&mut tx, &event).await?;
         }
         tx.commit().await.map_err(map_error)?;
         self.get_attempt(tenant_id, attempt_id)
@@ -842,7 +842,7 @@ impl PaymentStore for PgPaymentStore {
         }
         let query =
             format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(notification.binding_id.as_str())
             .bind(&notification.provider_event_id)
             .fetch_one(self.db.pool())
@@ -859,7 +859,7 @@ impl PaymentStore for PgPaymentStore {
         notification_id: &PaymentNotificationId,
     ) -> Result<Option<PaymentNotificationRecord>, String> {
         let query = format!("{NOTIFICATION_SELECT} WHERE tenant_id = $1 AND id = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(notification_id.as_str())
             .fetch_optional(self.db.pool())
@@ -883,7 +883,7 @@ impl PaymentStore for PgPaymentStore {
         let query = format!(
             "{NOTIFICATION_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(limit as i64)
             .bind(offset as i64)
@@ -945,7 +945,7 @@ impl PaymentStore for PgPaymentStore {
             tx.rollback().await.map_err(map_error)?;
             let query =
                 format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
-            let row = sqlx::query(&query)
+            let row = sqlx::query(sqlx::AssertSqlSafe(query))
                 .bind(notification.binding_id.as_str())
                 .bind(&notification.provider_event_id)
                 .fetch_one(self.db.pool())
@@ -979,10 +979,10 @@ impl PaymentStore for PgPaymentStore {
             }
         }
         if let Some(event) = settlement_event {
-            insert_outbox_event(&mut *tx, &event).await?;
+            insert_outbox_event(&mut tx, &event).await?;
         }
         if let Some(event) = enqueue_event {
-            insert_outbox_event(&mut *tx, &event).await?;
+            insert_outbox_event(&mut tx, &event).await?;
         }
         tx.commit().await.map_err(map_error)?;
         Ok(CreateNotificationResult::Created(notification))
@@ -1017,10 +1017,10 @@ impl PaymentStore for PgPaymentStore {
             tx.rollback().await.map_err(map_error)?;
             return Err("PAYMENT_STATE_CONFLICT: attempt is not refundable".into());
         }
-        let existing = sqlx::query(&format!(
+        let existing = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{REFUND_SELECT} WHERE tenant_id = $1 AND attempt_id = $2 \
              AND idempotency_key = $3 LIMIT 1"
-        ))
+        )))
         .bind(&refund.tenant_id)
         .bind(refund.attempt_id.as_str())
         .bind(&refund.idempotency_key)
@@ -1097,7 +1097,7 @@ impl PaymentStore for PgPaymentStore {
         refund_id: &PaymentRefundId,
     ) -> Result<Option<PaymentRefundRecord>, String> {
         let query = format!("{REFUND_SELECT} WHERE tenant_id = $1 AND id = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(refund_id.as_str())
             .fetch_optional(self.db.pool())
@@ -1112,7 +1112,7 @@ impl PaymentStore for PgPaymentStore {
         out_refund_no: &str,
     ) -> Result<Option<PaymentRefundRecord>, String> {
         let query = format!("{REFUND_SELECT} WHERE tenant_id = $1 AND out_refund_no = $2");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(out_refund_no)
             .fetch_optional(self.db.pool())
@@ -1128,7 +1128,7 @@ impl PaymentStore for PgPaymentStore {
     ) -> Result<Vec<PaymentRefundRecord>, String> {
         let query =
             format!("{REFUND_SELECT} WHERE tenant_id = $1 AND attempt_id = $2 ORDER BY created_at");
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(attempt_id.as_str())
             .fetch_all(self.db.pool())
@@ -1152,7 +1152,7 @@ impl PaymentStore for PgPaymentStore {
         let query = format!(
             "{REFUND_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(limit as i64)
             .bind(offset as i64)
@@ -1177,7 +1177,7 @@ impl PaymentStore for PgPaymentStore {
              AND updated_at <= to_timestamp($1) \
              ORDER BY updated_at, id LIMIT $2"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(cutoff_unix as i64)
             .bind(limit as i64)
             .fetch_all(self.db.pool())
@@ -1269,7 +1269,7 @@ impl PaymentStore for PgPaymentStore {
         .await
         .map_err(map_error)?;
         if let Some(event) = enqueue_event {
-            insert_outbox_event(&mut *tx, &event).await?;
+            insert_outbox_event(&mut tx, &event).await?;
         }
         tx.commit().await.map_err(map_error)?;
         self.get_refund(&refund.tenant_id, &refund.id)
@@ -1333,7 +1333,7 @@ SELECT
              AND created_at >= to_timestamp($2) AND created_at < to_timestamp($3) \
              ORDER BY created_at, id LIMIT $4"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(from_unix as i64)
             .bind(to_unix as i64)
@@ -1356,7 +1356,7 @@ SELECT
              AND created_at >= to_timestamp($2) AND created_at < to_timestamp($3) \
              ORDER BY created_at, id LIMIT $4"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(tenant_id)
             .bind(from_unix as i64)
             .bind(to_unix as i64)

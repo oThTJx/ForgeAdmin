@@ -129,7 +129,7 @@ fn hidden_field_filter_is_rejected() {
 
 #[test]
 fn undeclared_operator_is_bad_request() {
-    // Bypass parse_refine_query: inject an operator that FieldValueParser rejects for ints.
+    // Bypass parse_list_query: inject an operator that FieldValueParser rejects for ints.
     let request = UnsecuredQueryRequest {
         resource_id: "orders".into(),
         filters: vec![FilterExpr::compare(
@@ -228,7 +228,7 @@ fn row_scope_is_attached_to_list_and_count_plans() {
 }
 
 #[test]
-fn legacy_user_query_eq_and_contains_still_secure() {
+fn user_query_eq_and_contains_are_secured() {
     let mut q = UserQuery::new("orders");
     q.filters.insert("status".into(), "open".into());
     q.like_filters.insert("title".into(), "acme".into());

@@ -62,7 +62,7 @@ export function RouteResolvePreview({ routeKey }: Props) {
       description={t("ai.sectionPreviewHint")}
       className="fa-ai-route-preview"
     >
-      <Space direction="vertical" style={{ width: "100%" }} size="middle">
+      <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         <Form
           form={form}
           layout="vertical"

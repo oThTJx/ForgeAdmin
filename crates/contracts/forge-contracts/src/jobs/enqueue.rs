@@ -64,7 +64,6 @@ impl EnqueueOptions {
         self.enqueue_id = Some(id.into());
         self
     }
-
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

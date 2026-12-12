@@ -8,15 +8,14 @@ use forge_module_integrations_api::{
 use forge_module_payment::{
     payment_member_routes, payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter,
     MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentClock,
-    PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime, PaymentRateLimits,
-    PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
+    PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime,
+    PaymentRateLimits, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
 };
 use forge_module_payment_api::{
-    AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot,
-    PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId, PaymentContext,
-    PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentOrderRequest,
-    PaymentOrderResult, PaymentPayerLink, PaymentPrincipal, PaymentScene, RawNotification,
-    VerifiedNotification,
+    AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot, PaymentAction,
+    PaymentAdapter, PaymentAttemptStatus, PaymentBindingId, PaymentContext, PaymentFuture,
+    PaymentMethodId, PaymentNotificationVerifier, PaymentOrderRequest, PaymentOrderResult,
+    PaymentPayerLink, PaymentPrincipal, PaymentScene, RawNotification, VerifiedNotification,
 };
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -413,7 +412,9 @@ async fn callback_route_returns_429_when_rate_limited() {
             Arc::new(FixedClock),
             Arc::new(SequentialIds(AtomicU64::new(20))),
         )
-        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(FixedClock))))
+        .with_rate_limiter(Arc::new(MemoryPaymentRateLimiter::new(Arc::new(
+            FixedClock,
+        ))))
         .with_rate_limits(PaymentRateLimits {
             create_per_minute: 10,
             refund_per_minute: 5,

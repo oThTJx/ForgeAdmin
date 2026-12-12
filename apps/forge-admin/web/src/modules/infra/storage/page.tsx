@@ -39,7 +39,7 @@ export default function StorageConfigPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowWrite = hasPermission(permissions, "integrations", "update");
   const canReadPolicies =

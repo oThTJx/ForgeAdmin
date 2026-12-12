@@ -2,8 +2,8 @@
 
 use forge_jobs::{
     run_id, JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext, JobOutcome,
-    JobPrincipal, JobRegistry, JobRun, JobRunListQuery, JobRunStatus, JobRunStore,
-    JobWorker, MemoryJobQueue, MemoryJobRunStore,
+    JobPrincipal, JobRegistry, JobRun, JobRunListQuery, JobRunStatus, JobRunStore, JobWorker,
+    MemoryJobQueue, MemoryJobRunStore,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -79,13 +79,9 @@ async fn worker_persists_run_for_successful_delivery() {
     let mut reg = JobRegistry::new();
     reg.register(JobDefinition::new("ok"), Arc::new(OkJob))
         .unwrap();
-    let worker = JobWorker::new(reg, queue.clone())
-        .with_run_store(runs.clone(), "worker-a".into());
+    let worker = JobWorker::new(reg, queue.clone()).with_run_store(runs.clone(), "worker-a".into());
     let principal = JobPrincipal::anonymous();
-    let env = worker
-        .enqueue(&principal, "ok", json!({}))
-        .await
-        .unwrap();
+    let env = worker.enqueue(&principal, "ok", json!({})).await.unwrap();
     let outcome = worker.run_once(&principal).await.unwrap();
     assert_eq!(outcome, JobOutcome::Succeeded);
     let run = runs
@@ -108,13 +104,9 @@ async fn worker_persists_dead_run_on_terminal_failure() {
         Arc::new(FailJob),
     )
     .unwrap();
-    let worker = JobWorker::new(reg, queue)
-        .with_run_store(runs.clone(), "worker-b".into());
+    let worker = JobWorker::new(reg, queue).with_run_store(runs.clone(), "worker-b".into());
     let principal = JobPrincipal::anonymous();
-    let env = worker
-        .enqueue(&principal, "boom", json!({}))
-        .await
-        .unwrap();
+    let env = worker.enqueue(&principal, "boom", json!({})).await.unwrap();
     let outcome = worker.run_once(&principal).await.unwrap();
     assert!(matches!(outcome, JobOutcome::DeadLettered { .. }));
     let run = runs

@@ -92,11 +92,7 @@ impl InboxStore for BoomInbox {
         Box::pin(async { Ok(0) })
     }
 
-    fn delete<'a>(
-        &'a self,
-        _recipient: &'a Recipient,
-        _ids: &'a [String],
-    ) -> InboxFuture<'a, u64> {
+    fn delete<'a>(&'a self, _recipient: &'a Recipient, _ids: &'a [String]) -> InboxFuture<'a, u64> {
         Box::pin(async { Ok(0) })
     }
 
@@ -136,7 +132,7 @@ fn harness_ok() -> NotifyHarness {
         idempotency: store.clone(),
         snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
-            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
+        template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     });
     NotifyHarness { store, svc }
@@ -159,7 +155,7 @@ fn harness_failing_inbox() -> NotifyHarness {
         idempotency: store.clone(),
         snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
-            template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
+        template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
     });
     NotifyHarness { store, svc }
@@ -201,10 +197,7 @@ async fn failed_work_releases_the_key() {
         .notify_user(&ctx(), &key, NotifyRequest::in_app("u1", "t", "b"))
         .await
         .unwrap_err();
-    assert!(
-        err.to_string().contains("boom"),
-        "unexpected err: {err}"
-    );
+    assert!(err.to_string().contains("boom"), "unexpected err: {err}");
     assert!(matches!(err, ApiError::Internal(_)));
     assert!(matches!(
         h.store.claim(SCOPE_NOTIFY, "k", "h").await.unwrap(),

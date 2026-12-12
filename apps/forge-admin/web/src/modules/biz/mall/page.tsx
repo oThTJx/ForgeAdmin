@@ -76,7 +76,7 @@ const mallOrderResource: CrudResource = {
 export default function MallOrderList() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowCancel = hasPermission(permissions, "mall.order", "cancel");
 

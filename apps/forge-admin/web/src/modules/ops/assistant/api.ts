@@ -8,7 +8,7 @@ import type {
 } from "./types";
 
 export async function listAssistantConversations(query?: {
-  limit?: number;
+  pageSize?: number;
   before?: number;
 }): Promise<AssistantConversationListResponse> {
   return adminApi.assistant.listConversations(query);

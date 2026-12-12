@@ -10,7 +10,7 @@ export function useMessagingUnreadCount(enabled = true) {
   return useQuery({
     queryKey: adminQueryKeys.messaging.unreadCount(),
     queryFn: async () => {
-      const body = await adminApi.messagingInbox({ start: 0, limit: 1 });
+      const body = await adminApi.messagingInbox({ page: 1, pageSize: 1 });
       return body.unread ?? 0;
     },
     enabled,

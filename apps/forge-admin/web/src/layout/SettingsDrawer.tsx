@@ -211,7 +211,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Drawer
       title={t("theme.title")}
-      width={compact ? "100%" : DIALOG_WIDTHS.settings}
+      size={compact ? "100%" : DIALOG_WIDTHS.settings}
       open={open}
       onClose={onClose}
       className={`fa-settings-drawer${compact ? " is-compact" : ""}`}

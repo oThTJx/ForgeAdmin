@@ -82,7 +82,7 @@ export function ListViewBar({
         placement="bottomRight"
         title={t("listViews.columns")}
         content={
-          <Space direction="vertical" size={4}>
+          <Space orientation="vertical" size={4}>
             {api.columns.map((column) => {
               const checked = api.visible.includes(column.key);
               const last = checked && api.visible.length === 1;

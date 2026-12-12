@@ -7,9 +7,7 @@ use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
-use crate::store::{
-    FileRecord, StorageState, UploadDelivery, UploadIntentPhase,
-};
+use crate::store::{FileRecord, StorageState, UploadDelivery, UploadIntentPhase};
 use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
@@ -18,9 +16,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_contracts::storage::{
-    ObjectByteStream, ObjectKey, ObjectStoreError,
-};
+use forge_contracts::storage::{ObjectByteStream, ObjectKey, ObjectStoreError};
 use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
@@ -194,11 +190,7 @@ async fn list_files(
         })
         .await
         .map_err(WebError::Internal)?;
-    let data: Vec<Value> = page_rows
-        .rows
-        .into_iter()
-        .map(|row| json!(row))
-        .collect();
+    let data: Vec<Value> = page_rows.rows.into_iter().map(|row| json!(row)).collect();
     let total = page_rows.total;
     let usage = state
         .store()
@@ -447,7 +439,12 @@ async fn complete_upload(
                 .map_err(WebError::Internal)?
                 .ok_or(WebError::NotFound)?;
             if let Some(file_id) = reloaded.file_id {
-                match state.store().get(file_id).await.map_err(WebError::Internal)? {
+                match state
+                    .store()
+                    .get(file_id)
+                    .await
+                    .map_err(WebError::Internal)?
+                {
                     Some(existing) if existing.deleted_at_unix.is_none() => {
                         return Ok(Json(json!({ "data": existing })));
                     }
@@ -611,7 +608,10 @@ async fn download_file(
         http::header::X_CONTENT_TYPE_OPTIONS,
         http::HeaderValue::from_static("nosniff"),
     );
-    headers.insert(http::header::CONTENT_DISPOSITION, attachment_disposition(&record.name));
+    headers.insert(
+        http::header::CONTENT_DISPOSITION,
+        attachment_disposition(&record.name),
+    );
     if let Ok(value) = http::HeaderValue::from_str(&etag) {
         headers.insert(http::header::ETAG, value);
     }
@@ -668,9 +668,7 @@ async fn download_file(
             if let Ok(value) = http::HeaderValue::from_str(&length.to_string()) {
                 headers.insert(http::header::CONTENT_LENGTH, value);
             }
-            if let Ok(value) =
-                http::HeaderValue::from_str(&format!("bytes {start}-{end}/{size}"))
-            {
+            if let Ok(value) = http::HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")) {
                 headers.insert(http::header::CONTENT_RANGE, value);
             }
             let body = Body::from_stream(

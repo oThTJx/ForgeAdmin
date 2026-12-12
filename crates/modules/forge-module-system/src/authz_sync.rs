@@ -216,10 +216,10 @@ pub async fn resync_menu_holders(
 /// must not be revived; re-enabling an account re-resolves through the
 /// user-update path); returns how many accounts changed.
 ///
-/// **Role-less accounts keep their legacy direct grants.** A pre-v2 account can
+/// **Accounts without roles keep their direct grants.** Such an account can
 /// carry permission codes directly on the account (`permissions`) without any
 /// role assignment. Deriving from an empty role set would silently strip them on
-/// the first upgraded boot, so such an account is left untouched (permissions
+/// the next authorization pass, so such an account is left untouched (permissions
 /// and scope stay as stored) and reported with a warning. Those grants are
 /// preserved but not menu-visible until an operator assigns a role, at which
 /// point this pass derives the authorization from the roles.
@@ -254,7 +254,7 @@ pub async fn resync_all_users(
             preserved_direct += 1;
             tracing::warn!(
                 user_id = %user_id,
-                "rbac v2 backfill: account has direct legacy permission grants and no \
+                "authorization backfill: account has direct permission grants and no \
                  role; keeping them untouched (not menu-visible until a role is assigned)"
             );
             continue;
@@ -267,7 +267,7 @@ pub async fn resync_all_users(
     if preserved_direct > 0 {
         tracing::warn!(
             count = preserved_direct,
-            "rbac v2 backfill preserved direct permission grants on role-less accounts; \
+            "authorization backfill preserved direct permission grants on role-less accounts; \
              assign a role to make them menu-visible"
         );
     }

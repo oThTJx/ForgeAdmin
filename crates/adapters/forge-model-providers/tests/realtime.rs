@@ -112,7 +112,7 @@ async fn invoke_path_is_rejected() {
         tools: vec![],
         params: Default::default(),
         provider_options: serde_json::Value::Null,
-    prompt_vars: Default::default(),
+        prompt_vars: Default::default(),
     });
     let err = adapter
         .invoke(forge_model::AdapterCall {

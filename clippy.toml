@@ -1,4 +1,4 @@
 # Keep defaults; CI uses `cargo clippy -D warnings`.
-msrv = "1.88"
+msrv = "1.98"
 # Axum-style handlers routinely take many extractors (CurrentUser, Path, Inject*, Json).
 too-many-arguments-threshold = 12

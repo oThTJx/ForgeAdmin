@@ -24,6 +24,29 @@ fn menu() -> MenuRecord {
     }
 }
 
+/// Isolated scratch schema (`search_path`) so catalog tests never race the
+/// shared-schema suites. Dropped (`CASCADE`) at the end of every test.
+async fn scratch_catalog(label: &str) -> Option<(PgDatabase, PgCatalog, String)> {
+    let base = std::env::var("FORGE_DATABASE_URL").ok()?;
+    let schema = format!("catalog_{label}_{}", uuid::Uuid::new_v4().simple());
+    let admin = PgDatabase::connect(&base).await.expect("connect");
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(admin.pool())
+        .await
+        .expect("create scratch schema");
+    let sep = if base.contains('?') { '&' } else { '?' };
+    let scoped = format!("{base}{sep}options=-csearch_path%3D{schema}");
+    let db = PgDatabase::connect(&scoped).await.expect("connect scoped");
+    let cat = PgCatalog::new(db.clone());
+    cat.ensure_schema().await.expect("scratch schema DDL");
+    Some((db, cat, schema))
+}
+
+async fn drop_scratch(db: &PgDatabase, schema: &str) {
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(db.pool())
+        .await;
+}
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_catalog_roundtrip() {
@@ -194,336 +217,6 @@ async fn pg_catalog_roundtrip() {
     cat.delete_dict_type("t-dtype".into()).await.unwrap();
     cat.delete_dict_item("t-ditem".into()).await.unwrap();
     cat.delete_param("t-param".into()).await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "requires FORGE_DATABASE_URL"]
-async fn presentation_sql_rejects_parent_cycle() {
-    let url = match std::env::var("FORGE_DATABASE_URL") {
-        Ok(u) => u,
-        Err(_) => return,
-    };
-    let db = PgDatabase::connect(&url).await.expect("connect");
-    let cat = PgCatalog::new(db.clone());
-    cat.ensure_schema().await.expect("schema");
-
-    let _ = sqlx::query("DELETE FROM forge_menus WHERE id IN ('cycle-a', 'cycle-b')")
-        .execute(db.pool())
-        .await;
-    sqlx::query(
-        "INSERT INTO forge_menus (id, parent_id, title, menu_type, sort, enabled, visible)
-         VALUES ('cycle-a', 'cycle-b', 'A', 'dir', 0, TRUE, TRUE),
-                ('cycle-b', 'cycle-a', 'B', 'dir', 1, TRUE, TRUE)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("insert cycle");
-
-    let err = cat
-        .ensure_schema()
-        .await
-        .expect_err("cycle must fail closed");
-    assert!(
-        err.contains("menu parent cycle"),
-        "unexpected ensure_schema error: {err}"
-    );
-
-    let _ = sqlx::query("DELETE FROM forge_menus WHERE id IN ('cycle-a', 'cycle-b')")
-        .execute(db.pool())
-        .await;
-}
-
-/// Isolated scratch schema (`search_path`) so migration tests never race the
-/// shared-schema suites. Dropped (`CASCADE`) at the end of every test.
-async fn scratch_catalog(label: &str) -> Option<(PgDatabase, PgCatalog, String)> {
-    let base = std::env::var("FORGE_DATABASE_URL").ok()?;
-    let schema = format!("rbac_v2_{label}_{}", uuid::Uuid::new_v4().simple());
-    let admin = PgDatabase::connect(&base).await.expect("connect");
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(admin.pool())
-        .await
-        .expect("create scratch schema");
-    let sep = if base.contains('?') { '&' } else { '?' };
-    let scoped = format!("{base}{sep}options=-csearch_path%3D{schema}");
-    let db = PgDatabase::connect(&scoped).await.expect("connect scoped");
-    let cat = PgCatalog::new(db.clone());
-    cat.ensure_schema().await.expect("scratch schema DDL");
-    Some((db, cat, schema))
-}
-
-async fn drop_scratch(db: &PgDatabase, schema: &str) {
-    let _ = sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
-        .execute(db.pool())
-        .await;
-}
-
-async fn column_exists(db: &PgDatabase, column: &str) -> bool {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
-         WHERE table_schema = current_schema()
-           AND table_name = 'forge_roles' AND column_name = $1)",
-    )
-    .bind(column)
-    .fetch_one(db.pool())
-    .await
-    .expect("information_schema probe")
-}
-
-#[tokio::test]
-#[ignore = "requires FORGE_DATABASE_URL"]
-async fn rbac_v2_migration_maps_legacy_permissions_and_is_one_shot() {
-    let Some((db, cat, schema)) = scratch_catalog("migrate").await else {
-        return;
-    };
-    sqlx::query(
-        "INSERT INTO forge_menus (id, title, menu_type, permission, sort, enabled, visible)
-         VALUES ('orders', 'Orders', 'menu', 'orders.access', 1, TRUE, TRUE),
-                ('orders.create', 'Create', 'button', 'orders.create', 2, TRUE, FALSE),
-                ('orders.export', 'Export', 'button', 'orders.export', 3, TRUE, FALSE)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed menus");
-    sqlx::query(
-        "INSERT INTO forge_roles (id, name, permissions) VALUES
-         ('legacy-star', 'Star', '[\"*\"]'::jsonb),
-         ('legacy-ops', 'Ops', '[\"orders.access\", \"orders.export\"]'::jsonb),
-         ('legacy-hq', 'HQ', '[\"orders.access\", \"orders.scope.dept\"]'::jsonb),
-         ('legacy-none', 'None', '[]'::jsonb)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed legacy roles");
-    assert!(column_exists(&db, "permissions").await);
-
-    let report = cat.migrate_rbac_v2().await.expect("migrate");
-    // `legacy-none` carries no legacy grants: the overwrite guard keeps it as-is.
-    assert_eq!(report.roles_migrated, 3);
-    assert_eq!(report.roles_preserved, 1);
-    assert!(report.permissions_column_dropped);
-    assert!(!column_exists(&db, "permissions").await);
-    // Host migration 24 index (also created by `ensure_schema`).
-    let indexed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM pg_indexes
-         WHERE schemaname = current_schema() AND indexname = 'forge_roles_menu_ids_gin')",
-    )
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
-    assert!(indexed, "forge_roles_menu_ids_gin is missing");
-
-    let star = cat.get_role("legacy-star".into()).await.unwrap().unwrap();
-    assert_eq!(
-        star.menu_ids,
-        vec![
-            "orders".to_string(),
-            "orders.create".to_string(),
-            "orders.export".to_string()
-        ]
-    );
-    assert_eq!(star.data_scope, DataScope::All);
-    assert!(star.builtin);
-    assert!(star.created_at > 0);
-
-    let ops = cat.get_role("legacy-ops".into()).await.unwrap().unwrap();
-    assert_eq!(
-        ops.menu_ids,
-        vec!["orders".to_string(), "orders.export".to_string()]
-    );
-    assert_eq!(ops.data_scope, DataScope::SelfOnly);
-    assert!(!ops.builtin);
-    assert_eq!(
-        cat.permissions_for_roles(vec!["legacy-ops".into()])
-            .await
-            .unwrap(),
-        vec!["orders.access".to_string(), "orders.export".to_string()]
-    );
-
-    let hq = cat.get_role("legacy-hq".into()).await.unwrap().unwrap();
-    assert_eq!(hq.menu_ids, vec!["orders".to_string()]);
-    assert_eq!(hq.data_scope, DataScope::DeptAndSub);
-
-    let none = cat.get_role("legacy-none".into()).await.unwrap().unwrap();
-    assert!(none.menu_ids.is_empty());
-    assert_eq!(none.data_scope, DataScope::SelfOnly);
-
-    // Second run is a no-op: the gate is the (now dropped) legacy column.
-    let again = cat.migrate_rbac_v2().await.expect("second migrate");
-    assert_eq!(again.roles_migrated, 0);
-    assert_eq!(again.roles_preserved, 0);
-    assert!(!again.permissions_column_dropped);
-
-    drop_scratch(&db, &schema).await;
-}
-
-#[tokio::test]
-#[ignore = "requires FORGE_DATABASE_URL"]
-async fn rbac_v2_migration_leaves_v2_configured_roles_untouched() {
-    let Some((db, cat, schema)) = scratch_catalog("guard").await else {
-        return;
-    };
-    sqlx::query(
-        "INSERT INTO forge_menus (id, title, menu_type, permission, sort, enabled, visible)
-         VALUES ('orders', 'Orders', 'menu', 'orders.access', 1, TRUE, TRUE),
-                ('orders.create', 'Create', 'button', 'orders.create', 2, TRUE, FALSE)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed menus");
-    // Mixed-version window: the v2 role editor already wrote grants / scope /
-    // builtin while the legacy column still exists. Every v2 write stamps
-    // `updated_at`, which is the discriminator the migration relies on.
-    sqlx::query(
-        "INSERT INTO forge_roles
-            (id, name, permissions, menu_ids, data_scope, dept_ids, builtin, created_at,
-             updated_at)
-         VALUES
-           ('v2-custom', 'Custom', '[\"orders.access\"]'::jsonb,
-            '[\"orders.create\"]'::jsonb, 'custom', '[\"d1\"]'::jsonb, FALSE, 123, 500),
-           ('v2-dept', 'Dept', '[]'::jsonb, '[]'::jsonb, 'dept', '[]'::jsonb, FALSE, 456,
-            500),
-           ('v2-star-self', 'StarSelf', '[\"*\"]'::jsonb, '[\"orders\"]'::jsonb, 'self',
-            '[]'::jsonb, FALSE, 0, 500),
-           ('v2-seeded', 'Seeded', '[\"*\"]'::jsonb, '[]'::jsonb, 'all', '[]'::jsonb, TRUE,
-            789, 500)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed v2 roles");
-
-    let report = cat.migrate_rbac_v2().await.expect("migrate");
-    assert_eq!(report.roles_migrated, 0);
-    assert_eq!(report.roles_preserved, 4);
-    assert!(report.permissions_column_dropped);
-    assert!(!column_exists(&db, "permissions").await);
-
-    let custom = cat.get_role("v2-custom".into()).await.unwrap().unwrap();
-    assert_eq!(custom.menu_ids, vec!["orders.create".to_string()]);
-    assert_eq!(custom.data_scope, DataScope::Custom);
-    assert_eq!(custom.dept_ids, vec!["d1".to_string()]);
-    assert!(!custom.builtin);
-    assert_eq!(custom.created_at, 123);
-
-    let dept = cat.get_role("v2-dept".into()).await.unwrap().unwrap();
-    assert_eq!(dept.data_scope, DataScope::Dept);
-    assert!(dept.menu_ids.is_empty());
-
-    // A v2 row that kept the default `self` scope while the legacy list survived
-    // must not be re-derived: revoked grants stay revoked and legacy `*` does not
-    // turn it into a builtin/all super-admin.
-    let star_self = cat.get_role("v2-star-self".into()).await.unwrap().unwrap();
-    assert_eq!(star_self.menu_ids, vec!["orders".to_string()]);
-    assert_eq!(star_self.data_scope, DataScope::SelfOnly);
-    assert!(!star_self.builtin, "legacy `*` must not escalate a v2 row");
-    assert!(
-        star_self.created_at > 0,
-        "creation stamp is backfilled once"
-    );
-    assert!(star_self.updated_at > 0, "the v2 stamp is kept as-is");
-
-    let seeded = cat.get_role("v2-seeded".into()).await.unwrap().unwrap();
-    assert!(seeded.builtin);
-    assert_eq!(seeded.data_scope, DataScope::All);
-    assert!(
-        seeded.menu_ids.is_empty(),
-        "seeded grants are not re-derived"
-    );
-
-    drop_scratch(&db, &schema).await;
-}
-
-#[tokio::test]
-#[ignore = "requires FORGE_DATABASE_URL"]
-async fn rbac_v2_migration_after_menu_grant_still_migrates_legacy_roles() {
-    // Upgrade ordering regression: the menu seeder (order 10) grants every
-    // non-button node to `menu_ids = '[]'` non-builtin roles **before** the
-    // rbac_v2 seeder (order 15) migrates. That maintenance grant must not stamp
-    // `updated_at`, or the migration misreads genuine legacy roles as
-    // v2-authored and preserves them (legacy `*` never becomes builtin/all,
-    // `*.scope.dept` never dept_and_sub, button-node grants are lost when the
-    // `permissions` column is dropped).
-    let Some((db, cat, schema)) = scratch_catalog("order").await else {
-        return;
-    };
-    sqlx::query(
-        "INSERT INTO forge_menus (id, title, menu_type, permission, sort, enabled, visible)
-         VALUES ('orders', 'Orders', 'menu', 'orders.access', 1, TRUE, TRUE),
-                ('orders.create', 'Create', 'button', 'orders.create', 2, TRUE, FALSE)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed menus");
-    // Genuine legacy rows: `permissions` set, grants empty, never v2-written.
-    sqlx::query(
-        "INSERT INTO forge_roles (id, name, permissions, menu_ids, builtin, created_at, updated_at)
-         VALUES
-           ('legacy-star', 'Star', '[\"*\"]'::jsonb, '[]'::jsonb, FALSE, 0, 0),
-           ('legacy-hq', 'HQ', '[\"orders.access\", \"orders.scope.dept\"]'::jsonb,
-            '[]'::jsonb, FALSE, 0, 0),
-           ('legacy-button', 'Button', '[\"orders.create\"]'::jsonb, '[]'::jsonb, FALSE, 0, 0)",
-    )
-    .execute(db.pool())
-    .await
-    .expect("seed legacy roles");
-
-    // Order 10: menu seeder maintenance grant.
-    let granted = cat
-        .grant_all_enabled_menus_to_empty_non_wildcard_roles()
-        .await
-        .expect("grant all");
-    assert_eq!(granted, 3, "every empty non-builtin role is granted");
-    for id in ["legacy-star", "legacy-hq", "legacy-button"] {
-        let role = cat.get_role(id.into()).await.unwrap().unwrap();
-        assert_eq!(
-            role.menu_ids,
-            vec!["orders".to_string()],
-            "{id}: only non-button nodes are granted"
-        );
-        assert_eq!(
-            role.updated_at, 0,
-            "{id}: the maintenance grant must not stamp the role model"
-        );
-    }
-
-    // Order 15: one-shot migration, driven by `updated_at == 0`.
-    let report = cat.migrate_rbac_v2().await.expect("migrate");
-    assert_eq!(
-        report.roles_migrated, 3,
-        "granted legacy roles are still migrated, not preserved"
-    );
-    assert_eq!(report.roles_preserved, 0);
-    assert!(report.permissions_column_dropped);
-
-    let star = cat.get_role("legacy-star".into()).await.unwrap().unwrap();
-    assert_eq!(
-        star.menu_ids,
-        vec!["orders".to_string(), "orders.create".to_string()]
-    );
-    assert_eq!(star.data_scope, DataScope::All);
-    assert!(
-        star.builtin,
-        "legacy `*` must become the builtin/wildcard role"
-    );
-
-    let hq = cat.get_role("legacy-hq".into()).await.unwrap().unwrap();
-    assert_eq!(hq.data_scope, DataScope::DeptAndSub);
-    assert!(!hq.builtin);
-
-    // The button-mapped code survives the grant-then-migrate order even though
-    // the maintenance grant skipped button nodes.
-    let button = cat.get_role("legacy-button".into()).await.unwrap().unwrap();
-    assert_eq!(
-        button.menu_ids,
-        vec!["orders".to_string(), "orders.create".to_string()]
-    );
-    assert_eq!(
-        cat.permissions_for_roles(vec!["legacy-button".into()])
-            .await
-            .unwrap(),
-        vec!["orders.access".to_string(), "orders.create".to_string()]
-    );
-
-    drop_scratch(&db, &schema).await;
 }
 
 #[tokio::test]

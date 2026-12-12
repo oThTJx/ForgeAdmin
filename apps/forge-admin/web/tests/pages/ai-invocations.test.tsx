@@ -41,7 +41,6 @@ const sample: AiInvocationView = {
     {
       index: 0,
       deployment_id: "gpt4",
-      provider: "openai",
       status: "ok",
       latency_ms: 120,
       error_message: "redacted timeout",
@@ -71,30 +70,20 @@ describe("AI usage helpers", () => {
     const a = adminQueryKeys.ai.invocations({
       route: "a",
       tenant_id: "t",
-      operation: "chat",
-      provider: "openai",
-      deployment_id: "m1",
       status: "ok",
-      outcome_unknown: true,
       from: "2026-01-01",
       to: "2026-01-31",
-      limit: 20,
-      offset: 0,
-      sort: "created_at_desc",
+      page: 1,
+      pageSize: 20,
     });
     const b = adminQueryKeys.ai.invocations({
       route: "b",
       tenant_id: "t",
-      operation: "chat",
-      provider: "openai",
-      deployment_id: "m1",
       status: "ok",
-      outcome_unknown: true,
       from: "2026-01-01",
       to: "2026-01-31",
-      limit: 20,
-      offset: 0,
-      sort: "created_at_desc",
+      page: 1,
+      pageSize: 20,
     });
     expect(a).not.toEqual(b);
   });
@@ -158,7 +147,7 @@ describe("AI InvocationsPage", () => {
   });
 
   it(
-    "applies filters into the query key and marks outcome unknown",
+    "applies supported filters into the query key",
     async () => {
       wrap(<InvocationsPage />);
       await screen.findByText("inv_1");
@@ -170,15 +159,6 @@ describe("AI InvocationsPage", () => {
       fireEvent.change(screen.getByTestId("filter-tenant"), {
         target: { value: "t1" },
       });
-      fireEvent.change(screen.getByTestId("filter-operation"), {
-        target: { value: "chat" },
-      });
-      fireEvent.change(screen.getByTestId("filter-provider"), {
-        target: { value: "openai" },
-      });
-      fireEvent.change(screen.getByTestId("filter-deployment"), {
-        target: { value: "gpt4" },
-      });
       fireEvent.change(screen.getByTestId("filter-status"), {
         target: { value: "ok" },
       });
@@ -188,15 +168,14 @@ describe("AI InvocationsPage", () => {
       fireEvent.change(screen.getByTestId("filter-to"), {
         target: { value: "2026-12-09" },
       });
-      fireEvent.click(screen.getByTestId("filter-outcome-unknown"));
       fireEvent.click(screen.getByRole("button", { name: /^Apply$/i }));
 
       await waitFor(() => {
         const keyText = screen.getByTestId("invocation-filter-key").textContent ?? "";
         expect(keyText).toContain("support.reply");
         expect(keyText).toContain("t1");
-        expect(keyText).toContain("openai");
-        expect(keyText).toContain("outcome_unknown");
+        expect(keyText).toContain("2026-12-01");
+        expect(keyText).toContain("2026-12-09");
       });
       expect(screen.queryByText(/sk-/i)).toBeNull();
     },

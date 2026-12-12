@@ -51,8 +51,8 @@ export default function AuditPage() {
       () =>
         adminApi.audit({
           ...appliedFilters,
-          limit: pageSize,
-          offset: (page - 1) * pageSize,
+          page,
+          pageSize,
         }),
       [appliedFilters, page, pageSize],
     ),

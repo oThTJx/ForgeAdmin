@@ -37,7 +37,7 @@ export function NotificationBell() {
 
   const inboxQuery = useQuery({
     queryKey: adminQueryKeys.messaging.inbox(INBOX_LIMIT),
-    queryFn: () => adminApi.messagingInbox({ limit: INBOX_LIMIT }),
+    queryFn: () => adminApi.messagingInbox({ page: 1, pageSize: INBOX_LIMIT }),
     ...queryPolicy.live,
     refetchInterval: 60_000,
   });
@@ -185,10 +185,10 @@ export function NotificationBell() {
           placement="bottom"
           open={open}
           onClose={() => openPanel(false)}
-          height="auto"
+          size="auto"
           className="fa-notifications-drawer fa-sheet-drawer"
           rootClassName="fa-notifications-drawer fa-sheet-drawer"
-          destroyOnClose={false}
+          destroyOnHidden={false}
         >
           {content}
         </Drawer>

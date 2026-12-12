@@ -291,7 +291,7 @@ export default function PromptsPage() {
         title={t("ai.addPrompt")}
         open={open}
         onClose={() => setOpen(false)}
-        width={DIALOG_WIDTHS.formDrawer}
+        size={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
@@ -318,11 +318,11 @@ export default function PromptsPage() {
           setDetail(null);
           setActiveVersionId(null);
         }}
-        width={DIALOG_WIDTHS.formDrawerWide}
+        size={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
       >
         {detail ? (
-          <Space direction="vertical" style={{ width: "100%" }} size="large">
+          <Space orientation="vertical" style={{ width: "100%" }} size="large">
             <div className="fa-ai-detail-summary">
               <div className="fa-ai-detail-stat">
                 <span>{t("ai.owner")}</span>

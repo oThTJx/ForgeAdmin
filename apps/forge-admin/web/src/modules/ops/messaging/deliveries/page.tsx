@@ -31,7 +31,7 @@ export default function MessagingDeliveriesPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const allowRetry = hasPermission(
     identity?.permissions ?? [],
     "messaging.campaign",
@@ -53,8 +53,8 @@ export default function MessagingDeliveriesPage() {
     queryKey: adminQueryKeys.messaging.campaignOptions(campaignQuery),
     queryFn: () =>
       adminApi.messagingCampaigns({
-        start: 0,
-        limit: 50,
+        page: 1,
+        pageSize: 50,
         q: campaignQuery || undefined,
       }),
     staleTime: queryPolicy.page.staleTime,
@@ -81,8 +81,8 @@ export default function MessagingDeliveriesPage() {
     useCallback(
       () =>
         adminApi.messagingDeliveries({
-          start: (page - 1) * pageSize,
-          limit: pageSize,
+          page,
+          pageSize,
           campaignId: campaignId || undefined,
           status: status || undefined,
         }),

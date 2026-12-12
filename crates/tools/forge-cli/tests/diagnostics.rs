@@ -37,7 +37,7 @@ fn authoring_codes_are_stable_and_actionable() {
             "profile",
         ),
         (
-            "projection mismatch: Admin resource_id conflict with legacy contribution",
+            "projection mismatch: Admin resource_id conflict with existing contribution",
             "crates/runtime/forge-admin-runtime",
             codes::PROJECTION_MISMATCH,
             "projection",

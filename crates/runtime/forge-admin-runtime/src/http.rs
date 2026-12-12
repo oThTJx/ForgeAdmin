@@ -1,4 +1,4 @@
-//! HTTP CRUD mount compatible with Refine simple-rest (`data` envelope).
+//! Canonical Admin CRUD routes with the stable `data` envelope.
 
 use crate::audit::AuditFilter;
 use crate::error::AdminError;
@@ -60,7 +60,7 @@ fn bytes_response(status: StatusCode, headers: HeaderMap, body: Vec<u8>) -> Resp
     response
 }
 
-/// Mount Refine-compatible REST routes under `prefix` (e.g. `/admin/notes`).
+/// Mount canonical REST list/CRUD routes under `prefix` (e.g. `/admin/notes`).
 ///
 /// Apply `.with_state(admin)` on the host after [`AdminRuntime`] is constructed.
 pub fn mount_resource_crud<P>(
@@ -106,7 +106,7 @@ where
                         let page = admin
                             .list_request(
                                 &principal(&user),
-                                crate::parse_refine_query(&rid, &params)
+                                crate::parse_list_query(&rid, &params)
                                     .map_err(|e| WebError::BadRequest(e.to_string()))?,
                             )
                             .await
@@ -443,22 +443,22 @@ where
             get(
                 |user: CurrentUser,
                  State(admin): State<SharedAdmin<P>>,
-                 Query(q): Query<AuditQuery>| async move {
-                    let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
-                    let offset = q.offset.unwrap_or(0).min(10_000) as usize;
+                 Query(params): Query<std::collections::BTreeMap<String, String>>| async move {
+                    let page = crate::parse_page_request(&params, 50, 500)
+                        .map_err(|error| WebError::BadRequest(error.to_string()))?;
                     let filter = AuditFilter {
-                        resource_id: q.resource_id,
-                        record_id: q.record_id,
-                        action: q.action,
-                        actor_user_id: q.actor_user_id,
+                        resource_id: params.get("resource_id").cloned(),
+                        record_id: params.get("record_id").cloned(),
+                        action: params.get("action").cloned(),
+                        actor_user_id: params.get("actor_user_id").cloned(),
                         ..AuditFilter::default()
                     };
                     let (rows, total) = admin
                         .list_audit_authorized_page_filtered(
                             &principal(&user),
                             filter,
-                            offset,
-                            limit,
+                            page.offset() as usize,
+                            page.page_size as usize,
                             500,
                         )
                         .await
@@ -467,8 +467,8 @@ where
                     Ok::<_, WebError>(Json(json!({
                         "data": data,
                         "total": total,
-                        "offset": offset,
-                        "limit": limit,
+                        "page": page.page,
+                        "pageSize": page.page_size,
                     })))
                 },
             ),
@@ -535,22 +535,6 @@ struct AccessQuery {
 }
 
 #[derive(Debug, Deserialize)]
-struct AuditQuery {
-    #[serde(default, deserialize_with = "deserialize_opt_u64")]
-    limit: Option<u64>,
-    #[serde(default, deserialize_with = "deserialize_opt_u64")]
-    offset: Option<u64>,
-    #[serde(default)]
-    resource_id: Option<String>,
-    #[serde(default)]
-    record_id: Option<String>,
-    #[serde(default)]
-    action: Option<String>,
-    #[serde(default)]
-    actor_user_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 struct AuditExportQuery {
     #[serde(default)]
     format: Option<String>,
@@ -564,35 +548,11 @@ struct AuditExportQuery {
     actor_user_id: Option<String>,
 }
 
-fn deserialize_opt_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    match value {
-        None | Some(serde_json::Value::Null) => Ok(None),
-        Some(serde_json::Value::Number(n)) => n
-            .as_u64()
-            .ok_or_else(|| serde::de::Error::custom("limit out of range"))
-            .map(Some),
-        Some(serde_json::Value::String(s)) => {
-            if s.is_empty() {
-                Ok(None)
-            } else {
-                s.parse::<u64>()
-                    .map(Some)
-                    .map_err(|_| serde::de::Error::custom("invalid limit"))
-            }
-        }
-        Some(_) => Err(serde::de::Error::custom("invalid limit")),
-    }
-}
-
 fn user_query_from_params(
     resource_id: String,
     params: &std::collections::BTreeMap<String, String>,
 ) -> Result<UserQuery, WebError> {
-    crate::parse_refine_query(&resource_id, params)
+    crate::parse_list_query(&resource_id, params)
         .map(|req| req.into_user_query())
         .map_err(|e| WebError::BadRequest(e.to_string()))
 }

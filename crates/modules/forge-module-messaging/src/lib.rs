@@ -21,53 +21,51 @@ pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
     CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
-    SCHEMA_SQL, SCHEMA_SQL_V11, SCHEMA_SQL_V2, SCHEMA_SQL_V4, SCHEMA_SQL_V5, SCHEMA_SQL_V9,
 };
 pub use idempotency::{
     payload_hash_json, ClaimOutcome, IdempotencyStore, MemoryIdempotencyStore, JOB_IDEMPOTENCY_GC,
-    SCHEMA_SQL_V6, SCHEMA_SQL_V7, SCOPE_CAMPAIGN, SCOPE_NOTIFY,
+    SCOPE_CAMPAIGN, SCOPE_NOTIFY,
 };
 // JOB_IDEMPOTENCY_GC is also re-exported for host schedule wiring.
 pub use channels::{
-    mask_address, mask_delivery_address, mask_error, AttrRecipientDirectory,
-    DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport, KindDispatchDirectory,
-    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, RateLimitedEmailTransport,
-    SharedRecipients,
-};
-pub use member_routes::{
-    member_routes as messaging_member_routes, MessagingMemberState, SharedPreferences,
+    mask_address, mask_delivery_address, mask_error, AttrRecipientDirectory, DisabledSmsTransport,
+    EmptyRecipientDirectory, FailEmailTransport, KindDispatchDirectory, LogEmailTransport,
+    LogSmsTransport, MapRecipientDirectory, RateLimitedEmailTransport, SharedRecipients,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{
     InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
 };
+pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
+pub use member_routes::{
+    member_routes as messaging_member_routes, MessagingMemberState, SharedPreferences,
+};
+pub use preferences::{
+    validate_preference_set, MemoryPreferenceStore, PreferenceRecord, PreferenceStore,
+};
 pub use publisher::{
     delivery_scope_key, deterministic_delivery_id, deterministic_inbox_id, MessagingService,
     MessagingServiceDeps, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
 };
-pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
-pub use templates::{
-    campaign_email_payload, campaign_email_payload_async, rendered_email_json, rendered_sms_json,
-    require_sms_mapping, schema_sql_v10, seed_templates, sms_delivery_params, validate_template,
-    MemoryTemplateStore, TemplateService, TemplateStore, SCHEMA_SQL_V8,
-};
 pub use routes::{
-    protected_routes as messaging_protected_routes, public_route_catalog as messaging_public_route_catalog,
+    protected_routes as messaging_protected_routes,
+    public_route_catalog as messaging_public_route_catalog,
     public_routes as messaging_public_routes, require_audience_scope, MessagingHttpState,
     MessagingPublicState, SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
     TestSendLimiter,
 };
 pub use suppress::{
-    new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
+    new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore,
 };
-pub use preferences::{
-    validate_preference_set, MemoryPreferenceStore, PreferenceRecord, PreferenceStore,
-    SCHEMA_SQL_V13,
+pub use templates::{
+    campaign_email_payload, campaign_email_payload_async, rendered_email_json, rendered_sms_json,
+    require_sms_mapping, seed_templates, sms_delivery_params, template_seed_sql, validate_template,
+    MemoryTemplateStore, TemplateService, TemplateStore,
 };
 pub use unsubscribe::{
     marketing_sms_window_open, next_marketing_sms_open, Decision, MemoryOptoutStore,
-    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner, SCHEMA_SQL_V12,
+    MessagingPolicy, OptoutStore, UnsubscribeClaims, UnsubscribeSigner,
 };
 
 #[cfg(feature = "postgres")]
@@ -77,11 +75,11 @@ pub use idempotency::PgIdempotencyStore;
 #[cfg(feature = "postgres")]
 pub use inbox::PgInboxStore;
 #[cfg(feature = "postgres")]
+pub use preferences::PgPreferenceStore;
+#[cfg(feature = "postgres")]
 pub use suppress::PgSuppressionStore;
 #[cfg(feature = "postgres")]
 pub use templates::PgTemplateStore;
-#[cfg(feature = "postgres")]
-pub use preferences::PgPreferenceStore;
 #[cfg(feature = "postgres")]
 pub use unsubscribe::PgOptoutStore;
 
@@ -185,22 +183,12 @@ pub struct TemplateStoreSlot(pub Arc<dyn TemplateStore>);
 #[derive(Clone)]
 pub struct JobQueueSlot(pub Option<Arc<dyn forge_jobs::JobQueue>>);
 
+const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        MigrationFragment::new(1, "messaging-campaigns-deliveries", SCHEMA_SQL),
-        MigrationFragment::new(2, "messaging-campaign-idempotency", SCHEMA_SQL_V2),
-        MigrationFragment::new(3, "messaging-suppressions", SCHEMA_SQL_V3),
-        MigrationFragment::new(4, "messaging-campaign-category-retry", SCHEMA_SQL_V4),
-        MigrationFragment::new(5, "messaging-delivery-pipeline", SCHEMA_SQL_V5),
-        MigrationFragment::new(6, "messaging-idempotency-optouts", SCHEMA_SQL_V6),
-        MigrationFragment::new(7, "messaging-idempotency-backfill", SCHEMA_SQL_V7),
-        MigrationFragment::new(8, "messaging-templates", SCHEMA_SQL_V8),
-        MigrationFragment::new(9, "messaging-campaign-sms-mapping", SCHEMA_SQL_V9),
-        MigrationFragment::new(10, "messaging-templates-bootstrap", schema_sql_v10()),
-        MigrationFragment::new(11, "messaging-recipient-kind", SCHEMA_SQL_V11),
-        MigrationFragment::new(12, "messaging-optouts-recipient-kind", SCHEMA_SQL_V12),
-        MigrationFragment::new(13, "messaging-preferences", SCHEMA_SQL_V13),
-    ]
+    let mut sql = SCHEMA_BASELINE.to_string();
+    sql.push_str(&template_seed_sql());
+    vec![MigrationFragment::new(1, "schema-baseline", sql)]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -459,7 +447,12 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("status").read_only())
         .field(AdminFieldSpec::text("error").read_only())
         .field(AdminFieldSpec::int("attempts").read_only());
-    vec![inbox, campaigns, deliveries, templates_resource_definition()]
+    vec![
+        inbox,
+        campaigns,
+        deliveries,
+        templates_resource_definition(),
+    ]
 }
 
 pub fn build_templates_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {

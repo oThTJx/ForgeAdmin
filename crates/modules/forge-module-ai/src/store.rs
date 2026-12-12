@@ -52,7 +52,7 @@ impl ControlPlaneStore {
     }
 
     pub async fn ensure_schema(&self) -> StoreResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(map_db)?;
@@ -1230,7 +1230,7 @@ impl ControlPlaneStore {
         );
         let from_ms = from_day.and_then(parse_day_start_ms);
         let to_ms = to_day.and_then(parse_day_end_ms);
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(route)
             .bind(tenant_id)
             .bind(from_ms)

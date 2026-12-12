@@ -1,10 +1,10 @@
 //! Product-level HTTP handlers: health, readiness, metrics, OpenAPI, Swagger UI.
 
+use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
 use axum::Json;
 use forge_data_postgres::PgDatabase;
 use forge_web_axum::Metrics;
-use serde::Deserialize;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -24,13 +24,22 @@ pub struct ReadyDeps {
 #[derive(Clone)]
 pub struct MetricsDoc {
     pub metrics: Arc<Metrics>,
-    /// When set, `/metrics?token=...` must match (scrape config carries it).
+    /// When set, `/metrics` requires `Authorization: Bearer <token>`.
     pub token: Option<String>,
 }
 
-#[derive(Deserialize)]
-pub struct MetricsQuery {
-    pub token: Option<String>,
+/// Read the bearer credential without accepting a query-string token (secrets
+/// in URLs leak through proxy and access logs).
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())?;
+    let (scheme, token) = raw.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let token = token.trim();
+    (!token.is_empty()).then_some(token)
 }
 
 pub async fn health() -> Json<serde_json::Value> {
@@ -43,14 +52,13 @@ const DOCS_HTML: &str = r##"<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Forge Admin API</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+  <style>body{font:16px/1.5 system-ui,sans-serif;max-width:48rem;margin:4rem auto;padding:0 1rem}code{background:#f3f3f3;padding:.15rem .35rem;border-radius:4px}</style>
 </head>
 <body>
-  <div id="swagger-ui"></div>
-  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script>
-    window.ui = SwaggerUIBundle({ url: "/openapi.json", dom_id: "#swagger-ui" });
-  </script>
+  <h1>Forge Admin API</h1>
+  <p>The OpenAPI document is served at <a href="/openapi.json"><code>/openapi.json</code></a>.</p>
+  <p>Import it into your OpenAPI viewer. This page loads no third-party assets so
+  the Admin origin keeps a strict Content-Security-Policy.</p>
 </body>
 </html>"##;
 

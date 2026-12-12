@@ -74,6 +74,11 @@ impl OriginPolicy {
 
 fn normalize_origin(raw: &str) -> WebResult<String> {
     let trimmed = raw.trim();
+    if trimmed.contains('?') || trimmed.contains('#') {
+        return Err(WebError::BadRequest(format!(
+            "origin must not include a query or fragment: {raw}"
+        )));
+    }
     let uri: Uri = trimmed
         .parse()
         .map_err(|_| WebError::BadRequest(format!("invalid origin: {raw}")))?;
@@ -83,13 +88,15 @@ fn normalize_origin(raw: &str) -> WebResult<String> {
     let authority = uri
         .authority()
         .ok_or_else(|| WebError::BadRequest(format!("origin missing authority: {raw}")))?;
-    if uri.path() != "/" && !uri.path().is_empty() && uri.path() != "" {
-        // Absolute origins must not carry a path besides empty/"/".
-        if uri.path() != "/" {
-            return Err(WebError::BadRequest(format!(
-                "origin must not include a path: {raw}"
-            )));
-        }
+    if authority.as_str().contains('@') {
+        return Err(WebError::BadRequest(format!(
+            "origin must not contain userinfo: {raw}"
+        )));
+    }
+    if uri.path() != "/" && !uri.path().is_empty() {
+        return Err(WebError::BadRequest(format!(
+            "origin must not include a path: {raw}"
+        )));
     }
     Ok(format!(
         "{}://{}",

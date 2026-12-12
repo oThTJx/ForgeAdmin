@@ -1290,15 +1290,15 @@ async fn conversation_history_is_replayed_on_second_turn() {
     let second = &requests[1];
     let texts: Vec<_> = second.messages.iter().map(|m| m.content.as_str()).collect();
     assert!(
-        texts.iter().any(|t| *t == "first-user"),
+        texts.contains(&"first-user"),
         "second turn must see first user message: {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| *t == "first-reply"),
+        texts.contains(&"first-reply"),
         "second turn must see first assistant reply: {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| *t == "second-user"),
+        texts.contains(&"second-user"),
         "second turn must include current user message: {texts:?}"
     );
 }

@@ -1,9 +1,9 @@
 //! Default log / disabled channel transports (SMTP lives in `forge-messaging-smtp`).
 
 use forge_module_messaging_api::{
-  normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
-  Recipient, RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass,
-  SendFuture, SenderInfo, SmsMessage, SmsTransport,
+    normalize_address, ApiError, Channel, DeliveryReceipt, EmailMessage, EmailTransport, MsgFuture,
+    Recipient, RecipientContact, RecipientDirectory, RecipientKind, SendError, SendErrorClass,
+    SendFuture, SenderInfo, SmsMessage, SmsTransport,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -42,7 +42,6 @@ impl FailEmailTransport {
             message: message.into(),
         }
     }
-
 }
 
 /// Failing email driver that carries `retry_after` for rate-limit tests.
@@ -82,10 +81,7 @@ impl SmsTransport for LogSmsTransport {
         SenderInfo::unavailable("log", "SMS is not configured")
     }
 
-    fn send_message<'a>(
-        &'a self,
-        message: &'a SmsMessage,
-    ) -> SendFuture<'a, DeliveryReceipt> {
+    fn send_message<'a>(&'a self, message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
             tracing::info!(
                 channel = "sms",
@@ -122,10 +118,7 @@ impl SmsTransport for DisabledSmsTransport {
         SenderInfo::unavailable("disabled", self.reason.clone())
     }
 
-    fn send_message<'a>(
-        &'a self,
-        _message: &'a SmsMessage,
-    ) -> SendFuture<'a, DeliveryReceipt> {
+    fn send_message<'a>(&'a self, _message: &'a SmsMessage) -> SendFuture<'a, DeliveryReceipt> {
         Box::pin(async move {
             Err(SendError::new(
                 SendErrorClass::Disabled,
@@ -140,11 +133,7 @@ pub fn mask_address(channel: Channel, address: &str) -> String {
     match channel {
         Channel::InApp => "[in-app]".into(),
         Channel::Email => match address.split_once('@') {
-            Some((user, domain)) => format!(
-                "{}***@{}",
-                user.chars().next().unwrap_or('*'),
-                domain
-            ),
+            Some((user, domain)) => format!("{}***@{}", user.chars().next().unwrap_or('*'), domain),
             None => "***".into(),
         },
         Channel::Sms => {
@@ -236,10 +225,7 @@ pub struct KindDispatchDirectory {
 }
 
 impl KindDispatchDirectory {
-    pub fn new(
-        operator: Arc<dyn RecipientDirectory>,
-        member: Arc<dyn RecipientDirectory>,
-    ) -> Self {
+    pub fn new(operator: Arc<dyn RecipientDirectory>, member: Arc<dyn RecipientDirectory>) -> Self {
         Self { operator, member }
     }
 
@@ -257,7 +243,7 @@ impl KindDispatchDirectory {
 
 impl RecipientDirectory for KindDispatchDirectory {
     fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
-        // Legacy callers (operator campaigns) keep using the operator directory.
+        // Operator campaigns keep using the operator directory.
         self.operator.lookup(user_id)
     }
 

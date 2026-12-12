@@ -216,11 +216,3 @@ pub fn workspace_catalog_json() -> CliResult<String> {
     let doc = build_inspect_document("workspace", "admin", &rows, &seams, &catalog, Vec::new())?;
     render_document(&doc)
 }
-
-/// Legacy capability-only render (kept for callers that need raw catalog inspect).
-pub fn render_catalog(catalog: &CapabilityCatalog) -> CliResult<String> {
-    let bytes = catalog
-        .to_inspect_json()
-        .map_err(|e| CliError::Operational(format!("inspect serialize: {e}")))?;
-    String::from_utf8(bytes).map_err(|e| CliError::Operational(format!("inspect utf8: {e}")))
-}

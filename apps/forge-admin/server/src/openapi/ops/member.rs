@@ -102,6 +102,80 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/member/messages",
+            public_op(
+                "listMemberMessages",
+                "List the signed-in member's message-center inbox",
+                "member-messaging",
+            )
+            .query_param("pagination[page]", "1-based page number")
+            .query_param("pagination[pageSize]", "Page size (bounded)")
+            .query_param("category", "Optional category filter")
+            .query_param("q", "Optional keyword search")
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/messages/{id}",
+            public_op(
+                "getMemberMessage",
+                "Read one message-center message",
+                "member-messaging",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/messages/read",
+            public_op(
+                "markMemberMessagesRead",
+                "Mark selected messages as read",
+                "member-messaging",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/messages/read-all",
+            public_op(
+                "markAllMemberMessagesRead",
+                "Mark every visible message as read",
+                "member-messaging",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/messages/unread-count",
+            public_op(
+                "memberMessageUnreadCount",
+                "Read the member message-center unread total",
+                "member-messaging",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/messaging/preferences",
+            public_op(
+                "getMemberMessagingPreferences",
+                "Read member channel preferences",
+                "member-messaging",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/member/messaging/preferences",
+            public_op(
+                "putMemberMessagingPreference",
+                "Update one member channel preference",
+                "member-messaging",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/members",
             protected("listMembers", "List members", "member", "member.read")
                 .json_response("200", "ListEnvelope"),

@@ -27,8 +27,8 @@ type MemberRow = {
 };
 
 type MemberListInput = {
-  start: number;
-  limit: number;
+  page: number;
+  pageSize: number;
   q?: string;
   status?: string;
 };
@@ -36,7 +36,7 @@ type MemberListInput = {
 export default function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const canUpdate = hasPermission(identity?.permissions ?? [], "member", "update");
   const actionRef = useRef<ActionType>(null);
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
@@ -63,8 +63,8 @@ export default function MembersPage() {
   const listViews = useListViews("member.users", viewColumns, { remote: false });
   const selectMemberInput = useCallback(
     (params: Record<string, unknown>): MemberListInput => {
-      const current = Number(params.current ?? 1);
-      const limit = Number(params.pageSize ?? 20);
+      const page = Number(params.current ?? 1);
+      const pageSize = Number(params.pageSize ?? 20);
       const status =
         params.status != null && params.status !== ""
           ? String(params.status)
@@ -72,8 +72,8 @@ export default function MembersPage() {
             ? String(listViews.filters.status)
             : undefined;
       return {
-        start: (current - 1) * limit,
-        limit,
+        page,
+        pageSize,
         q: params.q ? String(params.q) : undefined,
         status,
       };
@@ -82,8 +82,8 @@ export default function MembersPage() {
   );
   const loadMemberPage = useCallback(async (input: MemberListInput) => {
     const body = await adminApi.members.list({
-      start: input.start,
-      limit: input.limit,
+      page: input.page,
+      pageSize: input.pageSize,
       q: input.q,
       filters: input.status ? { status: input.status } : undefined,
     });
@@ -154,31 +154,31 @@ export default function MembersPage() {
         title: "ID",
         dataIndex: "id",
         ellipsis: true,
-        hideInSearch: true,
+        search: false,
         hideInTable: !visible.has("id"),
       },
       {
         title: t("members.mobile"),
         dataIndex: "mobile",
-        hideInSearch: true,
+        search: false,
         hideInTable: !visible.has("mobile"),
       },
       {
         title: t("members.email"),
         dataIndex: "email",
-        hideInSearch: true,
+        search: false,
         hideInTable: !visible.has("email"),
       },
       {
         title: t("members.nickname"),
         dataIndex: "nickname",
-        hideInSearch: true,
+        search: false,
         hideInTable: !visible.has("nickname"),
       },
       {
         title: t("members.lastLogin"),
         dataIndex: "last_login_at",
-        hideInSearch: true,
+        search: false,
         hideInTable: !visible.has("last_login_at"),
         render: (_, row) => row.last_login_at || "—",
       },
@@ -252,8 +252,7 @@ export default function MembersPage() {
         request={async (params) => {
           const requestParams = params as Record<string, unknown>;
           const input = selectMemberInput(requestParams);
-          const limit = input.limit;
-          setPageSize(limit);
+          setPageSize(input.pageSize);
           try {
             if (!hasCachedMemberPage(requestParams)) setListPending(true);
             const page = await requestMemberPage(requestParams);
@@ -305,13 +304,13 @@ export default function MembersPage() {
         title={t("members.detail")}
         open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
-        width={DIALOG_WIDTHS.compactDetail}
+        size={DIALOG_WIDTHS.compactDetail}
         destroyOnHidden
       >
         {detailLoading && !detail ? (
           <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
         ) : detail ? (
-          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Space orientation="vertical" style={{ width: "100%" }} size="middle">
             <div>
               <Typography.Text type="secondary">ID</Typography.Text>
               <div>{detail.id}</div>

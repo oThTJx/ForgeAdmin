@@ -6,11 +6,12 @@ Canonical matrix for Forge platform releases. CI and
 
 | Component | Minimum | Current / CI default | Notes |
 |-----------|---------|----------------------|-------|
-| Rust | **1.88** (`rust-version`) | stable (CI) | Edition 2021; MSRV job exercises 1.88 (`home 0.5.12` floor). OpenDAL 0.57 storage adapters support the repository MSRV. |
+| Rust | **1.98** (`rust-version`) | stable (CI) | Edition 2021; CI exercises 1.98 with `--workspace --all-targets --all-features`. OpenDAL 0.60 and SQLx 0.9.1 are the current storage/database adapters. |
 | PostgreSQL | **15** | **16** (`postgres:16`) | Product host requires Postgres |
 | Redis | **7** | **7-alpine** | Session / rate-limit auxiliary |
-| Node.js | **20** | **22** (CI) | Frontend shells + Admin SDK; `package.json` engines `>=20` (local 24+ may warn upstream only; support/CI stay on 20/22) |
-| pnpm | **9** | **11.22.0** (`packageManager`) | Corepack-managed |
+| Node.js | **20.19** | **26** (current) | Frontend build + Admin SDK; Vite 8 and Vitest 5 require a modern Node runtime. |
+| pnpm | **11.22** | **11.22.0** (`packageManager`) | Corepack-managed |
+| Frontend | React 19 / Ant Design 6 / ProComponents 3 | Vite 8, Vitest 5, TypeScript 6 | `apps/forge-admin/web`; no Ant Design 5 compatibility patch |
 | Browsers | last 2 Chrome / Firefox / Edge; Safari 16+ | Playwright Chromium in e2e | No IE |
 | Temporal (optional) | Server **1.22+** | adapter-tested against SDK-compatible 1.x | Engine-neutral contracts; adapter only |
 | Langfuse (optional) | Cloud / self-host via **OTLP** | `forge-obs-langfuse` | No embedded Langfuse DB/UI |

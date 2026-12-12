@@ -45,6 +45,9 @@ pub struct RouteMountInput {
     pub api_keys: SharedApiKeys,
     /// Host tenant mode (`FORGE_TENANT_MODE=required`).
     pub tenant_scoped: bool,
+    /// Add the `Secure` attribute to session cookies.
+    pub cookie_secure: bool,
+    pub trust_forwarded: bool,
     pub saved_views: SharedSavedViews,
     pub resources: Vec<forge_admin_runtime::AdminResourceSpec>,
     pub storage: Option<SharedStorage>,
@@ -144,6 +147,8 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
         tenant_scope: Arc::new(TenantScope {
             required: input.tenant_scoped,
         }),
+        cookie_secure: input.cookie_secure,
+        trust_forwarded: input.trust_forwarded,
     }
 }
 

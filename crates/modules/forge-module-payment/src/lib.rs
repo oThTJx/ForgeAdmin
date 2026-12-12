@@ -42,9 +42,9 @@ pub use rate_limit::{MemoryPaymentRateLimiter, PaymentRateLimiter, PaymentRateLi
 pub use reconcile::{PaymentReconciler, ReconcileResult};
 pub use recovery::{PaymentRecovery, RecoveryReport};
 pub use routes_http::{
-    member_route_catalog as payment_member_route_catalog,
-    member_routes as payment_member_routes, public_route_catalog as payment_public_route_catalog,
-    public_routes as payment_public_routes, PaymentHttpState,
+    member_route_catalog as payment_member_route_catalog, member_routes as payment_member_routes,
+    public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
+    PaymentHttpState,
 };
 pub use schema::payment_migration_fragments;
 pub use service::{

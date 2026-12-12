@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-module-task"
 version.workspace = true
 edition.workspace = true
@@ -24,7 +25,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",

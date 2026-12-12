@@ -39,7 +39,7 @@ export function HeaderActions({
   const { t } = useTranslation();
   const { openTab } = useTabs();
   const { logout } = useAuth();
-  const { data: identity } = useIdentity<{ name?: string; id?: string }>();
+  const { data: identity } = useIdentity();
   const { lock, effectiveDark, update } = useThemeSettings();
   const { compact: compactHook } = useCompactLayout();
   const compact = compactProp ?? compactHook;
@@ -227,7 +227,7 @@ export function HeaderActions({
         <button type="button" className="fa-user-chip" aria-label={t("layout.profile")}>
           <Space size={8}>
             <Avatar size={28} icon={<UserOutlined aria-hidden="true" />} />
-            <span className="fa-hide-sm">{identity?.name || "user"}</span>
+            <span className="fa-hide-sm">{identity?.displayName || "user"}</span>
           </Space>
         </button>
       </Dropdown>

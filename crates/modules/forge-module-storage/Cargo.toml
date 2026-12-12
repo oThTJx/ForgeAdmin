@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-module-storage"
 version.workspace = true
 edition.workspace = true
@@ -44,7 +45,7 @@ zip = { version = "7.4.0", default-features = false, features = [
 ] }
 quick-xml = "0.39.4"
 forge-data-postgres = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",

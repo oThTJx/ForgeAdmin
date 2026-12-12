@@ -8,19 +8,6 @@ use std::sync::Mutex;
 
 pub type PreferenceFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
-/// Ledger fragment v13 — messaging_preferences.
-pub const SCHEMA_SQL_V13: &str = r#"
-CREATE TABLE IF NOT EXISTS messaging_preferences (
-  recipient_kind TEXT NOT NULL,
-  recipient_id   TEXT NOT NULL,
-  category       TEXT NOT NULL,
-  channel        TEXT NOT NULL,
-  state          TEXT NOT NULL CHECK (state IN ('allowed', 'denied')),
-  updated_at     BIGINT NOT NULL,
-  PRIMARY KEY (recipient_kind, recipient_id, category, channel)
-);
-"#;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreferenceRecord {
     pub recipient_kind: String,
@@ -32,9 +19,15 @@ pub struct PreferenceRecord {
 }
 
 /// Reject denying `security` / `system` (maps to HTTP 422 upstream).
-pub fn validate_preference_set(category: MessageCategory, state: PreferenceState) -> Result<(), String> {
+pub fn validate_preference_set(
+    category: MessageCategory,
+    state: PreferenceState,
+) -> Result<(), String> {
     if state == PreferenceState::Denied
-        && matches!(category, MessageCategory::Security | MessageCategory::System)
+        && matches!(
+            category,
+            MessageCategory::Security | MessageCategory::System
+        )
     {
         return Err("security/system preferences cannot be denied".into());
     }
@@ -144,14 +137,16 @@ impl PreferenceStore for MemoryPreferenceStore {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|((k, uid, _, _), _)| *k == kind && *uid == id)
-            .map(|((k, uid, cat, ch), (state, updated_at))| PreferenceRecord {
-                recipient_kind: k.clone(),
-                recipient_id: uid.clone(),
-                category: cat.clone(),
-                channel: ch.clone(),
-                state: *state,
-                updated_at: *updated_at,
-            })
+            .map(
+                |((k, uid, cat, ch), (state, updated_at))| PreferenceRecord {
+                    recipient_kind: k.clone(),
+                    recipient_id: uid.clone(),
+                    category: cat.clone(),
+                    channel: ch.clone(),
+                    state: *state,
+                    updated_at: *updated_at,
+                },
+            )
             .collect();
         Box::pin(async move { Ok(rows) })
     }
@@ -273,8 +268,12 @@ mod tests {
 
     #[test]
     fn validate_rejects_security_system_deny() {
-        assert!(validate_preference_set(MessageCategory::Security, PreferenceState::Denied).is_err());
+        assert!(
+            validate_preference_set(MessageCategory::Security, PreferenceState::Denied).is_err()
+        );
         assert!(validate_preference_set(MessageCategory::System, PreferenceState::Denied).is_err());
-        assert!(validate_preference_set(MessageCategory::Announce, PreferenceState::Denied).is_ok());
+        assert!(
+            validate_preference_set(MessageCategory::Announce, PreferenceState::Denied).is_ok()
+        );
     }
 }

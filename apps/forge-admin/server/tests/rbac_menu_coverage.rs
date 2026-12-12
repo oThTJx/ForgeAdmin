@@ -66,7 +66,6 @@ fn all_seeds() -> Vec<MenuSeed> {
     v.extend(forge_module_mall::contributed_menu_seeds());
     v.extend(forge_module_distribution::contributed_menu_seeds());
     v.extend(forge_module_affiliate::contributed_menu_seeds());
-    v.extend(forge_module_case_analysis::contributed_menu_seeds());
     v.extend(forge_module_ai::contributed_menu_seeds());
     v.extend(forge_module_assistant::contributed_menu_seeds(true));
     v.extend(forge_module_task::contributed_menu_seeds());

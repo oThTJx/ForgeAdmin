@@ -9,99 +9,6 @@ use crate::{EffectiveUploadPolicy, FileFormat};
 use forge_data_postgres::PgDatabase;
 use sqlx::{Postgres, QueryBuilder, Row};
 
-pub const UPLOAD_INTENTS_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
-    id TEXT PRIMARY KEY,
-    object_key TEXT NOT NULL,
-    filename TEXT NOT NULL,
-    content_type TEXT NOT NULL,
-    expected_size BIGINT NOT NULL,
-    uploaded_by TEXT NOT NULL,
-    expires_at_unix BIGINT NOT NULL,
-    completed_at_unix BIGINT
-);
-CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
-    ON forge_file_upload_intents (uploaded_by, expires_at_unix);
-"#;
-
-pub const FILE_BACKEND_IDENTITY_SQL: &str = r#"
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'local';
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable';
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'local';
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable';
-"#;
-
-pub const INTENT_CLEANUP_SQL: &str = r#"
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS cleanup_attempted_at_unix BIGINT;
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS cleanup_error TEXT;
-CREATE INDEX IF NOT EXISTS forge_file_upload_intents_cleanup_idx
-    ON forge_file_upload_intents (expires_at_unix, cleanup_attempted_at_unix)
-    WHERE completed_at_unix IS NULL;
-"#;
-
-pub const UPLOAD_INTENT_POLICY_SQL: &str = r#"
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-          FROM information_schema.columns
-         WHERE table_schema = current_schema()
-           AND table_name = 'forge_file_upload_intents'
-           AND column_name = 'policy_snapshot'
-    ) THEN
-        DELETE FROM forge_file_upload_intents;
-    END IF;
-END $$;
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS policy_snapshot JSONB NOT NULL;
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS phase TEXT NOT NULL DEFAULT 'pending';
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS upload_lease_until_unix BIGINT;
-ALTER TABLE forge_file_upload_intents
-    ADD COLUMN IF NOT EXISTS uploaded_at_unix BIGINT;
-CREATE INDEX IF NOT EXISTS forge_file_upload_intents_phase_idx
-    ON forge_file_upload_intents (phase, expires_at_unix);
-"#;
-
-pub const FILE_INSPECTION_METADATA_SQL: &str = r#"
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS format TEXT;
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS policy_key TEXT;
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS policy_revision BIGINT;
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS image_width INTEGER;
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS image_height INTEGER;
-ALTER TABLE forge_files
-    ADD COLUMN IF NOT EXISTS image_pixels BIGINT;
-"#;
-
-pub const FILE_DELIVERY_TENANT_SQL: &str = r#"
-ALTER TABLE forge_files ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
-ALTER TABLE forge_files ADD COLUMN IF NOT EXISTS deleted_at_unix BIGINT;
-CREATE INDEX IF NOT EXISTS forge_files_tenant_created_idx
-    ON forge_files (tenant_id, created_at_unix DESC)
-    WHERE deleted_at_unix IS NULL;
-CREATE INDEX IF NOT EXISTS forge_files_owner_created_idx
-    ON forge_files (uploaded_by, created_at_unix DESC)
-    WHERE deleted_at_unix IS NULL;
-ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS expected_sha256 TEXT;
-ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'default';
-ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS delivery TEXT NOT NULL DEFAULT 'api_proxy';
-ALTER TABLE forge_file_upload_intents ADD COLUMN IF NOT EXISTS file_id TEXT;
-CREATE INDEX IF NOT EXISTS forge_file_upload_intents_tenant_idx
-    ON forge_file_upload_intents (tenant_id, expires_at_unix);
-"#;
-
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
@@ -111,9 +18,26 @@ CREATE TABLE IF NOT EXISTS forge_files (
     content_type TEXT,
     sha256 TEXT NOT NULL,
     uploaded_by TEXT,
-    created_at_unix BIGINT NOT NULL
+    created_at_unix BIGINT NOT NULL,
+    storage_provider TEXT NOT NULL DEFAULT 'local',
+    storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable',
+    format TEXT,
+    policy_key TEXT,
+    policy_revision BIGINT,
+    image_width INTEGER,
+    image_height INTEGER,
+    image_pixels BIGINT,
+    tenant_id TEXT NOT NULL DEFAULT 'default',
+    deleted_at_unix BIGINT
 );
-CREATE INDEX IF NOT EXISTS forge_files_created_idx ON forge_files (created_at_unix DESC);
+CREATE INDEX IF NOT EXISTS forge_files_created_idx
+    ON forge_files (created_at_unix DESC);
+CREATE INDEX IF NOT EXISTS forge_files_tenant_created_idx
+    ON forge_files (tenant_id, created_at_unix DESC)
+    WHERE deleted_at_unix IS NULL;
+CREATE INDEX IF NOT EXISTS forge_files_owner_created_idx
+    ON forge_files (uploaded_by, created_at_unix DESC)
+    WHERE deleted_at_unix IS NULL;
 
 CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
     id TEXT PRIMARY KEY,
@@ -123,10 +47,29 @@ CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
     expected_size BIGINT NOT NULL,
     uploaded_by TEXT NOT NULL,
     expires_at_unix BIGINT NOT NULL,
-    completed_at_unix BIGINT
+    completed_at_unix BIGINT,
+    storage_provider TEXT NOT NULL DEFAULT 'local',
+    storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable',
+    cleanup_attempted_at_unix BIGINT,
+    cleanup_error TEXT,
+    policy_snapshot JSONB NOT NULL,
+    phase TEXT NOT NULL DEFAULT 'pending',
+    upload_lease_until_unix BIGINT,
+    uploaded_at_unix BIGINT,
+    expected_sha256 TEXT,
+    tenant_id TEXT NOT NULL DEFAULT 'default',
+    delivery TEXT NOT NULL DEFAULT 'api_proxy',
+    file_id TEXT
 );
 CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
     ON forge_file_upload_intents (uploaded_by, expires_at_unix);
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_cleanup_idx
+    ON forge_file_upload_intents (expires_at_unix, cleanup_attempted_at_unix)
+    WHERE completed_at_unix IS NULL;
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_phase_idx
+    ON forge_file_upload_intents (phase, expires_at_unix);
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_tenant_idx
+    ON forge_file_upload_intents (tenant_id, expires_at_unix);
 "#;
 
 fn format_to_db(format: Option<FileFormat>) -> Option<String> {
@@ -298,27 +241,7 @@ impl PgFileStore {
     }
 
     pub async fn ensure_schema(&self) -> FileResult<()> {
-        sqlx::raw_sql(SCHEMA_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(FILE_BACKEND_IDENTITY_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(INTENT_CLEANUP_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(UPLOAD_INTENT_POLICY_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(FILE_INSPECTION_METADATA_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(FILE_DELIVERY_TENANT_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -335,8 +258,12 @@ impl FileStore for PgFileStore {
                 "SELECT {SELECT_COLS} FROM forge_files WHERE deleted_at_unix IS NULL"
             ));
             if let Some(tenant_id) = query.tenant_id.as_deref() {
-                count_qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
-                list_qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
+                count_qb
+                    .push(" AND tenant_id = ")
+                    .push_bind(tenant_id.to_string());
+                list_qb
+                    .push(" AND tenant_id = ")
+                    .push_bind(tenant_id.to_string());
             }
             if let Some(owner_id) = query.owner_id.as_deref() {
                 count_qb
@@ -346,7 +273,11 @@ impl FileStore for PgFileStore {
                     .push(" AND uploaded_by = ")
                     .push_bind(owner_id.to_string());
             }
-            if let Some(search) = query.search.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            if let Some(search) = query
+                .search
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
             {
                 let pattern = format!("%{}%", escape_ilike(search));
                 count_qb
@@ -437,7 +368,7 @@ impl FileStore for PgFileStore {
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>> {
         Box::pin(async move {
             let sql = format!("SELECT {SELECT_COLS} FROM forge_files WHERE id = $1");
-            let row = sqlx::query(&sql)
+            let row = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(&id)
                 .fetch_optional(self.db.pool())
                 .await
@@ -472,11 +403,7 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn list_deleted_before(
-        &self,
-        before_unix: u64,
-        limit: u64,
-    ) -> FileFuture<'_, Vec<FileRecord>> {
+    fn list_deleted_before(&self, before_unix: u64, limit: u64) -> FileFuture<'_, Vec<FileRecord>> {
         Box::pin(async move {
             let sql = format!(
                 "SELECT {SELECT_COLS} FROM forge_files
@@ -484,7 +411,7 @@ impl FileStore for PgFileStore {
                  ORDER BY deleted_at_unix ASC, id ASC
                  LIMIT $2"
             );
-            let rows = sqlx::query(&sql)
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(before_unix as i64)
                 .bind(limit as i64)
                 .fetch_all(self.db.pool())
@@ -538,7 +465,7 @@ impl FileStore for PgFileStore {
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>> {
         Box::pin(async move {
             let sql = format!("SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1");
-            let row = sqlx::query(&sql)
+            let row = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(&id)
                 .fetch_optional(self.db.pool())
                 .await
@@ -577,7 +504,7 @@ impl FileStore for PgFileStore {
                    )
                  RETURNING {INTENT_COLS}"
             );
-            let row = sqlx::query(&sql)
+            let row = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(&id)
                 .bind(now_unix as i64)
                 .bind(lease_until_unix as i64)
@@ -702,9 +629,9 @@ impl FileStore for PgFileStore {
             .map_err(|e| e.to_string())?;
 
             if updated.rows_affected() == 0 {
-                let existing = sqlx::query(&format!(
+                let existing = sqlx::query(sqlx::AssertSqlSafe(format!(
                     "SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1"
-                ))
+                )))
                 .bind(&id)
                 .fetch_optional(&mut *tx)
                 .await
@@ -737,7 +664,8 @@ impl FileStore for PgFileStore {
             qb.push_bind(&owner_id);
             qb.push(" AND deleted_at_unix IS NULL");
             if let Some(tenant_id) = tenant_id.as_deref() {
-                qb.push(" AND tenant_id = ").push_bind(tenant_id.to_string());
+                qb.push(" AND tenant_id = ")
+                    .push_bind(tenant_id.to_string());
             }
             let (sum,): (Option<i64>,) = qb
                 .build_query_as()
@@ -775,7 +703,7 @@ impl FileStore for PgFileStore {
                  )
                  RETURNING {INTENT_COLS}"
             );
-            let rows = sqlx::query(&sql)
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(now_unix as i64)
                 .bind(now_unix as i64)
                 .bind(retry_before_unix as i64)

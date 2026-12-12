@@ -60,8 +60,16 @@ impl UrlGenerator {
     }
 
     pub fn with_base(mut self, base: &str) -> Result<Self, UrlError> {
+        if base.contains('?') || base.contains('#') {
+            return Err(UrlError::InvalidBaseUrl);
+        }
         let uri: Uri = base.parse().map_err(|_| UrlError::InvalidBaseUrl)?;
-        if uri.scheme().is_none() || uri.authority().is_none() {
+        let scheme = uri.scheme_str().ok_or(UrlError::InvalidBaseUrl)?;
+        if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+            return Err(UrlError::InvalidBaseUrl);
+        }
+        let authority = uri.authority().ok_or(UrlError::InvalidBaseUrl)?;
+        if authority.as_str().contains('@') {
             return Err(UrlError::InvalidBaseUrl);
         }
         let mut normalized = uri.to_string();
@@ -122,4 +130,26 @@ fn substitute(pattern: &str, params: &[(&str, &str)]) -> Result<String, UrlError
         out.insert(0, '/');
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod base_url_tests {
+    use super::{RouteCatalog, UrlGenerator};
+    use http::Method;
+
+    fn generator() -> UrlGenerator {
+        UrlGenerator::try_from_catalog(&RouteCatalog::new().named("health", Method::GET, "/health"))
+            .unwrap()
+    }
+
+    #[test]
+    fn base_urls_are_http_or_https_without_query_or_userinfo() {
+        assert!(generator().with_base("https://example.com/app").is_ok());
+        assert!(generator().with_base("ftp://example.com").is_err());
+        assert!(generator().with_base("https://user@example.com").is_err());
+        assert!(generator().with_base("https://example.com/?q=1").is_err());
+        assert!(generator()
+            .with_base("https://example.com/#fragment")
+            .is_err());
+    }
 }

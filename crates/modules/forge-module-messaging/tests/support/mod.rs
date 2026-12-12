@@ -2,8 +2,7 @@
 #![allow(dead_code)]
 
 use forge_module_messaging_api::{
-    DeliveryReceipt, EmailMessage, EmailTransport, SendFuture, SenderInfo, SmsMessage,
-    SmsTransport,
+    DeliveryReceipt, EmailMessage, EmailTransport, SendFuture, SenderInfo, SmsMessage, SmsTransport,
 };
 
 pub struct TestEmailTransport;

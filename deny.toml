@@ -16,19 +16,9 @@ unmaintained = "workspace"
 ignore = [
     # rsa Marvin Attack — pulled by sqlx/postgres auth stacks; 0.10 is a major bump.
     { id = "RUSTSEC-2023-0071", reason = "transitive rsa via sqlx/auth; major bump deferred" },
-    # rustls-webpki name-constraint / CRL issues — wait for aws/hyper/tonic stack bump.
-    { id = "RUSTSEC-2026-0098", reason = "transitive rustls-webpki; stack bump deferred" },
-    { id = "RUSTSEC-2026-0099", reason = "transitive rustls-webpki; stack bump deferred" },
-    { id = "RUSTSEC-2026-0104", reason = "transitive rustls-webpki; stack bump deferred" },
-    { id = "RUSTSEC-2026-0382", reason = "transitive rustls-webpki; stack bump deferred" },
     # quick-xml via calamine/xlsx path; upgrade calamine when API-stable.
     { id = "RUSTSEC-2026-0194", reason = "transitive quick-xml via spreadsheet import" },
     { id = "RUSTSEC-2026-0195", reason = "transitive quick-xml via spreadsheet import" },
-    # h2 empty DATA frames — hyper 0.14 / tonic path still on older h2.
-    { id = "RUSTSEC-2026-0258", reason = "transitive h2 via hyper0.14/tonic; dual-http stack" },
-    # rustls Debug / HelloRetryRequest — aws-smithy / hyper-rustls pins.
-    { id = "RUSTSEC-2026-0346", reason = "transitive rustls via aws-smithy/hyper-rustls" },
-    { id = "RUSTSEC-2026-0349", reason = "transitive rustls via aws-smithy/hyper-rustls" },
     # zip SUID / symlink / inflate issues — rust_xlsxwriter/calamine pin zip 7.x.
     { id = "RUSTSEC-2026-0367", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
     { id = "RUSTSEC-2026-0368", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
@@ -50,29 +40,27 @@ version = 2
 confidence-threshold = 0.8
 allow = [
     "MIT",
+    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
     "Unicode-3.0",
-    "Unicode-DFS-2016",
     "Zlib",
-    "OpenSSL",
     "CC0-1.0",
     "CDLA-Permissive-2.0",
-    "MPL-2.0",
     "0BSD",
     "BSL-1.0",
 ]
 exceptions = []
 
 [bans]
-multiple-versions = "warn"
-# Workspace path deps use `version.workspace = true` without per-crate
-# `publish = false` inheritance; cargo-deny 0.22 treats those as public and
-# rejects `allow-wildcard-paths`. Warn until crates opt into publish=false.
-wildcards = "warn"
+multiple-versions = "allow"
+# Registry dependencies must pin a version; internal `workspace = true` path
+# dependencies are allowed to stay versionless. Transitive ecosystem duplicates
+# (rsa/wxpay/opendal crypto stacks) are audited with `cargo tree -d`.
+wildcards = "deny"
 highlight = "all"
 allow-wildcard-paths = true
 deny = []

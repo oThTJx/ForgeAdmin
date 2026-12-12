@@ -88,7 +88,13 @@ async fn configured_driver_reflects_seeded_templates_and_signer() {
 
 #[test]
 fn addresses_are_masked_for_logs() {
-    assert_eq!(mask_address(Channel::Email, "member@example.com"), "m***@example.com");
-    assert_eq!(mask_address(Channel::Sms, "+8613900000000"), "+8613****0000");
+    assert_eq!(
+        mask_address(Channel::Email, "member@example.com"),
+        "m***@example.com"
+    );
+    assert_eq!(
+        mask_address(Channel::Sms, "+8613900000000"),
+        "+8613****0000"
+    );
     assert_eq!(mask_address(Channel::InApp, "u1"), "[in-app]");
 }

@@ -105,7 +105,7 @@ export default function MessagingCampaignsPage() {
   const { message, modal } = App.useApp();
   const { openTab } = useTabs();
   const queryClient = useQueryClient();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowCreate =
     hasPermission(permissions, "messaging.campaign", "create") ||
@@ -149,8 +149,8 @@ export default function MessagingCampaignsPage() {
     useCallback(
       () =>
         adminApi.messagingCampaigns({
-          start: (page - 1) * pageSize,
-          limit: pageSize,
+          page,
+          pageSize,
           status: statusFilter || undefined,
           q: keyword || undefined,
         }),
@@ -173,8 +173,8 @@ export default function MessagingCampaignsPage() {
     enabled: open && watchedChannels.includes("sms"),
     queryFn: async () => {
       const res = await adminApi.listResource(messagingTemplatesResource, {
-        start: 0,
-        limit: 200,
+        page: 1,
+        pageSize: 200,
         filters: {
           channel: "sms",
           intent: campaignIntent,
@@ -876,7 +876,7 @@ export default function MessagingCampaignsPage() {
 
       <Drawer
         open={Boolean(detail)}
-        width={DIALOG_WIDTHS.detailDrawer}
+        size={DIALOG_WIDTHS.detailDrawer}
         title={t("messaging.campaignDetailTitle")}
         onClose={() => setDetail(null)}
         footer={

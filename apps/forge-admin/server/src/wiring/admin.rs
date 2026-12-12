@@ -10,13 +10,13 @@ use forge_events::{OutboxAppenderAdapter, PgOutboxStore};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Merge capability Admin projections with legacy resource specs (legacy wins).
+/// Merge capability Admin projections with directly registered resource specs (direct specs win).
 pub fn merge_admin_projections(
     catalog: &CapabilityCatalog,
     projections: &[AdminProjection],
-    legacy: &[AdminResourceSpec],
+    existing: &[AdminResourceSpec],
 ) -> Result<ProjectAdminOutput, forge_admin_runtime::ProjectionError> {
-    project_admin(catalog, projections, legacy)
+    project_admin(catalog, projections, existing)
 }
 
 pub fn build_runtime(

@@ -49,23 +49,23 @@ function JobRunsPanel() {
   const [status, setStatus] = useState<string | undefined>();
   const [name, setName] = useState("");
   const [nameFilter, setNameFilter] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<JobRun | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const limit = 20;
+  const pageSize = 20;
   const resource = useAsyncResource(
-    ["jobs", "runs", status ?? "", nameFilter, offset],
+    ["jobs", "runs", status ?? "", nameFilter, page],
     useCallback(
       async () =>
         (
           await adminApi.jobRuns({
             status: status || undefined,
             name: nameFilter || undefined,
-            limit,
-            offset,
+            page,
+            pageSize,
           })
         ).data,
-      [status, nameFilter, offset],
+      [status, nameFilter, page],
     ),
     { total: 0, items: [] as JobRun[] },
     { onError: (text) => message.error(text) },
@@ -95,7 +95,7 @@ function JobRunsPanel() {
           value={status}
           onChange={(value) => {
             setStatus(value);
-            setOffset(0);
+            setPage(1);
           }}
           options={[
             { value: "running", label: "running" },
@@ -114,7 +114,7 @@ function JobRunsPanel() {
           onChange={(e) => setName(e.target.value)}
           onSearch={(value) => {
             setNameFilter(value.trim());
-            setOffset(0);
+            setPage(1);
           }}
         />
         <Button onClick={() => void resource.reload()}>{t("common.refresh")}</Button>
@@ -131,10 +131,10 @@ function JobRunsPanel() {
           style: { cursor: "pointer" },
         })}
         pagination={{
-          current: Math.floor(offset / limit) + 1,
-          pageSize: limit,
+          current: page,
+          pageSize,
           total: data.total,
-          onChange: (page) => setOffset((page - 1) * limit),
+          onChange: setPage,
         }}
         columns={[
           { title: t("jobs.job"), dataIndex: "name" },
@@ -215,7 +215,7 @@ function formatNextRun(unix?: number | null): string {
 export default function JobsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowEnqueue = hasPermission(permissions, "task", "enqueue");
   const allowSchedule = hasPermission(permissions, "task", "schedule");

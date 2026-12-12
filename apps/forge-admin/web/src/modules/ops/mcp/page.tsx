@@ -33,7 +33,7 @@ export default function McpPage() {
   });
   const auditQuery = useQuery({
     queryKey: adminQueryKeys.mcp.audit(),
-    queryFn: () => adminApi.mcp.audit({ limit: 50 }),
+    queryFn: () => adminApi.mcp.audit({ page: 1, pageSize: 50 }),
     ...queryPolicy.page,
   });
   const { refetch: refetchTools } = toolsQuery;
@@ -60,7 +60,7 @@ export default function McpPage() {
         </Button>
       }
     >
-      <Space direction="vertical" size="large" style={{ width: "100%" }}>
+      <Space orientation="vertical" size="large" style={{ width: "100%" }}>
         <div>
           <Typography.Title level={5}>{t("mcp.allowlist")}</Typography.Title>
           <Space wrap>

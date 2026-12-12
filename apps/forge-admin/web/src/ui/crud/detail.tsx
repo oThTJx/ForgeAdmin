@@ -85,7 +85,7 @@ export function CrudDetailDrawer({
     >
       {loading ? <Typography.Text type="secondary">{loadingLabel}</Typography.Text> : null}
       {row ? (
-        <Space direction="vertical" size={24} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={24} style={{ width: "100%" }}>
           <Descriptions bordered column={1} size="small">
             {columns
               .filter((column) => column.format !== "password")
@@ -126,7 +126,7 @@ export function CrudDetailDrawer({
                 <Timeline
                   items={audit.map((entry) => ({
                     children: (
-                      <Space direction="vertical" size={2}>
+                      <Space orientation="vertical" size={2}>
                         <span>
                           <Tag color="processing">{entry.action}</Tag>
                           {formatDateTime(entry.at, locale)}

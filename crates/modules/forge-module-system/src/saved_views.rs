@@ -107,7 +107,7 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
         }
 
         pub async fn ensure_schema(&self) -> Result<(), String> {
-            sqlx::raw_sql(SCHEMA_SQL)
+            sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
                 .execute(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;

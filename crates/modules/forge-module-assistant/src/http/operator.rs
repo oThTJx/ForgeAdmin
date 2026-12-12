@@ -15,9 +15,9 @@ use forge_assistant::{
     AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
     TurnInput,
 };
+use forge_auth::has_permission;
 use forge_auth::CurrentUser;
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
-use forge_auth::has_permission;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use futures_util::stream::unfold;
 use http::Method;
@@ -51,14 +51,6 @@ pub struct ApprovalBody {
 pub struct EventsQuery {
     #[serde(default)]
     pub after: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ListConversationsQuery {
-    #[serde(default)]
-    pub limit: Option<usize>,
-    #[serde(default)]
-    pub before: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,9 +237,11 @@ pub async fn regenerate_conversation(
 pub async fn list_conversations(
     user: CurrentUser,
     State(slot): State<AssistantRuntimeSlot>,
-    Query(q): Query<ListConversationsQuery>,
+    Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_chat(&user)?;
+    let page = forge_admin_runtime::parse_page_request(&params, 50, 100)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let state = slot
         .get()
         .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
@@ -258,12 +252,19 @@ pub async fn list_conversations(
         &state.operator.profile.tools,
     )?;
     let scope = auth.tenant.scope_key();
-    let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let before = params
+        .get("before")
+        .map(|raw| {
+            raw.parse::<u64>()
+                .map_err(|_| WebError::BadRequest("before must be an integer".into()))
+        })
+        .transpose()?;
+    let limit = page.page_size as usize;
     let items = state
         .operator
         .turns
         .store
-        .list_threads(&scope, &auth.actor_user_id, auth.audience, limit, q.before)
+        .list_threads(&scope, &auth.actor_user_id, auth.audience, limit, before)
         .await
         .map_err(map_store_err)?;
     let next_before = if items.len() == limit {
@@ -274,6 +275,7 @@ pub async fn list_conversations(
     Ok(Json(json!({
         "items": items,
         "next_before": next_before,
+        "pageSize": page.page_size,
     })))
 }
 
@@ -707,10 +709,9 @@ pub async fn list_events(
                                 st,
                             ))
                         }
-                        IdleAction::Ping => Some((
-                            Ok(Event::default().event("ping").data("{}")),
-                            st,
-                        )),
+                        IdleAction::Ping => {
+                            Some((Ok(Event::default().event("ping").data("{}")), st))
+                        }
                         IdleAction::None => {
                             tokio::time::sleep(Duration::from_millis(200)).await;
                             Some((Ok(Event::default().comment("ping")), st))

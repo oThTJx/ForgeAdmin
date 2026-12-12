@@ -58,7 +58,7 @@ export function PromptVersionEditor({
   };
 
   return (
-    <Space direction="vertical" style={{ width: "100%" }} size="large">
+    <Space orientation="vertical" style={{ width: "100%" }} size="large">
       <AiSection
         title={
           <Space size={8}>
@@ -71,7 +71,7 @@ export function PromptVersionEditor({
         }
         description={readOnly ? t("ai.promptPublishedReadonly") : t("ai.promptsHint")}
       >
-        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           {messages.map((msg, index) => (
             <div key={`${msg.role}-${index}`} className="fa-ai-prompt-editor">
               <div className="fa-ai-prompt-role">{msg.role}</div>

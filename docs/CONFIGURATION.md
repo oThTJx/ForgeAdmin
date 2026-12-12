@@ -73,14 +73,14 @@ digits. Values such as `admin123` and `password1` are explicitly rejected.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `FORGE_SESSION_TTL_SECS` | `43200` | Twelve-hour session lifetime |
+| `FORGE_SESSION_TTL_SECS` | `43200` | Twelve-hour session lifetime; malformed or zero values fail boot |
 | `FORGE_CAPTCHA` | `on` | Set `off` only for controlled automation |
 | `FORGE_COOKIE_SECURE` | auto | Auto-enables Secure when `FORGE_PUBLIC_URL` is HTTPS |
 | `FORGE_MFA_PEPPER` | required off loopback | MFA secret encryption / recovery pepper |
 | `FORGE_API_KEY_PEPPER` | required off loopback | API key HMAC pepper |
 | `FORGE_INTEGRATIONS_PEPPER` | required off loopback | Integrations vault encryption pepper |
-| `FORGE_WEBAUTHN_RP_ID` | derived | WebAuthn relying-party id |
-| `FORGE_WEBAUTHN_ORIGIN` | public URL fallback | Browser origin allowed for WebAuthn |
+| `FORGE_WEBAUTHN_RP_ID` | derived | WebAuthn relying-party id (bare hostname only) |
+| `FORGE_WEBAUTHN_ORIGIN` | public URL origin fallback | Browser origin allowed for WebAuthn (scheme + authority only; path/query/fragment rejected) |
 | `FORGE_MEMBER_CORS_ORIGINS` | same-origin only | Comma-separated C-end browser origins |
 | `FORGE_CUSTOMER_SESSION_SECRET` | required for customer assistant | At least 32 bytes for signed customer bearer tokens |
 
@@ -88,7 +88,11 @@ Peppers are cryptographic roots. Rotate them with a migration plan; changing one
 without re-encrypting dependent data can make existing enrollments or vault
 entries unreadable.
 
-## PostgreSQL, Redis, and cache
+The browser SPA authenticates with the HttpOnly `forge_session` cookie. CLI / M2M
+clients that need a bearer token must send `X-Forge-Return-Token: true` on
+`POST /auth/login`; the default response never exposes the token to page JavaScript.
+
+## PostgreSQL and Redis
 
 | Variable | Default | Notes |
 |----------|---------|-------|
@@ -97,9 +101,7 @@ entries unreadable.
 | `FORGE_DB_ACQUIRE_TIMEOUT_SECS` | adapter default | Connection acquisition timeout |
 | `FORGE_DB_IDLE_TIMEOUT_SECS` | adapter default | Idle connection timeout |
 | `FORGE_DB_MAX_LIFETIME_SECS` | adapter default | Maximum connection lifetime |
-| `FORGE_REDIS_URL` | none | Session, captcha, login lockout, and optional cache backend |
-| `FORGE_CACHE_DRIVER` | `none` | `none`, `memory`, or `redis` |
-| `FORGE_CACHE_NAMESPACE` | `forge` | Cache key namespace |
+| `FORGE_REDIS_URL` | none | Session, captcha, and login-lockout backend |
 | `FORGE_EVENT_RELAY_BATCH` | `100` | Outbox relay batch size; must be positive |
 | `FORGE_JOB_IDLE_MS` | `1000` | Worker idle delay; must be positive |
 | `FORGE_JOB_CONCURRENCY` | `1` | Concurrent in-flight jobs per worker process (1–64). Raise for I/O-bound handlers; keep `1` when handlers assume serialization |
@@ -188,7 +190,7 @@ authoritative; env values only seed the pre-apply default.
 | `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
 | `FORGE_MESSAGING_UNSUBSCRIBE_KEY` | for marketing email | HMAC key for public unsubscribe tokens; loopback may mint an ephemeral key with a warning |
 | `FORGE_PUBLIC_URL` | with unsubscribe key | Absolute HTTPS origin used to build unsubscribe links |
-| `FORGE_MESSAGING_TEST_SEND_ALLOW` | No | Comma-separated emails allowed as template test-send destinations in addition to the operator's own email |
+| `FORGE_MESSAGING_TEST_SEND_ALLOW` | No | Comma-separated emails allowed as template test-send destinations in addition to the operator's own email; invalid addresses fail boot |
 
 Off loopback, missing key or `FORGE_PUBLIC_URL` leaves the signer unset: marketing
 email capability stays off and publish rejects that channel until both are set
@@ -226,12 +228,12 @@ credentials are configured.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers |
+| `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers; `deploy/nginx-spa.conf` does so |
 | `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
 | `FORGE_TENANT_MODE` | `off` | `off` or `required`; required adds tenant row constraints from identity attrs |
 | `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.`) | Comma-separated resource ids or trailing-dot prefixes allowed without `tenant_id` when mode is `required` (boot warns) |
 | `FORGE_EXPOSE_DOCS` | loopback only | Serve `/docs` and `/openapi.json` |
-| `FORGE_METRICS_TOKEN` | required off loopback | Token checked by `GET /metrics` |
+| `FORGE_METRICS_TOKEN` | required off loopback | Required as `Authorization: Bearer <token>` on `GET /metrics` |
 
 Do not trust forwarded headers merely because the service is behind a proxy.
 Enable forwarding only when the edge overwrites client-supplied values.
@@ -243,8 +245,8 @@ Enable forwarding only when the edge overwrites client-supplied values.
 | `RUST_LOG` | `info` | `tracing` filter |
 | `FORGE_OTLP_ENDPOINT` | none | OTLP gRPC endpoint; also build with `--features otel` |
 
-Logs go to stderr by default. The metrics endpoint requires the configured token
-when it is exposed.
+Logs go to stderr by default. The metrics endpoint requires the configured bearer
+token when it is exposed.
 
 ## AI runtime
 
@@ -287,7 +289,7 @@ needs `module-assistant` **and** a Profile that enables
 | Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
-| Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |
+| Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; UI reuses the host Runs page (no duplicate menu) |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
 | OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
 

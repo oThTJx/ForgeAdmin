@@ -2,9 +2,9 @@
  * Client-side "maybe signed in" hint.
  *
  * Session cookie is HttpOnly, so the SPA cannot inspect it. Without a hint,
- * Refine `<Authenticated>` would always probe `GET /auth/me` and print a red
- * 401 on every guest visit (including `/login`). The hint lets cold guests
- * skip the probe; only browsers that previously signed in call `/auth/me`.
+ * every guest visit (including `/login`) would probe `GET /auth/me` and
+ * print a 401. The hint lets cold guests skip the probe; only browsers that
+ * previously signed in call `/auth/me`.
  */
 const KEY = "forge_authed";
 

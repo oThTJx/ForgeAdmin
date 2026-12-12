@@ -12,10 +12,7 @@ fn classify_table() {
         ),
         (error_codes::AI_RATE_LIMITED, RetryClass::CooldownKey),
         (error_codes::AI_PROVIDER_AUTH, RetryClass::RetrySameKey),
-        (
-            error_codes::AI_PROVIDER_POLICY_DENIED,
-            RetryClass::Terminal,
-        ),
+        (error_codes::AI_PROVIDER_POLICY_DENIED, RetryClass::Terminal),
         (
             error_codes::AI_DEADLINE_EXCEEDED,
             RetryClass::OutcomeUnknown,
@@ -25,10 +22,7 @@ fn classify_table() {
             RetryClass::RetryNextDeployment,
         ),
         (error_codes::AI_INVALID_REQUEST, RetryClass::Terminal),
-        (
-            error_codes::AI_OUTCOME_UNKNOWN,
-            RetryClass::OutcomeUnknown,
-        ),
+        (error_codes::AI_OUTCOME_UNKNOWN, RetryClass::OutcomeUnknown),
     ];
     for (code, expected) in cases {
         assert_eq!(classify_provider_error(code), expected, "code={code}");

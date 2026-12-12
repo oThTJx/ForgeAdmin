@@ -130,14 +130,11 @@ pub fn parse_host_ip(host: &str) -> Option<IpAddr> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Some(ip);
     }
-    parse_legacy_ipv4(host).map(IpAddr::V4)
+    parse_nonstandard_ipv4(host).map(IpAddr::V4)
 }
 
-fn parse_legacy_ipv4(host: &str) -> Option<Ipv4Addr> {
-    if let Some(rest) = host
-        .strip_prefix("0x")
-        .or_else(|| host.strip_prefix("0X"))
-    {
+fn parse_nonstandard_ipv4(host: &str) -> Option<Ipv4Addr> {
+    if let Some(rest) = host.strip_prefix("0x").or_else(|| host.strip_prefix("0X")) {
         let value = u32::from_str_radix(rest, 16).ok()?;
         return Some(Ipv4Addr::from(value));
     }
@@ -159,10 +156,7 @@ fn parse_legacy_ipv4(host: &str) -> Option<Ipv4Addr> {
 }
 
 fn parse_ipv4_octet(part: &str) -> Option<u8> {
-    if let Some(rest) = part
-        .strip_prefix("0x")
-        .or_else(|| part.strip_prefix("0X"))
-    {
+    if let Some(rest) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
         return u8::from_str_radix(rest, 16).ok();
     }
     if part.len() > 1 && part.starts_with('0') && part.chars().all(|c| c.is_ascii_digit()) {

@@ -17,15 +17,15 @@ use crate::templates::{
     sms_delivery_params, TemplateService, TemplateStore,
 };
 use crate::unsubscribe::{Decision, MessagingPolicy};
-use forge_module_messaging_api::TemplateCatalog;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
+use forge_module_messaging_api::TemplateCatalog;
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
-      MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-      Recipient, RecipientDirectory, RecipientKind, RecipientNotifyRequest, RetryOutcome,
-      SendError, SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
+    MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
+    Recipient, RecipientDirectory, RecipientKind, RecipientNotifyRequest, RetryOutcome, SendError,
+    SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -39,11 +39,7 @@ pub const MAX_SNAPSHOT_RECIPIENTS: usize = 50_000;
 const PREVIEW_SAMPLE: usize = 10;
 
 /// Scope key distinguishing operator vs member deliveries for the same id string.
-pub fn delivery_scope_key(
-    kind: RecipientKind,
-    campaign_id: &str,
-    recipient_id: &str,
-) -> String {
+pub fn delivery_scope_key(kind: RecipientKind, campaign_id: &str, recipient_id: &str) -> String {
     format!("{}\0{}\0{}", kind.as_str(), campaign_id, recipient_id)
 }
 
@@ -585,11 +581,9 @@ impl MessagingService {
         if available {
             return Ok(());
         }
-        Err(ApiError::Invalid(
-            caps.email
-                .reason
-                .unwrap_or_else(|| "email channel is not available for this intent".into()),
-        ))
+        Err(ApiError::Invalid(caps.email.reason.unwrap_or_else(|| {
+            "email channel is not available for this intent".into()
+        })))
     }
 
     fn unconfigured_sender(&self, ch: Channel) -> Option<SenderInfo> {
@@ -693,7 +687,7 @@ impl MessagingService {
             Audience::Users { ids } => ("users".into(), json!({ "ids": ids })),
             Audience::Roles { ids } => ("roles".into(), json!({ "ids": ids })),
             Audience::Depts { ids } => ("depts".into(), json!({ "ids": ids })),
-            }
+        }
     }
 
     fn build_record(
@@ -720,10 +714,7 @@ impl MessagingService {
             link: req.link.clone(),
             audience_kind,
             audience_json,
-            channels_json: json!(channels
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>()),
+            channels_json: json!(channels.iter().map(|c| c.as_str()).collect::<Vec<_>>()),
             status: status.into(),
             created_by,
             created_at_unix: now,
@@ -798,9 +789,7 @@ impl MessagingService {
                 return Ok(row);
             }
         }
-        Err(ApiError::Invalid(format!(
-            "SMS template '{key}' not found"
-        )))
+        Err(ApiError::Invalid(format!("SMS template '{key}' not found")))
     }
 
     async fn validate_campaign_sms(
@@ -866,9 +855,7 @@ impl MessagingService {
             "users" => Ok(Audience::Users { ids: ids("ids") }),
             "roles" => Ok(Audience::Roles { ids: ids("ids") }),
             "depts" => Ok(Audience::Depts { ids: ids("ids") }),
-            other => Err(ApiError::Internal(format!(
-                "unknown audience_kind {other}"
-            ))),
+            other => Err(ApiError::Internal(format!("unknown audience_kind {other}"))),
         }
     }
 
@@ -886,7 +873,11 @@ impl MessagingService {
             .collect()
     }
 
-    async fn enqueue_fanout(&self, campaign_id: &str, cursor: Option<&str>) -> Result<(), ApiError> {
+    async fn enqueue_fanout(
+        &self,
+        campaign_id: &str,
+        cursor: Option<&str>,
+    ) -> Result<(), ApiError> {
         self.enqueue_fanout_for_job(campaign_id)
             .await
             .map_err(ApiError::Internal)?;
@@ -914,10 +905,7 @@ impl MessagingService {
         } else {
             format!("fanout:{campaign_id}:after:{cursor}")
         });
-        queue
-            .enqueue(envelope)
-            .await
-            .map_err(|e| e.to_string())?;
+        queue.enqueue(envelope).await.map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -1075,14 +1063,13 @@ impl MessagingService {
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                 let address = self.resolve_address(ch, camp_kind, user_id).await?;
                 let channel = ch.as_str();
-                let delivery_id = deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
+                let delivery_id =
+                    deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
-                    self.policy.as_ref().and_then(|p| {
-                        p.signer
-                            .as_ref()
-                            .map(|s| s.unsubscribe_url(user_id, ch))
-                    })
+                    self.policy
+                        .as_ref()
+                        .and_then(|p| p.signer.as_ref().map(|s| s.unsubscribe_url(user_id, ch)))
                 } else {
                     None
                 };
@@ -1099,7 +1086,10 @@ impl MessagingService {
                         unsubscribe_url.as_deref(),
                     );
                     (
-                        rendered.subject.clone().unwrap_or_else(|| camp.title.clone()),
+                        rendered
+                            .subject
+                            .clone()
+                            .unwrap_or_else(|| camp.title.clone()),
                         rendered.text.clone(),
                         payload,
                     )
@@ -1115,9 +1105,7 @@ impl MessagingService {
                         .as_object()
                         .map(|obj| {
                             obj.iter()
-                                .filter_map(|(k, v)| {
-                                    v.as_str().map(|s| (k.clone(), s.to_string()))
-                                })
+                                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
                                 .collect()
                         })
                         .unwrap_or_default();
@@ -1136,17 +1124,10 @@ impl MessagingService {
                         }
                     }
                     let rendered = crate::render::render_template(&template, &vars)?;
-                    let params = sms_delivery_params(
-                        &mapping,
-                        &sms_params,
-                        unsubscribe_url.as_deref(),
-                    );
-                    let payload = rendered_sms_json(
-                        &mapping,
-                        &params,
-                        &rendered.text,
-                        address.as_deref(),
-                    );
+                    let params =
+                        sms_delivery_params(&mapping, &sms_params, unsubscribe_url.as_deref());
+                    let payload =
+                        rendered_sms_json(&mapping, &params, &rendered.text, address.as_deref());
                     (camp.title.clone(), rendered.text, payload)
                 } else {
                     (
@@ -1203,10 +1184,7 @@ impl MessagingService {
                         .enqueue(envelope)
                         .await
                         .map_err(|e| ApiError::Internal(e.to_string()))?;
-                } else if address
-                    .as_deref()
-                    .is_some_and(|s| !s.trim().is_empty())
-                {
+                } else if address.as_deref().is_some_and(|s| !s.trim().is_empty()) {
                     // Sync fallback when no queue is bound — reuse claim/send path.
                     self.deliver_once(&delivery_id).await?;
                 } else {
@@ -1366,7 +1344,11 @@ impl MessagingService {
                     .or_else(|| v.get("template_key"))
                     .and_then(|x| x.as_str())
             })
-            .or_else(|| campaign.as_ref().and_then(|c| c.sms_template_key.as_deref()))
+            .or_else(|| {
+                campaign
+                    .as_ref()
+                    .and_then(|c| c.sms_template_key.as_deref())
+            })
             .unwrap_or("");
         let locale = campaign
             .as_ref()
@@ -1396,15 +1378,7 @@ impl MessagingService {
             {
                 Decision::Skip(_) => {
                     self.campaigns
-                        .finish_delivery(
-                            delivery_id,
-                            "skipped",
-                            None,
-                            None,
-                            None,
-                            attempts,
-                            now,
-                        )
+                        .finish_delivery(delivery_id, "skipped", None, None, None, attempts, now)
                         .await
                         .map_err(ApiError::Internal)?;
                     return Ok(());
@@ -1687,7 +1661,6 @@ impl MessagingService {
             "stalled_fanouts": fanouts,
         }))
     }
-
 }
 
 impl MessagePublisher for MessagingService {
@@ -1708,7 +1681,10 @@ impl MessagePublisher for MessagingService {
             channels: req.channels,
         };
         let hash = Self::recipient_notify_payload_hash(&converted);
-        Box::pin(async move { self.notify_recipient_with_hash(ctx, key, converted, hash).await })
+        Box::pin(async move {
+            self.notify_recipient_with_hash(ctx, key, converted, hash)
+                .await
+        })
     }
 
     fn notify_recipient<'a>(
@@ -1740,7 +1716,7 @@ impl MessagePublisher for MessagingService {
                 .map_err(ApiError::Internal)?
             {
                 ClaimOutcome::Replay { subject_id } => {
-                    // Legacy backfill (`payload_hash=''`) skips comparison.
+                    // Rows written by the backfill (`payload_hash=''`) skip comparison.
                     return Ok(subject_id);
                 }
                 ClaimOutcome::InProgress => {
@@ -1749,9 +1725,9 @@ impl MessagePublisher for MessagingService {
                     ));
                 }
                 ClaimOutcome::Conflict => {
-                return Err(ApiError::Conflict(
-                    "Idempotency-Key already used with a different payload".into(),
-                ));
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key already used with a different payload".into(),
+                    ));
                 }
                 ClaimOutcome::New => {}
             }
@@ -1759,15 +1735,12 @@ impl MessagePublisher for MessagingService {
             let async_path = self.queue.is_some();
             let mut committed = false;
             let result = async {
-            let channels = if req.channels.is_empty() {
-                vec![Channel::InApp]
-            } else {
-                req.channels.clone()
-            };
-                let intent = req
-                    .category
-                    .unwrap_or(MessageCategory::Announce)
-                    .intent();
+                let channels = if req.channels.is_empty() {
+                    vec![Channel::InApp]
+                } else {
+                    req.channels.clone()
+                };
+                let intent = req.category.unwrap_or(MessageCategory::Announce).intent();
                 self.validate_campaign_sms(&req, &channels, intent).await?;
                 self.validate_campaign_email(&channels, intent).await?;
                 if let Some(policy) = &self.policy {
@@ -1794,55 +1767,55 @@ impl MessagePublisher for MessagingService {
                     }
                 }
 
-            let now = unix_now();
-            let created_by = ctx.identity.user_id.clone();
+                let now = unix_now();
+                let created_by = ctx.identity.user_id.clone();
                 let initial_status = if async_path { "queued" } else { "sending" };
-            let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
-                let draft = self
-                    .campaigns
-                    .get_campaign(draft_id)
-                    .await
-                    .map_err(ApiError::Internal)?
-                    .ok_or(ApiError::NotFound)?;
-                if draft.status != "draft" {
-                    return Err(ApiError::Conflict(format!(
-                        "campaign {} is {} (expected draft)",
-                        draft_id, draft.status
-                    )));
-                }
-                let updated = Self::build_record(
-                    draft.id.clone(),
-                    &req,
-                    RecipientKind::Operator,
-                    Self::audience_parts(&req.audience),
-                    initial_status,
-                    draft.created_by.clone(),
-                    draft.created_at_unix,
-                    Some(key.as_str().to_string()),
-                );
-                self.campaigns
-                    .save_campaign(updated)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                draft.id
-            } else {
-                let id = new_campaign_id();
-                let row = Self::build_record(
-                    id.clone(),
-                    &req,
-                    RecipientKind::Operator,
-                    Self::audience_parts(&req.audience),
+                let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
+                    let draft = self
+                        .campaigns
+                        .get_campaign(draft_id)
+                        .await
+                        .map_err(ApiError::Internal)?
+                        .ok_or(ApiError::NotFound)?;
+                    if draft.status != "draft" {
+                        return Err(ApiError::Conflict(format!(
+                            "campaign {} is {} (expected draft)",
+                            draft_id, draft.status
+                        )));
+                    }
+                    let updated = Self::build_record(
+                        draft.id.clone(),
+                        &req,
+                        RecipientKind::Operator,
+                        Self::audience_parts(&req.audience),
                         initial_status,
-                    created_by,
-                    now,
-                    Some(key.as_str().to_string()),
-                );
-                self.campaigns
-                    .save_campaign(row)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                id
-            };
+                        draft.created_by.clone(),
+                        draft.created_at_unix,
+                        Some(key.as_str().to_string()),
+                    );
+                    self.campaigns
+                        .save_campaign(updated)
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    draft.id
+                } else {
+                    let id = new_campaign_id();
+                    let row = Self::build_record(
+                        id.clone(),
+                        &req,
+                        RecipientKind::Operator,
+                        Self::audience_parts(&req.audience),
+                        initial_status,
+                        created_by,
+                        now,
+                        Some(key.as_str().to_string()),
+                    );
+                    self.campaigns
+                        .save_campaign(row)
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    id
+                };
 
                 // Commit before any side effect: the campaign row is durable, so a
                 // retry must replay this id instead of creating a second campaign.
@@ -1859,15 +1832,12 @@ impl MessagePublisher for MessagingService {
                     // so SMS mapping and per-recipient opt-out links stay consistent.
                     self.run_fanout_until_idle(&campaign_id).await?;
                 }
-            Ok(campaign_id)
+                Ok(campaign_id)
             }
             .await;
 
             if result.is_err() && !committed {
-                let _ = self
-                    .idempotency
-                    .release(SCOPE_CAMPAIGN, key.as_str())
-                    .await;
+                let _ = self.idempotency.release(SCOPE_CAMPAIGN, key.as_str()).await;
             }
             result
         })
@@ -1931,10 +1901,8 @@ impl MessagePublisher for MessagingService {
                     .into();
                 draft.audience_kind = kind;
                 draft.audience_json = audience_json;
-                draft.channels_json = json!(channels
-                    .iter()
-                    .map(|c| c.as_str())
-                    .collect::<Vec<_>>());
+                draft.channels_json =
+                    json!(channels.iter().map(|c| c.as_str()).collect::<Vec<_>>());
                 self.campaigns
                     .save_campaign(draft)
                     .await
@@ -2025,7 +1993,11 @@ impl MessagePublisher for MessagingService {
                 {
                     Some(address) => address,
                     None => match self
-                        .resolve_address(channel, RecipientKind::parse(&row.recipient_kind), &row.user_id)
+                        .resolve_address(
+                            channel,
+                            RecipientKind::parse(&row.recipient_kind),
+                            &row.user_id,
+                        )
                         .await?
                     {
                         Some(address) => address,
@@ -2107,7 +2079,7 @@ impl MessagePublisher for MessagingService {
                     outcome.retried += 1;
                 } else {
                     // No queue: leave pending for the next deliver_once / sweeper.
-                            outcome.retried += 1;
+                    outcome.retried += 1;
                 }
             }
             Ok(outcome)
@@ -2116,11 +2088,7 @@ impl MessagePublisher for MessagingService {
 
     fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
         Box::pin(async move {
-            let templates = self
-                .template_store
-                .list()
-                .await
-                .unwrap_or_default();
+            let templates = self.template_store.list().await.unwrap_or_default();
             let email_sender = self.email.sender();
             let sms_sender = self.sms.sender();
             let has_signer = self
@@ -2137,9 +2105,7 @@ impl MessagePublisher for MessagingService {
             let email_mkt = email_sender.configured
                 && has_signer
                 && templates.iter().any(|t| {
-                    t.enabled
-                        && t.channel == Channel::Email
-                        && t.intent == MessageIntent::Marketing
+                    t.enabled && t.channel == Channel::Email && t.intent == MessageIntent::Marketing
                 });
             let sms_tx = sms_sender.configured
                 && templates.iter().any(|t| {

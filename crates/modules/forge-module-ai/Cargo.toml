@@ -22,13 +22,11 @@ forge-auth = { workspace = true, features = ["web"] }
 forge-web-axum = { workspace = true }
 axum = { workspace = true }
 http = { workspace = true }
-uuid = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["rt-multi-thread", "macros"] }
 forge-data-postgres = { workspace = true, optional = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
     "json",
@@ -47,7 +45,7 @@ axum = { workspace = true }
 tower = { workspace = true }
 http = { workspace = true }
 forge-data-postgres = { workspace = true }
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",
 ] }

@@ -190,15 +190,18 @@ handoff_queue = "ops"
     .next()
     .unwrap();
 
-    let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
-        operator: OperatorRuntimeState {
-            turns,
-            profile,
-            invocations: None,
+    let slot = AssistantRuntimeSlot::from_ready(
+        AssistantRuntimeState {
+            operator: OperatorRuntimeState {
+                turns,
+                profile,
+                invocations: None,
+            },
+            customer: None,
+            kb: None,
         },
-        customer: None,
-        kb: None,
-    });
+        None,
+    );
 
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
@@ -311,10 +314,10 @@ async fn start_turn_returns_run_and_old_chat_absent() {
 #[tokio::test]
 async fn conversation_routes_list_rename_delete_and_run_summary() {
     let store = Arc::new(MemoryAssistantAgentStore::new());
-    let (addr, sid, _hits, _h) = boot_with_store(Arc::clone(&store), vec![
-        "assistant.chat".into(),
-        "docs.search".into(),
-    ])
+    let (addr, sid, _hits, _h) = boot_with_store(
+        Arc::clone(&store),
+        vec!["assistant.chat".into(), "docs.search".into()],
+    )
     .await;
     let client = reqwest::Client::new();
     let cookie = format!("{SESSION_COOKIE_NAME}={sid}");
@@ -333,8 +336,13 @@ async fn conversation_routes_list_rename_delete_and_run_summary() {
     let (addr_forbidden, sid_forbidden, _h2, _j2) =
         boot_with_permissions(vec!["docs.search".into()]).await;
     let forbidden = client
-        .get(format!("http://{addr_forbidden}/admin/assistant/conversations"))
-        .header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={sid_forbidden}"))
+        .get(format!(
+            "http://{addr_forbidden}/admin/assistant/conversations"
+        ))
+        .header(
+            header::COOKIE,
+            format!("{SESSION_COOKIE_NAME}={sid_forbidden}"),
+        )
         .send()
         .await
         .unwrap();
@@ -361,7 +369,9 @@ async fn conversation_routes_list_rename_delete_and_run_summary() {
     }
 
     let list = client
-        .get(format!("http://{addr}/admin/assistant/conversations?limit=10"))
+        .get(format!(
+            "http://{addr}/admin/assistant/conversations?pagination[pageSize]=10"
+        ))
         .header(header::COOKIE, &cookie)
         .send()
         .await
@@ -414,10 +424,9 @@ async fn conversation_routes_list_rename_delete_and_run_summary() {
     assert_eq!(tombstoned.status(), StatusCode::NOT_FOUND);
 
     let mut state = forge_agent::AgentRunState::new("run-sum", "c-b", "hi", vec![]);
-    state.metadata.insert(
-        "last_invocation_id".into(),
-        json!("inv-missing"),
-    );
+    state
+        .metadata
+        .insert("last_invocation_id".into(), json!("inv-missing"));
     store
         .save_run_state(
             &scope,
@@ -476,7 +485,9 @@ async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active
     let mut hist_body = json!({});
     for _ in 0..50 {
         let hist = client
-            .get(format!("http://{addr}/admin/assistant/conversations/c-regen"))
+            .get(format!(
+                "http://{addr}/admin/assistant/conversations/c-regen"
+            ))
             .header(header::COOKIE, &cookie)
             .send()
             .await
@@ -488,7 +499,10 @@ async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    let msgs = hist_body["messages"].as_array().cloned().unwrap_or_default();
+    let msgs = hist_body["messages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let user_before = msgs.iter().filter(|m| m["role"] == "user").count();
     assert!(user_before >= 1);
 
@@ -555,7 +569,9 @@ async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active
 
     for _ in 0..50 {
         let hist = client
-            .get(format!("http://{addr}/admin/assistant/conversations/c-regen"))
+            .get(format!(
+                "http://{addr}/admin/assistant/conversations/c-regen"
+            ))
             .header(header::COOKIE, &cookie)
             .send()
             .await
@@ -566,7 +582,10 @@ async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    let msgs_after = hist_body["messages"].as_array().cloned().unwrap_or_default();
+    let msgs_after = hist_body["messages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let user_after = msgs_after.iter().filter(|m| m["role"] == "user").count();
     assert_eq!(user_after, user_before);
 }
@@ -626,7 +645,9 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     }
 
     let first = client
-        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .post(format!(
+            "http://{addr}/admin/assistant/runs/{run_id}/feedback"
+        ))
         .header(header::COOKIE, &cookie)
         .json(&json!({"rating": 1, "comment": "good"}))
         .send()
@@ -643,7 +664,9 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     assert_eq!(body["comment"], "good");
 
     let second = client
-        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .post(format!(
+            "http://{addr}/admin/assistant/runs/{run_id}/feedback"
+        ))
         .header(header::COOKIE, &cookie)
         .json(&json!({"rating": -1, "comment": "changed"}))
         .send()
@@ -654,7 +677,9 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     assert_eq!(body2["rating"], -1);
 
     let got = client
-        .get(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .get(format!(
+            "http://{addr}/admin/assistant/runs/{run_id}/feedback"
+        ))
         .header(header::COOKIE, &cookie)
         .send()
         .await
@@ -678,7 +703,9 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     assert!(encoded.get("output_summary").is_some());
 
     let bad = client
-        .post(format!("http://{addr}/admin/assistant/runs/{run_id}/feedback"))
+        .post(format!(
+            "http://{addr}/admin/assistant/runs/{run_id}/feedback"
+        ))
         .header(header::COOKIE, &cookie)
         .json(&json!({"rating": 0}))
         .send()
@@ -687,7 +714,9 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
 
     let missing = client
-        .post(format!("http://{addr}/admin/assistant/runs/no-such/feedback"))
+        .post(format!(
+            "http://{addr}/admin/assistant/runs/no-such/feedback"
+        ))
         .header(header::COOKIE, &cookie)
         .json(&json!({"rating": 1}))
         .send()

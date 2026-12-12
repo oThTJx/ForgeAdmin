@@ -370,7 +370,7 @@ pub fn collect_host_ui_slots() -> Vec<forge_admin_runtime::UiSlotSpec> {
     slots
 }
 
-/// Document Refine CRUD + component schemas from Admin specs (no hard-coded business ids).
+/// Document resource CRUD + component schemas from Admin specs (no hard-coded business ids).
 pub fn document_admin_specs_crud(
     mut builder: OpenApiBuilder,
     specs: &[AdminResourceSpec],
@@ -389,12 +389,8 @@ pub fn document_admin_specs_crud(
     builder
 }
 
-/// Path template for harvested AdminResourceSpec CRUD (string literal kept for
-/// `scripts/check-admin-frontends.mjs` page→OpenAPI coverage).
-#[allow(dead_code)]
-const ADMIN_RESOURCE_CRUD_TEMPLATE: &str = "/admin/{resource}";
-
-/// Document Refine-style CRUD under [`ADMIN_RESOURCE_CRUD_TEMPLATE`]
+/// AdminResourceSpec CRUD pages use the runtime template "/admin/{resource}" and
+/// concrete resource paths when exported by the host.
 /// (`mount_resource_crud` + relations + actions).
 pub fn document_resource_crud(
     builder: OpenApiBuilder,
@@ -422,7 +418,7 @@ pub fn document_resource_crud(
                 tag,
                 &access,
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -494,7 +490,7 @@ pub fn document_resource_crud(
                 tag,
                 &delete_perm,
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(

@@ -8,7 +8,7 @@ import { CrudModalPage } from "@/ui/crud/page";
 export default function OrderList() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowMarkPaid = hasPermission(permissions, "orders", "mark_paid");
   const allowCancel = hasPermission(permissions, "orders", "cancel");

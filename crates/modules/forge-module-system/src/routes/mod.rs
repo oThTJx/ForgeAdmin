@@ -35,19 +35,48 @@ mod users;
 
 pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
 pub use state::{
-    PeerAddr, SharedAdminRuntime, SharedPermissionCodes, SharedPublisher, SystemState,
+    PeerAddr, SecureSessionCookie, SharedAdminRuntime, SharedPermissionCodes, SharedPublisher,
+    SystemState, TrustForwarded,
 };
 
 pub(super) const LIST_PAGE: u64 = 20;
 
-pub(super) fn page_rows(rows: Vec<Value>, params: &BTreeMap<String, String>) -> (Vec<Value>, u64) {
-    crate::paging::page_values(rows, &crate::paging::parse(params, LIST_PAGE))
+/// Resolve the client IP only from headers the deployment explicitly trusts.
+/// Non-browser clients opt in to receiving the bearer token in the JSON body.
+/// SPA clients never opt in, so the session stays HttpOnly-only.
+pub(super) fn return_session_token(headers: &http::HeaderMap) -> bool {
+    headers
+        .get("x-forge-return-token")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )
+        })
+}
+
+pub(super) fn client_ip(
+    headers: &http::HeaderMap,
+    peer: Option<std::net::SocketAddr>,
+    trust_forwarded: bool,
+) -> Option<String> {
+    forge_web_axum::trusted_client_ip(headers, peer, trust_forwarded).map(|ip| ip.to_string())
+}
+
+pub(super) fn page_rows(
+    rows: Vec<Value>,
+    params: &BTreeMap<String, String>,
+) -> Result<(Vec<Value>, u64), WebError> {
+    let page = crate::paging::parse(params, LIST_PAGE)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    Ok(crate::paging::page_values(rows, &page))
 }
 
 pub(super) fn page_records<T: serde::Serialize>(
     items: Vec<T>,
     params: &BTreeMap<String, String>,
-) -> (Vec<Value>, u64) {
+) -> Result<(Vec<Value>, u64), WebError> {
     page_rows(crate::paging::serialize_all(items), params)
 }
 
@@ -282,4 +311,46 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod client_ip_tests {
+    use super::{client_ip, return_session_token};
+    use axum::http::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn untrusted_forwarded_headers_are_ignored() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", HeaderValue::from_static("203.0.113.9"));
+        let peer = Some("127.0.0.1:1234".parse().unwrap());
+        assert_eq!(
+            client_ip(&headers, peer, false).as_deref(),
+            Some("127.0.0.1")
+        );
+    }
+
+    #[test]
+    fn bearer_token_response_requires_explicit_opt_in() {
+        let mut headers = HeaderMap::new();
+        assert!(!return_session_token(&headers));
+        headers.insert("x-forge-return-token", HeaderValue::from_static("true"));
+        assert!(return_session_token(&headers));
+        headers.insert("x-forge-return-token", HeaderValue::from_static("0"));
+        assert!(!return_session_token(&headers));
+    }
+
+    #[test]
+    fn trusted_forwarded_header_is_parsed_and_validated() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("203.0.113.9, 10.0.0.1"),
+        );
+        assert_eq!(
+            client_ip(&headers, None, true).as_deref(),
+            Some("203.0.113.9")
+        );
+        headers.insert("x-forwarded-for", HeaderValue::from_static("not-an-ip"));
+        assert!(client_ip(&headers, None, true).is_none());
+    }
 }

@@ -39,9 +39,6 @@ pub async fn check(migrator: &Migrator, store: &dyn MigrationStore) -> CliResult
         Err(DataError::ChecksumMismatch { version }) => Err(CliError::IncompatibleState(format!(
             "applied migration v{version} checksum changed"
         ))),
-        Err(DataError::MissingChecksum { version }) => Err(CliError::IncompatibleState(format!(
-            "applied migration v{version} is missing a checksum"
-        ))),
         Err(e) => Err(CliError::Operational(e.to_string())),
     }
 }

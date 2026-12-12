@@ -455,9 +455,7 @@ async fn enabled_method_requires_query_and_close() {
     let loader = PaymentRuntimeLoader::new(
         Arc::new(MemoryPaymentStore::new()),
         Arc::new(Catalog(integration_snapshot())),
-        Arc::new(
-            PaymentProviderFactoryRegistry::new(vec![Arc::new(NoCloseFactory)]).unwrap(),
-        ),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoCloseFactory)]).unwrap()),
     );
 
     let err = loader

@@ -114,14 +114,16 @@ impl OperationDoc {
         self
     }
 
-    /// Refine-style list query: `_start`/`_end`/`_sort`/`_order` (+ field filters as free-form).
-    pub fn refine_list_query(self) -> Self {
-        self.query_param("_start", "Offset (Refine simple-rest)")
-            .query_param("_end", "Exclusive end index (_end - _start = limit)")
-            .query_param("_sort", "Sort field")
-            .query_param("_order", "asc | desc")
-            .query_param("limit", "Page size (alias)")
-            .query_param("offset", "Offset (alias)")
+    /// Canonical list query: page pagination plus search and structured filters/sorters.
+    pub fn list_query(self) -> Self {
+        self.query_param("pagination[page]", "1-based page number")
+            .query_param("pagination[pageSize]", "Page size (bounded)")
+            .query_param("q", "Case-insensitive keyword search")
+            .query_param("filters[i][field]", "Filter field")
+            .query_param("filters[i][operator]", "Filter operator")
+            .query_param("filters[i][value]", "Filter value")
+            .query_param("sorters[i][field]", "Sort field")
+            .query_param("sorters[i][order]", "asc | desc")
     }
 
     /// Mark operation as requiring Bearer session token.

@@ -35,7 +35,7 @@ export function DeptTreeField(props: {
     queryFn: async () => {
       const body = await crudHttp().get<{
         data: Array<{ id: string; parent_id?: string | null; name: string; sort: number }>;
-      }>("/admin/depts?_limit=500");
+      }>("/admin/depts?pagination[page]=1&pagination[pageSize]=500");
       return body.data ?? [];
     },
   });

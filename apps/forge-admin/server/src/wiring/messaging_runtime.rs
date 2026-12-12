@@ -1,5 +1,6 @@
 //! Host-owned messaging catalog / policy holders (outbound pipeline).
 
+use crate::config::validate_secret;
 use forge_data_postgres::PgDatabase;
 use forge_module_messaging::{
     MemoryPreferenceStore, MessagingPolicy, OptoutStore, PgPreferenceStore, PgTemplateStore,
@@ -74,6 +75,7 @@ pub fn resolve_unsubscribe_signer(
     let url_raw = public_url.map(str::trim).filter(|s| !s.is_empty());
     match (key_raw, url_raw) {
         (Some(secret), Some(url)) => {
+            validate_secret(secret, "FORGE_MESSAGING_UNSUBSCRIBE_KEY", 32)?;
             let key = UnsubscribeSigner::key_from_secret(secret.as_bytes());
             Ok(Some(Arc::new(UnsubscribeSigner::new(key, url.to_string()))))
         }

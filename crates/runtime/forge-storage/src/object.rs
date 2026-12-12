@@ -155,8 +155,7 @@ impl LocalObjectStore {
             .map_err(|error| ObjectStoreError::Backend(format!("canonicalize root: {error}")))?;
         let operator =
             Operator::new(opendal::services::Fs::default().root(&root.to_string_lossy()))
-                .map_err(map_opendal_error)?
-                .finish();
+                .map_err(map_opendal_error)?;
         let backend = ObjectBackendRef {
             provider: "local".into(),
             fingerprint: format!(

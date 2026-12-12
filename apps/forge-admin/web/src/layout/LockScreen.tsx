@@ -9,7 +9,7 @@ import { useThemeSettings } from "@/runtime/theme-context";
 export function LockScreen() {
   const { t } = useTranslation();
   const { locked, unlock } = useThemeSettings();
-  const { data: identity } = useIdentity<{ name?: string }>();
+  const { data: identity } = useIdentity();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +25,7 @@ export function LockScreen() {
           {t("lock.title")}
         </Typography.Title>
         <Typography.Paragraph type="secondary" className="fa-lock-hint">
-          {t("lock.hint", { name: identity?.name || "admin" })}
+          {t("lock.hint", { name: identity?.displayName || "admin" })}
         </Typography.Paragraph>
         {error ? (
           <Alert

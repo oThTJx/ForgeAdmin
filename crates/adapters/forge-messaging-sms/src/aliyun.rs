@@ -113,10 +113,7 @@ impl AliyunSmsClient {
             return Err("aliyun sms received a non-sms channel".into());
         }
         validate_phone(&request.destination)?;
-        let params = [(
-            self.config.template_param_key.clone(),
-            request.code.clone(),
-        )];
+        let params = [(self.config.template_param_key.clone(), request.code.clone())];
         self.request_body_for_destination(
             &request.destination,
             &self.config.template_code,
@@ -328,62 +325,6 @@ fn insert_header(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_non_sms_channel() {
-        let config = AliyunSmsConfig::try_new(
-            "ak".into(),
-            "secret".into(),
-            "Forge".into(),
-            "SMS_1".into(),
-            "code".into(),
-            "cn-hangzhou".into(),
-            None,
-        )
-        .unwrap();
-        let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
-        let request = VerificationRequest {
-            channel: VerificationChannel::Email,
-            challenge_key: "challenge-1".into(),
-            destination: "member@example.com".into(),
-            code: "123456".into(),
-            expires_in_secs: 300,
-            locale: forge_module_messaging_api::MessageLocale::default(),
-        };
-        assert!(client.request_body(&request).is_err());
-    }
-
-    #[test]
-    fn produces_official_acs3_signature_vector() {
-        let config = AliyunSmsConfig::try_new(
-            "test-access-key".into(),
-            "test-access-secret".into(),
-            "Forge".into(),
-            "SMS_123456".into(),
-            "code".into(),
-            "cn-hangzhou".into(),
-            None,
-        )
-        .unwrap();
-        let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
-        let body = br#"{"PhoneNumbers":"+8613900000000","SignName":"Forge","TemplateCode":"SMS_123456","TemplateParam":"{\"code\":\"123456\"}"}"#;
-        let authorization = client
-            .authorization_for(
-                body,
-                "2026-12-10T00:00:00Z",
-                "0123456789abcdef0123456789abcdef",
-            )
-            .unwrap();
-        assert_eq!(
-            authorization,
-            "ACS3-HMAC-SHA256 Credential=test-access-key,SignedHeaders=content-type;host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-region-id;x-acs-signature-nonce;x-acs-version,Signature=0ab83fe722a512ffe0bccda4d5e017193f599293485af04f60a2ce1837e63877"
-        );
-    }
-}
-
 // --- SmsTransport (campaign) surface -------------------------------------
 
 impl SmsTransport for AliyunSmsClient {
@@ -407,8 +348,7 @@ impl SmsTransport for AliyunSmsClient {
             let response = match self.http.execute(request).await {
                 Ok(response) => response,
                 Err(error) => {
-                    let mut classified =
-                        classify_aliyun("", None, !error.is_connect());
+                    let mut classified = classify_aliyun("", None, !error.is_connect());
                     classified.message = format!("aliyun transport: {error}");
                     return Err(classified);
                 }
@@ -511,5 +451,61 @@ pub fn classify_aliyun(code: &str, status: Option<u16>, wrote_request: bool) -> 
             SendErrorClass::Transient,
             "aliyun transport failed before request write",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_sms_channel() {
+        let config = AliyunSmsConfig::try_new(
+            "ak".into(),
+            "secret".into(),
+            "Forge".into(),
+            "SMS_1".into(),
+            "code".into(),
+            "cn-hangzhou".into(),
+            None,
+        )
+        .unwrap();
+        let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
+        let request = VerificationRequest {
+            channel: VerificationChannel::Email,
+            challenge_key: "challenge-1".into(),
+            destination: "member@example.com".into(),
+            code: "123456".into(),
+            expires_in_secs: 300,
+            locale: forge_module_messaging_api::MessageLocale::default(),
+        };
+        assert!(client.request_body(&request).is_err());
+    }
+
+    #[test]
+    fn produces_official_acs3_signature_vector() {
+        let config = AliyunSmsConfig::try_new(
+            "test-access-key".into(),
+            "test-access-secret".into(),
+            "Forge".into(),
+            "SMS_123456".into(),
+            "code".into(),
+            "cn-hangzhou".into(),
+            None,
+        )
+        .unwrap();
+        let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
+        let body = br#"{"PhoneNumbers":"+8613900000000","SignName":"Forge","TemplateCode":"SMS_123456","TemplateParam":"{\"code\":\"123456\"}"}"#;
+        let authorization = client
+            .authorization_for(
+                body,
+                "2026-12-10T00:00:00Z",
+                "0123456789abcdef0123456789abcdef",
+            )
+            .unwrap();
+        assert_eq!(
+            authorization,
+            "ACS3-HMAC-SHA256 Credential=test-access-key,SignedHeaders=content-type;host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-region-id;x-acs-signature-nonce;x-acs-version,Signature=0ab83fe722a512ffe0bccda4d5e017193f599293485af04f60a2ce1837e63877"
+        );
     }
 }

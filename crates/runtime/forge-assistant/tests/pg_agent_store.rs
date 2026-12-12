@@ -5,17 +5,17 @@
 use forge_assistant::{
     AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
     AssistantThread, Audience, ModelAttemptStore, PgAssistantAgentStore,
-    ASSISTANT_AGENT_SCHEMA_SQL, ASSISTANT_RETENTION_SCHEMA_SQL, ASSISTANT_THREAD_LIST_SCHEMA_SQL,
+    ASSISTANT_AGENT_SCHEMA_SQL,
 };
 use forge_contracts::agent::AgentRole;
-use serde_json::json;
 use forge_contracts::agent::{AgentRunState, ModelAttempt, ModelAttemptStatus};
 use forge_contracts::capability::TenantScope;
 use forge_data::{Executor, Statement};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::TenantId;
+use serde_json::json;
 
-async fn connect() -> Option<PgDatabase> {
+async fn connect(label: &str) -> Option<PgDatabase> {
     let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
         eprintln!("FORGE_DATABASE_URL unset — explicit Postgres skip");
         return None;
@@ -24,61 +24,42 @@ async fn connect() -> Option<PgDatabase> {
         eprintln!("FORGE_DATABASE_URL empty — explicit Postgres skip");
         return None;
     }
-    Some(PgDatabase::connect(&url).await.expect("connect"))
+    let admin = PgDatabase::connect(&url).await.expect("connect");
+    let schema = format!("assistant_test_{label}");
+    admin
+        .execute(Statement::new(
+            format!("DROP SCHEMA IF EXISTS {schema} CASCADE"),
+            Vec::new(),
+        ))
+        .await
+        .expect("drop scratch schema");
+    admin
+        .execute(Statement::new(
+            format!("CREATE SCHEMA {schema}"),
+            Vec::new(),
+        ))
+        .await
+        .expect("create scratch schema");
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let scoped = format!("{url}{sep}options=-csearch_path%3D{schema}");
+    Some(PgDatabase::connect(&scoped).await.expect("connect scoped"))
 }
 
 async fn ensure_schema(db: &PgDatabase) {
-    // Agent runs table is required by ASSISTANT_AGENT_SCHEMA_SQL ALTER.
-    db.execute(Statement::new(
-        r#"
-        CREATE TABLE IF NOT EXISTS forge_agent_runs (
-            run_id TEXT PRIMARY KEY,
-            conversation_id TEXT NOT NULL,
-            version BIGINT NOT NULL DEFAULT 1,
-            status TEXT NOT NULL,
-            envelope JSONB NOT NULL,
-            tenant_id TEXT,
-            scope_key TEXT NOT NULL DEFAULT 'single-tenant',
-            actor_user_id TEXT NOT NULL DEFAULT '',
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-        "#,
-        Vec::new(),
-    ))
-    .await
-    .expect("forge_agent_runs");
-    for statement in ASSISTANT_AGENT_SCHEMA_SQL
+    let baseline = ASSISTANT_AGENT_SCHEMA_SQL.replace("public.", "");
+    for sql in baseline
         .split(';')
         .map(str::trim)
         .filter(|sql| !sql.is_empty())
     {
-        db.execute(Statement::new(statement, Vec::new()))
+        db.execute(Statement::new(sql, Vec::new()))
             .await
-            .unwrap_or_else(|e| panic!("schema `{statement}`: {e}"));
-    }
-    for statement in ASSISTANT_RETENTION_SCHEMA_SQL
-        .split(';')
-        .map(str::trim)
-        .filter(|sql| !sql.is_empty())
-    {
-        db.execute(Statement::new(statement, Vec::new()))
-            .await
-            .unwrap_or_else(|e| panic!("schema `{statement}`: {e}"));
-    }
-    for statement in ASSISTANT_THREAD_LIST_SCHEMA_SQL
-        .split(';')
-        .map(str::trim)
-        .filter(|sql| !sql.is_empty())
-    {
-        db.execute(Statement::new(statement, Vec::new()))
-            .await
-            .unwrap_or_else(|e| panic!("schema `{statement}`: {e}"));
+            .unwrap_or_else(|e| panic!("schema `{sql}`: {e}"));
     }
 }
-
 #[tokio::test(flavor = "multi_thread")]
 async fn pg_thread_run_event_round_trip() {
-    let Some(db) = connect().await else {
+    let Some(db) = connect("thread").await else {
         return;
     };
     ensure_schema(&db).await;
@@ -145,7 +126,7 @@ async fn pg_thread_run_event_round_trip() {
     assert_eq!(loaded.0, 1);
 
     store
-        .finish_turn(&mut thread, &state)
+        .commit_terminal(&mut thread, &state, AssistantRunEventKind::RunFinished)
         .await
         .expect("finish");
     assert!(thread.active_run_id.is_none());
@@ -153,7 +134,7 @@ async fn pg_thread_run_event_round_trip() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pg_model_attempt_round_trip() {
-    let Some(db) = connect().await else {
+    let Some(db) = connect("attempt").await else {
         return;
     };
     ensure_schema(&db).await;
@@ -207,7 +188,7 @@ async fn pg_model_attempt_round_trip() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pg_retention_preserves_tenant_and_tombstone() {
-    let Some(db) = connect().await else {
+    let Some(db) = connect("retention").await else {
         return;
     };
     ensure_schema(&db).await;
@@ -275,7 +256,7 @@ async fn pg_retention_preserves_tenant_and_tombstone() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn conversation_list_rename_delete() {
-    let Some(db) = connect().await else {
+    let Some(db) = connect("conversations").await else {
         return;
     };
     ensure_schema(&db).await;

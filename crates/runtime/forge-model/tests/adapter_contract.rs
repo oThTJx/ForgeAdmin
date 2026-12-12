@@ -112,7 +112,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
         tools: vec![],
         params: Default::default(),
         provider_options: serde_json::Value::Null,
-    prompt_vars: Default::default(),
+        prompt_vars: Default::default(),
     });
     let call = AdapterCall {
         connection: &connection,

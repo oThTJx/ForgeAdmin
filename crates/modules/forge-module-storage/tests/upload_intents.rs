@@ -194,7 +194,10 @@ async fn memory_owner_usage_excludes_soft_deleted() {
         .owner_usage_bytes(Some("default".into()), "alice".into())
         .await
         .unwrap();
-    assert_eq!(used, sample_record("live", "alice", "uploads/live.bin").size);
+    assert_eq!(
+        used,
+        sample_record("live", "alice", "uploads/live.bin").size
+    );
 }
 
 #[tokio::test]
@@ -208,10 +211,7 @@ async fn memory_owner_usage_without_tenant_sums_all_tenants() {
         .insert(record_with("b", "tenant-b", "alice", "b.png"))
         .await
         .unwrap();
-    let used = store
-        .owner_usage_bytes(None, "alice".into())
-        .await
-        .unwrap();
+    let used = store.owner_usage_bytes(None, "alice".into()).await.unwrap();
     assert_eq!(used, 24);
 }
 

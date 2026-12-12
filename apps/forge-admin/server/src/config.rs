@@ -10,26 +10,9 @@ use http::Uri;
 use std::str::FromStr;
 use std::time::Duration;
 
-const WEAK_ADMIN_PASSWORDS: &[&str] = &[
-    "admin123",
-    "password",
-    "password1",
-    "change-me-please",
-    "admin",
-    "12345678",
-];
-
 /// Explicit non-secret sentinel accepted only by harness/test construction.
 /// Never use this value via `from_env` product startup.
 pub const TEST_ADMIN_PASSWORD: &str = "ForgeHarness-Test-Only-9f3a!";
-
-/// Optional application cache driver (`FORGE_CACHE_DRIVER`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CacheDriver {
-    None,
-    Memory,
-    Redis,
-}
 
 /// Multi-tenant filter mode (`FORGE_TENANT_MODE=off|required`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -43,7 +26,7 @@ pub enum TenantMode {
 #[derive(Clone, Copy)]
 enum EnvMode {
     Admin,
-    Minimal { role: ProcessRole },
+    Minimal,
 }
 
 pub struct AppConfig {
@@ -59,10 +42,13 @@ pub struct AppConfig {
     pub trust_forwarded: bool,
     pub otlp_endpoint: Option<String>,
     pub session_ttl: Duration,
+    /// Add the `Secure` attribute to the session cookie.
+    pub cookie_secure: bool,
     pub captcha_required: bool,
     /// Optional Redis for sessions/captcha/lockout; Postgres stays authoritative.
     pub redis_url: Option<String>,
-    /// When set, `GET /metrics?token=...` must match. Required for non-loopback binds.
+    /// When set, `GET /metrics` requires `Authorization: Bearer <token>`.
+    /// Required for non-loopback binds.
     pub metrics_token: Option<String>,
     /// Serve `/docs` + `/openapi.json` (default: on for loopback, off otherwise).
     pub expose_docs: bool,
@@ -70,10 +56,6 @@ pub struct AppConfig {
     pub process_role: ProcessRole,
     /// Optional public base URL for absolute reverse links (`FORGE_PUBLIC_URL`).
     pub public_url: Option<String>,
-    /// Optional cache binding; default `none` (no DI singleton).
-    pub cache_driver: CacheDriver,
-    /// Namespace prefix for `forge_cache::Cache` (`FORGE_CACHE_NAMESPACE`, default `forge`).
-    pub cache_namespace: String,
     /// Outbox relay batch size (`FORGE_EVENT_RELAY_BATCH`, default 100, must be > 0).
     pub event_relay_batch: usize,
     /// Job worker idle sleep when the queue is empty (`FORGE_JOB_IDLE_MS`, default 1000).
@@ -90,10 +72,6 @@ pub struct AppConfig {
     pub seed_samples: bool,
     /// Force re-run when checksum changes (`FORGE_SEED_FORCE`, default `0`).
     pub seed_force: bool,
-    /// Optional `--profile <path>` override (wins over `FORGE_PROFILE_DIR`).
-    pub profile_path: Option<std::path::PathBuf>,
-    /// Optional `--bundles-dir` / pairs with a file profile.
-    pub bundles_dir: Option<std::path::PathBuf>,
     /// Optional SMTP for messaging email channel (`FORGE_SMTP_HOST` + `FORGE_SMTP_FROM`).
     pub smtp: Option<forge_messaging_smtp::SmtpConfig>,
     /// MFA secret cipher / recovery pepper (`FORGE_MFA_PEPPER`). Required off loopback.
@@ -106,6 +84,8 @@ pub struct AppConfig {
     pub verification_pepper: Option<String>,
     /// Marketing unsubscribe HMAC key (`FORGE_MESSAGING_UNSUBSCRIBE_KEY`).
     pub messaging_unsubscribe_key: Option<String>,
+    /// Customer-assistant bearer-token signing secret (`FORGE_CUSTOMER_SESSION_SECRET`).
+    pub customer_session_secret: Option<String>,
     /// Extra destinations allowed for template test-send
     /// (`FORGE_MESSAGING_TEST_SEND_ALLOW`, comma-separated emails).
     pub messaging_test_send_allow: Vec<String>,
@@ -113,7 +93,8 @@ pub struct AppConfig {
     pub member_cors_origins: Vec<String>,
     /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
     pub webauthn_rp_id: Option<String>,
-    /// WebAuthn origin (`FORGE_WEBAUTHN_ORIGIN`); falls back to `FORGE_PUBLIC_URL`.
+    /// Normalized WebAuthn origin (`FORGE_WEBAUTHN_ORIGIN` or the origin part of
+    /// `FORGE_PUBLIC_URL`).
     pub webauthn_origin: Option<String>,
     /// Tenant row filter mode (`FORGE_TENANT_MODE`).
     pub tenant_mode: TenantMode,
@@ -125,15 +106,24 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
-        Self::from_env_with(EnvMode::Admin)
+        let role = resolve_process_role(
+            std::env::var("FORGE_PROCESS_ROLE").ok().as_deref(),
+            ProcessRole::All,
+        )?;
+        Self::from_env_for_role(role)
+    }
+
+    /// Load Admin config with an already-resolved process role.
+    pub fn from_env_for_role(role: ProcessRole) -> Result<Self, String> {
+        Self::from_env_with(EnvMode::Admin, role)
     }
 
     /// Load config for a Minimal profile. Database is optional unless `role` needs workers.
     pub fn from_env_minimal(role: ProcessRole) -> Result<Self, String> {
-        Self::from_env_with(EnvMode::Minimal { role })
+        Self::from_env_with(EnvMode::Minimal, role)
     }
 
-    fn from_env_with(mode: EnvMode) -> Result<Self, String> {
+    fn from_env_with(mode: EnvMode, process_role: ProcessRole) -> Result<Self, String> {
         let database_url = match mode {
             EnvMode::Admin => {
                 let database_url = std::env::var("FORGE_DATABASE_URL").map_err(|_| {
@@ -144,14 +134,16 @@ impl AppConfig {
                 }
                 Some(database_url)
             }
-            EnvMode::Minimal { role } => {
+            EnvMode::Minimal => {
                 let raw = std::env::var("FORGE_DATABASE_URL").ok();
                 let trimmed = raw
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string());
-                if (role.starts_workers() || role.starts_scheduler()) && trimmed.is_none() {
+                if (process_role.starts_workers() || process_role.starts_scheduler())
+                    && trimmed.is_none()
+                {
                     return Err("FORGE_DATABASE_URL is required for worker/scheduler roles".into());
                 }
                 trimmed
@@ -173,19 +165,16 @@ impl AppConfig {
                 if admin_password.is_empty() {
                     return Err("FORGE_ADMIN_PASSWORD is empty".into());
                 }
-                if WEAK_ADMIN_PASSWORDS
-                    .iter()
-                    .any(|w| admin_password.eq_ignore_ascii_case(w))
-                {
+                if !loopback && is_placeholder_secret(&admin_password) {
                     return Err(
-                        "FORGE_ADMIN_PASSWORD is a known weak default; choose a stronger secret"
+                        "FORGE_ADMIN_PASSWORD still contains a placeholder value; choose a stronger secret"
                             .into(),
                     );
                 }
                 validate_password(&admin_password)?;
                 admin_password
             }
-            EnvMode::Minimal { .. } => {
+            EnvMode::Minimal => {
                 // Unused by minimal hosts; allow absence.
                 std::env::var("FORGE_ADMIN_PASSWORD")
                     .ok()
@@ -209,28 +198,25 @@ impl AppConfig {
             loopback,
         )?;
 
-        let trust_forwarded = std::env::var("FORGE_TRUST_FORWARDED").as_deref() == Ok("1");
+        let trust_forwarded = parse_env_bool(
+            std::env::var("FORGE_TRUST_FORWARDED").ok().as_deref(),
+            false,
+            "FORGE_TRUST_FORWARDED",
+        )?;
 
         let otlp_endpoint = std::env::var("FORGE_OTLP_ENDPOINT")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
-        let session_secs = std::env::var("FORGE_SESSION_TTL_SECS")
-            .ok()
-            .and_then(|s| s.parse::<u64>().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(60 * 60 * 12);
+        let session_ttl =
+            parse_session_ttl(std::env::var("FORGE_SESSION_TTL_SECS").ok().as_deref())?;
 
-        // Captcha is on unless explicitly disabled (`FORGE_CAPTCHA=off` / `0`).
-        let captcha_required = std::env::var("FORGE_CAPTCHA")
-            .map(|v| {
-                !matches!(
-                    v.trim().to_ascii_lowercase().as_str(),
-                    "off" | "0" | "false"
-                )
-            })
-            .unwrap_or(true);
+        let captcha_required = parse_env_bool(
+            std::env::var("FORGE_CAPTCHA").ok().as_deref(),
+            true,
+            "FORGE_CAPTCHA",
+        )?;
 
         let redis_url = std::env::var("FORGE_REDIS_URL")
             .ok()
@@ -241,6 +227,11 @@ impl AppConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        if !loopback {
+            if let Some(token) = metrics_token.as_deref() {
+                validate_secret(token, "FORGE_METRICS_TOKEN", 24)?;
+            }
+        }
 
         if !loopback && metrics_token.is_none() {
             return Err(
@@ -248,23 +239,11 @@ impl AppConfig {
             );
         }
 
-        let expose_docs = match std::env::var("FORGE_EXPOSE_DOCS") {
-            Ok(v) => matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "on" | "yes"
-            ),
-            Err(_) => loopback,
-        };
-
-        let process_role = match mode {
-            EnvMode::Minimal { role } => role,
-            EnvMode::Admin => match std::env::var("FORGE_PROCESS_ROLE") {
-                Ok(raw) if !raw.trim().is_empty() => {
-                    ProcessRole::from_str(raw.trim()).map_err(|e| e.to_string())?
-                }
-                _ => ProcessRole::All,
-            },
-        };
+        let expose_docs = parse_env_bool(
+            std::env::var("FORGE_EXPOSE_DOCS").ok().as_deref(),
+            loopback,
+            "FORGE_EXPOSE_DOCS",
+        )?;
 
         let public_url = match std::env::var("FORGE_PUBLIC_URL") {
             Ok(raw) => {
@@ -278,13 +257,9 @@ impl AppConfig {
             }
             Err(_) => None,
         };
-
-        let cache_driver_raw = std::env::var("FORGE_CACHE_DRIVER").ok();
-        let cache_namespace_raw = std::env::var("FORGE_CACHE_NAMESPACE").ok();
-        let (cache_driver, cache_namespace) = parse_cache_driver(
-            cache_driver_raw.as_deref(),
-            redis_url.as_deref(),
-            cache_namespace_raw.as_deref(),
+        let cookie_secure = parse_cookie_secure(
+            std::env::var("FORGE_COOKIE_SECURE").ok().as_deref(),
+            public_url.as_deref(),
         )?;
 
         let event_relay_batch =
@@ -324,13 +299,25 @@ impl AppConfig {
         let integrations_pepper = optional_env_secret("FORGE_INTEGRATIONS_PEPPER");
         let verification_pepper = optional_env_secret("FORGE_VERIFICATION_PEPPER");
         let messaging_unsubscribe_key = optional_env_secret("FORGE_MESSAGING_UNSUBSCRIBE_KEY");
+        let customer_session_secret = optional_env_secret("FORGE_CUSTOMER_SESSION_SECRET");
+        if let Some(secret) = customer_session_secret.as_deref() {
+            validate_secret(secret, "FORGE_CUSTOMER_SESSION_SECRET", 32)?;
+        }
         let messaging_test_send_allow = parse_messaging_test_send_allow(
             std::env::var("FORGE_MESSAGING_TEST_SEND_ALLOW")
                 .ok()
                 .as_deref(),
-        );
-        let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
-        let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
+        )?;
+        let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID")
+            .map(|value| validate_webauthn_rp_id(&value))
+            .transpose()?;
+        let webauthn_origin = match optional_env_secret("FORGE_WEBAUTHN_ORIGIN") {
+            Some(raw) => Some(normalize_web_origin(&raw, "FORGE_WEBAUTHN_ORIGIN")?),
+            None => public_url
+                .as_deref()
+                .map(|base| public_url_origin(base, "FORGE_PUBLIC_URL"))
+                .transpose()?,
+        };
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
         let tenant_unscoped_allow = parse_tenant_unscoped_allow(
             std::env::var("FORGE_TENANT_UNSCOPED_ALLOW").ok().as_deref(),
@@ -354,15 +341,14 @@ impl AppConfig {
             storage_upload_signing_key,
             trust_forwarded,
             otlp_endpoint,
-            session_ttl: Duration::from_secs(session_secs),
+            session_ttl,
+            cookie_secure,
             captcha_required,
             redis_url,
             metrics_token,
             expose_docs,
             process_role,
             public_url,
-            cache_driver,
-            cache_namespace,
             event_relay_batch,
             job_idle,
             job_concurrency,
@@ -371,14 +357,13 @@ impl AppConfig {
             run_seeds,
             seed_samples,
             seed_force,
-            profile_path: None,
-            bundles_dir: None,
             smtp,
             mfa_pepper,
             api_key_pepper,
             integrations_pepper,
             verification_pepper,
             messaging_unsubscribe_key,
+            customer_session_secret,
             messaging_test_send_allow,
             member_cors_origins,
             webauthn_rp_id,
@@ -406,14 +391,13 @@ impl AppConfig {
             trust_forwarded: false,
             otlp_endpoint: None,
             session_ttl: Duration::from_secs(60),
+            cookie_secure: false,
             captcha_required: false,
             redis_url: None,
             metrics_token: None,
             expose_docs: false,
             process_role: ProcessRole::Api,
             public_url: None,
-            cache_driver: CacheDriver::None,
-            cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
             job_concurrency: 1,
@@ -422,14 +406,13 @@ impl AppConfig {
             run_seeds: true,
             seed_samples: false,
             seed_force: false,
-            profile_path: None,
-            bundles_dir: None,
             smtp: None,
             mfa_pepper: None,
             api_key_pepper: None,
             integrations_pepper: None,
             verification_pepper: None,
             messaging_unsubscribe_key: None,
+            customer_session_secret: None,
             messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
@@ -447,6 +430,20 @@ impl AppConfig {
     }
 }
 
+/// Resolve the process role with explicit precedence: caller override, then env.
+///
+/// The caller (CLI `--role`) should pass its value directly; this helper is for
+/// the environment fallback and rejects malformed values instead of defaulting.
+pub fn resolve_process_role(
+    raw: Option<&str>,
+    default: ProcessRole,
+) -> Result<ProcessRole, String> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => ProcessRole::from_str(value).map_err(|error| error.to_string()),
+        None => Ok(default),
+    }
+}
+
 /// Parse `1|0|true|false|on|off|yes|no` booleans used by seed flags.
 pub fn parse_env_bool(raw: Option<&str>, default: bool, name: &str) -> Result<bool, String> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -461,11 +458,50 @@ pub fn parse_env_bool(raw: Option<&str>, default: bool, name: &str) -> Result<bo
     }
 }
 
+/// Reject obvious example/placeholder secrets before they reach production.
+pub fn is_placeholder_secret(value: &str) -> bool {
+    let lower = value.trim().to_ascii_lowercase();
+    [
+        "change-me",
+        "changeme",
+        "replace-me",
+        "replace-with",
+        "your-secret",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Validate a deployment secret by minimum byte length and placeholder shape.
+pub fn validate_secret(value: &str, name: &str, min_bytes: usize) -> Result<(), String> {
+    if value.len() < min_bytes {
+        return Err(format!("{name} must be at least {min_bytes} bytes"));
+    }
+    if is_placeholder_secret(value) {
+        return Err(format!("{name} still contains a placeholder value"));
+    }
+    Ok(())
+}
+
+/// Resolve cookie `Secure` from an explicit override or an HTTPS public URL.
+pub fn parse_cookie_secure(raw: Option<&str>, public_url: Option<&str>) -> Result<bool, String> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(public_url.is_some_and(|url| url.to_ascii_lowercase().starts_with("https://")));
+    };
+    match raw.to_ascii_lowercase().as_str() {
+        "1" | "true" | "on" | "yes" => Ok(true),
+        "0" | "false" | "off" | "no" => Ok(false),
+        other => Err(format!(
+            "FORGE_COOKIE_SECURE must be 1|0|true|false|on|off|yes|no, got {other}"
+        )),
+    }
+}
+
 /// Parse the local upload signing key, requiring it off loopback.
 pub fn parse_storage_signing_key(raw: Option<&str>, loopback: bool) -> Result<Vec<u8>, String> {
     if let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) {
-        if raw.len() < 32 {
-            return Err("FORGE_STORAGE_UPLOAD_SIGNING_KEY must be at least 32 bytes".into());
+        if !loopback {
+            validate_secret(raw, "FORGE_STORAGE_UPLOAD_SIGNING_KEY", 32)?;
         }
         return Ok(raw.as_bytes().to_vec());
     }
@@ -474,6 +510,68 @@ pub fn parse_storage_signing_key(raw: Option<&str>, loopback: bool) -> Result<Ve
         return Ok(b"forge-loopback-local-upload-signing-key".to_vec());
     }
     Err("FORGE_STORAGE_UPLOAD_SIGNING_KEY is required for non-loopback binds".into())
+}
+
+fn http_origin_parts(raw: &str, name: &str) -> Result<(Uri, String, String), String> {
+    let trimmed = raw.trim();
+    if trimmed.contains('?') || trimmed.contains('#') {
+        return Err(format!(
+            "{name} must not include a query string or fragment"
+        ));
+    }
+    let uri: Uri = trimmed
+        .parse()
+        .map_err(|_| format!("{name} is not a valid absolute URL"))?;
+    let scheme = uri
+        .scheme_str()
+        .ok_or_else(|| format!("{name} must include a scheme"))?
+        .to_ascii_lowercase();
+    if !matches!(scheme.as_str(), "http" | "https") {
+        return Err(format!("{name} scheme must be http or https"));
+    }
+    let authority = uri
+        .authority()
+        .ok_or_else(|| format!("{name} must include an authority"))?
+        .as_str()
+        .to_ascii_lowercase();
+    if authority.contains('@') {
+        return Err(format!("{name} must not contain userinfo"));
+    }
+    Ok((uri, scheme, authority))
+}
+
+/// Normalize an absolute browser origin (scheme + authority only).
+pub fn normalize_web_origin(raw: &str, name: &str) -> Result<String, String> {
+    let (uri, scheme, authority) = http_origin_parts(raw, name)?;
+    if uri.path() != "/" && !uri.path().is_empty() {
+        return Err(format!("{name} must not include a path"));
+    }
+    Ok(format!("{scheme}://{authority}"))
+}
+
+/// Derive the browser origin from an already-validated public base URL.
+pub fn public_url_origin(base: &str, name: &str) -> Result<String, String> {
+    let (_, scheme, authority) = http_origin_parts(base, name)?;
+    Ok(format!("{scheme}://{authority}"))
+}
+
+/// Validate a WebAuthn relying-party id (hostname only, no scheme/path/port).
+pub fn validate_webauthn_rp_id(raw: &str) -> Result<String, String> {
+    let value = raw.trim().trim_end_matches('.');
+    if value.is_empty()
+        || value.contains("://")
+        || value.contains('/')
+        || value.chars().any(char::is_whitespace)
+        || value
+            .rsplit_once(':')
+            .is_some_and(|(_, port)| port.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(
+            "FORGE_WEBAUTHN_RP_ID must be a bare hostname without scheme, path, port, or whitespace"
+                .into(),
+        );
+    }
+    Ok(value.to_string())
 }
 
 /// Parse `FORGE_WS_ALLOWED_ORIGINS`.
@@ -491,6 +589,20 @@ pub fn parse_ws_allowed_origins(raw: Option<&str>) -> Result<OriginPolicy, Strin
         .map(str::to_string)
         .collect();
     OriginPolicy::allow(origins).map_err(|e| e.to_string())
+}
+
+/// Parse `FORGE_SESSION_TTL_SECS` (default 12 hours; must be a positive integer).
+pub fn parse_session_ttl(raw: Option<&str>) -> Result<Duration, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Duration::from_secs(60 * 60 * 12));
+    };
+    let secs: u64 = raw
+        .parse()
+        .map_err(|_| format!("FORGE_SESSION_TTL_SECS must be a positive integer, got {raw}"))?;
+    if secs == 0 {
+        return Err("FORGE_SESSION_TTL_SECS must be > 0".into());
+    }
+    Ok(Duration::from_secs(secs))
 }
 
 /// Parse `FORGE_EVENT_RELAY_BATCH` (default 100; must be positive).
@@ -580,9 +692,12 @@ pub fn default_tenant_unscoped_allow() -> Vec<String> {
 }
 
 /// Parse `FORGE_MESSAGING_TEST_SEND_ALLOW` into normalized email destinations.
-pub fn parse_messaging_test_send_allow(raw: Option<&str>) -> Vec<String> {
+///
+/// Invalid addresses fail configuration loading instead of being silently
+/// discarded, which would make the allowlist appear broader than intended.
+pub fn parse_messaging_test_send_allow(raw: Option<&str>) -> Result<Vec<String>, String> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for part in raw.split(',') {
@@ -590,19 +705,18 @@ pub fn parse_messaging_test_send_allow(raw: Option<&str>) -> Vec<String> {
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(normalized) =
-            forge_module_messaging_api::normalize_address(
-                forge_module_messaging_api::Channel::Email,
-                trimmed,
-            )
-        else {
-            continue;
-        };
+        let normalized = forge_module_messaging_api::normalize_address(
+            forge_module_messaging_api::Channel::Email,
+            trimmed,
+        )
+        .map_err(|error| {
+            format!("FORGE_MESSAGING_TEST_SEND_ALLOW contains invalid email {trimmed:?}: {error}")
+        })?;
         if !out.iter().any(|e| e == &normalized) {
             out.push(normalized);
         }
     }
-    out
+    Ok(out)
 }
 
 /// Merge builtins with comma-separated `FORGE_TENANT_UNSCOPED_ALLOW` entries
@@ -631,53 +745,25 @@ pub fn tenant_resource_unscoped_allowed(resource_id: &str, allow: &[String]) -> 
     })
 }
 
-/// Parse `FORGE_CACHE_DRIVER` / `FORGE_CACHE_NAMESPACE`.
-///
-/// `redis` requires a non-empty Redis URL. Default driver is `none`.
-pub fn parse_cache_driver(
-    driver: Option<&str>,
-    redis_url: Option<&str>,
-    namespace: Option<&str>,
-) -> Result<(CacheDriver, String), String> {
-    let ns = namespace
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("forge")
-        .to_string();
-    let raw = driver
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("none");
-    let driver = match raw.to_ascii_lowercase().as_str() {
-        "none" | "off" | "0" => CacheDriver::None,
-        "memory" | "mem" => CacheDriver::Memory,
-        "redis" => {
-            if redis_url.map(str::trim).filter(|s| !s.is_empty()).is_none() {
-                return Err(
-                    "FORGE_CACHE_DRIVER=redis requires FORGE_REDIS_URL (cache is optional; Redis is not mandatory)"
-                        .into(),
-                );
-            }
-            CacheDriver::Redis
-        }
-        other => {
-            return Err(format!(
-                "FORGE_CACHE_DRIVER must be none|memory|redis, got {other}"
-            ));
-        }
-    };
-    Ok((driver, ns))
-}
-
 /// Validate `FORGE_PUBLIC_URL`: require scheme + authority (same rules as `UrlGenerator::with_base`).
 pub fn validate_public_url(base: &str) -> Result<(), String> {
+    if base.contains('?') || base.contains('#') {
+        return Err("FORGE_PUBLIC_URL must not include a query string or fragment".into());
+    }
     let uri: Uri = base
         .parse()
         .map_err(|_| "FORGE_PUBLIC_URL is not a valid URL".to_string())?;
-    if uri.scheme().is_none() || uri.authority().is_none() {
-        return Err(
-            "FORGE_PUBLIC_URL must include scheme and authority (e.g. https://example.com)".into(),
-        );
+    let scheme = uri
+        .scheme_str()
+        .ok_or_else(|| "FORGE_PUBLIC_URL must include a scheme".to_string())?;
+    if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+        return Err("FORGE_PUBLIC_URL scheme must be http or https".into());
+    }
+    let authority = uri
+        .authority()
+        .ok_or_else(|| "FORGE_PUBLIC_URL must include an authority".to_string())?;
+    if authority.as_str().contains('@') {
+        return Err("FORGE_PUBLIC_URL must not contain userinfo".into());
     }
     Ok(())
 }
@@ -752,14 +838,13 @@ mod tests {
             trust_forwarded: false,
             otlp_endpoint: None,
             session_ttl: Duration::from_secs(1),
+            cookie_secure: false,
             captcha_required: true,
             redis_url: None,
             metrics_token: None,
             expose_docs: true,
             process_role: ProcessRole::All,
             public_url: None,
-            cache_driver: CacheDriver::None,
-            cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
             job_concurrency: 1,
@@ -768,14 +853,13 @@ mod tests {
             run_seeds: true,
             seed_samples: false,
             seed_force: false,
-            profile_path: None,
-            bundles_dir: None,
             smtp: None,
             mfa_pepper: None,
             api_key_pepper: None,
             integrations_pepper: None,
             verification_pepper: None,
             messaging_unsubscribe_key: None,
+            customer_session_secret: None,
             messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
@@ -884,26 +968,10 @@ mod tests {
         assert!(validate_public_url("not a url").is_err());
         assert!(validate_public_url("/relative").is_err());
         assert!(validate_public_url("https://example.com").is_ok());
-    }
-
-    #[test]
-    fn cache_driver_none_accepted_without_redis() {
-        let (driver, ns) = parse_cache_driver(None, None, None).unwrap();
-        assert_eq!(driver, CacheDriver::None);
-        assert_eq!(ns, "forge");
-    }
-
-    #[test]
-    fn cache_driver_redis_requires_redis_url() {
-        let err = parse_cache_driver(Some("redis"), None, None).unwrap_err();
-        assert!(err.contains("FORGE_REDIS_URL"), "{err}");
-    }
-
-    #[test]
-    fn cache_driver_memory_accepted() {
-        let (driver, ns) = parse_cache_driver(Some("memory"), None, Some("app")).unwrap();
-        assert_eq!(driver, CacheDriver::Memory);
-        assert_eq!(ns, "app");
+        assert!(validate_public_url("ftp://example.com").is_err());
+        assert!(validate_public_url("https://user@example.com").is_err());
+        assert!(validate_public_url("https://example.com/?q=1").is_err());
+        assert!(validate_public_url("https://example.com/#fragment").is_err());
     }
 
     #[test]
@@ -925,7 +993,7 @@ mod tests {
 
     #[test]
     fn upload_signing_key_rejects_short_secret() {
-        let err = parse_storage_signing_key(Some("short"), true).unwrap_err();
+        let err = parse_storage_signing_key(Some("short"), false).unwrap_err();
         assert!(err.contains("32 bytes"), "{err}");
     }
 
@@ -953,5 +1021,86 @@ mod tests {
         // Force is allowed even when seeding is disabled; callers must no-op.
         assert!(parse_env_bool(Some("1"), false, "FORGE_SEED_FORCE").unwrap());
         assert!(!parse_env_bool(Some("off"), true, "FORGE_RUN_SEEDS").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod deployment_validation_tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_and_short_secrets_fail_closed() {
+        assert!(validate_secret("change-me-please1", "SECRET", 8).is_err());
+        assert!(validate_secret("short1", "SECRET", 32).is_err());
+        assert!(validate_secret("0123456789abcdef0123456789abcdef", "SECRET", 32).is_ok());
+    }
+
+    #[test]
+    fn cookie_secure_precedence_and_https_auto() {
+        assert!(!parse_cookie_secure(None, None).unwrap());
+        assert!(parse_cookie_secure(None, Some("https://admin.example.com")).unwrap());
+        assert!(!parse_cookie_secure(Some("0"), Some("https://admin.example.com")).unwrap());
+        assert!(parse_cookie_secure(Some("1"), None).unwrap());
+        assert!(parse_cookie_secure(Some("maybe"), None).is_err());
+    }
+
+    #[test]
+    fn web_origin_and_rp_id_are_validated_and_normalized() {
+        assert_eq!(
+            normalize_web_origin("HTTPS://Admin.Example.com/", "ORIGIN").unwrap(),
+            "https://admin.example.com"
+        );
+        assert_eq!(
+            public_url_origin("https://admin.example.com/forge", "PUBLIC").unwrap(),
+            "https://admin.example.com"
+        );
+        assert!(normalize_web_origin("https://admin.example.com/app", "ORIGIN").is_err());
+        assert!(normalize_web_origin("https://user@admin.example.com", "ORIGIN").is_err());
+        assert_eq!(
+            validate_webauthn_rp_id("admin.example.com.").unwrap(),
+            "admin.example.com"
+        );
+        assert!(validate_webauthn_rp_id("https://admin.example.com").is_err());
+        assert!(validate_webauthn_rp_id("admin.example.com:443").is_err());
+    }
+
+    #[test]
+    fn session_ttl_rejects_malformed_or_zero_values() {
+        assert_eq!(
+            parse_session_ttl(None).unwrap(),
+            Duration::from_secs(60 * 60 * 12)
+        );
+        assert_eq!(
+            parse_session_ttl(Some("60")).unwrap(),
+            Duration::from_secs(60)
+        );
+        assert!(parse_session_ttl(Some("nope")).is_err());
+        assert!(parse_session_ttl(Some("0")).is_err());
+    }
+
+    #[test]
+    fn test_send_allowlist_rejects_invalid_addresses() {
+        assert_eq!(
+            parse_messaging_test_send_allow(None).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parse_messaging_test_send_allow(Some(" QA@Example.com,qa@example.com ")).unwrap(),
+            vec!["qa@example.com".to_string()]
+        );
+        assert!(parse_messaging_test_send_allow(Some("not-an-email")).is_err());
+    }
+
+    #[test]
+    fn process_role_precedence_and_invalid_values() {
+        assert_eq!(
+            resolve_process_role(None, ProcessRole::All).unwrap(),
+            ProcessRole::All
+        );
+        assert_eq!(
+            resolve_process_role(Some("worker"), ProcessRole::All).unwrap(),
+            ProcessRole::Worker
+        );
+        assert!(resolve_process_role(Some("not-a-role"), ProcessRole::All).is_err());
     }
 }

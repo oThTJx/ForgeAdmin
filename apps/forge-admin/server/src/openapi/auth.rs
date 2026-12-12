@@ -265,7 +265,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             Method::GET,
             "/admin/users",
             protected("listUsers", "List users", "system", "system.user.access")
-                .refine_list_query()
+                .list_query()
                 .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -303,7 +303,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             Method::GET,
             "/admin/roles",
             protected("listRoles", "List roles", "system", "system.role.access")
-                .refine_list_query()
+                .list_query()
                 .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -400,7 +400,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "system.dept.access",
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -447,7 +447,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "system.dict.access",
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -494,7 +494,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "system.dict.access",
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -541,7 +541,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "system.param.access",
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
@@ -588,7 +588,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "system.login_log.access",
             )
-            .refine_list_query()
+            .list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(

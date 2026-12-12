@@ -84,6 +84,16 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
     {
         builder = builder
             .operation(
+                Method::GET,
+                "/admin/assistant/conversations",
+                protected(
+                    "assistantOperatorListConversations",
+                    "List operator assistant conversations",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
                 Method::POST,
                 "/admin/assistant/conversations/{conversation_id}/turns",
                 protected(
@@ -104,11 +114,71 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
                 ),
             )
             .operation(
+                Method::POST,
+                "/admin/assistant/conversations/{conversation_id}/regenerate",
+                protected(
+                    "assistantOperatorRegenerate",
+                    "Regenerate the latest operator assistant turn",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::PATCH,
+                "/admin/assistant/conversations/{conversation_id}",
+                protected(
+                    "assistantOperatorRenameConversation",
+                    "Rename an operator assistant conversation",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::DELETE,
+                "/admin/assistant/conversations/{conversation_id}",
+                protected(
+                    "assistantOperatorDeleteConversation",
+                    "Delete an operator assistant conversation",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/assistant/runs/{run_id}",
+                protected(
+                    "assistantOperatorGetRun",
+                    "Load an operator assistant run summary",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
                 Method::GET,
                 "/admin/assistant/runs/{run_id}/events",
                 protected(
                     "assistantOperatorListEvents",
                     "List operator assistant run events",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/assistant/runs/{run_id}/feedback",
+                protected(
+                    "assistantOperatorGetFeedback",
+                    "Read feedback for an operator assistant run",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/assistant/runs/{run_id}/feedback",
+                protected(
+                    "assistantOperatorSubmitFeedback",
+                    "Submit feedback for an operator assistant run",
                     "ai",
                     "authenticated",
                 ),

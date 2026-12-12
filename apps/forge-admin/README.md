@@ -40,11 +40,11 @@ pnpm dev              # Ant Design Pro :5180
 浏览器打开 **http://127.0.0.1:5180**  
 默认账号：用户名 `admin`，密码来自必填环境变量 `FORGE_ADMIN_PASSWORD`（≥8 位且含字母+数字；`admin123` 等弱口令会被拒绝），入口 `admin`。Web 通过 `/api` 代理到 API。
 
-> **持久化**：产品 host 使用 Postgres（`FORGE_DATABASE_URL` 必填）：用户、会话、角色、菜单、部门、字典、参数、登录日志、用户扩展、审计、任务队列均落库；启动时执行版本化迁移（`forge_migrations`）并幂等种子 admin。宿主启动 `JobWorker` 消费 `PgJobQueue`，并按 UTC cron 触发定时任务；定时任务持久化在 `forge_job_schedules`，可在任务页增删改（示范 `demo.echo` 每分钟），并查看已注册任务与死信。
+> **持久化**：产品 host 使用 Postgres（`FORGE_DATABASE_URL` 必填）：用户、会话、角色、菜单、部门、字典、参数、登录日志、用户扩展、审计、任务队列均落库；启动时执行版本化 schema baseline（`forge_schema_migrations`，host/module 每个 owner 仅 version 1），不读取旧 ledger，旧库必须重建；并幂等种子 admin。宿主启动 `JobWorker` 消费 `PgJobQueue`，并按 UTC cron 触发定时任务；定时任务持久化在 `forge_job_schedules`，可在任务页增删改（示范 `demo.echo` 每分钟），并查看已注册任务与死信。
 
 > **部署安全默认**：`FORGE_ADMIN_PASSWORD` 必填且过策略校验；CORS 默认关闭；非回环绑定必须设置 `FORGE_METRICS_TOKEN`；`/docs` 默认仅在回环开启（`FORGE_EXPOSE_DOCS`）；登录限流默认按连接对端地址计桶，放在反向代理后请设置 `FORGE_TRUST_FORWARDED=1`；登录表单默认要求图形验证码；同一账号连续 5 次登录失败锁定 15 分钟；Redis/Pg 会话均哈希存储，列表只返回 opaque kick id。
 
-> **可观测**：默认输出 `tracing` 到 stderr。以 `cargo run -p forge-admin-server --features otel` 构建并设置 `FORGE_OTLP_ENDPOINT=http://127.0.0.1:4317` 即导出 OTLP（gRPC）；接入 Langfuse/Tempo/Jaeger 等外部系统。该构建同时启用 W3C 跨 HTTP 追踪：入站 `traceparent` 会作为 `http.request` span 的父上下文（响应回显 `x-trace-id` 便于排查），出站可调用 `forge_obs::inject_traceparent(&mut headers)` 继续链路；未带或非法 `traceparent` 时自建根 span。
+> **可观测**：默认输出 `tracing` 到 stderr。以 `cargo run -p forge-admin-server --features otel` 构建并设置 `FORGE_OTLP_ENDPOINT=http://127.0.0.1:4317` 即导出 OTLP（gRPC）；接入 Langfuse/Tempo/Jaeger 等外部系统。OTLP 导出由 `forge-obs` 提供；需要跨服务追踪时使用 `forge_contracts::obs::TraceContext::from_headers` / `forge_obs::inject_traceparent` 在自有中间件或出站客户端中显式接续，宿主不会隐式改写请求链路。
 
 > **文件存储**：本地磁盘是默认后端，根目录由 `FORGE_STORAGE_LOCAL_ROOT`（默认 `./data/files`）固定；S3 / OSS 兼容后端在 Admin → 文件配置中切换。文件元数据落在 `forge_files`，并记录 provider/fingerprint。上传使用签名、限大小的流式 API 代理；列表/下载按上传者 + `storage.access.all` 范围过滤。
 

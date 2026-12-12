@@ -1,18 +1,19 @@
 //! Testable host assembly — orchestrates wiring slices without binding TCP.
 
-use crate::config::{AppConfig, TenantMode};
+use crate::config::{validate_secret, AppConfig, TenantMode};
 use crate::wiring;
 use forge_admin_runtime::{AdminRuntime, AdminUnitOfWork, AuditSink, PermissionPolicy, PgAuditLog};
 use forge_auth::{
     default_hasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory, RedisLoginAttemptStore,
     RedisSessionStore,
 };
+use forge_compose::ResolvedProfile;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
-    DisabledSmsTransport, LogEmailTransport, MessagingHttpState, MessagingService,
-    PgCampaignStore, PgInboxStore, PgSuppressionStore, RealtimeHub,
+    DisabledSmsTransport, LogEmailTransport, MessagingHttpState, MessagingService, PgCampaignStore,
+    PgInboxStore, PgSuppressionStore, RealtimeHub,
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
@@ -29,6 +30,8 @@ type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
 pub struct HostBuildInput {
     pub config: AppConfig,
     pub database: PgDatabase,
+    /// Resolved exactly once at process startup and shared with assembly.
+    pub profile: ResolvedProfile,
 }
 
 /// Assembled host services ready for tests or `app::run` bind/serve.
@@ -45,6 +48,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let HostBuildInput {
         config,
         database: db,
+        profile: resolved,
     } = input;
     let loopback = forge_kernel::is_loopback_host(&config.listen.host);
     forge_kernel::install_bind_context(loopback);
@@ -94,9 +98,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let auth = enterprise.auth.clone();
     let tenant_mode = enterprise.tenant_mode;
 
-    let resolved =
-        crate::profile::load_boot_profile(config.profile_path.clone(), config.bundles_dir.clone())?;
-
     let messaging_enabled = resolved
         .modules
         .iter()
@@ -138,11 +139,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     )?;
     let optouts: Arc<dyn forge_module_messaging::OptoutStore> =
         Arc::new(forge_module_messaging::PgOptoutStore::new(db.clone()));
-    let messaging_runtime = wiring::messaging_runtime::MessagingRuntime::new(
-        &db,
-        unsubscribe_signer,
-        optouts,
-    );
+    let messaging_runtime =
+        wiring::messaging_runtime::MessagingRuntime::new(&db, unsubscribe_signer, optouts);
 
     let email0: Arc<dyn EmailTransport> = match &config.smtp {
         Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(
@@ -269,7 +267,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     // Member store is created before messaging so KindDispatchDirectory can wrap it.
     #[cfg(feature = "member")]
     let early_member_store: Option<forge_module_member::SharedMembers> = if member_enabled {
-        Some(Arc::new(forge_module_member::PgMemberStore::new(db.clone())))
+        Some(Arc::new(forge_module_member::PgMemberStore::new(
+            db.clone(),
+        )))
     } else {
         None
     };
@@ -282,10 +282,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             users.clone(),
             catalog.clone(),
         ));
-        let operator_dir: Arc<dyn forge_module_messaging_api::RecipientDirectory> =
-            Arc::new(forge_module_messaging::AttrRecipientDirectory::new(
-                users.clone(),
-            ));
+        let operator_dir: Arc<dyn forge_module_messaging_api::RecipientDirectory> = Arc::new(
+            forge_module_messaging::AttrRecipientDirectory::new(users.clone()),
+        );
         #[cfg(feature = "member")]
         let recipients: Arc<dyn forge_module_messaging_api::RecipientDirectory> =
             if let Some(store) = early_member_store.clone() {
@@ -302,8 +301,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             Arc::new(PgSuppressionStore::new(db.clone()));
         let messaging_idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
             Arc::new(forge_module_messaging::PgIdempotencyStore::new(db.clone()));
-        let messaging_snapshot: Arc<dyn forge_module_messaging::RecipientSnapshotStore> =
-            Arc::new(forge_module_messaging::PgRecipientSnapshotStore::new(db.clone()));
+        let messaging_snapshot: Arc<dyn forge_module_messaging::RecipientSnapshotStore> = Arc::new(
+            forge_module_messaging::PgRecipientSnapshotStore::new(db.clone()),
+        );
         let publisher = Arc::new(MessagingService::new(
             forge_module_messaging::MessagingServiceDeps {
                 inbox: inbox_store.clone(),
@@ -496,12 +496,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 catalog.clone(),
                 factories,
             ));
-            let rate_limiter: Arc<dyn forge_module_payment::PaymentRateLimiter> = Arc::new(
-                forge_module_payment::PgPaymentRateLimiter::new(
+            let rate_limiter: Arc<dyn forge_module_payment::PaymentRateLimiter> =
+                Arc::new(forge_module_payment::PgPaymentRateLimiter::new(
                     db.clone(),
                     Arc::new(forge_module_payment::SystemPaymentClock),
-                ),
-            );
+                ));
             let concrete = Arc::new(
                 forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
@@ -520,11 +519,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 runtime.clone(),
             ));
             let recovery = Arc::new(
-                forge_module_payment::PaymentRecovery::new(
-                    store.clone(),
-                    shared_job_queue.clone(),
-                )
-                .with_rate_limiter(rate_limiter.clone()),
+                forge_module_payment::PaymentRecovery::new(store.clone(), shared_job_queue.clone())
+                    .with_rate_limiter(rate_limiter.clone()),
             );
             let webhooks = Arc::new(
                 forge_module_payment::PaymentWebhookService::new(
@@ -652,10 +648,24 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     .to_string(),
             );
         }
-        Some(
-            forge_module_assistant::AssistantRuntimeSlot::new(resolved.assistant.clone())
-                .map_err(|e| format!("assistant runtime slot: {e}"))?,
+        let customer_signer = config
+            .customer_session_secret
+            .as_deref()
+            .map(forge_module_assistant::CustomerSessionSigner::new)
+            .transpose()?
+            .map(Arc::new);
+        let slot = forge_module_assistant::AssistantRuntimeSlot::new(
+            resolved.assistant.clone(),
+            customer_signer,
         )
+        .map_err(|e| format!("assistant runtime slot: {e}"))?;
+        if slot.has_customer() && slot.customer_signer().is_none() {
+            return Err(
+                "FORGE_CUSTOMER_SESSION_SECRET is required when the customer assistant profile is enabled"
+                    .to_string(),
+            );
+        }
+        Some(slot)
     } else {
         None
     };
@@ -724,9 +734,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let gateway = shared_ai_gateway.clone().ok_or_else(|| {
             "forge.module.assistant requires SharedAiGateway before initialize".to_string()
         })?;
-        let invocations = ai_runtime
-            .as_ref()
-            .map(|rt| Arc::clone(&rt.invocations));
+        let invocations = ai_runtime.as_ref().map(|rt| Arc::clone(&rt.invocations));
         slot.initialize(
             &db,
             gateway as Arc<dyn forge_module_ai_api::AiGateway>,
@@ -945,6 +953,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             webauthn_creds: enterprise.webauthn_creds,
             api_keys: enterprise.api_keys,
             tenant_scoped: config.tenant_mode == TenantMode::Required,
+            cookie_secure: config.cookie_secure,
+            trust_forwarded: config.trust_forwarded,
             saved_views,
             resources: openapi_resources.clone(),
             storage: Some(storage),
@@ -1040,11 +1050,12 @@ fn resolve_integrations_pepper(
     loopback: bool,
 ) -> Result<Vec<u8>, String> {
     if let Some(raw) = configured {
-        let bytes = raw.as_bytes().to_vec();
-        if bytes.is_empty() {
+        if !loopback {
+            validate_secret(raw, "FORGE_INTEGRATIONS_PEPPER", 32)?;
+        } else if raw.is_empty() {
             return Err("FORGE_INTEGRATIONS_PEPPER is empty".into());
         }
-        return Ok(bytes);
+        return Ok(raw.as_bytes().to_vec());
     }
     if loopback {
         tracing::warn!(
@@ -1060,11 +1071,12 @@ fn resolve_verification_pepper(
     loopback: bool,
 ) -> Result<Vec<u8>, String> {
     if let Some(raw) = configured {
-        let bytes = raw.as_bytes().to_vec();
-        if bytes.is_empty() {
+        if !loopback {
+            validate_secret(raw, "FORGE_VERIFICATION_PEPPER", 32)?;
+        } else if raw.is_empty() {
             return Err("FORGE_VERIFICATION_PEPPER is empty".into());
         }
-        return Ok(bytes);
+        return Ok(raw.as_bytes().to_vec());
     }
     if loopback {
         tracing::warn!(
@@ -1509,14 +1521,16 @@ impl forge_module_messaging_api::RecipientDirectory for MemberDirectory {
     fn lookup<'a>(
         &'a self,
         user_id: &'a str,
-    ) -> forge_module_messaging_api::MsgFuture<'a, Option<forge_module_messaging_api::RecipientContact>>
-    {
+    ) -> forge_module_messaging_api::MsgFuture<
+        'a,
+        Option<forge_module_messaging_api::RecipientContact>,
+    > {
         Box::pin(async move {
             let Some(member) = self
                 .members
                 .get(user_id)
                 .await
-                .map_err(|e| forge_module_messaging_api::ApiError::Internal(e))?
+                .map_err(forge_module_messaging_api::ApiError::Internal)?
             else {
                 return Ok(None);
             };

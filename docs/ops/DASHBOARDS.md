@@ -1,7 +1,7 @@
 # Observability dashboards and alerts
 
-Scrape `GET /metrics` with header/query token `FORGE_METRICS_TOKEN` (required off
-loopback). Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
+Scrape `GET /metrics` with `Authorization: Bearer $FORGE_METRICS_TOKEN` (required
+off loopback). Query-string credentials are intentionally not accepted. Pair runbooks: [`RUNBOOKS.md`](RUNBOOKS.md).
 
 ## Core series
 

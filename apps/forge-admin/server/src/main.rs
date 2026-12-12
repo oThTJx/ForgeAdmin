@@ -54,8 +54,8 @@ fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
             other if other.starts_with('-') => {
                 return Err(format!("unknown flag: {other}"));
             }
-            _ => {
-                i += 1;
+            other => {
+                return Err(format!("unexpected argument: {other}"));
             }
         }
     }
@@ -100,27 +100,69 @@ async fn main() {
             process::exit(1);
         });
 
-    let role = flags.role.unwrap_or(match resolved.kind {
+    let default_role = match resolved.kind {
         HostKind::Admin => ProcessRole::All,
         HostKind::Minimal => ProcessRole::Api,
-    });
+    };
+    let role = match flags.role {
+        Some(role) => role,
+        None => config::resolve_process_role(
+            env::var("FORGE_PROCESS_ROLE").ok().as_deref(),
+            default_role,
+        )
+        .unwrap_or_else(|e| {
+            eprintln!("config error: {e}");
+            process::exit(1);
+        }),
+    };
 
-    let mut cfg = match resolved.kind {
-        HostKind::Admin => config::AppConfig::from_env(),
+    let cfg = match resolved.kind {
+        HostKind::Admin => config::AppConfig::from_env_for_role(role),
         HostKind::Minimal => config::AppConfig::from_env_minimal(role),
     }
     .unwrap_or_else(|e| {
         eprintln!("config error: {e}");
         process::exit(1);
     });
-    cfg.profile_path = flags.profile;
-    cfg.bundles_dir = flags.bundles_dir;
-    if flags.role.is_some() || matches!(resolved.kind, HostKind::Minimal) {
-        cfg.process_role = role;
-    }
 
-    if let Err(e) = app::run(cfg).await {
+    if let Err(e) = app::run(cfg, resolved).await {
         eprintln!("{e}");
         process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod boot_flag_tests {
+    use super::parse_boot_flags;
+    use forge_kernel::runtime::ProcessRole;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_string()).collect()
+    }
+
+    #[test]
+    fn boot_flags_parse_known_options() {
+        let flags = parse_boot_flags(&args(&[
+            "forge-admin",
+            "--profile",
+            "profile.toml",
+            "--role",
+            "worker",
+            "--check-profile",
+        ]))
+        .expect("valid flags");
+        assert_eq!(
+            flags.profile.as_deref(),
+            Some(std::path::Path::new("profile.toml"))
+        );
+        assert_eq!(flags.role, Some(ProcessRole::Worker));
+        assert!(flags.check_profile);
+    }
+
+    #[test]
+    fn boot_flags_reject_positionals() {
+        let error = parse_boot_flags(&args(&["forge-admin", "profile.toml"]))
+            .expect_err("positional arguments are ambiguous");
+        assert!(error.contains("unexpected argument"));
     }
 }

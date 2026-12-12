@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "forge-data"
 version.workspace = true
 edition.workspace = true
@@ -8,10 +9,8 @@ description = "Data Runtime contracts: executor, transaction, query AST"
 
 [dependencies]
 forge-contracts = { workspace = true }
-forge-kernel = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
-thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]

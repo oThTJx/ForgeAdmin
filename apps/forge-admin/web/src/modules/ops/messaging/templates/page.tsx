@@ -9,7 +9,7 @@ import { CrudModalPage } from "@/ui/crud/page";
 export default function MessagingTemplatesPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowPreview = hasPermission(permissions, "messaging.template", "read");
   const allowTestSend = hasPermission(permissions, "messaging.template", "test_send");

@@ -13,7 +13,6 @@ pub struct RateLimitConfig {
     pub limit: u32,
     pub window: Duration,
     pub trust_forwarded: bool,
-    pub key_header: &'static str,
     state: Mutex<HashMap<String, WindowCounter>>,
 }
 
@@ -29,7 +28,6 @@ impl RateLimitConfig {
             limit,
             window,
             trust_forwarded: false,
-            key_header: "x-forwarded-for",
             state: Mutex::new(HashMap::new()),
         }
     }
@@ -40,31 +38,14 @@ impl RateLimitConfig {
     }
 
     fn client_key(&self, req: &Request) -> String {
-        if self.trust_forwarded {
-            if let Some(key) = forwarded_key(req, self.key_header) {
-                return key;
-            }
-        }
-        if let Some(peer) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
-            return peer.0.to_string();
-        }
-        "anonymous".into()
+        let peer = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|peer| peer.0);
+        crate::middleware::trusted_client_ip(req.headers(), peer, self.trust_forwarded)
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| "anonymous".into())
     }
-}
-
-fn forwarded_key(req: &Request, header: &str) -> Option<String> {
-    req.headers()
-        .get(header)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            req.headers()
-                .get("x-real-ip")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
 }
 
 pub async fn rate_limit_middleware(
@@ -75,7 +56,10 @@ pub async fn rate_limit_middleware(
     let key = config.client_key(&req);
     let now = Instant::now();
     {
-        let mut guard = config.state.lock().expect("rate limit");
+        let mut guard = config
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if guard.len() > 4096 {
             guard.retain(|_, c| now.duration_since(c.window_start) < config.window);
         }

@@ -5,7 +5,7 @@ use forge_module_integrations::verification_policy::{
     VerificationPolicy, VerificationPolicyStore, VerificationTestInbox,
 };
 use forge_module_integrations::{
-    verification_migration_fragments, PgVerificationPolicyStore, PgVerificationTestInbox,
+    PgVerificationPolicyStore, PgVerificationTestInbox, SCHEMA_BASELINE,
 };
 use forge_module_messaging_api::VerificationChannel;
 use sqlx::Row;
@@ -16,8 +16,7 @@ async fn postgres_policy_and_test_inbox_round_trip() {
         return;
     };
     let db = PgDatabase::connect(&database_url).await.unwrap();
-    let migration = verification_migration_fragments().remove(0);
-    sqlx::raw_sql(&migration.up_sql)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_BASELINE))
         .execute(db.pool())
         .await
         .unwrap();

@@ -11,7 +11,6 @@ use forge_mcp::{handle_rpc_as, FixtureServer};
 use forge_module_system::PeerAddr;
 use forge_web_axum::{OriginPolicy, RouteCatalog, RouterContribution, WebError};
 use http::{HeaderMap, Method};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -143,22 +142,18 @@ pub async fn mcp_tools(
     })))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct McpAuditQuery {
-    pub limit: Option<usize>,
-}
-
 /// `GET /admin/mcp/audit` — recent MCP tool calls (newest first).
 pub async fn mcp_audit(
     user: CurrentUser,
     State(gateway): State<McpHttpGateway>,
-    Query(query): Query<McpAuditQuery>,
+    Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_mcp_view(&user)?;
-    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let page = forge_admin_runtime::parse_page_request(&params, 50, 200)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let calls: Vec<Value> = gateway
         .server
-        .recent_calls(limit)
+        .recent_calls(page.page_size as usize)
         .into_iter()
         .map(|c| {
             json!({
@@ -171,7 +166,12 @@ pub async fn mcp_audit(
             })
         })
         .collect();
-    Ok(Json(json!({ "data": calls, "total": calls.len() })))
+    Ok(Json(json!({
+        "data": calls,
+        "total": calls.len(),
+        "page": page.page,
+        "pageSize": page.page_size,
+    })))
 }
 
 #[derive(Clone)]

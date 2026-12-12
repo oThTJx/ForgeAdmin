@@ -18,7 +18,7 @@ pub const HARD_LOCK_SECS: u64 = 60 * 60;
 
 /// Compose the store key for `(username, client_ip)`.
 ///
-/// Username is case-folded; missing IP uses `"-"` so legacy callers without a
+/// Username is case-folded; missing IP uses `"-"` so callers without a
 /// peer still share one bucket.
 pub fn attempt_key(username: &str, ip: Option<&str>) -> String {
     let user = username.trim().to_lowercase();

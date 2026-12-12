@@ -5,8 +5,7 @@
 #[test]
 fn migration_fragments_are_namespaced() {
     let fragments = forge_module_ai::migration_fragments();
-    assert_eq!(fragments.len(), 2);
-    assert!(!forge_module_ai::schema_mentions_legacy_policy());
+    assert_eq!(fragments.len(), 1);
 }
 
 #[cfg(feature = "postgres")]

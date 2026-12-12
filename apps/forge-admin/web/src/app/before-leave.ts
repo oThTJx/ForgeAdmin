@@ -12,8 +12,8 @@ export function hasUnsavedChanges() {
 }
 
 /**
- * Browser-level stand-in for Refine `UnsavedChangesNotifier`.
- * In-app dirty flows already use antd confirm modals; this covers hard reloads.
+ * In-app dirty flows already use antd confirm modals; this guards hard reloads
+ * and tab closes.
  */
 export function useBeforeLeave() {
   useEffect(() => {

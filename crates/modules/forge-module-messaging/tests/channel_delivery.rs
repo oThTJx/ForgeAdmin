@@ -1,13 +1,12 @@
-﻿//! Recipient resolution + honest channel delivery (Task 17).
+//! Recipient resolution + honest channel delivery (Task 17).
 
 mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
     CampaignStore, DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, MapRecipientDirectory,
-    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
-    StaticAudienceResolver,
+    FailEmailTransport, MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
+    MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
@@ -332,7 +331,10 @@ async fn smtp_failure_never_marks_sent() {
         Arc::new(MemorySuppressionStore::new()),
         Arc::new(RealtimeHub::new()),
         None,
-        Arc::new(FailEmailTransport::new(forge_module_messaging_api::SendErrorClass::Transient, "smtp connection refused")),
+        Arc::new(FailEmailTransport::new(
+            forge_module_messaging_api::SendErrorClass::Transient,
+            "smtp connection refused",
+        )),
         Arc::new(support::TestSmsTransport),
     );
     let key = IdempotencyKey::new("channel-smtp-fail-0000001").unwrap();

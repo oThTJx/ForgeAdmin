@@ -192,7 +192,7 @@ function CrudPage({
     [t],
   );
   const { message, modal } = useAppFeedback();
-  const { data: identity } = useIdentity<{ id?: string; permissions?: string[] }>();
+  const { data: identity } = useIdentity();
   const { compact } = useCompactLayout();
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -248,7 +248,7 @@ function CrudPage({
   const loadList = useCallback(
     async (input: ResourceListInput) => {
       if (tree) {
-        const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
+        const body = await client.get<{ data: Row[] }>(`${resource.listPath}?pagination[page]=1&pagination[pageSize]=200`);
         let rows = body.data ?? [];
         if (input.q) {
           const needle = input.q.toLowerCase();
@@ -265,12 +265,13 @@ function CrudPage({
       }
 
       const queryText = buildListQueryString({
-        start: (input.page - 1) * input.pageSize,
-        limit: input.pageSize,
+        page: input.page,
+        pageSize: input.pageSize,
         q: input.q,
         filters: input.filters,
-        sort: input.sort?.field,
-        order: input.sort?.direction,
+        sorters: input.sort
+          ? [{ field: input.sort.field, order: input.sort.direction }]
+          : undefined,
       });
       const body = await client.get<{ data: Row[]; total: number }>(
         `${resource.listPath}${queryText}`,
@@ -371,7 +372,8 @@ function CrudPage({
             ? adminApi.audit({
                 resource_id: resource.schemaId,
                 record_id: id,
-                limit: 20,
+                page: 1,
+                pageSize: 20,
               })
             : Promise.resolve({ data: [] as AuditRow[] }),
           Promise.all(
@@ -382,7 +384,8 @@ function CrudPage({
                 if (!target) return null;
                 try {
                   const body = await adminApi.listResource(target, {
-                    limit: 5,
+                    page: 1,
+                    pageSize: 5,
                     filters: { [relation.remote_key]: id },
                   });
                   return {
@@ -490,7 +493,7 @@ function CrudPage({
         onCell,
         width: column.width,
         ellipsis: true,
-        hideInSearch: !searchable,
+        search: searchable,
         valueType:
           searchable && (column.editor?.type === "select" || column.editor?.type === "switch" || column.format === "boolean")
             ? "select"
@@ -522,7 +525,7 @@ function CrudPage({
       onCell: () => operationsCellProps,
       width: tree ? 250 : 290,
       hideInSetting: true,
-      hideInSearch: true,
+      search: false,
       render: (_: unknown, row: Row) => (
         <Space size={4} wrap>
           <Button
@@ -594,23 +597,28 @@ function CrudPage({
       ),
     });
     return defs;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    visibleColumns,
-    cellRenderByKey,
-    tree,
-    parentField,
-    searchColumns,
-    allowEdit,
     allowDelete,
+    allowEdit,
+    cellRenderByKey,
     extraActions,
+    hideSearch,
+    isRowReadOnly,
+    message,
+    modal,
     openCreate,
     openDetails,
     openEdit,
+    parentField,
+    passwordForm,
     reload,
     resource,
+    searchColumns,
+    setPasswordRow,
     t,
     tr,
+    tree,
+    visibleColumns,
   ]);
 
   const submit = async () => {
@@ -657,8 +665,9 @@ function CrudPage({
         `${resource.writePath}/export.xlsx${buildListQueryString({
           q: listQ,
           filters: listFilters,
-          sort: listSort?.field,
-          order: listSort?.direction,
+          sorters: listSort
+            ? [{ field: listSort.field, order: listSort.direction }]
+            : undefined,
         })}`,
       );
       downloadBlob(blob, `${resource.key}.xlsx`);
@@ -729,7 +738,7 @@ function CrudPage({
         }
       },
     });
-  }, [message, modal, reload, resource.writePath, selected, t]);
+  }, [message, modal, reload, resource.writePath, selected, setSelected, t]);
 
   const loadRecycle = useCallback(async () => {
     setRecycle((prev) => ({ ...prev, loading: true }));

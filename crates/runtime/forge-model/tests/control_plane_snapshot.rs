@@ -179,4 +179,3 @@ fn prompt_binding_must_exist_in_same_candidate() {
     ok.routes.insert_global(route);
     assert!(store.build(ok).is_ok());
 }
-

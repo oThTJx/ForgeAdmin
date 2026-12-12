@@ -224,30 +224,33 @@ pub async fn list_runs(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
-    let limit = params
-        .get("limit")
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(50)
-        .min(200);
+    let page = forge_admin_runtime::parse_page_request(&params, 50, 200)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let status_filter = params.get("status").cloned();
-    let mut items = Vec::new();
+    let mut filtered = Vec::new();
     for id in gateway.store.list_ids() {
         let Ok(run) = gateway.store.load(&id) else {
             continue;
         };
         if let Some(want) = &status_filter {
-            let have = status_value(run.status);
-            if have.as_str() != Some(want.as_str()) {
+            if status_value(run.status).as_str() != Some(want.as_str()) {
                 continue;
             }
         }
-        items.push(run_json(&run));
-        if items.len() >= limit {
-            break;
-        }
+        filtered.push(run_json(&run));
     }
-    let total = items.len();
-    Ok(Json(json!({ "data": items, "total": total })))
+    let total = filtered.len() as u64;
+    let items: Vec<Value> = filtered
+        .into_iter()
+        .skip(page.offset() as usize)
+        .take(page.page_size as usize)
+        .collect();
+    Ok(Json(json!({
+        "data": items,
+        "total": total,
+        "page": page.page,
+        "pageSize": page.page_size,
+    })))
 }
 
 /// Executable run kinds contributed by enabled Modules (fail-closed when empty).

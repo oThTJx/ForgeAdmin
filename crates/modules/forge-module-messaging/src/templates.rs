@@ -9,29 +9,6 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-/// Ledger fragment 8 — template registry.
-pub const SCHEMA_SQL_V8: &str = r#"
-CREATE TABLE IF NOT EXISTS messaging_templates (
-    id TEXT PRIMARY KEY,
-    template_key TEXT NOT NULL,
-    channel TEXT NOT NULL CHECK (channel IN ('email','sms')),
-    locale TEXT NOT NULL CHECK (locale IN ('zh','en')),
-    category TEXT NOT NULL,
-    intent TEXT NOT NULL CHECK (intent IN ('transactional','marketing')),
-    subject TEXT,
-    text_body TEXT NOT NULL DEFAULT '',
-    html_body TEXT,
-    variables JSONB NOT NULL DEFAULT '[]'::jsonb,
-    sms_mapping JSONB,
-    enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    version INT NOT NULL DEFAULT 1,
-    updated_by TEXT,
-    updated_at BIGINT NOT NULL,
-    created_at BIGINT NOT NULL,
-    UNIQUE (template_key, channel, locale)
-);
-"#;
-
 fn sql_lit(raw: &str) -> String {
     format!("'{}'", raw.replace('\'', "''"))
 }
@@ -40,15 +17,9 @@ fn sql_json(value: &serde_json::Value) -> String {
     format!("{}::jsonb", sql_lit(&value.to_string()))
 }
 
-/// Ledger fragment 10 — Admin CRUD defaults + idempotent built-in template seed.
-pub fn schema_sql_v10() -> String {
-    let mut sql = String::from(
-        r#"
-ALTER TABLE messaging_templates
-  ALTER COLUMN created_at SET DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT),
-  ALTER COLUMN updated_at SET DEFAULT (EXTRACT(EPOCH FROM NOW())::BIGINT);
-"#,
-    );
+/// Idempotent built-in template seed appended to the schema baseline.
+pub fn template_seed_sql() -> String {
+    let mut sql = String::new();
     for row in seed_templates() {
         let subject = row
             .subject
@@ -142,7 +113,10 @@ impl TemplateStore for MemoryTemplateStore {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|row| {
-                row.template_key == key && row.channel == channel && row.locale == locale && row.enabled
+                row.template_key == key
+                    && row.channel == channel
+                    && row.locale == locale
+                    && row.enabled
             })
             .cloned();
         Box::pin(async move { Ok(found) })
@@ -204,7 +178,10 @@ impl TemplateService {
 
 /// Structural checks before preview / test-send (and Admin write gates).
 pub fn validate_template(template: &MessageTemplate) -> Result<(), ApiError> {
-    if template.html_body.as_ref().is_some_and(|h| !h.trim().is_empty())
+    if template
+        .html_body
+        .as_ref()
+        .is_some_and(|h| !h.trim().is_empty())
         && template.text_body.trim().is_empty()
     {
         return Err(ApiError::Invalid(
@@ -338,16 +315,8 @@ pub fn seed_templates() -> Vec<MessageTemplate> {
         ));
 
         let (subj_g, text_g, html_g) = match locale {
-            MessageLocale::Zh => (
-                "{{title}}",
-                "{{body}}",
-                "<p>{{body}}</p>",
-            ),
-            MessageLocale::En => (
-                "{{title}}",
-                "{{body}}",
-                "<p>{{body}}</p>",
-            ),
+            MessageLocale::Zh => ("{{title}}", "{{body}}", "<p>{{body}}</p>"),
+            MessageLocale::En => ("{{title}}", "{{body}}", "<p>{{body}}</p>"),
         };
         rows.push(tpl(
             "notification.generic",
@@ -442,7 +411,12 @@ fn tpl(
 fn campaign_email_vars(
     campaign: &crate::campaign::CampaignRecord,
     unsubscribe_url: Option<&str>,
-) -> (MessageIntent, MessageLocale, &'static str, BTreeMap<String, String>) {
+) -> (
+    MessageIntent,
+    MessageLocale,
+    &'static str,
+    BTreeMap<String, String>,
+) {
     let category = MessageCategory::parse(&campaign.category);
     let intent = category.intent();
     let locale = MessageLocale::parse(&campaign.locale).unwrap_or_default();
@@ -671,9 +645,7 @@ mod pg {
                 .flatten()
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect(),
-            sms_mapping: r
-                .sms_mapping
-                .and_then(|v| serde_json::from_value(v).ok()),
+            sms_mapping: r.sms_mapping.and_then(|v| serde_json::from_value(v).ok()),
             enabled: r.enabled,
             version: r.version as i64,
         })

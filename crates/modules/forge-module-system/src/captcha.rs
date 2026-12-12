@@ -289,7 +289,7 @@ fn encode_png(
     use image::ImageEncoder;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(img.as_raw(), w, h, image::ColorType::Rgba8)
+        .write_image(img.as_raw(), w, h, image::ColorType::Rgba8.into())
         .ok()?;
     Some(base64::Engine::encode(
         &base64::engine::general_purpose::STANDARD,

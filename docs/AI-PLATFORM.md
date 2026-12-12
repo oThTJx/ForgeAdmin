@@ -23,7 +23,7 @@ AI-related behavior is opt-in at compile time:
 | `mcp-http` | Read-only MCP endpoint at `POST /mcp` | An authenticated session |
 | `agent-run` | Durable run store, run trigger, review endpoint | `[agent.runs]` |
 | `module-case-analysis` | Optional **Proof** case-analysis run tracer (not product CCC) | `agent-run`, case-analysis Bundle/Profile, `[agent.runs]` |
-| `otel` | OTLP tracing export and W3C propagation | `FORGE_OTLP_ENDPOINT` for export |
+| `otel` | OTLP tracing export | `FORGE_OTLP_ENDPOINT`; use `forge_obs` helpers for explicit cross-service trace propagation |
 
 Example builds:
 

@@ -41,7 +41,7 @@ pub struct BundleManifest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileManifest {
     pub name: String,
-    /// Host surface (`admin` default for back-compat).
+    /// Host surface (defaults to `admin`).
     #[serde(default)]
     pub kind: HostKind,
     /// Ordered bundle names (files: `bundles/{name}.bundle.toml`).

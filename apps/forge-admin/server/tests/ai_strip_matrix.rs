@@ -2,9 +2,7 @@
 
 #[cfg(feature = "module-ai")]
 mod with_ai {
-    use forge_module_ai::{
-        legacy_admin_paths, owned_admin_paths, schema_mentions_legacy_policy, MODULE_ID, SCHEMA_SQL,
-    };
+    use forge_module_ai::{owned_admin_paths, MODULE_ID, SCHEMA_SQL};
 
     #[test]
     fn ai_module_linked_when_feature_on() {
@@ -35,7 +33,7 @@ mod with_ai {
             );
         }
         assert!(
-            !schema_mentions_legacy_policy(),
+            !SCHEMA_SQL.contains("forge_ai_policy"),
             "legacy forge_ai_policy must stay stripped"
         );
     }
@@ -46,16 +44,6 @@ mod with_ai {
         assert!(owned.iter().any(|p| p.contains("/admin/ai/routes")));
         assert!(owned.iter().any(|p| p.contains("/admin/ai/invocations")));
         assert!(owned.iter().any(|p| p.contains("/admin/ai/overview")));
-        for path in legacy_admin_paths() {
-            assert!(
-                !owned.contains(path),
-                "owned paths must not include legacy {path}"
-            );
-            assert!(
-                !SCHEMA_SQL.contains(path),
-                "schema must not embed legacy path {path}"
-            );
-        }
     }
 }
 

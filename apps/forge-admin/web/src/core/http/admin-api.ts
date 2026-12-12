@@ -36,8 +36,8 @@ export type AdminApiHttpClient = Pick<
 };
 
 export type AuditQuery = {
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
   resource_id?: string;
   record_id?: string;
   action?: string;
@@ -156,13 +156,12 @@ export type RunArtifactRow = {
   version: number;
 };
 
-/** Compat list query string matching historic shell `buildListQuery` (`?_start=…`). */
-function shellListQuery(query: {
-  start?: number;
-  limit?: number;
+/** Build the canonical list query string. */
+function listQueryString(query: {
+  page?: number;
+  pageSize?: number;
   q?: string;
-  sort?: string;
-  order?: "asc" | "desc";
+  sorters?: Array<{ field: string; order: "asc" | "desc" }>;
   filters?: Record<string, string | number | boolean | undefined | null>;
 }): string {
   return buildListQueryString(query);
@@ -176,8 +175,8 @@ export function createAdminApi(client: AdminApiHttpClient) {
 
     messagingInbox: (
       query: {
-        start?: number;
-        limit?: number;
+        page?: number;
+        pageSize?: number;
         unreadOnly?: boolean;
         category?: string;
         q?: string;
@@ -185,8 +184,8 @@ export function createAdminApi(client: AdminApiHttpClient) {
       } = {},
     ) => {
       const qs = new URLSearchParams();
-      qs.set("_start", String(query.start ?? 0));
-      qs.set("_limit", String(query.limit ?? 50));
+      qs.set("pagination[page]", String(query.page ?? 1));
+      qs.set("pagination[pageSize]", String(query.pageSize ?? 50));
       if (query.unreadOnly) qs.set("unread", "1");
       if (query.category) qs.set("category", query.category);
       if (query.q?.trim()) qs.set("q", query.q.trim());
@@ -215,16 +214,16 @@ export function createAdminApi(client: AdminApiHttpClient) {
       client.post<{ updated?: number }>("/admin/messaging/inbox/read-all"),
     messagingDeliveries: (
       query: {
-        start?: number;
-        limit?: number;
+        page?: number;
+        pageSize?: number;
         campaignId?: string;
         status?: string;
         includeAddress?: boolean;
       } = {},
     ) => {
       const qs = new URLSearchParams();
-      qs.set("_start", String(query.start ?? 0));
-      qs.set("_limit", String(query.limit ?? 50));
+      qs.set("pagination[page]", String(query.page ?? 1));
+      qs.set("pagination[pageSize]", String(query.pageSize ?? 50));
       if (query.campaignId) qs.set("campaign_id", query.campaignId);
       if (query.status) qs.set("status", query.status);
       if (query.includeAddress) qs.set("include_address", "1");
@@ -251,10 +250,10 @@ export function createAdminApi(client: AdminApiHttpClient) {
       const text = qs.toString();
       return client.blob(`/admin/messaging/deliveries/export${text ? `?${text}` : ""}`);
     },
-    messagingSuppressions: (query: { start?: number; limit?: number } = {}) => {
+    messagingSuppressions: (query: { page?: number; pageSize?: number } = {}) => {
       const qs = new URLSearchParams();
-      qs.set("_start", String(query.start ?? 0));
-      qs.set("_limit", String(query.limit ?? 50));
+      qs.set("pagination[page]", String(query.page ?? 1));
+      qs.set("pagination[pageSize]", String(query.pageSize ?? 50));
       return client.get<
         ListEnvelope<{
           id: string;
@@ -305,11 +304,11 @@ export function createAdminApi(client: AdminApiHttpClient) {
         body,
       ),
     messagingCampaigns: (
-      query: { start?: number; limit?: number; status?: string; q?: string } = {},
+      query: { page?: number; pageSize?: number; status?: string; q?: string } = {},
     ) => {
       const qs = new URLSearchParams();
-      qs.set("_start", String(query.start ?? 0));
-      qs.set("_limit", String(query.limit ?? 50));
+      qs.set("pagination[page]", String(query.page ?? 1));
+      qs.set("pagination[pageSize]", String(query.pageSize ?? 50));
       if (query.status) qs.set("status", query.status);
       if (query.q?.trim()) qs.set("q", query.q.trim());
       return client.get<ListEnvelope<MessagingCampaignRow>>(
@@ -383,30 +382,30 @@ export function createAdminApi(client: AdminApiHttpClient) {
 
     systemUsers: (q?: string) =>
       client.get<ListEnvelope<MessagingUserOption>>(
-        `/admin/users?_limit=50${q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`,
+        `/admin/users?pagination[page]=1&pagination[pageSize]=50${q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`,
       ),
     systemRoles: () =>
-      client.get<{ data: MessagingRoleOption[]; total: number }>("/admin/roles?_limit=200"),
+      client.get<{ data: MessagingRoleOption[]; total: number }>("/admin/roles?pagination[page]=1&pagination[pageSize]=200"),
     systemDepts: () =>
-      client.get<{ data: MessagingDeptOption[]; total: number }>("/admin/depts?_limit=500"),
+      client.get<{ data: MessagingDeptOption[]; total: number }>("/admin/depts?pagination[page]=1&pagination[pageSize]=100"),
 
     sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
     kickSession: (id: string) =>
       client.del<{ ok: boolean }>(`/admin/sessions/${encodeURIComponent(id)}`),
 
-    loginLogs: (query: { start?: number; limit?: number; q?: string } = {}) =>
-      client.get<ListEnvelope<LoginLogRow>>(`/admin/login-logs${shellListQuery(query)}`),
+    loginLogs: (query: { page?: number; pageSize?: number; q?: string } = {}) =>
+      client.get<ListEnvelope<LoginLogRow>>(`/admin/login-logs${listQueryString(query)}`),
 
     audit: (query: AuditQuery = {}) => {
       const qs = new URLSearchParams();
-      if (query.limit != null) qs.set("limit", String(query.limit));
-      if (query.offset != null) qs.set("offset", String(query.offset));
+      if (query.page != null) qs.set("pagination[page]", String(query.page));
+      if (query.pageSize != null) qs.set("pagination[pageSize]", String(query.pageSize));
       if (query.resource_id) qs.set("resource_id", query.resource_id);
       if (query.record_id) qs.set("record_id", query.record_id);
       if (query.action) qs.set("action", query.action);
       if (query.actor_user_id) qs.set("actor_user_id", query.actor_user_id);
       const text = qs.toString();
-      return client.get<{ data: AuditRow[]; total: number; offset?: number; limit?: number }>(
+      return client.get<{ data: AuditRow[]; total: number; page?: number; pageSize?: number }>(
         `/admin/audit${text ? `?${text}` : ""}`,
       );
     },
@@ -425,15 +424,15 @@ export function createAdminApi(client: AdminApiHttpClient) {
       status?: string;
       name?: string;
       job_id?: string;
-      limit?: number;
-      offset?: number;
+      page?: number;
+      pageSize?: number;
     }) => {
       const qs = new URLSearchParams();
       if (query?.status) qs.set("status", query.status);
       if (query?.name) qs.set("name", query.name);
       if (query?.job_id) qs.set("job_id", query.job_id);
-      if (query?.limit != null) qs.set("limit", String(query.limit));
-      if (query?.offset != null) qs.set("offset", String(query.offset));
+      if (query?.page != null) qs.set("pagination[page]", String(query.page));
+      if (query?.pageSize != null) qs.set("pagination[pageSize]", String(query.pageSize));
       const suffix = qs.toString() ? `?${qs}` : "";
       return client.get<{ data: { total: number; items: JobRun[] } }>(
         `/admin/jobs/runs${suffix}`,
@@ -677,7 +676,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
           body,
         ),
       attempts: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-attempts?_start=0&_limit=100"),
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-attempts?pagination[page]=1&pagination[pageSize]=100"),
       attempt: (id: string) =>
         client.get<{ data: Record<string, unknown> }>(
           `/admin/payment-attempts/${encodeURIComponent(id)}`,
@@ -689,7 +688,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         ),
       notifications: () =>
         client.get<ListEnvelope<Record<string, unknown>>>(
-          "/admin/payment-notifications?_start=0&_limit=100",
+          "/admin/payment-notifications?pagination[page]=1&pagination[pageSize]=100",
         ),
       notification: (id: string) =>
         client.get<{ data: Record<string, unknown> }>(
@@ -701,7 +700,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
           {},
         ),
       refunds: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-refunds?_start=0&_limit=100"),
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-refunds?pagination[page]=1&pagination[pageSize]=100"),
     },
 
     ai: {
@@ -778,32 +777,22 @@ export function createAdminApi(client: AdminApiHttpClient) {
       listInvocations: (filter: {
         route?: string;
         tenant_id?: string;
-        operation?: string;
-        provider?: string;
-        deployment_id?: string;
         status?: string;
-        outcome_unknown?: boolean;
         from?: string;
         to?: string;
-        limit?: number;
-        offset?: number;
-        sort?: string;
+        page?: number;
+        pageSize?: number;
       } = {}) => {
         const qs = new URLSearchParams();
         if (filter.route) qs.set("route", filter.route);
         if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
-        if (filter.operation) qs.set("operation", filter.operation);
-        if (filter.provider) qs.set("provider", filter.provider);
-        if (filter.deployment_id) qs.set("deployment_id", filter.deployment_id);
         if (filter.status) qs.set("status", filter.status);
-        if (filter.outcome_unknown != null) {
-          qs.set("outcome_unknown", String(filter.outcome_unknown));
-        }
         if (filter.from) qs.set("from", filter.from);
         if (filter.to) qs.set("to", filter.to);
-        if (filter.limit != null) qs.set("limit", String(filter.limit));
-        if (filter.offset != null) qs.set("offset", String(filter.offset));
-        if (filter.sort) qs.set("sort", filter.sort);
+        if (filter.page != null) qs.set("pagination[page]", String(filter.page));
+        if (filter.pageSize != null) {
+          qs.set("pagination[pageSize]", String(filter.pageSize));
+        }
         const text = qs.toString();
         return client.get<Record<string, unknown>>(
           `/admin/ai/invocations${text ? `?${text}` : ""}`,
@@ -831,13 +820,13 @@ export function createAdminApi(client: AdminApiHttpClient) {
 
     members: {
       list: (query?: {
-        start?: number;
-        limit?: number;
+        page?: number;
+        pageSize?: number;
         q?: string;
         filters?: Record<string, string | number | boolean | undefined | null>;
       }) =>
         client.get<{ data: Array<Record<string, unknown>>; total: number }>(
-          `/admin/members${shellListQuery(query ?? {})}`,
+          `/admin/members${listQueryString(query ?? {})}`,
         ),
       get: (id: string) =>
         client.get<{ data: Record<string, unknown> }>(
@@ -863,9 +852,11 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     assistant: {
-      listConversations: (query?: { limit?: number; before?: number }) => {
+      listConversations: (query?: { pageSize?: number; before?: number }) => {
         const params = new URLSearchParams();
-        if (query?.limit != null) params.set("limit", String(query.limit));
+        if (query?.pageSize != null) {
+          params.set("pagination[pageSize]", String(query.pageSize));
+        }
         if (query?.before != null) params.set("before", String(query.before));
         const qs = params.toString();
         return client.get<{
@@ -988,9 +979,12 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     runs: {
-      list: (query?: { limit?: number; status?: string }) => {
+      list: (query?: { page?: number; pageSize?: number; status?: string }) => {
         const params = new URLSearchParams();
-        if (query?.limit != null) params.set("limit", String(query.limit));
+        if (query?.page != null) params.set("pagination[page]", String(query.page));
+        if (query?.pageSize != null) {
+          params.set("pagination[pageSize]", String(query.pageSize));
+        }
         if (query?.status) params.set("status", query.status);
         const qs = params.toString();
         return client.get<{ data: RunRow[]; total: number }>(
@@ -1065,9 +1059,12 @@ export function createAdminApi(client: AdminApiHttpClient) {
           allowlist: string[];
           tools: Array<{ name: string; description?: string }>;
         }>("/admin/mcp/tools"),
-      audit: (query?: { limit?: number }) => {
+      audit: (query?: { page?: number; pageSize?: number }) => {
         const params = new URLSearchParams();
-        if (query?.limit != null) params.set("limit", String(query.limit));
+        if (query?.page != null) params.set("pagination[page]", String(query.page));
+        if (query?.pageSize != null) {
+          params.set("pagination[pageSize]", String(query.pageSize));
+        }
         const qs = params.toString();
         return client.get<{
           data: Array<{
@@ -1087,16 +1084,18 @@ export function createAdminApi(client: AdminApiHttpClient) {
     listResource: (
       resource: CrudResource,
       query: {
-        start?: number;
-        limit?: number;
+        page?: number;
+        pageSize?: number;
         q?: string;
-        sort?: string;
-        order?: "asc" | "desc";
+        sorters?: Array<{ field: string; order: "asc" | "desc" }>;
         filters?: Record<string, string | number | boolean | undefined | null>;
       },
     ) =>
       client.get<ListEnvelope>(
-        `${resource.listPath}${shellListQuery({ ...query, limit: query.limit ?? resource.pageSize })}`,
+        `${resource.listPath}${listQueryString({
+          ...query,
+          pageSize: query.pageSize ?? resource.pageSize,
+        })}`,
       ),
 
     createRecord: (resource: CrudResource, body: Record<string, unknown>, idempotencyKey?: string) =>
@@ -1126,7 +1125,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       resource: CrudResource,
       filters: Record<string, string | number | boolean | undefined | null> = {},
       q?: string,
-    ) => client.blob(`${resource.writePath}/export.xlsx${shellListQuery({ filters, q })}`),
+    ) => client.blob(`${resource.writePath}/export.xlsx${listQueryString({ filters, q })}`),
     importXlsx: (resource: CrudResource, contentBase64: string) =>
       client.post<ImportResult>(`${resource.writePath}/import`, {
         content_base64: contentBase64,

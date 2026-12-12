@@ -1,4 +1,3 @@
-use forge_module_messaging_api::RecipientKind;
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use forge_module_messaging::{
@@ -6,6 +5,7 @@ use forge_module_messaging::{
     UnsubscribeSigner,
 };
 use forge_module_messaging_api::Channel;
+use forge_module_messaging_api::RecipientKind;
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -17,10 +17,7 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let signer = Arc::new(UnsubscribeSigner::new(
-            [7u8; 32],
-            "https://app.test".into(),
-        ));
+        let signer = Arc::new(UnsubscribeSigner::new([7u8; 32], "https://app.test".into()));
         let optouts = Arc::new(MemoryOptoutStore::new());
         let router = messaging_public_routes(MessagingPublicState {
             signer: Some(signer.clone()),

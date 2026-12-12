@@ -1,9 +1,10 @@
 //! Server-side paging / sort / search for admin list endpoints.
 //!
-//! Accepts the Refine-style params (`_start`/`_end`/`_limit`/`_sort`/`_order`)
-//! plus `q` for a case-insensitive substring search across record scalars.
+//! Accepts canonical `pagination[page]` / `pagination[pageSize]`, canonical
+//! `sorters[0][field|order]`, and `q` for substring search across record scalars.
 //! This slices server output; stores that can page in SQL should do so later.
 
+use forge_admin_runtime::{parse_page_request, QueryParseError};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -19,38 +20,29 @@ pub struct Page {
     pub q: Option<String>,
 }
 
-pub fn parse(params: &BTreeMap<String, String>, default_limit: u64) -> Page {
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("offset"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let end = params.get("_end").and_then(|s| s.parse::<u64>().ok());
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .and_then(|s| s.parse().ok())
-        .or_else(|| end.map(|e| e.saturating_sub(start)))
-        .unwrap_or(default_limit)
-        .clamp(1, MAX_LIMIT);
+pub fn parse(
+    params: &BTreeMap<String, String>,
+    default_limit: u64,
+) -> Result<Page, QueryParseError> {
+    let page = parse_page_request(params, default_limit, MAX_LIMIT)?;
     let sort = params
-        .get("_sort")
-        .or_else(|| params.get("sort"))
+        .get("sorters[0][field]")
         .cloned()
-        .filter(|s| !s.is_empty());
+        .filter(|value| !value.trim().is_empty());
     let desc = params
-        .get("_order")
-        .or_else(|| params.get("order"))
-        .map(|s| s.eq_ignore_ascii_case("desc"))
-        .unwrap_or(false);
-    let q = params.get("q").cloned().filter(|s| !s.trim().is_empty());
-    Page {
-        start,
-        limit,
+        .get("sorters[0][order]")
+        .is_some_and(|value| value.eq_ignore_ascii_case("desc"));
+    let q = params
+        .get("q")
+        .cloned()
+        .filter(|value| !value.trim().is_empty());
+    Ok(Page {
+        start: page.offset(),
+        limit: page.page_size,
         sort,
         desc,
         q,
-    }
+    })
 }
 
 /// Convert serializable records to JSON values before paging.
@@ -140,17 +132,30 @@ mod tests {
     }
 
     #[test]
-    fn parses_refine_params() {
-        let p = parse(&params(&[("_start", "10"), ("_end", "30")]), 20);
-        assert_eq!(p.start, 10);
-        assert_eq!(p.limit, 20);
+    fn parses_canonical_page_and_sorters() {
         let p = parse(
-            &params(&[("_limit", "5"), ("_sort", "name"), ("_order", "desc")]),
+            &params(&[
+                ("pagination[page]", "2"),
+                ("pagination[pageSize]", "25"),
+                ("sorters[0][field]", "name"),
+                ("sorters[0][order]", "desc"),
+            ]),
             20,
-        );
-        assert_eq!(p.limit, 5);
+        )
+        .expect("page");
+        assert_eq!(p.start, 25);
+        assert_eq!(p.limit, 25);
         assert_eq!(p.sort.as_deref(), Some("name"));
         assert!(p.desc);
+    }
+
+    #[test]
+    fn rejects_legacy_aliases() {
+        for key in [
+            "_start", "_end", "_limit", "_sort", "_order", "offset", "limit",
+        ] {
+            assert!(parse(&params(&[(key, "1")]), 20).is_err(), "{key}");
+        }
     }
 
     #[test]
@@ -163,12 +168,13 @@ mod tests {
         let p = parse(
             &params(&[
                 ("q", "a"),
-                ("_sort", "name"),
-                ("_start", "0"),
-                ("_limit", "2"),
+                ("sorters[0][field]", "name"),
+                ("pagination[page]", "1"),
+                ("pagination[pageSize]", "2"),
             ]),
             20,
-        );
+        )
+        .expect("page");
         let (items, total) = page_values(rows, &p);
         assert_eq!(total, 3);
         assert_eq!(items.len(), 2);
@@ -178,7 +184,7 @@ mod tests {
 
     #[test]
     fn limit_is_capped() {
-        let p = parse(&params(&[("_limit", "100000")]), 20);
+        let p = parse(&params(&[("pagination[pageSize]", "100000")]), 20).expect("page");
         assert_eq!(p.limit, MAX_LIMIT);
     }
 }

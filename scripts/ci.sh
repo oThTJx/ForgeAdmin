@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Single CI gate used by every provider (Gitee Go / Jenkins / GitHub Actions).
-# Requires: Rust toolchain (fmt+clippy), Node 20+, jq; optional docker.
+# Requires: Rust toolchain (fmt+clippy), cargo-machete, Node 20+, jq; optional docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,6 +36,9 @@ cargo fmt --all --check
 
 echo "== cargo clippy =="
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+echo "== unused dependencies =="
+cargo machete --skip scripts/check-modules.fixtures --skip scripts/fixtures --skip scripts/ai-authoring
 
 echo "== foundation crates =="
 cargo test -p forge-contracts -p forge-kernel -p forge-compose -p forge-config -p forge-testkit

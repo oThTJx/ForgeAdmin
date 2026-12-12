@@ -211,7 +211,7 @@ export function CommandPalette({
       styles={
         compact
           ? {
-              content: { padding: "12px 12px 8px" },
+              body: { padding: "12px 12px 8px" },
             }
           : undefined
       }

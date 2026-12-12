@@ -1,16 +1,14 @@
 //! Postgres-backed [`CatalogStore`] (product persistence).
 //!
-//! `SCHEMA_SQL` is frozen: host migration 1 embeds it and checksum-mismatches on
-//! any text edit. New DDL belongs in a fresh constant + host migration version
-//! (see `RBAC_V2_SQL` / migration 23). Guarded by `tests/migration_freeze.rs`.
+//! `ensure_schema` is the test/bootstrap provisioning path; production schema
+//! comes from the Module `schema-baseline` migration.
 #![cfg(feature = "postgres")]
 
 use crate::catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
-    LoginLogRecord, MenuRecord, MenuSeedSyncReport, ParamRecord, RbacMigrationReport, RoleRecord,
-    UserProfileExtra, RBAC_MIGRATION_LOCK_TIMEOUT_MS,
+    LoginLogRecord, MenuRecord, MenuSeedSyncReport, ParamRecord, RoleRecord, UserProfileExtra,
 };
-use crate::role_model::{permissions_from_roles, plan_legacy_role, DataScope, RoleStatus};
+use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
 use std::collections::{HashMap, HashSet};
@@ -21,29 +19,58 @@ pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    remark TEXT
+    remark TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    sort INT NOT NULL DEFAULT 0,
+    data_scope TEXT NOT NULL DEFAULT 'self',
+    dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    builtin BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
 CREATE TABLE IF NOT EXISTS forge_menus (
     id TEXT PRIMARY KEY,
     parent_id TEXT,
     title TEXT NOT NULL,
+    title_i18n JSONB NOT NULL DEFAULT '{}'::jsonb,
     path TEXT,
     component_key TEXT,
     permission TEXT,
     menu_type TEXT NOT NULL DEFAULT 'menu',
     sort INT NOT NULL DEFAULT 0,
     visible BOOLEAN NOT NULL DEFAULT TRUE,
-    owner_id TEXT
+    owner_id TEXT,
+    icon TEXT,
+    redirect TEXT,
+    active_path TEXT,
+    link_url TEXT,
+    iframe BOOLEAN NOT NULL DEFAULT FALSE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    keep_alive BOOLEAN NOT NULL DEFAULT TRUE,
+    fixed_tab BOOLEAN NOT NULL DEFAULT FALSE,
+    hide_tab BOOLEAN NOT NULL DEFAULT FALSE,
+    always_show BOOLEAN NOT NULL DEFAULT TRUE,
+    badge_dot BOOLEAN NOT NULL DEFAULT FALSE,
+    badge_text TEXT,
+    query_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+    description TEXT,
+    admin_edited BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT forge_menus_parent_not_self CHECK (parent_id IS NULL OR parent_id <> id),
+    CONSTRAINT forge_menus_type_check CHECK (menu_type IN ('dir', 'menu', 'button', 'link'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS forge_menus_enabled_path_uidx
+    ON forge_menus (path) WHERE enabled AND path IS NOT NULL;
 CREATE TABLE IF NOT EXISTS forge_depts (
     id TEXT PRIMARY KEY,
     parent_id TEXT,
     name TEXT NOT NULL,
     sort INT NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'active'
+    status TEXT NOT NULL DEFAULT 'active',
+    tenant_id TEXT
 );
+CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_dict_types (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL,
@@ -53,6 +80,7 @@ CREATE TABLE IF NOT EXISTS forge_dict_items (
     id TEXT PRIMARY KEY,
     type_code TEXT NOT NULL,
     label TEXT NOT NULL,
+    label_i18n JSONB NOT NULL DEFAULT '{}'::jsonb,
     value TEXT NOT NULL,
     sort INT NOT NULL DEFAULT 0
 );
@@ -79,8 +107,6 @@ CREATE TABLE IF NOT EXISTS forge_user_extras (
     role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     dept_id TEXT
 );
-ALTER TABLE forge_menus ADD COLUMN IF NOT EXISTS title_i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
-ALTER TABLE forge_dict_items ADD COLUMN IF NOT EXISTS label_i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE TABLE IF NOT EXISTS forge_saved_views (
     id TEXT PRIMARY KEY,
     resource_id TEXT NOT NULL,
@@ -98,27 +124,6 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
     ON forge_saved_views(resource_id, name);
 "#;
 
-/// Role model v2 DDL (host migration 23 + `ensure_schema`). Additive and
-/// idempotent; once shipped it is frozen too (append version 24+ instead).
-pub const RBAC_V2_SQL: &str = r#"
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS sort INT NOT NULL DEFAULT 0;
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS data_scope TEXT NOT NULL DEFAULT 'self';
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS builtin BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE forge_roles ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE forge_depts ADD COLUMN IF NOT EXISTS tenant_id TEXT;
-CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
-"#;
-
-/// Role model v2 index DDL (host migration 24 + `ensure_schema`). Append-only:
-/// once shipped the text is frozen like every other applied migration (new
-/// versions only).
-pub const RBAC_V2_INDEX_SQL: &str = r#"
-CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
-"#;
-
 #[derive(Clone)]
 pub struct PgCatalog {
     db: PgDatabase,
@@ -134,25 +139,7 @@ impl PgCatalog {
     }
 
     pub async fn ensure_schema(&self) -> CatalogResult<()> {
-        // Frozen fragments first (identical bytes to host migrations 1 and 19),
-        // then the post-freeze additions (host migration 23).
-        sqlx::raw_sql(SCHEMA_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(crate::menu_schema::MENU_PRESENTATION_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(RBAC_V2_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(RBAC_V2_INDEX_SQL)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-        sqlx::raw_sql(crate::menu_schema::MENU_BUTTONS_SQL)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -232,9 +219,9 @@ fn menu_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<MenuRecord> {
 impl CatalogStore for PgCatalog {
     fn list_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>> {
         Box::pin(async move {
-            let rows = sqlx::query(&format!(
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {ROLE_COLUMNS} FROM forge_roles ORDER BY name"
-            ))
+            )))
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -244,9 +231,9 @@ impl CatalogStore for PgCatalog {
 
     fn get_role(&self, id: String) -> CatalogFuture<'_, Option<RoleRecord>> {
         Box::pin(async move {
-            let row = sqlx::query(&format!(
+            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {ROLE_COLUMNS} FROM forge_roles WHERE id = $1"
-            ))
+            )))
             .bind(&id)
             .fetch_optional(self.db.pool())
             .await
@@ -343,9 +330,9 @@ impl CatalogStore for PgCatalog {
 
     fn list_menus(&self) -> CatalogFuture<'_, Vec<MenuRecord>> {
         Box::pin(async move {
-            let rows = sqlx::query(&format!(
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {MENU_COLUMNS} FROM forge_menus ORDER BY sort, id"
-            ))
+            )))
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -355,9 +342,9 @@ impl CatalogStore for PgCatalog {
 
     fn get_menu(&self, id: String) -> CatalogFuture<'_, Option<MenuRecord>> {
         Box::pin(async move {
-            let row = sqlx::query(&format!(
+            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {MENU_COLUMNS} FROM forge_menus WHERE id = $1"
-            ))
+            )))
             .bind(&id)
             .fetch_optional(self.db.pool())
             .await
@@ -544,14 +531,7 @@ impl CatalogStore for PgCatalog {
 
     fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
-            // Maintenance write: `menu_ids` only. It must never stamp
-            // `updated_at`, because the one-shot RBAC v2 migration (seeder order
-            // 15) uses `updated_at > 0` to tell v2-authored rows from legacy
-            // rows. The menu seeder (order 10) runs this grant first, so a stamp
-            // here would mark every pre-migration `menu_ids = '[]'` role as
-            // "already migrated" and freeze it at grant-all: legacy `*` roles
-            // would never become builtin/all, `*.scope.dept` never dept_and_sub,
-            // and button-node grants would be lost when `permissions` is dropped.
+            // Maintenance write: grants only, not an operator edit, so timestamps`r`n            // stay untouched.
             let result = sqlx::query(
                 r#"
                 WITH enabled AS (
@@ -1132,9 +1112,9 @@ impl CatalogStore for PgCatalog {
             if role_ids.is_empty() {
                 return Ok(Vec::new());
             }
-            let rows = sqlx::query(&format!(
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {ROLE_COLUMNS} FROM forge_roles WHERE id = ANY($1)"
-            ))
+            )))
             .bind(&role_ids)
             .fetch_all(self.db.pool())
             .await
@@ -1152,9 +1132,9 @@ impl CatalogStore for PgCatalog {
             let menus: Vec<MenuRecord> = if node_ids.is_empty() {
                 Vec::new()
             } else {
-                let menu_rows = sqlx::query(&format!(
+                let menu_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                     "SELECT {MENU_COLUMNS} FROM forge_menus WHERE id = ANY($1)"
-                ))
+                )))
                 .bind(&node_ids)
                 .fetch_all(self.db.pool())
                 .await
@@ -1165,109 +1145,6 @@ impl CatalogStore for PgCatalog {
                     .collect::<CatalogResult<Vec<_>>>()?
             };
             Ok(permissions_from_roles(&roles, &menus))
-        })
-    }
-
-    // One-shot data migration: legacy `permissions` list -> v2 menu-node
-    // grants. Must only be invoked from a ledger-backed seeder (never from a
-    // per-boot path); see `RbacMigrationReport`.
-    fn migrate_rbac_v2(&self) -> CatalogFuture<'_, RbacMigrationReport> {
-        self.migrate_rbac_v2_bounded(RBAC_MIGRATION_LOCK_TIMEOUT_MS)
-    }
-
-    fn migrate_rbac_v2_bounded(
-        &self,
-        lock_timeout_ms: u64,
-    ) -> CatalogFuture<'_, RbacMigrationReport> {
-        Box::pin(async move {
-            let mut report = RbacMigrationReport::default();
-            // Idempotency gate: the legacy column only survives on pre-v2
-            // databases. When it is gone this is a no-op reporting zero work.
-            let has_permissions: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM information_schema.columns
-                 WHERE table_schema = current_schema()
-                   AND table_name = 'forge_roles' AND column_name = 'permissions')",
-            )
-            .fetch_one(self.db.pool())
-            .await
-            .map_err(map)?;
-            if !has_permissions {
-                return Ok(report);
-            }
-            // Updates + DROP COLUMN commit together: a crash cannot leave roles
-            // half-rewritten while the legacy column is already gone.
-            let mut tx = self.db.pool().begin().await.map_err(map)?;
-            // Bounded lock wait (integer milliseconds): a session stuck on the
-            // `forge_roles` DDL aborts the migration instead of hanging boot.
-            sqlx::query(&format!("SET LOCAL lock_timeout = {lock_timeout_ms}"))
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            let roles: Vec<(String, JsonValue, JsonValue, bool, i64)> = sqlx::query_as(
-                "SELECT id, permissions, menu_ids, builtin, updated_at FROM forge_roles",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let nodes: Vec<(String, Option<String>)> =
-                sqlx::query_as("SELECT id, permission FROM forge_menus")
-                    .fetch_all(&mut *tx)
-                    .await
-                    .map_err(map)?;
-            for (id, perms, menu_ids, builtin, updated_at) in roles {
-                let perms: Vec<String> = serde_json::from_value(perms).unwrap_or_default();
-                let existing: Vec<String> = serde_json::from_value(menu_ids).unwrap_or_default();
-                // Overwrite guard: derivation is only allowed for a genuine
-                // legacy row (non-empty legacy list **and** never written by the
-                // v2 model, which always stamps `updated_at`). Anything else —
-                // an operator's v2 edit that kept `self`, a `builtin` seed row,
-                // an empty legacy list — keeps its `menu_ids` / `data_scope` /
-                // `builtin` so revoked grants are not resurrected.
-                if crate::role_model::legacy_row_is_preserved(
-                    &perms,
-                    updated_at.max(0) as u64,
-                    builtin,
-                ) {
-                    // Still make a never-migrated row readable: backfill a zero
-                    // creation stamp once, nothing else is touched.
-                    sqlx::query(
-                        "UPDATE forge_roles
-                            SET created_at = EXTRACT(EPOCH FROM NOW())::BIGINT
-                          WHERE id = $1 AND created_at = 0",
-                    )
-                    .bind(&id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(map)?;
-                    report.roles_preserved += 1;
-                    continue;
-                }
-                let plan = plan_legacy_role(&id, &perms, &existing, &nodes);
-                sqlx::query(
-                    "UPDATE forge_roles
-                        SET menu_ids = $2, data_scope = $3, builtin = $4,
-                            created_at = CASE WHEN created_at = 0
-                                              THEN EXTRACT(EPOCH FROM NOW())::BIGINT
-                                              ELSE created_at END,
-                            updated_at = EXTRACT(EPOCH FROM NOW())::BIGINT
-                      WHERE id = $1",
-                )
-                .bind(&id)
-                .bind(json!(plan.menu_ids))
-                .bind(plan.data_scope.as_str())
-                .bind(plan.builtin)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                report.roles_migrated += 1;
-            }
-            sqlx::query("ALTER TABLE forge_roles DROP COLUMN permissions")
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            tx.commit().await.map_err(map)?;
-            report.permissions_column_dropped = true;
-            Ok(report)
         })
     }
 

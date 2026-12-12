@@ -183,7 +183,7 @@ impl ConnectionStore for MemoryConnectionStore {
             }
         }
         if rotated {
-            row.last_secret_rotated_at = Some(chrono_like_now());
+            row.last_secret_rotated_at = Some(utc_now_rfc3339());
         }
         Ok(to_row(provider_key, row))
     }
@@ -208,7 +208,7 @@ impl ConnectionStore for MemoryConnectionStore {
             .get_mut(provider_key)
             .ok_or_else(|| format!("unknown provider `{provider_key}`"))?;
         row.status = if ok { "ok" } else { "error" }.into();
-        row.last_probe_at = Some(chrono_like_now());
+        row.last_probe_at = Some(utc_now_rfc3339());
         row.last_probe_error = error;
         Ok(())
     }
@@ -257,7 +257,7 @@ impl ConnectionStore for MemoryConnectionStore {
     }
 }
 
-fn chrono_like_now() -> String {
+fn utc_now_rfc3339() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)

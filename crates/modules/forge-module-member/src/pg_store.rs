@@ -53,9 +53,9 @@ impl PgMemberStore {
 #[async_trait::async_trait]
 impl MemberStore for PgMemberStore {
     async fn get(&self, id: &str) -> Result<Option<Member>, String> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {MEMBER_COLS} FROM forge_members WHERE id = $1"
-        ))
+        )))
         .bind(id)
         .fetch_optional(self.db.pool())
         .await
@@ -64,9 +64,9 @@ impl MemberStore for PgMemberStore {
     }
 
     async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1"
-        ))
+        )))
         .bind(mobile)
         .fetch_optional(self.db.pool())
         .await
@@ -80,14 +80,14 @@ impl MemberStore for PgMemberStore {
                 let query = format!(
                     "SELECT {MEMBER_COLS} FROM forge_members WHERE lower(email) = lower($1)"
                 );
-                sqlx::query(&query)
+                sqlx::query(sqlx::AssertSqlSafe(query))
                     .bind(email)
                     .fetch_optional(self.db.pool())
                     .await
             }
             MemberIdentity::Mobile(mobile) => {
                 let query = format!("SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1");
-                sqlx::query(&query)
+                sqlx::query(sqlx::AssertSqlSafe(query))
                     .bind(mobile)
                     .fetch_optional(self.db.pool())
                     .await
@@ -286,7 +286,7 @@ impl MemberStore for PgMemberStore {
         .fetch_one(self.db.pool())
         .await
         .map_err(|e| e.to_string())?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"SELECT {MEMBER_COLS}
                FROM forge_members
                WHERE ($1::text IS NULL OR status = $1)
@@ -299,7 +299,7 @@ impl MemberStore for PgMemberStore {
                  )
                ORDER BY created_at DESC
                OFFSET $3 LIMIT $4"#
-        ))
+        )))
         .bind(status)
         .bind(like.as_deref())
         .bind(start as i64)

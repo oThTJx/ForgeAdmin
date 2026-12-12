@@ -109,10 +109,8 @@ impl Harness {
         let sms = Arc::new(CapturingSms::new());
         let signer = UnsubscribeSigner::new([9u8; 32], "https://app.test".into());
         // 2024-01-01 12:00 Asia/Shanghai - inside the marketing SMS window.
-        let mut policy = MessagingPolicy::new(
-            Some(Arc::new(signer)),
-            Arc::new(MemoryOptoutStore::new()),
-        );
+        let mut policy =
+            MessagingPolicy::new(Some(Arc::new(signer)), Arc::new(MemoryOptoutStore::new()));
         policy.now_override = Some(1_704_088_800);
         let policy = Arc::new(policy);
         let svc = MessagingService::new(MessagingServiceDeps {
@@ -205,11 +203,8 @@ impl Harness {
             })
             .await
             .unwrap();
-        rows.into_iter()
-            .filter_map(|r| r.payload_json)
-            .collect()
+        rows.into_iter().filter_map(|r| r.payload_json).collect()
     }
-
 }
 
 fn uuid_lite() -> String {
@@ -296,11 +291,8 @@ fn valid_link() -> CampaignRequest {
 async fn marketing_sms_requires_mapping_and_optout_mode() {
     let h = Harness::new();
     h.upsert(sms_template("sms.no_mapping", None)).await;
-    h.upsert(sms_template(
-        "sms.no_opt_out",
-        Some(mapping(None)),
-    ))
-    .await;
+    h.upsert(sms_template("sms.no_opt_out", Some(mapping(None))))
+        .await;
     h.upsert(sms_template(
         "sms.keyword",
         Some(mapping(Some(SmsOptOut::CarrierKeyword))),

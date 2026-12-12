@@ -46,11 +46,12 @@ const tree: MenuNode[] = [
 ];
 
 describe("menu-cache", () => {
-  it("ignores and removes the unversioned old cache", () => {
+  it("ignores the unversioned old cache without treating it as data", () => {
     const storage = memoryStorage();
-    storage.setItem("forge_menu_tree:user-a", JSON.stringify([{ id: "old" }]));
+    const oldValue = JSON.stringify([{ id: "old" }]);
+    storage.setItem("forge_menu_tree:user-a", oldValue);
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
-    expect(storage.getItem("forge_menu_tree:user-a")).toBeNull();
+    expect(storage.getItem("forge_menu_tree:user-a")).toBe(oldValue);
   });
 
   it("round-trips only forge_menu_tree:v2", () => {

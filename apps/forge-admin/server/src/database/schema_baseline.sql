@@ -1,0 +1,501 @@
+CREATE SEQUENCE public.forge_notifications_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE TABLE public.agent_run (
+    id text NOT NULL,
+    kind text NOT NULL,
+    status text NOT NULL,
+    input jsonb NOT NULL,
+    current_step integer DEFAULT 0 NOT NULL,
+    artifacts jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_by jsonb NOT NULL,
+    tenant text,
+    last_checkpoint jsonb,
+    idempotency_key text,
+    completed_at bigint
+);
+
+CREATE TABLE public.agent_run_step (
+    run_id text NOT NULL,
+    step integer NOT NULL,
+    output jsonb NOT NULL
+);
+
+CREATE TABLE public.forge_audit (
+    id text NOT NULL,
+    at_unix bigint NOT NULL,
+    actor_user_id text,
+    resource_id text NOT NULL,
+    record_id text,
+    action text NOT NULL,
+    before jsonb,
+    after jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.forge_captchas (
+    id text NOT NULL,
+    code text NOT NULL,
+    expires_at bigint NOT NULL
+);
+
+CREATE TABLE public.forge_depts (
+    id text NOT NULL,
+    parent_id text,
+    name text NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    tenant_id text
+);
+
+CREATE TABLE public.forge_dict_items (
+    id text NOT NULL,
+    type_code text NOT NULL,
+    label text NOT NULL,
+    value text NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    label_i18n jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE TABLE public.forge_dict_types (
+    id text NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL
+);
+
+CREATE TABLE public.forge_file_upload_intents (
+    id text NOT NULL,
+    object_key text NOT NULL,
+    filename text NOT NULL,
+    content_type text NOT NULL,
+    expected_size bigint NOT NULL,
+    uploaded_by text NOT NULL,
+    expires_at_unix bigint NOT NULL,
+    completed_at_unix bigint,
+    storage_provider text DEFAULT 'local'::text NOT NULL,
+    storage_fingerprint text DEFAULT 'unavailable'::text NOT NULL,
+    cleanup_attempted_at_unix bigint,
+    cleanup_error text,
+    policy_snapshot jsonb NOT NULL,
+    phase text DEFAULT 'pending'::text NOT NULL,
+    upload_lease_until_unix bigint,
+    uploaded_at_unix bigint,
+    expected_sha256 text,
+    tenant_id text DEFAULT 'default'::text NOT NULL,
+    delivery text DEFAULT 'api_proxy'::text NOT NULL,
+    file_id text
+);
+
+CREATE TABLE public.forge_files (
+    id text NOT NULL,
+    name text NOT NULL,
+    stored_name text NOT NULL,
+    size bigint NOT NULL,
+    content_type text,
+    sha256 text NOT NULL,
+    uploaded_by text,
+    created_at_unix bigint NOT NULL,
+    storage_provider text DEFAULT 'local'::text NOT NULL,
+    storage_fingerprint text DEFAULT 'unavailable'::text NOT NULL,
+    format text,
+    policy_key text,
+    policy_revision bigint,
+    image_width integer,
+    image_height integer,
+    image_pixels bigint,
+    tenant_id text DEFAULT 'default'::text NOT NULL,
+    deleted_at_unix bigint
+);
+
+CREATE TABLE public.forge_idempotency_keys (
+    key text NOT NULL,
+    status integer,
+    content_type text,
+    body bytea,
+    expires_at bigint NOT NULL,
+    created_at bigint NOT NULL
+);
+
+CREATE TABLE public.forge_job_runs (
+    id text NOT NULL,
+    job_id text NOT NULL,
+    name text NOT NULL,
+    attempt integer DEFAULT 0 NOT NULL,
+    delivery integer DEFAULT 1 NOT NULL,
+    worker_id text DEFAULT ''::text NOT NULL,
+    status text NOT NULL,
+    scheduled_for timestamp with time zone,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    duration_ms bigint,
+    error text,
+    trace_id text,
+    schedule_id text
+);
+
+CREATE TABLE public.forge_job_schedules (
+    id text NOT NULL,
+    job text NOT NULL,
+    cron text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    timezone text DEFAULT 'UTC'::text NOT NULL,
+    priority integer DEFAULT 0 NOT NULL,
+    misfire_policy text DEFAULT 'catch_up_once'::text NOT NULL,
+    next_fire_at timestamp with time zone DEFAULT now() NOT NULL,
+    leased_until timestamp with time zone,
+    lease_token text,
+    last_fire_at timestamp with time zone,
+    last_error text,
+    last_error_at timestamp with time zone,
+    needs_rebaseline boolean DEFAULT false NOT NULL
+);
+
+CREATE TABLE public.forge_jobs (
+    id text NOT NULL,
+    name text NOT NULL,
+    payload jsonb NOT NULL,
+    attempt integer NOT NULL,
+    enqueued_by jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    available_at timestamp with time zone DEFAULT now() NOT NULL,
+    locked_until timestamp with time zone,
+    locked_by text,
+    status text DEFAULT 'pending'::text NOT NULL,
+    priority integer DEFAULT 0 NOT NULL,
+    unique_key text,
+    enqueue_id text,
+    deliveries integer DEFAULT 0 NOT NULL,
+    lease_token text,
+    schedule_id text,
+    last_error text,
+    last_failed_at timestamp with time zone,
+    trace_context jsonb
+);
+
+CREATE TABLE public.forge_jobs_dead (
+    id text NOT NULL,
+    name text NOT NULL,
+    payload jsonb NOT NULL,
+    attempt integer NOT NULL,
+    enqueued_by jsonb,
+    trace_context jsonb,
+    last_error text NOT NULL,
+    failed_at timestamp with time zone DEFAULT now() NOT NULL,
+    deliveries integer DEFAULT 0 NOT NULL,
+    enqueued_at timestamp with time zone
+);
+
+CREATE TABLE public.forge_login_attempts (
+    key text NOT NULL,
+    failures integer NOT NULL,
+    locked_until bigint,
+    updated_at bigint NOT NULL
+);
+
+CREATE TABLE public.forge_login_logs (
+    id text NOT NULL,
+    username text NOT NULL,
+    user_id text,
+    success boolean NOT NULL,
+    message text NOT NULL,
+    at_unix bigint NOT NULL,
+    entry text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.forge_menus (
+    id text NOT NULL,
+    parent_id text,
+    title text NOT NULL,
+    path text,
+    component_key text,
+    permission text,
+    menu_type text DEFAULT 'menu'::text NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    visible boolean DEFAULT true NOT NULL,
+    owner_id text,
+    title_i18n jsonb DEFAULT '{}'::jsonb NOT NULL,
+    icon text,
+    redirect text,
+    active_path text,
+    link_url text,
+    iframe boolean DEFAULT false NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    keep_alive boolean DEFAULT true NOT NULL,
+    fixed_tab boolean DEFAULT false NOT NULL,
+    hide_tab boolean DEFAULT false NOT NULL,
+    always_show boolean DEFAULT true NOT NULL,
+    badge_dot boolean DEFAULT false NOT NULL,
+    badge_text text,
+    query_params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    description text,
+    admin_edited boolean DEFAULT false NOT NULL,
+    CONSTRAINT forge_menus_parent_not_self CHECK (((parent_id IS NULL) OR (parent_id <> id))),
+    CONSTRAINT forge_menus_type_check CHECK ((menu_type = ANY (ARRAY['dir'::text, 'menu'::text, 'button'::text, 'link'::text])))
+);
+
+CREATE TABLE public.forge_notifications (
+    id text NOT NULL,
+    user_id text NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL,
+    level text DEFAULT 'info'::text NOT NULL,
+    link text,
+    read_at bigint,
+    created_at bigint NOT NULL,
+    category text DEFAULT 'system'::text NOT NULL,
+    campaign_id text,
+    source_module text,
+    payload_json jsonb,
+    recipient_kind text DEFAULT 'operator'::text NOT NULL,
+    seq bigint DEFAULT nextval('public.forge_notifications_seq'::regclass) NOT NULL
+);
+
+CREATE TABLE public.forge_outbox (
+    id text NOT NULL,
+    name text NOT NULL,
+    version integer NOT NULL,
+    occurred_at_ms bigint NOT NULL,
+    actor text,
+    trace_context jsonb DEFAULT '{}'::jsonb NOT NULL,
+    payload jsonb NOT NULL,
+    attempt integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    last_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    published_at timestamp with time zone,
+    claimed_at timestamp with time zone,
+    claim_expires_at timestamp with time zone
+);
+
+CREATE TABLE public.forge_params (
+    id text NOT NULL,
+    param_key text NOT NULL,
+    param_value text NOT NULL,
+    remark text
+);
+
+CREATE TABLE public.forge_roles (
+    id text NOT NULL,
+    name text NOT NULL,
+    menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    remark text,
+    status text DEFAULT 'active'::text NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    data_scope text DEFAULT 'self'::text NOT NULL,
+    dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    builtin boolean DEFAULT false NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL
+);
+
+CREATE TABLE public.forge_saved_views (
+    id text NOT NULL,
+    resource_id text NOT NULL,
+    name text NOT NULL,
+    owner_user_id text NOT NULL,
+    visibility text NOT NULL,
+    columns jsonb DEFAULT '[]'::jsonb NOT NULL,
+    filters jsonb DEFAULT 'null'::jsonb NOT NULL,
+    sort jsonb DEFAULT '[]'::jsonb NOT NULL,
+    schema_version integer NOT NULL,
+    created_at_unix bigint NOT NULL,
+    updated_at_unix bigint NOT NULL
+);
+
+CREATE TABLE public.forge_seed_history (
+    seed_id text NOT NULL,
+    version bigint NOT NULL,
+    checksum text NOT NULL,
+    applied_at_unix bigint NOT NULL
+);
+
+CREATE TABLE public.forge_sessions (
+    session_id text NOT NULL,
+    user_id text NOT NULL,
+    permissions jsonb NOT NULL,
+    perm_version bigint NOT NULL,
+    entry_id text,
+    created_at_unix bigint DEFAULT 0 NOT NULL,
+    expires_at_unix bigint
+);
+
+CREATE TABLE public.forge_user_extras (
+    user_id text NOT NULL,
+    role_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    dept_id text
+);
+
+CREATE TABLE public.forge_users (
+    id text NOT NULL,
+    username text NOT NULL,
+    password text NOT NULL,
+    status integer NOT NULL,
+    permissions jsonb NOT NULL,
+    perm_version bigint NOT NULL,
+    deleted boolean DEFAULT false NOT NULL,
+    attrs jsonb DEFAULT '{}'::jsonb NOT NULL,
+    allowed_entries jsonb DEFAULT '[]'::jsonb NOT NULL,
+    locale text DEFAULT 'zh-CN'::text NOT NULL
+);
+
+ALTER TABLE ONLY public.agent_run
+    ADD CONSTRAINT agent_run_idempotency_key_key UNIQUE (idempotency_key);
+
+ALTER TABLE ONLY public.agent_run
+    ADD CONSTRAINT agent_run_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.agent_run_step
+    ADD CONSTRAINT agent_run_step_pkey PRIMARY KEY (run_id, step);
+
+ALTER TABLE ONLY public.forge_audit
+    ADD CONSTRAINT forge_audit_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_captchas
+    ADD CONSTRAINT forge_captchas_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_depts
+    ADD CONSTRAINT forge_depts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_dict_items
+    ADD CONSTRAINT forge_dict_items_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_dict_types
+    ADD CONSTRAINT forge_dict_types_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_file_upload_intents
+    ADD CONSTRAINT forge_file_upload_intents_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_files
+    ADD CONSTRAINT forge_files_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_idempotency_keys
+    ADD CONSTRAINT forge_idempotency_keys_pkey PRIMARY KEY (key);
+
+ALTER TABLE ONLY public.forge_job_runs
+    ADD CONSTRAINT forge_job_runs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_job_schedules
+    ADD CONSTRAINT forge_job_schedules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_jobs_dead
+    ADD CONSTRAINT forge_jobs_dead_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_jobs
+    ADD CONSTRAINT forge_jobs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_login_attempts
+    ADD CONSTRAINT forge_login_attempts_pkey PRIMARY KEY (key);
+
+ALTER TABLE ONLY public.forge_login_logs
+    ADD CONSTRAINT forge_login_logs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_menus
+    ADD CONSTRAINT forge_menus_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_notifications
+    ADD CONSTRAINT forge_notifications_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_outbox
+    ADD CONSTRAINT forge_outbox_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_params
+    ADD CONSTRAINT forge_params_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_roles
+    ADD CONSTRAINT forge_roles_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_saved_views
+    ADD CONSTRAINT forge_saved_views_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_seed_history
+    ADD CONSTRAINT forge_seed_history_pkey PRIMARY KEY (seed_id);
+
+ALTER TABLE ONLY public.forge_sessions
+    ADD CONSTRAINT forge_sessions_pkey PRIMARY KEY (session_id);
+
+ALTER TABLE ONLY public.forge_user_extras
+    ADD CONSTRAINT forge_user_extras_pkey PRIMARY KEY (user_id);
+
+ALTER TABLE ONLY public.forge_users
+    ADD CONSTRAINT forge_users_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_users
+    ADD CONSTRAINT forge_users_username_key UNIQUE (username);
+
+ALTER TABLE ONLY public.agent_run_step
+    ADD CONSTRAINT agent_run_step_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.agent_run(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.forge_sessions
+    ADD CONSTRAINT forge_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.forge_users(id) ON DELETE CASCADE;
+
+CREATE INDEX forge_audit_action_created_idx ON public.forge_audit USING btree (action, created_at DESC);
+
+CREATE INDEX forge_audit_actor_created_idx ON public.forge_audit USING btree (actor_user_id, created_at DESC);
+
+CREATE INDEX forge_audit_created_idx ON public.forge_audit USING btree (created_at DESC);
+
+CREATE INDEX forge_audit_record_created_idx ON public.forge_audit USING btree (record_id, created_at DESC);
+
+CREATE INDEX forge_audit_resource_created_idx ON public.forge_audit USING btree (resource_id, created_at DESC);
+
+CREATE INDEX forge_captchas_expires_idx ON public.forge_captchas USING btree (expires_at);
+
+CREATE INDEX forge_depts_tenant_idx ON public.forge_depts USING btree (tenant_id);
+
+CREATE INDEX forge_dict_items_type_idx ON public.forge_dict_items USING btree (type_code);
+
+CREATE INDEX forge_file_upload_intents_cleanup_idx ON public.forge_file_upload_intents USING btree (expires_at_unix, cleanup_attempted_at_unix) WHERE (completed_at_unix IS NULL);
+
+CREATE INDEX forge_file_upload_intents_owner_idx ON public.forge_file_upload_intents USING btree (uploaded_by, expires_at_unix);
+
+CREATE INDEX forge_file_upload_intents_phase_idx ON public.forge_file_upload_intents USING btree (phase, expires_at_unix);
+
+CREATE INDEX forge_file_upload_intents_tenant_idx ON public.forge_file_upload_intents USING btree (tenant_id, expires_at_unix);
+
+CREATE INDEX forge_files_created_idx ON public.forge_files USING btree (created_at_unix DESC);
+
+CREATE INDEX forge_files_owner_created_idx ON public.forge_files USING btree (uploaded_by, created_at_unix DESC) WHERE (deleted_at_unix IS NULL);
+
+CREATE INDEX forge_files_tenant_created_idx ON public.forge_files USING btree (tenant_id, created_at_unix DESC) WHERE (deleted_at_unix IS NULL);
+
+CREATE INDEX forge_job_runs_finished_idx ON public.forge_job_runs USING btree (finished_at) WHERE (finished_at IS NOT NULL);
+
+CREATE INDEX forge_job_runs_job_id_idx ON public.forge_job_runs USING btree (job_id);
+
+CREATE INDEX forge_job_runs_status_started_idx ON public.forge_job_runs USING btree (status, started_at DESC);
+
+CREATE INDEX forge_job_schedules_due_idx ON public.forge_job_schedules USING btree (next_fire_at) WHERE enabled;
+
+CREATE INDEX forge_jobs_claim_priority_idx ON public.forge_jobs USING btree (priority DESC, available_at, created_at) WHERE (status = 'pending'::text);
+
+CREATE UNIQUE INDEX forge_jobs_unique_pending_idx ON public.forge_jobs USING btree (unique_key) WHERE ((status = ANY (ARRAY['pending'::text, 'running'::text])) AND (unique_key IS NOT NULL));
+
+CREATE INDEX forge_login_logs_created_idx ON public.forge_login_logs USING btree (created_at DESC);
+
+CREATE UNIQUE INDEX forge_menus_enabled_path_uidx ON public.forge_menus USING btree (path) WHERE (enabled AND (path IS NOT NULL));
+
+CREATE INDEX forge_notifications_campaign_idx ON public.forge_notifications USING btree (campaign_id);
+
+CREATE INDEX forge_notifications_category_idx ON public.forge_notifications USING btree (user_id, category, created_at DESC);
+
+CREATE INDEX forge_notifications_recipient_seq_idx ON public.forge_notifications USING btree (recipient_kind, user_id, seq);
+
+CREATE INDEX forge_notifications_recipient_unread_idx ON public.forge_notifications USING btree (recipient_kind, user_id, read_at, created_at DESC);
+
+CREATE INDEX forge_notifications_user_idx ON public.forge_notifications USING btree (user_id, created_at DESC);
+
+CREATE INDEX forge_outbox_claim_expire_idx ON public.forge_outbox USING btree (claim_expires_at) WHERE (status = 'claimed'::text);
+
+CREATE INDEX forge_outbox_claim_idx ON public.forge_outbox USING btree (created_at) WHERE (status = 'pending'::text);
+
+CREATE INDEX forge_roles_menu_ids_gin ON public.forge_roles USING gin (menu_ids);
+
+CREATE INDEX forge_saved_views_resource_idx ON public.forge_saved_views USING btree (resource_id, name);
+
+CREATE INDEX forge_sessions_user_idx ON public.forge_sessions USING btree (user_id);

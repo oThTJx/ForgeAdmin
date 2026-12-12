@@ -150,7 +150,7 @@ async fn tool_call_writes_audit_row() {
     assert_eq!(s1, StatusCode::OK, "{call}");
     assert!(call.get("result").is_some(), "{call}");
 
-    let (s2, audit) = get(addr, &sid, "/admin/mcp/audit?limit=10").await;
+    let (s2, audit) = get(addr, &sid, "/admin/mcp/audit?pagination[pageSize]=10").await;
     assert_eq!(s2, StatusCode::OK, "{audit}");
     let rows = audit["data"].as_array().unwrap();
     assert!(
@@ -181,7 +181,7 @@ async fn unknown_tool_denied_and_audited() {
     assert_eq!(s1, StatusCode::OK, "{call}");
     assert!(call.get("error").is_some(), "{call}");
 
-    let (_s2, audit) = get(addr, &sid, "/admin/mcp/audit?limit=10").await;
+    let (_s2, audit) = get(addr, &sid, "/admin/mcp/audit?pagination[pageSize]=10").await;
     let rows = audit["data"].as_array().unwrap();
     assert!(
         rows.iter().any(|r| {

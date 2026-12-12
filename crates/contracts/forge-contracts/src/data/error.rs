@@ -31,9 +31,6 @@ pub enum DataError {
     #[error("migration checksum mismatch for version {version}")]
     ChecksumMismatch { version: i64 },
 
-    #[error("migration checksum missing for version {version}; backfill required")]
-    MissingChecksum { version: i64 },
-
     #[error("{0}")]
     Message(String),
 }

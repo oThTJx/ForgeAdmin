@@ -1,8 +1,8 @@
 //! Case-analysis durable run tracer (Plan 5 Task 7 / Task 29D).
 //!
 //! **Proof / optional tracer** — not a product Admin CRUD module. Default-off;
-//! enable via host feature `module-case-analysis` + Bundle/Profile. UI entry is a
-//! Proof-labeled menu that reuses the durable Runs page (`ops.runs`).
+//! enable via host feature `module-case-analysis` + Bundle/Profile. The host-owned
+//! Runs page (`ops.runs`) is the UI entry; this tracer adds no duplicate menu.
 //!
 //! Steps: ingest → extract → retrieve → draft → review → finalize.
 //! `finalize` is blocked until review approves.
@@ -13,7 +13,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use forge_admin_runtime::{i18n_map, MenuContribution, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::run::RunStore;
 use forge_kernel::core::ModuleContext;
@@ -28,11 +27,6 @@ use serde_json::{json, Value};
 
 pub const MODULE_ID: &str = "forge.module.case_analysis";
 pub const RUN_KIND: &str = "case.analysis";
-/// Proof menu id (not a separate registry page — reuses `ops.runs`).
-pub const MENU_ID: &str = "ops.case_analysis";
-/// Shared with host `agent-run` Runs page so enablement never leaves a dead menu.
-pub const COMPONENT_KEY: &str = "ops.runs";
-
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CaseAnalysisModule;
 
@@ -41,23 +35,6 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("agent.run.case_analysis")
-}
-
-pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
-    vec![MenuSeed {
-        id: MENU_ID.into(),
-        parent_id: None,
-        title: "案例分析（Proof）".into(),
-        title_i18n: i18n_map("案例分析（Proof）", "Case analysis (Proof)"),
-        path: Some("/ops/runs".into()),
-        component_key: Some(COMPONENT_KEY.into()),
-        permission: Some("runs.create".into()),
-        menu_type: "menu".into(),
-        sort: 38,
-        owner_id: MODULE_ID.into(),
-        icon: Some("ri:file-search-line".into()),
-        ..MenuSeed::default()
-    }]
 }
 
 pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
@@ -101,7 +78,6 @@ impl ContributedModule for CaseAnalysisModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             run_kinds: RunKindContribution::single(RUN_KIND),
-            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             ..ModuleContributions::default()
         })
     }

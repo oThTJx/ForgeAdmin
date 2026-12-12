@@ -1,4 +1,4 @@
-﻿//! Suppression / consent: skipped send + audit (Task 18).
+//! Suppression / consent: skipped send + audit (Task 18).
 
 mod support;
 
@@ -6,9 +6,8 @@ use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
     new_suppression_id, CampaignStore, DeliveryListFilter, FailEmailTransport,
-    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
-    MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
-    SuppressionRecord, SuppressionStore,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver, SuppressionRecord, SuppressionStore,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
@@ -256,6 +255,9 @@ async fn suppression_matches_address_formatting_variants() {
         .await
         .unwrap();
     assert!(store.is_suppressed("sms", "+8613900001111").await.unwrap());
-    assert!(store.is_suppressed("sms", "+86 139 0000 1111").await.unwrap());
+    assert!(store
+        .is_suppressed("sms", "+86 139 0000 1111")
+        .await
+        .unwrap());
     assert!(!store.is_suppressed("sms", "+861390002222").await.unwrap());
 }

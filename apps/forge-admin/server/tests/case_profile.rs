@@ -1,11 +1,9 @@
-//! Task 29D: case-analysis optional Proof tracer — compile strip + menu honesty.
+//! Task 29D: case-analysis optional Proof tracer — compile strip + no duplicate UI.
 
 #[cfg(feature = "module-case-analysis")]
 mod with_case_analysis {
     use forge_assembly::ContributedModule;
-    use forge_module_case_analysis::{
-        CaseAnalysisModule, COMPONENT_KEY, MENU_ID, MODULE_ID, RUN_KIND,
-    };
+    use forge_module_case_analysis::{CaseAnalysisModule, MODULE_ID, RUN_KIND};
 
     #[test]
     fn case_analysis_compiled_and_contributes_run_entry() {
@@ -15,13 +13,10 @@ mod with_case_analysis {
         );
         let contributions = CaseAnalysisModule.contribute().expect("compose");
         assert!(contributions.run_kinds.kinds.iter().any(|k| k == RUN_KIND));
-        let seed = contributions
-            .menus
-            .seeds
-            .iter()
-            .find(|m| m.id == MENU_ID)
-            .expect("menu");
-        assert_eq!(seed.component_key.as_deref(), Some(COMPONENT_KEY));
+        assert!(
+            contributions.menus.seeds.is_empty(),
+            "the host-owned Runs menu is the only /ops/runs entry"
+        );
     }
 }
 

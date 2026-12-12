@@ -14,10 +14,10 @@ try {
     $ErrorActionPreference = $prevEapTools
 }
 if (-not $denyPresent) {
-    throw "cargo-deny not installed; install with: cargo install cargo-deny --locked"
+    throw "cargo-deny not installed; install with: cargo install cargo-deny --version 0.22.3 --locked"
 }
 if (-not $auditPresent) {
-    throw "cargo-audit not installed; install with: cargo install cargo-audit --locked"
+    throw "cargo-audit not installed; install with: cargo install cargo-audit --version 0.23.0 --locked"
 }
 
 $threat = "docs/security/THREAT-MODEL.md"

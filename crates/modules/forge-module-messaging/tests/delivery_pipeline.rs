@@ -8,10 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryRecord, FailEmailTransport, LogEmailTransport, MemoryCampaignStore,
-    MemoryIdempotencyStore, MemoryInboxStore, MemoryRecipientSnapshotStore, MemorySuppressionStore,
-    MessagingService, MessagingServiceDeps, RateLimitedEmailTransport, RealtimeHub,
-    StaticAudienceResolver, EmptyRecipientDirectory,
+    CampaignStore, DeliveryRecord, EmptyRecipientDirectory, FailEmailTransport, LogEmailTransport,
+    MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore, MemoryRecipientSnapshotStore,
+    MemorySuppressionStore, MessagingService, MessagingServiceDeps, RateLimitedEmailTransport,
+    RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     DeliveryReceipt, EmailMessage, EmailTransport, MessagePublisher, SendErrorClass, SendFuture,
@@ -186,7 +186,10 @@ impl Harness {
     }
 
     fn sent_count(&self) -> u64 {
-        self.email_count.as_ref().map(|c| c.sent_count()).unwrap_or(0)
+        self.email_count
+            .as_ref()
+            .map(|c| c.sent_count())
+            .unwrap_or(0)
     }
 }
 

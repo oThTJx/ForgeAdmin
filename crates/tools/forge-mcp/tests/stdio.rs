@@ -113,11 +113,7 @@ async fn query_records_honors_page_q_and_hides_fields() {
         store.insert_with_attrs(
             format!("n{i}"),
             "alice",
-            if i == 7 {
-                "needle-hit"
-            } else {
-                "other note"
-            },
+            if i == 7 { "needle-hit" } else { "other note" },
             false,
             &[("tenant_id", "tenant-a")],
         );

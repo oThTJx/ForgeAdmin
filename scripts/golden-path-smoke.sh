@@ -27,7 +27,8 @@ fi
 
 login() {
   curl -s -X POST "http://127.0.0.1:$PORT/auth/login" \
-    -H 'content-type: application/json' -d "$1"
+    -H 'content-type: application/json' \
+    -H 'X-Forge-Return-Token: true' -d "$1"
 }
 token_of() {
   printf '%s' "$1" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'

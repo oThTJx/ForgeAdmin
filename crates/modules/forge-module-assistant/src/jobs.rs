@@ -120,7 +120,9 @@ async fn run_sweep(
     }
     info!(
         scanned,
-        retained, cutoff_unix = cutoff, "assistant retention sweep"
+        retained,
+        cutoff_unix = cutoff,
+        "assistant retention sweep"
     );
     Ok(json!({
         "scanned": scanned,

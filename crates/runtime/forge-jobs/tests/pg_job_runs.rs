@@ -3,10 +3,8 @@
 
 #![cfg(feature = "postgres")]
 
-use forge_jobs::{
-    run_id, JobRun, JobRunListQuery, JobRunStatus, JobRunStore, PgJobRunStore,
-};
 use forge_data_postgres::PgDatabase;
+use forge_jobs::{run_id, JobRun, JobRunListQuery, JobRunStatus, JobRunStore, PgJobRunStore};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, MutexGuard};
 
