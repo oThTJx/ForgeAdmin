@@ -5,13 +5,15 @@ mod support;
 
 use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use forge_module_messaging::{
+    EmptyRecipientDirectory,
     CampaignStore, DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
     MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
     MessagingService, RealtimeHub, StaticAudienceResolver,
 };
 use forge_kernel::core::IdempotencyKey;
 use forge_module_messaging_api::{
-    Channel, MessagePublisher, Recipient, RecipientKind, RecipientNotifyRequest,
+    Channel, MemberAudience, MemberAudienceResolver, MemberCampaignRequest, MessagePublisher,
+    MsgFuture, Recipient, RecipientKind, RecipientNotifyRequest,
     DeliveryReceipt, EmailMessage, EmailTransport, RecipientContact, SendFuture, SenderInfo,
     SmsMessage, SmsTransport,
 };
@@ -227,4 +229,143 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
     let replay = service.notify_recipient(&ctx(), &key, build()).await.expect("replay");
     assert_eq!(id, replay);
     assert_eq!(sent.lock().expect("sent").len(), 1);
+}
+
+/// Resolves every requested member id so the test controls the audience.
+struct StaticMembers;
+
+impl MemberAudienceResolver for StaticMembers {
+    fn resolve_member_ids<'a>(&'a self, audience: &'a MemberAudience) -> MsgFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            Ok(match audience {
+                MemberAudience::All => vec!["m1".into(), "m2".into()],
+                MemberAudience::Members { ids } => ids.clone(),
+            })
+        })
+    }
+}
+
+fn member_campaign() -> MemberCampaignRequest {
+    MemberCampaignRequest {
+        title: "Member broadcast".into(),
+        body: "Hello members".into(),
+        level: "info".into(),
+        link: None,
+        category: None,
+        audience: MemberAudience::Members {
+            ids: vec!["m1".into()],
+        },
+        channels: vec![Channel::InApp],
+        locale: None,
+        sms_template_key: None,
+        sms_params: Default::default(),
+    }
+}
+
+fn member_campaign_service(campaigns: Arc<MemoryCampaignStore>) -> MessagingService {
+    MessagingService::from_parts(
+        Arc::new(MemoryInboxStore::new()),
+        campaigns,
+        Arc::new(StaticAudienceResolver {
+            all_user_ids: vec!["u1".into()],
+        }),
+        Arc::new(EmptyRecipientDirectory),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(RecordingEmail {
+            sent: Arc::new(Mutex::new(Vec::new())),
+        }),
+        Arc::new(NoopSms),
+    )
+    .with_member_audience(Arc::new(StaticMembers))
+}
+
+/// A member campaign writes into the member identity space only.
+#[tokio::test]
+async fn member_campaign_writes_member_inbox_rows_only() {
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let service = member_campaign_service(campaigns.clone());
+    let key = IdempotencyKey::new("member-campaign-key-0000001").unwrap();
+    let id = service
+        .publish_member_campaign(&ctx(), &key, member_campaign())
+        .await
+        .expect("publish member campaign");
+    assert!(!id.is_empty());
+
+    let (member_rows, member_total, _) = service
+        .inbox()
+        .page(
+            &Recipient {
+                kind: RecipientKind::Member,
+                id: "m1".into(),
+            },
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
+        .await
+        .expect("member inbox");
+    assert_eq!(member_total, 1, "the member must receive the broadcast");
+    assert_eq!(member_rows[0].recipient_kind, "member");
+
+    let (operator_rows, operator_total, _) = service
+        .inbox()
+        .page(
+            &Recipient {
+                kind: RecipientKind::Operator,
+                id: "m1".into(),
+            },
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
+        .await
+        .expect("operator inbox");
+    assert_eq!(operator_total, 0, "the operator space must stay untouched");
+    assert!(operator_rows.is_empty());
+
+    // Replay returns the same campaign and writes nothing new.
+    let replay = service
+        .publish_member_campaign(&ctx(), &key, member_campaign())
+        .await
+        .expect("replay");
+    assert_eq!(id, replay);
+    let (_, again, _) = service
+        .inbox()
+        .page(
+            &Recipient {
+                kind: RecipientKind::Member,
+                id: "m1".into(),
+            },
+            forge_module_messaging::InboxFilter::page(0, 10),
+        )
+        .await
+        .expect("member inbox");
+    assert_eq!(again, 1);
+}
+
+/// Without a bound resolver a member campaign is refused (503), not mis-targeted.
+#[tokio::test]
+async fn member_campaign_without_resolver_is_unavailable() {
+    let service = MessagingService::from_parts(
+        Arc::new(MemoryInboxStore::new()),
+        Arc::new(MemoryCampaignStore::new()),
+        Arc::new(StaticAudienceResolver {
+            all_user_ids: vec!["u1".into()],
+        }),
+        Arc::new(EmptyRecipientDirectory),
+        Arc::new(MemorySuppressionStore::new()),
+        Arc::new(RealtimeHub::new()),
+        None,
+        Arc::new(RecordingEmail {
+            sent: Arc::new(Mutex::new(Vec::new())),
+        }),
+        Arc::new(NoopSms),
+    );
+    let key = IdempotencyKey::new("member-campaign-key-0000002").unwrap();
+    let err = service
+        .publish_member_campaign(&ctx(), &key, member_campaign())
+        .await
+        .expect_err("no resolver must refuse");
+    assert!(
+        matches!(err, forge_module_messaging_api::ApiError::Unavailable(_)),
+        "{err:?}"
+    );
 }

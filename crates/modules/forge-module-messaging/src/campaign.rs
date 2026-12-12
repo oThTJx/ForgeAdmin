@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use forge_module_messaging_api::RecipientKind;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -339,20 +340,22 @@ pub trait RecipientSnapshotStore: Send + Sync {
     fn insert_many<'a>(
         &'a self,
         campaign_id: &'a str,
+        kind: RecipientKind,
         user_ids: &'a [String],
     ) -> CampaignFuture<'a, u64>;
     fn page_after<'a>(
         &'a self,
         campaign_id: &'a str,
+        kind: RecipientKind,
         after_user_id: &'a str,
         limit: u64,
     ) -> CampaignFuture<'a, Vec<String>>;
-    fn is_empty<'a>(&'a self, campaign_id: &'a str) -> CampaignFuture<'a, bool>;
+    fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool>;
 }
 
 #[derive(Default)]
 pub struct MemoryRecipientSnapshotStore {
-    rows: Mutex<BTreeMap<String, Vec<String>>>,
+    rows: Mutex<BTreeMap<(String, &'static str), Vec<String>>>,
 }
 
 impl MemoryRecipientSnapshotStore {
@@ -365,10 +368,11 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
     fn insert_many<'a>(
         &'a self,
         campaign_id: &'a str,
+        kind: RecipientKind,
         user_ids: &'a [String],
     ) -> CampaignFuture<'a, u64> {
         let mut guard = self.rows.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = guard.entry(campaign_id.to_string()).or_default();
+        let entry = guard.entry((campaign_id.to_string(), kind.as_str())).or_default();
         let mut inserted = 0u64;
         for user_id in user_ids {
             if !entry.iter().any(|existing| existing == user_id) {
@@ -383,6 +387,7 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
     fn page_after<'a>(
         &'a self,
         campaign_id: &'a str,
+        kind: RecipientKind,
         after_user_id: &'a str,
         limit: u64,
     ) -> CampaignFuture<'a, Vec<String>> {
@@ -390,7 +395,7 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
             .rows
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(campaign_id)
+            .get(&(campaign_id.to_string(), kind.as_str()))
             .map(|rows| {
                 rows.iter()
                     .filter(|user_id| user_id.as_str() > after_user_id)
@@ -402,12 +407,12 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
         Box::pin(async move { Ok(page) })
     }
 
-    fn is_empty<'a>(&'a self, campaign_id: &'a str) -> CampaignFuture<'a, bool> {
+    fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool> {
         let empty = self
             .rows
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(campaign_id)
+            .get(&(campaign_id.to_string(), kind.as_str()))
             .map(|rows| rows.is_empty())
             .unwrap_or(true);
         Box::pin(async move { Ok(empty) })
@@ -995,6 +1000,7 @@ mod pg {
     };
     use crate::escape_like_pattern;
     use forge_data_postgres::PgDatabase;
+    use forge_module_messaging_api::RecipientKind;
     use serde_json::Value;
     use std::collections::BTreeMap;
 
@@ -1139,6 +1145,7 @@ mod pg {
         fn insert_many<'a>(
             &'a self,
             campaign_id: &'a str,
+            kind: RecipientKind,
             user_ids: &'a [String],
         ) -> CampaignFuture<'a, u64> {
             Box::pin(async move {
@@ -1147,10 +1154,11 @@ mod pg {
                     let result = sqlx::query(
                         "INSERT INTO messaging_campaign_recipients
                            (campaign_id, recipient_kind, user_id)
-                         VALUES ($1, 'operator', $2)
+                         VALUES ($1, $2, $3)
                          ON CONFLICT DO NOTHING",
                     )
                     .bind(campaign_id)
+                    .bind(kind.as_str())
                     .bind(user_id)
                     .execute(self.db.pool())
                     .await
@@ -1164,17 +1172,19 @@ mod pg {
         fn page_after<'a>(
             &'a self,
             campaign_id: &'a str,
+            kind: RecipientKind,
             after_user_id: &'a str,
             limit: u64,
         ) -> CampaignFuture<'a, Vec<String>> {
             Box::pin(async move {
                 let rows: Vec<(String,)> = sqlx::query_as(
                     "SELECT user_id FROM messaging_campaign_recipients
-                     WHERE campaign_id = $1 AND user_id > $2
+                     WHERE campaign_id = $1 AND recipient_kind = $2 AND user_id > $3
                      ORDER BY user_id
-                     LIMIT $3",
+                     LIMIT $4",
                 )
                 .bind(campaign_id)
+                .bind(kind.as_str())
                 .bind(after_user_id)
                 .bind(limit as i64)
                 .fetch_all(self.db.pool())
@@ -1184,12 +1194,14 @@ mod pg {
             })
         }
 
-        fn is_empty<'a>(&'a self, campaign_id: &'a str) -> CampaignFuture<'a, bool> {
+        fn is_empty<'a>(&'a self, campaign_id: &'a str, kind: RecipientKind) -> CampaignFuture<'a, bool> {
             Box::pin(async move {
                 let (count,): (i64,) = sqlx::query_as(
-                    "SELECT COUNT(*) FROM messaging_campaign_recipients WHERE campaign_id = $1",
+                    "SELECT COUNT(*) FROM messaging_campaign_recipients
+                     WHERE campaign_id = $1 AND recipient_kind = $2",
                 )
                 .bind(campaign_id)
+                .bind(kind.as_str())
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

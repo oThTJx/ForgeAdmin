@@ -147,6 +147,7 @@ async fn fanout_stores_rendered_payload() {
         templates: Arc::new(TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     }));
     let key = IdempotencyKey::new("template-fanout-key-0001").unwrap();
     let id = svc

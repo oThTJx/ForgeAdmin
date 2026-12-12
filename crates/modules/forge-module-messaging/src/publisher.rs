@@ -24,8 +24,9 @@ use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
       MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-      Recipient, RecipientDirectory, RecipientKind, RecipientNotifyRequest, RetryOutcome,
-      SendError, SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
+      MemberAudience, MemberAudienceResolver, MemberCampaignRequest, Recipient, RecipientDirectory,
+      RecipientKind, RecipientNotifyRequest, RetryOutcome, SendError, SendErrorClass, SenderInfo,
+      SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -125,6 +126,8 @@ pub struct MessagingService {
     templates: Arc<dyn TemplateCatalog>,
     template_store: Arc<dyn TemplateStore>,
     policy: Option<Arc<MessagingPolicy>>,
+    /// Resolves C-end audiences; absent means member campaigns are refused (503).
+    member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 pub struct MessagingServiceDeps {
@@ -142,6 +145,7 @@ pub struct MessagingServiceDeps {
     pub templates: Arc<dyn TemplateCatalog>,
     pub template_store: Arc<dyn TemplateStore>,
     pub policy: Option<Arc<MessagingPolicy>>,
+    pub member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 impl MessagingService {
@@ -161,6 +165,7 @@ impl MessagingService {
             templates: deps.templates,
             template_store: deps.template_store,
             policy: deps.policy,
+            member_audience: deps.member_audience,
         }
     }
 
@@ -195,6 +200,7 @@ impl MessagingService {
             templates,
             template_store,
             policy: None,
+            member_audience: None,
         })
     }
 
@@ -685,12 +691,14 @@ impl MessagingService {
     fn build_record(
         id: String,
         req: &CampaignRequest,
+        kind: RecipientKind,
+        audience: (String, serde_json::Value),
         status: &str,
         created_by: Option<String>,
         now: u64,
         idempotency_key: Option<String>,
     ) -> CampaignRecord {
-        let (audience_kind, audience_json) = Self::audience_parts(&req.audience);
+        let (audience_kind, audience_json) = audience;
         let channels = if req.channels.is_empty() {
             vec![Channel::InApp]
         } else {
@@ -712,7 +720,7 @@ impl MessagingService {
             created_by,
             created_at_unix: now,
             sent_at_unix: None,
-            recipient_kind: "operator".into(),
+            recipient_kind: kind.as_str().into(),
             category: req
                 .category
                 .unwrap_or(MessageCategory::Announce)
@@ -756,6 +764,22 @@ impl MessagingService {
             "category": req.category,
             "source_module": req.source_module,
             "channels": req.channels,
+        }))
+    }
+
+    fn member_campaign_payload_hash(req: &MemberCampaignRequest) -> String {
+        payload_hash_json(&json!({
+            "kind": "member",
+            "audience": req.audience,
+            "title": req.title,
+            "body": req.body,
+            "level": req.level,
+            "link": req.link,
+            "channels": req.channels,
+            "category": req.category,
+            "locale": req.locale,
+            "sms_template_key": req.sms_template_key,
+            "sms_params": req.sms_params,
         }))
     }
 
@@ -814,6 +838,71 @@ impl MessagingService {
             ));
         }
         Ok(())
+    }
+
+    /// Resolve the targets of an already-stored campaign inside its own identity
+    /// space. Operator campaigns re-derive the audience from the record; member
+    /// campaigns use the persisted member audience and the host resolver.
+    async fn resolve_record_targets(
+        &self,
+        camp: &CampaignRecord,
+        kind: RecipientKind,
+    ) -> Result<Vec<String>, ApiError> {
+        match kind {
+            RecipientKind::Operator => {
+                let audience = Self::audience_from_record(camp)?;
+                self.audience.resolve_user_ids(&audience).await
+            }
+            RecipientKind::Member => {
+                let audience = Self::member_audience_from_record(camp)?;
+                self.resolve_member_ids(&audience).await
+            }
+        }
+    }
+
+    /// Bind the C-end audience resolver. Without it member campaigns are refused
+    /// (503) instead of silently targeting the operator identity space.
+    pub fn with_member_audience(mut self, resolver: Arc<dyn MemberAudienceResolver>) -> Self {
+        self.member_audience = Some(resolver);
+        self
+    }
+
+    fn member_audience_parts(audience: &MemberAudience) -> (String, serde_json::Value) {
+        match audience {
+            MemberAudience::All => ("member_all".into(), json!({})),
+            MemberAudience::Members { ids } => ("member_ids".into(), json!({ "ids": ids })),
+        }
+    }
+
+    fn member_audience_from_record(camp: &CampaignRecord) -> Result<MemberAudience, ApiError> {
+        let ids: Vec<String> = camp
+            .audience_json
+            .get("ids")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        match camp.audience_kind.as_str() {
+            "member_all" => Ok(MemberAudience::All),
+            "member_ids" => Ok(MemberAudience::Members { ids }),
+            other => Err(ApiError::Internal(format!(
+                "campaign {} is not a member audience ({other})",
+                camp.id
+            ))),
+        }
+    }
+
+    async fn resolve_member_ids(
+        &self,
+        audience: &MemberAudience,
+    ) -> Result<Vec<String>, ApiError> {
+        let resolver = self.member_audience.as_ref().ok_or_else(|| {
+            ApiError::Unavailable("member audience resolver is not configured for this host".into())
+        })?;
+        resolver.resolve_member_ids(audience).await
     }
 
     fn audience_from_record(camp: &CampaignRecord) -> Result<Audience, ApiError> {
@@ -902,9 +991,9 @@ impl MessagingService {
         }
 
         let now = unix_now();
+        let kind = RecipientKind::parse(&camp.recipient_kind);
         if !camp.snapshot_frozen {
-            let audience = Self::audience_from_record(&camp)?;
-            let mut user_ids = self.audience.resolve_user_ids(&audience).await?;
+            let mut user_ids = self.resolve_record_targets(&camp, kind).await?;
             user_ids.sort();
             user_ids.dedup();
             if user_ids.is_empty() {
@@ -926,7 +1015,7 @@ impl MessagingService {
                 )));
             }
             self.snapshot
-                .insert_many(campaign_id, &user_ids)
+                .insert_many(campaign_id, kind, &user_ids)
                 .await
                 .map_err(ApiError::Internal)?;
             camp.snapshot_frozen = true;
@@ -941,7 +1030,7 @@ impl MessagingService {
         let cursor = camp.fanout_cursor.clone().unwrap_or_default();
         let page = self
             .snapshot
-            .page_after(campaign_id, &cursor, FANOUT_PAGE_SIZE)
+            .page_after(campaign_id, kind, &cursor, FANOUT_PAGE_SIZE)
             .await
             .map_err(ApiError::Internal)?;
         if page.is_empty() {
@@ -1906,6 +1995,8 @@ impl MessagePublisher for MessagingService {
                 let row = Self::build_record(
                     id.clone(),
                     &req,
+                    RecipientKind::Operator,
+                    Self::audience_parts(&req.audience),
                         initial_status,
                     created_by,
                     now,
@@ -1943,6 +2034,125 @@ impl MessagePublisher for MessagingService {
                     .idempotency
                     .release(SCOPE_CAMPAIGN, key.as_str())
                     .await;
+            }
+            result
+        })
+    }
+
+    fn preview_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        req: &'a MemberCampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let ids = self.resolve_member_ids(&req.audience).await?;
+            let sample = ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
+            Ok(CampaignPreview {
+                count: ids.len() as u64,
+                sample,
+            })
+        })
+    }
+
+    fn publish_member_campaign<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        key: &'a IdempotencyKey,
+        req: MemberCampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let channels = if req.channels.is_empty() {
+                vec![Channel::InApp]
+            } else {
+                req.channels.clone()
+            };
+            let intent = req.category.unwrap_or(MessageCategory::Announce).intent();
+            // Operator-shaped view so the existing channel / template guards apply
+            // unchanged; the audience comes from the member resolver instead.
+            let view = CampaignRequest {
+                title: req.title.clone(),
+                body: req.body.clone(),
+                level: req.level.clone(),
+                link: req.link.clone(),
+                category: req.category,
+                audience: Audience::All,
+                channels: channels.clone(),
+                draft_id: None,
+                locale: req.locale,
+                sms_template_key: req.sms_template_key.clone(),
+                sms_params: req.sms_params.clone(),
+            };
+            self.validate_campaign_sms(&view, &channels, intent).await?;
+            self.validate_campaign_email(&channels, intent).await?;
+            if let Some(policy) = &self.policy {
+                policy
+                    .require_signer_for_marketing(&channels, intent)
+                    .map_err(ApiError::Invalid)?;
+            }
+
+            // Resolve before claiming: an unconfigured/empty member audience is a
+            // capability gap, not a consumed idempotency key.
+            let ids = self.resolve_member_ids(&req.audience).await?;
+            if ids.is_empty() {
+                return Err(ApiError::Invalid(
+                    "audience resolved to zero members".into(),
+                ));
+            }
+
+            let hash = Self::member_campaign_payload_hash(&req);
+            match self
+                .idempotency
+                .claim(SCOPE_CAMPAIGN, key.as_str(), &hash)
+                .await
+                .map_err(ApiError::Internal)?
+            {
+                ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
+                ClaimOutcome::InProgress => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key claim already in progress".into(),
+                    ));
+                }
+                ClaimOutcome::Conflict => {
+                    return Err(ApiError::Conflict(
+                        "Idempotency-Key already used with a different payload".into(),
+                    ));
+                }
+                ClaimOutcome::New => {}
+            }
+
+            let now = unix_now();
+            let id = new_campaign_id();
+            let row = Self::build_record(
+                id.clone(),
+                &view,
+                RecipientKind::Member,
+                Self::member_audience_parts(&req.audience),
+                "queued",
+                ctx.identity.user_id.clone(),
+                now,
+                Some(key.as_str().to_string()),
+            );
+            let result = async {
+                self.campaigns
+                    .save_campaign(row)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                self.run_fanout_until_idle(&id).await?;
+                self.idempotency
+                    .commit(SCOPE_CAMPAIGN, key.as_str(), &id)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                Ok(id.clone())
+            }
+            .await;
+            if result.is_err() {
+                let _ = self.idempotency.release(SCOPE_CAMPAIGN, key.as_str()).await;
             }
             result
         })
@@ -2020,6 +2230,8 @@ impl MessagePublisher for MessagingService {
             let row = Self::build_record(
                 id.clone(),
                 &req,
+                RecipientKind::Operator,
+                Self::audience_parts(&req.audience),
                 "draft",
                 ctx.identity.user_id.clone(),
                 now,

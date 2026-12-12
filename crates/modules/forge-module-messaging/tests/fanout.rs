@@ -1,4 +1,4 @@
-﻿//! Async snapshot fan-out: publish returns before drain; keyset paging is idempotent.
+//! Async snapshot fan-out: publish returns before drain; keyset paging is idempotent.
 
 mod support;
 
@@ -167,6 +167,7 @@ fn harness_with_recipients(n: usize) -> Harness {
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     }));
     Harness {
         svc,

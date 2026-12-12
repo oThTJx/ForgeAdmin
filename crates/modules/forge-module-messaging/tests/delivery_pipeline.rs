@@ -92,6 +92,7 @@ impl Harness {
             templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
             policy: None,
+            member_audience: None,
         });
         Self {
             svc,

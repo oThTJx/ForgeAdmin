@@ -138,6 +138,7 @@ fn harness_ok() -> NotifyHarness {
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     });
     NotifyHarness { store, svc }
 }
@@ -161,6 +162,7 @@ fn harness_failing_inbox() -> NotifyHarness {
         templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
+        member_audience: None,
     });
     NotifyHarness { store, svc }
 }

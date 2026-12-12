@@ -568,6 +568,7 @@ impl MessagingModule {
             templates,
             template_store,
             policy,
+            member_audience: None,
         }));
         Self {
             inbox,

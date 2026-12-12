@@ -689,6 +689,37 @@ pub struct RecipientNotifyRequest {
     pub channels: Vec<Channel>,
 }
 
+/// Resolve a C-end audience without depending on the member Module impl.
+pub trait MemberAudienceResolver: Send + Sync {
+    fn resolve_member_ids<'a>(
+        &'a self,
+        audience: &'a MemberAudience,
+    ) -> MsgFuture<'a, Vec<String>>;
+}
+
+/// A broadcast inside the member identity space. Mirrors [`CampaignRequest`] but
+/// carries [`MemberAudience`] instead of the operator-shaped [`Audience`], so the
+/// two identity spaces cannot be mixed by accident.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberCampaignRequest {
+    pub title: String,
+    pub body: String,
+    #[serde(default = "default_level")]
+    pub level: String,
+    pub link: Option<String>,
+    #[serde(default)]
+    pub category: Option<MessageCategory>,
+    pub audience: MemberAudience,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub locale: Option<MessageLocale>,
+    #[serde(default)]
+    pub sms_template_key: Option<String>,
+    #[serde(default)]
+    pub sms_params: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignRequest {
     pub title: String,
@@ -778,6 +809,35 @@ pub trait MessagePublisher: Send + Sync {
         key: &'a IdempotencyKey,
         req: RecipientNotifyRequest,
     ) -> MsgFuture<'a, String>;
+
+    /// Broadcast inside the member identity space. Defaults to `Unavailable` so a
+    /// publisher that has no C-end audience resolver refuses instead of
+    /// mis-targeting operator users.
+    fn publish_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        _key: &'a IdempotencyKey,
+        _req: MemberCampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async {
+            Err(ApiError::Unavailable(
+                "member campaigns are not supported by this publisher".into(),
+            ))
+        })
+    }
+
+    /// Resolve a member campaign's audience without sending.
+    fn preview_member_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        _req: &'a MemberCampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async {
+            Err(ApiError::Unavailable(
+                "member campaigns are not supported by this publisher".into(),
+            ))
+        })
+    }
 
     fn publish_campaign<'a>(
         &'a self,

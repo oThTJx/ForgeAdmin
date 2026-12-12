@@ -300,6 +300,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             };
         #[cfg(not(feature = "member"))]
         let recipients = operator_dir;
+        #[cfg(feature = "member")]
+        let member_audience: Option<Arc<dyn forge_module_messaging_api::MemberAudienceResolver>> =
+            early_member_store.clone().map(|members| {
+                let resolver: Arc<dyn forge_module_messaging_api::MemberAudienceResolver> =
+                    Arc::new(MemberAudienceDirectory { members });
+                resolver
+            });
+        #[cfg(not(feature = "member"))]
+        let member_audience: Option<
+            Arc<dyn forge_module_messaging_api::MemberAudienceResolver>,
+        > = None;
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
         let messaging_idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
@@ -322,6 +333,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 templates: messaging_runtime.templates.clone(),
                 template_store: messaging_runtime.template_store.clone(),
                 policy: messaging_runtime.policy.clone(),
+                member_audience,
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
@@ -1512,6 +1524,68 @@ async fn optional_payment_secret(
 #[cfg(feature = "member")]
 struct MemberRecipientDirectory {
     members: forge_module_member::SharedMembers,
+}
+
+/// C-end audience resolution for member campaigns. Only active, non-`test_only`
+/// members are targeted, so a test identity never receives production broadcasts.
+#[cfg(feature = "member")]
+struct MemberAudienceDirectory {
+    members: forge_module_member::SharedMembers,
+}
+
+#[cfg(feature = "member")]
+impl forge_module_messaging_api::MemberAudienceResolver for MemberAudienceDirectory {
+    fn resolve_member_ids<'a>(
+        &'a self,
+        audience: &'a forge_module_messaging_api::MemberAudience,
+    ) -> forge_module_messaging_api::MsgFuture<'a, Vec<String>> {
+        use forge_module_messaging_api::{ApiError, MemberAudience};
+        Box::pin(async move {
+            let usable = |member: &forge_module_member::Member| {
+                member.status == "active" && !member.test_only
+            };
+            match audience {
+                MemberAudience::Members { ids } => {
+                    let mut out = Vec::with_capacity(ids.len());
+                    for id in ids {
+                        match self.members.get(id).await {
+                            Ok(Some(member)) if usable(&member) => out.push(member.id),
+                            Ok(_) => {}
+                            Err(e) => return Err(ApiError::Internal(e)),
+                        }
+                    }
+                    out.sort();
+                    out.dedup();
+                    Ok(out)
+                }
+                MemberAudience::All => {
+                    const PAGE: u64 = 200;
+                    let mut start = 0u64;
+                    let mut out = Vec::new();
+                    loop {
+                        let (rows, total) = self
+                            .members
+                            .list_page(start, PAGE, None, Some("active"))
+                            .await
+                            .map_err(ApiError::Internal)?;
+                        let fetched = rows.len() as u64;
+                        for member in rows {
+                            if usable(&member) {
+                                out.push(member.id);
+                            }
+                        }
+                        start += fetched;
+                        if fetched == 0 || start >= total {
+                            break;
+                        }
+                    }
+                    out.sort();
+                    out.dedup();
+                    Ok(out)
+                }
+            }
+        })
+    }
 }
 
 #[cfg(feature = "member")]
