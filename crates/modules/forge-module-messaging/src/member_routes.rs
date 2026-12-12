@@ -1,8 +1,8 @@
 //! C-end message center + preference routes (ADR-029 / design §5.4).
 
-use crate::inbox::{effective_category, InboxFilter};
+use crate::inbox::{effective_category, InboxCategoryCount, InboxFilter, InboxRecord};
 use crate::preferences::{validate_preference_set, PreferenceStore};
-use crate::routes::SharedInbox;
+use crate::routes::{parse_page, SharedInbox};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -56,20 +56,33 @@ fn category_visible(test_only: bool, category: &str) -> bool {
     matches!(effective_category(category), "system" | "security")
 }
 
-fn parse_page(params: &BTreeMap<String, String>) -> (u64, u64) {
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("start"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0u64);
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .or_else(|| params.get("pageSize"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20u64)
-        .clamp(1, 100);
-    (start, limit)
+async fn visible_categories(
+    store: &SharedInbox,
+    principal: &MemberPrincipal,
+    recipient: &Recipient,
+) -> Result<Vec<InboxCategoryCount>, WebError> {
+    let categories = store
+        .unread_counts(recipient)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(categories
+        .into_iter()
+        .filter(|c| category_visible(principal.test_only, &c.category))
+        .collect())
+}
+
+fn inbox_page(
+    rows: Vec<InboxRecord>,
+    total: u64,
+    unread: u64,
+    categories: Vec<InboxCategoryCount>,
+) -> Json<Value> {
+    Json(json!({
+        "data": rows.into_iter().map(InboxRecord::into_message).collect::<Vec<_>>(),
+        "total": total,
+        "unread": unread,
+        "categories": categories,
+    }))
 }
 
 async fn list_messages(
@@ -101,22 +114,9 @@ async fn list_messages(
             .await
             .map(|(_, _, u)| u)
             .map_err(WebError::Internal)?;
-        let categories = store
-            .category_counts(&recipient)
-            .await
-            .map_err(WebError::Internal)?;
-        let categories: Vec<_> = categories
-            .into_iter()
-            .filter(|c| category_visible(principal.test_only, &c.category))
-            .collect();
+        let categories = visible_categories(&store, &principal, &recipient).await?;
         let total = rows.len() as u64;
-        let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
-        return Ok(Json(json!({
-            "data": data,
-            "total": total,
-            "unread": unread,
-            "categories": categories,
-        })));
+        return Ok(inbox_page(rows, total, unread, categories));
     }
 
     let (start, limit) = parse_page(&params);
@@ -126,49 +126,27 @@ async fn list_messages(
     };
     if let Some(category) = params.get("category") {
         if !category_visible(principal.test_only, category) {
-            let categories = store
-                .category_counts(&recipient)
-                .await
-                .map_err(WebError::Internal)?;
-            let categories: Vec<_> = categories
-                .into_iter()
-                .filter(|c| category_visible(principal.test_only, &c.category))
-                .collect();
-            return Ok(Json(json!({
-                "data": [],
-                "total": 0,
-                "unread": 0,
-                "categories": categories,
-            })));
+            let categories = visible_categories(&store, &principal, &recipient).await?;
+            return Ok(inbox_page(Vec::new(), 0, 0, categories));
         }
         filter = filter.with_category(category);
     }
     if let Some(q) = params.get("q") {
         filter = filter.with_search(q);
     }
-    let (mut rows, mut total, unread) = store
+    let (mut rows, mut total, mut unread) = store
         .page(&recipient, filter)
         .await
         .map_err(WebError::Internal)?;
-    if principal.test_only && params.get("category").is_none() {
+    if principal.test_only && !params.contains_key("category") {
         rows.retain(|r| category_visible(true, &r.category));
         total = rows.len() as u64;
+        let categories = visible_categories(&store, &principal, &recipient).await?;
+        unread = categories.iter().map(|c| c.unread).sum();
+        return Ok(inbox_page(rows, total, unread, categories));
     }
-    let categories = store
-        .category_counts(&recipient)
-        .await
-        .map_err(WebError::Internal)?;
-    let categories: Vec<_> = categories
-        .into_iter()
-        .filter(|c| category_visible(principal.test_only, &c.category))
-        .collect();
-    let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
-    Ok(Json(json!({
-        "data": data,
-        "total": total,
-        "unread": unread,
-        "categories": categories,
-    })))
+    let categories = visible_categories(&store, &principal, &recipient).await?;
+    Ok(inbox_page(rows, total, unread, categories))
 }
 
 async fn get_message(
@@ -220,15 +198,8 @@ async fn unread_count(
     principal: MemberPrincipal,
     State(store): State<SharedInbox>,
 ) -> Result<Json<Value>, WebError> {
-    let counts = store
-        .unread_counts(&recipient(&principal))
-        .await
-        .map_err(WebError::Internal)?;
-    let unread: u64 = counts
-        .iter()
-        .filter(|c| category_visible(principal.test_only, &c.category))
-        .map(|c| c.unread)
-        .sum();
+    let counts = visible_categories(&store, &principal, &recipient(&principal)).await?;
+    let unread: u64 = counts.iter().map(|c| c.unread).sum();
     Ok(Json(json!({ "unread": unread, "categories": counts })))
 }
 

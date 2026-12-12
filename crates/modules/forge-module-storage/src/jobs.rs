@@ -1,8 +1,8 @@
 //! Background jobs: expire upload intents and purge soft-deleted files.
 
-use crate::store::{FileRecord, FileUploadIntent, StorageState};
+use crate::store::StorageState;
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_contracts::storage::{ObjectBackendRef, ObjectKey, ObjectStoreError};
+use forge_contracts::storage::{ObjectKey, ObjectStoreError};
 use forge_jobs::{JobError, JobFuture, JobHandler, JobInvokeContext};
 use serde_json::json;
 use std::sync::Arc;
@@ -18,21 +18,6 @@ pub(crate) struct ReaperReport {
     pub intents: usize,
     pub objects_deleted: usize,
     pub object_errors: usize,
-}
-
-fn backend_ref(provider: &str, fingerprint: &str) -> ObjectBackendRef {
-    ObjectBackendRef {
-        provider: provider.to_string(),
-        fingerprint: fingerprint.to_string(),
-    }
-}
-
-fn intent_backend(intent: &FileUploadIntent) -> ObjectBackendRef {
-    backend_ref(&intent.storage_provider, &intent.storage_fingerprint)
-}
-
-fn record_backend(record: &FileRecord) -> ObjectBackendRef {
-    backend_ref(&record.storage_provider, &record.storage_fingerprint)
 }
 
 pub(crate) async fn reap_expired_intents(state: &StorageState) -> Result<ReaperReport, String> {
@@ -54,7 +39,7 @@ pub(crate) async fn reap_expired_intents(state: &StorageState) -> Result<ReaperR
                 continue;
             }
         };
-        let objects = match state.registry().resolve(&intent_backend(&intent)) {
+        let objects = match state.registry().resolve(&intent.backend()) {
             Ok(objects) => objects,
             Err(_) => {
                 report.object_errors += 1;
@@ -105,7 +90,7 @@ pub(crate) async fn purge_deleted_files(
                 continue;
             }
         };
-        let objects = match state.registry().resolve(&record_backend(&record)) {
+        let objects = match state.registry().resolve(&record.backend()) {
             Ok(objects) => objects,
             Err(error) => {
                 tracing::warn!(file_id = %record.id, error = %error, "purge skipped: backend");

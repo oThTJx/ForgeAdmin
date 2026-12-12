@@ -2,16 +2,19 @@ use crate::PaymentWebhookService;
 use axum::body::Bytes;
 use axum::extract::ConnectInfo;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use forge_auth::MemberPrincipal;
 use forge_module_payment_api::{
-    ClientContext, ClientType, CreatePaymentInput, CreateRefundInput, PayableRef, PayerCredential,
-    PaymentAttemptId, PaymentError, PaymentMethodId, PaymentPayerAuth, PaymentPrincipal,
-    PaymentRefundId, PaymentService, RawNotification,
+    ClientContext, ClientType, CreatePaymentInput, CreateRefundInput, PayableRef, PaymentAttemptId,
+    PaymentError, PaymentMethodId, PaymentPrincipal, PaymentRefundId, PaymentService,
+    RawNotification,
 };
-use forge_web_axum::{PublicRouterContribution, RouteCatalog, WebError};
+use forge_web_axum::{
+    MemberRouterContribution, PublicRouterContribution, RouteCatalog, WebError,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -20,45 +23,24 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone)]
-pub struct PaymentPublicState {
+pub struct PaymentHttpState {
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
-    pub payer_auth: Arc<dyn PaymentPayerAuth>,
 }
 
-fn bearer(headers: &HeaderMap) -> Result<&str, WebError> {
-    let value = headers
-        .get(header::AUTHORIZATION)
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?
-        .to_str()
-        .map_err(|_| WebError::Unauthorized("invalid bearer".into()))?;
-    value
-        .strip_prefix("Bearer ")
-        .or_else(|| value.strip_prefix("bearer "))
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))
-}
+/// Member identity is host-wide, so C-end payments use the default payment
+/// tenant. A member-scoped tenant would require a tenant field on the member
+/// record and a matching runtime snapshot.
+const MEMBER_PAYER_TENANT: &str = "default";
 
-async fn payer(
-    state: &PaymentPublicState,
-    headers: &HeaderMap,
-) -> Result<PaymentPrincipal, WebError> {
-    state
-        .payer_auth
-        .require_payer(PayerCredential {
-            bearer_token: bearer(headers)?,
-        })
-        .await
-        .map_err(|error| match error {
-            PaymentError::Forbidden(_) => WebError::Forbidden("payment forbidden".into()),
-            PaymentError::PaymentConfigInvalid(message)
-            | PaymentError::PaymentConfigUnavailable(message) => WebError::Unavailable(message),
-            PaymentError::Internal(_) => {
-                WebError::Internal("payment payer authentication failed".into())
-            }
-            other => WebError::Unauthorized(other.code().into()),
-        })
+fn payer_principal(member: &MemberPrincipal) -> Result<PaymentPrincipal, WebError> {
+    if member.test_only {
+        return Err(WebError::Forbidden("test-only members cannot pay".into()));
+    }
+    Ok(PaymentPrincipal {
+        tenant_id: MEMBER_PAYER_TENANT.into(),
+        payer_id: member.member_id.clone(),
+    })
 }
 
 fn client_type(raw: Option<&str>) -> ClientType {
@@ -103,10 +85,10 @@ struct CreateRefundIn {
 }
 
 async fn list_methods(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let methods = state
         .service
         .list_payment_methods(
@@ -123,12 +105,12 @@ async fn list_methods(
 }
 
 async fn create_payment(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
     peer: ConnectInfo<SocketAddr>,
     Json(body): Json<CreatePaymentIn>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let context = client_context(&body, Some(peer.0));
     let result = state
         .service
@@ -150,11 +132,11 @@ async fn create_payment(
 }
 
 async fn get_payment(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
     Path(attempt_id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let attempt = state
         .service
         .query_payment(
@@ -167,11 +149,11 @@ async fn get_payment(
 }
 
 async fn close_payment(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
     Path(attempt_id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let attempt = state
         .service
         .close_payment(
@@ -184,12 +166,12 @@ async fn close_payment(
 }
 
 async fn create_refund(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
     Path(attempt_id): Path<String>,
     Json(body): Json<CreateRefundIn>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let refund = state
         .service
         .refund(
@@ -207,11 +189,11 @@ async fn create_refund(
 }
 
 async fn get_refund(
-    State(state): State<PaymentPublicState>,
-    headers: HeaderMap,
+    member: MemberPrincipal,
+    State(state): State<PaymentHttpState>,
     Path(refund_id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
-    let principal = payer(&state, &headers).await?;
+    let principal = payer_principal(&member)?;
     let refund = state
         .service
         .query_refund(
@@ -224,7 +206,7 @@ async fn get_refund(
 }
 
 async fn payment_callback(
-    State(state): State<PaymentPublicState>,
+    State(state): State<PaymentHttpState>,
     Path((provider, binding_public_id)): Path<(String, String)>,
     headers: HeaderMap,
     Query(query): Query<BTreeMap<String, String>>,
@@ -266,7 +248,7 @@ async fn payment_callback(
 }
 
 async fn payment_refund_callback(
-    State(state): State<PaymentPublicState>,
+    State(state): State<PaymentHttpState>,
     Path((provider, binding_public_id)): Path<(String, String)>,
     headers: HeaderMap,
     Query(query): Query<BTreeMap<String, String>>,
@@ -330,12 +312,6 @@ fn payment_error(error: PaymentError) -> WebError {
 
 pub fn public_route_catalog() -> RouteCatalog {
     RouteCatalog::new()
-        .route(Method::GET, "/member/payment-methods")
-        .route(Method::POST, "/member/payments")
-        .route(Method::GET, "/member/payments/{attempt_id}")
-        .route(Method::POST, "/member/payments/{attempt_id}/close")
-        .route(Method::POST, "/member/payments/{attempt_id}/refunds")
-        .route(Method::GET, "/member/refunds/{refund_id}")
         .route(
             Method::POST,
             "/webhooks/payment/{provider}/{binding_public_id}",
@@ -346,15 +322,19 @@ pub fn public_route_catalog() -> RouteCatalog {
         )
 }
 
-pub fn public_routes(state: PaymentPublicState) -> PublicRouterContribution {
+pub fn member_route_catalog() -> RouteCatalog {
+    RouteCatalog::new()
+        .route(Method::GET, "/member/payment-methods")
+        .route(Method::POST, "/member/payments")
+        .route(Method::GET, "/member/payments/{attempt_id}")
+        .route(Method::POST, "/member/payments/{attempt_id}/close")
+        .route(Method::POST, "/member/payments/{attempt_id}/refunds")
+        .route(Method::GET, "/member/refunds/{refund_id}")
+}
+
+pub fn public_routes(state: PaymentHttpState) -> PublicRouterContribution {
     let catalog = public_route_catalog();
     let router = Router::new()
-        .route("/member/payment-methods", get(list_methods))
-        .route("/member/payments", post(create_payment))
-        .route("/member/payments/{attempt_id}", get(get_payment))
-        .route("/member/payments/{attempt_id}/close", post(close_payment))
-        .route("/member/payments/{attempt_id}/refunds", post(create_refund))
-        .route("/member/refunds/{refund_id}", get(get_refund))
         .route(
             "/webhooks/payment/{provider}/{binding_public_id}",
             post(payment_callback),
@@ -366,6 +346,19 @@ pub fn public_routes(state: PaymentPublicState) -> PublicRouterContribution {
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(state);
     PublicRouterContribution::new(router, catalog)
+}
+
+pub fn member_routes(state: PaymentHttpState) -> MemberRouterContribution {
+    let catalog = member_route_catalog();
+    let router = Router::new()
+        .route("/member/payment-methods", get(list_methods))
+        .route("/member/payments", post(create_payment))
+        .route("/member/payments/{attempt_id}", get(get_payment))
+        .route("/member/payments/{attempt_id}/close", post(close_payment))
+        .route("/member/payments/{attempt_id}/refunds", post(create_refund))
+        .route("/member/refunds/{refund_id}", get(get_refund))
+        .with_state(state);
+    MemberRouterContribution::new(router, catalog)
 }
 
 #[cfg(test)]
@@ -392,38 +385,6 @@ mod tests {
     impl PaymentIdGenerator for TestIds {
         fn next_id(&self, prefix: &str) -> String {
             format!("{prefix}_1")
-        }
-    }
-
-    struct TestPayerAuth;
-
-    impl PaymentPayerAuth for TestPayerAuth {
-        fn require_payer<'a>(
-            &'a self,
-            credential: PayerCredential<'a>,
-        ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentPrincipal>
-        {
-            Box::pin(async move {
-                if credential.bearer_token == "member-a" {
-                    Ok(PaymentPrincipal {
-                        tenant_id: "default".into(),
-                        payer_id: "member-a".into(),
-                    })
-                } else {
-                    Err(PaymentError::Unauthorized("invalid session".into()))
-                }
-            })
-        }
-    }
-
-    struct DeniedPayerAuth;
-
-    impl PaymentPayerAuth for DeniedPayerAuth {
-        fn require_payer<'a>(
-            &'a self,
-            _credential: PayerCredential<'a>,
-        ) -> forge_module_payment_api::PaymentFuture<'a, PaymentPrincipal> {
-            Box::pin(async { Err(PaymentError::Forbidden("member disabled".into())) })
         }
     }
 
@@ -498,48 +459,22 @@ mod tests {
             Arc::new(TestClock),
             Arc::new(TestIds),
         ));
-        public_routes(PaymentPublicState {
+        member_routes(PaymentHttpState {
             service: Arc::new(TestService),
             webhooks,
-            payer_auth: Arc::new(TestPayerAuth),
         })
         .router
     }
 
-    fn denied_router() -> Router {
-        let store = Arc::new(MemoryPaymentStore::new());
-        let webhooks = Arc::new(PaymentWebhookService::new(
-            store,
-            Arc::new(PaymentRuntime::empty()),
-            Arc::new(TestClock),
-            Arc::new(TestIds),
-        ));
-        public_routes(PaymentPublicState {
-            service: Arc::new(TestService),
-            webhooks,
-            payer_auth: Arc::new(DeniedPayerAuth),
-        })
-        .router
-    }
-
-    #[test]
-    fn routes_are_binding_specific_and_have_no_legacy_alias() {
-        let paths: Vec<_> = [
-            "/member/payment-methods",
-            "/member/payments",
-            "/member/payments/{attempt_id}",
-            "/member/payments/{attempt_id}/close",
-            "/member/payments/{attempt_id}/refunds",
-            "/member/refunds/{refund_id}",
-            "/webhooks/payment/{provider}/{binding_public_id}",
-            "/webhooks/payment/{provider}/{binding_public_id}/refund",
-        ]
-        .into_iter()
-        .collect();
-        assert!(paths.contains(&"/webhooks/payment/{provider}/{binding_public_id}"));
-        assert!(paths.contains(&"/webhooks/payment/{provider}/{binding_public_id}/refund"));
-        assert!(!paths.contains(&"/member/payments/intent"));
-        assert!(!paths.contains(&"/webhooks/payment/wechat_pay"));
+    fn with_member(
+        mut request: axum::http::Request<Body>,
+        test_only: bool,
+    ) -> axum::http::Request<Body> {
+        request.extensions_mut().insert(MemberPrincipal {
+            member_id: "member-a".into(),
+            test_only,
+        });
+        request
     }
 
     #[tokio::test]
@@ -557,15 +492,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forbidden_payer_is_reported_as_forbidden_not_unauthorized() {
-        let response = denied_router()
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/member/payment-methods")
-                    .header("authorization", "Bearer member-a")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+    async fn test_only_member_is_forbidden() {
+        let request = with_member(
+            axum::http::Request::builder()
+                .uri("/member/payment-methods")
+                .body(Body::empty())
+                .unwrap(),
+            true,
+        );
+        let response = test_router()
+            .oneshot(request)
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
@@ -573,20 +509,22 @@ mod tests {
 
     #[tokio::test]
     async fn create_payment_accepts_only_method_and_payable_input() {
-        let mut request = axum::http::Request::builder()
-            .method("POST")
-            .uri("/member/payments")
-            .header("authorization", "Bearer member-a")
-            .header("content-type", "application/json")
-            .body(Body::from(
-                json!({
-                    "payable": {"source": "orders", "id": "o1"},
-                    "method_id": "pm_native",
-                    "idempotency_key": "idem-1"
-                })
-                .to_string(),
-            ))
-            .unwrap();
+        let mut request = with_member(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/member/payments")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "payable": {"source": "orders", "id": "o1"},
+                        "method_id": "pm_native",
+                        "idempotency_key": "idem-1"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+            false,
+        );
         request
             .extensions_mut()
             .insert(ConnectInfo("127.0.0.1:3456".parse::<SocketAddr>().unwrap()));

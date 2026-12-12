@@ -178,13 +178,6 @@ pub trait InboxStore: Send + Sync {
         &'a self,
         recipient: &'a Recipient,
     ) -> InboxFuture<'a, Vec<InboxCategoryCount>>;
-    /// Alias retained for existing call sites; identical to [`Self::unread_counts`].
-    fn category_counts<'a>(
-        &'a self,
-        recipient: &'a Recipient,
-    ) -> InboxFuture<'a, Vec<InboxCategoryCount>> {
-        self.unread_counts(recipient)
-    }
     fn mark_read<'a>(
         &'a self,
         recipient: &'a Recipient,
@@ -909,7 +902,7 @@ mod tests {
             .await
             .unwrap();
 
-        let counts = store.category_counts(&Recipient::operator("alice")).await.unwrap();
+        let counts = store.unread_counts(&Recipient::operator("alice")).await.unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!(
             counts

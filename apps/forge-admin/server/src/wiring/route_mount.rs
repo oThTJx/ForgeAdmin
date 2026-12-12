@@ -5,7 +5,6 @@ use forge_admin_runtime::{
     SavedViewsState, SharedAdmin, SharedSavedViews,
 };
 use forge_auth::SharedAuth;
-use forge_kernel::core::SessionInvalidation;
 use forge_module_integrations::IntegrationsHttpState;
 use forge_module_messaging::MessagingHttpState;
 use forge_module_messaging_api::{
@@ -19,7 +18,7 @@ use forge_module_system::{
     SharedPublisher, SharedSessions, SharedTotpStore, SharedTotpVerifier, SharedUsers,
     SharedWebAuthn, SharedWebAuthnCreds, SystemState, TenantScope,
 };
-use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
+use forge_module_system_api::SharedLoginMfa;
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
 use forge_web_axum::RouteCatalog;
 use std::sync::Arc;
@@ -146,20 +145,6 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
             required: input.tenant_scoped,
         }),
     }
-}
-
-pub fn login_mfa_from(
-    totp: SharedTotpStore,
-    pending: SharedMfaPending,
-    sessions: SharedSessions,
-    webauthn_creds: SharedWebAuthnCreds,
-) -> SharedLoginMfa {
-    Arc::new(LoginMfaDeps {
-        totp,
-        pending,
-        sessions,
-        webauthn_creds,
-    })
 }
 
 /// Merge Module contribution routers with system + Admin CRUD/meta mounts.
@@ -296,9 +281,4 @@ pub fn mount_product_routes(
         member,
         member_catalog,
     }
-}
-
-/// Convenience: typed invalidation handle.
-pub fn as_invalidation(inv: Arc<dyn SessionInvalidation>) -> SharedInvalidation {
-    inv
 }

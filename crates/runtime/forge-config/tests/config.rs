@@ -127,7 +127,7 @@ fn secret_provider_injects_opaque_values() {
 }
 
 #[test]
-fn plugin_config_validates_against_manifest_schema() {
+fn extension_config_validates_against_manifest_schema() {
     let schema = json!({
         "type": "object",
         "additionalProperties": false,
@@ -139,7 +139,7 @@ fn plugin_config_validates_against_manifest_schema() {
     });
     let snap = ConfigBuilder::new()
         .defaults(json!({
-            "plugins": {
+            "extensions": {
                 "orders": { "batch_size": 50, "enabled": true }
             }
         }))
@@ -150,7 +150,7 @@ fn plugin_config_validates_against_manifest_schema() {
 
     let bad = ConfigBuilder::new()
         .defaults(json!({
-            "plugins": {
+            "extensions": {
                 "orders": { "batch_size": "nope", "enabled": true, "extra": 1 }
             }
         }))

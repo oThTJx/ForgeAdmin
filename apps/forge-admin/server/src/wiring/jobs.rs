@@ -25,6 +25,35 @@ pub struct JobsBundle {
     pub role_runtime: runtime::RoleRuntime,
 }
 
+async fn ensure_schedule(
+    store: &PgScheduleStore,
+    existing: &[ScheduleSpec],
+    enabled: bool,
+    id: &str,
+    job: &str,
+    cron: &str,
+    payload: serde_json::Value,
+) {
+    if !enabled || existing.iter().any(|schedule| schedule.id == id) {
+        return;
+    }
+    let _ = store
+        .save(ScheduleSpec {
+            id: id.into(),
+            job: job.into(),
+            cron: cron.into(),
+            payload,
+            enabled: true,
+            timezone: "UTC".into(),
+            priority: 0,
+            misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
+            next_fire_at_unix: None,
+            last_fire_at_unix: None,
+            last_error: None,
+        })
+        .await;
+}
+
 pub async fn build(
     db: &PgDatabase,
     role_plan: &RuntimeRolePlan,
@@ -63,93 +92,47 @@ pub async fn build(
         tracing::error!(error = %error, "schedule next_fire initialization failed");
     }
     let existing_schedules = schedule_store.list().await.unwrap_or_default();
-    if role_plan.scheduler && has_demo_echo && existing_schedules.is_empty() {
-        let _ = schedule_store
-            .save(ScheduleSpec {
-                id: "demo.echo.every-minute".into(),
-                job: "demo.echo".into(),
-                cron: "* * * * *".into(),
-                payload: serde_json::json!({ "scheduled": true }),
-                enabled: true,
-                timezone: "UTC".into(),
-                priority: 0,
-                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                next_fire_at_unix: None,
-                last_fire_at_unix: None,
-                last_error: None,
-            })
-            .await;
-    }
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler && has_demo_echo && existing_schedules.is_empty(),
+        "demo.echo.every-minute",
+        "demo.echo",
+        "* * * * *",
+        serde_json::json!({ "scheduled": true }),
+    )
+    .await;
     #[cfg(feature = "module-payment")]
-    if role_plan.scheduler
-        && has_payment_recovery
-        && !existing_schedules
-            .iter()
-            .any(|schedule| schedule.id == "payment.recover.every-minute")
-    {
-        let _ = schedule_store
-            .save(ScheduleSpec {
-                id: "payment.recover.every-minute".into(),
-                job: forge_module_payment::JOB_PAYMENT_RECOVER.into(),
-                cron: "* * * * *".into(),
-                payload: serde_json::json!({
-                    "older_than_secs": 300,
-                    "limit": 100
-                }),
-                enabled: true,
-                timezone: "UTC".into(),
-                priority: 0,
-                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                next_fire_at_unix: None,
-                last_fire_at_unix: None,
-                last_error: None,
-            })
-            .await;
-    }
-    if role_plan.scheduler
-        && has_messaging_redispatch
-        && !existing_schedules
-            .iter()
-            .any(|schedule| schedule.id == "messaging.redispatch.every-minute")
-    {
-        let _ = schedule_store
-            .save(ScheduleSpec {
-                id: "messaging.redispatch.every-minute".into(),
-                job: forge_module_messaging::JOB_REDISPATCH.into(),
-                cron: "* * * * *".into(),
-                payload: serde_json::json!({}),
-                enabled: true,
-                timezone: "UTC".into(),
-                priority: 0,
-                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                next_fire_at_unix: None,
-                last_fire_at_unix: None,
-                last_error: None,
-            })
-            .await;
-    }
-    if role_plan.scheduler
-        && has_messaging_idempotency_gc
-        && !existing_schedules
-            .iter()
-            .any(|schedule| schedule.id == "messaging.idempotency_gc.daily")
-    {
-        let _ = schedule_store
-            .save(ScheduleSpec {
-                id: "messaging.idempotency_gc.daily".into(),
-                job: forge_module_messaging::JOB_IDEMPOTENCY_GC.into(),
-                cron: "0 4 * * *".into(),
-                payload: serde_json::json!({}),
-                enabled: true,
-                timezone: "UTC".into(),
-                priority: 0,
-                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                next_fire_at_unix: None,
-                last_fire_at_unix: None,
-                last_error: None,
-            })
-            .await;
-    }
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler && has_payment_recovery,
+        "payment.recover.every-minute",
+        forge_module_payment::JOB_PAYMENT_RECOVER,
+        "* * * * *",
+        serde_json::json!({ "older_than_secs": 300, "limit": 100 }),
+    )
+    .await;
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler && has_messaging_redispatch,
+        "messaging.redispatch.every-minute",
+        forge_module_messaging::JOB_REDISPATCH,
+        "* * * * *",
+        serde_json::json!({}),
+    )
+    .await;
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler && has_messaging_idempotency_gc,
+        "messaging.idempotency_gc.daily",
+        forge_module_messaging::JOB_IDEMPOTENCY_GC,
+        "0 4 * * *",
+        serde_json::json!({}),
+    )
+    .await;
 
     let job_runs = Arc::new(PgJobRunStore::new(db.clone()));
     if let Err(error) = job_runs.ensure_schema().await {
@@ -169,27 +152,16 @@ pub async fn build(
             .retryable(false),
         handler: Arc::new(PurgeJobRunsJob::new(job_runs.clone())),
     });
-    if role_plan.scheduler
-        && !existing_schedules
-            .iter()
-            .any(|schedule| schedule.id == "task.job_runs.retention.daily")
-    {
-        let _ = schedule_store
-            .save(ScheduleSpec {
-                id: "task.job_runs.retention.daily".into(),
-                job: RUN_RETENTION_JOB_NAME.into(),
-                cron: "15 3 * * *".into(),
-                payload: serde_json::json!({ "older_than_secs": 7 * 24 * 3600 }),
-                enabled: true,
-                timezone: "UTC".into(),
-                priority: 0,
-                misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                next_fire_at_unix: None,
-                last_fire_at_unix: None,
-                last_error: None,
-            })
-            .await;
-    }
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler,
+        "task.job_runs.retention.daily",
+        RUN_RETENTION_JOB_NAME,
+        "15 3 * * *",
+        serde_json::json!({ "older_than_secs": 7 * 24 * 3600 }),
+    )
+    .await;
 
     #[cfg(feature = "agent-run")]
     {
@@ -203,23 +175,16 @@ pub async fn build(
                 .retryable(false),
             handler: Arc::new(PurgeAgentRunsJob::new(shared)),
         });
-        if role_plan.scheduler {
-            let _ = schedule_store
-                .save(ScheduleSpec {
-                    id: "agent.runs.retention.daily".into(),
-                    job: AGENT_RUN_RETENTION.into(),
-                    cron: "0 3 * * *".into(),
-                    payload: serde_json::json!({}),
-                    enabled: true,
-                    timezone: "UTC".into(),
-                    priority: 0,
-                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                    next_fire_at_unix: None,
-                    last_fire_at_unix: None,
-                    last_error: None,
-                })
-                .await;
-        }
+        ensure_schedule(
+            &schedule_store,
+            &existing_schedules,
+            role_plan.scheduler,
+            "agent.runs.retention.daily",
+            AGENT_RUN_RETENTION,
+            "0 3 * * *",
+            serde_json::json!({}),
+        )
+        .await;
     }
 
     if let Some((storage, audit)) = storage {
@@ -237,51 +202,26 @@ pub async fn build(
                 .timeout(Duration::from_secs(600)),
             handler: Arc::new(PurgeDeletedFilesJob::new(storage, audit)),
         });
-        if role_plan.scheduler
-            && !existing_schedules
-                .iter()
-                .any(|schedule| schedule.id == "storage.reap.intents.every-5-minutes")
-        {
-            let _ = schedule_store
-                .save(ScheduleSpec {
-                    id: "storage.reap.intents.every-5-minutes".into(),
-                    job: REAP_INTENTS_JOB.into(),
-                    cron: "*/5 * * * *".into(),
-                    payload: serde_json::json!({}),
-                    enabled: true,
-                    timezone: "UTC".into(),
-                    priority: 0,
-                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                    next_fire_at_unix: None,
-                    last_fire_at_unix: None,
-                    last_error: None,
-                })
-                .await;
-        }
-        if role_plan.scheduler
-            && !existing_schedules
-                .iter()
-                .any(|schedule| schedule.id == "storage.trash.purge.daily")
-        {
-            let _ = schedule_store
-                .save(ScheduleSpec {
-                    id: "storage.trash.purge.daily".into(),
-                    job: PURGE_DELETED_JOB.into(),
-                    cron: "0 4 * * *".into(),
-                    payload: serde_json::json!({
-                        "older_than_secs": 7 * 24 * 3600,
-                        "limit": 100
-                    }),
-                    enabled: true,
-                    timezone: "UTC".into(),
-                    priority: 0,
-                    misfire_policy: forge_jobs::MisfirePolicy::CatchUpOnce,
-                    next_fire_at_unix: None,
-                    last_fire_at_unix: None,
-                    last_error: None,
-                })
-                .await;
-        }
+        ensure_schedule(
+            &schedule_store,
+            &existing_schedules,
+            role_plan.scheduler,
+            "storage.reap.intents.every-5-minutes",
+            REAP_INTENTS_JOB,
+            "*/5 * * * *",
+            serde_json::json!({}),
+        )
+        .await;
+        ensure_schedule(
+            &schedule_store,
+            &existing_schedules,
+            role_plan.scheduler,
+            "storage.trash.purge.daily",
+            PURGE_DELETED_JOB,
+            "0 4 * * *",
+            serde_json::json!({ "older_than_secs": 7 * 24 * 3600, "limit": 100 }),
+        )
+        .await;
     }
 
     let host = build_worker_host(handlers, job_queue.clone(), job_runs.clone(), config)?;

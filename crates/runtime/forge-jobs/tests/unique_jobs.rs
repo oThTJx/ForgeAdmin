@@ -147,7 +147,7 @@ async fn dedupe_running_blocks_second_enqueue() {
     let first = queue
         .enqueue_with(
             JobEnvelope::new("demo", json!({})),
-            EnqueueOptions::new().unique_key("run").dedupe_running(),
+            EnqueueOptions::new().unique_key("run"),
         )
         .await
         .unwrap();
@@ -156,7 +156,7 @@ async fn dedupe_running_blocks_second_enqueue() {
     let second = queue
         .enqueue_with(
             JobEnvelope::new("demo", json!({"n": 2})),
-            EnqueueOptions::new().unique_key("run").dedupe_running(),
+            EnqueueOptions::new().unique_key("run"),
         )
         .await
         .unwrap();

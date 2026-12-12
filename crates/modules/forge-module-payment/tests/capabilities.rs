@@ -11,9 +11,9 @@ use forge_module_payment::{
     PaymentWebhookService,
 };
 use forge_module_payment_api::{
-    ClientContext, CreatePaymentInput, CreateRefundInput, OperatorRefundOutcome, PayerCredential,
+    ClientContext, CreatePaymentInput, CreateRefundInput, OperatorRefundOutcome,
     PaymentAttemptDetail, PaymentAttemptId, PaymentAttemptView, PaymentFuture, PaymentMethodView,
-    PaymentOperatorService, PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail,
+    PaymentOperatorService, PaymentPayerLink, PaymentPrincipal, PaymentRefundDetail,
     PaymentRefundId, PaymentRefundView, PaymentResult, PaymentService, SettlementSinkRegistry,
 };
 use std::sync::Arc;
@@ -49,19 +49,8 @@ impl PaymentIdGenerator for Ids {
     }
 }
 
-struct Payer;
-impl PaymentPayerAuth for Payer {
-    fn require_payer<'a>(
-        &'a self,
-        _credential: PayerCredential<'a>,
-    ) -> PaymentFuture<'a, PaymentPrincipal> {
-        Box::pin(async {
-            Err(forge_module_payment_api::PaymentError::Unauthorized(
-                "test".into(),
-            ))
-        })
-    }
-}
+struct PayerLink;
+impl PaymentPayerLink for PayerLink {}
 
 struct Service;
 impl PaymentService for Service {
@@ -149,7 +138,7 @@ impl PaymentOperatorService for Operator {
 fn module_contributes_atomic_payment_capabilities() {
     let store = Arc::new(MemoryPaymentStore::new());
     let runtime = Arc::new(PaymentRuntime::empty());
-    let payer = Arc::new(Payer);
+    let payer_link = Arc::new(PayerLink);
     let reconciler = Arc::new(PaymentReconciler::new(store.clone(), runtime.clone()));
     let jobs = Arc::new(MemoryJobQueue::new());
     let recovery = Arc::new(PaymentRecovery::new(store.clone(), jobs.clone()));
@@ -174,9 +163,10 @@ fn module_contributes_atomic_payment_capabilities() {
             Arc::new(Clock),
             Arc::new(Ids),
         )),
-        payer_auth: payer,
+        payer_link,
         sinks: Arc::new(SettlementSinkRegistry::default()),
         audit: MemoryAuditLog::shared(),
+        tenant_scoped: false,
     });
     let contributions = module.contribute().unwrap();
     let ids: Vec<_> = contributions

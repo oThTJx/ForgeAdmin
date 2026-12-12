@@ -10,10 +10,10 @@ use forge_module_payment::{
 };
 use forge_module_payment_api::{
     CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
-    PayableSnapshot, PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus,
+    PayableSnapshot, PaymentAction, PaymentAdapter, PaymentAttemptStatus,
     PaymentBindingId, PaymentContext, PaymentError, PaymentFuture, PaymentMethodId,
     PaymentNotificationVerifier, PaymentOperatorService, PaymentOrderRequest, PaymentOrderResult,
-    PaymentPayerAuth, PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentRefundStatus,
+    PaymentPayerLink, PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentRefundStatus,
     PaymentScene, PaymentService, RawNotification, RefundQuery, RefundRequest, RefundResult,
     VerifiedNotification,
 };
@@ -189,16 +189,9 @@ impl PaymentAdapter for FakeAdapter {
 
 struct NoopVerifier;
 
-struct NoopPayerAuth;
+struct NoopPayerLink;
 
-impl PaymentPayerAuth for NoopPayerAuth {
-    fn require_payer<'a>(
-        &'a self,
-        _credential: PayerCredential<'a>,
-    ) -> PaymentFuture<'a, PaymentPrincipal> {
-        Box::pin(async { Err(PaymentError::Unauthorized("noop".into())) })
-    }
-}
+impl PaymentPayerLink for NoopPayerLink {}
 
 impl PaymentNotificationVerifier for NoopVerifier {
     fn provider(&self) -> ProviderKey {
@@ -329,7 +322,7 @@ async fn fixture_service_parts_with_options(
     let service = DefaultPaymentService::new(
         store.clone(),
         runtime,
-        Arc::new(NoopPayerAuth),
+        Arc::new(NoopPayerLink),
         Arc::new(
             PayableResolverRegistry::new(vec![Arc::new(OrdersResolver {
                 amount_minor,
@@ -1143,7 +1136,7 @@ async fn limiter_store_failure_fails_closed() {
     let service = DefaultPaymentService::new(
         store,
         runtime,
-        Arc::new(NoopPayerAuth),
+        Arc::new(NoopPayerLink),
         Arc::new(
             PayableResolverRegistry::new(vec![Arc::new(OrdersResolver {
                 amount_minor: 100,

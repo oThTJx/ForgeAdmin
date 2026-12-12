@@ -354,6 +354,7 @@ fn chat_invocation(route: &str) -> ModelInvocation {
             prompt: None,
             tools: Vec::new(),
             params: Default::default(),
+            prompt_vars: Default::default(),
             provider_options: serde_json::Value::Null,
         }),
     )
@@ -741,4 +742,3 @@ mod prompt_plane {
         assert!(err.to_string().contains("draft") || err.to_string().contains("publish"));
     }
 }
-

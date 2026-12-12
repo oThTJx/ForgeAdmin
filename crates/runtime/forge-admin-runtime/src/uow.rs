@@ -13,7 +13,7 @@ pub trait AdminUnitOfWork: Send + Sync {
     fn begin(&self) -> AdminUnitFuture<Box<dyn Transaction>>;
 }
 
-/// Memory-backed factory preserving `with_unit_of_work(MemoryDatabase)` compatibility.
+/// Memory-backed transaction factory for tests and non-Postgres hosts.
 pub struct MemoryAdminUnitOfWork {
     db: MemoryDatabase,
 }

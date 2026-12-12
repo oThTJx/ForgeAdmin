@@ -125,13 +125,6 @@ impl PaymentStore for MemoryPaymentStore {
             .collect())
     }
 
-    async fn get_binding_by_public_id(
-        &self,
-        public_id: &str,
-    ) -> Result<Option<PaymentBindingRecord>, String> {
-        Ok(self.bindings.lock().await.get(public_id).cloned())
-    }
-
     async fn get_binding(
         &self,
         tenant_id: &str,
@@ -489,22 +482,6 @@ impl PaymentStore for MemoryPaymentStore {
         Ok(CreateNotificationResult::Created(notification))
     }
 
-    async fn get_notification(
-        &self,
-        binding_id: &PaymentBindingId,
-        provider_event_id: &str,
-    ) -> Result<Option<PaymentNotificationRecord>, String> {
-        Ok(self
-            .notifications
-            .lock()
-            .await
-            .get(&(
-                binding_id.as_str().to_string(),
-                provider_event_id.to_string(),
-            ))
-            .cloned())
-    }
-
     async fn get_notification_by_id(
         &self,
         tenant_id: &str,
@@ -746,23 +723,6 @@ impl PaymentStore for MemoryPaymentStore {
         Ok(rows)
     }
 
-    async fn update_refund(
-        &self,
-        refund: PaymentRefundRecord,
-        expected_status: PaymentRefundStatus,
-    ) -> Result<PaymentRefundRecord, String> {
-        let mut guard = self.refunds.lock().await;
-        let key = (refund.tenant_id.clone(), refund.id.as_str().to_string());
-        let existing = guard
-            .get(&key)
-            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
-        if existing.status != expected_status {
-            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
-        }
-        guard.insert(key, refund.clone());
-        Ok(refund)
-    }
-
     async fn apply_refund_result(
         &self,
         refund: PaymentRefundRecord,
@@ -851,14 +811,6 @@ impl PaymentStore for MemoryPaymentStore {
             }
         }
         Ok(refund)
-    }
-
-    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String> {
-        let mut outbox = self.outbox.lock().await;
-        if !outbox.iter().any(|existing| existing.id == event.id) {
-            outbox.push(event);
-        }
-        Ok(())
     }
 
     async fn payment_health(

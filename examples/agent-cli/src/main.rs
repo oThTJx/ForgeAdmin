@@ -10,7 +10,7 @@ use forge_agent::{
 };
 use forge_kernel::core::Cancellation;
 use futures_util::stream;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 struct EchoTool;
@@ -168,6 +168,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         approvals: ApprovalExecutor::new(),
         attempts: Arc::new(MemoryModelAttemptStore::new()),
         limits: DriverLimits::default(),
+        guardrails: forge_agent::GuardrailSet::default(),
         principal,
     };
     let events = MemoryEventSink::new();
@@ -188,6 +189,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("output={:?}", final_state.last_output);
     assert_eq!(final_state.last_output.as_deref(), Some("ok"));
 
-    let _unused: Option<Value> = None;
     Ok(())
 }

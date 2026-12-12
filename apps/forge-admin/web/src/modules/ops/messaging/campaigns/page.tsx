@@ -240,7 +240,7 @@ export default function MessagingCampaignsPage() {
   );
   const refreshCampaignOptions = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: ["admin", "messaging", "campaign-options"],
+      queryKey: adminQueryKeys.messaging.campaignOptionsRoot,
     });
   }, [queryClient]);
   const audienceLabels = useMemo(() => {
@@ -453,14 +453,14 @@ export default function MessagingCampaignsPage() {
     }
   };
 
-  const audienceLabel = (audience: { kind: string; ids: string[] }) => {
-    switch (audience.kind) {
+  const audienceSummary = (kind: string, count: number) => {
+    switch (kind) {
       case "users":
-        return t("messaging.audienceUsersCount", { count: audience.ids.length });
+        return t("messaging.audienceUsersCount", { count });
       case "roles":
-        return t("messaging.audienceRolesCount", { count: audience.ids.length });
+        return t("messaging.audienceRolesCount", { count });
       case "depts":
-        return t("messaging.audienceDeptsCount", { count: audience.ids.length });
+        return t("messaging.audienceDeptsCount", { count });
       default:
         return t("messaging.audienceAll");
     }
@@ -470,7 +470,7 @@ export default function MessagingCampaignsPage() {
     const values = await form.validateFields();
     const audience = resolveAudience(values);
     if (!validateAudience(audience.kind, audience.ids)) return;
-    const label = audienceLabel(audience);
+    const label = audienceSummary(audience.kind, audience.ids.length);
 
     modal.confirm({
       title: t("messaging.confirmTitle"),
@@ -597,12 +597,8 @@ export default function MessagingCampaignsPage() {
   }, [detailQuery.data]);
 
   const audienceText = (row: CampaignRow) => {
-    const kind = row.audience_kind;
     const count = row.audience_json?.ids?.length ?? 0;
-    if (kind === "users") return t("messaging.audienceUsersCount", { count });
-    if (kind === "roles") return t("messaging.audienceRolesCount", { count });
-    if (kind === "depts") return t("messaging.audienceDeptsCount", { count });
-    return t("messaging.audienceAll");
+    return audienceSummary(row.audience_kind, count);
   };
 
   const progress = (stats?: MessagingDeliveryStats) => {
@@ -633,8 +629,7 @@ export default function MessagingCampaignsPage() {
 
   const audienceField = (kind: AudienceKind) =>
     kind === "users" ? "userIds" : kind === "roles" ? "roleIds" : "deptIds";
-  const audienceRawField = (kind: AudienceKind) =>
-    kind === "users" ? "userIdsRaw" : kind === "roles" ? "roleIdsRaw" : "deptIdsRaw";
+  const audienceRawField = (kind: AudienceKind) => `${audienceField(kind)}Raw`;
 
   const renderAudienceEditor = () => {
     if (!audienceKind || audienceKind === "all") return null;

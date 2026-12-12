@@ -1,4 +1,4 @@
-﻿//! Campaign state machine: preview, idempotency, scope, chunked fan-out, cancel.
+//! Campaign state machine: preview, idempotency, scope, chunked fan-out, cancel.
 
 mod support;
 
@@ -7,7 +7,7 @@ use forge_module_messaging::{
     require_audience_scope, CampaignListFilter, CampaignStore, EmptyRecipientDirectory,
     InboxFilter, InboxStore, MemoryCampaignStore,
     MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
-    StaticAudienceResolver, FANOUT_CHUNK_SIZE,
+    StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, Recipient,
@@ -175,8 +175,7 @@ async fn send_draft_transitions_to_sent() {
 
 #[tokio::test]
 async fn chunked_fan_out_covers_large_audience() {
-    const { assert!(FANOUT_CHUNK_SIZE >= 1) };
-    let n = FANOUT_CHUNK_SIZE * 2 + 3;
+    let n = 103;
     let users: Vec<_> = (0..n).map(|i| format!("u{i}")).collect();
     let (svc, campaigns, inbox) = service(users);
     let key = IdempotencyKey::new("chunked-fanout-key-000001").unwrap();

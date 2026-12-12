@@ -1,21 +1,22 @@
 use axum::body::Body;
 use axum::extract::ConnectInfo;
+use forge_auth::MemberPrincipal;
 use forge_module_integrations_api::{
     ApplicationId, IntegrationApplication, IntegrationApplicationType, MerchantCredential,
     MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter, MemoryPaymentStore,
-    PaymentBindingRecord, PaymentBindingRuntime, PaymentClock, PaymentIdGenerator,
-    PaymentMethodRecord, PaymentMethodRuntime, PaymentPublicState, PaymentRateLimits,
+    payment_member_routes, payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter,
+    MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentClock,
+    PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime, PaymentRateLimits,
     PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot,
-    PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId,
-    PaymentContext, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier,
-    PaymentOrderRequest, PaymentOrderResult, PaymentPayerAuth, PaymentPrincipal, PaymentScene,
-    RawNotification, VerifiedNotification,
+    PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId, PaymentContext,
+    PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentOrderRequest,
+    PaymentOrderResult, PaymentPayerLink, PaymentPrincipal, PaymentScene, RawNotification,
+    VerifiedNotification,
 };
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -37,26 +38,8 @@ impl PaymentIdGenerator for SequentialIds {
     }
 }
 
-struct PayerAuth;
-impl PaymentPayerAuth for PayerAuth {
-    fn require_payer<'a>(
-        &'a self,
-        credential: PayerCredential<'a>,
-    ) -> PaymentFuture<'a, PaymentPrincipal> {
-        Box::pin(async move {
-            if credential.bearer_token == "member-a" {
-                Ok(PaymentPrincipal {
-                    tenant_id: "acme".into(),
-                    payer_id: "member-a".into(),
-                })
-            } else {
-                Err(forge_module_payment_api::PaymentError::Unauthorized(
-                    "invalid session".into(),
-                ))
-            }
-        })
-    }
-}
+struct PayerLink;
+impl PaymentPayerLink for PayerLink {}
 
 struct OrdersResolver;
 impl PayableResolver for OrdersResolver {
@@ -149,7 +132,7 @@ impl PaymentNotificationVerifier for NativeAdapter {
 fn application() -> IntegrationApplication {
     IntegrationApplication {
         id: ApplicationId::new("app-1"),
-        tenant_id: "acme".into(),
+        tenant_id: "default".into(),
         connection_id: "conn-app".into(),
         provider: ProviderKey::wechat(),
         app_type: IntegrationApplicationType::WechatMiniProgram,
@@ -163,7 +146,7 @@ fn application() -> IntegrationApplication {
 fn merchant() -> MerchantCredential {
     MerchantCredential {
         id: MerchantCredentialId::new("merchant-1"),
-        tenant_id: "acme".into(),
+        tenant_id: "default".into(),
         connection_id: "conn-merchant".into(),
         provider: ProviderKey::wechat(),
         merchant_id: "mch-1".into(),
@@ -177,7 +160,7 @@ fn binding() -> PaymentBindingRecord {
     PaymentBindingRecord {
         id: PaymentBindingId::new("binding-1"),
         public_id: "binding-public".into(),
-        tenant_id: "acme".into(),
+        tenant_id: "default".into(),
         application_id: "app-1".into(),
         merchant_credential_id: "merchant-1".into(),
         enabled: true,
@@ -187,7 +170,7 @@ fn binding() -> PaymentBindingRecord {
 fn method() -> PaymentMethodRecord {
     PaymentMethodRecord {
         id: PaymentMethodId::new("pm-native"),
-        tenant_id: "acme".into(),
+        tenant_id: "default".into(),
         binding_id: PaymentBindingId::new("binding-1"),
         provider: ProviderKey::wechat(),
         scene: PaymentScene::WechatNative,
@@ -207,12 +190,12 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
     runtime
         .replace(PaymentRuntimeSnapshot::candidate(
             1,
-            "acme",
+            "default",
             vec![PaymentMethodRuntime {
                 method: method(),
                 binding: binding(),
                 context: PaymentContext {
-                    tenant_id: "acme".into(),
+                    tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),
                     provider: ProviderKey::wechat(),
@@ -228,7 +211,7 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
             vec![PaymentBindingRuntime {
                 binding: binding(),
                 context: forge_module_payment_api::NotificationContext {
-                    tenant_id: "acme".into(),
+                    tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),
                     provider: ProviderKey::wechat(),
@@ -243,11 +226,11 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
         ))
         .await
         .unwrap();
-    let payer_auth = Arc::new(PayerAuth);
+    let payer_link = Arc::new(PayerLink);
     let service = Arc::new(DefaultPaymentService::new(
         store.clone(),
         runtime.clone(),
-        payer_auth.clone(),
+        payer_link.clone(),
         Arc::new(PayableResolverRegistry::new(vec![Arc::new(OrdersResolver)]).unwrap()),
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
@@ -258,15 +241,11 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(20))),
     ));
-    (
-        payment_public_routes(PaymentPublicState {
-            service,
-            webhooks,
-            payer_auth,
-        })
-        .router,
-        store,
-    )
+    let state = PaymentHttpState { service, webhooks };
+    let router = payment_member_routes(state.clone())
+        .router
+        .merge(payment_public_routes(state).router);
+    (router, store)
 }
 
 fn request(method: &str, uri: &str, body: Value) -> axum::http::Request<Body> {
@@ -280,6 +259,10 @@ fn request(method: &str, uri: &str, body: Value) -> axum::http::Request<Body> {
     request
         .extensions_mut()
         .insert(ConnectInfo("127.0.0.1:3456".parse::<SocketAddr>().unwrap()));
+    request.extensions_mut().insert(MemberPrincipal {
+        member_id: "member-a".into(),
+        test_only: false,
+    });
     request
 }
 
@@ -367,7 +350,7 @@ async fn native_payment_route_creates_qr_and_callback_settles_once() {
     assert_eq!(
         store
             .get_attempt(
-                "acme",
+                "default",
                 &forge_module_payment_api::PaymentAttemptId::parse(attempt_id).unwrap()
             )
             .await
@@ -384,7 +367,7 @@ async fn callback_route_returns_429_when_rate_limited() {
     let binding = PaymentBindingRecord {
         id: PaymentBindingId::new("binding-1"),
         public_id: "binding-public".into(),
-        tenant_id: "acme".into(),
+        tenant_id: "default".into(),
         application_id: "app-1".into(),
         merchant_credential_id: "merchant-1".into(),
         enabled: true,
@@ -394,12 +377,12 @@ async fn callback_route_returns_429_when_rate_limited() {
     runtime
         .replace(PaymentRuntimeSnapshot::candidate(
             1,
-            "acme",
+            "default",
             vec![],
             vec![PaymentBindingRuntime {
                 binding,
                 context: forge_module_payment_api::NotificationContext {
-                    tenant_id: "acme".into(),
+                    tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),
                     provider: ProviderKey::wechat(),
@@ -414,11 +397,11 @@ async fn callback_route_returns_429_when_rate_limited() {
         ))
         .await
         .unwrap();
-    let payer_auth = Arc::new(PayerAuth);
+    let payer_link = Arc::new(PayerLink);
     let service = Arc::new(DefaultPaymentService::new(
         store.clone(),
         runtime.clone(),
-        payer_auth.clone(),
+        payer_link.clone(),
         Arc::new(PayableResolverRegistry::new(vec![Arc::new(OrdersResolver)]).unwrap()),
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
@@ -437,12 +420,10 @@ async fn callback_route_returns_429_when_rate_limited() {
             webhook_per_minute: 1,
         }),
     );
-    let router = payment_public_routes(PaymentPublicState {
-        service,
-        webhooks,
-        payer_auth,
-    })
-    .router;
+    let state = PaymentHttpState { service, webhooks };
+    let router = payment_member_routes(state.clone())
+        .router
+        .merge(payment_public_routes(state).router);
     let first = router
         .clone()
         .oneshot(request(

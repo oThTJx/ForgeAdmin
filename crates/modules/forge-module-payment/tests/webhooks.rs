@@ -25,6 +25,20 @@ impl PaymentClock for FixedClock {
     }
 }
 
+async fn retained_notification(
+    store: &MemoryPaymentStore,
+    provider_event_id: &str,
+) -> forge_module_payment::PaymentNotificationRecord {
+    store
+        .list_notifications("acme", 0, 50)
+        .await
+        .unwrap()
+        .0
+        .into_iter()
+        .find(|row| row.provider_event_id == provider_event_id)
+        .expect("notification is retained")
+}
+
 struct SequentialIds(AtomicU64);
 impl PaymentIdGenerator for SequentialIds {
     fn next_id(&self, prefix: &str) -> String {
@@ -431,11 +445,7 @@ async fn a_late_notification_for_a_paid_attempt_is_a_duplicate_without_another_s
             .count(),
         1
     );
-    let notification = store
-        .get_notification(&PaymentBindingId::new("binding-1"), "evt-2")
-        .await
-        .unwrap()
-        .expect("late notification is retained");
+    let notification = retained_notification(&store, "evt-2").await;
     assert_eq!(
         notification.status,
         forge_module_payment_api::PaymentNotificationStatus::Duplicate
@@ -815,11 +825,7 @@ async fn late_callback_for_expired_attempt_is_rejected() {
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_CONFLICT");
     assert!(store.outbox_events().await.is_empty());
-    let notification = store
-        .get_notification(&PaymentBindingId::new("binding-1"), "evt-1")
-        .await
-        .unwrap()
-        .expect("rejected late notification is retained");
+    let notification = retained_notification(&store, "evt-1").await;
     assert_eq!(
         notification.status,
         forge_module_payment_api::PaymentNotificationStatus::Rejected

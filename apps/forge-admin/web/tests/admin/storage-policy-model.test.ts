@@ -70,6 +70,6 @@ describe("storage policy model", () => {
     expect(validateCandidateFile(fakeFile("a.svg", 10), policy, formats)).toContain("format");
     expect(
       validateCandidateFile(fakeFile("a.png", policy.max_file_bytes + 1), policy, formats),
-    ).toContain("too large");
+    ).toBe("size");
   });
 });

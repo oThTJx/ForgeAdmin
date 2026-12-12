@@ -7,8 +7,7 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::CurrentUser;
-use forge_kernel::core::permissions_grant;
+use forge_auth::{require_permission as require_perm, CurrentUser};
 use forge_model::{
     validate_base_url, CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential,
     RateLimitPolicy, RouteDefinition, RouteResolver, SnapshotStore,
@@ -61,16 +60,6 @@ macro_rules! ai_from_ref {
 ai_from_ref!(gateway, SharedAiGateway);
 ai_from_ref!(plane, SharedAdminPlane);
 ai_from_ref!(audit, SharedAudit);
-
-fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
 
 fn map_ai(err: AiError) -> WebError {
     if err.code() == forge_module_ai_api::error_codes::AI_VERSION_CONFLICT {

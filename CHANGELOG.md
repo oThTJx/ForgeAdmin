@@ -105,6 +105,28 @@
   `menu_ids` backfill), Iconify seeds/icons, `forge_menu_tree:v2` cache, and a
   dedicated Menus admin page (removed dual CRUD `menusResource` / `/admin/menus/all`
   / `iconKeyFor` / `backfill_menu_i18n`).
+- Messaging now has one publisher graph: the host builds `MessagingService`
+  once and the Module consumes it through `MessagingPublisherSlot`, so jobs and
+  HTTP routes can no longer drift. The unreachable member-campaign surface
+  (trait methods, request type, host resolver) is removed; member inbox,
+  preferences, and `notify_recipient` remain.
+- C-end payment routes moved from `PublicRouter` to ADR-029
+  `MemberRouterContribution`: they consume `MemberPrincipal`, reject
+  test-only members, and no longer re-parse bearer tokens or resolve a session
+  a second time. `PaymentPayerAuth` is now only the provider-subject link used
+  by JSAPI / Mini Program scenes.
+- Payment Admin tenant resolution now fails closed under
+  `FORGE_TENANT_MODE=required` when the user has no `tenant` attribute instead
+  of silently querying the `default` tenant.
+- Admin permission guards share `forge_auth::{has_permission,
+  require_permission}` instead of seven hand-copied wildcard checks; payment
+  store drops its unused attempt/notification/refund/outbox methods.
+- The notification bell is query-backed: inbox rows and unread count come from
+  TanStack Query, realtime frames invalidate instead of merging a second local
+  copy, and the gap-specific `after_seq` fetch is gone.
+- `EnqueueOptions::dedupe_running` (no-op source-compatibility field) and the
+  legacy `plugins.{id}` config fallback are removed; `extensions.{id}` is the
+  only configuration path validated by `ConfigSnapshot::validate_extension`.
 
 ### Fixed
 

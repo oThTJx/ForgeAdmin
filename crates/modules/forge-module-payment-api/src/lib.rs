@@ -23,10 +23,10 @@ pub use service::{
 };
 pub use types::{
     AppParams, ClientContext, ClientType, CreatePaymentInput, JsapiParams, PayableRef,
-    PayableSnapshot, PayerCredential, PaymentAction, PaymentAttemptDetail, PaymentAttemptId,
+    PayableSnapshot, PaymentAction, PaymentAttemptDetail, PaymentAttemptId,
     PaymentAttemptStatus, PaymentAttemptView, PaymentBindingId, PaymentConfigVerificationState,
     PaymentMethodId, PaymentMethodView, PaymentNotificationId, PaymentNotificationStatus,
-    PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId, PaymentRefundStatus,
+    PaymentPayerLink, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId, PaymentRefundStatus,
     PaymentResult, PaymentScene, PaymentStatus, PAYMENT_ATTEMPT_TTL_SECS,
     PAYMENT_ORDER_NOT_FOUND_GRACE_SECS,
 };

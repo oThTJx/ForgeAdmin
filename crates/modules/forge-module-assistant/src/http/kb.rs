@@ -5,7 +5,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_assistant::{Audience, DocHit, DocsToolSource, PgDocsToolSource};
 use forge_auth::CurrentUser;
-use forge_kernel::core::permissions_grant;
+use forge_auth::has_permission;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
 use serde::{Deserialize, Serialize};
@@ -133,10 +133,7 @@ impl KbGateway {
 }
 
 fn require_kb(user: &CurrentUser) -> Result<(), WebError> {
-    if permissions_grant(
-        user.user.permissions.iter().map(String::as_str),
-        PERMISSION_KB,
-    ) {
+    if has_permission(user, PERMISSION_KB) {
         Ok(())
     } else {
         Err(WebError::Forbidden("kb.manage required".into()))

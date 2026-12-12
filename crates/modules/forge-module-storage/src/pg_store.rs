@@ -457,7 +457,7 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()> {
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, bool> {
         Box::pin(async move {
             let updated = sqlx::query(
                 "UPDATE forge_files SET deleted_at_unix = $2
@@ -468,10 +468,7 @@ impl FileStore for PgFileStore {
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
-            if updated.rows_affected() != 1 {
-                return Err(format!("file not found: {id}"));
-            }
-            Ok(())
+            Ok(updated.rows_affected() == 1)
         })
     }
 
@@ -653,10 +650,11 @@ impl FileStore for PgFileStore {
                     .map_err(|e| e.to_string())?;
                     let used = used.unwrap_or(0) as u64;
                     if used.saturating_add(record.size) > quota_bytes_per_owner {
-                        return Err(format!(
-                            "storage quota exceeded ({}+{} > {quota_bytes_per_owner})",
-                            used, record.size
-                        ));
+                        return Ok(CompleteOutcome::QuotaExceeded {
+                            used,
+                            size: record.size,
+                            quota: quota_bytes_per_owner,
+                        });
                     }
                 }
             }

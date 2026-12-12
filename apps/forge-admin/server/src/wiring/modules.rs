@@ -169,21 +169,9 @@ pub fn build_modules(
 /// Optional messaging slots when the profile enables forge.module.messaging.
 #[derive(Clone)]
 pub struct MessagingAssembleSlots {
-    pub audience: forge_module_messaging::AudienceResolverSlot,
-    pub inbox: forge_module_messaging::InboxStoreSlot,
-    pub campaigns: forge_module_messaging::CampaignStoreSlot,
-    pub recipients: forge_module_messaging::RecipientDirectorySlot,
-    pub suppressions: forge_module_messaging::SuppressionStoreSlot,
-    pub hub: forge_module_messaging::RealtimeHubSlot,
-    pub email: forge_module_messaging::EmailTransportSlot,
-    pub sms: forge_module_messaging::SmsTransportSlot,
-    /// Shared job queue (same instance host workers use). Required by messaging seam.
-    pub job_queue: forge_module_messaging::JobQueueSlot,
+    /// The single publisher graph shared by jobs and HTTP routes.
+    pub publisher: forge_module_messaging::MessagingPublisherSlot,
     pub idempotency: forge_module_messaging::IdempotencyStoreSlot,
-    pub snapshot: forge_module_messaging::RecipientSnapshotStoreSlot,
-    pub templates: forge_module_messaging::TemplateCatalogSlot,
-    pub template_store: forge_module_messaging::TemplateStoreSlot,
-    pub policy: Option<std::sync::Arc<forge_module_messaging::MessagingPolicy>>,
 }
 
 /// Optional integrations vault when forge.module.integrations is enabled.

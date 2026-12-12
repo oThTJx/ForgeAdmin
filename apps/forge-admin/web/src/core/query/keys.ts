@@ -33,7 +33,11 @@ export const adminQueryKeys = {
     channels: () => [admin, "messaging", "channels"] as const,
     suppressions: () => [admin, "messaging", "suppressions"] as const,
     unreadCount: () => [admin, "messaging", "unread-count"] as const,
+    inbox: (limit: number) => [admin, "messaging", "inbox", limit] as const,
     campaign: (id: string) => [admin, "messaging", "campaign", id] as const,
+    campaignOptionsRoot: [admin, "messaging", "campaign-options"] as const,
+    campaignOptions: (query: string) =>
+      [admin, "messaging", "campaign-options", query] as const,
   },
   integrations: {
     providers: (kind: string) => [admin, "integrations", "providers", kind] as const,

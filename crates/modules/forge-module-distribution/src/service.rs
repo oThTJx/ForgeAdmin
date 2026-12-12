@@ -9,22 +9,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // retained for store fidelity / future reads
-struct AccrualRow {
-    id: AccrualId,
-    order_id: String,
-    total_cents: i64,
-    commission_bps: u32,
-}
-
 /// In-memory / demo store for unit tests and capability paths without a DB.
 ///
 /// Product Admin hosts persist accruals in `distribution_accrual` via
 /// [`crate::pg`] + `TableResourceProvider`. Prefer the PG path for product loops.
 pub struct MemoryDistributionService {
     hooks: Mutex<DistributionHooks>,
-    by_key: Mutex<HashMap<String, AccrualRow>>,
+    by_key: Mutex<HashMap<String, AccrualId>>,
     /// Stand-in outbox rows (`distribution.accrued` v1) until host PG outbox append.
     outbox: Mutex<Vec<DistributionAccruedV1>>,
 }
@@ -129,20 +120,12 @@ impl DistributionService for MemoryDistributionService {
 
         let mut store = self.by_key.lock().expect("store");
         if let Some(existing) = store.get(key.as_str()) {
-            return Ok(existing.id.clone());
+            return Ok(existing.clone());
         }
 
         let bps = self.resolve_bps(total_cents);
         let id = AccrualId(Uuid::new_v4().to_string());
-        store.insert(
-            key.as_str().to_string(),
-            AccrualRow {
-                id: id.clone(),
-                order_id: order_id.to_string(),
-                total_cents,
-                commission_bps: bps,
-            },
-        );
+        store.insert(key.as_str().to_string(), id.clone());
         drop(store);
 
         // Provider-owned publish: memory outbox records `distribution.accrued` v1.

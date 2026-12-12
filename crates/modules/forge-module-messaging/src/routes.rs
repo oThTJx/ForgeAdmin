@@ -13,8 +13,10 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{AuditEntry, SharedAudit};
-use forge_auth::{unix_now, CurrentUser};
-use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_auth::{
+    has_permission as has_perm, require_permission as require_perm, unix_now, CurrentUser,
+};
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageLocale, MessagePublisher,
     NotifyRequest, Recipient, RecipientKind,
@@ -38,21 +40,6 @@ const LIST_PAGE: u64 = 20;
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 /// Upper bound for one manual retry batch (keeps the request bounded).
 const RETRY_BATCH_MAX: usize = 200;
-
-fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
-
-fn has_perm(user: &CurrentUser, code: &str) -> bool {
-    permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-}
 
 /// Enforce `messaging.campaign.audience_all|audience_dept` for broad audiences.
 pub fn require_audience_scope(user: &CurrentUser, audience: &Audience) -> Result<(), WebError> {
@@ -87,7 +74,7 @@ fn user_ctx(user: &CurrentUser) -> ModuleContext {
     }
 }
 
-fn parse_page(params: &BTreeMap<String, String>) -> (u64, u64) {
+pub(crate) fn parse_page(params: &BTreeMap<String, String>) -> (u64, u64) {
     let start = params
         .get("_start")
         .or_else(|| params.get("start"))
@@ -154,7 +141,7 @@ async fn list_inbox(
             .map(|(_, _, unread)| unread)
             .map_err(WebError::Internal)?;
         let categories = store
-            .category_counts(&recipient)
+            .unread_counts(&recipient)
             .await
             .map_err(WebError::Internal)?;
         let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
@@ -183,7 +170,7 @@ async fn list_inbox(
         .await
         .map_err(WebError::Internal)?;
     let categories = store
-        .category_counts(&recipient)
+        .unread_counts(&recipient)
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
@@ -1339,9 +1326,7 @@ async fn unsubscribe_get(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| WebError::BadRequest("token required".into()))?;
-    let claims = signer
-        .verify(token)
-        .map_err(|e| WebError::BadRequest(e))?;
+    let claims = signer.verify(token).map_err(WebError::BadRequest)?;
     Ok(Html(unsubscribe_confirm_page(token, claims.channel.as_str())).into_response())
 }
 
@@ -1360,9 +1345,7 @@ async fn unsubscribe_post(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| WebError::BadRequest("token required".into()))?;
-    let claims = signer
-        .verify(token)
-        .map_err(|e| WebError::BadRequest(e))?;
+    let claims = signer.verify(token).map_err(WebError::BadRequest)?;
     let now = unix_now();
     state
         .optouts

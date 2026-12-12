@@ -8,7 +8,7 @@ use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
     PaymentAttemptDetail, PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentClose,
     PaymentError, PaymentFuture, PaymentMethodId, PaymentMethodView, PaymentOperatorService,
-    PaymentOrderRequest, PaymentPayerAuth, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId,
+    PaymentOrderRequest, PaymentPayerLink, PaymentPrincipal, PaymentRefundDetail, PaymentRefundId,
     PaymentRefundStatus, PaymentRefundView, PaymentResult, PaymentScene, PaymentService,
     RefundQuery, RefundRequest,
 };
@@ -58,7 +58,7 @@ impl PaymentIdGenerator for UuidPaymentIdGenerator {
 pub struct DefaultPaymentService {
     store: Arc<dyn PaymentStore>,
     runtime: Arc<PaymentRuntime>,
-    payer_auth: Arc<dyn PaymentPayerAuth>,
+    payer_link: Arc<dyn PaymentPayerLink>,
     resolvers: Arc<PayableResolverRegistry>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
@@ -70,7 +70,7 @@ impl DefaultPaymentService {
     pub fn new(
         store: Arc<dyn PaymentStore>,
         runtime: Arc<PaymentRuntime>,
-        payer_auth: Arc<dyn PaymentPayerAuth>,
+        payer_link: Arc<dyn PaymentPayerLink>,
         resolvers: Arc<PayableResolverRegistry>,
         clock: Arc<dyn PaymentClock>,
         ids: Arc<dyn PaymentIdGenerator>,
@@ -78,7 +78,7 @@ impl DefaultPaymentService {
         Self {
             store,
             runtime,
-            payer_auth,
+            payer_link,
             resolvers,
             clock,
             ids,
@@ -578,7 +578,7 @@ impl PaymentService for DefaultPaymentService {
                 method.scene,
                 PaymentScene::WechatJsapi | PaymentScene::WechatMiniProgram
             ) {
-                self.payer_auth
+                self.payer_link
                     .provider_subject(principal, &method.provider, method.scene)
                     .await?
                     .filter(|value| !value.trim().is_empty())
@@ -1067,7 +1067,7 @@ pub(crate) fn refund_enqueue_event(
     .map_err(|error| PaymentError::Internal(error.to_string()))
 }
 
-fn validate_attempt_runtime_identity(
+pub(crate) fn validate_attempt_runtime_identity(
     attempt: &PaymentAttemptRecord,
     method: &crate::PaymentMethodRuntime,
 ) -> Result<(), PaymentError> {

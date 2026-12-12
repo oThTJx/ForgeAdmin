@@ -11,8 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::CurrentUser;
-use forge_kernel::core::permissions_grant;
+use forge_auth::{has_permission, require_permission as require_perm, CurrentUser};
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
 use serde::Deserialize;
@@ -25,16 +24,6 @@ pub type SharedIntegrationAdmin = Arc<dyn IntegrationAdminStore>;
 pub type SharedConnections = Arc<dyn ConnectionStore>;
 pub type SharedVerificationPolicies = Arc<dyn VerificationPolicyStore>;
 pub type SharedVerificationTestInbox = Arc<dyn VerificationTestInbox>;
-
-fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
 
 /// Map provider kind → declared fine-grained access code.
 pub fn kind_access_perm(kind: &str) -> &'static str {
@@ -65,9 +54,7 @@ pub fn kind_exclusive_default(kind: &str) -> bool {
 /// Write/test/disable: kind permission or `*` only — umbrella list access does not substitute.
 pub fn require_kind_write(user: &CurrentUser, kind: &str) -> Result<(), WebError> {
     let code = kind_access_perm(kind);
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
+    if has_permission(user, code) {
         Ok(())
     } else {
         Err(WebError::Forbidden(format!("missing permission {code}")))
@@ -77,13 +64,7 @@ pub fn require_kind_write(user: &CurrentUser, kind: &str) -> Result<(), WebError
 /// Read one provider: kind or umbrella (list may drill in).
 fn require_kind_or_umbrella(user: &CurrentUser, kind: &str) -> Result<(), WebError> {
     let code = kind_access_perm(kind);
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(
-            user.user.permissions.iter().map(|s| s.as_str()),
-            "integrations.access",
-        )
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
+    if has_permission(user, code) || has_permission(user, "integrations.access") {
         Ok(())
     } else {
         Err(WebError::Forbidden(format!("missing permission {code}")))

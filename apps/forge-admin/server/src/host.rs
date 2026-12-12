@@ -11,10 +11,8 @@ use forge_data_postgres::PgDatabase;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
-    AudienceResolverSlot, CampaignStoreSlot, DisabledSmsTransport, EmailTransportSlot,
-    InboxStoreSlot, LogEmailTransport, MessagingHttpState, MessagingService, PgCampaignStore,
-    PgInboxStore, PgSuppressionStore, RealtimeHub, RealtimeHubSlot, RecipientDirectorySlot,
-    SmsTransportSlot, SuppressionStoreSlot,
+    DisabledSmsTransport, LogEmailTransport, MessagingHttpState, MessagingService,
+    PgCampaignStore, PgInboxStore, PgSuppressionStore, RealtimeHub,
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
@@ -293,24 +291,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             if let Some(store) = early_member_store.clone() {
                 Arc::new(forge_module_messaging::KindDispatchDirectory::new(
                     operator_dir,
-                    Arc::new(MemberRecipientDirectory { members: store }),
+                    Arc::new(MemberDirectory { members: store }),
                 ))
             } else {
                 operator_dir
             };
         #[cfg(not(feature = "member"))]
         let recipients = operator_dir;
-        #[cfg(feature = "member")]
-        let member_audience: Option<Arc<dyn forge_module_messaging_api::MemberAudienceResolver>> =
-            early_member_store.clone().map(|members| {
-                let resolver: Arc<dyn forge_module_messaging_api::MemberAudienceResolver> =
-                    Arc::new(MemberAudienceDirectory { members });
-                resolver
-            });
-        #[cfg(not(feature = "member"))]
-        let member_audience: Option<
-            Arc<dyn forge_module_messaging_api::MemberAudienceResolver>,
-        > = None;
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
         let messaging_idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
@@ -333,32 +320,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 templates: messaging_runtime.templates.clone(),
                 template_store: messaging_runtime.template_store.clone(),
                 policy: messaging_runtime.policy.clone(),
-                member_audience,
             },
         ));
         let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
         (
             Some(wiring::modules::MessagingAssembleSlots {
-                audience: AudienceResolverSlot(audience),
-                inbox: InboxStoreSlot(inbox_store.clone()),
-                campaigns: CampaignStoreSlot(campaign_store.clone()),
-                recipients: RecipientDirectorySlot(recipients),
-                suppressions: SuppressionStoreSlot(suppressions.clone()),
-                hub: RealtimeHubSlot(realtime_hub.clone()),
-                email: EmailTransportSlot(email_driver.clone()),
-                sms: SmsTransportSlot(sms_driver),
-                job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
-                idempotency: forge_module_messaging::IdempotencyStoreSlot(
-                    messaging_idempotency,
-                ),
-                snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(messaging_snapshot),
-                templates: forge_module_messaging::TemplateCatalogSlot(
-                    messaging_runtime.templates.clone(),
-                ),
-                template_store: forge_module_messaging::TemplateStoreSlot(
-                    messaging_runtime.template_store.clone(),
-                ),
-                policy: messaging_runtime.policy.clone(),
+                publisher: forge_module_messaging::MessagingPublisherSlot(publisher.clone()),
+                idempotency: forge_module_messaging::IdempotencyStoreSlot(messaging_idempotency),
             }),
             Some((
                 inbox_store.clone(),
@@ -373,10 +341,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
 
     #[cfg(feature = "member")]
-    let (member_slots, payment_payer_auth, member_route_parts) = if member_enabled {
+    let (member_slots, payment_payer_link, member_route_parts) = if member_enabled {
         let store = early_member_store.expect("member store when member_enabled");
-        let payer_auth: Arc<dyn forge_module_payment_api::PaymentPayerAuth> =
-            Arc::new(HostPaymentPayerAuth {
+        let payer_link: Arc<dyn forge_module_payment_api::PaymentPayerLink> =
+            Arc::new(HostPayerLink {
                 store: store.clone(),
             });
         let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
@@ -410,7 +378,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 wechat: forge_module_member::WeChatLoginSlot(wechat),
                 verification: forge_module_member::VerificationServiceSlot(verification_service),
             }),
-            Some(payer_auth),
+            Some(payer_link),
             Some(route_parts),
         )
     } else {
@@ -421,11 +389,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = vault_for_wechat;
     #[cfg(all(feature = "member", feature = "module-payment"))]
-    let payment_payer_auth = payment_payer_auth;
+    let payment_payer_link = payment_payer_link;
     #[cfg(all(feature = "member", not(feature = "module-payment")))]
-    let _ = payment_payer_auth;
+    let _ = payment_payer_link;
     #[cfg(not(feature = "member"))]
-    let payment_payer_auth: Option<Arc<dyn forge_module_payment_api::PaymentPayerAuth>> = None;
+    let payment_payer_link: Option<Arc<dyn forge_module_payment_api::PaymentPayerLink>> = None;
 
     let integrations_route_parts = integrations_slots
         .as_ref()
@@ -446,7 +414,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .iter()
             .any(|row| row.enable && row.module == forge_module_payment::MODULE_ID);
         if payment_enabled {
-            let payer_auth = payment_payer_auth
+            let payer_link = payment_payer_link
                 .clone()
                 .ok_or("payment requires payer.auth (enable forge.module.member)")?;
             let catalog = integration_catalog
@@ -538,7 +506,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
                     runtime.clone(),
-                    payer_auth.clone(),
+                    payer_link.clone(),
                     resolvers,
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
@@ -578,9 +546,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     service,
                     operator,
                     webhooks,
-                    payer_auth,
+                    payer_link,
                     sinks,
                     audit: audit.clone(),
+                    tenant_scoped: tenant_mode == TenantMode::Required,
                 },
             })
         } else {
@@ -929,7 +898,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             None => (None, None, None, None),
         };
     #[cfg(feature = "member")]
-    let messaging_member = if messaging_enabled && member_auth.is_some() {
+    let messaging_member = if messaging_enabled && member_enabled {
         Some(forge_module_messaging::MessagingMemberState {
             inbox: inbox_store.clone(),
             preferences: messaging_runtime.preferences.clone(),
@@ -1521,76 +1490,22 @@ async fn optional_payment_secret(
         })
 }
 
-/// Member address directory: `test_only` members never expose email/phone.
+/// Member directory for C-end messaging. `test_only` members never expose
+/// addresses and never receive production broadcasts.
 #[cfg(feature = "member")]
-struct MemberRecipientDirectory {
-    members: forge_module_member::SharedMembers,
-}
-
-/// C-end audience resolution for member campaigns. Only active, non-`test_only`
-/// members are targeted, so a test identity never receives production broadcasts.
-#[cfg(feature = "member")]
-struct MemberAudienceDirectory {
+struct MemberDirectory {
     members: forge_module_member::SharedMembers,
 }
 
 #[cfg(feature = "member")]
-impl forge_module_messaging_api::MemberAudienceResolver for MemberAudienceDirectory {
-    fn resolve_member_ids<'a>(
-        &'a self,
-        audience: &'a forge_module_messaging_api::MemberAudience,
-    ) -> forge_module_messaging_api::MsgFuture<'a, Vec<String>> {
-        use forge_module_messaging_api::{ApiError, MemberAudience};
-        Box::pin(async move {
-            let usable = |member: &forge_module_member::Member| {
-                member.status == "active" && !member.test_only
-            };
-            match audience {
-                MemberAudience::Members { ids } => {
-                    let mut out = Vec::with_capacity(ids.len());
-                    for id in ids {
-                        match self.members.get(id).await {
-                            Ok(Some(member)) if usable(&member) => out.push(member.id),
-                            Ok(_) => {}
-                            Err(e) => return Err(ApiError::Internal(e)),
-                        }
-                    }
-                    out.sort();
-                    out.dedup();
-                    Ok(out)
-                }
-                MemberAudience::All => {
-                    const PAGE: u64 = 200;
-                    let mut start = 0u64;
-                    let mut out = Vec::new();
-                    loop {
-                        let (rows, total) = self
-                            .members
-                            .list_page(start, PAGE, None, Some("active"))
-                            .await
-                            .map_err(ApiError::Internal)?;
-                        let fetched = rows.len() as u64;
-                        for member in rows {
-                            if usable(&member) {
-                                out.push(member.id);
-                            }
-                        }
-                        start += fetched;
-                        if fetched == 0 || start >= total {
-                            break;
-                        }
-                    }
-                    out.sort();
-                    out.dedup();
-                    Ok(out)
-                }
-            }
-        })
+impl MemberDirectory {
+    fn usable(member: &forge_module_member::Member) -> bool {
+        member.status == "active" && !member.test_only
     }
 }
 
 #[cfg(feature = "member")]
-impl forge_module_messaging_api::RecipientDirectory for MemberRecipientDirectory {
+impl forge_module_messaging_api::RecipientDirectory for MemberDirectory {
     fn lookup<'a>(
         &'a self,
         user_id: &'a str,
@@ -1605,7 +1520,7 @@ impl forge_module_messaging_api::RecipientDirectory for MemberRecipientDirectory
             else {
                 return Ok(None);
             };
-            if member.test_only || member.status != "active" {
+            if !Self::usable(&member) {
                 return Ok(None);
             }
             let email = member
@@ -1631,46 +1546,14 @@ impl forge_module_messaging_api::RecipientDirectory for MemberRecipientDirectory
     }
 }
 
+/// Resolves a member's linked provider identity for JSAPI / Mini Program pay.
 #[cfg(feature = "member")]
-struct HostPaymentPayerAuth {
+struct HostPayerLink {
     store: Arc<dyn forge_module_member::MemberStore>,
 }
 
 #[cfg(feature = "member")]
-impl forge_module_payment_api::PaymentPayerAuth for HostPaymentPayerAuth {
-    fn require_payer<'a>(
-        &'a self,
-        credential: forge_module_payment_api::PayerCredential<'a>,
-    ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentPrincipal>
-    {
-        Box::pin(async move {
-            let member = self
-                .store
-                .resolve_session(credential.bearer_token)
-                .await
-                .map_err(forge_module_payment_api::PaymentError::Internal)?
-                .ok_or_else(|| {
-                    forge_module_payment_api::PaymentError::Unauthorized(
-                        "invalid member session".into(),
-                    )
-                })?;
-            if member.status != "active" {
-                return Err(forge_module_payment_api::PaymentError::Forbidden(
-                    "member disabled".into(),
-                ));
-            }
-            if member.test_only {
-                return Err(forge_module_payment_api::PaymentError::Forbidden(
-                    "test-only members cannot pay".into(),
-                ));
-            }
-            Ok(forge_module_payment_api::PaymentPrincipal {
-                tenant_id: "default".into(),
-                payer_id: member.id,
-            })
-        })
-    }
-
+impl forge_module_payment_api::PaymentPayerLink for HostPayerLink {
     fn provider_subject<'a>(
         &'a self,
         principal: &'a forge_module_payment_api::PaymentPrincipal,

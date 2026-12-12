@@ -29,11 +29,6 @@ pub struct EnqueueOptions {
     /// `None` keeps an `enqueue_id` already set on the envelope.
     #[serde(default)]
     pub enqueue_id: Option<String>,
-    /// Retained for source compatibility. Active-key uniqueness is unconditional:
-    /// a running job blocks a new enqueue with the same key whether this is set
-    /// or not.
-    #[serde(default)]
-    pub dedupe_running: bool,
 }
 
 impl EnqueueOptions {
@@ -70,10 +65,6 @@ impl EnqueueOptions {
         self
     }
 
-    pub fn dedupe_running(mut self) -> Self {
-        self.dedupe_running = true;
-        self
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

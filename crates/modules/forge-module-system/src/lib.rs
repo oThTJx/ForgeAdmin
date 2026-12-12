@@ -36,7 +36,7 @@ mod idempotency_pg;
 pub use idempotency_pg::{PgIdempotencyStore, SCHEMA_SQL as PG_IDEMPOTENCY_SCHEMA_SQL};
 
 pub use captcha::{
-    new_challenge, new_slider_challenge, verify_slider_code, CaptchaChallenge, CaptchaSettings,
+    new_slider_challenge, verify_slider_code, CaptchaChallenge, CaptchaSettings,
     CaptchaStore, MemoryCaptchaStore, SliderChallengeImages, CAPTCHA_TTL_SECS, PASS_MARK,
     SLIDER_TOLERANCE,
 };

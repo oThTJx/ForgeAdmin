@@ -1,6 +1,7 @@
 import { DownloadOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useIdentity } from "@/core/auth/identity";
 import { type MessagingDeliveryRow, type MessagingDeliveryStats } from "@/core/http/admin-api";
+import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { timeAgo } from "@/core/platform/format";
 import { hasPermission } from "@/core/resources/resource-registry";
@@ -15,8 +16,6 @@ import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "@/ui/list-surface";
 import { tableLoading } from "@/runtime/table-loading";
 import { useAsyncResource } from "@/runtime/use-async-resource";
-
-type DeliveryRow = MessagingDeliveryRow;
 
 const STATUS_VALUES = ["pending", "sending", "sent", "failed", "skipped", "uncertain"] as const;
 const STATUS_COLOR: Record<string, string> = {
@@ -51,7 +50,7 @@ export default function MessagingDeliveriesPage() {
     return () => window.clearTimeout(timer);
   }, [campaignTerm]);
   const campaignsQuery = useQuery({
-    queryKey: ["admin", "messaging", "campaign-options", campaignQuery],
+    queryKey: adminQueryKeys.messaging.campaignOptions(campaignQuery),
     queryFn: () =>
       adminApi.messagingCampaigns({
         start: 0,
@@ -89,7 +88,11 @@ export default function MessagingDeliveriesPage() {
         }),
       [campaignId, page, pageSize, status],
     ),
-    { data: [] as DeliveryRow[], total: 0, stats: undefined as MessagingDeliveryStats | undefined },
+    {
+      data: [] as MessagingDeliveryRow[],
+      total: 0,
+      stats: undefined as MessagingDeliveryStats | undefined,
+    },
     { onError: (text) => message.error(text), onSuccess: () => setSelected([]) },
   );
   const rows = resource.data.data ?? [];
@@ -246,7 +249,7 @@ export default function MessagingDeliveriesPage() {
           <Statistic title={t("messaging.statSkipped")} value={stats?.skipped ?? 0} />
           <Statistic title={t("messaging.statUncertain")} value={stats?.uncertain ?? 0} />
         </div>
-        <Table<DeliveryRow>
+        <Table<MessagingDeliveryRow>
           className="fa-protable"
           rowKey="id"
           loading={tableLoading(resource.loading, resource.initialLoading && !hasRows)}

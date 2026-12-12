@@ -147,7 +147,6 @@ async fn fanout_stores_rendered_payload() {
         templates: Arc::new(TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
         policy: None,
-        member_audience: None,
     }));
     let key = IdempotencyKey::new("template-fanout-key-0001").unwrap();
     let id = svc
@@ -181,6 +180,6 @@ async fn fanout_stores_rendered_payload() {
         .await
         .unwrap();
     let payload = rows[0].payload_json.as_ref().expect("payload");
-    assert!(payload["email"]["text"].as_str().unwrap().len() > 0);
+    assert!(!payload["email"]["text"].as_str().unwrap().is_empty());
     assert!(payload.get("token").is_none());
 }

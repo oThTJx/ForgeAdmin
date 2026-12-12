@@ -92,7 +92,6 @@ impl Harness {
             templates: Arc::new(forge_module_messaging::TemplateService::seeded_memory()),
             template_store: Arc::new(forge_module_messaging::MemoryTemplateStore::seeded()),
             policy: None,
-            member_audience: None,
         });
         Self {
             svc,
@@ -211,7 +210,7 @@ async fn permanent_once_transient_defers_rate_limit_defers() {
     h.run_deliver(&id).await;
     let r = h.row(&id).await;
     assert_eq!(r.status, "pending");
-    assert!(r.next_attempt_at.unwrap() >= before + 1);
+    assert!(r.next_attempt_at.unwrap() > before);
 
     let h = Harness::with_email(Arc::new(RateLimitedEmailTransport {
         retry_after_secs: 30,

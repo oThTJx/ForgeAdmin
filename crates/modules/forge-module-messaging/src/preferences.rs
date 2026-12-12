@@ -80,7 +80,7 @@ type PrefKey = (String, String, String, String);
 
 #[derive(Default)]
 pub struct MemoryPreferenceStore {
-    inner: Mutex<HashMap<PrefKey, PreferenceState>>,
+    inner: Mutex<HashMap<PrefKey, (PreferenceState, u64)>>,
 }
 
 impl MemoryPreferenceStore {
@@ -108,7 +108,7 @@ impl PreferenceStore for MemoryPreferenceStore {
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
             .copied();
-        Box::pin(async move { Ok(found) })
+        Box::pin(async move { Ok(found.map(|(state, _)| state)) })
     }
 
     fn set<'a>(
@@ -117,7 +117,7 @@ impl PreferenceStore for MemoryPreferenceStore {
         category: MessageCategory,
         channel: Channel,
         state: PreferenceState,
-        _now: u64,
+        now: u64,
     ) -> PreferenceFuture<'a, ()> {
         Box::pin(async move {
             validate_preference_set(category, state)?;
@@ -130,7 +130,7 @@ impl PreferenceStore for MemoryPreferenceStore {
             self.inner
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(key, state);
+                .insert(key, (state, now));
             Ok(())
         })
     }
@@ -144,13 +144,13 @@ impl PreferenceStore for MemoryPreferenceStore {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|((k, uid, _, _), _)| *k == kind && *uid == id)
-            .map(|((k, uid, cat, ch), state)| PreferenceRecord {
+            .map(|((k, uid, cat, ch), (state, updated_at))| PreferenceRecord {
                 recipient_kind: k.clone(),
                 recipient_id: uid.clone(),
                 category: cat.clone(),
                 channel: ch.clone(),
                 state: *state,
-                updated_at: 0,
+                updated_at: *updated_at,
             })
             .collect();
         Box::pin(async move { Ok(rows) })

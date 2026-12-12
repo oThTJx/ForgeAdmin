@@ -11,22 +11,6 @@ export type UploadFailure = {
   timedOut?: boolean;
 };
 
-async function blobBytes(blob: Blob): Promise<ArrayBuffer> {
-  if (typeof blob.arrayBuffer === "function") {
-    try {
-      return await blob.arrayBuffer();
-    } catch {
-      // jsdom may expose a non-functional arrayBuffer(); fall through.
-    }
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as ArrayBuffer);
-    reader.onerror = () => reject(reader.error ?? new Error("failed to read upload bytes"));
-    reader.readAsArrayBuffer(blob);
-  });
-}
-
 function canDigestSha256(): boolean {
   return typeof globalThis.crypto?.subtle?.digest === "function";
 }
@@ -38,7 +22,7 @@ function canDigestSha256(): boolean {
 export async function sha256Hex(file: Blob): Promise<string | null> {
   if (!canDigestSha256()) return null;
   try {
-    const digest = await crypto.subtle.digest("SHA-256", await blobBytes(file));
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     return Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
@@ -97,15 +81,6 @@ export function uploadWithProgress(
     promise,
     abort: () => xhr.abort(),
   };
-}
-
-export function describeUploadFailure(
-  delivery: string,
-  failure: UploadFailure,
-): "files.uploadCancelled" | "files.uploadCorsHint" | "files.uploadFailed" {
-  if (failure.aborted) return "files.uploadCancelled";
-  if (failure.status === 0 && delivery === "direct") return "files.uploadCorsHint";
-  return "files.uploadFailed";
 }
 
 /** User-facing text for XHR upload failures (status + optional server body). */

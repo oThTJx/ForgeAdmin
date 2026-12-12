@@ -49,7 +49,6 @@ impl JobEnqueueRequest {
             available_at_ms: self.available_at_ms,
             unique_key: Some(self.unique_key),
             enqueue_id: self.enqueue_id,
-            dedupe_running: false,
         };
         (envelope, options)
     }

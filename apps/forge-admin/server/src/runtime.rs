@@ -225,7 +225,6 @@ pub(crate) async fn process_schedule_tick(
         envelope.schedule_id = Some(spec.id.clone());
         let options = EnqueueOptions::new()
             .unique_key(format!("schedule:{}:{}", spec.id, fire_at))
-            .dedupe_running()
             .priority(spec.priority);
         match job_queue.enqueue_with(envelope, options).await {
             Ok(_) => {

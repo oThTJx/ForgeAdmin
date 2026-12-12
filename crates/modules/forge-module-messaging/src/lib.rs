@@ -43,7 +43,7 @@ pub use inbox::{
 };
 pub use publisher::{
     delivery_scope_key, deterministic_delivery_id, deterministic_inbox_id, MessagingService,
-    MessagingServiceDeps, FANOUT_CHUNK_SIZE, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
+    MessagingServiceDeps, FANOUT_PAGE_SIZE, MAX_SNAPSHOT_RECIPIENTS,
 };
 pub use jobs::{JOB_DELIVER, JOB_FANOUT, JOB_REDISPATCH};
 pub use render::render_template;
@@ -127,6 +127,7 @@ const TEMPLATES_COLUMNS: &[&str] = &[
 ];
 
 /// Escape LIKE/ILIKE wildcards so operator search stays literal.
+#[cfg(feature = "postgres")]
 pub(crate) fn escape_like_pattern(raw: &str) -> String {
     raw.replace('\\', "\\\\")
         .replace('%', "\\%")
@@ -136,6 +137,10 @@ pub(crate) fn escape_like_pattern(raw: &str) -> String {
 /// Newtype so host typed slots can hand an audience resolver to the Module factory.
 #[derive(Clone)]
 pub struct AudienceResolverSlot(pub Arc<dyn AudienceResolver>);
+
+/// Host-built publisher graph shared by jobs and HTTP routes.
+#[derive(Clone)]
+pub struct MessagingPublisherSlot(pub Arc<MessagingService>);
 
 /// Host-built inbox / campaign / hub slots (single store instances).
 #[derive(Clone)]
@@ -477,19 +482,8 @@ pub fn build_templates_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataPr
 }
 
 pub struct MessagingModule {
-    /// Kept so the publisher graph stays rooted for job handlers.
-    #[allow(dead_code)]
-    inbox: Arc<dyn InboxStore>,
-    #[allow(dead_code)]
-    campaigns: Arc<dyn CampaignStore>,
-    #[allow(dead_code)]
-    suppressions: Arc<dyn SuppressionStore>,
     publisher: Arc<MessagingService>,
     idempotency: Arc<dyn IdempotencyStore>,
-    #[allow(dead_code)]
-    email: Arc<dyn EmailTransport>,
-    #[allow(dead_code)]
-    sms: Arc<dyn SmsTransport>,
     executor: Option<Arc<dyn Executor>>,
 }
 
@@ -514,9 +508,7 @@ impl MessagingModule {
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
     ) -> Self {
-        let templates = Arc::new(TemplateService::seeded_memory());
-        let template_store = templates.store().clone();
-        Self::from_deps(
+        let publisher = Arc::new(MessagingService::from_parts(
             inbox,
             campaigns,
             audience,
@@ -526,95 +518,31 @@ impl MessagingModule {
             queue,
             email,
             sms,
-            Arc::new(MemoryIdempotencyStore::new()),
-            Arc::new(MemoryRecipientSnapshotStore::new()),
-            templates,
-            template_store,
-            None,
-            None,
-        )
+        ));
+        Self::from_publisher(publisher, Arc::new(MemoryIdempotencyStore::new()), None)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn from_deps(
-        inbox: Arc<dyn InboxStore>,
-        campaigns: Arc<dyn CampaignStore>,
-        audience: Arc<dyn AudienceResolver>,
-        recipients: Arc<dyn RecipientDirectory>,
-        suppressions: Arc<dyn SuppressionStore>,
-        hub: Arc<RealtimeHub>,
-        queue: Option<Arc<dyn forge_jobs::JobQueue>>,
-        email: Arc<dyn EmailTransport>,
-        sms: Arc<dyn SmsTransport>,
+    pub fn from_publisher(
+        publisher: Arc<MessagingService>,
         idempotency: Arc<dyn IdempotencyStore>,
-        snapshot: Arc<dyn RecipientSnapshotStore>,
-        templates: Arc<dyn forge_module_messaging_api::TemplateCatalog>,
-        template_store: Arc<dyn TemplateStore>,
-        policy: Option<Arc<MessagingPolicy>>,
         executor: Option<Arc<dyn Executor>>,
     ) -> Self {
-        let publisher = Arc::new(MessagingService::new(crate::publisher::MessagingServiceDeps {
-            inbox: inbox.clone(),
-            campaigns: campaigns.clone(),
-            audience,
-            recipients,
-            suppressions: suppressions.clone(),
-            hub: hub.clone(),
-            queue,
-            email: email.clone(),
-            sms: sms.clone(),
-            idempotency: idempotency.clone(),
-            snapshot,
-            templates,
-            template_store,
-            policy,
-            member_audience: None,
-        }));
         Self {
-            inbox,
-            campaigns,
-            suppressions,
             publisher,
             idempotency,
-            email,
-            sms,
             executor,
         }
     }
 }
 
 pub fn build(
-    audience: AudienceResolverSlot,
-    inbox: InboxStoreSlot,
-    campaigns: CampaignStoreSlot,
-    recipients: RecipientDirectorySlot,
-    suppressions: SuppressionStoreSlot,
-    hub: RealtimeHubSlot,
-    email: EmailTransportSlot,
-    sms: SmsTransportSlot,
-    job_queue: JobQueueSlot,
+    publisher: MessagingPublisherSlot,
     idempotency: IdempotencyStoreSlot,
-    snapshot: RecipientSnapshotStoreSlot,
-    templates: TemplateCatalogSlot,
-    template_store: TemplateStoreSlot,
-    policy: Option<Arc<MessagingPolicy>>,
     executor: SharedExecutor,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
-    Ok(Arc::new(MessagingModule::from_deps(
-        inbox.0,
-        campaigns.0,
-        audience.0,
-        recipients.0,
-        suppressions.0,
-        hub.0,
-        job_queue.0,
-        email.0,
-        sms.0,
+    Ok(Arc::new(MessagingModule::from_publisher(
+        publisher.0,
         idempotency.0,
-        snapshot.0,
-        templates.0,
-        template_store.0,
-        policy,
         Some(executor.0),
     )))
 }

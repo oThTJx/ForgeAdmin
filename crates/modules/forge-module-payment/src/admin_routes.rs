@@ -12,9 +12,8 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::CurrentUser;
+use forge_auth::{has_permission, CurrentUser};
 use forge_jobs::{JobEnvelope, JobQueue};
-use forge_kernel::core::permissions_grant;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     CreateRefundInput, PaymentAttemptId, PaymentBindingId, PaymentMethodId, PaymentMethodView,
@@ -35,6 +34,7 @@ pub struct PaymentAdminState {
     pub operator: Arc<dyn PaymentOperatorService>,
     pub audit: SharedAudit,
     pub clock: Arc<dyn PaymentClock>,
+    pub tenant_scoped: bool,
 }
 
 impl axum::extract::FromRef<PaymentAdminState> for SharedAudit {
@@ -44,9 +44,7 @@ impl axum::extract::FromRef<PaymentAdminState> for SharedAudit {
 }
 
 fn require(user: &CurrentUser, permission: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), permission)
-        || permissions_grant(user.user.permissions.iter().map(String::as_str), "*")
-    {
+    if has_permission(user, permission) {
         Ok(())
     } else {
         Err(WebError::Forbidden(format!(
@@ -55,12 +53,49 @@ fn require(user: &CurrentUser, permission: &str) -> Result<(), WebError> {
     }
 }
 
-fn tenant(user: &CurrentUser) -> String {
-    user.user
-        .attrs
-        .get("tenant")
-        .map(str::to_string)
-        .unwrap_or_else(|| "default".into())
+fn tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<String, WebError> {
+    match user.user.attrs.get("tenant") {
+        Some(tenant) if !tenant.trim().is_empty() => Ok(tenant.to_string()),
+        _ if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        _ => Ok("default".into()),
+    }
+}
+
+fn serialize_before<T: serde::Serialize>(record: Option<&T>) -> Result<Option<Value>, WebError> {
+    record
+        .map(|record| {
+            serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))
+        })
+        .transpose()
+}
+
+async fn apply_and_audit<T: serde::Serialize>(
+    state: &PaymentAdminState,
+    audit: &SharedAudit,
+    user: &CurrentUser,
+    resource: &str,
+    tenant_id: &str,
+    id: &str,
+    before: Option<Value>,
+    record: &T,
+) -> Result<Value, WebError> {
+    let apply = apply_status(state.loader.reload(&state.runtime, tenant_id).await);
+    let after =
+        serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))?;
+    append_audit(
+        audit.as_ref(),
+        Some(&user.user.id),
+        resource,
+        Some(id),
+        "upsert",
+        before,
+        Some(json!({
+            "record": after,
+            "apply_status": apply.clone(),
+        })),
+    )
+    .await?;
+    Ok(apply)
 }
 
 async fn list_bindings(
@@ -70,7 +105,7 @@ async fn list_bindings(
     require(&user, "payment.access")?;
     let rows = state
         .store
-        .list_bindings(&tenant(&user))
+        .list_bindings(&tenant(&user, state.tenant_scoped)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows })))
@@ -94,18 +129,13 @@ async fn put_binding(
     require(&user, "payment.update")?;
     let binding_id =
         PaymentBindingId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let tenant_id = tenant(&user);
+    let tenant_id = tenant(&user, state.tenant_scoped)?;
     let existing = state
         .store
         .get_binding(&tenant_id, &binding_id)
         .await
         .map_err(WebError::Internal)?;
-    let before = existing
-        .as_ref()
-        .map(|binding| {
-            serde_json::to_value(binding).map_err(|error| WebError::Internal(error.to_string()))
-        })
-        .transpose()?;
+    let before = serialize_before(existing.as_ref())?;
     let binding = PaymentBindingRecord {
         id: binding_id,
         public_id: body.public_id,
@@ -142,24 +172,15 @@ async fn put_binding(
         .upsert_binding(binding.clone())
         .await
         .map_err(payment_store_error)?;
-    let apply = state
-        .loader
-        .reload(&state.runtime, &binding.tenant_id)
-        .await;
-    let apply = apply_status(apply);
-    let after =
-        serde_json::to_value(&binding).map_err(|error| WebError::Internal(error.to_string()))?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
+    let apply = apply_and_audit(
+        &state,
+        &audit,
+        &user,
         "payment.binding",
-        Some(binding.id.as_str()),
-        "upsert",
+        &binding.tenant_id,
+        binding.id.as_str(),
         before,
-        Some(json!({
-            "record": after,
-            "apply_status": apply,
-        })),
+        &binding,
     )
     .await?;
     Ok(Json(json!({
@@ -175,7 +196,7 @@ async fn list_methods(
     require(&user, "payment.access")?;
     let rows = state
         .store
-        .list_methods(&tenant(&user))
+        .list_methods(&tenant(&user, state.tenant_scoped)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows })))
@@ -199,7 +220,7 @@ async fn put_method(
     Json(body): Json<MethodIn>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.update")?;
-    let tenant_id = tenant(&user);
+    let tenant_id = tenant(&user, state.tenant_scoped)?;
     let method_id =
         PaymentMethodId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let existing = state
@@ -207,12 +228,7 @@ async fn put_method(
         .get_method(&tenant_id, &method_id)
         .await
         .map_err(WebError::Internal)?;
-    let before = existing
-        .as_ref()
-        .map(|method| {
-            serde_json::to_value(method).map_err(|error| WebError::Internal(error.to_string()))
-        })
-        .transpose()?;
+    let before = serialize_before(existing.as_ref())?;
     let config_version = existing
         .as_ref()
         .map(|existing| existing.config_version.saturating_add(1))
@@ -264,21 +280,15 @@ async fn put_method(
         .upsert_method(method.clone())
         .await
         .map_err(payment_store_error)?;
-    let apply = state.loader.reload(&state.runtime, &method.tenant_id).await;
-    let apply = apply_status(apply);
-    let after =
-        serde_json::to_value(&method).map_err(|error| WebError::Internal(error.to_string()))?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
+    let apply = apply_and_audit(
+        &state,
+        &audit,
+        &user,
         "payment.method",
-        Some(method.id.as_str()),
-        "upsert",
+        &method.tenant_id,
+        method.id.as_str(),
         before,
-        Some(json!({
-            "record": after,
-            "apply_status": apply,
-        })),
+        &method,
     )
     .await?;
     Ok(Json(json!({
@@ -366,7 +376,7 @@ async fn list_attempts(
     let (rows, total) = state
         .store
         .list_attempts(
-            &tenant(&user),
+            &tenant(&user, state.tenant_scoped)?,
             query.start.unwrap_or(0),
             query.limit.unwrap_or(50).clamp(1, 200),
         )
@@ -385,7 +395,7 @@ async fn get_attempt(
         PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let detail = state
         .operator
-        .attempt_detail(&tenant(&user), &id)
+        .attempt_detail(&tenant(&user, state.tenant_scoped)?, &id)
         .await
         .map_err(payment_admin_error)?;
     Ok(Json(json!({ "data": detail })))
@@ -413,7 +423,7 @@ async fn create_operator_refund(
     let outcome = state
         .operator
         .refund_as_operator(
-            &tenant(&user),
+            &tenant(&user, state.tenant_scoped)?,
             CreateRefundInput {
                 attempt_id: attempt_id.clone(),
                 amount_minor: body.amount_minor,
@@ -453,7 +463,7 @@ async fn get_refund(
     let id = PaymentRefundId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let detail = state
         .operator
-        .refund_detail(&tenant(&user), &id)
+        .refund_detail(&tenant(&user, state.tenant_scoped)?, &id)
         .await
         .map_err(payment_admin_error)?;
     Ok(Json(json!({ "data": detail })))
@@ -466,7 +476,7 @@ async fn reconcile_attempt(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.reconcile")?;
-    let tenant_id = tenant(&user);
+    let tenant_id = tenant(&user, state.tenant_scoped)?;
     let attempt_id =
         PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let result = state
@@ -530,7 +540,7 @@ async fn list_notifications(
     let (rows, total) = state
         .store
         .list_notifications(
-            &tenant(&user),
+            &tenant(&user, state.tenant_scoped)?,
             query.start.unwrap_or(0),
             query.limit.unwrap_or(50).clamp(1, 200),
         )
@@ -549,7 +559,7 @@ async fn get_notification(
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let row = state
         .store
-        .get_notification_by_id(&tenant(&user), &id)
+        .get_notification_by_id(&tenant(&user, state.tenant_scoped)?, &id)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
@@ -563,7 +573,7 @@ async fn redrive_notification(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.notification.redrive")?;
-    let tenant_id = tenant(&user);
+    let tenant_id = tenant(&user, state.tenant_scoped)?;
     let notification_id = PaymentNotificationId::parse(id)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let notification = state
@@ -653,7 +663,7 @@ async fn list_refunds(
     let (rows, total) = state
         .store
         .list_refunds(
-            &tenant(&user),
+            &tenant(&user, state.tenant_scoped)?,
             query.start.unwrap_or(0),
             query.limit.unwrap_or(50).clamp(1, 200),
         )
@@ -670,7 +680,7 @@ async fn payment_health(
     let now = state.clock.now_unix();
     let health = state
         .store
-        .payment_health(&tenant(&user), now)
+        .payment_health(&tenant(&user, state.tenant_scoped)?, now)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": health })))
@@ -775,7 +785,7 @@ async fn payment_report(
 ) -> Result<impl IntoResponse, WebError> {
     require(&user, "payment.access")?;
     let (from_unix, to_unix) = parse_report_range(&query.from, &query.to)?;
-    let tenant_id = tenant(&user);
+    let tenant_id = tenant(&user, state.tenant_scoped)?;
     let attempts = state
         .store
         .list_attempts_between(&tenant_id, from_unix, to_unix, 100_000)
@@ -1008,6 +1018,7 @@ mod tests {
             operator,
             audit,
             clock: Arc::new(crate::SystemPaymentClock),
+            tenant_scoped: false,
         }
     }
 
@@ -1077,6 +1088,22 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, WebError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn tenant_scoped_admin_rejects_missing_tenant_attr() {
+        let mut state = admin_state(
+            Arc::new(StubOperator {
+                refund_tenant: "acme".into(),
+                replayed: false,
+            }),
+            MemoryAuditLog::shared(),
+        );
+        state.tenant_scoped = true;
+        let error = list_bindings(user_with(&["payment.access"], None), State(state))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, WebError::Forbidden(_)));
     }
 
     #[tokio::test]

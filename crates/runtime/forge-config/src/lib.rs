@@ -112,23 +112,16 @@ impl ConfigSnapshot {
         validate_schema(&self.values, schema, "")
     }
 
-    /// Validate `extensions.{id}` (or legacy `plugins.{id}`) against a manifest schema.
+    /// Validate `extensions.{id}` against a manifest schema.
     pub fn validate_extension(
         &self,
         extension_id: &str,
         schema: &Value,
     ) -> Result<(), ConfigError> {
-        let modern = format!("extensions.{extension_id}");
-        let legacy = format!("plugins.{extension_id}");
-        let (path, value) = if let Some(value) = self.get(&modern) {
-            (modern, value)
-        } else if let Some(value) = self.get(&legacy) {
-            (legacy, value)
-        } else {
-            return Err(ConfigError::Validation(format!(
-                "missing extension config at `{modern}` (or legacy `{legacy}`)"
-            )));
-        };
+        let path = format!("extensions.{extension_id}");
+        let value = self.get(&path).ok_or_else(|| {
+            ConfigError::Validation(format!("missing extension config at `{path}`"))
+        })?;
         validate_schema(value, schema, &path)
     }
 

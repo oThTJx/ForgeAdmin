@@ -1858,19 +1858,6 @@ impl ResourceDataProvider for MemoryNotesStore {
     }
 }
 
-/// Case-insensitive substring match on a JSON scalar (in-memory providers).
-#[allow(dead_code)]
-fn contains_text(value: Option<&Value>, needle: &str) -> bool {
-    let hay = match value {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(other) => other.to_string(),
-        None => return false,
-    };
-    hay.to_lowercase().contains(&needle.to_lowercase())
-}
-
 /// JSON object containing only keys whose values changed (or were added) from `before`   `after`.
 fn field_delta(before: &Value, after: &Value) -> Value {
     let mut delta = serde_json::Map::new();

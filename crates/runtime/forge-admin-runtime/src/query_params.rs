@@ -44,7 +44,7 @@ impl UnsecuredQueryRequest {
         }
     }
 
-    /// Bridge to the legacy [`crate::UserQuery`] shape used by current providers.
+    /// Bridge to the provider list-query shape.
     pub fn into_user_query(self) -> crate::UserQuery {
         let mut q = crate::UserQuery::new(self.resource_id);
         q.offset = self.pagination.as_ref().and_then(|p| match p {
@@ -58,7 +58,7 @@ impl UnsecuredQueryRequest {
             q.sort = Some(first.field.clone());
             q.sort_desc = matches!(first.direction, SortDirection::Desc);
         }
-        let _ = self.search; // reserved for Task 3 secure_query wiring
+        q.search = self.search;
 
         for expr in self.filters {
             match expr {
@@ -91,18 +91,6 @@ pub fn parse_refine_query(
 ) -> Result<UnsecuredQueryRequest, QueryParseError> {
     let nested_filters = collect_indexed(params, "filters")?;
     let nested_sorters = collect_indexed(params, "sorters")?;
-    let has_nested_pagination = params.keys().any(|k| k.starts_with("pagination["));
-    let has_legacy_pagination = [
-        "_start",
-        "_end",
-        "_limit",
-        "offset",
-        "limit",
-        "pagination[page]",
-        "pagination[pageSize]",
-    ]
-    .iter()
-    .any(|k| params.contains_key(*k));
 
     // Conflicting: nested page pagination together with legacy _start/_end/offset/limit.
     let has_page_pagination =
@@ -113,7 +101,6 @@ pub fn parse_refine_query(
     if has_page_pagination && has_range_pagination {
         return Err(QueryParseError::ConflictingPagination);
     }
-    let _ = (has_nested_pagination, has_legacy_pagination);
 
     let mut filters = Vec::new();
     if !nested_filters.is_empty() {
@@ -402,4 +389,17 @@ fn collect_indexed(
             .insert(field.to_string(), value.clone());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyword_search_survives_the_provider_bridge() {
+        let params = BTreeMap::from([("q".to_string(), "alice".to_string())]);
+        let parsed = parse_refine_query("users", &params).expect("query");
+        let query = parsed.into_user_query();
+        assert_eq!(query.search.as_deref(), Some("alice"));
+    }
 }

@@ -908,6 +908,15 @@ mod user_route_tests {
                 ))
             })
         }
+
+        fn notify_recipient<'a>(
+            &'a self,
+            _ctx: &'a ModuleContext,
+            _key: &'a IdempotencyKey,
+            _req: forge_module_messaging_api::RecipientNotifyRequest,
+        ) -> forge_module_messaging_api::MsgFuture<'a, String> {
+            Box::pin(async { Ok("msg-1".into()) })
+        }
     }
 
     fn publisher() -> SharedPublisher {

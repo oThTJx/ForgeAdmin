@@ -44,6 +44,26 @@ beforeAll(() => {
       writable: true,
     });
   }
+
+  // jsdom's Blob predates `arrayBuffer()`; production code uses the browser
+  // method directly, so the test environment supplies the missing primitive.
+  if (
+    typeof Blob !== "undefined" &&
+    typeof Blob.prototype.arrayBuffer !== "function"
+  ) {
+    Object.defineProperty(Blob.prototype, "arrayBuffer", {
+      configurable: true,
+      writable: true,
+      value(this: Blob) {
+        return new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(this);
+        });
+      },
+    });
+  }
 });
 
 /**

@@ -136,11 +136,11 @@ export default function FilesPage() {
     (row) => row.image_width != null && row.image_height != null,
   );
 
-  const translateValidation = (reason: string | null): string | null => {
+  const translateValidation = (reason: "format" | "size" | null): string | null => {
     if (!reason) return null;
-    if (reason.includes("format")) return t("files.unsupportedFormat");
-    if (reason.includes("too large")) return t("files.fileTooLarge");
-    return reason;
+    return reason === "format"
+      ? t("files.unsupportedFormat")
+      : t("files.fileTooLarge");
   };
 
   const upload = async () => {

@@ -51,15 +51,7 @@ pub(super) fn page_records<T: serde::Serialize>(
     page_rows(crate::paging::serialize_all(items), params)
 }
 
-pub(super) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
+pub(super) use forge_auth::require_permission as require_perm;
 
 pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(), WebError> {
     let allowed = codes

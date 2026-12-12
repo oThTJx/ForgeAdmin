@@ -689,19 +689,8 @@ impl axum::extract::FromRef<MemberProtectedState> for SharedAudit {
 pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     use axum::extract::{Path, Query};
     use forge_admin_runtime::{append_audit, SharedAudit};
-    use forge_auth::CurrentUser;
-    use forge_kernel::core::permissions_grant;
+    use forge_auth::{require_permission as require_perm, CurrentUser};
     use std::collections::BTreeMap;
-
-    fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-        if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-            || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-        {
-            Ok(())
-        } else {
-            Err(WebError::Forbidden("missing permission".into()))
-        }
-    }
 
     async fn list_members(
         user: CurrentUser,

@@ -390,31 +390,6 @@ impl PaymentStore for PgPaymentStore {
             .collect()
     }
 
-    async fn get_binding_by_public_id(
-        &self,
-        public_id: &str,
-    ) -> Result<Option<PaymentBindingRecord>, String> {
-        let row = sqlx::query(
-            r#"SELECT id, public_id, tenant_id, application_id, merchant_credential_id, enabled
-                 FROM payment_bindings WHERE public_id = $1"#,
-        )
-        .bind(public_id)
-        .fetch_optional(self.db.pool())
-        .await
-        .map_err(map_error)?;
-        row.map(|row| {
-            Ok(PaymentBindingRecord {
-                id: PaymentBindingId::new(row.try_get::<String, _>("id").map_err(map_error)?),
-                public_id: row.try_get("public_id").map_err(map_error)?,
-                tenant_id: row.try_get("tenant_id").map_err(map_error)?,
-                application_id: row.try_get("application_id").map_err(map_error)?,
-                merchant_credential_id: row.try_get("merchant_credential_id").map_err(map_error)?,
-                enabled: row.try_get("enabled").map_err(map_error)?,
-            })
-        })
-        .transpose()
-    }
-
     async fn get_binding(
         &self,
         tenant_id: &str,
@@ -878,22 +853,6 @@ impl PaymentStore for PgPaymentStore {
         )?))
     }
 
-    async fn get_notification(
-        &self,
-        binding_id: &PaymentBindingId,
-        provider_event_id: &str,
-    ) -> Result<Option<PaymentNotificationRecord>, String> {
-        let query =
-            format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
-        let row = sqlx::query(&query)
-            .bind(binding_id.as_str())
-            .bind(provider_event_id)
-            .fetch_optional(self.db.pool())
-            .await
-            .map_err(map_error)?;
-        row.map(notification_from_row).transpose()
-    }
-
     async fn get_notification_by_id(
         &self,
         tenant_id: &str,
@@ -1227,36 +1186,6 @@ impl PaymentStore for PgPaymentStore {
         rows.into_iter().map(refund_from_row).collect()
     }
 
-    async fn update_refund(
-        &self,
-        refund: PaymentRefundRecord,
-        expected_status: PaymentRefundStatus,
-    ) -> Result<PaymentRefundRecord, String> {
-        let result = sqlx::query(
-            r#"UPDATE payment_refunds
-                  SET status = $3, provider_refund_id = $4, failure_code = $5,
-                      failure_message = $6, updated_at = to_timestamp($7)
-                WHERE tenant_id = $1 AND id = $2 AND status = $8"#,
-        )
-        .bind(&refund.tenant_id)
-        .bind(refund.id.as_str())
-        .bind(refund.status.as_str())
-        .bind(&refund.provider_refund_id)
-        .bind(&refund.failure_code)
-        .bind(&refund.failure_message)
-        .bind(refund.updated_at_unix as i64)
-        .bind(expected_status.as_str())
-        .execute(self.db.pool())
-        .await
-        .map_err(map_error)?;
-        if result.rows_affected() == 0 {
-            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
-        }
-        self.get_refund(&refund.tenant_id, &refund.id)
-            .await?
-            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())
-    }
-
     async fn apply_refund_result(
         &self,
         refund: PaymentRefundRecord,
@@ -1346,13 +1275,6 @@ impl PaymentStore for PgPaymentStore {
         self.get_refund(&refund.tenant_id, &refund.id)
             .await?
             .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())
-    }
-
-    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String> {
-        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
-        insert_outbox_event(&mut *tx, &event).await?;
-        tx.commit().await.map_err(map_error)?;
-        Ok(())
     }
 
     async fn payment_health(

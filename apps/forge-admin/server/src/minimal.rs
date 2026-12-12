@@ -12,10 +12,6 @@ use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::{JobQueue, JobRunStore, PgJobQueue, PgJobRunStore};
 use forge_kernel::runtime::RuntimeRolePlan;
-use forge_module_messaging::{
-    AudienceResolverSlot, CampaignStoreSlot, EmailTransportSlot, InboxStoreSlot, JobQueueSlot,
-    RealtimeHubSlot, RecipientDirectorySlot, SmsTransportSlot, SuppressionStoreSlot,
-};
 use forge_module_system::SharedUsers;
 use forge_web_axum::prepare_router;
 use std::sync::Arc;
@@ -192,50 +188,34 @@ fn start_minimal_worker(
 }
 
 fn minimal_messaging_slots(queue: Arc<dyn JobQueue>) -> MessagingAssembleSlots {
+    let idempotency: Arc<dyn forge_module_messaging::IdempotencyStore> =
+        Arc::new(forge_module_messaging::MemoryIdempotencyStore::new());
     let templates = Arc::new(forge_module_messaging::TemplateService::seeded_memory());
+    let publisher = Arc::new(forge_module_messaging::MessagingService::new(
+        forge_module_messaging::MessagingServiceDeps {
+            inbox: Arc::new(forge_module_messaging::MemoryInboxStore::new()),
+            campaigns: Arc::new(forge_module_messaging::MemoryCampaignStore::new()),
+            audience: Arc::new(forge_module_messaging::StaticAudienceResolver {
+                all_user_ids: Vec::new(),
+            }),
+            recipients: Arc::new(forge_module_messaging::KindDispatchDirectory::new(
+                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
+                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
+            )),
+            suppressions: Arc::new(forge_module_messaging::MemorySuppressionStore::new()),
+            hub: Arc::new(forge_module_messaging::RealtimeHub::new()),
+            queue: Some(queue),
+            email: Arc::new(forge_module_messaging::LogEmailTransport),
+            sms: Arc::new(forge_module_messaging::DisabledSmsTransport::default()),
+            idempotency: idempotency.clone(),
+            snapshot: Arc::new(forge_module_messaging::MemoryRecipientSnapshotStore::new()),
+            template_store: templates.store().clone(),
+            templates,
+            policy: None,
+        },
+    ));
     MessagingAssembleSlots {
-        audience: AudienceResolverSlot(Arc::new(forge_module_messaging::StaticAudienceResolver {
-            all_user_ids: Vec::new(),
-        })),
-        inbox: InboxStoreSlot(Arc::new(forge_module_messaging::MemoryInboxStore::new())),
-        campaigns: CampaignStoreSlot(Arc::new(forge_module_messaging::MemoryCampaignStore::new())),
-        recipients: RecipientDirectorySlot(Arc::new(
-            forge_module_messaging::KindDispatchDirectory::new(
-                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
-                Arc::new(forge_module_messaging::EmptyRecipientDirectory),
-            ),
-        )),
-        suppressions: SuppressionStoreSlot(Arc::new(
-            forge_module_messaging::MemorySuppressionStore::new(),
-        )),
-        hub: RealtimeHubSlot(Arc::new(forge_module_messaging::RealtimeHub::new())),
-        email: EmailTransportSlot(Arc::new(forge_module_messaging::LogEmailTransport)),
-        sms: SmsTransportSlot(Arc::new(
-            forge_module_messaging::DisabledSmsTransport::default(),
-        )),
-        job_queue: JobQueueSlot(Some(queue)),
-        idempotency: forge_module_messaging::IdempotencyStoreSlot(Arc::new(
-            forge_module_messaging::MemoryIdempotencyStore::new(),
-        )),
-        snapshot: forge_module_messaging::RecipientSnapshotStoreSlot(Arc::new(
-            forge_module_messaging::MemoryRecipientSnapshotStore::new(),
-        )),
-        template_store: forge_module_messaging::TemplateStoreSlot(templates.store().clone()),
-        templates: forge_module_messaging::TemplateCatalogSlot(templates),
-        policy: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_jobs::MemoryJobQueue;
-
-    #[test]
-    fn minimal_messaging_slots_bind_the_shared_queue() {
-        let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
-        let slots = minimal_messaging_slots(queue.clone());
-        assert!(slots.job_queue.0.is_some());
-        assert!(Arc::ptr_eq(&slots.job_queue.0.expect("queue"), &queue));
+        publisher: forge_module_messaging::MessagingPublisherSlot(publisher),
+        idempotency: forge_module_messaging::IdempotencyStoreSlot(idempotency),
     }
 }

@@ -24,17 +24,14 @@ use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
     ChannelCapabilities, ChannelCapability, EmailMessage, EmailTransport, ListUnsubscribe,
       MessageCategory, MessageIntent, MessageLocale, MessagePublisher, MsgFuture, NotifyRequest,
-      MemberAudience, MemberAudienceResolver, MemberCampaignRequest, Recipient, RecipientDirectory,
-      RecipientKind, RecipientNotifyRequest, RetryOutcome, SendError, SendErrorClass, SenderInfo,
-      SmsMessage, SmsTransport,
+      Recipient, RecipientDirectory, RecipientKind, RecipientNotifyRequest, RetryOutcome,
+      SendError, SendErrorClass, SenderInfo, SmsMessage, SmsTransport,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Recipients processed per yield so large audiences never block a request forever.
-pub const FANOUT_CHUNK_SIZE: usize = 50;
 /// Keyset page size for async snapshot fan-out (`messaging.fanout`).
 pub const FANOUT_PAGE_SIZE: u64 = 250;
 /// Hard cap on frozen campaign recipients.
@@ -111,6 +108,56 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+struct DeliveryOutcome {
+    address: Option<String>,
+    status: &'static str,
+    error: Option<String>,
+    attempts: u32,
+    error_class: Option<&'static str>,
+}
+
+fn delivery_record(
+    id: String,
+    campaign_id: Option<String>,
+    notification_id: Option<String>,
+    user_id: &str,
+    kind: RecipientKind,
+    ch: Channel,
+    outcome: DeliveryOutcome,
+    now: u64,
+    title: &str,
+    body: &str,
+) -> DeliveryRecord {
+    let DeliveryOutcome {
+        address,
+        status,
+        error,
+        attempts,
+        error_class,
+    } = outcome;
+    DeliveryRecord {
+        id,
+        campaign_id,
+        notification_id,
+        user_id: user_id.into(),
+        recipient_kind: kind.as_str().into(),
+        channel: ch.as_str().into(),
+        address,
+        status: status.into(),
+        error,
+        attempts,
+        updated_at_unix: now,
+        title: Some(title.to_string()),
+        body: Some(body.to_string()),
+        payload_json: None,
+        provider: None,
+        provider_message_id: None,
+        error_class: error_class.map(str::to_string),
+        next_attempt_at: None,
+        lease_until: None,
+    }
+}
+
 pub struct MessagingService {
     inbox: Arc<dyn InboxStore>,
     campaigns: Arc<dyn CampaignStore>,
@@ -126,8 +173,6 @@ pub struct MessagingService {
     templates: Arc<dyn TemplateCatalog>,
     template_store: Arc<dyn TemplateStore>,
     policy: Option<Arc<MessagingPolicy>>,
-    /// Resolves C-end audiences; absent means member campaigns are refused (503).
-    member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 pub struct MessagingServiceDeps {
@@ -145,7 +190,6 @@ pub struct MessagingServiceDeps {
     pub templates: Arc<dyn TemplateCatalog>,
     pub template_store: Arc<dyn TemplateStore>,
     pub policy: Option<Arc<MessagingPolicy>>,
-    pub member_audience: Option<Arc<dyn MemberAudienceResolver>>,
 }
 
 impl MessagingService {
@@ -165,12 +209,11 @@ impl MessagingService {
             templates: deps.templates,
             template_store: deps.template_store,
             policy: deps.policy,
-            member_audience: deps.member_audience,
         }
     }
 
-    /// Positional assembly helper (host slots and tests). Prefer [`Self::new`]
-    /// with [`MessagingServiceDeps`] in new code.
+    /// Positional assembly helper for tests and fixtures. Production hosts
+    /// assemble [`MessagingServiceDeps`] explicitly so shared stores are visible.
     #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         inbox: Arc<dyn InboxStore>,
@@ -200,7 +243,6 @@ impl MessagingService {
             templates,
             template_store,
             policy: None,
-            member_audience: None,
         })
     }
 
@@ -316,14 +358,6 @@ impl MessagingService {
         result
     }
 
-    pub fn hub(&self) -> &RealtimeHub {
-        &self.hub
-    }
-
-    pub fn campaigns(&self) -> &Arc<dyn CampaignStore> {
-        &self.campaigns
-    }
-
     pub fn inbox(&self) -> &Arc<dyn InboxStore> {
         &self.inbox
     }
@@ -356,7 +390,7 @@ impl MessagingService {
         })
     }
 
-    /// Deliver one channel attempt. Missing address / disabled SMS 閳?`failed`, never `sent`.
+    /// Deliver one channel attempt. Missing address / disabled SMS — `failed`, never `sent`.
     async fn deliver_channel(
         &self,
         ch: Channel,
@@ -374,27 +408,24 @@ impl MessagingService {
                 .reason
                 .unwrap_or_else(|| format!("{} channel is not configured", sender.driver));
             self.campaigns
-                .save_delivery(DeliveryRecord {
-                    id: delivery_id,
+                .save_delivery(delivery_record(
+                    delivery_id,
                     campaign_id,
                     notification_id,
-                    user_id: user_id.into(),
-                    recipient_kind: kind.as_str().into(),
-                    channel: channel_name(ch).into(),
-                    address: None,
-                    status: "failed".into(),
-                    error: Some(reason),
-                    attempts: 1,
-                    updated_at_unix: now,
-                    title: Some(title.to_string()),
-                    body: Some(body.to_string()),
-                    payload_json: None,
-                    provider: None,
-                    provider_message_id: None,
-                    error_class: Some("disabled".into()),
-                    next_attempt_at: None,
-                    lease_until: None,
-                })
+                    user_id,
+                    kind,
+                    ch,
+                    DeliveryOutcome {
+                        address: None,
+                        status: "failed",
+                        error: Some(reason),
+                        attempts: 1,
+                        error_class: Some("disabled"),
+                    },
+                    now,
+                    title,
+                    body,
+                ))
                 .await
                 .map_err(ApiError::Internal)?;
             return Ok(());
@@ -403,34 +434,31 @@ impl MessagingService {
         let address = self.resolve_address(ch, kind, user_id).await?;
         let Some(address) = address else {
             self.campaigns
-                .save_delivery(DeliveryRecord {
-                    id: delivery_id,
+                .save_delivery(delivery_record(
+                    delivery_id,
                     campaign_id,
                     notification_id,
-                    user_id: user_id.into(),
-                    recipient_kind: kind.as_str().into(),
-                    channel: channel_name(ch).into(),
-                    address: None,
-                    status: "failed".into(),
-                    error: Some(format!(
-                        "missing {} for user {user_id}",
-                        match ch {
-                            Channel::Email => "email",
-                            Channel::Sms => "phone",
-                            Channel::InApp => "address",
-                        }
-                    )),
-                    attempts: 1,
-                    updated_at_unix: now,
-                    title: Some(title.to_string()),
-                    body: Some(body.to_string()),
-                    payload_json: None,
-                    provider: None,
-                    provider_message_id: None,
-                    error_class: Some("permanent".into()),
-                    next_attempt_at: None,
-                    lease_until: None,
-                })
+                    user_id,
+                    kind,
+                    ch,
+                    DeliveryOutcome {
+                        address: None,
+                        status: "failed",
+                        error: Some(format!(
+                            "missing {} for user {user_id}",
+                            match ch {
+                                Channel::Email => "email",
+                                Channel::Sms => "phone",
+                                Channel::InApp => "address",
+                            }
+                        )),
+                        attempts: 1,
+                        error_class: Some("permanent"),
+                    },
+                    now,
+                    title,
+                    body,
+                ))
                 .await
                 .map_err(ApiError::Internal)?;
             return Ok(());
@@ -438,59 +466,53 @@ impl MessagingService {
 
         if self
             .suppressions
-            .is_suppressed(channel_name(ch), &address)
+            .is_suppressed(ch.as_str(), &address)
             .await
             .map_err(ApiError::Internal)?
         {
             self.campaigns
-                .save_delivery(DeliveryRecord {
-                    id: delivery_id,
+                .save_delivery(delivery_record(
+                    delivery_id,
                     campaign_id,
                     notification_id,
-                    user_id: user_id.into(),
-                    recipient_kind: kind.as_str().into(),
-                    channel: channel_name(ch).into(),
-                    address: Some(address),
-                    status: "skipped".into(),
-                    error: Some("suppressed".into()),
-                    attempts: 0,
-                    updated_at_unix: now,
-                    title: Some(title.to_string()),
-                    body: Some(body.to_string()),
-                    payload_json: None,
-                    provider: None,
-                    provider_message_id: None,
-                    error_class: None,
-                    next_attempt_at: None,
-                    lease_until: None,
-                })
+                    user_id,
+                    kind,
+                    ch,
+                    DeliveryOutcome {
+                        address: Some(address),
+                        status: "skipped",
+                        error: Some("suppressed".into()),
+                        attempts: 0,
+                        error_class: None,
+                    },
+                    now,
+                    title,
+                    body,
+                ))
                 .await
                 .map_err(ApiError::Internal)?;
             return Ok(());
         }
 
         self.campaigns
-            .save_delivery(DeliveryRecord {
-                id: delivery_id.clone(),
+            .save_delivery(delivery_record(
+                delivery_id.clone(),
                 campaign_id,
                 notification_id,
-                user_id: user_id.into(),
-                recipient_kind: kind.as_str().into(),
-                channel: channel_name(ch).into(),
-                address: Some(address.clone()),
-                status: "pending".into(),
-                error: None,
-                attempts: 0,
-                updated_at_unix: now,
-                title: Some(title.to_string()),
-                body: Some(body.to_string()),
-                payload_json: None,
-                provider: None,
-                provider_message_id: None,
-                error_class: None,
-                next_attempt_at: None,
-                lease_until: None,
-            })
+                user_id,
+                kind,
+                ch,
+                DeliveryOutcome {
+                    address: Some(address.clone()),
+                    status: "pending",
+                    error: None,
+                    attempts: 0,
+                    error_class: None,
+                },
+                now,
+                title,
+                body,
+            ))
             .await
             .map_err(ApiError::Internal)?;
 
@@ -665,20 +687,6 @@ impl MessagingService {
         self.sms.send_message(&message).await
     }
 
-    fn notify_payload_hash(req: &NotifyRequest) -> String {
-        payload_hash_json(&json!({
-            "user_id": req.user_id,
-            "title": req.title,
-            "body": req.body,
-            "level": req.level,
-            "link": req.link,
-            "category": req.category,
-            "source_module": req.source_module,
-            "channels": req.channels,
-            "locale": req.locale,
-        }))
-    }
-
     fn audience_parts(audience: &Audience) -> (String, serde_json::Value) {
         match audience {
             Audience::All => ("all".into(), json!({})),
@@ -714,7 +722,7 @@ impl MessagingService {
             audience_json,
             channels_json: json!(channels
                 .iter()
-                .map(|c| channel_name(*c))
+                .map(|c| c.as_str())
                 .collect::<Vec<_>>()),
             status: status.into(),
             created_by,
@@ -764,22 +772,6 @@ impl MessagingService {
             "category": req.category,
             "source_module": req.source_module,
             "channels": req.channels,
-        }))
-    }
-
-    fn member_campaign_payload_hash(req: &MemberCampaignRequest) -> String {
-        payload_hash_json(&json!({
-            "kind": "member",
-            "audience": req.audience,
-            "title": req.title,
-            "body": req.body,
-            "level": req.level,
-            "link": req.link,
-            "channels": req.channels,
-            "category": req.category,
-            "locale": req.locale,
-            "sms_template_key": req.sms_template_key,
-            "sms_params": req.sms_params,
         }))
     }
 
@@ -841,8 +833,7 @@ impl MessagingService {
     }
 
     /// Resolve the targets of an already-stored campaign inside its own identity
-    /// space. Operator campaigns re-derive the audience from the record; member
-    /// campaigns use the persisted member audience and the host resolver.
+    /// space. Only operator campaigns are publishable.
     async fn resolve_record_targets(
         &self,
         camp: &CampaignRecord,
@@ -853,58 +844,11 @@ impl MessagingService {
                 let audience = Self::audience_from_record(camp)?;
                 self.audience.resolve_user_ids(&audience).await
             }
-            RecipientKind::Member => {
-                let audience = Self::member_audience_from_record(camp)?;
-                self.resolve_member_ids(&audience).await
-            }
+            RecipientKind::Member => Err(ApiError::Invalid(
+                "member campaigns are not supported".into(),
+            )),
         }
     }
-
-    /// Bind the C-end audience resolver. Without it member campaigns are refused
-    /// (503) instead of silently targeting the operator identity space.
-    pub fn with_member_audience(mut self, resolver: Arc<dyn MemberAudienceResolver>) -> Self {
-        self.member_audience = Some(resolver);
-        self
-    }
-
-    fn member_audience_parts(audience: &MemberAudience) -> (String, serde_json::Value) {
-        match audience {
-            MemberAudience::All => ("member_all".into(), json!({})),
-            MemberAudience::Members { ids } => ("member_ids".into(), json!({ "ids": ids })),
-        }
-    }
-
-    fn member_audience_from_record(camp: &CampaignRecord) -> Result<MemberAudience, ApiError> {
-        let ids: Vec<String> = camp
-            .audience_json
-            .get("ids")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        match camp.audience_kind.as_str() {
-            "member_all" => Ok(MemberAudience::All),
-            "member_ids" => Ok(MemberAudience::Members { ids }),
-            other => Err(ApiError::Internal(format!(
-                "campaign {} is not a member audience ({other})",
-                camp.id
-            ))),
-        }
-    }
-
-    async fn resolve_member_ids(
-        &self,
-        audience: &MemberAudience,
-    ) -> Result<Vec<String>, ApiError> {
-        let resolver = self.member_audience.as_ref().ok_or_else(|| {
-            ApiError::Unavailable("member audience resolver is not configured for this host".into())
-        })?;
-        resolver.resolve_member_ids(audience).await
-    }
-
     fn audience_from_record(camp: &CampaignRecord) -> Result<Audience, ApiError> {
         let ids = |key: &str| -> Vec<String> {
             camp.audience_json
@@ -1130,7 +1074,7 @@ impl MessagingService {
 
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
                 let address = self.resolve_address(ch, camp_kind, user_id).await?;
-                let channel = channel_name(ch);
+                let channel = ch.as_str();
                 let delivery_id = deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
@@ -1263,7 +1207,7 @@ impl MessagingService {
                     .as_deref()
                     .is_some_and(|s| !s.trim().is_empty())
                 {
-                    // Sync fallback when no queue is bound 閳?reuse claim/send path.
+                    // Sync fallback when no queue is bound — reuse claim/send path.
                     self.deliver_once(&delivery_id).await?;
                 } else {
                     let missing = match ch {
@@ -1318,7 +1262,7 @@ impl MessagingService {
         }
     }
 
-    /// Claim 閳?send 閳?finish/defer for one delivery. Duplicate claims are no-ops.
+    /// Claim — send — finish/defer for one delivery. Duplicate claims are no-ops.
     pub async fn deliver_once(&self, delivery_id: &str) -> Result<(), ApiError> {
         let now = self
             .policy
@@ -1384,7 +1328,7 @@ impl MessagingService {
 
         if self
             .suppressions
-            .is_suppressed(channel_name(channel), address)
+            .is_suppressed(channel.as_str(), address)
             .await
             .map_err(ApiError::Internal)?
         {
@@ -1580,7 +1524,7 @@ impl MessagingService {
                     .await
                     .map_err(ApiError::Internal)?;
                 tracing::info!(
-                    channel = %channel_name(channel),
+                    channel = %channel.as_str(),
                     provider,
                     intent = intent_label,
                     outcome = "sent",
@@ -1661,7 +1605,7 @@ impl MessagingService {
                     }
                 };
                 tracing::warn!(
-                    channel = %channel_name(channel),
+                    channel = %channel.as_str(),
                     provider,
                     intent = intent_label,
                     outcome,
@@ -1744,98 +1688,6 @@ impl MessagingService {
         }))
     }
 
-    #[allow(dead_code)]
-    async fn fan_out(
-        &self,
-        campaign_id: &str,
-        req: &CampaignRequest,
-        channels: &[Channel],
-        user_ids: &[String],
-        now: u64,
-    ) -> Result<(), ApiError> {
-        // Legacy sync path used when no job queue is bound.
-        for chunk in user_ids.chunks(FANOUT_CHUNK_SIZE) {
-            let current = self
-                .campaigns
-                .get_campaign(campaign_id)
-                .await
-                .map_err(ApiError::Internal)?;
-            if current
-                .as_ref()
-                .map(|c| c.status == "cancelled")
-                .unwrap_or(true)
-            {
-                return Ok(());
-            }
-
-            for user_id in chunk {
-                let mut note_id = None;
-                if channels.contains(&Channel::InApp) {
-                    let row = InboxRecord {
-                        id: deterministic_inbox_id(RecipientKind::Operator, campaign_id, user_id),
-                        user_id: user_id.clone(),
-                        recipient_kind: "operator".into(),
-                        title: req.title.clone(),
-                        body: req.body.clone(),
-                        level: req.level.clone(),
-                        link: req.link.clone(),
-                        category: req
-                        .category
-                        .unwrap_or(MessageCategory::Announce)
-                        .as_str()
-                            .into(),
-                        campaign_id: Some(campaign_id.to_string()),
-                        source_module: Some(crate::MODULE_ID.into()),
-                        read_at_unix: None,
-                        created_at_unix: now,
-                        seq: 0,
-                    };
-                    let inserted_seq = self
-                        .inbox
-                        .create_if_absent(row.clone())
-                        .await
-                        .map_err(ApiError::Internal)?;
-                    note_id = Some(row.id.clone());
-                    if let Some(seq) = inserted_seq {
-                    self.hub.publish_notification(
-                        user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "campaign_id": campaign_id,
-                            "unread_hint": true,
-                            "seq": seq,
-                        }),
-                    );
-                    }
-                }
-                for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
-                    self.deliver_channel(
-                        ch,
-                        RecipientKind::Operator,
-                        user_id,
-                        &req.title,
-                        &req.body,
-                        Some(campaign_id.to_string()),
-                        note_id.clone(),
-                        now,
-                    )
-                    .await?;
-                }
-            }
-            tokio::task::yield_now().await;
-        }
-        Ok(())
-    }
-}
-
-fn channel_name(ch: Channel) -> &'static str {
-    match ch {
-        Channel::InApp => "in_app",
-        Channel::Email => "email",
-        Channel::Sms => "sms",
-    }
 }
 
 impl MessagePublisher for MessagingService {
@@ -1845,9 +1697,6 @@ impl MessagePublisher for MessagingService {
         key: &'a IdempotencyKey,
         req: NotifyRequest,
     ) -> MsgFuture<'a, String> {
-        // Operator notifications are the historical case; both entry points share
-        // one implementation so the identity kind cannot be forgotten on one of them.
-        let hash = Self::notify_payload_hash(&req);
         let converted = RecipientNotifyRequest {
             recipient: Recipient::operator(&req.user_id),
             title: req.title,
@@ -1858,6 +1707,7 @@ impl MessagePublisher for MessagingService {
             source_module: req.source_module,
             channels: req.channels,
         };
+        let hash = Self::recipient_notify_payload_hash(&converted);
         Box::pin(async move { self.notify_recipient_with_hash(ctx, key, converted, hash).await })
     }
 
@@ -1930,28 +1780,25 @@ impl MessagePublisher for MessagingService {
                         && !crate::unsubscribe::marketing_sms_window_open(now)
                     {
                         return Err(ApiError::Invalid(
-                            "marketing SMS is only allowed 08:00閳?1:00 Asia/Shanghai".into(),
+                            "marketing SMS is only allowed 08:00-21:00 Asia/Shanghai".into(),
                         ));
                     }
                 }
 
                 // Sync path still resolves up-front so empty audiences fail closed
                 // before a durable campaign row is created.
-                let user_ids = if async_path {
-                    Vec::new()
-                } else {
+                if !async_path {
                     let ids = self.audience.resolve_user_ids(&req.audience).await?;
                     if ids.is_empty() {
-                return Err(ApiError::Invalid("audience resolved to zero users".into()));
-            }
-                    ids
-                };
+                        return Err(ApiError::Invalid("audience resolved to zero users".into()));
+                    }
+                }
 
             let now = unix_now();
             let created_by = ctx.identity.user_id.clone();
                 let initial_status = if async_path { "queued" } else { "sending" };
             let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
-                let mut draft = self
+                let draft = self
                     .campaigns
                     .get_campaign(draft_id)
                     .await
@@ -1963,33 +1810,21 @@ impl MessagePublisher for MessagingService {
                         draft_id, draft.status
                     )));
                 }
-                draft.title = req.title.clone();
-                draft.body = req.body.clone();
-                draft.level = req.level.clone();
-                draft.link = req.link.clone();
-                let (kind, aj) = Self::audience_parts(&req.audience);
-                draft.audience_kind = kind;
-                draft.audience_json = aj;
-                draft.channels_json = json!(channels
-                    .iter()
-                    .map(|c| channel_name(*c))
-                    .collect::<Vec<_>>());
-                draft.category = req
-                    .category
-                    .unwrap_or(MessageCategory::Announce)
-                    .as_str()
-                    .into();
-                    draft.status = initial_status.into();
-                draft.idempotency_key = Some(key.as_str().to_string());
-                    draft.locale = req.locale.unwrap_or_default().as_str().into();
-                    draft.sms_template_key = req.sms_template_key.clone();
-                    draft.sms_params_json = json!(req.sms_params);
-                let id = draft.id.clone();
+                let updated = Self::build_record(
+                    draft.id.clone(),
+                    &req,
+                    RecipientKind::Operator,
+                    Self::audience_parts(&req.audience),
+                    initial_status,
+                    draft.created_by.clone(),
+                    draft.created_at_unix,
+                    Some(key.as_str().to_string()),
+                );
                 self.campaigns
-                    .save_campaign(draft)
+                    .save_campaign(updated)
                     .await
                     .map_err(ApiError::Internal)?;
-                id
+                draft.id
             } else {
                 let id = new_campaign_id();
                 let row = Self::build_record(
@@ -2022,7 +1857,6 @@ impl MessagePublisher for MessagingService {
                 } else {
                     // Sync hosts use the same snapshot/payload path as async fan-out
                     // so SMS mapping and per-recipient opt-out links stay consistent.
-                    let _ = user_ids;
                     self.run_fanout_until_idle(&campaign_id).await?;
                 }
             Ok(campaign_id)
@@ -2034,125 +1868,6 @@ impl MessagePublisher for MessagingService {
                     .idempotency
                     .release(SCOPE_CAMPAIGN, key.as_str())
                     .await;
-            }
-            result
-        })
-    }
-
-    fn preview_member_campaign<'a>(
-        &'a self,
-        _ctx: &'a ModuleContext,
-        req: &'a MemberCampaignRequest,
-    ) -> MsgFuture<'a, CampaignPreview> {
-        Box::pin(async move {
-            if let Some(link) = req.link.as_deref() {
-                validate_in_app_link(link).map_err(ApiError::Invalid)?;
-            }
-            let ids = self.resolve_member_ids(&req.audience).await?;
-            let sample = ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
-            Ok(CampaignPreview {
-                count: ids.len() as u64,
-                sample,
-            })
-        })
-    }
-
-    fn publish_member_campaign<'a>(
-        &'a self,
-        ctx: &'a ModuleContext,
-        key: &'a IdempotencyKey,
-        req: MemberCampaignRequest,
-    ) -> MsgFuture<'a, String> {
-        Box::pin(async move {
-            if let Some(link) = req.link.as_deref() {
-                validate_in_app_link(link).map_err(ApiError::Invalid)?;
-            }
-            let channels = if req.channels.is_empty() {
-                vec![Channel::InApp]
-            } else {
-                req.channels.clone()
-            };
-            let intent = req.category.unwrap_or(MessageCategory::Announce).intent();
-            // Operator-shaped view so the existing channel / template guards apply
-            // unchanged; the audience comes from the member resolver instead.
-            let view = CampaignRequest {
-                title: req.title.clone(),
-                body: req.body.clone(),
-                level: req.level.clone(),
-                link: req.link.clone(),
-                category: req.category,
-                audience: Audience::All,
-                channels: channels.clone(),
-                draft_id: None,
-                locale: req.locale,
-                sms_template_key: req.sms_template_key.clone(),
-                sms_params: req.sms_params.clone(),
-            };
-            self.validate_campaign_sms(&view, &channels, intent).await?;
-            self.validate_campaign_email(&channels, intent).await?;
-            if let Some(policy) = &self.policy {
-                policy
-                    .require_signer_for_marketing(&channels, intent)
-                    .map_err(ApiError::Invalid)?;
-            }
-
-            // Resolve before claiming: an unconfigured/empty member audience is a
-            // capability gap, not a consumed idempotency key.
-            let ids = self.resolve_member_ids(&req.audience).await?;
-            if ids.is_empty() {
-                return Err(ApiError::Invalid(
-                    "audience resolved to zero members".into(),
-                ));
-            }
-
-            let hash = Self::member_campaign_payload_hash(&req);
-            match self
-                .idempotency
-                .claim(SCOPE_CAMPAIGN, key.as_str(), &hash)
-                .await
-                .map_err(ApiError::Internal)?
-            {
-                ClaimOutcome::Replay { subject_id } => return Ok(subject_id),
-                ClaimOutcome::InProgress => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key claim already in progress".into(),
-                    ));
-                }
-                ClaimOutcome::Conflict => {
-                    return Err(ApiError::Conflict(
-                        "Idempotency-Key already used with a different payload".into(),
-                    ));
-                }
-                ClaimOutcome::New => {}
-            }
-
-            let now = unix_now();
-            let id = new_campaign_id();
-            let row = Self::build_record(
-                id.clone(),
-                &view,
-                RecipientKind::Member,
-                Self::member_audience_parts(&req.audience),
-                "queued",
-                ctx.identity.user_id.clone(),
-                now,
-                Some(key.as_str().to_string()),
-            );
-            let result = async {
-                self.campaigns
-                    .save_campaign(row)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                self.run_fanout_until_idle(&id).await?;
-                self.idempotency
-                    .commit(SCOPE_CAMPAIGN, key.as_str(), &id)
-                    .await
-                    .map_err(ApiError::Internal)?;
-                Ok(id.clone())
-            }
-            .await;
-            if result.is_err() {
-                let _ = self.idempotency.release(SCOPE_CAMPAIGN, key.as_str()).await;
             }
             result
         })
@@ -2218,7 +1933,7 @@ impl MessagePublisher for MessagingService {
                 draft.audience_json = audience_json;
                 draft.channels_json = json!(channels
                     .iter()
-                    .map(|c| channel_name(*c))
+                    .map(|c| c.as_str())
                     .collect::<Vec<_>>());
                 self.campaigns
                     .save_campaign(draft)
@@ -2324,7 +2039,7 @@ impl MessagePublisher for MessagingService {
                 // consent before re-sending, including newly resolved addresses.
                 if self
                     .suppressions
-                    .is_suppressed(channel_name(channel), &address)
+                    .is_suppressed(channel.as_str(), &address)
                     .await
                     .map_err(ApiError::Internal)?
                 {
@@ -2352,7 +2067,7 @@ impl MessagePublisher for MessagingService {
                         }
                     },
                 };
-                // Atomic failed/uncertain 閳?pending claim (attempts reset to 0).
+                // Atomic failed/uncertain — pending claim (attempts reset to 0).
                 if !self
                     .campaigns
                     .claim_retryable_delivery(id, &address, unix_now())

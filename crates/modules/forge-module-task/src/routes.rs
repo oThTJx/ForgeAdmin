@@ -5,12 +5,11 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::CurrentUser;
+use forge_auth::{require_permission as require_perm, CurrentUser};
 use forge_jobs::{
     parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobRunListQuery,
     JobRunStatus, ScheduleSpec,
 };
-use forge_kernel::core::permissions_grant;
 use forge_web_axum::{
     record_domain_event, record_job_enqueued, set_jobs_backlog, set_oldest_pending_seconds,
     set_schedule_lag_seconds, RouteCatalog, RouterContribution, WebError, DOMAIN_JOB,
@@ -19,16 +18,6 @@ use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
-
-fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
 
 #[derive(Deserialize)]
 struct EnqueueIn {

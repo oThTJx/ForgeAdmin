@@ -2,7 +2,6 @@
 
 use clap::Parser;
 use forge_mcp::{encode_message, handle_rpc, try_decode_message, FixtureServer, HttpMcpProxy};
-use std::io::{Read, Write};
 use std::process::ExitCode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::runtime::Runtime;
@@ -135,34 +134,4 @@ async fn serve_stdio(server: FixtureServer) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Sync helper for unit tests that prefer blocking IO.
-#[allow(dead_code)]
-fn serve_stdio_blocking(server: FixtureServer, input: &mut dyn Read, output: &mut dyn Write) {
-    let rt = Runtime::new().expect("rt");
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
-    loop {
-        let n = match input.read(&mut tmp) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(_) => break,
-        };
-        buf.extend_from_slice(&tmp[..n]);
-        loop {
-            match try_decode_message(&buf) {
-                Ok(Some((req, consumed))) => {
-                    buf.drain(..consumed);
-                    if let Some(resp) = rt.block_on(handle_rpc(&server, req)) {
-                        let framed = encode_message(&resp);
-                        let _ = output.write_all(&framed);
-                        let _ = output.flush();
-                    }
-                }
-                Ok(None) => break,
-                Err(_) => return,
-            }
-        }
-    }
 }

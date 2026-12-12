@@ -129,7 +129,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn hex_decode(raw: &str) -> Result<Vec<u8>, ()> {
-    if raw.len() % 2 != 0 {
+    if !raw.len().is_multiple_of(2) {
         return Err(());
     }
     (0..raw.len())
@@ -321,14 +321,6 @@ impl MessagingPolicy {
         Ok(())
     }
 
-    /// Deprecated name — prefer [`Self::require_signer_for_marketing`].
-    pub fn require_signer_for_marketing_email(
-        &self,
-        channels: &[Channel],
-        intent: MessageIntent,
-    ) -> Result<(), String> {
-        self.require_signer_for_marketing(channels, intent)
-    }
 }
 
 /// Marketing SMS may only send 08:00–21:00 Asia/Shanghai (UTC+8, no DST).

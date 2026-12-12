@@ -7,6 +7,7 @@
 use crate::policy_store::UploadPolicyStore;
 use crate::EffectiveUploadPolicy;
 use crate::FileFormat;
+use forge_contracts::storage::ObjectBackendRef;
 use forge_storage::ObjectStoreRegistry;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -35,6 +36,15 @@ pub struct FileRecord {
     pub image_pixels: Option<u64>,
     pub tenant_id: String,
     pub deleted_at_unix: Option<u64>,
+}
+
+impl FileRecord {
+    pub fn backend(&self) -> ObjectBackendRef {
+        ObjectBackendRef {
+            provider: self.storage_provider.clone(),
+            fingerprint: self.storage_fingerprint.clone(),
+        }
+    }
 }
 
 /// How bytes reach object storage for an upload intent.
@@ -80,6 +90,15 @@ pub struct FileUploadIntent {
     pub uploaded_at_unix: Option<u64>,
 }
 
+impl FileUploadIntent {
+    pub fn backend(&self) -> ObjectBackendRef {
+        ObjectBackendRef {
+            provider: self.storage_provider.clone(),
+            fingerprint: self.storage_fingerprint.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FileListQuery {
     pub tenant_id: Option<String>,
@@ -100,6 +119,7 @@ pub struct FilePage {
 pub enum CompleteOutcome {
     Completed,
     AlreadyCompleted,
+    QuotaExceeded { used: u64, size: u64, quota: u64 },
 }
 
 pub type FileResult<T> = Result<T, String>;
@@ -110,7 +130,7 @@ pub trait FileStore: Send + Sync {
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()>;
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>>;
     fn delete(&self, id: String) -> FileFuture<'_, ()>;
-    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()>;
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, bool>;
     fn list_deleted_before(
         &self,
         before_unix: u64,
@@ -352,16 +372,18 @@ impl FileStore for MemoryFileStore {
         })
     }
 
-    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, ()> {
+    fn mark_deleted(&self, id: String, deleted_at_unix: u64) -> FileFuture<'_, bool> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            let row = guard
+            let Some(row) = guard
                 .files
                 .iter_mut()
                 .find(|row| row.id == id)
-                .ok_or_else(|| format!("file not found: {id}"))?;
+            else {
+                return Ok(false);
+            };
             row.deleted_at_unix = Some(deleted_at_unix);
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -542,10 +564,11 @@ impl FileStore for MemoryFileStore {
                         .map(|file| file.size)
                         .sum::<u64>();
                     if used.saturating_add(record.size) > quota_bytes_per_owner {
-                        return Err(format!(
-                            "storage quota exceeded ({}+{} > {quota_bytes_per_owner})",
-                            used, record.size
-                        ));
+                        return Ok(CompleteOutcome::QuotaExceeded {
+                            used,
+                            size: record.size,
+                            quota: quota_bytes_per_owner,
+                        });
                     }
                 }
             }

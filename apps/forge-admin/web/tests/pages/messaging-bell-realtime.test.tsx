@@ -30,7 +30,7 @@ vi.mock("@/ui/compact", () => ({
   useCompactLayout: () => ({ compact: false }),
 }));
 
-describe("NotificationBell gap catch-up", () => {
+describe("NotificationBell realtime refresh", () => {
   beforeAll(async () => {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
@@ -51,25 +51,9 @@ describe("NotificationBell gap catch-up", () => {
 
   beforeEach(() => {
     sockets.length = 0;
-    messagingInbox.mockReset().mockImplementation(async (query: { afterSeq?: number } = {}) => {
-      if (query.afterSeq != null) {
-        return {
-          data: [
-            {
-              id: "n2",
-              title: "Caught up",
-              body: "after gap",
-              seq: query.afterSeq + 1,
-              created_at_unix: 2,
-            },
-          ],
-          unread: 1,
-        };
-      }
-      return {
-        data: [{ id: "n1", title: "First", body: "body", seq: 4, created_at_unix: 1 }],
-        unread: 1,
-      };
+    messagingInbox.mockReset().mockResolvedValue({
+      data: [{ id: "n1", title: "First", body: "body", seq: 4, created_at_unix: 1 }],
+      unread: 1,
     });
     vi.stubGlobal(
       "WebSocket",
@@ -90,7 +74,7 @@ describe("NotificationBell gap catch-up", () => {
     vi.unstubAllGlobals();
   });
 
-  it("refetches with after_seq after a realtime gap frame", async () => {
+  it("refetches the inbox after a realtime gap frame", async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <I18nextProvider i18n={i18n}>
@@ -105,16 +89,13 @@ describe("NotificationBell gap catch-up", () => {
 
     await waitFor(() => expect(messagingInbox).toHaveBeenCalled());
     await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    const callsBeforeGap = messagingInbox.mock.calls.length;
     sockets[0]!.onmessage?.({
       data: JSON.stringify({ type: "realtime.gap", after_seq: 4 }),
     });
 
     await waitFor(() =>
-      expect(
-        messagingInbox.mock.calls.some(
-          (call) => (call[0] as { afterSeq?: number } | undefined)?.afterSeq === 4,
-        ),
-      ).toBe(true),
+      expect(messagingInbox.mock.calls.length).toBeGreaterThan(callsBeforeGap),
     );
   });
 });

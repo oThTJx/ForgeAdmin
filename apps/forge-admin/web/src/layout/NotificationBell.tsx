@@ -1,13 +1,15 @@
 import { BellOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/core/query/keys";
+import { queryPolicy } from "@/core/query/policies";
 import { timeAgo } from "@/core/platform/format";
 import { type NotificationRow } from "@/core/platform/types";
 import { App, Badge, Button, Drawer, Popover, Tag, Typography } from "antd";
 import { AdminState } from "@/ui/AdminState";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/runtime/forge-client";
+import { useMessagingUnreadCount } from "@/runtime/use-messaging-unread";
 import { useTabs } from "@/runtime/tab-context";
 import { useCompactLayout } from "@/ui/compact";
 
@@ -17,18 +19,12 @@ const LEVEL_COLOR: Record<string, string> = {
   info: "blue",
 };
 
+const INBOX_LIMIT = 8;
+
 function realtimeWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
   const host = window.location.host;
   return `${proto}://${host}/realtime/ws`;
-}
-
-function maxSeq(rows: NotificationRow[]): number {
-  let max = 0;
-  for (const row of rows) {
-    if (typeof row.seq === "number" && row.seq > max) max = row.seq;
-  }
-  return max;
 }
 
 export function NotificationBell() {
@@ -37,114 +33,57 @@ export function NotificationBell() {
   const { openTab } = useTabs();
   const { compact } = useCompactLayout();
   const queryClient = useQueryClient();
-  const [rows, setRows] = useState<NotificationRow[]>([]);
-  const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const lastSeqRef = useRef(0);
 
-  const applyInbox = useCallback(
-    (body: { data?: NotificationRow[]; unread?: number }, mode: "replace" | "merge") => {
-      const incoming = body.data ?? [];
-      setRows((prev) => {
-        if (mode === "replace") return incoming;
-        const byId = new Map(prev.map((row) => [row.id, row]));
-        for (const row of incoming) byId.set(row.id, row);
-        return Array.from(byId.values()).sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0)).slice(0, 8);
-      });
-      if (typeof body.unread === "number") setUnread(body.unread);
-      const tip = maxSeq(incoming);
-      if (tip > lastSeqRef.current) lastSeqRef.current = tip;
-      void queryClient.invalidateQueries({
-        queryKey: adminQueryKeys.messaging.unreadCount(),
-      });
-    },
-    [queryClient],
-  );
+  const inboxQuery = useQuery({
+    queryKey: adminQueryKeys.messaging.inbox(INBOX_LIMIT),
+    queryFn: () => adminApi.messagingInbox({ limit: INBOX_LIMIT }),
+    ...queryPolicy.live,
+    refetchInterval: 60_000,
+  });
+  const rows = inboxQuery.data?.data ?? [];
+  const { data: unread = 0 } = useMessagingUnreadCount();
 
-  const load = useCallback(async () => {
-    try {
-      const body = await adminApi.messagingInbox({ limit: 8 });
-      applyInbox(body, "replace");
-    } catch {
-      /* the bell must never break the shell */
-    }
-  }, [applyInbox]);
-
-  const catchUpAfterGap = useCallback(
-    async (afterSeq: number) => {
-      try {
-        const body = await adminApi.messagingInbox({
-          afterSeq,
-          limit: 50,
-        });
-        applyInbox(body, "merge");
-      } catch {
-        await load();
-      }
-    },
-    [applyInbox, load],
-  );
+  const refreshInbox = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: adminQueryKeys.messaging.inbox(INBOX_LIMIT),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: adminQueryKeys.messaging.unreadCount(),
+    });
+    window.dispatchEvent(new Event("forge:messaging"));
+  }, [queryClient]);
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 60_000);
-
     let closed = false;
     let retry: number | undefined;
+    let socket: WebSocket | null = null;
     const connect = () => {
       if (closed) return;
       try {
         const ws = new WebSocket(realtimeWsUrl());
-        wsRef.current = ws;
-        ws.onmessage = (event) => {
-          let frame: { type?: string; after_seq?: number } | null = null;
-          try {
-            frame = JSON.parse(String(event.data)) as {
-              type?: string;
-              after_seq?: number;
-            };
-          } catch {
-            frame = null;
-          }
-          if (frame?.type === "realtime.gap") {
-            const after =
-              typeof frame.after_seq === "number"
-                ? frame.after_seq
-                : lastSeqRef.current;
-            void catchUpAfterGap(after);
-            window.dispatchEvent(new Event("forge:messaging"));
-            return;
-          }
-          void load();
-          window.dispatchEvent(new Event("forge:messaging"));
-        };
+        socket = ws;
+        ws.onmessage = () => refreshInbox();
         ws.onclose = () => {
-          wsRef.current = null;
-          if (!closed) {
-            retry = window.setTimeout(connect, 15_000);
-          }
+          if (!closed) retry = window.setTimeout(connect, 15_000);
         };
-        ws.onerror = () => {
-          ws.close();
-        };
+        ws.onerror = () => ws.close();
       } catch {
-        /* fall back to poll */
+        /* fall back to the query's refetch interval */
       }
     };
     connect();
 
     return () => {
       closed = true;
-      window.clearInterval(timer);
       if (retry) window.clearTimeout(retry);
-      wsRef.current?.close();
+      socket?.close();
     };
-  }, [catchUpAfterGap, load]);
+  }, [refreshInbox]);
 
   const openPanel = (next: boolean) => {
     setOpen(next);
-    if (next) void load();
+    if (next) void inboxQuery.refetch();
   };
 
   const openItem = async (row: NotificationRow) => {
@@ -154,7 +93,7 @@ export function NotificationBell() {
       } catch {
         /* reconcile on refresh */
       }
-      void load();
+      refreshInbox();
     }
     if (row.link) {
       setOpen(false);
@@ -167,7 +106,7 @@ export function NotificationBell() {
       await adminApi.markAllMessagingInboxRead();
       message.success(t("notifications.markAllRead"));
     } finally {
-      void load();
+      refreshInbox();
     }
   };
 

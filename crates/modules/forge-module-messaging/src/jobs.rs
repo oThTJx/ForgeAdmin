@@ -3,7 +3,7 @@
 use crate::idempotency::{IdempotencyStore, JOB_IDEMPOTENCY_GC};
 use crate::publisher::MessagingService;
 use forge_jobs::{JobDefinition, JobHandler, JobInvokeContext};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -159,9 +159,4 @@ impl JobHandler for IdempotencyGcJob {
             Ok(json!({ "purged": purged, "cutoff": cutoff }))
         })
     }
-}
-
-#[allow(dead_code)]
-fn _touch_value() -> Value {
-    json!({})
 }

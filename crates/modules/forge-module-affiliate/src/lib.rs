@@ -16,7 +16,6 @@ use forge_admin_runtime::{
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_data::Executor;
-use forge_kernel::core::ModuleId;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -343,9 +342,4 @@ impl ContributedModule for DuplicateCpsModule {
             ..ModuleContributions::default()
         })
     }
-}
-
-#[allow(dead_code)]
-fn _module_id_typecheck() -> ModuleId {
-    ModuleId::new(MODULE_ID)
 }

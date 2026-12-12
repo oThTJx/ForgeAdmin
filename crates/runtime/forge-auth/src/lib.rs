@@ -73,7 +73,9 @@ pub use webauthn::{
 };
 
 #[cfg(feature = "web")]
-pub use extract::{memory_auth, BearerToken, CurrentUser, DefaultAuthService};
+pub use extract::{
+    has_permission, memory_auth, require_permission, BearerToken, CurrentUser, DefaultAuthService,
+};
 
 #[cfg(feature = "web")]
 pub use member::{

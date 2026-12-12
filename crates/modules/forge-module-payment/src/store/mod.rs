@@ -47,14 +47,6 @@ pub enum CreateAttemptResult {
     Existing(PaymentAttemptRecord),
 }
 
-impl CreateAttemptResult {
-    pub fn into_attempt(self) -> PaymentAttemptRecord {
-        match self {
-            Self::Created(attempt) | Self::Existing(attempt) => attempt,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreateNotificationResult {
     Created(PaymentNotificationRecord),
@@ -82,10 +74,6 @@ pub trait PaymentStore: Send + Sync {
         method_id: &PaymentMethodId,
     ) -> Result<Option<PaymentMethodRecord>, String>;
     async fn list_methods(&self, tenant_id: &str) -> Result<Vec<PaymentMethodRecord>, String>;
-    async fn get_binding_by_public_id(
-        &self,
-        public_id: &str,
-    ) -> Result<Option<PaymentBindingRecord>, String>;
     async fn get_binding(
         &self,
         tenant_id: &str,
@@ -181,11 +169,6 @@ pub trait PaymentStore: Send + Sync {
         &self,
         notification: PaymentNotificationRecord,
     ) -> Result<CreateNotificationResult, String>;
-    async fn get_notification(
-        &self,
-        binding_id: &PaymentBindingId,
-        provider_event_id: &str,
-    ) -> Result<Option<PaymentNotificationRecord>, String>;
     async fn get_notification_by_id(
         &self,
         tenant_id: &str,
@@ -235,22 +218,12 @@ pub trait PaymentStore: Send + Sync {
         cutoff_unix: u64,
         limit: u64,
     ) -> Result<Vec<PaymentRefundRecord>, String>;
-    async fn update_refund(
-        &self,
-        refund: PaymentRefundRecord,
-        expected_status: PaymentRefundStatus,
-    ) -> Result<PaymentRefundRecord, String>;
     async fn apply_refund_result(
         &self,
         refund: PaymentRefundRecord,
         expected_status: PaymentRefundStatus,
         enqueue_event: Option<EventEnvelope>,
     ) -> Result<PaymentRefundRecord, String>;
-
-    /// Durable outbox append for transactional job enqueue (Plan C).
-    /// Prefer folding into `finish_attempt_submission` / `apply_refund_result`
-    /// when the producer already holds a business write.
-    async fn append_outbox(&self, event: EventEnvelope) -> Result<(), String>;
 
     async fn payment_health(&self, tenant_id: &str, now_unix: u64)
         -> Result<PaymentHealth, String>;

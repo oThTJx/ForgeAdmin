@@ -17,7 +17,7 @@ use forge_assistant::{
 };
 use forge_auth::CurrentUser;
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
-use forge_kernel::core::permissions_grant;
+use forge_auth::has_permission;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use futures_util::stream::unfold;
 use http::Method;
@@ -83,10 +83,7 @@ pub struct ReconcileBody {
 }
 
 fn require_chat(user: &CurrentUser) -> Result<(), WebError> {
-    if permissions_grant(
-        user.user.permissions.iter().map(String::as_str),
-        PERMISSION_CHAT,
-    ) {
+    if has_permission(user, PERMISSION_CHAT) {
         Ok(())
     } else {
         Err(WebError::Forbidden("assistant.chat required".into()))
@@ -94,10 +91,7 @@ fn require_chat(user: &CurrentUser) -> Result<(), WebError> {
 }
 
 fn require_review(user: &CurrentUser) -> Result<(), WebError> {
-    if permissions_grant(
-        user.user.permissions.iter().map(String::as_str),
-        PERMISSION_APPROVAL_REVIEW,
-    ) {
+    if has_permission(user, PERMISSION_APPROVAL_REVIEW) {
         Ok(())
     } else {
         Err(WebError::Forbidden(format!(
@@ -581,7 +575,7 @@ const SSE_TIMEOUT_POLLS: u32 = 4_500;
 fn idle_action(idle_polls: u32) -> IdleAction {
     if idle_polls >= SSE_TIMEOUT_POLLS {
         IdleAction::Timeout
-    } else if idle_polls > 0 && idle_polls % SSE_PING_POLLS == 0 {
+    } else if idle_polls > 0 && idle_polls.is_multiple_of(SSE_PING_POLLS) {
         IdleAction::Ping
     } else {
         IdleAction::None
@@ -709,12 +703,12 @@ pub async fn list_events(
                             Some((
                                 Ok(Event::default()
                                     .event("error")
-                                    .data(r#"{"code":"stream_timeout"}"#.to_string())),
+                                    .data(r#"{"code":"stream_timeout"}"#)),
                                 st,
                             ))
                         }
                         IdleAction::Ping => Some((
-                            Ok(Event::default().event("ping").data("{}".to_string())),
+                            Ok(Event::default().event("ping").data("{}")),
                             st,
                         )),
                         IdleAction::None => {

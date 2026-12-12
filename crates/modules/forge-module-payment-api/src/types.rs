@@ -327,17 +327,10 @@ pub struct PaymentPrincipal {
     pub payer_id: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PayerCredential<'a> {
-    pub bearer_token: &'a str,
-}
-
-pub trait PaymentPayerAuth: Send + Sync {
-    fn require_payer<'a>(
-        &'a self,
-        credential: PayerCredential<'a>,
-    ) -> PaymentFuture<'a, PaymentPrincipal>;
-
+/// Resolves provider-specific payer identity (for example a WeChat openid).
+pub trait PaymentPayerLink: Send + Sync {
+    /// Provider subject linked to a payer (for JSAPI / Mini Program scenes).
+    /// Unlinked payers return `None`, which the service surfaces as a request error.
     fn provider_subject<'a>(
         &'a self,
         _principal: &'a PaymentPrincipal,

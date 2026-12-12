@@ -211,12 +211,13 @@ pub fn validate_template(template: &MessageTemplate) -> Result<(), ApiError> {
             "html_body requires a non-empty text_body".into(),
         ));
     }
-    if template.intent.is_marketing() && template.channel == Channel::Email {
-        if !template.variables.iter().any(|v| v == "unsubscribe_url") {
-            return Err(ApiError::Invalid(
-                "marketing email templates require unsubscribe_url variable".into(),
-            ));
-        }
+    if template.intent.is_marketing()
+        && template.channel == Channel::Email
+        && !template.variables.iter().any(|v| v == "unsubscribe_url")
+    {
+        return Err(ApiError::Invalid(
+            "marketing email templates require unsubscribe_url variable".into(),
+        ));
     }
     if template.intent.is_marketing() && template.channel == Channel::Sms {
         let Some(mapping) = template.sms_mapping.as_ref() else {

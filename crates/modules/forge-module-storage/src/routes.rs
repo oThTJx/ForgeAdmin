@@ -8,7 +8,7 @@ use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
 use crate::store::{
-    FileRecord, FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase,
+    FileRecord, StorageState, UploadDelivery, UploadIntentPhase,
 };
 use crate::FileFormat;
 use axum::body::Body;
@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{
-    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError,
+    ObjectByteStream, ObjectKey, ObjectStoreError,
 };
 use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
@@ -35,19 +35,7 @@ use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
 
-fn upload_lease_until(expires_at_unix: u64, _now_unix: u64) -> u64 {
-    expires_at_unix
-}
-
-pub(crate) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-    {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("missing permission".into()))
-    }
-}
+pub(crate) use forge_auth::require_permission as require_perm;
 
 fn can_access(user: &CurrentUser, rec: &FileRecord) -> bool {
     permissions_grant(
@@ -79,21 +67,6 @@ pub(crate) fn tenant_scope(
         return Ok(None);
     }
     tenant_attr(user, tenant_scoped)
-}
-
-fn backend_ref(provider: &str, fingerprint: &str) -> ObjectBackendRef {
-    ObjectBackendRef {
-        provider: provider.to_string(),
-        fingerprint: fingerprint.to_string(),
-    }
-}
-
-fn record_backend(record: &FileRecord) -> ObjectBackendRef {
-    backend_ref(&record.storage_provider, &record.storage_fingerprint)
-}
-
-fn intent_backend(intent: &FileUploadIntent) -> ObjectBackendRef {
-    backend_ref(&intent.storage_provider, &intent.storage_fingerprint)
 }
 
 fn map_object_err(err: ObjectStoreError) -> WebError {
@@ -157,29 +130,6 @@ fn request_body_stream(body: Body) -> ObjectByteStream {
             chunk.map_err(|error| ObjectStoreError::Invalid(format!("upload body: {error}")))
         })
         .boxed()
-}
-
-async fn enforce_quota(
-    state: &StorageState,
-    tenant_id: &str,
-    owner_id: &str,
-    additional_bytes: u64,
-    quota: u64,
-) -> Result<(), WebError> {
-    if quota == 0 {
-        return Ok(());
-    }
-    let used = state
-        .store()
-        .owner_usage_bytes(Some(tenant_id.to_string()), owner_id.to_string())
-        .await
-        .map_err(WebError::Internal)?;
-    if used.saturating_add(additional_bytes) > quota {
-        return Err(WebError::PayloadTooLarge(format!(
-            "storage quota exceeded ({used}+{additional_bytes} > {quota} bytes)"
-        )));
-    }
-    Ok(())
 }
 
 async fn default_upload_policy(state: &StorageState) -> Result<EffectiveUploadPolicy, WebError> {
@@ -408,16 +358,13 @@ async fn complete_upload(
     let key = ObjectKey::new(intent.object_key.clone()).map_err(map_object_err)?;
     let objects = state
         .registry()
-        .resolve(&intent_backend(&intent))
+        .resolve(&intent.backend())
         .map_err(map_object_err)?;
     let head = match objects.head(&key).await {
         Ok(metadata) => metadata,
         Err(error) => return Err(map_object_err(error)),
     };
-    if head.size > intent.policy.max_file_bytes
-        || head.size > intent.expected_size
-        || head.size != intent.expected_size
-    {
+    if head.size != intent.expected_size {
         let _ = objects.delete(&key).await;
         return Err(WebError::BadRequest("uploaded object size mismatch".into()));
     }
@@ -460,21 +407,6 @@ async fn complete_upload(
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
-    if let Err(error) = enforce_quota(
-        state,
-        &intent.tenant_id,
-        &user.user.id,
-        inspected.size,
-        intent.policy.quota_bytes_per_owner,
-    )
-    .await
-    {
-        if matches!(error, WebError::PayloadTooLarge(_)) {
-            let _ = objects.delete(&key).await;
-        }
-        return Err(error);
-    }
-
     let record = FileRecord {
         id: Uuid::new_v4().to_string(),
         name: intent.filename.clone(),
@@ -531,14 +463,13 @@ async fn complete_upload(
                 "completed upload intent has no file record".into(),
             ));
         }
-        Err(error) => {
-            if error.to_lowercase().contains("quota") {
-                let _ = objects.delete(&key).await;
-                return Err(WebError::PayloadTooLarge(error));
-            }
+        Ok(crate::store::CompleteOutcome::QuotaExceeded { used, size, quota }) => {
             let _ = objects.delete(&key).await;
-            return Err(WebError::Internal(error));
+            return Err(WebError::PayloadTooLarge(format!(
+                "storage quota exceeded ({used}+{size} > {quota} bytes)"
+            )));
         }
+        Err(error) => return Err(WebError::Internal(error)),
     }
     append_audit(
         &*audit,
@@ -611,15 +542,15 @@ async fn local_upload_proxy(
     let key = ObjectKey::new(intent.object_key.clone()).map_err(map_object_err)?;
     let objects = state
         .registry()
-        .resolve(&intent_backend(&intent))
+        .resolve(&intent.backend())
         .map_err(map_object_err)?;
     let now = forge_auth::unix_now();
-    let lease_until = upload_lease_until(intent.expires_at_unix, now);
+    let lease_until = intent.expires_at_unix;
     let intent = state
         .store()
         .claim_upload_intent(claims.intent_id.clone(), now, lease_until)
         .await
-        .map_err(|error| WebError::Conflict(error))?;
+        .map_err(WebError::Conflict)?;
     if let Err(error) = objects
         .put_stream(
             key.clone(),
@@ -707,7 +638,7 @@ async fn download_file(
     let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
     let objects = state
         .registry()
-        .resolve(&record_backend(&record))
+        .resolve(&record.backend())
         .map_err(map_object_err)?;
 
     match range {
@@ -773,12 +704,10 @@ async fn delete_file(
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
     let now = forge_auth::unix_now();
-    if let Err(error) = state.store().mark_deleted(id.clone(), now).await {
-        let lower = error.to_lowercase();
-        if lower.contains("not found") {
-            return Err(WebError::NotFound);
-        }
-        return Err(WebError::Internal(error));
+    match state.store().mark_deleted(id.clone(), now).await {
+        Ok(true) => {}
+        Ok(false) => return Err(WebError::NotFound),
+        Err(error) => return Err(WebError::Internal(error)),
     }
     append_audit(
         &**audit,
@@ -840,17 +769,6 @@ impl axum::extract::FromRef<StorageHttpState> for SharedStorage {
 impl axum::extract::FromRef<StorageHttpState> for SharedAudit {
     fn from_ref(state: &StorageHttpState) -> Self {
         state.audit.clone()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::upload_lease_until;
-
-    #[test]
-    fn upload_lease_covers_the_full_intent_lifetime() {
-        assert_eq!(upload_lease_until(900, 100), 900);
-        assert_eq!(upload_lease_until(900, 950), 900);
     }
 }
 

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveUploadTarget } from "../../src/modules/infra/integrations/model";
 import {
-  describeUploadFailure,
   formatApiError,
   formatUploadFailureMessage,
   sha256Hex,
@@ -40,22 +39,28 @@ describe("storage upload helpers", () => {
     });
   });
 
-  it("maps network failures to the CORS hint for direct uploads", () => {
-    expect(describeUploadFailure("direct", { status: 0, aborted: false })).toBe(
-      "files.uploadCorsHint",
-    );
-    expect(
-      describeUploadFailure("api_proxy", { status: 0, aborted: false }),
-    ).toBe("files.uploadFailed");
-    expect(describeUploadFailure("direct", { status: 403, aborted: false })).toBe(
-      "files.uploadFailed",
-    );
-    expect(describeUploadFailure("direct", { status: 0, aborted: true })).toBe(
-      "files.uploadCancelled",
-    );
-  });
-
   it("surfaces status and server body for non-2xx uploads", () => {
+    expect(
+      formatUploadFailureMessage(
+        "direct",
+        { status: 0, aborted: false },
+        (key) => key,
+      ),
+    ).toBe("files.uploadCorsHint");
+    expect(
+      formatUploadFailureMessage(
+        "api_proxy",
+        { status: 0, aborted: false },
+        (key) => key,
+      ),
+    ).toBe("files.uploadFailed");
+    expect(
+      formatUploadFailureMessage(
+        "direct",
+        { status: 0, aborted: true },
+        (key) => key,
+      ),
+    ).toBe("files.uploadCancelled");
     expect(
       formatUploadFailureMessage(
         "direct",

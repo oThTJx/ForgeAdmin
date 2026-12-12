@@ -21,20 +21,8 @@ pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn Contr
     let slots = host.require_messaging()?;
     let exec = host.require_executor()?;
     forge_module_messaging::build(
-        slots.audience.clone(),
-        slots.inbox.clone(),
-        slots.campaigns.clone(),
-        slots.recipients.clone(),
-        slots.suppressions.clone(),
-        slots.hub.clone(),
-        slots.email.clone(),
-        slots.sms.clone(),
-        slots.job_queue.clone(),
+        slots.publisher.clone(),
         slots.idempotency.clone(),
-        slots.snapshot.clone(),
-        slots.templates.clone(),
-        slots.template_store.clone(),
-        slots.policy.clone(),
         exec,
     )
 }

@@ -920,7 +920,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 let active_run_status = t.active_run_id.as_ref().and_then(|run_id| {
                     g.runs
                         .get(run_id)
-                        .map(|(_, state, _, _, _)| state.status.clone())
+                        .map(|(_, state, _, _, _)| state.status)
                 });
                 out.push(AssistantThreadSummary {
                     conversation_id: t.conversation_id,

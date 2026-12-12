@@ -8,7 +8,7 @@ mod model;
 mod rate_limit;
 mod reconcile;
 mod recovery;
-mod routes_member;
+mod routes_http;
 mod schema;
 mod service;
 mod store;
@@ -41,9 +41,10 @@ pub use rate_limit::PgPaymentRateLimiter;
 pub use rate_limit::{MemoryPaymentRateLimiter, PaymentRateLimiter, PaymentRateLimits};
 pub use reconcile::{PaymentReconciler, ReconcileResult};
 pub use recovery::{PaymentRecovery, RecoveryReport};
-pub use routes_member::{
-    public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
-    PaymentPublicState,
+pub use routes_http::{
+    member_route_catalog as payment_member_route_catalog,
+    member_routes as payment_member_routes, public_route_catalog as payment_public_route_catalog,
+    public_routes as payment_public_routes, PaymentHttpState,
 };
 pub use schema::payment_migration_fragments;
 pub use service::{
@@ -68,7 +69,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_payment_api::{
-    PaymentOperatorService, PaymentPayerAuth, PaymentService, SettlementSinkRegistry,
+    PaymentOperatorService, PaymentPayerLink, PaymentService, SettlementSinkRegistry,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -87,9 +88,10 @@ pub struct PaymentModuleRuntime {
     pub service: Arc<dyn PaymentService>,
     pub operator: Arc<dyn PaymentOperatorService>,
     pub webhooks: Arc<PaymentWebhookService>,
-    pub payer_auth: Arc<dyn PaymentPayerAuth>,
+    pub payer_link: Arc<dyn PaymentPayerLink>,
     pub sinks: Arc<SettlementSinkRegistry>,
     pub audit: SharedAudit,
+    pub tenant_scoped: bool,
 }
 
 #[derive(Clone)]
@@ -266,7 +268,10 @@ impl Module for PaymentModule {
 
 impl ContributedModule for PaymentModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let _ = &self.runtime;
+        let http_state = routes_http::PaymentHttpState {
+            service: self.runtime.service.clone(),
+            webhooks: self.runtime.webhooks.clone(),
+        };
         let mut jobs = JobHandlerContribution::single(
             PaymentSettlementJob::definition(),
             Arc::new(PaymentSettlementJob::new(self.runtime.sinks.clone())),
@@ -293,11 +298,8 @@ impl ContributedModule for PaymentModule {
             jobs,
             capabilities: vec![capabilities::contribution(&self.runtime)
                 .map_err(|error| forge_kernel::module::ModuleError::Message(error.to_string()))?],
-            public_routes: routes_member::public_routes(PaymentPublicState {
-                service: self.runtime.service.clone(),
-                webhooks: self.runtime.webhooks.clone(),
-                payer_auth: self.runtime.payer_auth.clone(),
-            }),
+            public_routes: routes_http::public_routes(http_state.clone()),
+            member_routes: routes_http::member_routes(http_state),
             protected_routes: payment_admin_routes(PaymentAdminState {
                 store: self.runtime.store.clone(),
                 runtime: self.runtime.runtime.clone(),
@@ -307,6 +309,7 @@ impl ContributedModule for PaymentModule {
                 operator: self.runtime.operator.clone(),
                 audit: self.runtime.audit.clone(),
                 clock: Arc::new(crate::SystemPaymentClock),
+                tenant_scoped: self.runtime.tenant_scoped,
             }),
             ..ModuleContributions::default()
         })

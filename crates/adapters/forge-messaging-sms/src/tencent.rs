@@ -343,7 +343,6 @@ struct TencentError {
     #[serde(rename = "Code")]
     code: String,
     #[serde(rename = "Message", default)]
-    #[allow(dead_code)]
     message: String,
 }
 

@@ -79,7 +79,7 @@ impl PaymentReconciler {
                     "the payment method no longer exists in the active configuration".into(),
                 )
             })?;
-        validate_attempt_identity(&attempt, &method)?;
+        crate::service::validate_attempt_runtime_identity(&attempt, &method)?;
 
         let now = self.clock.now_unix();
         let provider = match method
@@ -279,7 +279,7 @@ impl PaymentReconciler {
                     "the payment method no longer exists in the active configuration".into(),
                 )
             })?;
-        validate_attempt_identity(&attempt, &method)?;
+        crate::service::validate_attempt_runtime_identity(&attempt, &method)?;
         let result = method
             .adapter
             .query_refund(
@@ -333,25 +333,6 @@ impl PaymentReconciler {
                 "payment state changed while reconciliation was in flight".into(),
             ))
         }
-    }
-}
-
-fn validate_attempt_identity(
-    attempt: &crate::PaymentAttemptRecord,
-    method: &PaymentMethodRuntime,
-) -> Result<(), PaymentError> {
-    let identity_matches = method.method.tenant_id == attempt.tenant_id
-        && method.binding.id == attempt.binding_id
-        && method.method.provider == attempt.provider
-        && method.method.scene == attempt.scene
-        && method.context.application.id.as_str() == attempt.application_id
-        && method.context.merchant.id.as_str() == attempt.merchant_credential_id;
-    if identity_matches {
-        Ok(())
-    } else {
-        Err(PaymentError::Conflict(
-            "active payment method no longer matches the attempt configuration identity".into(),
-        ))
     }
 }
 

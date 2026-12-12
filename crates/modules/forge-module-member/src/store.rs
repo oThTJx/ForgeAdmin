@@ -536,37 +536,3 @@ impl WeChatLogin for DevWeChatLogin {
 }
 
 pub type SharedWeChatLogin = Arc<dyn WeChatLogin>;
-
-/// Fallback SMS transport that only logs (used when host forgets to bind).
-/// Log-only SMS transport for local/dev hosts.
-#[allow(dead_code)]
-pub struct LogMemberSms;
-
-impl forge_module_messaging_api::SmsTransport for LogMemberSms {
-    fn sender(&self) -> forge_module_messaging_api::SenderInfo {
-        forge_module_messaging_api::SenderInfo::unavailable("log", "SMS is not configured")
-    }
-
-    fn send_message<'a>(
-        &'a self,
-        message: &'a forge_module_messaging_api::SmsMessage,
-    ) -> forge_module_messaging_api::SendFuture<'a, forge_module_messaging_api::DeliveryReceipt>
-    {
-        Box::pin(async move {
-            let tail: String = message
-                .to
-                .chars()
-                .filter(|c| c.is_ascii_digit())
-                .collect::<String>()
-                .chars()
-                .rev()
-                .take(4)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            tracing::info!(target: "forge.member.sms", tail = %tail, "member sms (log transport)");
-            Ok(forge_module_messaging_api::DeliveryReceipt::accepted(None))
-        })
-    }
-}

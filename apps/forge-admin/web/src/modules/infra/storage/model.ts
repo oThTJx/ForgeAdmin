@@ -54,16 +54,16 @@ export function validateCandidateFile(
   file: Pick<File, "name" | "size">,
   policy: Pick<EffectiveUploadPolicy, "max_file_bytes" | "allowed_formats">,
   formats: StorageFormat[],
-): string | null {
+): "format" | "size" | null {
   const format = formatForFilename(formats, file.name);
   if (!format) {
-    return "unsupported format";
+    return "format";
   }
   if (!policy.allowed_formats.map(String).includes(String(format.id))) {
-    return "unsupported format";
+    return "format";
   }
   if (file.size > policy.max_file_bytes) {
-    return "file too large";
+    return "size";
   }
   return null;
 }

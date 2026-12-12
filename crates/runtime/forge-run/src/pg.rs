@@ -2,7 +2,6 @@
 //!
 //! `PgRunStore` requires feature `postgres`. `SCHEMA_SQL` is always available.
 
-use forge_contracts::run::RunError;
 
 /// SQL applied on ensure / host migrate when `agent-run` is enabled.
 pub const SCHEMA_SQL: &str = r#"
@@ -374,7 +373,3 @@ mod store {
 
 #[cfg(feature = "postgres")]
 pub use store::PgRunStore;
-
-/// Helper for hosts that only need the error type when postgres is off.
-#[allow(dead_code)]
-pub type SchemaError = RunError;

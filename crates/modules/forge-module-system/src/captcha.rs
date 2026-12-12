@@ -281,12 +281,6 @@ fn paint_scene(rng: &mut impl rand::Rng) -> image::ImageBuffer<image::Rgba<u8>, 
     bg
 }
 
-/// Backward-compatible helper used by older tests: returns `(code, background_png)`.
-pub fn new_challenge() -> Option<(String, String)> {
-    let c = new_slider_challenge()?;
-    Some((c.answer_x.to_string(), c.background_base64))
-}
-
 fn encode_png(
     img: &image::ImageBuffer<image::Rgba<u8>, Vec<u8>>,
     w: u32,

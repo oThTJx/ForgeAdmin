@@ -1,9 +1,9 @@
 //! Per-owner storage quota accounting.
 
 use forge_module_storage::{
-    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
-    FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore, StorageConfig, StorageState,
-    UploadDelivery, UploadIntentPhase,
+    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, CompleteOutcome,
+    EffectiveUploadPolicy, FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore,
+    StorageConfig, StorageState, UploadDelivery, UploadIntentPhase,
 };
 use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use std::sync::Arc;
@@ -124,10 +124,10 @@ async fn completion_rejects_quota_overrun_atomically() {
     };
     store.create_upload_intent(intent).await.unwrap();
     let second = record("second", "alice", 10);
-    let err = store
+    let outcome = store
         .complete_upload_intent("intent".into(), second, 15)
         .await
-        .expect_err("quota overrun");
-    assert!(err.contains("quota"), "{err}");
+        .expect("quota overrun is a business outcome");
+    assert!(matches!(outcome, CompleteOutcome::QuotaExceeded { .. }));
     assert!(store.get("second".into()).await.unwrap().is_none());
 }

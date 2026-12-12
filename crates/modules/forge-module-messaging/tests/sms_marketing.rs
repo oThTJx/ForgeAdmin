@@ -44,15 +44,6 @@ impl CapturingSms {
         }
     }
 
-    fn last_params(&self) -> Vec<(String, String)> {
-        self.sent
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .last()
-            .map(|m| m.params.clone())
-            .unwrap_or_default()
-    }
-
     fn all_params_first(&self) -> Vec<String> {
         self.sent
             .lock()
@@ -112,7 +103,7 @@ struct Harness {
 }
 
 impl Harness {
-    fn harness() -> Self {
+    fn new() -> Self {
         let campaigns = Arc::new(MemoryCampaignStore::new());
         let templates = Arc::new(MemoryTemplateStore::seeded());
         let sms = Arc::new(CapturingSms::new());
@@ -156,7 +147,6 @@ impl Harness {
             templates: Arc::new(TemplateService::new(templates.clone())),
             template_store: templates.clone(),
             policy: Some(policy),
-            member_audience: None,
         });
         Self {
             svc,
@@ -220,9 +210,6 @@ impl Harness {
             .collect()
     }
 
-    fn last_params(&self) -> Vec<(String, String)> {
-        self.sms.last_params()
-    }
 }
 
 fn uuid_lite() -> String {
@@ -307,7 +294,7 @@ fn valid_link() -> CampaignRequest {
 
 #[tokio::test]
 async fn marketing_sms_requires_mapping_and_optout_mode() {
-    let h = Harness::harness();
+    let h = Harness::new();
     h.upsert(sms_template("sms.no_mapping", None)).await;
     h.upsert(sms_template(
         "sms.no_opt_out",
@@ -358,7 +345,7 @@ async fn marketing_sms_requires_mapping_and_optout_mode() {
 
 #[tokio::test]
 async fn link_mode_injects_per_recipient_url() {
-    let h = Harness::harness();
+    let h = Harness::new();
     h.upsert(sms_template(
         "sms.link",
         Some(mapping(Some(SmsOptOut::Link {
@@ -389,7 +376,7 @@ async fn link_mode_injects_per_recipient_url() {
 
 #[tokio::test]
 async fn marketing_email_delivery_body_does_not_store_the_signed_url() {
-    let h = Harness::harness();
+    let h = Harness::new();
     let request = CampaignRequest {
         title: "春季促销".into(),
         body: "仅限今天".into(),

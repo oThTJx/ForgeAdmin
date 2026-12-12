@@ -28,7 +28,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
-    assert_unique_hook_codes, AccrualId, DistributionHook, DistributionHooks, DistributionService,
+    assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
     DistributionSurface, SharedDistributionService, METRIC_COMMISSION, MODULE_ID,
 };
 use serde_json::{json, Value};
@@ -587,10 +587,4 @@ pub fn test_user_ctx() -> ModuleContext {
         trace_id: "t-dist".into(),
         actor: ActorKind::User,
     }
-}
-
-// Silence unused AccrualId import warning in some cfgs.
-#[allow(dead_code)]
-fn _accrual_id_marker(id: AccrualId) -> String {
-    id.as_str().to_string()
 }
