@@ -7,10 +7,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import InvocationsPage from "../../src/modules/infra/ai/invocations/page";
 import UsagePage from "../../src/modules/infra/ai/usage/page";
-import {
-  aggregateUsageFromInvocations,
-  containsSecretMaterial,
-} from "../../src/modules/infra/ai/usageAggregate";
 import { adminQueryKeys } from "@/core/query/keys";
 import type { AiInvocationView } from "../../src/modules/infra/ai/types";
 
@@ -25,25 +21,37 @@ vi.mock("@/modules/infra/ai/api", () => ({
 
 const sample: AiInvocationView = {
   id: "inv_1",
+  request_id: "req_1",
   route: "support.reply",
   tenant_id: "t1",
   operation: "chat",
-  provider: "openai",
   deployment_id: "gpt4",
   status: "ok",
   outcome_unknown: true,
   control_plane_version: 9,
+  route_version: 2,
   admission_decision: "allow",
   rate_delayed_ms: 42,
   created_at: "2026-12-01T10:00:00Z",
-  usage: { input_tokens: 10, output_tokens: 5, cost_micros: 100 },
+  created_at_unix_ms: 1_764_583_200_000,
+  cost_micros: 100,
+  usage: {
+    input_tokens: 10,
+    output_tokens: 5,
+    media_units: 0,
+    cost_micros: 100,
+  },
   attempts: [
     {
       index: 0,
       deployment_id: "gpt4",
+      admission_scope: "global",
+      admission_decision: "allow",
+      rate_delayed_ms: 0,
       status: "ok",
+      error_code: "AI_PROVIDER_TIMEOUT",
       latency_ms: 120,
-      error_message: "redacted timeout",
+      outcome_unknown: false,
     },
   ],
 };
@@ -86,29 +94,6 @@ describe("AI usage helpers", () => {
       pageSize: 20,
     });
     expect(a).not.toEqual(b);
-  });
-
-  it("does not double-count attempt usage when aggregating", () => {
-    const withAttemptNoise = {
-      ...sample,
-      attempts: [
-        {
-          index: 0,
-          deployment_id: "gpt4",
-          status: "ok",
-          usage: { input_tokens: 999, cost_micros: 9999 },
-        },
-      ],
-    } as unknown as AiInvocationView;
-    const buckets = aggregateUsageFromInvocations([withAttemptNoise], "route");
-    expect(buckets[0].input_tokens).toBe(10);
-    expect(buckets[0].cost_micros).toBe(100);
-  });
-
-  it("detects secret-like material", () => {
-    expect(containsSecretMaterial({ api_key: "sk-secret" })).toBe(true);
-    expect(containsSecretMaterial({ provider_headers: { a: 1 } })).toBe(true);
-    expect(containsSecretMaterial(sample)).toBe(false);
   });
 });
 
@@ -192,7 +177,7 @@ describe("AI InvocationsPage", () => {
       expect(screen.getByTestId("detail-admission").textContent).toBe("allow");
       expect(screen.getByTestId("detail-rate-delayed").textContent).toBe("42");
       expect(screen.getByTestId("detail-cp-version").textContent).toBe("9");
-      expect(screen.getByTestId("attempt-error").textContent).toBe("redacted timeout");
+      expect(screen.getByTestId("attempt-error").textContent).toBe("AI_PROVIDER_TIMEOUT");
       expect(screen.queryByText(/provider_headers/i)).toBeNull();
       expect(screen.getByTestId("detail-outcome-unknown")).toBeTruthy();
     },

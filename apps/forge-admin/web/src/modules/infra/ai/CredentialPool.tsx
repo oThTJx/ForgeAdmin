@@ -64,7 +64,7 @@ export function CredentialPool({
     queryKey: adminQueryKeys.ai.credentials(connectionId),
     queryFn: async () => {
       const res = await aiAdminApi.listCredentials(connectionId);
-      return (res.items ?? []) as AiCredentialView[];
+      return res.items;
     },
     ...queryPolicy.page,
     enabled: Boolean(connectionId),
@@ -218,19 +218,44 @@ export function CredentialPool({
             render: (v: boolean) => (v ? t("ai.enabled") : t("ai.disabled")),
           },
           {
-            title: t("ai.cooldown"),
-            key: "cooldown",
-            onCell: responsiveTableCell(t("ai.cooldown")),
-            render: (_: unknown, row: AiCredentialView) => (
-              <span data-testid={`cooldown-${row.id}`}>
-                {row.cooling_until
-                  ? `${t("ai.coolingUntil")} ${row.cooling_until}`
-                  : t("ai.healthy")}
-                {row.last_rate_limit_reason
-                  ? ` · ${row.last_rate_limit_reason}`
-                  : ""}
-              </span>
-            ),
+            title: t("ai.health"),
+            key: "health",
+            onCell: responsiveTableCell(t("ai.health")),
+            render: (_: unknown, row: AiCredentialView) => {
+              if (row.health === "cooling") {
+                const until = row.cooling_until_unix_ms
+                  ? new Date(row.cooling_until_unix_ms).toLocaleString()
+                  : "—";
+                return (
+                  <Tag color="warning" data-testid={`health-${row.id}`}>
+                    {t("ai.coolingUntil")} {until}
+                  </Tag>
+                );
+              }
+              if (row.health === "failed") {
+                return (
+                  <Tag color="error" data-testid={`health-${row.id}`}>
+                    {t("ai.statusLabel.failed")}
+                    {row.last_rate_limit_reason ? ` · ${row.last_rate_limit_reason}` : ""}
+                  </Tag>
+                );
+              }
+              if (row.health === "disabled") {
+                return (
+                  <Tag data-testid={`health-${row.id}`}>
+                    {t("ai.statusLabel.disabled")}
+                  </Tag>
+                );
+              }
+              if (row.health === "healthy") {
+                return (
+                  <Tag color="success" data-testid={`health-${row.id}`}>
+                    {t("ai.healthy")}
+                  </Tag>
+                );
+              }
+              return <span data-testid={`health-${row.id}`}>—</span>;
+            },
           },
           {
             title: t("ai.actions"),

@@ -14,8 +14,10 @@ export function useProviderCatalog(kind: string) {
   const resource = useAsyncResource(
     adminQueryKeys.integrations.providers(kind),
     useCallback(async () => {
-      const response = await adminApi.integrations.list(kind === "*" ? undefined : kind);
-      return (response.providers ?? []) as ProviderCard[];
+      const response = await adminApi.integrations.list<ProviderCard>(
+        kind === "*" ? undefined : kind,
+      );
+      return response.providers;
     }, [kind]),
     [] as ProviderCard[],
   );

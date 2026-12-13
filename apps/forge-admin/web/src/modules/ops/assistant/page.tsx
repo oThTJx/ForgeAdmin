@@ -75,43 +75,43 @@ function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function payloadText(payload: unknown): string {
-  if (!payload || typeof payload !== "object") return "";
-  const obj = payload as Record<string, unknown>;
-  if (typeof obj.content === "string") return obj.content;
-  if (typeof obj.text === "string") return obj.text;
+  if (!isRecord(payload)) return "";
+  if (typeof payload.content === "string") return payload.content;
+  if (typeof payload.text === "string") return payload.text;
   return "";
 }
 
 function toolKeyFromPayload(payload: unknown): string {
-  if (!payload || typeof payload !== "object") return "";
-  const obj = payload as Record<string, unknown>;
-  if (typeof obj.tool_call_key === "string" && obj.tool_call_key.trim()) {
-    return obj.tool_call_key;
+  if (!isRecord(payload)) return "";
+  if (typeof payload.tool_call_key === "string" && payload.tool_call_key.trim()) {
+    return payload.tool_call_key;
   }
   return "";
 }
 
 function approvalRequiredFromPayload(payload: unknown): ApprovalRequiredInput {
-  if (!payload || typeof payload !== "object") return {};
-  const obj = payload as Record<string, unknown>;
+  if (!isRecord(payload)) return {};
   return {
     tool_call_key:
-      typeof obj.tool_call_key === "string" ? obj.tool_call_key : null,
-    summary: typeof obj.summary === "string" ? obj.summary : null,
+      typeof payload.tool_call_key === "string" ? payload.tool_call_key : null,
+    summary: typeof payload.summary === "string" ? payload.summary : null,
     expires_at_unix:
-      typeof obj.expires_at_unix === "number" ? obj.expires_at_unix : null,
+      typeof payload.expires_at_unix === "number" ? payload.expires_at_unix : null,
   };
 }
 
 function approvalDecidedFromPayload(payload: unknown): ApprovalDecidedInput {
-  if (!payload || typeof payload !== "object") return {};
-  const obj = payload as Record<string, unknown>;
+  if (!isRecord(payload)) return {};
   return {
     tool_call_key:
-      typeof obj.tool_call_key === "string" ? obj.tool_call_key : null,
-    approved: typeof obj.approved === "boolean" ? obj.approved : null,
-    reason: typeof obj.reason === "string" ? obj.reason : null,
+      typeof payload.tool_call_key === "string" ? payload.tool_call_key : null,
+    approved: typeof payload.approved === "boolean" ? payload.approved : null,
+    reason: typeof payload.reason === "string" ? payload.reason : null,
   };
 }
 

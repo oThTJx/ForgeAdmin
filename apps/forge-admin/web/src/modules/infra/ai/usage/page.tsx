@@ -6,10 +6,14 @@ import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useQuery } from "@tanstack/react-query";
 import {
   Button,
+  Card,
+  Col,
   Form,
   Input,
+  Row,
   Segmented,
   Select,
+  Statistic,
   Table,
   theme,
   Typography,
@@ -36,15 +40,24 @@ import {
   formatCostMicros,
   formatTokenCount,
 } from "../presentation";
-import { containsSecretMaterial } from "../usageAggregate";
-import type { AiUsageBucket, AiUsageFilter } from "../types";
+import type { AiUsageFilter } from "../types";
 
 type UsageMetric = "cost" | "input" | "output";
+
+function isoDay(offsetDays: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
 
 export default function UsagePage() {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const [filter, setFilter] = useState<AiUsageFilter>({ group_by: "day" });
+  const [filter, setFilter] = useState<AiUsageFilter>({
+    group_by: "day",
+    from: isoDay(-6),
+    to: isoDay(0),
+  });
   const [metric, setMetric] = useState<UsageMetric>("cost");
   const [form] = Form.useForm<AiUsageFilter>();
 
@@ -52,13 +65,32 @@ export default function UsagePage() {
     queryKey: adminQueryKeys.ai.usage(filter),
     queryFn: async () => {
       const response = await aiAdminApi.listUsage(filter);
-      return (response.items ?? []) as AiUsageBucket[];
+      return {
+        items: response.items,
+        source: response.source,
+      };
     },
     ...queryPolicy.page,
   });
 
-  const rows = usageQuery.data ?? [];
-  const leaked = containsSecretMaterial(rows);
+  const rows = usageQuery.data?.items ?? [];
+  const source = usageQuery.data?.source ?? "invocation";
+  const sourceLabel =
+    source === "mixed"
+      ? t("ai.usageSourceMixed")
+      : source === "daily_rollup"
+        ? t("ai.usageSourceDaily")
+        : t("ai.usageSourceInvocation");
+
+  const applyRange = (days: number) => {
+    const next = {
+      ...filter,
+      from: isoDay(-(days - 1)),
+      to: isoDay(0),
+    };
+    setFilter(next);
+    form.setFieldsValue(next);
+  };
   const totals = rows.reduce<{
     invocations: number;
     input: number;
@@ -67,11 +99,11 @@ export default function UsagePage() {
     media: number;
   }>(
     (sum, row) => ({
-      invocations: sum.invocations + (row.invocations ?? 0),
-      input: sum.input + (row.input_tokens ?? 0),
-      output: sum.output + (row.output_tokens ?? 0),
-      cost: sum.cost + (row.cost_micros ?? 0),
-      media: sum.media + (row.media_units ?? 0),
+      invocations: sum.invocations + row.invocations,
+      input: sum.input + row.input_tokens,
+      output: sum.output + row.output_tokens,
+      cost: sum.cost + row.cost_micros,
+      media: sum.media + row.media_units,
     }),
     { invocations: 0, input: 0, output: 0, cost: 0, media: 0 },
   );
@@ -100,6 +132,8 @@ export default function UsagePage() {
       subtitle={t("ai.usageHint")}
       extra={
         <AiPageToolbar>
+          <Button onClick={() => applyRange(7)}>{t("ai.usageRange7d")}</Button>
+          <Button onClick={() => applyRange(30)}>{t("ai.usageRange30d")}</Button>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => void usageQuery.refetch()}
@@ -110,19 +144,17 @@ export default function UsagePage() {
         </AiPageToolbar>
       }
     >
-      {leaked ? <Typography.Text type="danger">{t("ai.secretLeak")}</Typography.Text> : null}
-      <section className="fa-ai-panel">
-        <header className="fa-ai-panel-head">
-          <div>
-            <h3>{t("ai.filterResults")}</h3>
-          </div>
-        </header>
+      <Typography.Paragraph type="secondary" data-testid="usage-source">
+        {t("ai.usageSource")}: {sourceLabel}
+      </Typography.Paragraph>
+      <AiSection title={t("ai.filterResults")}>
         <Form
           form={form}
           layout="vertical"
           initialValues={filter}
           onFinish={(values) => setFilter({ ...filter, ...values })}
-         requiredMark="optional">
+          requiredMark="optional"
+        >
           <AiFilterGrid>
             <Form.Item name="group_by" label={t("ai.groupBy")}>
               <Select
@@ -149,8 +181,13 @@ export default function UsagePage() {
             <div className="fa-ai-filter-actions">
               <Button
                 onClick={() => {
-                  form.resetFields();
-                  setFilter({ group_by: "day" });
+                  const next: AiUsageFilter = {
+                    group_by: "day",
+                    from: isoDay(-6),
+                    to: isoDay(0),
+                  };
+                  form.setFieldsValue(next);
+                  setFilter(next);
                 }}
               >
                 {t("ai.clearFilters")}
@@ -161,34 +198,27 @@ export default function UsagePage() {
             </div>
           </AiFilterGrid>
         </Form>
-      </section>
+      </AiSection>
 
       <div data-testid="usage-filter-key" hidden>
         {JSON.stringify(adminQueryKeys.ai.usage(filter))}
       </div>
 
-      <div className="fa-ai-usage-summary">
-        <div className="fa-ai-usage-stat">
-          <span>{t("ai.totalCalls")}</span>
-          <strong>{formatTokenCount(totals.invocations)}</strong>
-        </div>
-        <div className="fa-ai-usage-stat">
-          <span>{t("ai.totalCost")}</span>
-          <strong>{formatCostMicros(totals.cost)}</strong>
-        </div>
-        <div className="fa-ai-usage-stat">
-          <span>{t("ai.totalInput")}</span>
-          <strong>{formatTokenCount(totals.input)}</strong>
-        </div>
-        <div className="fa-ai-usage-stat">
-          <span>{t("ai.totalOutput")}</span>
-          <strong>{formatTokenCount(totals.output)}</strong>
-        </div>
-        <div className="fa-ai-usage-stat">
-          <span>{t("ai.mediaTotal")}</span>
-          <strong>{formatTokenCount(totals.media)}</strong>
-        </div>
-      </div>
+      <Row gutter={[12, 12]}>
+        {[
+          { key: "calls", label: t("ai.totalCalls"), value: formatTokenCount(totals.invocations) },
+          { key: "cost", label: t("ai.totalCost"), value: formatCostMicros(totals.cost) },
+          { key: "input", label: t("ai.totalInput"), value: formatTokenCount(totals.input) },
+          { key: "output", label: t("ai.totalOutput"), value: formatTokenCount(totals.output) },
+          { key: "media", label: t("ai.mediaTotal"), value: formatTokenCount(totals.media) },
+        ].map((item) => (
+          <Col key={item.key} xs={12} md={8} xl={4}>
+            <Card size="small">
+              <Statistic title={item.label} value={item.value} />
+            </Card>
+          </Col>
+        ))}
+      </Row>
 
       {rows.length === 0 && !usageQuery.isLoading ? (
         <AiEmptyState
@@ -226,7 +256,7 @@ export default function UsagePage() {
                   strokeDasharray="2 7"
                 />
                 <XAxis
-                  dataKey="group"
+                  dataKey="bucket"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 12, fill: token.colorTextTertiary }}
@@ -260,24 +290,14 @@ export default function UsagePage() {
       {rows.length > 0 ? (
         <Table
           className="fa-responsive-table"
-          rowKey={(row) =>
-            String(
-              row.bucket ??
-                row.day ??
-                row.route ??
-                row.deployment_id ??
-                row.key ??
-                JSON.stringify(row),
-            )
-          }
+          rowKey={(row) => String(row.bucket ?? "unknown")}
           loading={usageQuery.isFetching}
           dataSource={rows}
           columns={[
             {
               title: t("ai.groupBy"),
               onCell: responsiveTableCell(t("ai.groupBy")),
-              render: (_, row) =>
-                row.bucket ?? row.day ?? row.route ?? row.deployment_id ?? row.group ?? "—",
+              render: (_, row) => row.bucket ?? "—",
             },
             {
               title: t("ai.invocationsCount"),

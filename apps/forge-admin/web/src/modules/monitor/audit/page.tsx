@@ -3,6 +3,7 @@ import { type AuditQuery } from "@/core/http/admin-api";
 import { downloadBlob } from "@/core/platform/browser";
 import { formatDateTime } from "@/core/platform/format";
 import { permissionParts } from "@/core/platform/permissions";
+import { useTranslator } from "@/core/platform/i18n/use-translator";
 import { type AuditRow } from "@/core/platform/types";
 import { listSchemaResourceIds } from "@/core/resources/capabilities";
 import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
@@ -25,7 +26,7 @@ export default function AuditPage() {
   const [appliedFilters, setAppliedFilters] = useState<AuditQuery>({});
   const [filterVersion, setFilterVersion] = useState(0);
   const [form] = Form.useForm<AuditQuery>();
-  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
+  const tr = useTranslator();
   const resourceOptions = listSchemaResourceIds().map((resource) => ({
     value: resource,
     label: permissionParts(`${resource}.access`, tr).group,

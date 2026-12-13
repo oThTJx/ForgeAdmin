@@ -44,6 +44,15 @@ CRUD `ProTable` 只保留展示层控制器（树模式、行操作与保存视�
 分页/筛选/排序键、失效和关联选项都使用 TanStack Query；不得再引入独立内存缓存
 或控制器内竞态序号。关闭标签、登出和 401 通过 `query-cache` 统一清理页面数据。
 
+## 领域 DTO 与动态边界
+
+模块级 Admin API 的 DTO 按域定义（AI、payment、integrations），页面和
+`core/http` 不维护 `Record<string, unknown>` 适配层；Rust 侧同名 typed serde
+DTO 是唯一线形状。仅 schema-derived 动态 CRUD 记录、SSE/工具事件 payload
+继续使用 `unknown`，并在单一入口做类型守卫。Saved views 直接消费服务端
+`SavedView`（`visibility`、`schema_version`、时间戳），不做 legacy alias
+回填。
+
 ## 产品前端布局
 
 ```text

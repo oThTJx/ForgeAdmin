@@ -1,28 +1,20 @@
-import { Alert, Button, Form, Input, Space, Typography } from "antd";
+import { Alert, Button, Descriptions, Flex, Form, Input, Listy, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AiCodeValue, AiSection } from "./AiUi";
+import { AiCodeValue, AiSection, AiStatusTag } from "./AiUi";
 import { aiAdminApi } from "./api";
 import { classifyResolveFailure, parseRouteKey } from "./routeKey";
+import type { AiRouteResolution } from "./types";
 
 type Props = {
   routeKey?: string;
 };
 
-const RESULT_LABELS: Array<[string, string]> = [
-  ["route", "ai.routeKey"],
-  ["operation", "ai.operation"],
-  ["deployment_id", "ai.deployment"],
-  ["provider", "ai.provider"],
-  ["tenant_id", "ai.tenantId"],
-  ["reason", "ai.admissionDecision"],
-];
-
 export function RouteResolvePreview({ routeKey }: Props) {
   const { t } = useTranslation();
   const [form] = Form.useForm<{ route: string; tenant_id?: string }>();
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [result, setResult] = useState<AiRouteResolution | null>(null);
   const [failure, setFailure] = useState<{
     kind: ReturnType<typeof classifyResolveFailure>;
     message: string;
@@ -57,18 +49,15 @@ export function RouteResolvePreview({ routeKey }: Props) {
   };
 
   return (
-    <AiSection
-      title={t("ai.sectionPreview")}
-      description={t("ai.sectionPreviewHint")}
-      className="fa-ai-route-preview"
-    >
+    <AiSection title={t("ai.sectionPreview")} description={t("ai.sectionPreviewHint")}>
       <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         <Form
           form={form}
           layout="vertical"
           initialValues={{ route: routeKey ?? "" }}
           onFinish={(values) => void run(values)}
-         requiredMark="optional">
+          requiredMark="optional"
+        >
           <div className="fa-ai-filter-grid">
             <Form.Item
               name="route"
@@ -103,21 +92,59 @@ export function RouteResolvePreview({ routeKey }: Props) {
           />
         ) : null}
         {result ? (
-          <div className="fa-ai-route-preview-result" data-testid="resolve-success">
+          <Space
+            orientation="vertical"
+            size="middle"
+            style={{ width: "100%" }}
+            data-testid="resolve-success"
+          >
+            <Descriptions
+              size="small"
+              column={3}
+              items={[
+                {
+                  key: "control_plane_version",
+                  label: t("ai.controlPlaneVersion"),
+                  children: result.control_plane_version,
+                },
+                {
+                  key: "route_version",
+                  label: t("ai.routeVersion"),
+                  children: result.route_version,
+                },
+                {
+                  key: "operation",
+                  label: t("ai.operation"),
+                  children: result.operation,
+                },
+              ]}
+            />
             <Typography.Text strong>{t("ai.resolveOk")}</Typography.Text>
-            <div className="fa-ai-route-preview-list">
-              {RESULT_LABELS.filter(([key]) => result[key] != null).map(([key, label]) => (
-                <div key={key} className="fa-ai-route-preview-row">
-                  <span>{t(label)}</span>
-                  {key === "route" || key === "deployment_id" ? (
-                    <AiCodeValue>{String(result[key])}</AiCodeValue>
-                  ) : (
-                    <span>{String(result[key])}</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+            <Listy
+              items={result.targets}
+              rowKey="deployment_id"
+              virtual={false}
+              itemRender={(target) => (
+                <Flex
+                  justify="space-between"
+                  align="center"
+                  gap="middle"
+                  style={{ width: "100%", paddingBlock: 8 }}
+                >
+                  <Space orientation="vertical" size={0}>
+                    <Space wrap>
+                      <Typography.Text strong>{target.alias}</Typography.Text>
+                      <AiStatusTag status={target.conformance} />
+                    </Space>
+                    <Typography.Text type="secondary">
+                      {target.connection_id} · {target.upstream_model}
+                    </Typography.Text>
+                  </Space>
+                  <AiCodeValue>{target.adapter}</AiCodeValue>
+                </Flex>
+              )}
+            />
+          </Space>
         ) : null}
       </Space>
     </AiSection>

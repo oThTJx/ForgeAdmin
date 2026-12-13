@@ -1,7 +1,7 @@
 import { Select } from "antd";
-import { useTranslation } from "react-i18next";
 import { editorLabel, type FieldEditor, type SelectOption } from "@/core/resources/resource-registry";
 import type { FieldBinding } from "./types";
+import { useTranslator } from "@/core/platform/i18n/use-translator";
 
 export function editorOptions(editor: FieldEditor | undefined): SelectOption[] {
   return editor?.type === "select" || editor?.type === "tags" ? (editor.options ?? []) : [];
@@ -31,8 +31,7 @@ export function SelectField({
   value,
   onChange,
 }: FieldBinding & { editor: FieldEditor }) {
-  const { t } = useTranslation();
-  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
+  const tr = useTranslator();
   const allowClear = editor.type === "select" ? (editor.allowClear ?? true) : true;
   const multiple = editor.type === "select" ? editor.multiple : undefined;
   return (

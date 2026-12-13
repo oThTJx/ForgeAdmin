@@ -6,7 +6,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import ModelsPage from "../../src/modules/infra/ai/models/page";
 import {
+  billingKindOf,
   billingPayload,
+  billingValues,
+  defaultBillingKind,
+  defaultCapabilities,
   deploymentStatus,
   discoveryDraftsFromPreset,
   PRESET_ONLY_OPERATIONS,
@@ -17,6 +21,7 @@ import {
 const api = vi.hoisted(() => ({
   listModels: vi.fn(),
   listConnections: vi.fn(),
+  listPresets: vi.fn(),
   upsertModel: vi.fn(),
 }));
 
@@ -57,9 +62,9 @@ describe("AI ModelsPage helpers", () => {
     ]);
   });
 
-  it("never marks preset-only/media deployments Ready", () => {
+  it("marks passed deployments Ready, including preset-only/media", () => {
     for (const op of PRESET_ONLY_OPERATIONS) {
-      expect(deploymentStatus(op, "passed")).toBe("config");
+      expect(deploymentStatus(op, "passed")).toBe("ready");
       expect(deploymentStatus(op, "failed")).toBe("conformance");
       expect(deploymentStatus(op, "contract_first")).toBe("config");
     }
@@ -69,13 +74,61 @@ describe("AI ModelsPage helpers", () => {
   });
 
   it("offers only supported operations and discovery drafts stay disabled", () => {
+    expect(SUPPORTED_OPERATIONS).not.toContain("video_generation");
+    expect(SUPPORTED_OPERATIONS).toContain("image_generation");
     expect(SUPPORTED_OPERATIONS).not.toContain("image_edit");
     expect(SUPPORTED_OPERATIONS).not.toContain("realtime");
-    const drafts = discoveryDraftsFromPreset("openai", ["chat", "image_generation"]);
+    expect(deploymentStatus("video_generation", "passed")).toBe("ready");
+    const drafts = discoveryDraftsFromPreset("openai", [
+      "chat",
+      "image_generation",
+      "video_generation",
+    ]);
     expect(drafts.every((d) => d.enabled === false)).toBe(true);
     expect(drafts.find((d) => d.operation === "image_generation")?.conformance).toBe(
       "contract_first",
     );
+    expect(drafts.find((d) => d.operation === "video_generation")?.conformance).toBe(
+      "contract_first",
+    );
+  });
+
+  it("derives typed capabilities and billing round-trips", () => {
+    expect(defaultCapabilities("chat")).toMatchObject({
+      tools: true,
+      json_schema: true,
+      streaming: true,
+      context_window: 128_000,
+    });
+    expect(defaultCapabilities("embedding")).toMatchObject({
+      tools: false,
+      streaming: false,
+      context_window: 0,
+    });
+    for (const kind of [
+      "tokens",
+      "per_image",
+      "per_second",
+      "per_character",
+      "hybrid",
+    ] as const) {
+      const payload = billingPayload(kind, {
+        input_per_million: 1,
+        output_per_million: 2,
+        price_per_image: 3,
+        price_per_second: 4,
+        price_per_character: 5,
+      });
+      expect(billingKindOf(payload)).toBe(kind);
+    }
+    expect(
+      billingValues(billingPayload("tokens", { input_per_million: 1.5 })),
+    ).toEqual({ input_per_million: 1.5, output_per_million: 0 });
+    expect(defaultBillingKind("video_generation")).toBe("per_second");
+    expect(defaultBillingKind("text_to_speech")).toBe("per_character");
+    expect(defaultBillingKind("image_generation")).toBe("per_image");
+    expect(defaultBillingKind("translation")).toBe("per_character");
+    expect(defaultBillingKind("chat")).toBe("tokens");
   });
 });
 
@@ -105,7 +158,31 @@ describe("AI ModelsPage", () => {
   beforeEach(() => {
     api.listModels.mockReset();
     api.listConnections.mockReset();
+    api.listPresets.mockReset();
     api.upsertModel.mockReset();
+    api.listPresets.mockResolvedValue({
+      items: [
+        {
+          id: "openai",
+          display_name: "OpenAI",
+          default_base_url: "https://api.openai.com/v1",
+          operation_defaults: {
+            chat: {
+              adapter_id: "openai_chat",
+              endpoint_path: "/chat/completions",
+              method: "post",
+            },
+            image_generation: {
+              adapter_id: "openai_media",
+              endpoint_path: "/images/generations",
+              method: "post",
+            },
+          },
+          rate_limit_defaults: { chat: { requests_per_minute: 60 } },
+          suggested_operations: ["chat", "image_generation"],
+        },
+      ],
+    });
     api.listConnections.mockResolvedValue({
       items: [
         {
@@ -127,7 +204,14 @@ describe("AI ModelsPage", () => {
           operation: "chat",
           enabled: true,
           conformance: "passed",
-          endpoint: { adapter_id: "openai_chat", endpoint_path: "/chat/completions" },
+          endpoint: {
+            adapter_id: "openai_chat",
+            endpoint_path: "/chat/completions",
+            method: "post",
+          },
+          capabilities: defaultCapabilities("chat"),
+          billing: billingPayload("tokens", { input_per_million: 1 }),
+          default_params: {},
         },
         {
           id: "img1",
@@ -136,7 +220,32 @@ describe("AI ModelsPage", () => {
           upstream_model: "dall-e-3",
           operation: "image_generation",
           enabled: true,
+          conformance: "contract_first",
+          endpoint: {
+            adapter_id: "openai_media",
+            endpoint_path: "/images/generations",
+            method: "post",
+          },
+          capabilities: defaultCapabilities("image_generation"),
+          billing: billingPayload("per_image", { price_per_image: 0.04 }),
+          default_params: {},
+        },
+        {
+          id: "img2",
+          alias: "dalle-ready",
+          connection_id: "openai",
+          upstream_model: "dall-e-3",
+          operation: "image_generation",
+          enabled: true,
           conformance: "passed",
+          endpoint: {
+            adapter_id: "openai_media",
+            endpoint_path: "/images/generations",
+            method: "post",
+          },
+          capabilities: defaultCapabilities("image_generation"),
+          billing: billingPayload("per_image", { price_per_image: 0.04 }),
+          default_params: {},
         },
       ],
     });
@@ -187,10 +296,11 @@ describe("AI ModelsPage", () => {
     expect(Object.keys(payload.billing)).toEqual(["tokens"]);
   });
 
-  it("shows Config/Conformance for preset-only media and never Ready", async () => {
+  it("shows Ready for passed media and Config for contract-first", async () => {
     renderPage();
     await screen.findByTestId("status-img1");
     expect(screen.getByTestId("status-img1").textContent).toBe("Config only");
+    expect(screen.getByTestId("status-img2").textContent).toBe("Ready");
     expect(screen.getByTestId("status-gpt4").textContent).toBe("Ready");
   });
 

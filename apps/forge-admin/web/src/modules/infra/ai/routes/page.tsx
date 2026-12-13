@@ -51,7 +51,7 @@ import {
   validateRouteTargets,
   type RouteTargetDraft,
 } from "../routeKey";
-import type { AiBudgetPolicy, AiModelDeployment, AiRouteDefinition } from "../types";
+import type { AiRouteDefinition } from "../types";
 
 type RouteForm = {
   key: string;
@@ -79,7 +79,7 @@ export default function RoutesPage() {
     queryKey: adminQueryKeys.ai.routes(),
     queryFn: async () => {
       const res = await aiAdminApi.listRoutes();
-      return (res.items ?? []) as AiRouteDefinition[];
+      return res.items;
     },
     ...queryPolicy.page,
   });
@@ -88,7 +88,7 @@ export default function RoutesPage() {
     queryKey: adminQueryKeys.ai.models(),
     queryFn: async () => {
       const res = await aiAdminApi.listModels();
-      return (res.items ?? []) as AiModelDeployment[];
+      return res.items;
     },
     ...queryPolicy.reference,
   });
@@ -97,7 +97,7 @@ export default function RoutesPage() {
     queryKey: adminQueryKeys.ai.budgetPolicies(),
     queryFn: async () => {
       const res = await aiAdminApi.listBudgetPolicies();
-      return (res.items ?? []) as AiBudgetPolicy[];
+      return res.items;
     },
     ...queryPolicy.page,
   });

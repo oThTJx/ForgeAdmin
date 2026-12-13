@@ -16,8 +16,7 @@
     "check:interaction": "node scripts/check-interaction-budget.mjs",
     "lint": "eslint .",
     "test": "vitest run",
-    "generate:admin-spec": "node scripts/generate-admin-spec.mjs",
-    "types:api": "node scripts/openapi-types.mjs http://127.0.0.1:3020/openapi.json src/spec/api-types.ts"
+    "generate:admin-spec": "node scripts/generate-admin-spec.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",

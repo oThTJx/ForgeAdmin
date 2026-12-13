@@ -72,9 +72,9 @@ write compensates by deleting the new credential row.
 - Draft → publish → immutable version.
 - Invocation stores prompt key, version, and content hash.
 - Missing required template variables fail before provider I/O.
-- **Phase 0:** a route with a prompt binding fails closed
-  (AI_PROMPT_VALIDATION_FAILED) before admission or provider I/O.
-  Phase 1 adds prompt injection into the request pipeline.
+- A route with a prompt binding compiles and **injects** the published
+  prompt into chat requests before admission / provider I/O. Non-chat
+  requests with a binding fail closed (`AI_PROMPT_VALIDATION_FAILED`).
 
 ## Streaming / realtime / media (V1 honesty)
 
@@ -102,12 +102,21 @@ Missing pricing or usage units fail closed (`AI_UNPRICED_OPERATION`).
 - Invocation + ordered Attempts (credential id without secret, admission
   decision, `rate_delayed_ms`, redacted errors).
 - `outcome_unknown` blocks unsafe replay.
-- Usage Admin (`GET /admin/ai/usage`) prefers `forge_ai_usage_daily` when that
-  rollup has rows; otherwise it aggregates from **invocation-level**
-  `forge_ai_invocation` totals (never sum Attempts). **V1 does not ship a
-  daily rollup writer** — the table is reserved for a future idempotent job;
-  production Usage queries therefore use the invocation aggregate path until
-  that job exists.
+- Usage Admin (`GET /admin/ai/usage`) uses a **hybrid** source: closed UTC days
+  from `forge_ai_usage_daily`, today from invocation-level
+  `forge_ai_invocation` totals (never sum Attempts). The response includes
+  `source` (`mixed` | `daily_rollup` | `invocation`).
+- Job `ai.usage_rollup` (cron `15 1 * * *` UTC when the Module + scheduler are
+  enabled; `max_attempts(3)` + `retryable(true)`) idempotently upserts closed-day
+  rows into `forge_ai_usage_daily`. Usage `group_by=provider` buckets by
+  connection id (via deployment join). Closed-day queries fall back to
+  invocation aggregates when the daily rollup table is empty.
+- Provider presets are served from `GET /admin/ai/presets` (`PresetRegistry`
+  builtins). OpenAI / custom OpenAI-compatible presets include media operation
+  defaults. Video generation remains backend-capable (`OperationKind` + preset
+  defaults + `poll_media` sink update) but is **not** offered in the Models form
+  until media poll usage/cost settle is complete. `conformance=passed` Deployments
+  (including preset-only/media) show Ready when routable.
 - Route-bound rate-limit policy ids resolve against the live control-plane
   catalog at admission time; unbound routes use the process default policy.
   A bound policy id that is missing from the catalog is denied

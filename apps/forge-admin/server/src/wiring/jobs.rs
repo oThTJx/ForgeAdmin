@@ -66,6 +66,8 @@ pub async fn build(
     let mut has_demo_echo = false;
     let mut has_messaging_redispatch = false;
     let mut has_messaging_idempotency_gc = false;
+    #[cfg(feature = "module-ai")]
+    let mut has_ai_usage_rollup = false;
     #[cfg(feature = "module-payment")]
     let mut has_payment_recovery = false;
     for JobHandlerEntry { definition, .. } in &handlers.entries {
@@ -77,6 +79,10 @@ pub async fn build(
         }
         if definition.name == forge_module_messaging::JOB_IDEMPOTENCY_GC {
             has_messaging_idempotency_gc = true;
+        }
+        #[cfg(feature = "module-ai")]
+        if definition.name == forge_module_ai::USAGE_ROLLUP_JOB {
+            has_ai_usage_rollup = true;
         }
         #[cfg(feature = "module-payment")]
         if definition.name == forge_module_payment::JOB_PAYMENT_RECOVER {
@@ -130,6 +136,17 @@ pub async fn build(
         "messaging.idempotency_gc.daily",
         forge_module_messaging::JOB_IDEMPOTENCY_GC,
         "0 4 * * *",
+        serde_json::json!({}),
+    )
+    .await;
+    #[cfg(feature = "module-ai")]
+    ensure_schedule(
+        &schedule_store,
+        &existing_schedules,
+        role_plan.scheduler && has_ai_usage_rollup,
+        "ai.usage_rollup.daily",
+        forge_module_ai::USAGE_ROLLUP_JOB,
+        "15 1 * * *",
         serde_json::json!({}),
     )
     .await;

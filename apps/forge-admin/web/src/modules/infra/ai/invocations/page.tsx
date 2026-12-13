@@ -13,7 +13,6 @@ import {
   Input,
   Space,
   Table,
-  Tag,
   Typography,
 } from "antd";
 import { useState } from "react";
@@ -31,7 +30,6 @@ import {
 } from "../AiUi";
 import { aiAdminApi } from "../api";
 import { formatTokenCount } from "../presentation";
-import { containsSecretMaterial } from "../usageAggregate";
 import type { AiInvocationFilter, AiInvocationView } from "../types";
 
 const DEFAULT_FILTER: AiInvocationFilter = {
@@ -50,15 +48,14 @@ export default function InvocationsPage() {
     queryFn: async () => {
       const response = await aiAdminApi.listInvocations(filter);
       return {
-        items: (response.items ?? []) as AiInvocationView[],
-        total: Number(response.total ?? response.items?.length ?? 0),
+        items: response.items,
+        total: response.total,
       };
     },
     ...queryPolicy.page,
   });
 
   const rows = listQuery.data?.items ?? [];
-  const leaked = containsSecretMaterial(listQuery.data) || containsSecretMaterial(detail);
 
   return (
     <AdminPage
@@ -77,13 +74,7 @@ export default function InvocationsPage() {
         </AiPageToolbar>
       }
     >
-      {leaked ? <Alert type="error" showIcon title={t("ai.secretLeak")} /> : null}
-      <section className="fa-ai-panel">
-        <header className="fa-ai-panel-head">
-          <div>
-            <h3>{t("ai.filterResults")}</h3>
-          </div>
-        </header>
+      <AiSection title={t("ai.filterResults")}>
         <Form
           form={form}
           layout="vertical"
@@ -95,7 +86,8 @@ export default function InvocationsPage() {
               pageSize: previous.pageSize ?? 20,
             }))
           }
-         requiredMark="optional">
+          requiredMark="optional"
+        >
           <AiFilterGrid>
             <Form.Item name="route" label={t("ai.routeKey")}>
               <Input data-testid="filter-route" allowClear />
@@ -127,7 +119,7 @@ export default function InvocationsPage() {
             </div>
           </AiFilterGrid>
         </Form>
-      </section>
+      </AiSection>
 
       <div data-testid="invocation-filter-key" hidden>
         {JSON.stringify(adminQueryKeys.ai.invocations(filter))}
@@ -283,16 +275,12 @@ export default function InvocationsPage() {
                         <div className="fa-ai-attempt-head">
                           <Typography.Text strong>{attempt.deployment_id}</Typography.Text>
                           <AiStatusTag status={attempt.status} />
-                          {attempt.provider ? <Tag>{attempt.provider}</Tag> : null}
                           <Typography.Text type="secondary">
                             {attempt.latency_ms ?? "—"} {t("ai.milliseconds")}
                           </Typography.Text>
                         </div>
-                        {attempt.error_code || attempt.error_message ? (
-                          <p data-testid="attempt-error">
-                            {attempt.error_code ? `${attempt.error_code}: ` : ""}
-                            {attempt.error_message ?? "—"}
-                          </p>
+                        {attempt.error_code ? (
+                          <p data-testid="attempt-error">{attempt.error_code}</p>
                         ) : null}
                       </div>
                     </div>

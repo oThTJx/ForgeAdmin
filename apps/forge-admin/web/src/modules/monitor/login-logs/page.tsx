@@ -16,13 +16,19 @@ type LoginLogInput = {
   q?: string;
 };
 
+type LoginLogTableParams = {
+  current?: number;
+  pageSize?: number;
+  q?: string;
+};
+
 export default function LoginLogsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const selectLoginLogInput = useCallback(
-    (params: Record<string, unknown>): LoginLogInput => {
+    (params: LoginLogTableParams): LoginLogInput => {
       return {
         page: Number(params.current ?? 1),
         pageSize: Number(params.pageSize ?? 20),
@@ -33,15 +39,12 @@ export default function LoginLogsPage() {
   );
   const loadLoginLogPage = useCallback(async (input: LoginLogInput) => {
     const body = await adminApi.loginLogs(input);
-    return {
-      data: body.data ?? [],
-      total: body.total ?? 0,
-    };
+    return { data: body.data, total: body.total };
   }, []);
   const {
     request: requestLoginLogPage,
     clearForReload: clearLoginLogPages,
-  } = useProTableCache<Record<string, unknown>, LoginLogInput, LoginLogRow>({
+  } = useProTableCache<LoginLogTableParams, LoginLogInput, LoginLogRow>({
     keyPrefix: adminQueryKeys.loginLogs.list,
     selectInput: selectLoginLogInput,
     load: loadLoginLogPage,
@@ -112,9 +115,7 @@ export default function LoginLogsPage() {
       pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
       request={async (params) => {
         try {
-          const page = await requestLoginLogPage(
-            params as Record<string, unknown>,
-          );
+          const page = await requestLoginLogPage(params as LoginLogTableParams);
           setLoadError(null);
           return { ...page, success: true };
         } catch (error) {

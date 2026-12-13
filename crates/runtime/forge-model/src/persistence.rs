@@ -4,9 +4,27 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use forge_module_ai_api::{
-    error_codes, AiError, MediaJobHandle, MediaJobState, OperationKind, RouteKey,
+    error_codes, AiError, MediaJobHandle, MediaJobState, OperationKind, RouteKey, Usage,
 };
 use serde::{Deserialize, Serialize};
+
+/// Coarse media units for daily rollup / Usage Admin (images + ceil(seconds)).
+pub fn media_units_from_usage(usage: &Usage) -> u64 {
+    let audio = if usage.audio_seconds.is_finite() && usage.audio_seconds > 0.0 {
+        usage.audio_seconds.ceil() as u64
+    } else {
+        0
+    };
+    let video = if usage.video_seconds.is_finite() && usage.video_seconds > 0.0 {
+        usage.video_seconds.ceil() as u64
+    } else {
+        0
+    };
+    usage
+        .image_count
+        .saturating_add(audio)
+        .saturating_add(video)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PromptSnapshot {
@@ -53,8 +71,24 @@ pub struct InvocationFinish {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
     pub cost_micros: u64,
+    #[serde(default)]
+    pub input_tokens: u64,
+    #[serde(default)]
+    pub output_tokens: u64,
+    #[serde(default)]
+    pub media_units: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish_reason: Option<String>,
+}
+
+impl InvocationFinish {
+    pub fn usage_fields(usage: &Usage) -> (u64, u64, u64) {
+        (
+            usage.input_tokens,
+            usage.output_tokens,
+            media_units_from_usage(usage),
+        )
+    }
 }
 
 pub trait InvocationSink: Send + Sync {
@@ -161,9 +195,11 @@ impl InvocationSink for MemoryInvocationSink {
                 finish.invocation_id
             )));
         }
-        // First terminal write wins — duplicate finalization must not rewrite.
-        if state.finishes.contains_key(&finish.invocation_id) {
-            return Ok(());
+        // First terminal write wins — except `accepted` may be revised when a media job settles.
+        if let Some(existing) = state.finishes.get(&finish.invocation_id) {
+            if existing.status != "accepted" {
+                return Ok(());
+            }
         }
         state.finishes.insert(finish.invocation_id.clone(), finish);
         Ok(())

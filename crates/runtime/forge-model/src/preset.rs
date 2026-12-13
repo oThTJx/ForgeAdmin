@@ -157,6 +157,30 @@ fn openai_compatible_chat(adapter: &str, path: &str) -> PresetEndpoint {
     }
 }
 
+fn openai_media(path: &str) -> PresetEndpoint {
+    PresetEndpoint {
+        adapter_id: AdapterId::new("openai_media"),
+        endpoint_path: path.into(),
+        method: HttpMethod::Post,
+        stream_path: None,
+    }
+}
+
+fn openai_media_operation_defaults() -> BTreeMap<OperationKind, PresetEndpoint> {
+    BTreeMap::from([
+        (
+            OperationKind::ImageGeneration,
+            openai_media("/images/generations"),
+        ),
+        (
+            OperationKind::SpeechToText,
+            openai_media("/audio/transcriptions"),
+        ),
+        (OperationKind::TextToSpeech, openai_media("/audio/speech")),
+        (OperationKind::VideoGeneration, openai_media("/videos")),
+    ])
+}
+
 fn max_tokens_aliases() -> ParameterSchema {
     ParameterSchema {
         aliases: BTreeMap::from([
@@ -175,21 +199,25 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://api.openai.com/v1".into()),
-            operation_defaults: BTreeMap::from([
-                (
-                    OperationKind::Chat,
-                    openai_compatible_chat("openai_chat", "/chat/completions"),
-                ),
-                (
-                    OperationKind::Embedding,
-                    PresetEndpoint {
-                        adapter_id: AdapterId::new("openai_embeddings"),
-                        endpoint_path: "/embeddings".into(),
-                        method: HttpMethod::Post,
-                        stream_path: None,
-                    },
-                ),
-            ]),
+            operation_defaults: {
+                let mut defaults = BTreeMap::from([
+                    (
+                        OperationKind::Chat,
+                        openai_compatible_chat("openai_chat", "/chat/completions"),
+                    ),
+                    (
+                        OperationKind::Embedding,
+                        PresetEndpoint {
+                            adapter_id: AdapterId::new("openai_embeddings"),
+                            endpoint_path: "/embeddings".into(),
+                            method: HttpMethod::Post,
+                            stream_path: None,
+                        },
+                    ),
+                ]);
+                defaults.extend(openai_media_operation_defaults());
+                defaults
+            },
             parameter_schema: ParameterSchema {
                 aliases: BTreeMap::from([
                     ("max_output_tokens".into(), "max_completion_tokens".into()),
@@ -359,10 +387,14 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: None,
-            operation_defaults: BTreeMap::from([(
-                OperationKind::Chat,
-                openai_compatible_chat("openai_chat", "/chat/completions"),
-            )]),
+            operation_defaults: {
+                let mut defaults = BTreeMap::from([(
+                    OperationKind::Chat,
+                    openai_compatible_chat("openai_chat", "/chat/completions"),
+                )]);
+                defaults.extend(openai_media_operation_defaults());
+                defaults
+            },
             parameter_schema: max_tokens_aliases(),
             capability_defaults: BTreeMap::from([(OperationKind::Chat, chat_caps(true, true))]),
             rate_limit_defaults: BTreeMap::new(),

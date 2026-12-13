@@ -76,6 +76,7 @@ export const adminQueryKeys = {
   },
   ai: {
     overview: () => [admin, "ai", "overview"] as const,
+    presets: () => [admin, "ai", "presets"] as const,
     connections: () => [admin, "ai", "connections"] as const,
     connection: (id: string) => [admin, "ai", "connections", id] as const,
     credentials: (connectionId: string) =>

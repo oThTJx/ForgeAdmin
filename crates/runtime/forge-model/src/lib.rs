@@ -9,6 +9,7 @@ mod admission;
 mod billing;
 mod budget;
 mod credential;
+mod effective;
 mod egress;
 mod gateway;
 mod persistence;
@@ -34,11 +35,15 @@ pub use credential::{
     CredentialContext, CredentialHealth, CredentialLease, CredentialLimits, CredentialPool,
     ProviderCredential, SelectReason, SelectedCredential,
 };
+pub use effective::{
+    summarize_effective_routes, EffectiveChainItem, EffectiveConfiguredTarget, EffectiveRouteRow,
+    EffectiveRouteStatus,
+};
 pub use egress::{is_blocked_egress_ip, parse_host_ip, validate_base_url};
 pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
 pub use persistence::{
-    AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink,
-    MemoryInvocationSink, MemoryMediaJobSink, PromptSnapshot, RecordingAdmissionLog,
+    media_units_from_usage, AttemptRecord, InvocationFinish, InvocationSink, InvocationStart,
+    MediaJobSink, MemoryInvocationSink, MemoryMediaJobSink, PromptSnapshot, RecordingAdmissionLog,
 };
 pub use preset::{
     AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset,

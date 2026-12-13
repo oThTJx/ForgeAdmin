@@ -124,3 +124,31 @@ fn responses_capable_openai_also_lists_chat_completions() {
         .unwrap()
         .contains("openai.com"));
 }
+
+#[test]
+fn openai_and_custom_presets_expose_media_defaults() {
+    let registry = PresetRegistry::builtins();
+    for id in ["openai", "custom_openai_compatible"] {
+        let preset = registry.get(id).unwrap_or_else(|| panic!("missing {id}"));
+        let video = &preset.operation_defaults[&OperationKind::VideoGeneration];
+        assert_eq!(video.adapter_id, AdapterId::new("openai_media"));
+        assert_eq!(video.endpoint_path, "/videos");
+        assert_eq!(
+            preset.operation_defaults[&OperationKind::ImageGeneration].endpoint_path,
+            "/images/generations"
+        );
+        assert_eq!(
+            preset.operation_defaults[&OperationKind::SpeechToText].endpoint_path,
+            "/audio/transcriptions"
+        );
+        assert_eq!(
+            preset.operation_defaults[&OperationKind::TextToSpeech].endpoint_path,
+            "/audio/speech"
+        );
+    }
+    assert!(!registry
+        .get("anthropic")
+        .unwrap()
+        .operation_defaults
+        .contains_key(&OperationKind::VideoGeneration));
+}

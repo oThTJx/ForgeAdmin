@@ -1,5 +1,6 @@
 //! Admin HTTP routes contributed by `forge.module.ai`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -7,10 +8,10 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::{require_permission as require_perm, CurrentUser};
+use forge_auth::{has_permission, require_permission as require_perm, CurrentUser};
 use forge_model::{
-    validate_base_url, CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential,
-    RateLimitPolicy, RouteDefinition, RouteResolver, SnapshotStore,
+    validate_base_url, CredentialPool, ModelDeployment, PresetRegistry, ProviderConnection,
+    ProviderCredential, RouteDefinition, RouteResolver, SnapshotStore,
 };
 use forge_module_ai_api::{AiError, AiGateway, OperationKind, RouteKey};
 use forge_secret::{credential_vault_ref, SecretStore};
@@ -20,6 +21,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::admin_plane::{AdminPlane, AdminPlaneOptions, PromptAdminRecord};
+use crate::admin_types::{
+    AiConnectionTestResponse, AiCredentialView, AiEgressProbe, AiInvocationListResponse,
+    AiItemResponse, AiItemsResponse, AiOkResponse, AiPresetEndpoint, AiProbeStatus,
+    AiProviderPresetView, AiRateLimitPolicyBody, AiRateLimitPolicyView, AiResolvedTarget,
+    AiRouteResolution, AiUsageListResponse,
+};
 use crate::seed::AiBootstrapSeed;
 #[cfg(feature = "postgres")]
 use crate::store::ControlPlaneStore;
@@ -112,17 +119,62 @@ async fn audit(
 async fn overview(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<crate::overview::AiOverviewResponse>, WebError> {
     require_perm(&user, "ai.connection.read")?;
-    Ok(Json(plane.overview()))
+    let include_budget = has_permission(&user, "ai.budget.read");
+    let include_usage = has_permission(&user, "ai.usage.read");
+    Ok(Json(
+        plane
+            .overview(include_budget, include_usage)
+            .await
+            .map_err(map_ai)?,
+    ))
+}
+
+async fn list_presets(
+    user: CurrentUser,
+) -> Result<Json<AiItemsResponse<AiProviderPresetView>>, WebError> {
+    require_perm(&user, "ai.connection.read")?;
+    let registry = PresetRegistry::builtins();
+    let items: Vec<AiProviderPresetView> = registry
+        .ids()
+        .filter_map(|id| registry.get(id))
+        .map(|preset| {
+            let operation_defaults = preset
+                .operation_defaults
+                .iter()
+                .map(|(operation, endpoint)| {
+                    (
+                        operation.as_str().to_string(),
+                        AiPresetEndpoint::from(endpoint),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            let suggested_operations = operation_defaults.keys().cloned().collect();
+            let rate_limit_defaults = preset
+                .rate_limit_defaults
+                .iter()
+                .map(|(operation, policy)| (operation.as_str().to_string(), policy.clone()))
+                .collect();
+            AiProviderPresetView {
+                id: preset.id.clone(),
+                display_name: preset.display_name.clone(),
+                default_base_url: preset.default_base_url.clone(),
+                operation_defaults,
+                rate_limit_defaults,
+                suggested_operations,
+            }
+        })
+        .collect();
+    Ok(Json(items.into()))
 }
 
 async fn list_connections(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<ProviderConnection>>, WebError> {
     require_perm(&user, "ai.connection.read")?;
-    Ok(Json(json!({ "items": plane.list_connections() })))
+    Ok(Json(plane.list_connections().into()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,7 +197,7 @@ async fn upsert_connection(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Json(body): Json<ConnectionBody>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemResponse<ProviderConnection>>, WebError> {
     require_perm(&user, "ai.connection.write")?;
     let conn = ProviderConnection {
         id: body.id.clone(),
@@ -166,7 +218,7 @@ async fn upsert_connection(
         json!({ "fields": ["display_name", "base_url", "enabled"] }),
     )
     .await?;
-    Ok(Json(json!({ "item": conn })))
+    Ok(Json(conn.into()))
 }
 
 async fn delete_connection(
@@ -174,38 +226,38 @@ async fn delete_connection(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.connection.write")?;
     plane.delete_connection(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.connection.delete", &id, json!({})).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 async fn list_credentials(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     Path(connection_id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<AiCredentialView>>, WebError> {
     require_perm(&user, "ai.connection.read")?;
-    let items: Vec<Value> = plane
+    let items: Vec<AiCredentialView> = plane
         .list_credentials(&connection_id)
         .await
         .map_err(map_ai)?
         .into_iter()
-        .map(|c| {
-            json!({
-                "id": c.id,
-                "connection_id": c.connection_id,
-                "label": c.label,
-                "priority": c.priority,
-                "weight": c.weight,
-                "enabled": c.enabled,
-                "secret_present": c.secret_present,
-                // Never serialize secret material or raw vault path values beyond presence.
-            })
+        .map(|credential| AiCredentialView {
+            id: credential.id,
+            connection_id: credential.connection_id,
+            label: credential.label,
+            priority: credential.priority,
+            weight: credential.weight,
+            enabled: credential.enabled,
+            secret_present: credential.secret_present,
+            health: credential.health,
+            cooling_until_unix_ms: credential.cooling_until_unix_ms,
+            last_rate_limit_reason: credential.last_rate_limit_reason,
         })
         .collect();
-    Ok(Json(json!({ "items": items })))
+    Ok(Json(items.into()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,7 +284,7 @@ async fn upsert_credential(
     State(audit_sink): State<SharedAudit>,
     Path(connection_id): Path<String>,
     Json(body): Json<CredentialBody>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemResponse<AiCredentialView>>, WebError> {
     require_perm(&user, "ai.connection.write")?;
     let secret_set = body.secret.is_some();
     let cred = ProviderCredential {
@@ -259,17 +311,21 @@ async fn upsert_credential(
         }),
     )
     .await?;
-    Ok(Json(json!({
-        "item": {
-            "id": view.id,
-            "connection_id": view.connection_id,
-            "label": view.label,
-            "priority": view.priority,
-            "weight": view.weight,
-            "enabled": view.enabled,
-            "secret_present": view.secret_present,
+    Ok(Json(
+        AiCredentialView {
+            id: view.id,
+            connection_id: view.connection_id,
+            label: view.label,
+            priority: view.priority,
+            weight: view.weight,
+            enabled: view.enabled,
+            secret_present: view.secret_present,
+            health: view.health,
+            cooling_until_unix_ms: view.cooling_until_unix_ms,
+            last_rate_limit_reason: view.last_rate_limit_reason,
         }
-    })))
+        .into(),
+    ))
 }
 
 async fn delete_credential(
@@ -277,7 +333,7 @@ async fn delete_credential(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path((connection_id, credential_id)): Path<(String, String)>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.connection.write")?;
     plane
         .delete_credential(&connection_id, &credential_id)
@@ -291,7 +347,7 @@ async fn delete_credential(
         json!({ "fields": ["secret"] }),
     )
     .await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 async fn test_connection(
@@ -299,7 +355,7 @@ async fn test_connection(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiConnectionTestResponse>, WebError> {
     require_perm(&user, "ai.test")?;
     let conn = plane
         .list_connections()
@@ -313,18 +369,20 @@ async fn test_connection(
     // Live provider auth / model_list / generation remain explicitly skipped until
     // a bounded live probe is wired; egress URL validation is the only active check.
     let egress = match validate_base_url(&conn.base_url, false) {
-        Ok(_) => json!({
-            "ok": true,
-            "skipped": false,
-            "base_url": conn.base_url,
-        }),
-        Err(err) => json!({
-            "ok": false,
-            "skipped": false,
-            "base_url": conn.base_url,
-            "code": err.code(),
-            "reason": err.message(),
-        }),
+        Ok(_) => AiEgressProbe {
+            ok: true,
+            skipped: false,
+            base_url: conn.base_url,
+            code: None,
+            reason: None,
+        },
+        Err(err) => AiEgressProbe {
+            ok: false,
+            skipped: false,
+            base_url: conn.base_url,
+            code: Some(err.code().to_string()),
+            reason: Some(err.message().to_string()),
+        },
     };
 
     audit(
@@ -333,41 +391,48 @@ async fn test_connection(
         "ai.connection.test",
         &id,
         json!({
-            "egress_ok": egress.get("ok").and_then(|v| v.as_bool()),
+            "egress_ok": egress.ok,
             "secrets_present": with_secret,
             "credential_count": creds.len(),
         }),
     )
     .await?;
 
-    Ok(Json(json!({
-        "authentication": {
-            "ok": Value::Null,
-            "skipped": true,
-            "reason": "live authentication probe not enabled; secret presence is not treated as success",
-            "credential_count": creds.len(),
-            "secrets_present": with_secret,
+    Ok(Json(AiConnectionTestResponse {
+        authentication: AiProbeStatus {
+            ok: None,
+            skipped: true,
+            reason: Some(
+                "live authentication probe not enabled; secret presence is not treated as success"
+                    .into(),
+            ),
+            credential_count: Some(creds.len()),
+            secrets_present: Some(with_secret),
         },
-        "egress": egress,
-        "model_list": {
-            "ok": Value::Null,
-            "skipped": true,
-            "reason": "live model discovery not enabled",
+        egress,
+        model_list: AiProbeStatus {
+            ok: None,
+            skipped: true,
+            reason: Some("live model discovery not enabled".into()),
+            credential_count: None,
+            secrets_present: None,
         },
-        "generation": {
-            "ok": Value::Null,
-            "skipped": true,
-            "reason": "live generation probe not enabled",
+        generation: AiProbeStatus {
+            ok: None,
+            skipped: true,
+            reason: Some("live generation probe not enabled".into()),
+            credential_count: None,
+            secrets_present: None,
         },
-    })))
+    }))
 }
 
 async fn list_models(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<ModelDeployment>>, WebError> {
     require_perm(&user, "ai.model.read")?;
-    Ok(Json(json!({ "items": plane.list_deployments() })))
+    Ok(Json(plane.list_deployments().into()))
 }
 
 async fn upsert_model(
@@ -375,7 +440,7 @@ async fn upsert_model(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Json(body): Json<ModelDeployment>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemResponse<ModelDeployment>>, WebError> {
     require_perm(&user, "ai.model.write")?;
     let id = body.id.clone();
     plane
@@ -390,7 +455,7 @@ async fn upsert_model(
         json!({ "fields": ["upstream_model", "endpoint", "billing"] }),
     )
     .await?;
-    Ok(Json(json!({ "item": body })))
+    Ok(Json(body.into()))
 }
 
 async fn delete_model(
@@ -398,19 +463,19 @@ async fn delete_model(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.model.write")?;
     plane.delete_deployment(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.model.delete", &id, json!({})).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 async fn list_routes(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<RouteDefinition>>, WebError> {
     require_perm(&user, "ai.route.read")?;
-    Ok(Json(json!({ "items": plane.list_routes() })))
+    Ok(Json(plane.list_routes().into()))
 }
 
 async fn upsert_route(
@@ -449,7 +514,7 @@ async fn upsert_route(
             .parse()
             .map_err(|_| WebError::BadRequest("invalid etag".into()))?,
     );
-    Ok((response, Json(json!({ "item": body }))).into_response())
+    Ok((response, Json(AiItemResponse::from(body))).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -464,14 +529,14 @@ async fn delete_route(
     State(audit_sink): State<SharedAudit>,
     Path(key): Path<String>,
     Query(q): Query<RouteDeleteQuery>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.route.write")?;
     plane
         .delete_route(&key, q.tenant_id.as_deref())
         .await
         .map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.route.delete", &key, json!({})).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -487,17 +552,28 @@ async fn resolve_route(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     Json(body): Json<ResolveBody>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiRouteResolution>, WebError> {
     require_perm(&user, "ai.route.read")?;
     let route = RouteKey::parse(&body.route).map_err(|e| WebError::BadRequest(e.to_string()))?;
+    let snap = plane.live().live();
+    let definition = body
+        .tenant_id
+        .as_deref()
+        .and_then(|tenant| {
+            snap.routes
+                .by_tenant
+                .get(tenant)
+                .and_then(|m| m.get(route.as_str()))
+        })
+        .or_else(|| snap.routes.global.get(route.as_str()));
     let operation = body
         .operation
         .as_deref()
         .map(|s| serde_json::from_value::<OperationKind>(Value::String(s.into())))
         .transpose()
         .map_err(|e| WebError::BadRequest(e.to_string()))?
+        .or_else(|| definition.map(|d| d.operation))
         .unwrap_or(OperationKind::Chat);
-    let snap = plane.live().live();
     let resolved = RouteResolver::resolve(
         &snap,
         &forge_model::RouteContext {
@@ -508,40 +584,50 @@ async fn resolve_route(
         },
     )
     .map_err(|e| WebError::BadRequest(e.to_string()))?;
-    Ok(Json(json!({
-        "control_plane_version": resolved.control_plane_version,
-        "route_version": resolved.definition_version,
-        "targets": resolved.ordered_targets.iter().map(|t| json!({
-            "deployment_id": t.deployment.id,
-            "connection_id": t.deployment.connection_id,
-            "upstream_model": t.deployment.upstream_model,
-            "adapter": t.deployment.endpoint.adapter_id.as_str(),
-        })).collect::<Vec<_>>(),
-    })))
+    Ok(Json(AiRouteResolution {
+        control_plane_version: resolved.control_plane_version,
+        route_version: resolved.definition_version,
+        operation: resolved.operation.as_str().to_string(),
+        targets: resolved
+            .ordered_targets
+            .iter()
+            .map(|target| AiResolvedTarget {
+                deployment_id: target.deployment.id.clone(),
+                alias: target.deployment.alias.clone(),
+                connection_id: target.deployment.connection_id.clone(),
+                upstream_model: target.deployment.upstream_model.clone(),
+                adapter: target.deployment.endpoint.adapter_id.as_str().to_string(),
+                conformance: match target.deployment.conformance {
+                    forge_model::ConformanceState::Unknown => "unknown",
+                    forge_model::ConformanceState::ContractFirst => "contract_first",
+                    forge_model::ConformanceState::Passed => "passed",
+                    forge_model::ConformanceState::Failed => "failed",
+                }
+                .to_string(),
+            })
+            .collect(),
+    }))
 }
 
 async fn list_rate_limits(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<AiRateLimitPolicyView>>, WebError> {
     require_perm(&user, "ai.rate_limit.read")?;
-    Ok(Json(json!({ "items": plane.list_rate_limits() })))
-}
-
-#[derive(Debug, Deserialize)]
-struct RateLimitBody {
-    id: String,
-    policy: RateLimitPolicy,
-    #[serde(default)]
-    expected_version: Option<u64>,
+    let items: Vec<AiRateLimitPolicyView> = plane
+        .list_rate_limits()
+        .into_iter()
+        .map(AiRateLimitPolicyView::from)
+        .collect();
+    Ok(Json(items.into()))
 }
 
 async fn upsert_rate_limit(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
-    Json(body): Json<RateLimitBody>,
-) -> Result<Json<Value>, WebError> {
+    Json(body): Json<AiRateLimitPolicyBody>,
+) -> Result<Json<AiItemResponse<AiRateLimitPolicyView>>, WebError> {
     require_perm(&user, "ai.rate_limit.write")?;
     let record = plane
         .upsert_rate_limit(body.id.clone(), body.policy, body.expected_version)
@@ -555,7 +641,7 @@ async fn upsert_rate_limit(
         json!({}),
     )
     .await?;
-    Ok(Json(json!({ "item": record })))
+    Ok(Json(AiRateLimitPolicyView::from(record).into()))
 }
 
 async fn delete_rate_limit(
@@ -563,19 +649,19 @@ async fn delete_rate_limit(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.rate_limit.write")?;
     plane.delete_rate_limit(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.rate_limit.delete", &id, json!({})).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 async fn list_budgets(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<forge_model::BudgetPolicyRecord>>, WebError> {
     require_perm(&user, "ai.budget.read")?;
-    Ok(Json(json!({ "items": plane.list_budgets() })))
+    Ok(Json(plane.list_budgets().into()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -591,7 +677,7 @@ async fn upsert_budget(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Json(body): Json<BudgetBody>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemResponse<forge_model::BudgetPolicyRecord>>, WebError> {
     require_perm(&user, "ai.budget.write")?;
     let id = body.record.id.clone();
     let record = plane
@@ -599,7 +685,7 @@ async fn upsert_budget(
         .await
         .map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.budget.write", &id, json!({})).await?;
-    Ok(Json(json!({ "item": record })))
+    Ok(Json(record.into()))
 }
 
 async fn delete_budget(
@@ -607,19 +693,19 @@ async fn delete_budget(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.budget.write")?;
     plane.delete_budget(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.budget.delete", &id, json!({})).await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 async fn list_prompts(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemsResponse<PromptAdminRecord>>, WebError> {
     require_perm(&user, "ai.prompt.read")?;
-    Ok(Json(json!({ "items": plane.list_prompts() })))
+    Ok(Json(plane.list_prompts().into()))
 }
 
 async fn upsert_prompt(
@@ -627,12 +713,12 @@ async fn upsert_prompt(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Json(body): Json<PromptAdminRecord>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiItemResponse<PromptAdminRecord>>, WebError> {
     require_perm(&user, "ai.prompt.write")?;
     let key = body.key.clone();
     plane.upsert_prompt(body.clone()).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.prompt.write", &key, json!({})).await?;
-    Ok(Json(json!({ "item": body })))
+    Ok(Json(body.into()))
 }
 
 async fn publish_prompt(
@@ -640,7 +726,7 @@ async fn publish_prompt(
     State(plane): State<SharedAdminPlane>,
     State(audit_sink): State<SharedAudit>,
     Path((key, version)): Path<(String, String)>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiOkResponse>, WebError> {
     require_perm(&user, "ai.prompt.publish")?;
     plane
         .publish_prompt_version(&key, &version)
@@ -654,7 +740,7 @@ async fn publish_prompt(
         json!({ "version": version }),
     )
     .await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(AiOkResponse::success()))
 }
 
 fn parse_unix_ms(raw: Option<&str>) -> Option<i64> {
@@ -665,7 +751,7 @@ async fn list_invocations(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     Query(params): Query<std::collections::BTreeMap<String, String>>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiInvocationListResponse>, WebError> {
     require_perm(&user, "ai.invocation.read")?;
     let page = forge_admin_runtime::parse_page_request(&params, 50, 200)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
@@ -676,7 +762,7 @@ async fn list_invocations(
     let to = params.get("to").cloned();
     #[cfg(feature = "postgres")]
     {
-        let items = plane
+        let (items, total) = plane
             .list_invocations(
                 route.as_deref(),
                 tenant_id.as_deref(),
@@ -688,20 +774,22 @@ async fn list_invocations(
             )
             .await
             .map_err(map_ai)?;
-        Ok(Json(json!({
-            "items": items,
-            "page": page.page,
-            "pageSize": page.page_size,
-        })))
+        Ok(Json(AiInvocationListResponse {
+            items,
+            total,
+            page: page.page as u64,
+            page_size: page.page_size as u64,
+        }))
     }
     #[cfg(not(feature = "postgres"))]
     {
         let _ = (plane, route, tenant_id, status, from, to);
-        Ok(Json(json!({
-            "items": [],
-            "page": page.page,
-            "pageSize": page.page_size,
-        })))
+        Ok(Json(AiInvocationListResponse {
+            items: Vec::new(),
+            total: 0,
+            page: page.page as u64,
+            page_size: page.page_size as u64,
+        }))
     }
 }
 
@@ -727,11 +815,11 @@ async fn list_usage(
     user: CurrentUser,
     State(plane): State<SharedAdminPlane>,
     Query(q): Query<UsageQuery>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Json<AiUsageListResponse>, WebError> {
     require_perm(&user, "ai.usage.read")?;
     #[cfg(feature = "postgres")]
     {
-        let items = plane
+        let (items, source) = plane
             .list_usage(
                 q.route.as_deref(),
                 q.tenant_id.as_deref(),
@@ -741,12 +829,15 @@ async fn list_usage(
             )
             .await
             .map_err(map_ai)?;
-        Ok(Json(json!({ "items": items })))
+        Ok(Json(AiUsageListResponse { items, source }))
     }
     #[cfg(not(feature = "postgres"))]
     {
         let _ = (plane, q);
-        Ok(Json(json!({ "items": [] })))
+        Ok(Json(AiUsageListResponse {
+            items: Vec::new(),
+            source: crate::admin_types::AiUsageSource::Invocation,
+        }))
     }
 }
 
@@ -754,6 +845,7 @@ async fn list_usage(
 pub fn protected_routes(state: AiHttpState) -> RouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/ai/overview")
+        .route(Method::GET, "/admin/ai/presets")
         .route(Method::GET, "/admin/ai/connections")
         .route(Method::POST, "/admin/ai/connections")
         .route(Method::PUT, "/admin/ai/connections")
@@ -793,6 +885,7 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
 
     let router = Router::new()
         .route("/admin/ai/overview", get(overview))
+        .route("/admin/ai/presets", get(list_presets))
         .route(
             "/admin/ai/connections",
             get(list_connections)
@@ -852,6 +945,7 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
 pub fn owned_admin_paths() -> &'static [&'static str] {
     &[
         "/admin/ai/overview",
+        "/admin/ai/presets",
         "/admin/ai/connections",
         "/admin/ai/models",
         "/admin/ai/routes",

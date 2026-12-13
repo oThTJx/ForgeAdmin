@@ -33,6 +33,13 @@ type MemberListInput = {
   status?: string;
 };
 
+type MemberTableParams = {
+  current?: number;
+  pageSize?: number;
+  q?: string;
+  status?: string;
+};
+
 export default function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -62,7 +69,7 @@ export default function MembersPage() {
   // Custom page — no AdminResourceSpec, so saved views stay local-only.
   const listViews = useListViews("member.users", viewColumns, { remote: false });
   const selectMemberInput = useCallback(
-    (params: Record<string, unknown>): MemberListInput => {
+    (params: MemberTableParams): MemberListInput => {
       const page = Number(params.current ?? 1);
       const pageSize = Number(params.pageSize ?? 20);
       const status =
@@ -81,22 +88,19 @@ export default function MembersPage() {
     [listViews.filters.status],
   );
   const loadMemberPage = useCallback(async (input: MemberListInput) => {
-    const body = await adminApi.members.list({
+    const body = await adminApi.members.list<MemberRow>({
       page: input.page,
       pageSize: input.pageSize,
       q: input.q,
       filters: input.status ? { status: input.status } : undefined,
     });
-    return {
-      data: (body.data ?? []) as MemberRow[],
-      total: body.total ?? 0,
-    };
+    return { data: body.data, total: body.total };
   }, []);
   const {
     request: requestMemberPage,
     hasCached: hasCachedMemberPage,
     clearForReload: clearMemberPages,
-  } = useProTableCache<Record<string, unknown>, MemberListInput, MemberRow>({
+  } = useProTableCache<MemberTableParams, MemberListInput, MemberRow>({
     keyPrefix: adminQueryKeys.members.list,
     selectInput: selectMemberInput,
     load: loadMemberPage,
@@ -109,8 +113,8 @@ export default function MembersPage() {
   const openDetail = async (id: string) => {
     setDetailLoading(true);
     try {
-      const res = await adminApi.members.get(id);
-      setDetail((res.data ?? null) as MemberRow | null);
+      const res = await adminApi.members.get<MemberRow>(id);
+      setDetail(res.data);
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -123,16 +127,19 @@ export default function MembersPage() {
     setActing(true);
     try {
       if (action === "enable") {
-        const res = await adminApi.members.enable(detail.id);
-        setDetail((res.data ?? null) as MemberRow | null);
+        const res = await adminApi.members.enable<MemberRow>(detail.id);
+        setDetail(res.data);
         message.success(t("members.enabledOk"));
       } else if (action === "disable") {
-        const res = await adminApi.members.disable(detail.id);
-        setDetail((res.data ?? null) as MemberRow | null);
+        const res = await adminApi.members.disable<MemberRow>(detail.id);
+        setDetail(res.data);
         message.success(t("members.disabledOk"));
       } else if (action === "test-only") {
-        const res = await adminApi.members.setTestOnly(detail.id, !detail.test_only);
-        setDetail((res.data ?? null) as MemberRow | null);
+        const res = await adminApi.members.setTestOnly<MemberRow>(
+          detail.id,
+          !detail.test_only,
+        );
+        setDetail(res.data);
         message.success(t("members.testOnlyUpdated"));
       } else {
         await adminApi.members.revokeSessions(detail.id);
@@ -250,7 +257,7 @@ export default function MembersPage() {
           />,
         ]}
         request={async (params) => {
-          const requestParams = params as Record<string, unknown>;
+          const requestParams = params as MemberTableParams;
           const input = selectMemberInput(requestParams);
           setPageSize(input.pageSize);
           try {

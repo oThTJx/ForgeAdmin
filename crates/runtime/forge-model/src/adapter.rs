@@ -173,4 +173,8 @@ impl AdapterRegistry {
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn ProviderAdapter>> {
+        self.by_id.values()
+    }
 }

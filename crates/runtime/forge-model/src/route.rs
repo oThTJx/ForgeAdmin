@@ -254,7 +254,7 @@ fn requires_passed_conformance(op: OperationKind) -> bool {
     )
 }
 
-fn conformance_eligible(
+pub(crate) fn conformance_eligible(
     state: ConformanceState,
     operation: OperationKind,
     allow_contract_first: bool,
@@ -269,7 +269,7 @@ fn conformance_eligible(
     }
 }
 
-fn capabilities_satisfy(
+pub(crate) fn capabilities_satisfy(
     caps: &OperationCapabilities,
     req: &RouteRequirements,
     streaming_call: bool,

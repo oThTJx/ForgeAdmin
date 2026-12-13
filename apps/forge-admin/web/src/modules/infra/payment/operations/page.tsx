@@ -7,8 +7,11 @@ import { AdminPage } from "@/ui/AdminPage";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/runtime/use-async-resource";
-
-type Row = Record<string, unknown>;
+import type {
+  PaymentAttemptRow,
+  PaymentNotificationRow,
+  PaymentRefundRow,
+} from "@/core/http/payment-types";
 
 function OperationsSurface({
   hint,
@@ -31,8 +34,8 @@ function AttemptsPanel() {
   const queryClient = useQueryClient();
   const resource = useAsyncResource(
     adminQueryKeys.payment.attempts(),
-    useCallback(async () => (await adminApi.payment.attempts()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.attempts()).data, []),
+    [] as PaymentAttemptRow[],
     { onError: message.error },
   );
   const reconcile = useMutation({
@@ -45,7 +48,7 @@ function AttemptsPanel() {
   });
   return (
     <OperationsSurface>
-      <Table<Row>
+      <Table<PaymentAttemptRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -95,8 +98,8 @@ function NotificationsPanel() {
   const queryClient = useQueryClient();
   const resource = useAsyncResource(
     adminQueryKeys.payment.notifications(),
-    useCallback(async () => (await adminApi.payment.notifications()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.notifications()).data, []),
+    [] as PaymentNotificationRow[],
     { onError: message.error },
   );
   const redrive = useMutation({
@@ -110,7 +113,7 @@ function NotificationsPanel() {
   });
   return (
     <OperationsSurface hint={t("payment.operations.notifications.hint")}>
-      <Table<Row>
+      <Table<PaymentNotificationRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -171,13 +174,13 @@ function RefundsPanel() {
   const { message } = App.useApp();
   const resource = useAsyncResource(
     adminQueryKeys.payment.refunds(),
-    useCallback(async () => (await adminApi.payment.refunds()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.refunds()).data, []),
+    [] as PaymentRefundRow[],
     { onError: message.error },
   );
   return (
     <OperationsSurface>
-      <Table<Row>
+      <Table<PaymentRefundRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"

@@ -15,6 +15,23 @@ import type {
   NotificationRow,
   SessionRow,
 } from "@/core/platform/types";
+import type {
+  ApplyResponse,
+  PaymentApplicationInput,
+  PaymentApplicationRow,
+  PaymentAttemptDetail,
+  PaymentAttemptRow,
+  PaymentBindingInput,
+  PaymentBindingRow,
+  PaymentMerchantInput,
+  PaymentMerchantRow,
+  PaymentMethodInput,
+  PaymentMethodRow,
+  PaymentNotificationRow,
+  PaymentRefundRow,
+  PaymentTrustKeyInput,
+  PaymentTrustKeyRow,
+} from "@/core/http/payment-types";
 import type { CrudResource } from "@/core/resources/resource-registry";
 import type {
   BoundaryUpdateBody,
@@ -566,28 +583,18 @@ export function createAdminApi(client: AdminApiHttpClient) {
       ),
 
     integrations: {
-      list: (kind?: string) => {
+      list: <T>(kind?: string) => {
         const params = new URLSearchParams();
         if (kind) params.set("kind", kind);
         const suffix = params.toString() ? `?${params.toString()}` : "";
-        return client.get<{
-          providers: Array<Record<string, unknown>>;
-          catalog: unknown;
-        }>(`/admin/integrations${suffix}`);
+        return client.get<{ providers: T[]; catalog: unknown }>(
+          `/admin/integrations${suffix}`,
+        );
       },
-      get: (providerKey: string) =>
-        client.get<Record<string, unknown>>(
-          `/admin/integrations/${encodeURIComponent(providerKey)}`,
-        ),
-      put: (
-        providerKey: string,
-        body: {
-          enabled?: boolean;
-          config?: Record<string, unknown>;
-          secrets?: Record<string, string | null | undefined>;
-        },
-      ) =>
-        client.put<Record<string, unknown>>(
+      get: <T>(providerKey: string) =>
+        client.get<T>(`/admin/integrations/${encodeURIComponent(providerKey)}`),
+      put: <TResult, TBody extends object>(providerKey: string, body: TBody) =>
+        client.put<TResult>(
           `/admin/integrations/${encodeURIComponent(providerKey)}`,
           body,
         ),
@@ -641,59 +648,61 @@ export function createAdminApi(client: AdminApiHttpClient) {
 
     payment: {
       applications: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/integration-applications"),
-      putApplication: (id: string, body: Record<string, unknown>) =>
-        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+        client.get<{ data: PaymentApplicationRow[] }>("/admin/integration-applications"),
+      putApplication: (id: string, body: PaymentApplicationInput) =>
+        client.put<ApplyResponse<PaymentApplicationRow>>(
           `/admin/integration-applications/${encodeURIComponent(id)}`,
           body,
         ),
       merchants: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>(
+        client.get<{ data: PaymentMerchantRow[] }>(
           "/admin/integration-merchant-credentials",
         ),
-      putMerchant: (id: string, body: Record<string, unknown>) =>
-        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+      putMerchant: (id: string, body: PaymentMerchantInput) =>
+        client.put<ApplyResponse<PaymentMerchantRow>>(
           `/admin/integration-merchant-credentials/${encodeURIComponent(id)}`,
           body,
         ),
-      putTrustKey: (id: string, body: Record<string, unknown>) =>
-        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+      putTrustKey: (id: string, body: PaymentTrustKeyInput) =>
+        client.put<ApplyResponse<PaymentTrustKeyRow>>(
           `/admin/integration-trust-keys/${encodeURIComponent(id)}`,
           body,
         ),
       trustKeys: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/integration-trust-keys"),
+        client.get<{ data: PaymentTrustKeyRow[] }>("/admin/integration-trust-keys"),
       bindings: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-bindings"),
-      putBinding: (id: string, body: Record<string, unknown>) =>
-        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+        client.get<{ data: PaymentBindingRow[] }>("/admin/payment-bindings"),
+      putBinding: (id: string, body: PaymentBindingInput) =>
+        client.put<ApplyResponse<PaymentBindingRow>>(
           `/admin/payment-bindings/${encodeURIComponent(id)}`,
           body,
         ),
       methods: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-methods"),
-      putMethod: (id: string, body: Record<string, unknown>) =>
-        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+        client.get<{ data: PaymentMethodRow[] }>("/admin/payment-methods"),
+      putMethod: (id: string, body: PaymentMethodInput) =>
+        client.put<ApplyResponse<PaymentMethodRow>>(
           `/admin/payment-methods/${encodeURIComponent(id)}`,
           body,
         ),
       attempts: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-attempts?pagination[page]=1&pagination[pageSize]=100"),
+        client.get<ListEnvelope<PaymentAttemptRow>>(
+          "/admin/payment-attempts?pagination[page]=1&pagination[pageSize]=100",
+        ),
       attempt: (id: string) =>
-        client.get<{ data: Record<string, unknown> }>(
+        client.get<{ data: PaymentAttemptDetail }>(
           `/admin/payment-attempts/${encodeURIComponent(id)}`,
         ),
       reconcile: (id: string) =>
-        client.post<Record<string, unknown>>(
+        client.post<{ data: PaymentAttemptDetail }>(
           `/admin/payment-attempts/${encodeURIComponent(id)}/reconcile`,
           {},
         ),
       notifications: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>(
+        client.get<ListEnvelope<PaymentNotificationRow>>(
           "/admin/payment-notifications?pagination[page]=1&pagination[pageSize]=100",
         ),
       notification: (id: string) =>
-        client.get<{ data: Record<string, unknown> }>(
+        client.get<{ data: PaymentNotificationRow }>(
           `/admin/payment-notifications/${encodeURIComponent(id)}`,
         ),
       redriveNotification: (id: string) =>
@@ -702,27 +711,27 @@ export function createAdminApi(client: AdminApiHttpClient) {
           {},
         ),
       refunds: () =>
-        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-refunds?pagination[page]=1&pagination[pageSize]=100"),
+        client.get<ListEnvelope<PaymentRefundRow>>(
+          "/admin/payment-refunds?pagination[page]=1&pagination[pageSize]=100",
+        ),
     },
 
     ai: {
-      overview: () => client.get<Record<string, unknown>>("/admin/ai/overview"),
-      listConnections: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/connections"),
-      upsertConnection: (body: Record<string, unknown>) =>
-        client.put<{ item: Record<string, unknown> }>("/admin/ai/connections", body),
+      overview: <T>() => client.get<T>("/admin/ai/overview"),
+      listPresets: <T>() => client.get<{ items: T[] }>("/admin/ai/presets"),
+      listConnections: <T>() => client.get<{ items: T[] }>("/admin/ai/connections"),
+      upsertConnection: <T extends object>(body: T) =>
+        client.put<unknown>("/admin/ai/connections", body),
       deleteConnection: (id: string) =>
         client.del<{ ok: boolean }>(`/admin/ai/connections/${encodeURIComponent(id)}`),
-      testConnection: (id: string) =>
-        client.post<Record<string, unknown>>(
-          `/admin/ai/connections/${encodeURIComponent(id)}/test`,
-        ),
-      listCredentials: (connectionId: string) =>
-        client.get<{ items: Array<Record<string, unknown>> }>(
+      testConnection: <T>(id: string) =>
+        client.post<T>(`/admin/ai/connections/${encodeURIComponent(id)}/test`),
+      listCredentials: <T>(connectionId: string) =>
+        client.get<{ items: T[] }>(
           `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials`,
         ),
-      upsertCredential: (connectionId: string, body: Record<string, unknown>) =>
-        client.post<{ item: Record<string, unknown> }>(
+      upsertCredential: <T extends object>(connectionId: string, body: T) =>
+        client.post<unknown>(
           `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials`,
           body,
         ),
@@ -730,53 +739,42 @@ export function createAdminApi(client: AdminApiHttpClient) {
         client.del<{ ok: boolean }>(
           `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials/${encodeURIComponent(credentialId)}`,
         ),
-      listModels: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/models"),
-      upsertModel: (body: Record<string, unknown>) =>
-        client.put<{ item: Record<string, unknown> }>("/admin/ai/models", body),
+      listModels: <T>() => client.get<{ items: T[] }>("/admin/ai/models"),
+      upsertModel: <T extends object>(body: T) =>
+        client.put<unknown>("/admin/ai/models", body),
       deleteModel: (id: string) =>
         client.del<{ ok: boolean }>(`/admin/ai/models/${encodeURIComponent(id)}`),
-      listRoutes: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/routes"),
-      upsertRoute: (body: Record<string, unknown>) =>
-        client.put<{ item: Record<string, unknown> }>("/admin/ai/routes", body),
+      listRoutes: <T>() => client.get<{ items: T[] }>("/admin/ai/routes"),
+      upsertRoute: <T extends object>(body: T) =>
+        client.put<unknown>("/admin/ai/routes", body),
       deleteRoute: (key: string) =>
         client.del<{ ok: boolean }>(`/admin/ai/routes/${encodeURIComponent(key)}`),
-      resolveRoute: (key: string, body: Record<string, unknown>) =>
-        client.post<Record<string, unknown>>(
-          `/admin/ai/routes/${encodeURIComponent(key)}/resolve`,
-          body,
-        ),
-      listRateLimitPolicies: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>(
-          "/admin/ai/rate-limit-policies",
-        ),
-      upsertRateLimitPolicy: (body: Record<string, unknown>) =>
-        client.put<{ item: Record<string, unknown> }>(
-          "/admin/ai/rate-limit-policies",
-          body,
-        ),
+      resolveRoute: <T>(key: string, body: object) =>
+        client.post<T>(`/admin/ai/routes/${encodeURIComponent(key)}/resolve`, body),
+      listRateLimitPolicies: <T>() =>
+        client.get<{ items: T[] }>("/admin/ai/rate-limit-policies"),
+      upsertRateLimitPolicy: <T extends object>(body: T) =>
+        client.put<unknown>("/admin/ai/rate-limit-policies", body),
       deleteRateLimitPolicy: (id: string) =>
         client.del<{ ok: boolean }>(
           `/admin/ai/rate-limit-policies/${encodeURIComponent(id)}`,
         ),
-      listBudgetPolicies: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/budget-policies"),
-      upsertBudgetPolicy: (body: Record<string, unknown>) =>
-        client.put<{ item: Record<string, unknown> }>("/admin/ai/budget-policies", body),
+      listBudgetPolicies: <T>() =>
+        client.get<{ items: T[] }>("/admin/ai/budget-policies"),
+      upsertBudgetPolicy: <T extends object>(body: T) =>
+        client.put<unknown>("/admin/ai/budget-policies", body),
       deleteBudgetPolicy: (id: string) =>
         client.del<{ ok: boolean }>(
           `/admin/ai/budget-policies/${encodeURIComponent(id)}`,
         ),
-      listPrompts: () =>
-        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/prompts"),
-      upsertPrompt: (body: Record<string, unknown>) =>
-        client.post<{ item: Record<string, unknown> }>("/admin/ai/prompts", body),
+      listPrompts: <T>() => client.get<{ items: T[] }>("/admin/ai/prompts"),
+      upsertPrompt: <T extends object>(body: T) =>
+        client.post<unknown>("/admin/ai/prompts", body),
       publishPrompt: (key: string, version: string) =>
         client.post<{ ok: boolean }>(
           `/admin/ai/prompts/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}/publish`,
         ),
-      listInvocations: (filter: {
+      listInvocations: <T>(filter: {
         route?: string;
         tenant_id?: string;
         status?: string;
@@ -796,11 +794,9 @@ export function createAdminApi(client: AdminApiHttpClient) {
           qs.set("pagination[pageSize]", String(filter.pageSize));
         }
         const text = qs.toString();
-        return client.get<Record<string, unknown>>(
-          `/admin/ai/invocations${text ? `?${text}` : ""}`,
-        );
+        return client.get<T>(`/admin/ai/invocations${text ? `?${text}` : ""}`);
       },
-      listUsage: (filter: {
+      listUsage: <T>(filter: {
         route?: string;
         tenant_id?: string;
         group_by?: string;
@@ -814,40 +810,34 @@ export function createAdminApi(client: AdminApiHttpClient) {
         if (filter.from) qs.set("from", filter.from);
         if (filter.to) qs.set("to", filter.to);
         const text = qs.toString();
-        return client.get<Record<string, unknown>>(
-          `/admin/ai/usage${text ? `?${text}` : ""}`,
-        );
+        return client.get<T>(`/admin/ai/usage${text ? `?${text}` : ""}`);
       },
     },
 
     members: {
-      list: (query?: {
+      list: <T>(query?: {
         page?: number;
         pageSize?: number;
         q?: string;
         filters?: Record<string, string | number | boolean | undefined | null>;
       }) =>
-        client.get<{ data: Array<Record<string, unknown>>; total: number }>(
+        client.get<{ data: T[]; total: number }>(
           `/admin/members${listQueryString(query ?? {})}`,
         ),
-      get: (id: string) =>
-        client.get<{ data: Record<string, unknown> }>(
-          `/admin/members/${encodeURIComponent(id)}`,
-        ),
-      enable: (id: string) =>
-        client.post<{ data: Record<string, unknown> }>(
-          `/admin/members/${encodeURIComponent(id)}/enable`,
-        ),
-      disable: (id: string) =>
-        client.post<{ data: Record<string, unknown>; sessions_revoked?: number }>(
+      get: <T>(id: string) =>
+        client.get<{ data: T }>(`/admin/members/${encodeURIComponent(id)}`),
+      enable: <T>(id: string) =>
+        client.post<{ data: T }>(`/admin/members/${encodeURIComponent(id)}/enable`),
+      disable: <T>(id: string) =>
+        client.post<{ data: T; sessions_revoked?: number }>(
           `/admin/members/${encodeURIComponent(id)}/disable`,
         ),
       revokeSessions: (id: string) =>
         client.post<{ ok: boolean; sessions_revoked?: number }>(
           `/admin/members/${encodeURIComponent(id)}/revoke-sessions`,
         ),
-      setTestOnly: (id: string, testOnly: boolean) =>
-        client.post<{ data: Record<string, unknown> }>(
+      setTestOnly: <T>(id: string, testOnly: boolean) =>
+        client.post<{ data: T }>(
           `/admin/members/${encodeURIComponent(id)}/test-only`,
           { test_only: testOnly },
         ),

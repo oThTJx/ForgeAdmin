@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use forge_module_ai_api::{
     error_codes, AiError, AiFuture, AiGateway, AiStreamFuture, AttemptSummary, CallContext,
-    ChatItem, InvocationOutcome, MediaJobFuture, MediaJobHandle, MessageRole, ModelInvocation,
-    ModelRequest, ModelResponse, ModelStream, OperationKind, RealtimeFuture, RealtimeInvocation,
-    ResolvedInvocation, StreamEvent, Usage,
+    ChatItem, InvocationOutcome, MediaJobFuture, MediaJobHandle, MediaJobStatus, MessageRole,
+    ModelInvocation, ModelRequest, ModelResponse, ModelStream, OperationKind, RealtimeFuture,
+    RealtimeInvocation, ResolvedInvocation, StreamEvent, Usage,
 };
 use futures_util::StreamExt;
 
@@ -178,6 +178,9 @@ impl Drop for FinishGuard {
             status: "cancelled".into(),
             error_code: Some(error_codes::AI_CANCELLED.to_string()),
             cost_micros: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            media_units: 0,
             finish_reason: None,
         });
     }
@@ -433,11 +436,16 @@ impl UnifiedModelGateway {
                             rate_delayed_ms,
                         });
 
+                        let (input_tokens, output_tokens, media_units) =
+                            InvocationFinish::usage_fields(&outcome.usage);
                         finish_guard.complete(InvocationFinish {
                             invocation_id: invocation_id.clone(),
                             status: "completed".into(),
                             error_code: None,
                             cost_micros: cost,
+                            input_tokens,
+                            output_tokens,
+                            media_units,
                             finish_reason: outcome.finish_reason.clone(),
                         })?;
 
@@ -485,6 +493,9 @@ impl UnifiedModelGateway {
                             status: "accepted".into(),
                             error_code: None,
                             cost_micros: 0,
+                            input_tokens: 0,
+                            output_tokens: 0,
+                            media_units: 0,
                             finish_reason: None,
                         })?;
                         return Ok(InvocationOutcome::Accepted(state.handle));
@@ -595,6 +606,9 @@ impl UnifiedModelGateway {
             status: finish_status.into(),
             error_code: Some(err.code().to_string()),
             cost_micros: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            media_units: 0,
             finish_reason: None,
         })?;
         Err(err)
@@ -1064,6 +1078,9 @@ impl UnifiedModelGateway {
             status: finish_status.into(),
             error_code: Some(err.code().to_string()),
             cost_micros: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            media_units: 0,
             finish_reason: None,
         })?;
         Err(err)
@@ -1136,9 +1153,120 @@ impl AiGateway for UnifiedModelGateway {
                     "media job handle tenant/route mismatch",
                 ));
             }
-            self.media_jobs.get(&handle)
+            let current = self.media_jobs.get(&handle)?;
+            if matches!(
+                current.status,
+                MediaJobStatus::Completed | MediaJobStatus::Failed | MediaJobStatus::Cancelled
+            ) {
+                return Ok(current);
+            }
+
+            let snapshot = self.snapshot();
+            let route_def = snapshot
+                .routes
+                .by_tenant
+                .get(handle.tenant_id.as_deref().unwrap_or(""))
+                .and_then(|m| m.get(handle.route.as_str()))
+                .or_else(|| snapshot.routes.global.get(handle.route.as_str()));
+
+            let polled = if let Some(definition) = route_def {
+                match RouteResolver::resolve(
+                    &snapshot,
+                    &RouteContext {
+                        route: handle.route.clone(),
+                        request_operation: definition.operation,
+                        tenant_id: handle.tenant_id.clone(),
+                        streaming: false,
+                    },
+                ) {
+                    Ok(resolved) => {
+                        let mut last_err = None;
+                        let mut next = None;
+                        for target in &resolved.ordered_targets {
+                            let Ok(adapter) =
+                                self.adapters.get(&target.deployment.endpoint.adapter_id)
+                            else {
+                                continue;
+                            };
+                            match adapter.poll_media(&handle).await {
+                                Ok(state) => {
+                                    next = Some(state);
+                                    break;
+                                }
+                                Err(err) => last_err = Some(err),
+                            }
+                        }
+                        match next {
+                            Some(state) => state,
+                            None => {
+                                if let Some(err) = last_err {
+                                    return Err(err);
+                                }
+                                current.clone()
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        // Route may have changed; try any media-capable adapter.
+                        poll_via_any_media_adapter(&self.adapters, &handle, current.clone()).await?
+                    }
+                }
+            } else {
+                poll_via_any_media_adapter(&self.adapters, &handle, current.clone()).await?
+            };
+
+            if polled != current {
+                self.media_jobs.update(polled.clone())?;
+            }
+
+            if matches!(
+                polled.status,
+                MediaJobStatus::Completed | MediaJobStatus::Failed | MediaJobStatus::Cancelled
+            ) {
+                let status = match polled.status {
+                    MediaJobStatus::Completed => "completed",
+                    MediaJobStatus::Failed => "failed",
+                    MediaJobStatus::Cancelled => "cancelled",
+                    _ => "completed",
+                };
+                // Usage is not carried on MediaJobState yet — settle cost stays 0 until adapters
+                // report units on poll. Still move the invocation out of `accepted`.
+                let _ = self.invocations.finish(InvocationFinish {
+                    invocation_id: handle.invocation_id.clone(),
+                    status: status.into(),
+                    error_code: polled.error_code.clone(),
+                    cost_micros: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    media_units: 0,
+                    finish_reason: Some(status.into()),
+                });
+            }
+
+            Ok(polled)
         })
     }
+}
+
+async fn poll_via_any_media_adapter(
+    adapters: &AdapterRegistry,
+    handle: &MediaJobHandle,
+    current: forge_module_ai_api::MediaJobState,
+) -> Result<forge_module_ai_api::MediaJobState, AiError> {
+    let mut last_err = None;
+    for adapter in adapters.iter() {
+        if !adapter.supports(OperationKind::VideoGeneration) {
+            continue;
+        }
+        match adapter.poll_media(handle).await {
+            Ok(state) => return Ok(state),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    if let Some(err) = last_err {
+        return Err(err);
+    }
+    Ok(current)
 }
 
 enum DispatchResult {
@@ -1229,11 +1357,15 @@ impl StreamSession {
             latency_ms,
             outcome_unknown: false,
         })?;
+        let (input_tokens, output_tokens, media_units) = InvocationFinish::usage_fields(&usage);
         self.finish.complete(InvocationFinish {
             invocation_id: self.invocation_id.clone(),
             status: "completed".into(),
             error_code: None,
             cost_micros: cost,
+            input_tokens,
+            output_tokens,
+            media_units,
             finish_reason: finish_reason.clone(),
         })?;
         self.finalized = true;
@@ -1310,6 +1442,9 @@ impl StreamSession {
             status: status.into(),
             error_code: Some(code.to_string()),
             cost_micros: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            media_units: 0,
             finish_reason: None,
         });
         self.finalized = true;

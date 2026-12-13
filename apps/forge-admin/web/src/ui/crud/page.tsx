@@ -40,6 +40,7 @@ import {
 } from "react";
 import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
+import { useTranslator } from "@/core/platform/i18n/use-translator";
 import { adminApi, client } from "@/runtime/forge-client";
 import { useListViews } from "@/runtime/list-views";
 import { ListViewBar } from "@/ui/list-views-bar";
@@ -187,10 +188,7 @@ function CrudPage({
 }: CrudPageImplProps) {
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
-  const tr = useMemo(
-    () => t as unknown as (key: string, vars?: Record<string, string | number>) => string,
-    [t],
-  );
+  const tr = useTranslator();
   const { message, modal } = useAppFeedback();
   const { data: identity } = useIdentity();
   const { compact } = useCompactLayout();
@@ -312,6 +310,7 @@ function CrudPage({
   } = list;
   const listPage = { current: listCurrentPage, pageSize: listPageSize };
   const listReady = !listPending;
+  const listSetFilters = listViews.setFilters;
 
   /** Search / saved-view commits only — never used for pagination or sort clicks. */
   const applySearch = useCallback(
@@ -331,10 +330,10 @@ function CrudPage({
         ...listRequestFilters(searchColumns, filters),
         ...(fixedFilters ?? {}),
       };
-      listViews.setFilters(filters);
+      listSetFilters(filters);
       applyQuery({ q, filters: queryFilters });
     },
-    [applyQuery, compact, filterForm, fixedFilters, listViews.setFilters, searchColumns],
+    [applyQuery, compact, filterForm, fixedFilters, listSetFilters, searchColumns],
   );
 
   const setListPage = useCallback(

@@ -20,11 +20,60 @@ import { AdminPage } from "@/ui/AdminPage";
 import { adminApi } from "@/runtime/forge-client";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useAsyncResource } from "@/runtime/use-async-resource";
+import type {
+  ApplyResponse,
+  PaymentApplicationRow,
+  PaymentBindingRow,
+  PaymentMerchantRow,
+  PaymentMethodRow,
+  PaymentTrustKeyRow,
+} from "@/core/http/payment-types";
 
-type Row = Record<string, unknown>;
-type ApplyResponse = {
-  data: Row;
-  apply_status?: { status?: string; message?: string };
+type ApplicationForm = {
+  id?: string;
+  provider: string;
+  app_type: string;
+  provider_app_id: string;
+  display_name: string;
+  app_secret?: string;
+  private_key?: string;
+  enabled: boolean;
+};
+
+type MerchantForm = {
+  id?: string;
+  provider: string;
+  provider_merchant_id: string;
+  display_name: string;
+  enabled: boolean;
+  [secretField: string]: string | boolean | undefined;
+};
+
+type TrustKeyForm = {
+  id?: string;
+  provider: string;
+  scope: string;
+  scope_id?: string;
+  key_id: string;
+  secret_ref: string;
+  enabled: boolean;
+};
+
+type BindingForm = {
+  id?: string;
+  public_id: string;
+  application_id: string;
+  merchant_credential_id: string;
+  enabled: boolean;
+};
+
+type MethodForm = {
+  id?: string;
+  binding_id: string;
+  scene: string;
+  display_name: string;
+  return_urls?: string;
+  enabled: boolean;
 };
 
 const id = (prefix: string) =>
@@ -32,7 +81,7 @@ const id = (prefix: string) =>
 
 function applyResult(
   message: { success: (text: string) => void; error: (text: string) => void },
-  result: ApplyResponse,
+  result: ApplyResponse<unknown>,
   appliedText: string,
   failedText: string,
 ) {
@@ -58,7 +107,7 @@ function ApplicationsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<ApplicationForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const providerOptions = useProviderOptions();
@@ -77,11 +126,11 @@ function ApplicationsPanel() {
       const result = await adminApi.payment.applications();
       return result.data ?? [];
     }, []),
-    [] as Row[],
+    [] as PaymentApplicationRow[],
     { onError: message.error },
   );
   const save = useMutation({
-    mutationFn: async (values: Row) => {
+    mutationFn: async (values: ApplicationForm) => {
       const appId = String(values.id ?? id("app"));
       const secrets: Record<string, string> = {};
       if (values.app_secret) secrets.app_secret = String(values.app_secret);
@@ -94,7 +143,7 @@ function ApplicationsPanel() {
         enabled: Boolean(values.enabled),
         secrets,
       });
-      return result as ApplyResponse;
+      return result;
     },
     onSuccess: async (result) => {
       applyResult(
@@ -109,7 +158,7 @@ function ApplicationsPanel() {
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
 
-  const edit = (row?: Row) => {
+  const edit = (row?: PaymentApplicationRow) => {
     form.resetFields();
     form.setFieldsValue(
       row
@@ -136,7 +185,7 @@ function ApplicationsPanel() {
       <Typography.Paragraph type="secondary">
         {t("payment.apps.hint")}
       </Typography.Paragraph>
-      <Table<Row>
+      <Table<PaymentApplicationRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -230,7 +279,7 @@ function MerchantsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<MerchantForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const providerOptions = useProviderOptions();
@@ -252,13 +301,13 @@ function MerchantsPanel() {
     adminQueryKeys.payment.merchants(),
     useCallback(async () => {
       const result = await adminApi.payment.merchants();
-      return result.data ?? [];
+      return result.data;
     }, []),
-    [] as Row[],
+    [] as PaymentMerchantRow[],
     { onError: message.error },
   );
   const save = useMutation({
-    mutationFn: async (values: Row) => {
+    mutationFn: async (values: MerchantForm) => {
       const merchantId = String(values.id ?? id("merchant"));
       const secrets: Record<string, string> = {};
       for (const [field] of secretFieldLabels) {
@@ -271,7 +320,7 @@ function MerchantsPanel() {
         enabled: Boolean(values.enabled),
         secrets,
       });
-      return result as ApplyResponse;
+      return result;
     },
     onSuccess: async (result) => {
       applyResult(
@@ -287,7 +336,7 @@ function MerchantsPanel() {
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
 
-  const edit = (row?: Row) => {
+  const edit = (row?: PaymentMerchantRow) => {
     form.resetFields();
     form.setFieldsValue(
       row
@@ -313,7 +362,7 @@ function MerchantsPanel() {
       <Typography.Paragraph type="secondary">
         {t("payment.merchants.hint")}
       </Typography.Paragraph>
-      <Table<Row>
+      <Table<PaymentMerchantRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -407,7 +456,7 @@ function TrustKeysPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<TrustKeyForm>();
   const [open, setOpen] = useState(false);
   const providerOptions = useProviderOptions();
   const scopeOptions = useMemo(
@@ -420,18 +469,18 @@ function TrustKeysPanel() {
   );
   const merchants = useAsyncResource(
     adminQueryKeys.payment.merchants(),
-    useCallback(async () => (await adminApi.payment.merchants()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.merchants()).data, []),
+    [] as PaymentMerchantRow[],
     { onError: message.error },
   );
   const resource = useAsyncResource(
     adminQueryKeys.payment.trustKeys(),
-    useCallback(async () => (await adminApi.payment.trustKeys()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.trustKeys()).data, []),
+    [] as PaymentTrustKeyRow[],
     { onError: message.error },
   );
   const save = useMutation({
-    mutationFn: async (values: Row) => {
+    mutationFn: async (values: TrustKeyForm) => {
       const result = await adminApi.payment.putTrustKey(String(values.id ?? id("trust")), {
         provider: values.provider,
         scope: values.scope,
@@ -442,7 +491,7 @@ function TrustKeysPanel() {
         valid_until_unix: null,
         enabled: Boolean(values.enabled),
       });
-      return result as ApplyResponse;
+      return result;
     },
     onSuccess: async (result) => {
       applyResult(
@@ -473,7 +522,7 @@ function TrustKeysPanel() {
         </Button>
       }
     >
-      <Table<Row>
+      <Table<PaymentTrustKeyRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -579,36 +628,36 @@ function BindingsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<BindingForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const apps = useAsyncResource(
     adminQueryKeys.payment.applications(),
-    useCallback(async () => (await adminApi.payment.applications()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.applications()).data, []),
+    [] as PaymentApplicationRow[],
     { onError: message.error },
   );
   const merchants = useAsyncResource(
     adminQueryKeys.payment.merchants(),
-    useCallback(async () => (await adminApi.payment.merchants()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.merchants()).data, []),
+    [] as PaymentMerchantRow[],
     { onError: message.error },
   );
   const resource = useAsyncResource(
     adminQueryKeys.payment.bindings(),
-    useCallback(async () => (await adminApi.payment.bindings()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.bindings()).data, []),
+    [] as PaymentBindingRow[],
     { onError: message.error },
   );
   const save = useMutation({
-    mutationFn: async (values: Row) => {
+    mutationFn: async (values: BindingForm) => {
       const result = await adminApi.payment.putBinding(String(values.id ?? id("binding")), {
         public_id: values.public_id,
         application_id: values.application_id,
         merchant_credential_id: values.merchant_credential_id,
         enabled: Boolean(values.enabled),
       });
-      return result as ApplyResponse;
+      return result;
     },
     onSuccess: async (result) => {
       applyResult(
@@ -623,7 +672,7 @@ function BindingsPanel() {
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
 
-  const edit = (row?: Row) => {
+  const edit = (row?: PaymentBindingRow) => {
     form.resetFields();
     form.setFieldsValue(
       row
@@ -649,7 +698,7 @@ function BindingsPanel() {
       <Typography.Paragraph type="secondary">
         {t("payment.bindings.hint")}
       </Typography.Paragraph>
-      <Table<Row>
+      <Table<PaymentBindingRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"
@@ -738,7 +787,7 @@ function MethodsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<MethodForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const sceneOptions = useMemo(
@@ -761,18 +810,18 @@ function MethodsPanel() {
   );
   const bindings = useAsyncResource(
     adminQueryKeys.payment.bindings(),
-    useCallback(async () => (await adminApi.payment.bindings()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.bindings()).data, []),
+    [] as PaymentBindingRow[],
     { onError: message.error },
   );
   const resource = useAsyncResource(
     adminQueryKeys.payment.methods(),
-    useCallback(async () => (await adminApi.payment.methods()).data ?? [], []),
-    [] as Row[],
+    useCallback(async () => (await adminApi.payment.methods()).data, []),
+    [] as PaymentMethodRow[],
     { onError: message.error },
   );
   const save = useMutation({
-    mutationFn: async (values: Row) => {
+    mutationFn: async (values: MethodForm) => {
       const result = await adminApi.payment.putMethod(String(values.id ?? id("method")), {
         binding_id: values.binding_id,
         provider: String(values.scene).startsWith("alipay") ? "alipay" : "wechat",
@@ -784,7 +833,7 @@ function MethodsPanel() {
           .filter(Boolean),
         enabled: Boolean(values.enabled),
       });
-      return result as ApplyResponse;
+      return result;
     },
     onSuccess: async (result) => {
       applyResult(
@@ -799,7 +848,7 @@ function MethodsPanel() {
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
 
-  const edit = (row?: Row) => {
+  const edit = (row?: PaymentMethodRow) => {
     form.resetFields();
     form.setFieldsValue(
       row
@@ -808,7 +857,7 @@ function MethodsPanel() {
             binding_id: row.binding_id,
             scene: row.scene,
             display_name: row.display_name,
-            return_urls: (row.allowed_return_urls as string[] | undefined)?.join("\n"),
+            return_urls: row.allowed_return_urls.join("\n"),
             enabled: row.enabled,
           }
         : { enabled: true },
@@ -823,7 +872,7 @@ function MethodsPanel() {
       title={t("payment.methods.title")}
       extra={<Button onClick={() => edit()}>{t("payment.methods.newAction")}</Button>}
     >
-      <Table<Row>
+      <Table<PaymentMethodRow>
         className="fa-protable"
         scroll={{ x: "max-content" }}
         rowKey="id"

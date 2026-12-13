@@ -150,6 +150,12 @@ async fn overview_ok_with_permission() {
     let body = json_body(res).await;
     assert!(body.get("connections").is_some());
     assert!(body.get("control_plane_version").is_some());
+    assert!(body.get("effective_routes").is_some());
+    assert!(body.get("effective_ready").is_some());
+    assert!(body.get("effective_blocked").is_some());
+    assert!(body.get("usage_today").is_none());
+    assert!(body.get("budget_spent_micros").is_none());
+    assert!(body.get("budget_limit_micros").is_none());
 }
 
 #[tokio::test]
@@ -264,6 +270,7 @@ async fn credential_list_masks_secrets() {
     let listed = json_body(res).await.to_string();
     assert!(!listed.contains("sk-secret-value"));
     assert!(listed.contains("secret_present"));
+    assert!(listed.contains(r#""health":"unknown""#));
 }
 
 #[tokio::test]

@@ -2050,6 +2050,7 @@ dependencies = [
  "forge-assembly",
  "forge-auth",
  "forge-data-postgres",
+ "forge-jobs",
  "forge-kernel",
  "forge-model",
  "forge-module-ai-api",
@@ -2059,8 +2060,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "time",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]

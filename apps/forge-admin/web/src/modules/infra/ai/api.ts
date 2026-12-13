@@ -2,15 +2,21 @@ import { adminApi } from "@/runtime/forge-client";
 import type {
   AiBudgetPolicy,
   AiConnection,
+  AiConnectionTestResponse,
   AiCredentialView,
   AiInvocationFilter,
-  AiListEnvelope,
+  AiInvocationListResponse,
+  AiItemsResponse,
   AiModelDeployment,
   AiOverview,
   AiPromptRecord,
+  AiProviderPreset,
   AiRateLimitPolicy,
+  AiRateLimitPolicyInput,
   AiRouteDefinition,
+  AiRouteResolution,
   AiUsageFilter,
+  AiUsageListResponse,
 } from "./types";
 
 type Client = typeof adminApi;
@@ -18,14 +24,15 @@ type Client = typeof adminApi;
 /** Narrow AI Admin surface — prefer this over reaching into shell helpers. */
 export function createAiAdminApi(client: Client = adminApi) {
   return {
-    overview: () => client.ai.overview() as Promise<AiOverview>,
-    listConnections: () =>
-      client.ai.listConnections() as Promise<AiListEnvelope<AiConnection>>,
+    overview: () => client.ai.overview<AiOverview>(),
+    listPresets: () => client.ai.listPresets<AiProviderPreset>(),
+    listConnections: () => client.ai.listConnections<AiConnection>(),
     upsertConnection: (body: AiConnection) => client.ai.upsertConnection(body),
     deleteConnection: (id: string) => client.ai.deleteConnection(id),
-    testConnection: (id: string) => client.ai.testConnection(id),
-    listCredentials: (connectionId: string) =>
-      client.ai.listCredentials(connectionId) as Promise<AiListEnvelope<AiCredentialView>>,
+    testConnection: (id: string) =>
+      client.ai.testConnection<AiConnectionTestResponse>(id),
+    listCredentials: (connectionId: string): Promise<AiItemsResponse<AiCredentialView>> =>
+      client.ai.listCredentials<AiCredentialView>(connectionId),
     upsertCredential: (
       connectionId: string,
       body: {
@@ -39,34 +46,29 @@ export function createAiAdminApi(client: Client = adminApi) {
     ) => client.ai.upsertCredential(connectionId, body),
     deleteCredential: (connectionId: string, credentialId: string) =>
       client.ai.deleteCredential(connectionId, credentialId),
-    listModels: () => client.ai.listModels() as Promise<AiListEnvelope<AiModelDeployment>>,
+    listModels: () => client.ai.listModels<AiModelDeployment>(),
     upsertModel: (body: AiModelDeployment) => client.ai.upsertModel(body),
     deleteModel: (id: string) => client.ai.deleteModel(id),
-    listRoutes: () => client.ai.listRoutes() as Promise<AiListEnvelope<AiRouteDefinition>>,
+    listRoutes: () => client.ai.listRoutes<AiRouteDefinition>(),
     upsertRoute: (body: AiRouteDefinition) => client.ai.upsertRoute(body),
     deleteRoute: (key: string) => client.ai.deleteRoute(key),
-    resolveRoute: (key: string, body?: Record<string, unknown>) =>
-      client.ai.resolveRoute(key, body ?? {}),
+    resolveRoute: (key: string, body: { route: string; tenant_id?: string }) =>
+      client.ai.resolveRoute<AiRouteResolution>(key, body),
     listRateLimitPolicies: () =>
-      client.ai.listRateLimitPolicies() as Promise<AiListEnvelope<AiRateLimitPolicy>>,
-    upsertRateLimitPolicy: (body: AiRateLimitPolicy & { id: string }) =>
+      client.ai.listRateLimitPolicies<AiRateLimitPolicy>(),
+    upsertRateLimitPolicy: (body: AiRateLimitPolicyInput) =>
       client.ai.upsertRateLimitPolicy(body),
     deleteRateLimitPolicy: (id: string) => client.ai.deleteRateLimitPolicy(id),
-    listBudgetPolicies: () =>
-      client.ai.listBudgetPolicies() as Promise<AiListEnvelope<AiBudgetPolicy>>,
+    listBudgetPolicies: () => client.ai.listBudgetPolicies<AiBudgetPolicy>(),
     upsertBudgetPolicy: (body: AiBudgetPolicy) => client.ai.upsertBudgetPolicy(body),
     deleteBudgetPolicy: (id: string) => client.ai.deleteBudgetPolicy(id),
-    listPrompts: () => client.ai.listPrompts() as Promise<AiListEnvelope<AiPromptRecord>>,
+    listPrompts: () => client.ai.listPrompts<AiPromptRecord>(),
     upsertPrompt: (body: AiPromptRecord) => client.ai.upsertPrompt(body),
     publishPrompt: (key: string, version: string) => client.ai.publishPrompt(key, version),
     listInvocations: (filter: AiInvocationFilter = {}) =>
-      client.ai.listInvocations(filter) as Promise<
-        AiListEnvelope<import("./types").AiInvocationView> & { total?: number }
-      >,
+      client.ai.listInvocations<AiInvocationListResponse>(filter),
     listUsage: (filter: AiUsageFilter = {}) =>
-      client.ai.listUsage(filter) as Promise<
-        AiListEnvelope<import("./types").AiUsageBucket>
-      >,
+      client.ai.listUsage<AiUsageListResponse>(filter),
   };
 }
 

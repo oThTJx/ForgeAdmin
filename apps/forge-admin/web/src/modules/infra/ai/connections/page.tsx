@@ -33,12 +33,12 @@ import {
 import { aiAdminApi } from "../api";
 import { CredentialPool } from "../CredentialPool";
 import {
-  AI_PRESETS,
   connectionDraftFromPreset,
+  toPresetDraft,
   type AiPresetDraft,
 } from "../presets";
 import { invalidateAiConnectionTree, invalidateAiOverview } from "../query";
-import type { AiConnection, AiRateLimitPolicy } from "../types";
+import type { AiConnection, AiRateLimitPolicy, AiRateLimitPolicyInput } from "../types";
 
 type ConnForm = {
   id: string;
@@ -62,7 +62,7 @@ export default function ConnectionsPage() {
     queryKey: adminQueryKeys.ai.connections(),
     queryFn: async () => {
       const res = await aiAdminApi.listConnections();
-      return (res.items ?? []) as AiConnection[];
+      return res.items;
     },
     ...queryPolicy.page,
   });
@@ -71,9 +71,18 @@ export default function ConnectionsPage() {
     queryKey: adminQueryKeys.ai.rateLimitPolicies(),
     queryFn: async () => {
       const res = await aiAdminApi.listRateLimitPolicies();
-      return (res.items ?? []) as AiRateLimitPolicy[];
+      return res.items;
     },
     ...queryPolicy.page,
+  });
+
+  const presetsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.presets(),
+    queryFn: async () => {
+      const res = await aiAdminApi.listPresets();
+      return res.items.map(toPresetDraft);
+    },
+    ...queryPolicy.reference,
   });
 
   const saveMutation = useMutation({
@@ -92,8 +101,7 @@ export default function ConnectionsPage() {
   });
 
   const policyMutation = useMutation({
-    mutationFn: (body: AiRateLimitPolicy & { id: string }) =>
-      aiAdminApi.upsertRateLimitPolicy(body),
+    mutationFn: (body: AiRateLimitPolicyInput) => aiAdminApi.upsertRateLimitPolicy(body),
     onSuccess: async () => {
       message.success(t("ai.saved"));
       await Promise.all([
@@ -109,13 +117,11 @@ export default function ConnectionsPage() {
   const testMutation = useMutation({
     mutationFn: (id: string) => aiAdminApi.testConnection(id),
     onSuccess: (res) => {
-      const egress = res?.egress as { ok?: boolean | null } | undefined;
-      const auth = res?.authentication as { skipped?: boolean } | undefined;
-      if (egress?.ok === false) {
+      if (!res.egress.ok) {
         message.error(t("ai.testEgressFail"));
         return;
       }
-      if (egress?.ok === true && auth?.skipped) {
+      if (res.authentication.skipped) {
         message.success(t("ai.testEgressOkSkippedAuth"));
         return;
       }
@@ -125,9 +131,10 @@ export default function ConnectionsPage() {
   });
 
   const rows = listQuery.data ?? [];
+  const presets = presetsQuery.data;
   const presetsById = useMemo(
-    () => new Map(AI_PRESETS.map((preset) => [preset.id, preset])),
-    [],
+    () => new Map((presets ?? []).map((preset) => [preset.id, preset])),
+    [presets],
   );
 
   const openPresetDraft = (preset: AiPresetDraft) => {
@@ -160,7 +167,8 @@ export default function ConnectionsPage() {
           <Select
             className="fa-ai-toolbar-select"
             placeholder={t("ai.presetQuickConnect")}
-            options={AI_PRESETS.map((preset) => ({
+            loading={presetsQuery.isFetching}
+            options={(presets ?? []).map((preset) => ({
               value: preset.id,
               label: preset.display_name,
             }))}
@@ -205,7 +213,7 @@ export default function ConnectionsPage() {
             },
             {
               label: t("ai.metric.presets"),
-              value: AI_PRESETS.length,
+              value: presets?.length ?? 0,
             },
           ]}
         />
@@ -401,6 +409,7 @@ export default function ConnectionsPage() {
                     requests_per_minute: values.requests_per_minute ?? null,
                     tokens_per_minute: values.tokens_per_minute ?? null,
                     max_concurrency: values.max_concurrency ?? null,
+                    expected_version: overridePolicy?.version,
                   })
                 }
                requiredMark="optional">

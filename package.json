@@ -13,7 +13,6 @@
     "lint": "pnpm --filter forge-admin-web lint",
     "typecheck": "pnpm --filter forge-admin-web typecheck",
     "test": "pnpm --filter forge-admin-web test",
-    "types:api": "pnpm --filter forge-admin-web types:api",
     "generate:admin-spec": "pnpm --filter forge-admin-web generate:admin-spec",
     "check:admin-frontends": "node scripts/check-admin-frontends.mjs",
     "check:admin-frontends:fixture": "node scripts/check-admin-frontends.mjs --expect-fail --root scripts/fixtures/admin-frontends-missing-key"

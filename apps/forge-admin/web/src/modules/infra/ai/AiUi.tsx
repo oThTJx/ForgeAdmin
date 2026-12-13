@@ -1,4 +1,4 @@
-import { Tag, Typography } from "antd";
+import { Card, Flex, Space, Statistic, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "@/ui/AdminState";
@@ -39,7 +39,11 @@ export function AiStatusTag({
 }
 
 export function AiPageToolbar({ children }: { children: ReactNode }) {
-  return <div className="fa-ai-toolbar">{children}</div>;
+  return (
+    <Space wrap className="fa-ai-toolbar">
+      {children}
+    </Space>
+  );
 }
 
 export function AiWorkspaceSummary({
@@ -51,38 +55,56 @@ export function AiWorkspaceSummary({
   icon: ReactNode;
   title: ReactNode;
   description: ReactNode;
-  metrics: Array<{ label: ReactNode; value: ReactNode; tone?: "attention" }>;
+  metrics: Array<{ label: ReactNode; value: string | number; tone?: "attention" }>;
 }) {
+  const { token } = theme.useToken();
   return (
-    <section
-      className="fa-ai-workspace-summary"
-      data-testid="ai-workspace-summary"
-      aria-label={typeof title === "string" ? title : undefined}
-    >
-      <div className="fa-ai-workspace-heading">
-        <span className="fa-ai-workspace-icon">{icon}</span>
-        <div>
-          <strong>{title}</strong>
-          <p>{description}</p>
-        </div>
-      </div>
-      <dl className="fa-ai-workspace-metrics">
-        {metrics.map((metric, index) => (
-          <div
-            key={index}
-            className={metric.tone === "attention" ? "is-attention" : undefined}
+    <Card data-testid="ai-workspace-summary">
+      <Flex justify="space-between" align="center" gap="large" wrap>
+        <Space align="start" size="middle">
+          <Flex
+            align="center"
+            justify="center"
+            style={{
+              width: 32,
+              height: 32,
+              flex: "0 0 32px",
+              borderRadius: token.borderRadius,
+              background: token.colorPrimaryBg,
+              color: token.colorPrimary,
+              fontSize: token.fontSizeLG,
+            }}
           >
-            <dt>{metric.label}</dt>
-            <dd>{metric.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+            {icon}
+          </Flex>
+          <Space orientation="vertical" size={0}>
+            <Typography.Text strong style={{ fontSize: token.fontSizeLG }}>
+              {title}
+            </Typography.Text>
+            <Typography.Text type="secondary">{description}</Typography.Text>
+          </Space>
+        </Space>
+        <Flex gap="large" wrap>
+          {metrics.map((metric, index) => (
+            <Statistic
+              key={index}
+              title={metric.label}
+              value={metric.value}
+              styles={
+                metric.tone === "attention"
+                  ? { content: { color: token.colorError } }
+                  : undefined
+              }
+            />
+          ))}
+        </Flex>
+      </Flex>
+    </Card>
   );
 }
 
 export function AiDataSurface({ children }: { children: ReactNode }) {
-  return <div className="fa-ai-data-surface">{children}</div>;
+  return <Card styles={{ body: { padding: 0 } }}>{children}</Card>;
 }
 
 export function AiOperationTag({ operation }: { operation: string }) {
@@ -114,11 +136,11 @@ export function AiEntityIdentity({
   meta?: ReactNode;
 }) {
   return (
-    <div className="fa-ai-entity">
-      <div className="fa-ai-entity-title">{title}</div>
-      {subtitle ? <div className="fa-ai-entity-subtitle">{subtitle}</div> : null}
-      {meta ? <div className="fa-ai-entity-meta">{meta}</div> : null}
-    </div>
+    <Space orientation="vertical" size={0}>
+      <Typography.Text strong>{title}</Typography.Text>
+      {subtitle ? <Typography.Text type="secondary">{subtitle}</Typography.Text> : null}
+      {meta}
+    </Space>
   );
 }
 
@@ -136,16 +158,24 @@ export function AiSection({
   className?: string;
 }) {
   return (
-    <section className={`fa-ai-section${className ? ` ${className}` : ""}`}>
-      <header className="fa-ai-section-head">
+    <Card
+      className={className}
+      title={
         <div>
-          <h3>{title}</h3>
-          {description ? <p>{description}</p> : null}
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            {title}
+          </Typography.Title>
+          {description ? (
+            <Typography.Text type="secondary" style={{ fontWeight: "normal" }}>
+              {description}
+            </Typography.Text>
+          ) : null}
         </div>
-        {extra ? <div className="fa-ai-section-extra">{extra}</div> : null}
-      </header>
-      <div className="fa-ai-section-body">{children}</div>
-    </section>
+      }
+      extra={extra}
+    >
+      {children}
+    </Card>
   );
 }
 

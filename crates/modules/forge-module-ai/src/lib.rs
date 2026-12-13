@@ -3,24 +3,31 @@
 #![forbid(unsafe_code)]
 
 mod admin_plane;
+mod admin_types;
 mod catalog;
+mod day;
+mod jobs;
 mod noop_gateway;
+mod overview;
 mod routes;
 mod schema;
 mod seed;
 #[cfg(feature = "postgres")]
 mod store;
 
+pub use overview::{AiOverviewResponse, BudgetWindowRow, CostWindow, CostWindows};
+
 pub use admin_plane::{
     AdminPlane, AdminPlaneOptions, CredentialView, PromptAdminRecord, PromptVersionView,
 };
 pub use catalog::{credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS};
+pub use jobs::{usage_rollup_definition, USAGE_ROLLUP_JOB};
 pub use noop_gateway::NoopAiGateway;
 pub use routes::{
     build_http_state, owned_admin_paths, protected_routes, AiHttpState, AiModuleBuildInput,
     SharedAdminPlane, SharedAiGateway,
 };
-pub use schema::{migration_fragments, SCHEMA_SQL};
+pub use schema::{migration_fragments, SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL};
 pub use seed::{AiBootstrapSeed, SeedPrompt, SeedRateLimitPolicy, SeedReport};
 
 #[cfg(feature = "postgres")]
@@ -46,6 +53,7 @@ use forge_admin_runtime::{
     AdminResourceContribution, MenuContribution, MigrationContribution, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -55,6 +63,8 @@ pub use forge_module_ai_api::MODULE_ID;
 /// Lifecycle / Contribution owner.
 pub struct AiModule {
     http: AiHttpState,
+    #[cfg(feature = "postgres")]
+    store: Option<store::ControlPlaneStore>,
 }
 
 impl AiModule {
@@ -73,9 +83,15 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
 }
 
 pub fn build(input: AiModuleBuildInput) -> ModuleResult<Arc<dyn ContributedModule>> {
+    #[cfg(feature = "postgres")]
+    let store = input.store.clone();
     let http = build_http_state(input)
         .map_err(|e| forge_kernel::module::ModuleError::Message(e.message().to_string()))?;
-    Ok(Arc::new(AiModule { http }))
+    Ok(Arc::new(AiModule {
+        http,
+        #[cfg(feature = "postgres")]
+        store,
+    }))
 }
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
@@ -104,13 +120,21 @@ impl Module for AiModule {
 
 impl ContributedModule for AiModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        Ok(ModuleContributions {
+        let mut contrib = ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(catalog::menu_seeds()),
             permissions: PermissionContribution::from_codes(catalog::permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
             protected_routes: protected_routes(self.http.clone()),
             ..ModuleContributions::default()
-        })
+        };
+        #[cfg(feature = "postgres")]
+        if let Some(store) = self.store.clone() {
+            contrib.jobs = JobHandlerContribution::single(
+                jobs::usage_rollup_definition(),
+                Arc::new(jobs::UsageRollupJob::new(store)),
+            );
+        }
+        Ok(contrib)
     }
 }

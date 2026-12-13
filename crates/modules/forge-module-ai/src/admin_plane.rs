@@ -10,14 +10,17 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use forge_model::{
-    validate_base_url, AdmissionPolicyRecord, BudgetPolicyRecord, ControlPlaneCandidate,
-    CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy,
-    RouteDefinition, SnapshotStore,
+    summarize_effective_routes, validate_base_url, AdmissionPolicyRecord, BudgetPolicyRecord,
+    ControlPlaneCandidate, CredentialHealth, CredentialPool, ModelDeployment, ProviderConnection,
+    ProviderCredential, RateLimitPolicy, RouteDefinition, SnapshotStore,
 };
 use forge_module_ai_api::{error_codes, AiError};
 use forge_secret::{credential_vault_ref, SecretRef, SecretStore, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::admin_types::{AiInvocationView, AiUsageBucket, AiUsageSource};
+use crate::day::now_unix_ms;
 
 #[cfg(feature = "postgres")]
 use crate::store::ControlPlaneStore;
@@ -31,7 +34,30 @@ pub struct CredentialView {
     pub weight: u32,
     pub enabled: bool,
     pub secret_present: bool,
+    pub health: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooling_until_unix_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_rate_limit_reason: Option<String>,
     pub secret_ref: SecretRef,
+}
+
+fn credential_health(
+    pool: Option<&Arc<CredentialPool>>,
+    credential_id: &str,
+) -> (String, Option<u64>, Option<String>) {
+    let Some(pool) = pool else {
+        return ("unknown".into(), None, None);
+    };
+    match pool.health(credential_id, now_unix_ms() as u64) {
+        Some(CredentialHealth::Healthy) => ("healthy".into(), None, None),
+        Some(CredentialHealth::Disabled) => ("disabled".into(), None, None),
+        Some(CredentialHealth::Cooling { until_unix_ms }) => {
+            ("cooling".into(), Some(until_unix_ms), None)
+        }
+        Some(CredentialHealth::Failed { code }) => ("failed".into(), None, Some(code)),
+        None => ("unknown".into(), None, None),
+    }
 }
 
 #[derive(Default, Clone)]
@@ -232,18 +258,92 @@ impl AdminPlane {
         self.replace_state(candidate, credentials, prompts)
     }
 
-    pub fn overview(&self) -> Value {
-        let state = self.state.lock().expect("admin plane");
-        let version = self.live.live().version;
-        serde_json::json!({
-            "control_plane_version": version,
-            "connections": state.connections.len(),
-            "credentials": state.credentials.len(),
-            "deployments": state.deployments.len(),
-            "routes": state.routes.len(),
-            "prompts": state.prompts.len(),
-            "rate_limit_policies": state.rate_limits.len(),
-            "budget_policies": state.budgets.len(),
+    pub async fn overview(
+        &self,
+        include_budget: bool,
+        include_usage: bool,
+    ) -> Result<crate::overview::AiOverviewResponse, AiError> {
+        let (
+            version,
+            connections,
+            credentials,
+            deployments,
+            routes,
+            prompts,
+            rate_limits,
+            budgets,
+            effective_routes,
+        ) = {
+            let state = self.state.lock().expect("admin plane");
+            let snap = self.live.live();
+            let version = snap.version;
+            let effective_routes = summarize_effective_routes(&snap);
+            (
+                version,
+                state.connections.len(),
+                state.credentials.len(),
+                state.deployments.len(),
+                state.routes.len(),
+                state.prompts.len(),
+                state.rate_limits.len(),
+                state.budgets.len(),
+                effective_routes,
+            )
+        };
+        let ready_routes = effective_routes
+            .iter()
+            .filter(|row| row.status == forge_model::EffectiveRouteStatus::Ready)
+            .count();
+        let blocked_routes = effective_routes.len().saturating_sub(ready_routes);
+
+        let budget_windows = if include_budget {
+            #[cfg(feature = "postgres")]
+            {
+                Some(if let Some(store) = &self.store {
+                    store.list_budget_windows().await?
+                } else {
+                    Vec::new()
+                })
+            }
+            #[cfg(not(feature = "postgres"))]
+            {
+                Some(Vec::new())
+            }
+        } else {
+            None
+        };
+
+        let cost_windows = if include_usage {
+            #[cfg(feature = "postgres")]
+            {
+                if let Some(store) = &self.store {
+                    Some(store.cost_windows().await?)
+                } else {
+                    None
+                }
+            }
+            #[cfg(not(feature = "postgres"))]
+            {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(crate::overview::AiOverviewResponse {
+            control_plane_version: version,
+            connections,
+            credentials,
+            deployments,
+            routes,
+            prompts,
+            rate_limit_policies: rate_limits,
+            budget_policies: budgets,
+            effective_routes,
+            effective_ready: ready_routes,
+            effective_blocked: blocked_routes,
+            budget_windows,
+            cost_windows,
         })
     }
 
@@ -331,6 +431,8 @@ impl AdminPlane {
         let mut out = Vec::with_capacity(creds.len());
         for c in creds {
             let secret_present = self.secrets.resolve(&c.secret_ref).await.is_ok();
+            let (health, cooling_until_unix_ms, last_rate_limit_reason) =
+                credential_health(self.credential_pool.as_ref(), &c.id);
             out.push(CredentialView {
                 id: c.id,
                 connection_id: c.connection_id,
@@ -339,6 +441,9 @@ impl AdminPlane {
                 weight: c.weight,
                 enabled: c.enabled,
                 secret_present,
+                health,
+                cooling_until_unix_ms,
+                last_rate_limit_reason,
                 secret_ref: c.secret_ref,
             });
         }
@@ -400,6 +505,8 @@ impl AdminPlane {
         if let Some(pool) = &self.credential_pool {
             pool.upsert(cred.clone())?;
         }
+        let (health, cooling_until_unix_ms, last_rate_limit_reason) =
+            credential_health(self.credential_pool.as_ref(), &cred.id);
         let view = CredentialView {
             id: cred.id.clone(),
             connection_id: cred.connection_id.clone(),
@@ -408,6 +515,9 @@ impl AdminPlane {
             weight: cred.weight,
             enabled: cred.enabled,
             secret_present,
+            health,
+            cooling_until_unix_ms,
+            last_rate_limit_reason,
             secret_ref: cred.secret_ref.clone(),
         };
         self.state
@@ -849,9 +959,9 @@ impl AdminPlane {
         to_unix_ms: Option<i64>,
         limit: i64,
         offset: i64,
-    ) -> Result<Vec<Value>, AiError> {
+    ) -> Result<(Vec<AiInvocationView>, u64), AiError> {
         let Some(store) = &self.store else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         };
         store
             .list_invocations(
@@ -874,9 +984,9 @@ impl AdminPlane {
         group_by: &str,
         from_day: Option<&str>,
         to_day: Option<&str>,
-    ) -> Result<Vec<Value>, AiError> {
+    ) -> Result<(Vec<AiUsageBucket>, AiUsageSource), AiError> {
         let Some(store) = &self.store else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), AiUsageSource::Invocation));
         };
         store
             .list_usage(route, tenant_id, group_by, from_day, to_day)

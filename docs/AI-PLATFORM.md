@@ -91,7 +91,7 @@ Session-authenticated routes under `/admin/ai/*` (Module Contributions), includi
 
 | Method and path | Role |
 |-----------------|------|
-| `GET /admin/ai/overview` | Control-plane counts / version |
+| `GET /admin/ai/overview` | Control-plane counts / version, effective RouteKey summary, optional usage pulse |
 | `GET/PUT /admin/ai/connections` | Provider connections |
 | `…/connections/{id}/credentials` | Credential pool (no secret readout) |
 | `GET/PUT /admin/ai/models` | Deployments (one Operation each) |
@@ -101,7 +101,12 @@ Session-authenticated routes under `/admin/ai/*` (Module Contributions), includi
 | `GET/PUT /admin/ai/budget-policies` | Shared hard budgets |
 | `GET /admin/ai/invocations` / `usage` | Ledger and aggregates |
 
-There is no legacy `/admin/ai/policy` JSON surface.
+There is no legacy `/admin/ai/policy` JSON surface. Admin list/detail
+responses are typed serde DTOs (`overview`, `presets`, connections, credentials,
+models, routes, rate limits, budgets, prompts, invocations, usage); route
+handlers do not assemble ad-hoc `serde_json::Value` envelopes. Rate-limit and
+budget write bodies are flat records (with optional `expected_version`), matching
+the Admin UI rather than a nested policy wrapper.
 
 ## Operator assistant
 

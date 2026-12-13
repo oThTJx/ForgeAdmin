@@ -23,6 +23,17 @@ pub fn document_ai_admin_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/ai/presets",
+            protected(
+                "listAiPresets",
+                "List AI provider presets",
+                "ai",
+                "ai.connection.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/ai/connections",
             protected(
                 "listAiConnections",

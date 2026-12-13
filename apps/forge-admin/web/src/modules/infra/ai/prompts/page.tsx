@@ -21,23 +21,12 @@ import {
 import { aiAdminApi } from "../api";
 import { PromptVersionEditor } from "../PromptVersionEditor";
 import { invalidateAiOverview, invalidateAiPrompts } from "../query";
-import type { AiPromptRecord, AiPromptVersion, AiRouteDefinition } from "../types";
+import type { AiPromptRecord, AiPromptVersion } from "../types";
 
 type PromptForm = {
   key: string;
   owner: string;
 };
-
-function asMessages(raw: unknown): Array<{ role: string; content: string }> {
-  if (!Array.isArray(raw)) return [{ role: "system", content: "" }];
-  return raw.map((item) => {
-    const row = (item ?? {}) as Record<string, unknown>;
-    return {
-      role: String(row.role ?? "system"),
-      content: String(row.content ?? ""),
-    };
-  });
-}
 
 export default function PromptsPage() {
   const { t } = useTranslation();
@@ -56,7 +45,7 @@ export default function PromptsPage() {
     queryKey: adminQueryKeys.ai.prompts(),
     queryFn: async () => {
       const res = await aiAdminApi.listPrompts();
-      return (res.items ?? []) as AiPromptRecord[];
+      return res.items;
     },
     ...queryPolicy.page,
   });
@@ -65,7 +54,7 @@ export default function PromptsPage() {
     queryKey: adminQueryKeys.ai.routes(),
     queryFn: async () => {
       const res = await aiAdminApi.listRoutes();
-      return (res.items ?? []) as AiRouteDefinition[];
+      return res.items;
     },
     ...queryPolicy.reference,
   });
@@ -82,7 +71,7 @@ export default function PromptsPage() {
             content_hash: "",
             messages: [{ role: "system", content: "Hello {{name}}" }],
           },
-        ] as AiPromptVersion[]);
+        ] satisfies AiPromptVersion[]);
       const body: AiPromptRecord = {
         key: values.key,
         owner: values.owner,
@@ -138,15 +127,13 @@ export default function PromptsPage() {
       message.success(t("ai.published"));
       if (detail) await invalidateAiPrompts(queryClient, detail.key);
       const refreshed = await aiAdminApi.listPrompts();
-      const next = (refreshed.items as AiPromptRecord[]).find(
-        (prompt) => prompt.key === detail?.key,
-      );
+      const next = refreshed.items.find((prompt) => prompt.key === detail?.key);
       if (next) {
         setDetail(next);
         const version = next.versions?.find(
           (candidate) => candidate.version_id === activeVersionId,
         );
-        if (version) setDraftMessages(asMessages(version.messages));
+        if (version) setDraftMessages(version.messages);
       }
     },
     onError: (err: Error) => message.error(err.message),
@@ -275,7 +262,7 @@ export default function PromptsPage() {
                     row.versions?.find((version) => version.version_id === row.active_version) ??
                     row.versions?.[0];
                   setActiveVersionId(first?.version_id ?? null);
-                  setDraftMessages(asMessages(first?.messages));
+                  setDraftMessages(first?.messages ?? []);
                 }}
               >
                 {t("ai.open")}
@@ -354,7 +341,7 @@ export default function PromptsPage() {
                     type={version.version_id === activeVersionId ? "primary" : "default"}
                     onClick={() => {
                       setActiveVersionId(version.version_id);
-                      setDraftMessages(asMessages(version.messages));
+                      setDraftMessages(version.messages);
                     }}
                   >
                     {version.version_id}

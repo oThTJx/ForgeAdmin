@@ -23,6 +23,23 @@ vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 
+function installMatchMedia() {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
 function wrap(ui: React.ReactNode, client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 })) {
@@ -42,20 +59,7 @@ function wrap(ui: React.ReactNode, client = new QueryClient({
 
 describe("AI CredentialPool", () => {
   beforeAll(async () => {
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      configurable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        dispatchEvent: () => false,
-      }),
-    });
+    installMatchMedia();
     const getComputedStyle = window.getComputedStyle.bind(window);
     vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
       getComputedStyle(element),
@@ -75,7 +79,8 @@ describe("AI CredentialPool", () => {
           weight: 1,
           enabled: true,
           secret_present: true,
-          cooling_until: "2030-01-01T00:00:00Z",
+          health: "cooling",
+          cooling_until_unix_ms: 1_893_456_000_000,
           last_rate_limit_reason: "rpm",
         },
       ],
@@ -90,6 +95,7 @@ describe("AI CredentialPool", () => {
           weight: 1,
           enabled: true,
           secret_present: true,
+          health: "healthy",
         },
       }),
     );
@@ -120,8 +126,7 @@ describe("AI CredentialPool", () => {
 
       await screen.findByText("primary");
       expect(screen.queryByText(/sk-/i)).toBeNull();
-      expect(screen.getByTestId("cooldown-cred_1").textContent).toMatch(/Cooling until/);
-      expect(screen.getByTestId("cooldown-cred_1").textContent).toMatch(/rpm/);
+      expect(screen.getByTestId("health-cred_1").textContent).toMatch(/Cooling until/);
       expect(screen.getByTestId("rate-limit-defaults").textContent).toMatch(/rpm=60/);
       expect(screen.getByTestId("rate-limit-overrides").textContent).toMatch(/rpm=30/);
 
@@ -169,6 +174,7 @@ describe("AI CredentialPool", () => {
 
 describe("AI ConnectionsPage policies", () => {
   beforeAll(async () => {
+    installMatchMedia();
     await i18n.changeLanguage("en-US");
   });
 
@@ -189,6 +195,7 @@ describe("AI ConnectionsPage policies", () => {
       items: [
         {
           id: "openai_rate",
+          version: 1,
           requests_per_minute: 30,
           tokens_per_minute: null,
           max_concurrency: 2,

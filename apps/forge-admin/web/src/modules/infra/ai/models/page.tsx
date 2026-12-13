@@ -37,13 +37,19 @@ import {
 } from "../AiUi";
 import { aiAdminApi } from "../api";
 import {
-  AI_PRESETS,
+  billingKindOf,
   billingPayload,
+  billingValues,
+  defaultBillingKind,
+  defaultCapabilities,
   deploymentStatus,
   discoveryDraftsFromPreset,
   PRESET_ONLY_OPERATIONS,
   resolveDeploymentSaveId,
+  resolveEndpointForOperation,
   SUPPORTED_OPERATIONS,
+  toPresetDraft,
+  toSupportedOperation,
   type BillingKind,
   type SupportedOperation,
 } from "../presets";
@@ -68,18 +74,7 @@ type ModelForm = {
   conformance: string;
 };
 
-function defaultEndpoint(operation: string): { adapter_id: string; endpoint_path: string } {
-  switch (operation) {
-    case "embedding":
-      return { adapter_id: "openai_embeddings", endpoint_path: "/embeddings" };
-    case "rerank":
-      return { adapter_id: "cohere_rerank", endpoint_path: "/rerank" };
-    default:
-      return { adapter_id: "openai_chat", endpoint_path: "/chat/completions" };
-  }
-}
-
-function toDeployment(values: ModelForm): Record<string, unknown> {
+function toDeployment(values: ModelForm): AiModelDeployment {
   return {
     id: values.id,
     alias: values.alias,
@@ -92,14 +87,7 @@ function toDeployment(values: ModelForm): Record<string, unknown> {
       endpoint_path: values.endpoint_path,
       method: "post",
     },
-    capabilities: {
-      tools: values.operation === "chat",
-      json_schema: values.operation === "chat",
-      streaming: values.operation === "chat",
-      vision: false,
-      context_window: 128000,
-      max_output_tokens: 8192,
-    },
+    capabilities: defaultCapabilities(values.operation),
     billing: billingPayload(values.billing_kind, values),
     default_params: {},
     conformance: values.conformance,
@@ -115,12 +103,13 @@ export default function ModelsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const billingKind = Form.useWatch("billing_kind", form);
   const operation = Form.useWatch("operation", form);
+  const watchedConnectionId = Form.useWatch("connection_id", form);
 
   const modelsQuery = useQuery({
     queryKey: adminQueryKeys.ai.models(),
     queryFn: async () => {
       const res = await aiAdminApi.listModels();
-      return (res.items ?? []) as AiModelDeployment[];
+      return res.items;
     },
     ...queryPolicy.page,
   });
@@ -129,13 +118,29 @@ export default function ModelsPage() {
     queryKey: adminQueryKeys.ai.connections(),
     queryFn: async () => {
       const res = await aiAdminApi.listConnections();
-      return (res.items ?? []) as AiConnection[];
+      return res.items;
     },
     ...queryPolicy.reference,
   });
 
+  const presetsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.presets(),
+    queryFn: async () => {
+      const res = await aiAdminApi.listPresets();
+      return res.items.map(toPresetDraft);
+    },
+    ...queryPolicy.reference,
+  });
+
+  const presetForConnection = (connectionId?: string) => {
+    const connection = connectionsQuery.data?.find((item) => item.id === connectionId);
+    return (
+      presetsQuery.data?.find((preset) => preset.id === connection?.preset_id) ?? null
+    );
+  };
+
   const saveMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => aiAdminApi.upsertModel(body as AiModelDeployment),
+    mutationFn: (body: AiModelDeployment) => aiAdminApi.upsertModel(body),
     onSuccess: async () => {
       message.success(t("ai.saved"));
       setOpen(false);
@@ -151,22 +156,27 @@ export default function ModelsPage() {
 
   const discoverMutation = useMutation({
     mutationFn: async (connection: AiConnection) => {
-      const preset = AI_PRESETS.find((item) => item.id === connection.preset_id);
-      const operations = (preset?.suggested_operations ?? ["chat"]).filter((op) =>
+      const preset = presetsQuery.data?.find((item) => item.id === connection.preset_id);
+      if (!preset) {
+        throw new Error(t("ai.presetUnavailable"));
+      }
+      const operations = preset.suggested_operations.filter((op) =>
         (SUPPORTED_OPERATIONS as readonly string[]).includes(op),
       );
       const drafts = discoveryDraftsFromPreset(connection.id, operations);
       for (const draft of drafts) {
-        await aiAdminApi.upsertModel({
+        const endpoint = resolveEndpointForOperation(draft.operation, preset);
+        if (!endpoint) {
+          throw new Error(t("ai.presetEndpointUnavailable", { operation: draft.operation }));
+        }
+        const body: AiModelDeployment = {
           ...draft,
-          endpoint: {
-            adapter_id: "openai_chat",
-            endpoint_path: "/chat/completions",
-            method: "post",
-          },
-          billing: billingPayload("tokens", {}),
-          capabilities: {},
-        });
+          endpoint,
+          billing: billingPayload(defaultBillingKind(draft.operation), {}),
+          capabilities: defaultCapabilities(draft.operation),
+          default_params: {},
+        };
+        await aiAdminApi.upsertModel(body);
       }
       return drafts.length;
     },
@@ -182,18 +192,22 @@ export default function ModelsPage() {
 
   const openCreate = (seedOperation?: SupportedOperation) => {
     const nextOperation = seedOperation ?? "chat";
-    const endpoint = defaultEndpoint(nextOperation);
+    const connectionId = connectionsQuery.data?.[0]?.id;
+    const endpoint = resolveEndpointForOperation(
+      nextOperation,
+      presetForConnection(connectionId),
+    );
     setEditingId(null);
     form.setFieldsValue({
       id: `model_${Date.now()}`,
       alias: "",
-      connection_id: connectionsQuery.data?.[0]?.id,
+      connection_id: connectionId,
       upstream_model: "",
       operation: nextOperation,
       enabled: true,
-      adapter_id: endpoint.adapter_id,
-      endpoint_path: endpoint.endpoint_path,
-      billing_kind: "tokens",
+      adapter_id: endpoint?.adapter_id ?? "",
+      endpoint_path: endpoint?.endpoint_path ?? "",
+      billing_kind: defaultBillingKind(nextOperation),
       input_per_million: 0.15,
       output_per_million: 0.6,
       conformance: PRESET_ONLY_OPERATIONS.has(nextOperation) ? "contract_first" : "unknown",
@@ -208,21 +222,20 @@ export default function ModelsPage() {
       alias: row.alias,
       connection_id: row.connection_id,
       upstream_model: row.upstream_model,
-      operation: row.operation as SupportedOperation,
+      operation: toSupportedOperation(row.operation),
       enabled: row.enabled,
-      adapter_id: String((row.endpoint as { adapter_id?: string } | undefined)?.adapter_id ?? ""),
-      endpoint_path: String(
-        (row.endpoint as { endpoint_path?: string } | undefined)?.endpoint_path ?? "",
-      ),
-      billing_kind: "tokens",
-      conformance: row.conformance ?? "unknown",
+      adapter_id: row.endpoint.adapter_id,
+      endpoint_path: row.endpoint.endpoint_path,
+      billing_kind: billingKindOf(row.billing),
+      ...billingValues(row.billing),
+      conformance: row.conformance,
     });
     setOpen(true);
   };
 
   const rows = modelsQuery.data ?? [];
   const readyCount = rows.filter(
-    (row) => deploymentStatus(row.operation, row.conformance ?? "unknown") === "ready",
+    (row) => deploymentStatus(row.operation, row.conformance) === "ready",
   ).length;
   const operationCount = new Set(rows.map((row) => row.operation)).size;
   const connectionName = (id: string) =>
@@ -333,7 +346,7 @@ export default function ModelsPage() {
             onCell: responsiveTableCell(t("ai.status")),
             render: (_: unknown, row: AiModelDeployment) => (
               <AiStatusTag
-                status={deploymentStatus(row.operation, row.conformance ?? "unknown")}
+                status={deploymentStatus(row.operation, row.conformance)}
                 testId={`status-${row.id}`}
               />
             ),
@@ -412,6 +425,30 @@ export default function ModelsPage() {
                   value: connection.id,
                   label: connection.display_name || connection.id,
                 }))}
+                onChange={(nextConnectionId: string) => {
+                  const preset = presetForConnection(nextConnectionId);
+                  const allowed = Object.keys(preset?.operation_defaults ?? {});
+                  const currentOp = form.getFieldValue("operation") as
+                    | SupportedOperation
+                    | undefined;
+                  const nextOperation =
+                    currentOp &&
+                    (allowed.length === 0 || allowed.includes(currentOp))
+                      ? currentOp
+                      : (SUPPORTED_OPERATIONS.find((op) => allowed.includes(op)) ??
+                          currentOp ??
+                          "chat");
+                  const endpoint = resolveEndpointForOperation(nextOperation, preset);
+                  form.setFieldsValue({
+                    operation: nextOperation,
+                    adapter_id: endpoint?.adapter_id ?? "",
+                    endpoint_path: endpoint?.endpoint_path ?? "",
+                    billing_kind: defaultBillingKind(nextOperation),
+                    conformance: PRESET_ONLY_OPERATIONS.has(nextOperation)
+                      ? "contract_first"
+                      : "unknown",
+                  });
+                }}
               />
             </Form.Item>
             <Form.Item
@@ -421,15 +458,31 @@ export default function ModelsPage() {
               extra={t("ai.oneOperationHint")}
             >
               <Select
-                options={SUPPORTED_OPERATIONS.map((op) => ({
-                  value: op,
-                  label: t(`ai.operationLabel.${op}`),
-                }))}
+                options={(() => {
+                  const preset = presetForConnection(watchedConnectionId);
+                  const allowed = Object.keys(preset?.operation_defaults ?? {});
+                  const ops =
+                    allowed.length > 0
+                      ? SUPPORTED_OPERATIONS.filter((op) => allowed.includes(op))
+                      : [...SUPPORTED_OPERATIONS];
+                  const current = operation;
+                  if (current && !ops.includes(current)) {
+                    ops.push(current);
+                  }
+                  return ops.map((op) => ({
+                    value: op,
+                    label: t(`ai.operationLabel.${op}`),
+                  }));
+                })()}
                 onChange={(nextOperation: SupportedOperation) => {
-                  const endpoint = defaultEndpoint(nextOperation);
+                  const endpoint = resolveEndpointForOperation(
+                    nextOperation,
+                    presetForConnection(watchedConnectionId),
+                  );
                   form.setFieldsValue({
-                    adapter_id: endpoint.adapter_id,
-                    endpoint_path: endpoint.endpoint_path,
+                    adapter_id: endpoint?.adapter_id ?? "",
+                    endpoint_path: endpoint?.endpoint_path ?? "",
+                    billing_kind: defaultBillingKind(nextOperation),
                     conformance: PRESET_ONLY_OPERATIONS.has(nextOperation)
                       ? "contract_first"
                       : "unknown",
@@ -469,11 +522,11 @@ export default function ModelsPage() {
             >
               <Radio.Group
                 options={[
-                  { value: "tokens", label: t("ai.operationLabel.chat") },
-                  { value: "per_image", label: t("ai.operationLabel.image_generation") },
-                  { value: "per_second", label: t("ai.operationLabel.video_generation") },
-                  { value: "per_character", label: t("ai.operationLabel.translation") },
-                  { value: "hybrid", label: t("ai.billingHybrid") },
+                  { value: "tokens", label: t("ai.billingKind.tokens") },
+                  { value: "per_image", label: t("ai.billingKind.per_image") },
+                  { value: "per_second", label: t("ai.billingKind.per_second") },
+                  { value: "per_character", label: t("ai.billingKind.per_character") },
+                  { value: "hybrid", label: t("ai.billingKind.hybrid") },
                 ]}
               />
             </Form.Item>

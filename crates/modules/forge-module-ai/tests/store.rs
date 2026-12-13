@@ -4,8 +4,23 @@
 
 #[test]
 fn migration_fragments_are_namespaced() {
-    let fragments = forge_module_ai::migration_fragments();
-    assert_eq!(fragments.len(), 1);
+    use forge_admin_runtime::MigrationContribution;
+    use forge_module_ai::MODULE_ID;
+
+    let contribution =
+        MigrationContribution::from_fragments(MODULE_ID, forge_module_ai::migration_fragments());
+    let fragments = &contribution.fragments;
+    assert_eq!(
+        fragments
+            .iter()
+            .map(|f| f.local_version)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert!(fragments.iter().all(|f| f.module_id == MODULE_ID));
+    assert_eq!(fragments[0].name, "schema-baseline");
+    assert_eq!(fragments[1].name, "usage-ledger-columns");
+    assert_eq!(fragments[2].name, "invocation-usage-indexes");
 }
 
 #[cfg(feature = "postgres")]
@@ -36,7 +51,8 @@ mod postgres {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        format!("{ms}-{n}")
+        // RouteKey segments allow [a-z0-9_] only — no hyphens.
+        format!("t{ms}_{n}")
     }
 
     async fn open() -> Option<(PgDatabase, ControlPlaneStore)> {
@@ -264,6 +280,9 @@ mod postgres {
             status: "completed".into(),
             error_code: None,
             cost_micros: 42,
+            input_tokens: 10,
+            output_tokens: 5,
+            media_units: 0,
             finish_reason: Some("stop".into()),
         };
         sink.commit_invocation_atomic(start, attempts, finish)
@@ -330,7 +349,7 @@ mod postgres {
         assert_eq!(v2, v1 + 1);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn shared_budget_ledger_cannot_over_reserve() {
         let Some((db, _store)) = open().await else {
             return;
@@ -394,7 +413,492 @@ mod postgres {
         assert_eq!(loaded, dep.billing);
     }
 
-    #[tokio::test]
+    fn utc_day_yyyy_mm_dd(days_from_epoch: i64) -> String {
+        let z = days_from_epoch + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = if m <= 2 { y + 1 } else { y };
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn usage_rollup_idempotent_and_list_merges_route_bucket() {
+        let Some((db, store)) = open().await else {
+            return;
+        };
+        let sink = PgInvocationSink::new(db.clone());
+        let suffix = unique_suffix();
+        let route = format!("usage.route.{suffix}");
+        let route_key = RouteKey::parse(&route).unwrap();
+        let dep_id = format!("usage-d-{suffix}");
+        let conn_id = format!("usage-c-{suffix}");
+        store
+            .upsert_connection(
+                &ProviderConnection {
+                    id: conn_id.clone(),
+                    preset_id: None,
+                    display_name: "Usage".into(),
+                    base_url: "https://example.test".into(),
+                    enabled: true,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        store
+            .upsert_deployment(&chat_dep(&dep_id, &conn_id), None)
+            .await
+            .unwrap();
+
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let two_days_ago_ms = now_ms - 2 * 86_400_000;
+        let today_secs = now_ms / 1000;
+        let through_day = utc_day_yyyy_mm_dd(today_secs.div_euclid(86_400) - 1);
+
+        let inv_closed = format!("inv-closed-{suffix}");
+        sink.commit_invocation_atomic(
+            InvocationStart {
+                invocation_id: inv_closed.clone(),
+                request_id: "r-closed".into(),
+                route: route_key.clone(),
+                operation: OperationKind::Chat,
+                control_plane_version: 1,
+                route_version: 1,
+                prompt_snapshot: PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                tenant_id: Some("t-usage".into()),
+            },
+            vec![
+                AttemptRecord {
+                    invocation_id: inv_closed.clone(),
+                    attempt_index: 0,
+                    deployment_id: format!("fail-{suffix}"),
+                    credential_id: Some("k0".into()),
+                    admission_scope: "credential:k0".into(),
+                    admission_decision: "allowed".into(),
+                    rate_delayed_ms: 0,
+                    status: "error".into(),
+                    error_code: Some("AI_UPSTREAM".into()),
+                    latency_ms: 1,
+                    outcome_unknown: false,
+                },
+                AttemptRecord {
+                    invocation_id: inv_closed.clone(),
+                    attempt_index: 1,
+                    deployment_id: dep_id.clone(),
+                    credential_id: Some("k1".into()),
+                    admission_scope: "credential:k1".into(),
+                    admission_decision: "allowed".into(),
+                    rate_delayed_ms: 0,
+                    status: "ok".into(),
+                    error_code: None,
+                    latency_ms: 5,
+                    outcome_unknown: false,
+                },
+            ],
+            InvocationFinish {
+                invocation_id: inv_closed.clone(),
+                status: "completed".into(),
+                error_code: None,
+                cost_micros: 10,
+                input_tokens: 3,
+                output_tokens: 2,
+                media_units: 0,
+                finish_reason: Some("stop".into()),
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE forge_ai_invocation SET created_at_unix_ms=$2 WHERE invocation_id=$1")
+            .bind(&inv_closed)
+            .bind(two_days_ago_ms)
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        // No-attempt failure must still roll up under empty deployment_id.
+        let inv_no_attempt = format!("inv-none-{suffix}");
+        sink.commit_invocation_atomic(
+            InvocationStart {
+                invocation_id: inv_no_attempt.clone(),
+                request_id: "r-none".into(),
+                route: route_key.clone(),
+                operation: OperationKind::Chat,
+                control_plane_version: 1,
+                route_version: 1,
+                prompt_snapshot: PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                tenant_id: Some("t-usage".into()),
+            },
+            vec![],
+            InvocationFinish {
+                invocation_id: inv_no_attempt.clone(),
+                status: "failed".into(),
+                error_code: Some("AI_NO_CREDENTIAL".into()),
+                cost_micros: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                media_units: 0,
+                finish_reason: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE forge_ai_invocation SET created_at_unix_ms=$2 WHERE invocation_id=$1")
+            .bind(&inv_no_attempt)
+            .bind(two_days_ago_ms)
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let inv_today = format!("inv-today-{suffix}");
+        sink.commit_invocation_atomic(
+            InvocationStart {
+                invocation_id: inv_today.clone(),
+                request_id: "r-today".into(),
+                route: route_key,
+                operation: OperationKind::Chat,
+                control_plane_version: 1,
+                route_version: 1,
+                prompt_snapshot: PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                tenant_id: Some("t-usage".into()),
+            },
+            vec![AttemptRecord {
+                invocation_id: inv_today.clone(),
+                attempt_index: 0,
+                deployment_id: dep_id,
+                credential_id: Some("k1".into()),
+                admission_scope: "credential:k1".into(),
+                admission_decision: "allowed".into(),
+                rate_delayed_ms: 0,
+                status: "ok".into(),
+                error_code: None,
+                latency_ms: 4,
+                outcome_unknown: false,
+            }],
+            InvocationFinish {
+                invocation_id: inv_today,
+                status: "completed".into(),
+                error_code: None,
+                cost_micros: 7,
+                input_tokens: 1,
+                output_tokens: 1,
+                media_units: 0,
+                finish_reason: Some("stop".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+        let first = store.rollup_usage_daily(&through_day).await.unwrap();
+        let second = store.rollup_usage_daily(&through_day).await.unwrap();
+        assert!(first >= 1, "first rollup should write closed-day rows");
+        assert_eq!(
+            first, second,
+            "rollup must be idempotent for the same through_day"
+        );
+
+        let attributed: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM forge_ai_usage_daily
+             WHERE route=$1 AND deployment_id=$2 AND day <= $3::date",
+        )
+        .bind(&route)
+        .bind(format!("usage-d-{suffix}"))
+        .bind(&through_day)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            attributed.0, 1,
+            "fallback success should attribute to the successful deployment"
+        );
+        let orphan: (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(invocations),0)::bigint FROM forge_ai_usage_daily
+             WHERE route=$1 AND deployment_id='' AND day <= $2::date",
+        )
+        .bind(&route)
+        .bind(&through_day)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert!(orphan.0 >= 1, "no-attempt failures must roll up");
+
+        let (items, source) = store
+            .list_usage(Some(&route), Some("t-usage"), "route", None, None)
+            .await
+            .unwrap();
+        let matching: Vec<_> = items
+            .iter()
+            .filter(|row| row.bucket.as_deref() == Some(route.as_str()))
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "route group_by must merge closed+live into one bucket; source={source:?} items={items:?}"
+        );
+        let invs = matching[0].invocations;
+        assert!(
+            invs >= 3,
+            "expected closed(2)+today(1) invocations; got {invs}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cost_windows_errors_and_budget_alerts_are_explicit() {
+        let Some((db, store)) = open().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let route = format!("cw.chat_{suffix}");
+        let route_key = RouteKey::parse(&route).unwrap();
+        let conn_id = format!("cw-c-{suffix}");
+        let dep_id = format!("cw-d-{suffix}");
+        let tenant = format!("cw-t-{suffix}");
+        let policy_id = format!("cw-bp-{suffix}");
+        let sink = PgInvocationSink::new(db.clone());
+
+        store
+            .upsert_connection(
+                &ProviderConnection {
+                    id: conn_id.clone(),
+                    preset_id: None,
+                    display_name: "CW".into(),
+                    base_url: "https://example.test".into(),
+                    enabled: true,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        store
+            .upsert_deployment(&chat_dep(&dep_id, &conn_id), None)
+            .await
+            .unwrap();
+        store
+            .upsert_budget_policy(
+                &BudgetPolicyRecord {
+                    id: policy_id.clone(),
+                    version: 1,
+                    tenant_id: Some(tenant.clone()),
+                    route: None,
+                    budget_micros: 1_000,
+                    alert_threshold_bps: Some(5_000),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let two_days_ago_ms = now_ms - 2 * 86_400_000;
+
+        // Closed-day failure must count via explicit status, not "not success".
+        let inv_fail = format!("cw-fail-{suffix}");
+        sink.commit_invocation_atomic(
+            InvocationStart {
+                invocation_id: inv_fail.clone(),
+                request_id: "cw-r-fail".into(),
+                route: route_key.clone(),
+                operation: OperationKind::Chat,
+                control_plane_version: 1,
+                route_version: 1,
+                prompt_snapshot: PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                tenant_id: Some(tenant.clone()),
+            },
+            vec![],
+            InvocationFinish {
+                invocation_id: inv_fail.clone(),
+                status: "failed".into(),
+                error_code: Some("AI_UPSTREAM".into()),
+                cost_micros: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                media_units: 0,
+                finish_reason: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE forge_ai_invocation SET created_at_unix_ms=$2 WHERE invocation_id=$1")
+            .bind(&inv_fail)
+            .bind(two_days_ago_ms)
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        // Multi-attempt success: reported latency must come from the ok attempt.
+        let inv_ok = format!("cw-ok-{suffix}");
+        sink.commit_invocation_atomic(
+            InvocationStart {
+                invocation_id: inv_ok.clone(),
+                request_id: "cw-r-ok".into(),
+                route: route_key,
+                operation: OperationKind::Chat,
+                control_plane_version: 1,
+                route_version: 1,
+                prompt_snapshot: PromptSnapshot {
+                    key: None,
+                    version: None,
+                    content_hash: None,
+                },
+                tenant_id: Some(tenant.clone()),
+            },
+            vec![
+                AttemptRecord {
+                    invocation_id: inv_ok.clone(),
+                    attempt_index: 0,
+                    deployment_id: format!("fail-{suffix}"),
+                    credential_id: Some("k0".into()),
+                    admission_scope: "credential:k0".into(),
+                    admission_decision: "allowed".into(),
+                    rate_delayed_ms: 0,
+                    status: "error".into(),
+                    error_code: Some("AI_UPSTREAM".into()),
+                    latency_ms: 99,
+                    outcome_unknown: false,
+                },
+                AttemptRecord {
+                    invocation_id: inv_ok.clone(),
+                    attempt_index: 1,
+                    deployment_id: dep_id,
+                    credential_id: Some("k1".into()),
+                    admission_scope: "credential:k1".into(),
+                    admission_decision: "allowed".into(),
+                    rate_delayed_ms: 0,
+                    status: "ok".into(),
+                    error_code: None,
+                    latency_ms: 12,
+                    outcome_unknown: false,
+                },
+            ],
+            InvocationFinish {
+                invocation_id: inv_ok.clone(),
+                status: "completed".into(),
+                error_code: None,
+                cost_micros: 40,
+                input_tokens: 2,
+                output_tokens: 1,
+                media_units: 0,
+                finish_reason: Some("stop".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+        // Seed window spend above the policy threshold (50%).
+        sqlx::query(
+            r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, spent_micros, reserved_micros, updated_at_unix_ms)
+               VALUES ($1, 1000, 600, 0, $2)
+               ON CONFLICT (tenant_id) DO UPDATE
+               SET spent_micros=EXCLUDED.spent_micros,
+                   reserved_micros=EXCLUDED.reserved_micros,
+                   budget_micros=EXCLUDED.budget_micros,
+                   updated_at_unix_ms=EXCLUDED.updated_at_unix_ms"#,
+        )
+        .bind(&tenant)
+        .bind(now_ms)
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+        let windows = store.cost_windows().await.unwrap();
+        let d30_errors = windows.d30.errors;
+        assert!(
+            d30_errors >= 1,
+            "failed status must contribute to cost_windows errors; got {windows:?}"
+        );
+
+        let (listed, total) = store
+            .list_invocations(Some(&route), Some(&tenant), None, None, None, 10, 0)
+            .await
+            .unwrap();
+        assert!(total >= 1, "filtered list must report a total count");
+        let ok_row = listed
+            .iter()
+            .find(|row| row.id == inv_ok)
+            .expect("ok invocation");
+        assert_eq!(
+            ok_row.latency_ms,
+            Some(12),
+            "latency must prefer successful attempt, not the failed 99ms attempt"
+        );
+
+        let budgets = store.list_budget_windows().await.unwrap();
+        let hit = budgets
+            .iter()
+            .find(|row| row.policy_id == policy_id)
+            .expect("policy row");
+        assert!(hit.alert_hit);
+        assert_eq!(hit.alert_threshold_bps, Some(5_000));
+
+        // Policy without threshold must never invent an 80% alert.
+        let quiet_id = format!("cw-quiet-{suffix}");
+        store
+            .upsert_budget_policy(
+                &BudgetPolicyRecord {
+                    id: quiet_id.clone(),
+                    version: 1,
+                    tenant_id: Some(format!("cw-quiet-{suffix}")),
+                    route: None,
+                    budget_micros: 100,
+                    alert_threshold_bps: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        sqlx::query(
+            r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, spent_micros, reserved_micros, updated_at_unix_ms)
+               VALUES ($1, 100, 90, 0, $2)
+               ON CONFLICT (tenant_id) DO UPDATE
+               SET spent_micros=EXCLUDED.spent_micros,
+                   reserved_micros=EXCLUDED.reserved_micros,
+                   budget_micros=EXCLUDED.budget_micros,
+                   updated_at_unix_ms=EXCLUDED.updated_at_unix_ms"#,
+        )
+        .bind(format!("cw-quiet-{suffix}"))
+        .bind(now_ms)
+        .execute(db.pool())
+        .await
+        .unwrap();
+        let budgets = store.list_budget_windows().await.unwrap();
+        let quiet = budgets
+            .iter()
+            .find(|row| row.policy_id == quiet_id)
+            .expect("quiet policy");
+        assert_eq!(
+            quiet.alert_hit, false,
+            "no threshold => no alert_hit even at 90% spend"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn media_job_persists_and_stays_tenant_bound() {
         let Some((db, _store)) = open().await else {
             return;
