@@ -50,6 +50,10 @@ impl PgAuditLog {
 }
 
 fn insert_statement(entry: &AuditEntry) -> Statement {
+    // Encode JSON payloads as text and cast with `::jsonb`. Binding
+    // `DataValue::Json` (sqlx binary jsonb) into `$n::jsonb` makes Postgres
+    // parse the binary header (`\x01…`) as JSON text and fails with
+    // `invalid input syntax for type json`.
     Statement::new(
         "INSERT INTO forge_audit
          (id, at_unix, actor_user_id, resource_id, record_id, action, before, after)
@@ -67,16 +71,17 @@ fn insert_statement(entry: &AuditEntry) -> Statement {
                 None => DataValue::Null,
             },
             DataValue::String(entry.action.clone()),
-            match &entry.before {
-                Some(v) => DataValue::Json(v.clone()),
-                None => DataValue::Null,
-            },
-            match &entry.after {
-                Some(v) => DataValue::Json(v.clone()),
-                None => DataValue::Null,
-            },
+            json_text_param(entry.before.as_ref()),
+            json_text_param(entry.after.as_ref()),
         ],
     )
+}
+
+fn json_text_param(value: Option<&JsonValue>) -> DataValue {
+    match value {
+        Some(v) => DataValue::String(v.to_string()),
+        None => DataValue::Null,
+    }
 }
 
 fn push_filters(query: &mut QueryBuilder<Postgres>, filter: &AuditFilter) {

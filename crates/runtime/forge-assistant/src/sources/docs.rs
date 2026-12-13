@@ -227,6 +227,8 @@ impl MemoryKb {
     }
 
     /// Ranked search with audience + tenant filter. Retrieved body is opaque data.
+    /// Empty query browses visible docs (admin UI); the docs.search tool rejects
+    /// empty queries before calling this.
     pub fn search(
         &self,
         query: &str,
@@ -236,9 +238,6 @@ impl MemoryKb {
     ) -> Vec<DocHit> {
         let q = query.to_lowercase();
         let terms: Vec<&str> = q.split_whitespace().filter(|t| !t.is_empty()).collect();
-        if terms.is_empty() {
-            return Vec::new();
-        }
         let limit = limit.min(KB_MAX_HITS);
         let guard = self.docs.lock().expect("poison");
         let mut scored: Vec<(i32, DocHit)> = Vec::new();
@@ -247,6 +246,21 @@ impl MemoryKb {
                 continue;
             }
             if !doc.audience.visible_to(caller) {
+                continue;
+            }
+            if terms.is_empty() {
+                let snippet: String = doc.body.chars().take(180).collect();
+                scored.push((
+                    0,
+                    DocHit {
+                        path: doc.path.clone(),
+                        version: doc.version.clone(),
+                        snippet,
+                        audience: doc.audience,
+                        heading: heading_before(&doc.body, 0),
+                        char_offset: 0,
+                    },
+                ));
                 continue;
             }
             let body_l = doc.body.to_lowercase();
@@ -277,7 +291,11 @@ impl MemoryKb {
                 },
             ));
         }
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+        if terms.is_empty() {
+            scored.sort_by(|a, b| a.1.path.cmp(&b.1.path));
+        } else {
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+        }
         let mut out = Vec::new();
         let mut chars = 0usize;
         for (_, hit) in scored.into_iter().take(limit) {
@@ -599,41 +617,61 @@ impl PgDocsToolSource {
         tenant_id: &str,
         limit: usize,
     ) -> Result<Vec<DocHit>, ToolSourceError> {
-        if query.trim().is_empty() {
-            return Err(ToolSourceError::Invalid(
-                "docs.search query must be 1..=2000 chars".into(),
-            ));
-        }
         let limit = limit.min(KB_MAX_HITS);
         let audience_filter = match caller {
             Audience::Operator => "TRUE",
             Audience::Customer => "audience IN ('public','customer')",
         };
-        let sql = format!(
-            r#"
-            SELECT path, version, audience, body,
-                   ts_headline('simple', body, plainto_tsquery('simple', $1),
-                     'MaxFragments=1,MaxWords=30,MinWords=5') AS snippet
-            FROM forge_kb_docs
-            WHERE {audience_filter}
-              AND tenant_id = $3
-              AND tsv @@ plainto_tsquery('simple', $1)
-            ORDER BY ts_rank(tsv, plainto_tsquery('simple', $1)) DESC, path ASC
-            LIMIT $2
-            "#
-        );
-        let rows = self
-            .db
-            .fetch_all(Statement::new(
-                sql,
-                vec![
-                    DataValue::String(query.to_string()),
-                    DataValue::I64(limit as i64),
-                    DataValue::String(tenant_id.to_string()),
-                ],
-            ))
-            .await
-            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        // Empty query = browse (admin UI lists indexed docs before a term is
+        // entered). The docs.search *tool* still rejects empty queries upstream.
+        let rows = if query.trim().is_empty() {
+            let sql = format!(
+                r#"
+                SELECT path, version, audience, body,
+                       left(body, 180) AS snippet
+                FROM forge_kb_docs
+                WHERE {audience_filter}
+                  AND tenant_id = $2
+                ORDER BY path ASC
+                LIMIT $1
+                "#
+            );
+            self.db
+                .fetch_all(Statement::new(
+                    sql,
+                    vec![
+                        DataValue::I64(limit as i64),
+                        DataValue::String(tenant_id.to_string()),
+                    ],
+                ))
+                .await
+                .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?
+        } else {
+            let sql = format!(
+                r#"
+                SELECT path, version, audience, body,
+                       ts_headline('simple', body, plainto_tsquery('simple', $1),
+                         'MaxFragments=1,MaxWords=30,MinWords=5') AS snippet
+                FROM forge_kb_docs
+                WHERE {audience_filter}
+                  AND tenant_id = $3
+                  AND tsv @@ plainto_tsquery('simple', $1)
+                ORDER BY ts_rank(tsv, plainto_tsquery('simple', $1)) DESC, path ASC
+                LIMIT $2
+                "#
+            );
+            self.db
+                .fetch_all(Statement::new(
+                    sql,
+                    vec![
+                        DataValue::String(query.to_string()),
+                        DataValue::I64(limit as i64),
+                        DataValue::String(tenant_id.to_string()),
+                    ],
+                ))
+                .await
+                .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?
+        };
         let mut out = Vec::new();
         let mut chars = 0usize;
         for row in rows {
@@ -657,11 +695,11 @@ impl PgDocsToolSource {
                 _ => String::new(),
             };
             let term = query.split_whitespace().next().unwrap_or("");
-            let (snippet, char_offset, match_char) = if body.is_empty() {
+            let (snippet, char_offset, match_char) = if body.is_empty() || term.is_empty() {
                 (
                     match row.get("snippet") {
                         Some(DataValue::String(value)) => value.clone(),
-                        _ => String::new(),
+                        _ => body.chars().take(180).collect(),
                     },
                     0usize,
                     0usize,

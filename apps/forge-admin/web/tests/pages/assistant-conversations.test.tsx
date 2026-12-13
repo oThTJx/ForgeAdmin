@@ -176,7 +176,8 @@ describe("assistant conversations rail", () => {
       );
     });
     const calls = mocks.getConversation.mock.calls.map((c) => String(c[0]));
-    expect(calls.some((id) => id.startsWith("ui-"))).toBe(true);
+    // Draft ui-* ids must not hit the server (they 404 until the first turn).
+    expect(calls.some((id) => id.startsWith("ui-"))).toBe(false);
   });
 
   it("renames and deletes through the API and invalidates list keys", async () => {
@@ -236,7 +237,7 @@ describe("assistant conversations rail", () => {
     });
     await waitFor(() => {
       const calls = mocks.getConversation.mock.calls.map((c) => String(c[0]));
-      expect(calls.some((id) => id.startsWith("ui-"))).toBe(true);
+      expect(calls.some((id) => id.startsWith("ui-"))).toBe(false);
     });
   });
 });

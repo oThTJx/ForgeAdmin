@@ -439,6 +439,21 @@ export default function AssistantPage() {
 
   const refreshHistory = useCallback(async () => {
     if (!conversationId) return;
+    // Draft ids are client-only until the first turn persists a conversation.
+    if (conversationId.startsWith("ui-")) {
+      setBubbles([
+        {
+          id: "welcome",
+          role: "system",
+          text: t("assistant.welcome"),
+        },
+      ]);
+      setActiveRunId(null);
+      setMetaRunId(null);
+      setRunFailed(false);
+      setHistoryLoading(false);
+      return;
+    }
     setHistoryLoading(true);
     try {
       const hist = await loadAssistantConversation(conversationId);
