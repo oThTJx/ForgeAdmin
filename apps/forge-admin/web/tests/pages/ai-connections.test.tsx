@@ -11,12 +11,15 @@ import { adminQueryKeys } from "@/core/query/keys";
 const api = vi.hoisted(() => ({
   listConnections: vi.fn(),
   upsertConnection: vi.fn(),
+  deleteConnection: vi.fn(),
   testConnection: vi.fn(),
   listCredentials: vi.fn(),
   upsertCredential: vi.fn(),
   deleteCredential: vi.fn(),
   listRateLimitPolicies: vi.fn(),
   upsertRateLimitPolicy: vi.fn(),
+  listPresets: vi.fn(),
+  overview: vi.fn(),
 }));
 
 vi.mock("@/modules/infra/ai/api", () => ({
@@ -106,38 +109,24 @@ describe("AI CredentialPool", () => {
   });
 
   it(
-    "never renders secret values after save and keeps rotate blank",
+    "never renders secret values after save and keeps the credential id on rotate",
     async () => {
-      const { client } = wrap(
-        <CredentialPool
-          connectionId="openai"
-          rateLimitDefaults={{
-            requests_per_minute: 60,
-            tokens_per_minute: 100_000,
-            max_concurrency: 8,
-          }}
-          rateLimitOverride={{
-            requests_per_minute: 30,
-            tokens_per_minute: null,
-            max_concurrency: 2,
-          }}
-        />,
-      );
+      const { client } = wrap(<CredentialPool connectionId="openai" />);
 
       await screen.findByText("primary");
       expect(screen.queryByText(/sk-/i)).toBeNull();
       expect(screen.getByTestId("health-cred_1").textContent).toMatch(/Cooling until/);
-      expect(screen.getByTestId("rate-limit-defaults").textContent).toMatch(/rpm=60/);
-      expect(screen.getByTestId("rate-limit-overrides").textContent).toMatch(/rpm=30/);
 
       fireEvent.click(screen.getByRole("button", { name: /Rotate secret/i }));
       const modal = await screen.findByRole("dialog");
+      expect(within(modal).queryByLabelText(/^ID$/i)).toBeNull();
       const secretInput = within(modal).getByPlaceholderText(/Leave blank to keep/i);
       expect((secretInput as HTMLInputElement).value).toBe("");
       fireEvent.change(secretInput, { target: { value: "sk-new-secret-value" } });
       fireEvent.click(within(modal).getByRole("button", { name: /^Save$/i }));
 
       await waitFor(() => expect(api.upsertCredential).toHaveBeenCalled());
+      expect(api.upsertCredential.mock.calls[0][1].id).toBe("cred_1");
       expect(api.upsertCredential.mock.calls[0][1].secret).toBe("sk-new-secret-value");
       expect(screen.queryByText("sk-new-secret-value")).toBeNull();
       expect(client.getQueryState(adminQueryKeys.ai.credentials("openai"))).toBeTruthy();
@@ -153,6 +142,7 @@ describe("AI CredentialPool", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /Add credential/i }));
       const modal = await screen.findByRole("dialog");
+      expect(within(modal).queryByLabelText(/^ID$/i)).toBeNull();
       fireEvent.change(within(modal).getByLabelText(/^Label$/i), {
         target: { value: "primary" },
       });
@@ -172,7 +162,7 @@ describe("AI CredentialPool", () => {
   );
 });
 
-describe("AI ConnectionsPage policies", () => {
+describe("AI ConnectionsPage", () => {
   beforeAll(async () => {
     installMatchMedia();
     await i18n.changeLanguage("en-US");
@@ -191,6 +181,33 @@ describe("AI ConnectionsPage policies", () => {
         },
       ],
     });
+    api.listPresets.mockResolvedValue({
+      items: [
+        {
+          id: "openai",
+          version: 1,
+          display_name: "OpenAI",
+          auth: "bearer",
+          docs_url: "https://platform.openai.com/docs/api-reference/introduction",
+          default_base_url: "https://api.openai.com/v1",
+          operation_defaults: {
+            chat: {
+              adapter_id: "openai_chat",
+              endpoint_path: "/chat/completions",
+              method: "post",
+            },
+          },
+          rate_limit_defaults: {
+            chat: {
+              requests_per_minute: 500,
+              tokens_per_minute: 200_000,
+              max_concurrency: 32,
+            },
+          },
+          suggested_operations: ["chat"],
+        },
+      ],
+    });
     api.listRateLimitPolicies.mockResolvedValue({
       items: [
         {
@@ -202,8 +219,33 @@ describe("AI ConnectionsPage policies", () => {
         },
       ],
     });
+    api.overview.mockResolvedValue({
+      control_plane_version: 1,
+      connections: 1,
+      credentials: 0,
+      deployments: 0,
+      routes: 1,
+      prompts: 0,
+      rate_limit_policies: 1,
+      budget_policies: 0,
+      effective_routes: [
+        {
+          route: "assistant.operator.chat",
+          operation: "chat",
+          status: "blocked",
+          eligible: [],
+          configured_targets: [],
+          admission: "openai_rate",
+          route_version: 1,
+        },
+      ],
+      effective_ready: 0,
+      effective_blocked: 1,
+    });
     api.listCredentials.mockResolvedValue({ items: [] });
+    api.upsertConnection.mockResolvedValue({ item: {} });
     api.upsertRateLimitPolicy.mockResolvedValue({ item: { id: "openai_rate" } });
+    api.deleteConnection.mockResolvedValue({ ok: true });
   });
 
   afterEach(() => {
@@ -218,10 +260,14 @@ describe("AI ConnectionsPage policies", () => {
 
       await screen.findByText("OpenAI Prod");
       fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
-      await screen.findByText(/Rate-limit policy override/i);
+      await screen.findByText(/Route admission policy/i);
 
       fireEvent.click(screen.getByRole("button", { name: /Save policy/i }));
-      await waitFor(() => expect(api.upsertRateLimitPolicy).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(api.upsertRateLimitPolicy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "openai_rate" }),
+        ),
+      );
       await waitFor(() => {
         expect(spy).toHaveBeenCalledWith({
           queryKey: adminQueryKeys.ai.rateLimitPolicies(),
@@ -233,6 +279,55 @@ describe("AI ConnectionsPage policies", () => {
           queryKey: adminQueryKeys.ai.credentials("openai"),
         });
       });
+    },
+    30_000,
+  );
+
+  it(
+    "fills a new connection from a preset without asking for an id",
+    async () => {
+      wrap(<ConnectionsPage />);
+
+      await screen.findByText("OpenAI Prod");
+      fireEvent.click(screen.getByRole("button", { name: /Add connection/i }));
+      const drawer = await screen.findByRole("dialog");
+
+      expect(within(drawer).queryByLabelText(/^ID$/i)).toBeNull();
+      const presetInput = within(drawer).getByLabelText(/^Preset/i);
+      const selector = presetInput.closest(".ant-select") ?? presetInput;
+      fireEvent.mouseDown(selector);
+
+      const dropdown = await waitFor(() => {
+        const element = document.querySelector(".ant-select-dropdown");
+        if (!element) throw new Error("preset dropdown not open");
+        return element as HTMLElement;
+      });
+      fireEvent.click(within(dropdown).getByText("OpenAI"));
+
+      expect(
+        (within(drawer).getByTestId("connection-display-name") as HTMLInputElement)
+          .value,
+      ).toBe("OpenAI");
+      expect(
+        (within(drawer).getByTestId("connection-base-url") as HTMLInputElement)
+          .value,
+      ).toBe("https://api.openai.com/v1");
+      expect(await within(drawer).findByText("Bearer token")).toBeTruthy();
+      expect(within(drawer).getByRole("link", { name: /Official docs/i })).toBeTruthy();
+
+      fireEvent.click(within(drawer).getByRole("button", { name: /^Save$/i }));
+
+      await waitFor(() =>
+        expect(api.upsertConnection).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: "openai_2",
+            preset_id: "openai",
+            display_name: "OpenAI",
+            base_url: "https://api.openai.com/v1",
+            enabled: true,
+          }),
+        ),
+      );
     },
     30_000,
   );

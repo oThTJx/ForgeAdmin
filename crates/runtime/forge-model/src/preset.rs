@@ -16,6 +16,17 @@ pub enum AuthScheme {
     AzureApiKey,
 }
 
+impl AuthScheme {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bearer => "bearer",
+            Self::ApiKeyHeader => "api_key_header",
+            Self::AnthropicApiKey => "anthropic_api_key",
+            Self::AzureApiKey => "azure_api_key",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PresetEndpoint {
     pub adapter_id: AdapterId,
@@ -60,6 +71,8 @@ pub struct ProviderPreset {
     pub default_headers: BTreeMap<String, String>,
     #[serde(default)]
     pub default_base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs_url: Option<String>,
     #[serde(default)]
     pub operation_defaults: BTreeMap<OperationKind, PresetEndpoint>,
     #[serde(default)]
@@ -199,6 +212,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://api.openai.com/v1".into()),
+            docs_url: Some("https://platform.openai.com/docs/api-reference/introduction".into()),
             operation_defaults: {
                 let mut defaults = BTreeMap::from([
                     (
@@ -243,6 +257,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::AzureApiKey,
             default_headers: BTreeMap::from([("api-key".into(), "".into())]),
             default_base_url: None,
+            docs_url: Some("https://learn.microsoft.com/azure/ai-services/openai/reference".into()),
             operation_defaults: BTreeMap::from([(
                 OperationKind::Chat,
                 openai_compatible_chat("openai_chat", "/chat/completions"),
@@ -263,6 +278,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
                 ("x-api-key".into(), "".into()),
             ]),
             default_base_url: Some("https://api.anthropic.com".into()),
+            docs_url: Some("https://docs.anthropic.com/en/api/messages".into()),
             operation_defaults: BTreeMap::from([(
                 OperationKind::Chat,
                 PresetEndpoint {
@@ -292,6 +308,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://api.deepseek.com".into()),
+            docs_url: Some("https://api-docs.deepseek.com/".into()),
             operation_defaults: BTreeMap::from([(
                 OperationKind::Chat,
                 openai_compatible_chat("openai_chat", "/chat/completions"),
@@ -309,6 +326,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://api.moonshot.cn/v1".into()),
+            docs_url: Some("https://platform.moonshot.cn/docs/".into()),
             operation_defaults: BTreeMap::from([(
                 OperationKind::Chat,
                 openai_compatible_chat("openai_chat", "/chat/completions"),
@@ -326,6 +344,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://dashscope.aliyuncs.com/compatible-mode/v1".into()),
+            docs_url: Some("https://help.aliyun.com/zh/model-studio/developer-reference/".into()),
             operation_defaults: BTreeMap::from([
                 (
                     OperationKind::Chat,
@@ -359,6 +378,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: Some("https://ark.cn-beijing.volces.com/api/v3".into()),
+            docs_url: Some("https://www.volcengine.com/docs/82379".into()),
             operation_defaults: BTreeMap::from([
                 (
                     OperationKind::Chat,
@@ -387,6 +407,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
             default_base_url: None,
+            docs_url: None,
             operation_defaults: {
                 let mut defaults = BTreeMap::from([(
                     OperationKind::Chat,

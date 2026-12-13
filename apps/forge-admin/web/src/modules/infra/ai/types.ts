@@ -104,7 +104,10 @@ export type AiRateLimitDefaults = {
 
 export type AiProviderPreset = {
   id: string;
+  version: number;
   display_name: string;
+  auth: string;
+  docs_url?: string | null;
   default_base_url?: string | null;
   operation_defaults: Record<string, AiPresetEndpoint>;
   rate_limit_defaults: Record<string, AiRateLimitDefaults>;

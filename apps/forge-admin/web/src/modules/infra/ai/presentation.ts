@@ -24,6 +24,17 @@ export function operationLabelKey(operation: string): string {
     : "ai.operationLabel.other";
 }
 
+const AUTH_SCHEME_LABEL_KEYS: Record<string, string> = {
+  bearer: "ai.authScheme.bearer",
+  api_key_header: "ai.authScheme.apiKeyHeader",
+  anthropic_api_key: "ai.authScheme.anthropicApiKey",
+  azure_api_key: "ai.authScheme.azureApiKey",
+};
+
+export function authSchemeLabelKey(scheme: string): string {
+  return AUTH_SCHEME_LABEL_KEYS[scheme] ?? "ai.authScheme.unknown";
+}
+
 export function statusPresentation(status: string): AiStatusPresentation {
   const normalized = status.trim().toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
   switch (normalized) {
@@ -76,6 +87,27 @@ export function statusPresentation(status: string): AiStatusPresentation {
     default:
       return { tone: "neutral", labelKey: "ai.statusLabel.unknown" };
   }
+}
+
+export type RateLimitLike = {
+  requests_per_minute?: number | null;
+  tokens_per_minute?: number | null;
+  max_concurrency?: number | null;
+};
+
+export function formatRateLimit(limit: RateLimitLike | null | undefined): string {
+  if (!limit) return "—";
+  const parts: string[] = [];
+  if (limit.requests_per_minute != null) {
+    parts.push(`RPM ${limit.requests_per_minute}`);
+  }
+  if (limit.tokens_per_minute != null) {
+    parts.push(`TPM ${formatTokenCount(limit.tokens_per_minute)}`);
+  }
+  if (limit.max_concurrency != null) {
+    parts.push(`Conc ${limit.max_concurrency}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
 export function formatTokenCount(value: number | null | undefined): string {

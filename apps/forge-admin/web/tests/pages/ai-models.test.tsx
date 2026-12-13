@@ -164,7 +164,10 @@ describe("AI ModelsPage", () => {
       items: [
         {
           id: "openai",
+          version: 1,
           display_name: "OpenAI",
+          auth: "bearer",
+          docs_url: "https://platform.openai.com/docs/api-reference/introduction",
           default_base_url: "https://api.openai.com/v1",
           operation_defaults: {
             chat: {

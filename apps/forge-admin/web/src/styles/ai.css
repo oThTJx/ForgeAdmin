@@ -18,10 +18,6 @@
   box-shadow: none;
 }
 
-.fa-ai-toolbar-select {
-  width: 220px;
-  max-width: 100%;
-}
 
 .fa-ai-workspace {
   display: grid;
@@ -79,6 +75,11 @@
   width: 100%;
   max-width: 100%;
   margin: 0;
+}
+
+.fa-ai-credentials-table .ant-table-placeholder .fa-inline-state {
+  width: 100%;
+  max-width: 100%;
 }
 
 .fa-ai-filter-grid {
@@ -300,9 +301,6 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
   .fa-ai-toolbar > * {
-            width: 100%;
-          }
-  .fa-ai-toolbar-select {
             width: 100%;
           }
 }

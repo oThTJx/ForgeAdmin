@@ -87,9 +87,13 @@ impl From<&PresetEndpoint> for AiPresetEndpoint {
 #[derive(Debug, Clone, Serialize)]
 pub struct AiProviderPresetView {
     pub id: String,
+    pub version: u32,
     pub display_name: String,
+    pub auth: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docs_url: Option<String>,
     pub operation_defaults: BTreeMap<String, AiPresetEndpoint>,
     pub rate_limit_defaults: BTreeMap<String, RateLimitPolicy>,
     pub suggested_operations: Vec<String>,

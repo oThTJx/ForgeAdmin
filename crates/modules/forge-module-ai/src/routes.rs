@@ -158,8 +158,11 @@ async fn list_presets(
                 .collect();
             AiProviderPresetView {
                 id: preset.id.clone(),
+                version: preset.version,
                 display_name: preset.display_name.clone(),
+                auth: preset.auth.as_str().to_string(),
                 default_base_url: preset.default_base_url.clone(),
+                docs_url: preset.docs_url.clone(),
                 operation_defaults,
                 rate_limit_defaults,
                 suggested_operations,

@@ -10,7 +10,10 @@ import type {
 
 export type AiPresetDraft = {
   id: string;
+  version: number;
   display_name: string;
+  auth: string;
+  docs_url?: string;
   default_base_url: string;
   rate_limit_defaults: {
     requests_per_minute?: number;
@@ -43,7 +46,10 @@ export function toPresetDraft(preset: AiProviderPreset): AiPresetDraft {
   const chatLimits = preset.rate_limit_defaults.chat ?? {};
   return {
     id: preset.id,
+    version: preset.version,
     display_name: preset.display_name,
+    auth: preset.auth,
+    docs_url: preset.docs_url ?? undefined,
     default_base_url: preset.default_base_url ?? "",
     rate_limit_defaults: {
       requests_per_minute: chatLimits.requests_per_minute ?? undefined,
@@ -57,19 +63,43 @@ export function toPresetDraft(preset: AiProviderPreset): AiPresetDraft {
   };
 }
 
+function slugifyConnectionId(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+}
+
+/** Stable readable id; append a short suffix only when the base is already used. */
+export function nextConnectionId(
+  raw: string,
+  existingIds: ReadonlySet<string>,
+  fallback = "connection",
+): string {
+  const base =
+    slugifyConnectionId(raw) ||
+    slugifyConnectionId(fallback) ||
+    "connection";
+  if (!existingIds.has(base)) return base;
+  for (let index = 2; index < 100; index += 1) {
+    const candidate = `${base}_${index}`;
+    if (!existingIds.has(candidate)) return candidate;
+  }
+  const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+  return `${base}_${suffix}`;
+}
+
 export function connectionDraftFromPreset(preset: AiPresetDraft): {
-  id: string;
   preset_id: string;
   display_name: string;
   base_url: string;
-  enabled: boolean;
 } {
   return {
-    id: preset.id,
     preset_id: preset.id,
     display_name: preset.display_name,
     base_url: preset.default_base_url,
-    enabled: true,
   };
 }
 

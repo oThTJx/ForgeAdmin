@@ -16,7 +16,7 @@ import {
   Switch,
   Table,
   Tag,
-  Typography,
+  Tooltip,
 } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +26,6 @@ import { invalidateAiConnectionTree } from "./query";
 import type { AiCredentialView } from "./types";
 
 type CredForm = {
-  id: string;
   label: string;
   priority: number;
   weight: number;
@@ -34,25 +33,11 @@ type CredForm = {
   secret?: string;
 };
 
-type Props = {
-  connectionId: string;
-  rateLimitDefaults?: {
-    requests_per_minute?: number;
-    tokens_per_minute?: number;
-    max_concurrency?: number;
-  };
-  rateLimitOverride?: {
-    requests_per_minute?: number | null;
-    tokens_per_minute?: number | null;
-    max_concurrency?: number | null;
-  };
-};
+function newCredentialId(): string {
+  return `cred_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+}
 
-export function CredentialPool({
-  connectionId,
-  rateLimitDefaults,
-  rateLimitOverride,
-}: Props) {
+export function CredentialPool({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -75,13 +60,13 @@ export function CredentialPool({
       const duplicate = rows.some(
         (row) =>
           row.label.trim().toLowerCase() === body.label.trim().toLowerCase() &&
-          row.id !== body.id,
+          row.id !== rotateTarget?.id,
       );
       if (duplicate) {
         return Promise.reject(new Error(t("ai.duplicateCredentialLabel")));
       }
       return aiAdminApi.upsertCredential(connectionId, {
-        id: body.id,
+        id: rotateTarget?.id ?? newCredentialId(),
         label: body.label,
         priority: body.priority,
         weight: body.weight,
@@ -125,41 +110,15 @@ export function CredentialPool({
   });
 
   const rows = credsQuery.data ?? [];
-  const encoded = JSON.stringify(rows);
-  const leaked =
-    encoded.includes("sk-") ||
-    /"secret"\s*:\s*"[^"]+"/i.test(encoded);
 
   return (
     <Space orientation="vertical" style={{ width: "100%" }} size="middle">
-      {leaked ? (
-        <Typography.Text type="danger">{t("ai.secretLeak")}</Typography.Text>
-      ) : null}
-      <div className="fa-ai-detail-summary">
-        <div className="fa-ai-detail-stat">
-          <span>{t("ai.rateLimitDefaults")}</span>
-          <strong className="fa-ai-rate-summary" data-testid="rate-limit-defaults">
-            rpm={rateLimitDefaults?.requests_per_minute ?? "—"} tpm=
-            {rateLimitDefaults?.tokens_per_minute ?? "—"} conc=
-            {rateLimitDefaults?.max_concurrency ?? "—"}
-          </strong>
-        </div>
-        <div className="fa-ai-detail-stat">
-          <span>{t("ai.rateLimitOverrides")}</span>
-          <strong className="fa-ai-rate-summary" data-testid="rate-limit-overrides">
-            rpm={rateLimitOverride?.requests_per_minute ?? "—"} tpm=
-            {rateLimitOverride?.tokens_per_minute ?? "—"} conc=
-            {rateLimitOverride?.max_concurrency ?? "—"}
-          </strong>
-        </div>
-      </div>
       <Button
         type="primary"
         icon={<PlusOutlined />}
         onClick={() => {
           setRotateTarget(null);
           form.setFieldsValue({
-            id: `cred_${Date.now()}`,
             label: "",
             priority: 10,
             weight: 1,
@@ -172,9 +131,10 @@ export function CredentialPool({
         {t("ai.addCredential")}
       </Button>
       <Table
-        className="fa-responsive-table"
+        className="fa-responsive-table fa-ai-credentials-table"
         rowKey="id"
         size="small"
+        tableLayout="fixed"
         loading={credsQuery.isFetching}
         dataSource={rows}
         pagination={false}
@@ -190,36 +150,44 @@ export function CredentialPool({
           {
             title: t("ai.credentialLabel"),
             dataIndex: "label",
+            width: 200,
             onCell: responsiveTableCell(t("ai.credentialLabel")),
             render: (value: string, row: AiCredentialView) => (
               <AiEntityIdentity
                 title={value}
-                subtitle={row.id}
-                meta={<AiStatusTag status={row.enabled ? "enabled" : "disabled"} />}
+                meta={
+                  <Space size={4}>
+                    <AiStatusTag
+                      status={row.enabled ? "enabled" : "disabled"}
+                    />
+                    <Tag color={row.secret_present ? "green" : undefined}>
+                      {row.secret_present ? t("ai.secretPresent") : t("ai.unset")}
+                    </Tag>
+                  </Space>
+                }
               />
             ),
           },
           {
-            title: t("ai.secretPresent"),
-            dataIndex: "secret_present",
-            onCell: responsiveTableCell(t("ai.secretPresent")),
-            render: (v: boolean) =>
-              v ? <Tag color="green">{t("ai.configured")}</Tag> : <Tag>{t("ai.unset")}</Tag>,
-          },
-          {
-            title: t("ai.priority"),
-            dataIndex: "priority",
-            onCell: responsiveTableCell(t("ai.priority")),
-          },
-          {
-            title: t("ai.enabled"),
-            dataIndex: "enabled",
-            onCell: responsiveTableCell(t("ai.enabled")),
-            render: (v: boolean) => (v ? t("ai.enabled") : t("ai.disabled")),
+            title: t("ai.schedule"),
+            key: "schedule",
+            width: 100,
+            onCell: responsiveTableCell(t("ai.schedule")),
+            render: (_: unknown, row: AiCredentialView) => (
+              <Space size={4}>
+                <Tooltip title={t("ai.priority")}>
+                  <Tag>P{row.priority}</Tag>
+                </Tooltip>
+                <Tooltip title={t("ai.weight")}>
+                  <Tag>W{row.weight}</Tag>
+                </Tooltip>
+              </Space>
+            ),
           },
           {
             title: t("ai.health"),
             key: "health",
+            width: 140,
             onCell: responsiveTableCell(t("ai.health")),
             render: (_: unknown, row: AiCredentialView) => {
               if (row.health === "cooling") {
@@ -260,15 +228,16 @@ export function CredentialPool({
           {
             title: t("ai.actions"),
             key: "actions",
+            width: 170,
             onCell: responsiveTableCell(t("ai.actions")),
             render: (_: unknown, row: AiCredentialView) => (
               <Space>
                 <Button
+                  type="link"
                   size="small"
                   onClick={() => {
                     setRotateTarget(row);
                     form.setFieldsValue({
-                      id: row.id,
                       label: row.label,
                       priority: row.priority,
                       weight: row.weight,
@@ -281,7 +250,11 @@ export function CredentialPool({
                   {t("ai.rotateSecret")}
                 </Button>
                 {row.enabled ? (
-                  <Button size="small" onClick={() => disableMutation.mutate(row)}>
+                  <Button
+                    type="link"
+                    size="small"
+                    onClick={() => disableMutation.mutate(row)}
+                  >
                     {t("ai.disable")}
                   </Button>
                 ) : null}
@@ -290,7 +263,7 @@ export function CredentialPool({
                   okText={t("ai.delete")}
                   onConfirm={() => deleteMutation.mutate(row.id)}
                 >
-                  <Button size="small" danger>
+                  <Button type="link" size="small" danger>
                     {t("ai.delete")}
                   </Button>
                 </Popconfirm>
@@ -320,10 +293,8 @@ export function CredentialPool({
           form={form}
           layout="vertical"
           onFinish={(values) => saveMutation.mutate(values)}
-         requiredMark="optional">
-          <Form.Item name="id" label="ID" rules={[{ required: true }]}>
-            <Input disabled={Boolean(rotateTarget)} />
-          </Form.Item>
+          requiredMark="optional"
+        >
           <Form.Item
             name="label"
             label={t("ai.credentialLabel")}

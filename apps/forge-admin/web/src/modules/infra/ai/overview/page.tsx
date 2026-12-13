@@ -518,7 +518,10 @@ export default function OverviewPage() {
               <Col xs={24} xl={8}>
                 <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
                   {budgetWindows ? (
-                    <AiSection title={t("ai.overviewBudgetTitle")}>
+                    <AiSection
+                      title={t("ai.overviewBudgetTitle")}
+                      description={t("ai.overviewBudgetHint")}
+                    >
                       <div data-testid="ai-overview-budget">
                         {budgetWindows.length === 0 ? (
                           <Typography.Text type="secondary">
@@ -559,28 +562,6 @@ export default function OverviewPage() {
                     </AiSection>
                   ) : null}
 
-                  <AiSection title={t("ai.overviewMaintainTitle")}>
-                    <Space orientation="vertical" size="small" style={{ width: "100%" }}>
-                      <Button block type="text" onClick={() => navigate("/system/infra/ai/routes")}>
-                        <Flex justify="space-between" style={{ width: "100%" }}>
-                          {t("ai.overviewRoutesLink")}
-                          <ArrowRightOutlined />
-                        </Flex>
-                      </Button>
-                      <Button block type="text" onClick={() => navigate("/system/infra/ai/usage")}>
-                        <Flex justify="space-between" style={{ width: "100%" }}>
-                          {t("ai.overviewUsageLink")}
-                          <ArrowRightOutlined />
-                        </Flex>
-                      </Button>
-                      <Button block type="text" onClick={() => navigate("/system/infra/ai/connections")}>
-                        <Flex justify="space-between" style={{ width: "100%" }}>
-                          {t("ai.connectionsTitle")}
-                          <ArrowRightOutlined />
-                        </Flex>
-                      </Button>
-                    </Space>
-                  </AiSection>
                 </Space>
               </Col>
             </Row>
