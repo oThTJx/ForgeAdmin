@@ -12,7 +12,7 @@ use forge_module_system::{CatalogStore, SharedCatalog};
 use forge_seed::{SeedError, SeedRegistry};
 use std::sync::Arc;
 
-pub use admin::AdminSeeder;
+pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
 pub use menus::MenusSeeder;
 pub use samples::{CrmSampleSeeder, OrdersSampleSeeder, TenantHostSampleSeeder};
 
@@ -43,6 +43,9 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
     let sample_users = input.users.clone();
     let sample_catalog = input.catalog.clone();
     let sample_hasher = input.hasher.clone();
+    registry.register(Arc::new(TenantDefaultNameSeeder {
+        catalog: input.catalog.clone(),
+    }))?;
     registry.register(Arc::new(AdminSeeder {
         password: input.admin_password,
         users: input.users,

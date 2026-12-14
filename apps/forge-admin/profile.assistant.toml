@@ -1,6 +1,6 @@
 name = "admin"
 kind = "admin"
-bundles = ["base", "admin", "assistant"]
+bundles = ["base", "admin", "commerce", "assistant"]
 
 # Unified AI model gateway (ADR-026). Control-plane config lives in Admin;
 # this section only toggles enablement and optional bootstrap seed id.

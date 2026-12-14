@@ -61,7 +61,8 @@ Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
 ### Optional host features
 
-Default binary links **orders + crm + health + worker**. Profile TOML may carry
+Default binary links **orders + crm + member + payment + AI gateway + commerce
+(distribution / mall / CMS / affiliate) + health + worker**. Profile TOML may carry
 `[ai]` / `[assistant.*]` / `[agent.runs]` **policy text**, but routes and DI
 only activate when you **both** compile the matching Cargo feature **and**
 enable the Module (or policy) in the Profile:
@@ -74,9 +75,9 @@ cargo run -p forge-admin-server --features module-assistant -- \
 # Durable agent runs (+ optional case-analysis tracer)
 cargo run -p forge-admin-server --features agent-run,module-case-analysis
 
-# Ecosystem proofs (not in default admin.bundle.toml)
-cargo run -p forge-admin-server --features module-mall
-# then enable via a Profile/Bundle that lists forge.module.mall (+ distribution)
+# Commerce ships in the default Admin profile (bundles/commerce.bundle.toml).
+# Other profiles add both the Cargo feature and a Bundle row, e.g.:
+cargo run -p forge-admin-server --no-default-features --features module-mall
 ```
 
 Authoritative module ↔ feature map: root [`modules.toml`](modules.toml).

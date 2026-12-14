@@ -1,0 +1,25 @@
+name = "commerce"
+
+# Optional commerce product slice: referral distribution, mall, CMS and
+# affiliate. Requires host features module-distribution / module-mall /
+# module-cms / module-affiliate (part of the forge-admin-server default
+# feature set). `affiliate` builds on `distribution`.
+[[modules]]
+id = "distribution"
+module = "forge.module.distribution"
+enable = true
+
+[[modules]]
+id = "mall"
+module = "forge.module.mall"
+enable = true
+
+[[modules]]
+id = "cms"
+module = "forge.module.cms"
+enable = true
+
+[[modules]]
+id = "affiliate"
+module = "forge.module.affiliate"
+enable = true

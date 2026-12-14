@@ -273,7 +273,7 @@ const infra = {
       columns: {
         provider: "渠道",
         scope: "作用域",
-        scopeId: "作用域 ID",
+        scopeId: "关联应用 / 商户",
         keyId: "密钥 ID / 证书序列号",
         secretRef: "密钥库引用",
         enabled: "启用",
@@ -282,8 +282,7 @@ const infra = {
       form: {
         provider: "支付渠道",
         scope: "作用域",
-        scopeId: "作用域 ID",
-        scopeIdPlaceholder: "应用 ID 或商户凭据 ID",
+        scopeId: "关联应用 / 商户",
         merchantConnection: "商户连接",
         merchantConnectionTooltip: "选择商户后自动填充密钥库引用。",
         keyId: "密钥 ID 或证书序列号",

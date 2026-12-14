@@ -1,3 +1,5 @@
+import { statusLabel, statusOptions, type Translate } from "@/core/platform/status";
+
 export function can(
   permissions: readonly string[] | null | undefined,
   code: string,
@@ -21,7 +23,7 @@ export function centsToYuan(value: number | null | undefined): number {
   return (value ?? 0) / 100;
 }
 
-export function statusColor(status: string): string | undefined {
+export const statusColor = (status: string): string | undefined => {
   switch (status) {
     case "active":
     case "on_sale":
@@ -52,7 +54,13 @@ export function statusColor(status: string): string | undefined {
     default:
       return undefined;
   }
-}
+};
+
+export const mallStatusLabel = (t: Translate, value: string) =>
+  statusLabel(t, "mall", value);
+
+export const mallStatusOptions = (t: Translate, values: readonly string[]) =>
+  statusOptions(t, "mall", values);
 
 export type SkuFormValue = {
   id?: string;

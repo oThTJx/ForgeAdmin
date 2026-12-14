@@ -3,7 +3,7 @@ import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";
+import { App, Button, Card, Form, Input, Select, Space, Table, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
@@ -110,13 +110,14 @@ export default function KbPage() {
           <Typography.Text type="danger">{status.last_error}</Typography.Text>
         ) : null}
 
-        <Form
-          form={form}
-          layout="inline"
-          requiredMark="optional"
-          initialValues={{ audience: "operator", q: "" }}
-          onFinish={search}
-        >
+        <Card className="fa-card fa-table-card">
+          <Form
+            form={form}
+            layout="inline"
+            requiredMark="optional"
+            initialValues={{ audience: "operator", q: "" }}
+            onFinish={search}
+          >
           <Form.Item name="q">
             <Input
               placeholder={t("kb.queryPlaceholder")}
@@ -165,6 +166,7 @@ export default function KbPage() {
             },
           ]}
         />
+        </Card>
       </Space>
     </AdminPage>
   );

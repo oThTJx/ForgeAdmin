@@ -221,8 +221,10 @@ rows for their tenant plus global rows. See [`ops/MULTI-TENANCY.md`](ops/MULTI-T
 
 - Run migrations once; `mall_merchant`/`mall_category` seed `default` on first
   boot and single mode seeds `FORGE_MALL_DEFAULT_MERCHANT` when missing.
-- Enable the module with Cargo feature `module-mall` and a Profile/Bundle row
-  for `forge.module.mall`; the host feature also enables the Postgres store.
+- The default Admin profile enables `forge.module.mall` through
+  `bundles/commerce.bundle.toml`; the `module-mall` feature (part of the server
+  defaults) also enables the Postgres store. Other profiles add the feature and
+  a Bundle row.
 - Regenerate the Admin schema/active keys for that profile
   (`cargo run -p forge-admin-server --bin export-admin-schema --features module-mall -- <path>`
   then `node scripts/generate-admin-spec.mjs`) so `biz.mall` activates.

@@ -6,6 +6,7 @@ import {
 import { Alert, Button, Descriptions, Flex, Form, Input, List, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TenantSelect } from "@/ui/TenantSelect";
 import { AiCodeValue, AiSection, AiStatusTag } from "./AiUi";
 import { aiAdminApi } from "./api";
 import { classifyResolveFailure, parseRouteKey } from "./routeKey";
@@ -80,7 +81,7 @@ export function RouteResolvePreview({ routeKey, tenantId }: Props) {
             </Form.Item>
             {tenantUi.showTenantControls ? (
               <Form.Item name="tenant_id" label={t("ai.tenantId")}>
-                <Input data-testid="resolve-tenant-id" />
+                <TenantSelect testId="resolve-tenant-id" />
               </Form.Item>
             ) : null}
             <div className="fa-ai-filter-actions">

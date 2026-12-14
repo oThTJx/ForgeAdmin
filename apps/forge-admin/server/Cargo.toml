@@ -22,6 +22,10 @@ default = [
     "module-payment",
     "payment-wechat",
     "payment-alipay",
+    "module-distribution",
+    "module-mall",
+    "module-cms",
+    "module-affiliate",
     "profile-health",
     "profile-worker",
 ]

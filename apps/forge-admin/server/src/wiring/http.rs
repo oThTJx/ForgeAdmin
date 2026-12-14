@@ -142,21 +142,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     if catalog_has_prefix(&catalog, "/admin/files") {
         openapi_docs = crate::openapi::document_storage_routes(openapi_docs);
     }
-    let business_resources: Vec<AdminResourceSpec> = resources
-        .iter()
-        .filter(|spec| {
-            matches!(
-                spec.owner_id.as_str(),
-                "forge.module.orders"
-                    | "forge.module.crm"
-                    | "forge.module.mall"
-                    | "forge.module.distribution"
-                    | "forge.module.affiliate"
-            )
-        })
-        .cloned()
-        .collect();
-    openapi_docs = crate::openapi::document_admin_specs_crud(openapi_docs, &business_resources);
+    // Every contributed AdminResource mounts CRUD routes in `mount_product_routes`,
+    // so the OpenAPI document must cover them all.
+    openapi_docs = crate::openapi::document_admin_specs_crud(openapi_docs, resources);
     openapi_docs = openapi_docs.retain_catalog_routes(&catalog);
 
     let openapi_value = openapi_docs

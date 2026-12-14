@@ -4,10 +4,10 @@ import {
   Button,
   Card,
   DatePicker,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
   Select,
   Space,
   Table,
@@ -20,6 +20,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type {
@@ -32,7 +33,7 @@ import type {
   MallPointsActivity,
   MallPointsActivityInput,
 } from "@/core/http/mall-api";
-import { can, centsToYuan, money, statusColor, yuanToCents } from "./shared";
+import { can, centsToYuan, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type SkuOption = { value: string; label: string };
 
@@ -77,10 +78,6 @@ function windowValue(starts: number, ends: number): [Dayjs, Dayjs] {
   return starts || ends
     ? [dayjs(starts), dayjs(ends)]
     : [dayjs(), dayjs().add(30, "day")];
-}
-
-function statusOptions() {
-  return ["active", "disabled"].map((value) => ({ value, label: value }));
 }
 
 export function MarketingActivitiesCard() {
@@ -155,7 +152,7 @@ function GroupBuySection({ skuOptions }: { skuOptions: SkuOption[] }) {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -200,7 +197,7 @@ function GroupBuySection({ skuOptions }: { skuOptions: SkuOption[] }) {
     {
       title: t("mall.status"),
       dataIndex: ["record", "status"],
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.expireAt"),
@@ -210,7 +207,7 @@ function GroupBuySection({ skuOptions }: { skuOptions: SkuOption[] }) {
   ];
 
   return (
-    <Card
+    <Card className="fa-card"
       title={t("mall.groupBuy")}
       style={{ marginTop: 24 }}
       extra={
@@ -251,29 +248,39 @@ function GroupBuySection({ skuOptions }: { skuOptions: SkuOption[] }) {
         />
       </Card>
 
-      <Modal
+      <Drawer
         open={open}
-        width={720}
         title={form.getFieldValue("id") ? t("mall.editGroupBuy") : t("mall.newGroupBuy")}
-        confirmLoading={save.isPending}
-        onCancel={() => setOpen(false)}
-        onOk={() =>
-          void form.validateFields().then((values) =>
-            save.mutate({
-              id: values.id,
-              name: values.name,
-              sku_id: values.sku_id,
-              group_price_cents: yuanToCents(values.group_price_yuan),
-              required_members: values.required_members,
-              limit_per_member: values.limit_per_member,
-              duration_hours: values.duration_hours,
-              starts_at_unix_ms: values.window[0].valueOf(),
-              ends_at_unix_ms: values.window[1].valueOf(),
-              status: values.status,
-            }),
-          )
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={save.isPending}
+              onClick={() =>
+                void form.validateFields().then((values) =>
+                  save.mutate({
+                    id: values.id,
+                    name: values.name,
+                    sku_id: values.sku_id,
+                    group_price_cents: yuanToCents(values.group_price_yuan),
+                    required_members: values.required_members,
+                    limit_per_member: values.limit_per_member,
+                    duration_hours: values.duration_hours,
+                    starts_at_unix_ms: values.window[0].valueOf(),
+                    ends_at_unix_ms: values.window[1].valueOf(),
+                    status: values.status,
+                  }),
+                )
+              }
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -303,14 +310,14 @@ function GroupBuySection({ skuOptions }: { skuOptions: SkuOption[] }) {
               <InputNumber min={1} precision={0} style={{ width: 140 }} />
             </Form.Item>
             <Form.Item name="status" label={t("mall.status")}>
-              <Select style={{ width: 130 }} options={statusOptions()} />
+              <Select style={{ width: 130 }} options={mallStatusOptions(t, ["active", "disabled"])} />
             </Form.Item>
           </Space>
           <Form.Item name="window" label={t("mall.couponWindow")} rules={[{ required: true }]}>
             <DatePicker.RangePicker showTime style={{ width: "100%" }} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </Card>
   );
 }
@@ -373,7 +380,7 @@ function BargainSection({ skuOptions }: { skuOptions: SkuOption[] }) {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -421,7 +428,7 @@ function BargainSection({ skuOptions }: { skuOptions: SkuOption[] }) {
     {
       title: t("mall.status"),
       dataIndex: ["record", "status"],
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.expireAt"),
@@ -431,7 +438,7 @@ function BargainSection({ skuOptions }: { skuOptions: SkuOption[] }) {
   ];
 
   return (
-    <Card
+    <Card className="fa-card"
       title={t("mall.bargain")}
       style={{ marginTop: 24 }}
       extra={
@@ -471,31 +478,41 @@ function BargainSection({ skuOptions }: { skuOptions: SkuOption[] }) {
         />
       </Card>
 
-      <Modal
+      <Drawer
         open={open}
-        width={760}
         title={form.getFieldValue("id") ? t("mall.editBargain") : t("mall.newBargain")}
-        confirmLoading={save.isPending}
-        onCancel={() => setOpen(false)}
-        onOk={() =>
-          void form.validateFields().then((values) =>
-            save.mutate({
-              id: values.id,
-              name: values.name,
-              sku_id: values.sku_id,
-              first_price_cents: yuanToCents(values.first_price_yuan),
-              floor_price_cents: yuanToCents(values.floor_price_yuan),
-              min_reduce_cents: yuanToCents(values.min_reduce_yuan),
-              max_reduce_cents: yuanToCents(values.max_reduce_yuan),
-              help_max_count: values.help_max_count,
-              duration_hours: values.duration_hours,
-              starts_at_unix_ms: values.window[0].valueOf(),
-              ends_at_unix_ms: values.window[1].valueOf(),
-              status: values.status,
-            }),
-          )
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={save.isPending}
+              onClick={() =>
+                void form.validateFields().then((values) =>
+                  save.mutate({
+                    id: values.id,
+                    name: values.name,
+                    sku_id: values.sku_id,
+                    first_price_cents: yuanToCents(values.first_price_yuan),
+                    floor_price_cents: yuanToCents(values.floor_price_yuan),
+                    min_reduce_cents: yuanToCents(values.min_reduce_yuan),
+                    max_reduce_cents: yuanToCents(values.max_reduce_yuan),
+                    help_max_count: values.help_max_count,
+                    duration_hours: values.duration_hours,
+                    starts_at_unix_ms: values.window[0].valueOf(),
+                    ends_at_unix_ms: values.window[1].valueOf(),
+                    status: values.status,
+                  }),
+                )
+              }
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -529,14 +546,14 @@ function BargainSection({ skuOptions }: { skuOptions: SkuOption[] }) {
               <InputNumber min={1} precision={0} style={{ width: 140 }} />
             </Form.Item>
             <Form.Item name="status" label={t("mall.status")}>
-              <Select style={{ width: 130 }} options={statusOptions()} />
+              <Select style={{ width: 130 }} options={mallStatusOptions(t, ["active", "disabled"])} />
             </Form.Item>
           </Space>
           <Form.Item name="window" label={t("mall.couponWindow")} rules={[{ required: true }]}>
             <DatePicker.RangePicker showTime style={{ width: "100%" }} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </Card>
   );
 }
@@ -580,7 +597,7 @@ function PointsMallSection({ skuOptions }: { skuOptions: SkuOption[] }) {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -610,7 +627,7 @@ function PointsMallSection({ skuOptions }: { skuOptions: SkuOption[] }) {
   ];
 
   return (
-    <Card
+    <Card className="fa-card"
       title={t("mall.pointsMall")}
       style={{ marginTop: 24 }}
       extra={
@@ -642,31 +659,41 @@ function PointsMallSection({ skuOptions }: { skuOptions: SkuOption[] }) {
         pagination={{ pageSize: 20, showSizeChanger: false }}
       />
 
-      <Modal
+      <Drawer
         open={open}
-        width={680}
         title={
           form.getFieldValue("id")
             ? t("mall.editPointsActivity")
             : t("mall.newPointsActivity")
         }
-        confirmLoading={save.isPending}
-        onCancel={() => setOpen(false)}
-        onOk={() =>
-          void form.validateFields().then((values) =>
-            save.mutate({
-              id: values.id,
-              name: values.name,
-              sku_id: values.sku_id,
-              points_cost: values.points_cost,
-              stock: values.stock,
-              total_stock: values.total_stock,
-              per_member_limit: values.per_member_limit,
-              status: values.status,
-            }),
-          )
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={save.isPending}
+              onClick={() =>
+                void form.validateFields().then((values) =>
+                  save.mutate({
+                    id: values.id,
+                    name: values.name,
+                    sku_id: values.sku_id,
+                    points_cost: values.points_cost,
+                    stock: values.stock,
+                    total_stock: values.total_stock,
+                    per_member_limit: values.per_member_limit,
+                    status: values.status,
+                  }),
+                )
+              }
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -692,11 +719,11 @@ function PointsMallSection({ skuOptions }: { skuOptions: SkuOption[] }) {
               <InputNumber min={1} precision={0} style={{ width: 130 }} />
             </Form.Item>
             <Form.Item name="status" label={t("mall.status")}>
-              <Select style={{ width: 130 }} options={statusOptions()} />
+              <Select style={{ width: 130 }} options={mallStatusOptions(t, ["active", "disabled"])} />
             </Form.Item>
           </Space>
         </Form>
-      </Modal>
+      </Drawer>
     </Card>
   );
 }

@@ -108,7 +108,7 @@ The committed Admin schema is derived from the active Modules. After changing an
 Admin resource or menu:
 
 ```powershell
-cargo run -p forge-admin-server --bin export-admin-schema --features module-ai -- apps/forge-admin/web/src/spec/admin-schema.json
+cargo run -p forge-admin-server --bin export-admin-schema -- apps/forge-admin/web/src/spec/admin-schema.json
 pnpm -C apps/forge-admin/web generate:admin-spec
 pnpm -C apps/forge-admin/web test
 node scripts/check-admin-frontends.mjs

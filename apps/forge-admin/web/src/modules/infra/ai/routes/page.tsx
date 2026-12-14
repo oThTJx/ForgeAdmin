@@ -17,6 +17,7 @@ import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/ui/AdminPage";
+import { TenantSelect } from "@/ui/TenantSelect";
 import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -539,7 +540,7 @@ export default function RoutesPage() {
         open={Boolean(previewRoute)}
         onClose={() => setPreviewRoute(null)}
         size={DIALOG_WIDTHS.formDrawerWide}
-        destroyOnHidden
+        forceRender
       >
         {previewRoute ? (
           <RouteResolvePreview
@@ -557,7 +558,7 @@ export default function RoutesPage() {
           setEditing(null);
         }}
         size={DIALOG_WIDTHS.formDrawerWide}
-        destroyOnHidden
+        forceRender
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
             {t("common.save")}
@@ -611,7 +612,7 @@ export default function RoutesPage() {
             </Form.Item>
             {tenantUi.showTenantControls ? (
               <Form.Item name="tenant_id" label={t("ai.tenantId")}>
-                <Input data-testid="route-tenant-id" />
+                <TenantSelect testId="route-tenant-id" />
               </Form.Item>
             ) : null}
           </AiSection>
@@ -837,7 +838,7 @@ export default function RoutesPage() {
                 placeholder={t("ai.selectExistingBudget")}
                 options={compatibleBudgets.map((budget) => ({
                   value: budget.id,
-                  label: `${budget.id} · ${formatUsdFromMicros(budget.limit_micros)}`,
+                  label: `${budget.name} · ${formatUsdFromMicros(budget.limit_micros)}`,
                 }))}
                 popupRender={(menu) => (
                   <>

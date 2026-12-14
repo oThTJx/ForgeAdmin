@@ -4,10 +4,10 @@ import {
   Button,
   Card,
   DatePicker,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
   Select,
   Space,
   Table,
@@ -20,13 +20,14 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type {
   MallFlashSale,
   MallFlashSaleInput,
 } from "@/core/http/mall-api";
-import { can, money, statusColor, yuanToCents } from "./shared";
+import { can, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type FlashItemForm = {
   id?: string;
@@ -101,7 +102,7 @@ export function FlashSalesCard() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -134,7 +135,7 @@ export function FlashSalesCard() {
   ];
 
   return (
-    <Card
+    <Card className="fa-card"
       title={t("mall.flashSales")}
       style={{ marginTop: 24 }}
       extra={
@@ -166,31 +167,41 @@ export function FlashSalesCard() {
         pagination={{ pageSize: 20, showSizeChanger: false }}
       />
 
-      <Modal
+      <Drawer
         open={open}
         title={form.getFieldValue("id") ? t("mall.editFlashSale") : t("mall.newFlashSale")}
-        width={760}
-        confirmLoading={save.isPending}
-        onCancel={() => setOpen(false)}
-        onOk={() =>
-          void form.validateFields().then((values) =>
-            save.mutate({
-              id: values.id,
-              name: values.name,
-              starts_at_unix_ms: values.window[0].valueOf(),
-              ends_at_unix_ms: values.window[1].valueOf(),
-              status: values.status,
-              items: values.items.map((item) => ({
-                id: item.id,
-                sku_id: item.sku_id,
-                price_cents: yuanToCents(item.price_yuan),
-                quota: item.quota,
-                limit_per_member: item.limit_per_member,
-              })),
-            }),
-          )
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={save.isPending}
+              onClick={() =>
+                void form.validateFields().then((values) =>
+                  save.mutate({
+                    id: values.id,
+                    name: values.name,
+                    starts_at_unix_ms: values.window[0].valueOf(),
+                    ends_at_unix_ms: values.window[1].valueOf(),
+                    status: values.status,
+                    items: values.items.map((item) => ({
+                      id: item.id,
+                      sku_id: item.sku_id,
+                      price_cents: yuanToCents(item.price_yuan),
+                      quota: item.quota,
+                      limit_per_member: item.limit_per_member,
+                    })),
+                  }),
+                )
+              }
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -208,7 +219,7 @@ export function FlashSalesCard() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "disabled"].map((value) => ({ value, label: value }))}
+              options={mallStatusOptions(t, ["active", "disabled"])}
             />
           </Form.Item>
           <Form.List name="items">
@@ -268,7 +279,7 @@ export function FlashSalesCard() {
             )}
           </Form.List>
         </Form>
-      </Modal>
+      </Drawer>
     </Card>
   );
 }

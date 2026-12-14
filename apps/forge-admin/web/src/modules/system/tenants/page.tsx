@@ -3,30 +3,35 @@ import {
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
-  ReloadOutlined,
 } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { defaultProTableOptions } from "@/core/platform/table-ux";
 import { adminQueryKeys } from "@/core/query/keys";
-import { queryPolicy } from "@/core/query/policies";
+import { useProTableCache } from "@/core/query/pro-table";
+import { useListViews } from "@/runtime/list-views";
+import { ListViewBar } from "@/ui/list-views-bar";
 import { client } from "@/runtime/forge-client";
-import { AdminPage } from "@/ui/AdminPage";
-import { responsiveTableCell } from "@/ui/responsiveTableCell";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ProTable,
+  type ActionType,
+  type ProColumns,
+  type ProFormInstance,
+} from "@ant-design/pro-components";
 import {
   App,
   Button,
-  Drawer,
   Form,
   Input,
+  Modal,
   Popconfirm,
   Select,
   Space,
-  Table,
   Tag,
   Typography,
 } from "antd";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 type TenantRow = {
@@ -41,13 +46,23 @@ type TenantRow = {
 };
 
 type TenantForm = {
-  id: string;
   name: string;
   status: "active" | "disabled";
   description?: string;
 };
 
-const TENANT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+type TenantListInput = {
+  page: number;
+  pageSize: number;
+  q?: string;
+};
+
+type TenantTableParams = {
+  current?: number;
+  pageSize?: number;
+  q?: string;
+};
+
 const DEFAULT_TENANT = "default";
 
 function formatUnix(seconds: number): string {
@@ -59,31 +74,45 @@ export default function TenantsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const actionRef = useRef<ActionType>(null);
+  const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const [form] = Form.useForm<TenantForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TenantRow | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const tenantsQuery = useQuery({
-    queryKey: adminQueryKeys.tenants.list(),
-    queryFn: async () => {
-      const res = await client.get<{ data: TenantRow[]; total: number }>(
-        "/admin/tenants",
-      );
-      return res.data ?? [];
-    },
-    ...queryPolicy.page,
-  });
-
-  const invalidate = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: adminQueryKeys.tenants.list(),
+  const selectTenantInput = useCallback((params: TenantTableParams): TenantListInput => {
+    return {
+      page: Number(params.current ?? 1),
+      pageSize: Number(params.pageSize ?? 20),
+      q: params.q ? String(params.q) : undefined,
+    };
+  }, []);
+  const loadTenantPage = useCallback(async (input: TenantListInput) => {
+    const qs = new URLSearchParams();
+    qs.set("pagination[page]", String(input.page));
+    qs.set("pagination[pageSize]", String(input.pageSize));
+    if (input.q?.trim()) qs.set("q", input.q.trim());
+    const body = await client.get<{ data: TenantRow[]; total: number }>(
+      `/admin/tenants?${qs.toString()}`,
+    );
+    return { data: body.data ?? [], total: body.total ?? 0 };
+  }, []);
+  const { request: requestTenantPage, clearForReload: clearTenantPages } =
+    useProTableCache<TenantTableParams, TenantListInput, TenantRow>({
+      keyPrefix: adminQueryKeys.tenants.pages(),
+      selectInput: selectTenantInput,
+      load: loadTenantPage,
     });
-  };
+
+  const reload = useCallback(async () => {
+    clearTenantPages();
+    await actionRef.current?.reload();
+  }, [clearTenantPages]);
 
   const saveMutation = useMutation({
     mutationFn: async (values: TenantForm) => {
       const body = {
-        id: values.id.trim(),
         name: values.name.trim(),
         status: values.status,
         description: values.description?.trim() || null,
@@ -99,7 +128,8 @@ export default function TenantsPage() {
       setOpen(false);
       setEditing(null);
       form.resetFields();
-      await invalidate();
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.tenants.all() });
+      await reload();
     },
     onError: (err: Error) => message.error(err.message),
   });
@@ -109,7 +139,8 @@ export default function TenantsPage() {
       client.del(`/admin/tenants/${encodeURIComponent(id)}`),
     onSuccess: async () => {
       message.success(t("common.deleted"));
-      await invalidate();
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.tenants.all() });
+      await reload();
     },
     onError: (err: Error) => message.error(err.message),
   });
@@ -117,14 +148,13 @@ export default function TenantsPage() {
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ id: "", name: "", status: "active", description: "" });
+    form.setFieldsValue({ name: "", status: "active", description: "" });
     setOpen(true);
   };
 
   const openEdit = (row: TenantRow) => {
     setEditing(row);
     form.setFieldsValue({
-      id: row.id,
       name: row.name,
       status: row.status,
       description: row.description ?? "",
@@ -132,194 +162,240 @@ export default function TenantsPage() {
     setOpen(true);
   };
 
-  const rows = tenantsQuery.data ?? [];
+  const columnsDef = useMemo<ProColumns<TenantRow>[]>(() => {
+    return [
+      { title: t("common.search"), dataIndex: "q", hideInTable: true },
+      {
+        title: t("tenants.name"),
+        dataIndex: "name",
+        search: false,
+        render: (_, row) => (
+          <Space size={6}>
+            <ApartmentOutlined aria-hidden />
+            <span>{row.name}</span>
+          </Space>
+        ),
+      },
+      {
+        title: t("tenants.status"),
+        dataIndex: "status",
+        search: false,
+        width: 110,
+        render: (_, row) => (
+          <Tag color={row.status === "active" ? "success" : "default"}>
+            {row.status === "active"
+              ? t("tenants.statusActive")
+              : t("tenants.statusDisabled")}
+          </Tag>
+        ),
+      },
+      {
+        title: t("tenants.description"),
+        dataIndex: "description",
+        search: false,
+        ellipsis: true,
+        render: (_, row) => row.description || "-",
+      },
+      {
+        title: t("tenants.user_count"),
+        dataIndex: "user_count",
+        search: false,
+        width: 100,
+      },
+      {
+        title: t("tenants.dept_count"),
+        dataIndex: "dept_count",
+        search: false,
+        width: 100,
+      },
+      {
+        title: t("tenants.updated_at"),
+        dataIndex: "updated_at",
+        search: false,
+        width: 180,
+        render: (_, row) => formatUnix(row.updated_at),
+      },
+      {
+        title: t("common.operations"),
+        valueType: "option",
+        width: 160,
+        render: (_, row) => {
+          const isDefault = row.id === DEFAULT_TENANT;
+          const blockedDelete =
+            isDefault || row.user_count > 0 || row.dept_count > 0;
+          return (
+            <Space size={4}>
+              <Button
+                type="link"
+                size="small"
+                icon={<EditOutlined aria-hidden />}
+                onClick={() => openEdit(row)}
+              >
+                {t("common.edit")}
+              </Button>
+              <Popconfirm
+                title={t("tenants.deleteConfirm", { name: row.name })}
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
+                disabled={blockedDelete}
+                onConfirm={() => deleteMutation.mutate(row.id)}
+              >
+                <Button
+                  type="link"
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined aria-hidden />}
+                  disabled={blockedDelete}
+                  loading={
+                    deleteMutation.isPending && deleteMutation.variables === row.id
+                  }
+                >
+                  {t("common.delete")}
+                </Button>
+              </Popconfirm>
+            </Space>
+          );
+        },
+      },
+    ];
+    // openEdit/deleteMutation are stable enough for option rendering.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deleteMutation.isPending, deleteMutation.variables, t]);
+
+  const viewColumns = useMemo(
+    () =>
+      columnsDef
+        .filter((column) => column.dataIndex !== "q" && column.valueType !== "option")
+        .map((column) => ({
+          key: String(column.dataIndex ?? column.key ?? ""),
+          label: String(column.title ?? ""),
+        })),
+    [columnsDef],
+  );
+  const listViews = useListViews("system.tenants", viewColumns, { remote: false });
 
   return (
-    <AdminPage
-      title={t("tenants.title")}
-      extra={
-        <Space>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => void tenantsQuery.refetch()}
-            loading={tenantsQuery.isFetching}
-          >
-            {t("common.refresh")}
-          </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            {t("tenants.add")}
-          </Button>
-        </Space>
-      }
-    >
-      <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-        {t("tenants.hint")}
-      </Typography.Paragraph>
-      <Table
-        className="fa-responsive-table"
+    <>
+      <ProTable<TenantRow>
+        className="fa-protable fa-data-page fa-responsive-table"
+        actionRef={actionRef}
+        formRef={searchFormRef}
         rowKey="id"
-        loading={tenantsQuery.isFetching}
-        dataSource={rows}
-        columns={[
-          {
-            title: t("tenants.id"),
-            dataIndex: "id",
-            onCell: responsiveTableCell(t("tenants.id")),
-            render: (value: string) => (
-              <Space size={6}>
-                <ApartmentOutlined aria-hidden />
-                <Typography.Text code>{value}</Typography.Text>
-              </Space>
-            ),
+        columns={columnsDef}
+        search={{ labelWidth: "auto", defaultCollapsed: true }}
+        options={defaultProTableOptions({
+          reload: () => {
+            void reload();
           },
-          {
-            title: t("tenants.name"),
-            dataIndex: "name",
-            onCell: responsiveTableCell(t("tenants.name")),
-          },
-          {
-            title: t("tenants.status"),
-            dataIndex: "status",
-            onCell: responsiveTableCell(t("tenants.status")),
-            render: (value: string) => (
-              <Tag color={value === "active" ? "success" : "default"}>
-                {value === "active"
-                  ? t("tenants.statusActive")
-                  : t("tenants.statusDisabled")}
-              </Tag>
-            ),
-          },
-          {
-            title: t("tenants.description"),
-            dataIndex: "description",
-            onCell: responsiveTableCell(t("tenants.description")),
-            ellipsis: true,
-          },
-          {
-            title: t("tenants.user_count"),
-            dataIndex: "user_count",
-            onCell: responsiveTableCell(t("tenants.user_count")),
-          },
-          {
-            title: t("tenants.dept_count"),
-            dataIndex: "dept_count",
-            onCell: responsiveTableCell(t("tenants.dept_count")),
-          },
-          {
-            title: t("tenants.updated_at"),
-            dataIndex: "updated_at",
-            onCell: responsiveTableCell(t("tenants.updated_at")),
-            render: (value: number) => formatUnix(value),
-          },
-          {
-            title: t("common.operations"),
-            key: "actions",
-            onCell: responsiveTableCell(t("common.operations")),
-            render: (_: unknown, row: TenantRow) => {
-              const isDefault = row.id === DEFAULT_TENANT;
-              const blockedDelete =
-                isDefault || row.user_count > 0 || row.dept_count > 0;
-              return (
-                <Space size={4}>
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<EditOutlined aria-hidden />}
-                    onClick={() => openEdit(row)}
-                  >
-                    {t("common.edit")}
-                  </Button>
-                  <Popconfirm
-                    title={t("tenants.deleteConfirm", { id: row.id })}
-                    okText={t("common.delete")}
-                    cancelText={t("common.cancel")}
-                    disabled={blockedDelete}
-                    onConfirm={() => deleteMutation.mutate(row.id)}
-                  >
-                    <Button
-                      type="link"
-                      size="small"
-                      danger
-                      icon={<DeleteOutlined aria-hidden />}
-                      disabled={blockedDelete}
-                      loading={
-                        deleteMutation.isPending &&
-                        deleteMutation.variables === row.id
-                      }
-                    >
-                      {t("common.delete")}
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              );
-            },
-          },
+        })}
+        cardBordered
+        cardProps={{ className: "fa-data-card" }}
+        scroll={{ x: "max-content" }}
+        toolbar={{
+          title: (
+            <div className="fa-protable-toolbar-start">
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                {t("tenants.add")}
+              </Button>
+              <span className="fa-table-subtitle">{t("tenants.hint")}</span>
+            </div>
+          ),
+        }}
+        toolBarRender={() => [
+          <ListViewBar
+            key="views"
+            api={listViews}
+            onApply={(filters) => {
+              searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
+              actionRef.current?.setPageInfo?.({ current: 1 });
+              void actionRef.current?.reload();
+            }}
+            onReset={() => {
+              searchFormRef.current?.resetFields();
+              actionRef.current?.setPageInfo?.({ current: 1 });
+              void actionRef.current?.reload();
+            }}
+          />,
         ]}
+        pagination={{
+          defaultPageSize: 20,
+          showSizeChanger: true,
+          showTotal: (total) => t("common.total", { total }),
+        }}
+        request={async (params) => {
+          try {
+            const page = await requestTenantPage(params as TenantTableParams);
+            setLoadError(null);
+            return { ...page, success: true };
+          } catch (error) {
+            const text = (error as Error).message;
+            setLoadError(text);
+            message.error(text);
+            return { data: [], total: 0, success: false };
+          }
+        }}
+        locale={{
+          emptyText: loadError ? (
+            <Typography.Text type="danger">{loadError}</Typography.Text>
+          ) : (
+            <Typography.Text type="secondary">{t("states.noRecordsTitle")}</Typography.Text>
+          ),
+        }}
       />
 
-      <Drawer
+      <Modal
         title={editing ? t("tenants.edit") : t("tenants.add")}
         open={open}
-        onClose={() => {
+        onCancel={() => {
           setOpen(false);
           setEditing(null);
         }}
-        size={DIALOG_WIDTHS.formDrawer}
-        destroyOnHidden
-        extra={
-          <Button
-            type="primary"
-            loading={saveMutation.isPending}
-            onClick={() => form.submit()}
-          >
-            {t("common.save")}
-          </Button>
-        }
+        onOk={() => form.submit()}
+        confirmLoading={saveMutation.isPending}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
+        width={DIALOG_WIDTHS.formModal}
+        forceRender
       >
+        <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
+          {editing ? t("tenants.idReadonlyHint") : t("tenants.idAutoHint")}
+        </Typography.Paragraph>
         <Form
           form={form}
           layout="vertical"
           onFinish={(values) => saveMutation.mutate(values)}
           requiredMark="optional"
         >
-          <Form.Item
-            name="id"
-            label={t("tenants.id")}
-            extra={t("tenants.idHint")}
-            rules={[
-              { required: true },
-              {
-                pattern: TENANT_ID_PATTERN,
-                message: t("tenants.idInvalid"),
-              },
-            ]}
-          >
-            <Input disabled={Boolean(editing)} data-testid="tenant-id" />
-          </Form.Item>
-          <Form.Item
-            name="name"
-            label={t("tenants.name")}
-            rules={[{ required: true }]}
-          >
-            <Input data-testid="tenant-name" />
-          </Form.Item>
-          <Form.Item name="status" label={t("tenants.status")}>
-            <Select
-              options={[
-                { value: "active", label: t("tenants.statusActive") },
-                {
-                  value: "disabled",
-                  label: t("tenants.statusDisabled"),
-                  disabled: editing?.id === DEFAULT_TENANT,
-                },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item name="description" label={t("tenants.description")}>
-            <Input.TextArea rows={3} maxLength={500} showCount />
-          </Form.Item>
+          <div className="fa-form-grid">
+            <Form.Item
+              name="name"
+              label={t("tenants.name")}
+              rules={[{ required: true }]}
+            >
+              <Input data-testid="tenant-name" />
+            </Form.Item>
+            <Form.Item name="status" label={t("tenants.status")}>
+              <Select
+                options={[
+                  { value: "active", label: t("tenants.statusActive") },
+                  {
+                    value: "disabled",
+                    label: t("tenants.statusDisabled"),
+                    disabled: editing?.id === DEFAULT_TENANT,
+                  },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="description"
+              label={t("tenants.description")}
+              className="fa-form-span"
+            >
+              <Input.TextArea rows={3} maxLength={500} showCount />
+            </Form.Item>
+          </div>
         </Form>
-      </Drawer>
-    </AdminPage>
+      </Modal>
+    </>
   );
 }

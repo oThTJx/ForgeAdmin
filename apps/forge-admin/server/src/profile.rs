@@ -17,6 +17,10 @@ const BUNDLE_ADMIN: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../bundles/admin.bundle.toml"
 ));
+const BUNDLE_COMMERCE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/commerce.bundle.toml"
+));
 const BUNDLE_ASSISTANT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../bundles/assistant.bundle.toml"
@@ -37,6 +41,7 @@ pub fn admin_embedded() -> EmbeddedProfile {
         bundles: &[
             ("base", BUNDLE_BASE),
             ("admin", BUNDLE_ADMIN),
+            ("commerce", BUNDLE_COMMERCE),
             ("assistant", BUNDLE_ASSISTANT),
             ("api-minimal", BUNDLE_API_MINIMAL),
             ("worker", BUNDLE_WORKER),

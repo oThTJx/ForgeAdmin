@@ -340,6 +340,7 @@ const common = {
   },
   profile: {
     title: "个人中心",
+    id: "账号 ID",
     info: "资料",
     dept: "部门",
     roles: "角色",

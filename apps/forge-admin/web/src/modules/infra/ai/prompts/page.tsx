@@ -12,7 +12,7 @@ import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/ui/AdminPage";
 import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Form, Input, Popconfirm, Space, Table, Tag } from "antd";
+import { App, Button, Drawer, Form, Input, Modal, Popconfirm, Space, Table, Tag } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -439,21 +439,16 @@ export default function PromptsPage() {
         </AiDataSurface>
       </div>
 
-      <Drawer
+      <Modal
         title={t("ai.addPrompt")}
         open={open}
-        onClose={() => setOpen(false)}
-        size={DIALOG_WIDTHS.formDrawer}
-        destroyOnHidden
-        extra={
-          <Button
-            type="primary"
-            loading={saveMutation.isPending}
-            onClick={() => form.submit()}
-          >
-            {t("common.save")}
-          </Button>
-        }
+        onCancel={() => setOpen(false)}
+        onOk={() => form.submit()}
+        confirmLoading={saveMutation.isPending}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
+        width={DIALOG_WIDTHS.smallModal}
+        forceRender
       >
         <Form
           form={form}
@@ -461,18 +456,16 @@ export default function PromptsPage() {
           onFinish={(values) => saveMutation.mutate(values)}
           requiredMark="optional"
         >
-          <AiSection title={t("ai.sectionIdentity")} description={t("ai.promptIdentityHint")}>
-            <Form.Item
-              name="display_name"
-              label={t("ai.displayName")}
-              extra={t("ai.promptDisplayNameHint")}
-              rules={[{ required: true }]}
-            >
-              <Input data-testid="prompt-display-name" placeholder={t("ai.promptDisplayNamePlaceholder")} />
-            </Form.Item>
-          </AiSection>
+          <Form.Item
+            name="display_name"
+            label={t("ai.displayName")}
+            extra={t("ai.promptDisplayNameHint")}
+            rules={[{ required: true }]}
+          >
+            <Input data-testid="prompt-display-name" placeholder={t("ai.promptDisplayNamePlaceholder")} />
+          </Form.Item>
         </Form>
-      </Drawer>
+      </Modal>
 
       <Drawer
         title={detail?.display_name ?? ""}

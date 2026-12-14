@@ -3,10 +3,12 @@ import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
-import { App, Button, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Space, Table, Tag } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
+import { USER_SELECT_EDITOR } from "@/core/crud/presets";
+import { useAsyncLabels } from "@/core/crud/use-async-labels";
 import { adminApi } from "@/runtime/forge-client";
 
 type McpTool = {
@@ -45,6 +47,12 @@ export default function McpPage() {
   const tools = (toolsQuery.data?.tools ?? []) as McpTool[];
   const allowlist = toolsQuery.data?.allowlist ?? [];
   const calls = (auditQuery.data?.data ?? []) as McpCall[];
+  const actorLabels = useAsyncLabels(
+    USER_SELECT_EDITOR,
+    calls
+      .map((call) => call.actor_user_id)
+      .filter((value): value is string => Boolean(value)),
+  );
   useQueryErrorNotice(
     toolsQuery.error ?? auditQuery.error,
     message.error,
@@ -61,17 +69,15 @@ export default function McpPage() {
       }
     >
       <Space orientation="vertical" size="large" style={{ width: "100%" }}>
-        <div>
-          <Typography.Title level={5}>{t("mcp.allowlist")}</Typography.Title>
+        <Card className="fa-card" title={t("mcp.allowlist")}>
           <Space wrap>
             {allowlist.map((name) => (
               <Tag key={name}>{name}</Tag>
             ))}
           </Space>
-        </div>
+        </Card>
 
-        <div>
-          <Typography.Title level={5}>{t("mcp.tools")}</Typography.Title>
+        <Card className="fa-card fa-table-card" title={t("mcp.tools")}>
           <Table
             rowKey="name"
             dataSource={tools}
@@ -82,10 +88,9 @@ export default function McpPage() {
               { title: t("mcp.description"), dataIndex: "description" },
             ]}
           />
-        </div>
+        </Card>
 
-        <div>
-          <Typography.Title level={5}>{t("mcp.recent")}</Typography.Title>
+        <Card className="fa-card fa-table-card" title={t("mcp.recent")}>
           <Table
             rowKey={(r) => `${r.at}:${r.tool}:${r.actor_user_id || ""}`}
             dataSource={calls}
@@ -100,12 +105,30 @@ export default function McpPage() {
                 render: (v: number) => new Date(v * 1000).toLocaleString(),
               },
               { title: t("mcp.tool"), dataIndex: "tool", width: 200 },
-              { title: t("mcp.decision"), dataIndex: "decision", width: 140 },
-              { title: t("mcp.actor"), dataIndex: "actor_user_id", width: 140 },
+              {
+                title: t("mcp.decision"),
+                dataIndex: "decision",
+                width: 140,
+                render: (value: string) => (
+                  <Tag color={value === "allow" ? "green" : "red"}>
+                    {t(`mcp.decisionValues.${value}`) === `mcp.decisionValues.${value}`
+                      ? value
+                      : t(`mcp.decisionValues.${value}`)}
+                  </Tag>
+                ),
+              },
+              {
+                title: t("mcp.actor"),
+                dataIndex: "actor_user_id",
+                width: 160,
+                ellipsis: true,
+                render: (value?: string | null) =>
+                  value ? actorLabels.get(value) ?? value : "-",
+              },
               { title: t("mcp.resource"), dataIndex: "resource" },
             ]}
           />
-        </div>
+        </Card>
       </Space>
     </AdminPage>
   );

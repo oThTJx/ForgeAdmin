@@ -7,10 +7,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
   Button,
-  Drawer,
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Space,
   Switch,
@@ -283,21 +283,20 @@ export function CredentialPool({
         ]}
       />
 
-      <Drawer
+      <Modal
         title={rotateTarget ? t("ai.rotateSecret") : t("ai.addCredential")}
         open={open}
-        onClose={() => {
+        onCancel={() => {
           setOpen(false);
           setRotateTarget(null);
           form.resetFields();
         }}
-        size={DIALOG_WIDTHS.formDrawer}
-        destroyOnHidden
-        extra={
-          <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
-            {t("common.save")}
-          </Button>
-        }
+        onOk={() => form.submit()}
+        confirmLoading={saveMutation.isPending}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
+        width={DIALOG_WIDTHS.formModal}
+        forceRender
       >
         <Form
           form={form}
@@ -305,22 +304,24 @@ export function CredentialPool({
           onFinish={(values) => saveMutation.mutate(values)}
           requiredMark="optional"
         >
-          <Form.Item
-            name="label"
-            label={t("ai.credentialLabel")}
-            rules={[{ required: true }]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item name="priority" label={t("ai.priority")} rules={[{ required: true }]}>
-            <InputNumber style={{ width: "100%" }} />
-          </Form.Item>
-          <Form.Item name="weight" label={t("ai.weight")} rules={[{ required: true }]}>
-            <InputNumber style={{ width: "100%" }} min={1} />
-          </Form.Item>
-          <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
-            <Switch />
-          </Form.Item>
+          <div className="fa-form-grid">
+            <Form.Item
+              name="label"
+              label={t("ai.credentialLabel")}
+              rules={[{ required: true }]}
+            >
+              <Input />
+            </Form.Item>
+            <Form.Item name="priority" label={t("ai.priority")} rules={[{ required: true }]}>
+              <InputNumber style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="weight" label={t("ai.weight")} rules={[{ required: true }]}>
+              <InputNumber style={{ width: "100%" }} min={1} />
+            </Form.Item>
+            <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </div>
           <Form.Item
             name="secret"
             label={t("ai.secret")}
@@ -330,7 +331,7 @@ export function CredentialPool({
             <Input.Password placeholder={rotateTarget ? t("ai.leaveBlankKeep") : undefined} />
           </Form.Item>
         </Form>
-      </Drawer>
+      </Modal>
     </Space>
   );
 }

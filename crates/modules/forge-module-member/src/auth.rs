@@ -802,6 +802,22 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
         let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
         let page = forge_admin_runtime::parse_page_request(&params, 20, 100)
             .map_err(|error| WebError::BadRequest(error.to_string()))?;
+        if let Some(raw_ids) = params.get("ids") {
+            let mut ids: Vec<String> = raw_ids
+                .split(',')
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .collect();
+            ids.truncate(200);
+            let rows = state
+                .members
+                .list_by_ids(&ids, tenant.as_deref())
+                .await
+                .map_err(WebError::Internal)?;
+            let data: Vec<_> = rows.iter().map(member_json).collect();
+            let total = data.len();
+            return Ok(Json(json!({ "data": data, "total": total })));
+        }
         let q = params
             .get("q")
             .map(|s| s.as_str())

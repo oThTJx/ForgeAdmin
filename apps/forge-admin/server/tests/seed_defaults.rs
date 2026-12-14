@@ -46,3 +46,45 @@ fn sample_seeders_registered_when_opted_in() {
     #[cfg(feature = "crm")]
     assert!(registry.get("forge.module.crm.sample").is_some());
 }
+
+#[test]
+fn tenant_name_seeder_registered() {
+    let registry = product_seed_registry(input(false)).expect("registry");
+    assert!(registry.get("forge.host.tenant-names").is_some());
+}
+
+#[tokio::test]
+async fn tenant_name_seeder_repairs_placeholder_default_name() {
+    use forge_admin_server::database::seeders::TenantDefaultNameSeeder;
+    use forge_module_system::{TenantRecord, TenantStatus};
+    use forge_seed::Seeder;
+
+    let catalog = Arc::new(MemoryCatalog::new());
+    catalog
+        .save_tenant(TenantRecord {
+            id: "default".into(),
+            name: "default".into(),
+            status: TenantStatus::Active,
+            description: None,
+            created_at: 0,
+            updated_at: 0,
+        })
+        .await
+        .expect("seed placeholder tenant");
+
+    TenantDefaultNameSeeder {
+        catalog: catalog.clone(),
+    }
+    .run(&forge_seed::context())
+    .await
+    .expect("run seeder");
+
+    let tenant = catalog
+        .get_tenant("default".into())
+        .await
+        .expect("get tenant")
+        .expect("tenant row");
+    assert_eq!(tenant.name, "Default");
+}
+
+use forge_module_system::*;

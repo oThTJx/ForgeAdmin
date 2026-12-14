@@ -5,9 +5,11 @@ import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { timeAgo } from "@/core/platform/format";
 import { hasPermission } from "@/core/resources/resource-registry";
+import { USER_SELECT_EDITOR } from "@/core/crud/presets";
+import { useAsyncLabels } from "@/core/crud/use-async-labels";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { App, Button, Select, Space, Statistic, Table, Tag } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { AdminPage } from "@/ui/AdminPage";
@@ -61,23 +63,26 @@ export default function MessagingDeliveriesPage() {
     gcTime: queryPolicy.page.gcTime,
     placeholderData: keepPreviousData,
   });
-  const [campaignTitles, setCampaignTitles] = useState<Map<string, string>>(new Map());
-  useEffect(() => {
-    const rows = campaignsQuery.data?.data;
-    if (!rows) return;
-    setCampaignTitles((prev) => {
-      const next = new Map(prev);
-      for (const row of rows) next.set(row.id, row.title);
-      return next;
-    });
+  const campaignTitles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of campaignsQuery.data?.data ?? []) map.set(row.id, row.title);
+    return map;
   }, [campaignsQuery.data]);
+  const selectedCampaign = useQuery({
+    queryKey: adminQueryKeys.messaging.campaign(campaignId),
+    queryFn: () => adminApi.messagingCampaign(campaignId),
+    enabled: Boolean(campaignId) && !campaignTitles.has(campaignId),
+    ...queryPolicy.reference,
+  });
+  const campaignTitle = (id: string) =>
+    campaignTitles.get(id) ?? selectedCampaign.data?.data?.title ?? id;
   const campaignOptions = (campaignsQuery.data?.data ?? []).map((row) => ({
     value: row.id,
     label: row.title,
   }));
 
   const resource = useAsyncResource(
-    ["messaging", "deliveries", page, pageSize, campaignId, status],
+    adminQueryKeys.messaging.deliveries({ page, pageSize, campaignId, status }),
     useCallback(
       () =>
         adminApi.messagingDeliveries({
@@ -99,6 +104,10 @@ export default function MessagingDeliveriesPage() {
   const total = resource.data.total ?? 0;
   const stats = resource.data.stats;
   const hasRows = rows.length > 0;
+  const userLabels = useAsyncLabels(
+    USER_SELECT_EDITOR,
+    rows.map((row) => row.user_id),
+  );
 
   const applyCampaign = (value?: string) => {
     setPage(1);
@@ -297,9 +306,16 @@ export default function MessagingDeliveriesPage() {
               width: 220,
               ellipsis: true,
               render: (value?: string | null) =>
-                value ? (campaignTitles.get(value) ?? value) : "—",
+                value ? campaignTitle(value) : "—",
             },
-            { title: t("messaging.userId"), dataIndex: "user_id", width: 140 },
+            {
+              title: t("messaging.userId"),
+              dataIndex: "user_id",
+              width: 180,
+              ellipsis: true,
+              render: (value?: string | null) =>
+                value ? (userLabels.get(value) ?? value) : "—",
+            },
             {
               title: t("messaging.channel"),
               dataIndex: "channel",

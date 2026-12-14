@@ -53,6 +53,7 @@ type RowDragContextValue = {
 
 const RowDragContext = createContext<RowDragContextValue>({});
 const MenuTreeDnDContext = createContext({ dragDisabled: false });
+const MenuRowColumnCount = createContext(6);
 
 function DragHandle() {
   const { t } = useTranslation();
@@ -79,6 +80,7 @@ function SortableBodyRow({
 }: HTMLAttributes<HTMLTableRowElement> & { "data-row-key"?: string }) {
   const id = String(props["data-row-key"] ?? "");
   const { dragDisabled } = useContext(MenuTreeDnDContext);
+  const columnCount = useContext(MenuRowColumnCount);
   const {
     attributes,
     listeners,
@@ -88,6 +90,38 @@ function SortableBodyRow({
     transition,
     isDragging,
   } = useSortable({ id, disabled: !id || dragDisabled });
+  const [element, setElement] = useState<HTMLTableRowElement | null>(null);
+  // Expanding the whole forest mounts every row at once. Keep offscreen rows as
+  // bare placeholders and mount their cells (switches, tooltips, buttons) only
+  // once they approach the viewport, so "expand all" stays a short task.
+  const [contentReady, setContentReady] = useState(false);
+
+  const setRowRef = useCallback(
+    (node: HTMLTableRowElement | null) => {
+      setNodeRef(node);
+      setElement(node);
+    },
+    [setNodeRef],
+  );
+
+  useEffect(() => {
+    if (contentReady || !element) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setContentReady(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setContentReady(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [contentReady, element]);
 
   const style: CSSProperties = {
     ...props.style,
@@ -104,8 +138,14 @@ function SortableBodyRow({
 
   return (
     <RowDragContext.Provider value={{ setActivatorNodeRef, listeners }}>
-      <tr {...props} ref={setNodeRef} style={style} {...attributes}>
-        {children}
+      <tr {...props} ref={setRowRef} style={style} {...attributes}>
+        {contentReady ? (
+          children
+        ) : (
+          <td className="fa-menu-row-deferred" colSpan={columnCount}>
+            <span className="fa-menu-row-deferred-bar" aria-hidden />
+          </td>
+        )}
       </tr>
     </RowDragContext.Provider>
   );
@@ -234,6 +274,8 @@ export function MenuTreeTable({
       if (type === "dir") return <Tag color="blue">{t("menus.dir")}</Tag>;
       if (type === "link")
         return <Tag color="purple">{t("menus.link", { defaultValue: "Link" })}</Tag>;
+      if (type === "button")
+        return <Tag color="gold">{t("menus.button", { defaultValue: "Button" })}</Tag>;
       return <Tag>{t("menus.menu")}</Tag>;
     },
     [t],
@@ -327,16 +369,23 @@ export function MenuTreeTable({
         width: 140,
         render: (_, row) => {
           const builtin = Boolean(row.owner_id);
+          // Mirrors the server's parent rules: links and buttons are leaves,
+          // pages only accept button children.
+          const canHaveChildren =
+            row.menu_type === "dir" || row.menu_type === "menu";
           return (
             <Space size={4}>
-              <Tooltip title={t("menus.addChild")}>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<PlusOutlined />}
-                  onClick={() => onCreate(row.id)}
-                />
-              </Tooltip>
+              {canHaveChildren ? (
+                <Tooltip title={t("menus.addChild")}>
+                  <Button
+                    type="text"
+                    size="small"
+                    aria-label={t("menus.addChild")}
+                    icon={<PlusOutlined />}
+                    onClick={() => onCreate(row.id)}
+                  />
+                </Tooltip>
+              ) : null}
               <Tooltip title={t("common.edit")}>
                 <Button
                   type="text"
@@ -460,52 +509,54 @@ export function MenuTreeTable({
           onDragEnd={onDragEnd}
         >
           <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-            <Table<Row>
-              className="fa-protable fa-menu-tree-table"
-              rowKey="id"
-              size="middle"
-              pagination={false}
-              columns={columns}
-              dataSource={tree}
-              components={{
-                body: {
-                  row: SortableBodyRow,
-                },
-              }}
-              onRow={(record) =>
-                ({
-                  className:
-                    activeId === record.id ? "fa-menu-row is-dragging" : "fa-menu-row",
-                }) as HTMLAttributes<HTMLElement>
-              }
-              expandable={{
-                showExpandColumn: false,
-                expandedRowKeys: expandedKeys,
-                onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
-              }}
-              locale={{
-                emptyText: searching ? (
-                  <AdminState
-                    title={t("states.noRecordsTitle")}
-                    description={t("menus.emptySearchBody")}
-                  />
-                ) : (
-                  <AdminState
-                    title={t("menus.emptyTitle")}
-                    description={t("menus.emptyBody")}
-                    action={
-                      <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={() => onCreate(null)}
-                      >
-                        {t("common.create")}
-                      </Button>
-                    }
-                  />
-                ),
-              }}
-            />
+            <MenuRowColumnCount.Provider value={columns.length}>
+              <Table<Row>
+                className="fa-protable fa-menu-tree-table"
+                rowKey="id"
+                size="middle"
+                pagination={false}
+                columns={columns}
+                dataSource={tree}
+                components={{
+                  body: {
+                    row: SortableBodyRow,
+                  },
+                }}
+                onRow={(record) =>
+                  ({
+                    className:
+                      activeId === record.id ? "fa-menu-row is-dragging" : "fa-menu-row",
+                  }) as HTMLAttributes<HTMLElement>
+                }
+                expandable={{
+                  showExpandColumn: false,
+                  expandedRowKeys: expandedKeys,
+                  onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
+                }}
+                locale={{
+                  emptyText: searching ? (
+                    <AdminState
+                      title={t("states.noRecordsTitle")}
+                      description={t("menus.emptySearchBody")}
+                    />
+                  ) : (
+                    <AdminState
+                      title={t("menus.emptyTitle")}
+                      description={t("menus.emptyBody")}
+                      action={
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          onClick={() => onCreate(null)}
+                        >
+                          {t("common.create")}
+                        </Button>
+                      }
+                    />
+                  ),
+                }}
+              />
+            </MenuRowColumnCount.Provider>
           </SortableContext>
           {createPortal(
             <DragOverlay

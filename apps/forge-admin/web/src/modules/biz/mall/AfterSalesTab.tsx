@@ -24,7 +24,7 @@ import type {
   MallReturnRequest,
   MallReview,
 } from "@/core/http/mall-api";
-import { can, statusColor } from "./shared";
+import { can, statusColor, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type ReviewAction = {
   review: MallReview;
@@ -144,7 +144,7 @@ export function AfterSalesTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.createdAt"),
@@ -203,7 +203,7 @@ export function AfterSalesTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.createdAt"),
@@ -249,7 +249,7 @@ export function AfterSalesTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.createdAt"),
@@ -288,16 +288,14 @@ export function AfterSalesTab() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Card
+      <Card className="fa-card"
         title={t("mall.returns")}
         extra={
           <Select
             allowClear
             placeholder={t("mall.status")}
             style={{ width: 160 }}
-            options={["requested", "approved", "received", "inspected", "rejected"].map(
-              (value) => ({ value, label: value }),
-            )}
+            options={mallStatusOptions(t, ["requested", "approved", "received", "inspected", "rejected"])}
             onChange={(value) => setReturnStatus(value ?? "")}
           />
         }
@@ -311,17 +309,14 @@ export function AfterSalesTab() {
         />
       </Card>
 
-      <Card
+      <Card className="fa-card"
         title={t("mall.reviews")}
         extra={
           <Select
             allowClear
             placeholder={t("mall.status")}
             style={{ width: 150 }}
-            options={["pending", "approved", "rejected"].map((value) => ({
-              value,
-              label: value,
-            }))}
+            options={mallStatusOptions(t, ["pending", "approved", "rejected"])}
             onChange={(value) => setReviewStatus(value ?? "")}
           />
         }
@@ -335,17 +330,14 @@ export function AfterSalesTab() {
         />
       </Card>
 
-      <Card
+      <Card className="fa-card"
         title={t("mall.invoices")}
         extra={
           <Select
             allowClear
             placeholder={t("mall.status")}
             style={{ width: 150 }}
-            options={["requested", "issued", "rejected"].map((value) => ({
-              value,
-              label: value,
-            }))}
+            options={mallStatusOptions(t, ["requested", "issued", "rejected"])}
             onChange={(value) => setInvoiceStatus(value ?? "")}
           />
         }
@@ -374,7 +366,7 @@ export function AfterSalesTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={returnForm} layout="vertical">
           <Form.Item name="note" label={t("mall.note")}>
@@ -402,7 +394,7 @@ export function AfterSalesTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={reviewForm} layout="vertical">
           <Form.Item name="reply" label={t("mall.reply")}>
@@ -426,7 +418,7 @@ export function AfterSalesTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={invoiceForm} layout="vertical">
           <Form.Item name="invoice_url" label={t("mall.invoiceUrl")}>

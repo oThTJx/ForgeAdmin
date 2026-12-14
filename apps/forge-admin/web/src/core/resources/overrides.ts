@@ -4,6 +4,13 @@
  */
 
 import type { ResourceOverrides } from "@/core/resources/derive";
+import {
+  CUSTOMER_SELECT_EDITOR,
+  DEPT_SELECT_EDITOR,
+  OPPORTUNITY_SELECT_EDITOR,
+  ROLE_SELECT_EDITOR,
+  USER_SELECT_EDITOR,
+} from "@/core/crud/presets";
 
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const orNull = (value: unknown): unknown =>
@@ -104,23 +111,12 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       },
       dept_id: {
         labelKey: "users.dept",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/depts",
-          labelField: "name",
-          valueField: "id",
-        },
+        editor: DEPT_SELECT_EDITOR,
       },
       role_ids: {
         labelKey: "users.roles",
         format: "tags",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/roles",
-          labelField: "name",
-          valueField: "id",
-          multiple: true,
-        },
+        editor: ROLE_SELECT_EDITOR,
       },
       permissions: {
         labelKey: "users.permissions",
@@ -247,12 +243,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       status: { labelKey: "depts.status" },
       parent_id: {
         labelKey: "depts.parent",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/depts",
-          labelField: "name",
-          valueField: "id",
-        },
+        editor: DEPT_SELECT_EDITOR,
       },
     },
   },
@@ -298,12 +289,22 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       "user_id",
       "session_id",
     ],
+    fields: {
+      user_id: {
+        labelKey: "sessions.user_id",
+        editor: USER_SELECT_EDITOR,
+      },
+    },
   },
   "system.login_logs": {
     titleKey: "loginLogs.title",
     untranslated: [...TECH_FIELDS, "at_unix", "user_id"],
     fields: {
       message: { labelKey: "loginLogs.message" },
+      user_id: {
+        labelKey: "loginLogs.user_id",
+        editor: USER_SELECT_EDITOR,
+      },
     },
   },
   "system.audit": {
@@ -317,6 +318,14 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       "record_id",
       "resource_id",
     ],
+    fields: {
+      actor_user_id: {
+        labelKey: "audit.actor_user_id",
+        editor: USER_SELECT_EDITOR,
+      },
+      record_id: { filterable: false },
+      resource_id: { filterable: false },
+    },
   },
   "messaging.inbox": {
     titleKey: "messaging.inboxTitle",
@@ -404,9 +413,15 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       id: { hideInForm: true },
       title: { labelKey: "orders.fieldTitle" },
       qty: { labelKey: "orders.qty", format: "number" },
-      owner_id: { labelKey: "orders.owner" },
+      owner_id: {
+        labelKey: "orders.owner",
+        editor: USER_SELECT_EDITOR,
+      },
       site: { labelKey: "orders.site" },
-      dept_id: { labelKey: "orders.dept" },
+      dept_id: {
+        labelKey: "orders.dept",
+        editor: DEPT_SELECT_EDITOR,
+      },
       status: {
         labelKey: "common.status",
         format: "status",
@@ -430,14 +445,12 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       industry: { labelKey: "crm.industry" },
       owner_id: {
         labelKey: "crm.owner",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/users",
-          labelField: "username",
-          valueField: "id",
-        },
+        editor: USER_SELECT_EDITOR,
       },
-      dept_id: { labelKey: "crm.dept" },
+      dept_id: {
+        labelKey: "crm.dept",
+        editor: DEPT_SELECT_EDITOR,
+      },
       status: {
         labelKey: "common.status",
         format: "status",
@@ -459,23 +472,17 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       name: { labelKey: "crm.name" },
       customer_id: {
         labelKey: "crm.customerId",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/customers",
-          labelField: "name",
-          valueField: "id",
-        },
+        editor: CUSTOMER_SELECT_EDITOR,
       },
       phone: { labelKey: "crm.phone" },
       email: { labelKey: "crm.email" },
+      dept_id: {
+        labelKey: "crm.dept",
+        editor: DEPT_SELECT_EDITOR,
+      },
       owner_id: {
         labelKey: "crm.owner",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/users",
-          labelField: "username",
-          valueField: "id",
-        },
+        editor: USER_SELECT_EDITOR,
       },
     },
   },
@@ -487,12 +494,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       title: { labelKey: "crm.title" },
       customer_id: {
         labelKey: "crm.customerId",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/customers",
-          labelField: "name",
-          valueField: "id",
-        },
+        editor: CUSTOMER_SELECT_EDITOR,
       },
       stage: {
         labelKey: "crm.stage",
@@ -511,12 +513,11 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       amount: { labelKey: "crm.amount", format: "number" },
       owner_id: {
         labelKey: "crm.owner",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/users",
-          labelField: "username",
-          valueField: "id",
-        },
+        editor: USER_SELECT_EDITOR,
+      },
+      dept_id: {
+        labelKey: "crm.dept",
+        editor: DEPT_SELECT_EDITOR,
       },
     },
   },
@@ -541,31 +542,16 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       },
       customer_id: {
         labelKey: "crm.customerId",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/customers",
-          labelField: "name",
-          valueField: "id",
-        },
+        editor: CUSTOMER_SELECT_EDITOR,
       },
       opportunity_id: {
         labelKey: "crm.opportunityId",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/opportunities",
-          labelField: "title",
-          valueField: "id",
-        },
+        editor: OPPORTUNITY_SELECT_EDITOR,
       },
       due_at: { labelKey: "crm.dueAt" },
       owner_id: {
         labelKey: "crm.owner",
-        editor: {
-          type: "asyncSelect",
-          endpoint: "/admin/users",
-          labelField: "username",
-          valueField: "id",
-        },
+        editor: USER_SELECT_EDITOR,
       },
     },
   },
@@ -578,6 +564,9 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       sku: { labelKey: "crm.sku" },
       price: { labelKey: "crm.price", format: "number" },
       unit: { labelKey: "crm.unit" },
+      // Not part of the create/update payload; hide instead of exposing raw ids.
+      dept_id: { hideInTable: true, hideInForm: true, filterable: false },
+      owner_id: { hideInTable: true, hideInForm: true, filterable: false },
     },
   },
 };

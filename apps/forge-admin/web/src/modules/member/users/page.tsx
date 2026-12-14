@@ -327,7 +327,7 @@ export default function MembersPage() {
         title={t("members.detail")}
         open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
-        size={DIALOG_WIDTHS.compactDetail}
+        size={DIALOG_WIDTHS.detailDrawer}
         destroyOnHidden
       >
         {detailLoading && !detail ? (

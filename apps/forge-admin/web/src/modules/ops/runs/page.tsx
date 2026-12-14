@@ -1,6 +1,7 @@
 import { ReloadOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { adminQueryKeys } from "@/core/query/keys";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
@@ -15,7 +16,7 @@ export default function RunsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const resource = useAsyncResource(
-    ["runs", "list"],
+    adminQueryKeys.runs.list(),
     useCallback(async () => {
       const [body, kindBody] = await Promise.all([
         adminApi.runs.list({ page: 1, pageSize: 100 }),

@@ -277,7 +277,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/tenants",
             protected(
                 "createTenant",
-                "Create a tenant",
+                "Create a tenant (server generates the id when omitted)",
                 "system",
                 "system.tenant.create",
             )

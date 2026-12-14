@@ -296,10 +296,10 @@ needs `module-assistant` **and** a Profile that enables
 | Orders | `orders` (default) | `admin` Bundle |
 | CRM | `crm` (default) | `admin` Bundle |
 | Member identity | `member` (default) | `admin` Bundle |
-| Member distribution | `module-distribution` | Enable `forge.module.distribution`; 3-level tree + 2-tier commission, disabled until the Admin rule is enabled |
-| Commerce (standard single/multi merchant) | `module-mall` (needs `forge-module-mall/postgres`) | Enable `forge.module.mall` in a Bundle; single-mode default, `FORGE_MALL_MODE=multi` for marketplaces |
-| Content (pages / banners / announcements) | `module-cms` | Enable `forge.module.cms`; tenant-scoped Admin CRUD + public/member reads |
-| Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
+| Member distribution | `module-distribution` (default) | `commerce` Bundle; 3-level tree + 2-tier commission, disabled until the Admin rule is enabled |
+| Commerce (standard single/multi merchant) | `module-mall` (default; needs `forge-module-mall/postgres`) | `commerce` Bundle; single-mode default, `FORGE_MALL_MODE=multi` for marketplaces |
+| Content (pages / banners / announcements) | `module-cms` (default) | `commerce` Bundle; tenant-scoped Admin CRUD + public/member reads |
+| Product affiliate | `module-affiliate` (default) | `commerce` Bundle (requires distribution) |
 | Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |

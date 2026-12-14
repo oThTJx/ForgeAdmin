@@ -59,7 +59,7 @@ export function AiWorkspaceSummary({
 }) {
   const { token } = theme.useToken();
   return (
-    <Card data-testid="ai-workspace-summary">
+    <Card className="fa-card" data-testid="ai-workspace-summary">
       <Flex justify="space-between" align="center" gap="large" wrap>
         <Space align="start" size="middle">
           <Flex
@@ -104,7 +104,7 @@ export function AiWorkspaceSummary({
 }
 
 export function AiDataSurface({ children }: { children: ReactNode }) {
-  return <Card styles={{ body: { padding: 0 } }}>{children}</Card>;
+  return <Card className="fa-card" styles={{ body: { padding: 0 } }}>{children}</Card>;
 }
 
 export function AiOperationTag({ operation }: { operation: string }) {

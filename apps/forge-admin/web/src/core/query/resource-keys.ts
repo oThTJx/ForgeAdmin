@@ -46,6 +46,7 @@ export function relationOptionsKey(
   endpoint: string,
   labelField?: string,
   valueField?: string,
+  variant?: string,
 ): QueryKey {
   return [
     "admin",
@@ -53,6 +54,7 @@ export function relationOptionsKey(
     endpoint,
     labelField ?? "",
     valueField ?? "id",
+    variant ?? "",
   ];
 }
 

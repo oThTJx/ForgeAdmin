@@ -641,7 +641,7 @@ export default function ModelsPage() {
           fillCreateForm();
         }}
         size={DIALOG_WIDTHS.formDrawerWide}
-        destroyOnHidden
+        forceRender
         extra={
           <Space>
             <Button

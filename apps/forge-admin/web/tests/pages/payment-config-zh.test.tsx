@@ -108,7 +108,7 @@ describe("payment admin surfaces in Chinese", () => {
     expect(screen.getByRole("tab", { name: "验签公钥" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "绑定" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "支付方式" })).toBeTruthy();
-    expect(screen.getByText("支付应用")).toBeTruthy();
+    expect(screen.getAllByText("支付应用").length).toBeGreaterThan(0);
     expect(screen.getByText("新建应用")).toBeTruthy();
     expect(screen.getByText("微信支付")).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "应用" })).toBeTruthy();

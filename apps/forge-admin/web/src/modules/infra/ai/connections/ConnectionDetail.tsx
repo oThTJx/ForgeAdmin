@@ -79,7 +79,7 @@ export function ConnectionDetail({
       open
       onClose={onClose}
       size={DIALOG_WIDTHS.detailDrawer}
-      destroyOnHidden
+      forceRender
       extra={
         <Space>
           <Button

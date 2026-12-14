@@ -343,6 +343,7 @@ const common = {
   },
   profile: {
     title: "Profile",
+    id: "Account ID",
     info: "Info",
     dept: "Department",
     roles: "Roles",

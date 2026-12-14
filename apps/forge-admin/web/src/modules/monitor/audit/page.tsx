@@ -6,7 +6,11 @@ import { permissionParts } from "@/core/platform/permissions";
 import { useTranslator } from "@/core/platform/i18n/use-translator";
 import { type AuditRow } from "@/core/platform/types";
 import { listSchemaResourceIds } from "@/core/resources/capabilities";
-import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { adminQueryKeys } from "@/core/query/keys";
+import { AsyncSelectField } from "@/core/crud/fields";
+import { USER_SELECT_EDITOR } from "@/core/crud/presets";
+import { useAsyncLabels } from "@/core/crud/use-async-labels";
+import { App, Button, Form, Select, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
@@ -47,7 +51,12 @@ export default function AuditPage() {
   }));
 
   const resource = useAsyncResource(
-    ["audit", page, pageSize, appliedFilters, filterVersion],
+    adminQueryKeys.audit.list({
+      page,
+      pageSize,
+      filters: appliedFilters,
+      version: filterVersion,
+    }),
     useCallback(
       () =>
         adminApi.audit({
@@ -63,6 +72,12 @@ export default function AuditPage() {
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? rows.length;
   const hasRows = rows.length > 0;
+  const actorLabels = useAsyncLabels(
+    USER_SELECT_EDITOR,
+    rows
+      .map((row) => row.actor_user_id)
+      .filter((value): value is string => Boolean(value)),
+  );
 
   const applyQuery = () => {
     setAppliedFilters(form.getFieldsValue());
@@ -138,7 +153,7 @@ export default function AuditPage() {
             />
           </Form.Item>
           <Form.Item name="actor_user_id" label={t("audit.actor")}>
-            <Input allowClear />
+            <AsyncSelectField editor={USER_SELECT_EDITOR} />
           </Form.Item>
           <Form.Item>
             <Space>
@@ -210,8 +225,13 @@ export default function AuditPage() {
                 <Typography.Text code>{value ?? "-"}</Typography.Text>
               ),
             },
-            { title: t("audit.actor"), dataIndex: "actor_user_id", ellipsis: true },
-            { title: "ID", dataIndex: "id", ellipsis: true, responsive: ["lg"] },
+            {
+              title: t("audit.actor"),
+              dataIndex: "actor_user_id",
+              ellipsis: true,
+              render: (value?: string | null) =>
+                value ? actorLabels.get(value) ?? value : "-",
+            },
           ]}
           locale={{
             emptyText:

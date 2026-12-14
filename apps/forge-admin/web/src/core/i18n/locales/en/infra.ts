@@ -277,7 +277,7 @@ const infra = {
       columns: {
         provider: "Provider",
         scope: "Scope",
-        scopeId: "Scope ID",
+        scopeId: "Application / merchant",
         keyId: "Key ID / serial",
         secretRef: "Secret reference",
         enabled: "Enabled",
@@ -286,8 +286,7 @@ const infra = {
       form: {
         provider: "Provider",
         scope: "Scope",
-        scopeId: "Scope ID",
-        scopeIdPlaceholder: "Application ID or merchant credential ID",
+        scopeId: "Application / merchant",
         merchantConnection: "Merchant connection",
         merchantConnectionTooltip: "Selecting a merchant fills the vault reference automatically.",
         keyId: "Key ID or certificate serial",

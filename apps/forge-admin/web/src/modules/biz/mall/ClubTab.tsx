@@ -24,7 +24,7 @@ import type {
   MallMemberLevel,
   MallMemberLevelInput,
 } from "@/core/http/mall-api";
-import { can, statusColor } from "./shared";
+import { can, statusColor, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type LevelFormValue = {
   id?: string;
@@ -75,7 +75,7 @@ export function ClubTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -120,7 +120,7 @@ export function ClubTab() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Card
+      <Card className="fa-card"
         title={t("mall.memberLevels")}
         extra={
           canWrite ? (
@@ -150,7 +150,7 @@ export function ClubTab() {
         />
       </Card>
 
-      <Card title={t("mall.memberAccounts")}>
+      <Card className="fa-card" title={t("mall.memberAccounts")}>
         <Table<MallMemberAccountView>
           rowKey={(row) => `${row.account.tenant_id}:${row.account.member_id}`}
           loading={accountsQuery.isLoading}
@@ -176,7 +176,7 @@ export function ClubTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -193,7 +193,7 @@ export function ClubTab() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "disabled"].map((value) => ({ value, label: value }))}
+              options={mallStatusOptions(t, ["active", "disabled"])}
             />
           </Form.Item>
         </Form>

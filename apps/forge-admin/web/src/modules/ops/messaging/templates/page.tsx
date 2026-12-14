@@ -110,7 +110,7 @@ export default function MessagingTemplatesPage() {
           })();
         }}
         okText={t("messaging.preview")}
-        destroyOnHidden
+        forceRender
       >
         <Form form={previewForm} layout="vertical">
           <Form.Item
@@ -152,7 +152,7 @@ export default function MessagingTemplatesPage() {
           })();
         }}
         okText={t("messaging.testSend")}
-        destroyOnHidden
+        forceRender
       >
         <Form form={testForm} layout="vertical">
           <Form.Item

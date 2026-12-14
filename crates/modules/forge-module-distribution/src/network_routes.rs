@@ -174,6 +174,15 @@ async fn list_distributors(
             tenant_id: tenant,
             query: params.get("q").cloned(),
             status: params.get("status").cloned(),
+            member_ids: params
+                .get("member_ids")
+                .map(|raw| {
+                    raw.split(',')
+                        .map(|value| value.trim().to_string())
+                        .filter(|value| !value.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
             limit: Some(size),
             offset: Some((page - 1) * size),
         })

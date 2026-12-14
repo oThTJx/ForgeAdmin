@@ -5,32 +5,59 @@ import { queryPolicy } from "@/core/query/policies";
 import { relationOptionsKey } from "@/core/query/resource-keys";
 import type { CrudResource } from "@/core/resources/resource-registry";
 
-/** Labels for asyncSelect columns shown in the table / detail drawers. */
-export function useRelationLabels(resource: CrudResource) {
+type Row = Record<string, unknown>;
+
+function collectIds(rows: ReadonlyArray<Row>, key: string): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const value = row[key];
+    const list = Array.isArray(value) ? value : [value];
+    for (const item of list) {
+      if (item == null || item === "") continue;
+      ids.add(String(item));
+    }
+  }
+  return [...ids].sort();
+}
+
+/**
+ * Labels for asyncSelect columns shown in tables / detail drawers.
+ * Resolves only the ids actually present on the current page so labels stay
+ * correct beyond the first option page.
+ */
+export function useRelationLabels(
+  resource: CrudResource,
+  rows: ReadonlyArray<Row>,
+) {
   const entries = useMemo(
     () =>
       resource.columns.filter(
         (column) =>
-          column.editor?.type === "asyncSelect" &&
-          Boolean(column.editor.endpoint) &&
-          !column.hideInTable,
+          column.editor?.type === "asyncSelect" && Boolean(column.editor.endpoint),
       ),
     [resource.columns],
   );
+  const valueSets = useMemo(
+    () => entries.map((column) => collectIds(rows, column.key)),
+    [entries, rows],
+  );
   const queries = useQueries({
-    queries: entries.map((column) => {
+    queries: entries.map((column, index) => {
       const editor = column.editor!;
+      const values = valueSets[index];
       return {
         queryKey: relationOptionsKey(
           editor.endpoint!,
           editor.labelField,
           editor.valueField,
+          values.length ? `in:${values.join(",")}` : "",
         ),
-        queryFn: () => loadRelationOptions(editor),
+        queryFn: () => loadRelationOptions(editor, { values }),
         retry: false,
         staleTime: queryPolicy.reference.staleTime,
         gcTime: queryPolicy.reference.gcTime,
         refetchOnMount: queryPolicy.reference.refetchOnMount,
+        enabled: values.length > 0,
       };
     }),
   });

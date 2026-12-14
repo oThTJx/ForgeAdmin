@@ -58,8 +58,47 @@ describe("deriveResources", () => {
     expect(orders.columns.every((c) => !c.hideInTable)).toBe(true);
   });
 
-  it("lets overrides win over derivation", () => {
-    const overrides: ResourceOverrides = {
+  it("keeps tenant scope out of tables, forms and filters", () => {
+    const schema: AdminSchemaArtifact = {
+      schema_version: 1,
+      resources: [
+        {
+          id: "widgets",
+          identity: { primary_key: "id" },
+          permissions: {
+            access: "widgets.read",
+            create: "widgets.create",
+            update: "widgets.update",
+            delete: "widgets.delete",
+          },
+          fields: [
+            {
+              key: "tenant_id",
+              kind: "text",
+              list: "read_write",
+              form: "read_write",
+              detail: "read_write",
+              filterable: true,
+            },
+            {
+              key: "name",
+              kind: "text",
+              list: "read_write",
+              form: "read_write",
+              detail: "read_write",
+            },
+          ],
+        },
+      ],
+    };
+    const [widgets] = deriveResources(schema);
+    const tenant = widgets.columns.find((column) => column.key === "tenant_id");
+    expect(tenant?.hideInTable).toBe(true);
+    expect(tenant?.hideInForm).toBe(true);
+    expect(tenant?.filterable).toBe(false);
+  });
+
+  it("lets overrides win over derivation", () => {    const overrides: ResourceOverrides = {
       orders: {
         routes: { listPath: "/admin/biz-orders" },
         fields: {

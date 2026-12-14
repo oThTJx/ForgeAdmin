@@ -115,7 +115,7 @@ pnpm dev            # web :5180
 更新 Admin schema 类型：
 
 ```bash
-cargo run -p forge-admin-server --bin export-admin-schema --features module-ai -- apps/forge-admin/web/src/spec/admin-schema.json
+cargo run -p forge-admin-server --bin export-admin-schema -- apps/forge-admin/web/src/spec/admin-schema.json
 pnpm generate:admin-spec
 ```
 

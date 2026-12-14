@@ -65,13 +65,29 @@ export function MenuFormDrawer({
   const hasChildren = Boolean(
     editing && rows.some((row) => row.parent_id === editing.id),
   );
+  // A page (`menu`) may only own button children, so a create started from its
+  // row is fixed to the button type; links/buttons cannot parent at all.
+  const parentIsPage =
+    !editing && Boolean(parentId) &&
+    rows.some((row) => row.id === parentId && row.menu_type === "menu");
 
   useEffect(() => {
     if (!open) return;
-    form.setFieldsValue(
-      editing ? menuNodeToDraft(editing) : emptyDraft(parentId),
-    );
-  }, [editing, form, open, parentId]);
+    if (editing) {
+      form.setFieldsValue(menuNodeToDraft(editing));
+      return;
+    }
+    const draft = emptyDraft(parentId);
+    if (parentIsPage) {
+      Object.assign(draft, {
+        menu_type: "button",
+        visible: false,
+        keep_alive: false,
+        always_show: false,
+      });
+    }
+    form.setFieldsValue(draft);
+  }, [editing, form, open, parentId, parentIsPage]);
 
   const parentOptions = useMemo(
     () => dirTreeOptions(rows, editing?.id, menuType === "button"),
@@ -237,9 +253,13 @@ export function MenuFormDrawer({
               disabled={hasChildren}
               onChange={onTypeChange}
               options={[
-                { value: "dir", label: t("menus.dir") },
-                { value: "menu", label: t("menus.menu") },
-                { value: "link", label: t("menus.link", { defaultValue: "Link" }) },
+                ...(parentIsPage
+                  ? []
+                  : [
+                      { value: "dir", label: t("menus.dir") },
+                      { value: "menu", label: t("menus.menu") },
+                      { value: "link", label: t("menus.link", { defaultValue: "Link" }) },
+                    ]),
                 { value: "button", label: t("menus.button", { defaultValue: "Button" }) },
               ]}
             />

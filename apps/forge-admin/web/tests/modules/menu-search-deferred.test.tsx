@@ -111,3 +111,156 @@ describe("MenuTreeTable deferred search", () => {
     expect(spy.mock.calls.at(-1)?.[1]).toBe("menusearch");
   });
 });
+
+describe("MenuTreeTable child actions", () => {
+  beforeAll(async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+    await i18n.changeLanguage("en-US");
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("offers add-child only for nodes that can own children", () => {
+    class ImmediateIntersectionObserver {
+      callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
+      observe() {
+        this.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", ImmediateIntersectionObserver);
+
+    const rows: MenuNode[] = makeRows(3).map((row, index) => ({
+      ...row,
+      parent_id: index === 0 ? null : "m0",
+      menu_type: index === 0 ? "dir" : index === 1 ? "menu" : "button",
+    }));
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfigProvider>
+            <App>
+              <MenuTreeTable
+                rows={rows}
+                onCreate={() => undefined}
+                onEdit={() => undefined}
+              />
+            </App>
+          </ConfigProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /expand all/i }));
+
+    // dir + menu rows can add children; the button leaf cannot.
+    expect(screen.getAllByRole("button", { name: /add child/i })).toHaveLength(2);
+  });
+});
+
+describe("MenuTreeTable deferred row content", () => {
+  const observers: Array<{ callback: IntersectionObserverCallback }> = [];
+
+  beforeAll(async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+    await i18n.changeLanguage("en-US");
+  });
+
+  afterEach(() => {
+    cleanup();
+    observers.length = 0;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("renders offscreen rows as placeholders until they intersect", () => {
+    class FakeIntersectionObserver {
+      callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfigProvider>
+            <App>
+              <MenuTreeTable
+                rows={makeRows(60)}
+                onCreate={() => undefined}
+                onEdit={() => undefined}
+              />
+            </App>
+          </ConfigProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /expand all/i }));
+
+    const deferred = () => container.querySelectorAll(".fa-menu-row-deferred").length;
+    expect(deferred()).toBeGreaterThan(0);
+
+    act(() => {
+      for (const observer of observers) {
+        observer.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          observer as unknown as IntersectionObserver,
+        );
+      }
+    });
+
+    expect(deferred()).toBe(0);
+    expect(screen.getByText("Menu 0")).toBeTruthy();
+  });
+});

@@ -69,7 +69,9 @@ function AttemptsPanel() {
             title: t("payment.operations.attempts.columns.status"),
             dataIndex: "status",
             render: (value) => (
-              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+              <Tag color={statusColor(String(value))}>
+                {t(`payment.status.${String(value)}`, { defaultValue: String(value) })}
+              </Tag>
             ),
           },
           {
@@ -137,7 +139,9 @@ function NotificationsPanel() {
             title: t("payment.operations.notifications.columns.status"),
             dataIndex: "status",
             render: (value) => (
-              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+              <Tag color={statusColor(String(value))}>
+                {t(`payment.status.${String(value)}`, { defaultValue: String(value) })}
+              </Tag>
             ),
           },
           {
@@ -203,7 +207,9 @@ function RefundsPanel() {
             title: t("payment.operations.refunds.columns.status"),
             dataIndex: "status",
             render: (value) => (
-              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+              <Tag color={statusColor(String(value))}>
+                {t(`payment.status.${String(value)}`, { defaultValue: String(value) })}
+              </Tag>
             ),
           },
           {
@@ -214,6 +220,31 @@ function RefundsPanel() {
       />
     </OperationsSurface>
   );
+}
+
+function statusColor(status: string): string | undefined {
+  switch (status) {
+    case "paid":
+    case "succeeded":
+    case "verified":
+    case "applied":
+    case "refunded":
+      return "green";
+    case "failed":
+    case "rejected":
+    case "closed":
+    case "expired":
+    case "orphaned":
+      return "red";
+    case "pending":
+    case "submitting":
+    case "refunding":
+    case "partially_refunded":
+    case "duplicate":
+      return "gold";
+    default:
+      return undefined;
+  }
 }
 
 export default function PaymentOperationsPage() {

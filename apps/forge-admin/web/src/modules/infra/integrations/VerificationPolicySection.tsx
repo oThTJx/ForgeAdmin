@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { hasPermission } from "@/core/resources/resource-registry";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/runtime/use-async-resource";
@@ -248,7 +249,7 @@ export function VerificationPolicySection({
         title={t("integrations.verification.testInbox")}
         open={policy.inboxOpen}
         onClose={policy.closeInbox}
-        size={720}
+        size={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
       >
         <Table<TestMessage>

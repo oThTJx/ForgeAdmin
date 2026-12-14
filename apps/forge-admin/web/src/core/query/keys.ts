@@ -34,10 +34,41 @@ export const adminQueryKeys = {
     suppressions: () => [admin, "messaging", "suppressions"] as const,
     unreadCount: () => [admin, "messaging", "unread-count"] as const,
     inbox: (limit: number) => [admin, "messaging", "inbox", limit] as const,
+    inboxList: (filter: Record<string, unknown> = {}) =>
+      [admin, "messaging", "inbox-list", filter] as const,
     campaign: (id: string) => [admin, "messaging", "campaign", id] as const,
+    campaigns: (filter: Record<string, unknown> = {}) =>
+      [admin, "messaging", "campaigns", filter] as const,
+    deliveries: (filter: Record<string, unknown> = {}) =>
+      [admin, "messaging", "deliveries", filter] as const,
+    smsTemplates: (filter: Record<string, unknown> = {}) =>
+      [admin, "messaging", "sms-templates", filter] as const,
     campaignOptionsRoot: [admin, "messaging", "campaign-options"] as const,
     campaignOptions: (query: string) =>
       [admin, "messaging", "campaign-options", query] as const,
+  },
+  audit: {
+    list: (filter: Record<string, unknown> = {}) =>
+      [admin, "audit", "list", filter] as const,
+  },
+  monitor: {
+    server: () => [admin, "monitor", "server"] as const,
+  },
+  sessions: {
+    list: (filter: Record<string, unknown> = {}) =>
+      [admin, "sessions", "list", filter] as const,
+  },
+  jobs: {
+    snapshot: () => [admin, "jobs", "snapshot"] as const,
+    runs: (filter: Record<string, unknown> = {}) =>
+      [admin, "jobs", "runs", filter] as const,
+  },
+  runs: {
+    list: (filter: Record<string, unknown> = {}) =>
+      [admin, "runs", "list", filter] as const,
+  },
+  dicts: {
+    list: () => [admin, "dicts", "list"] as const,
   },
   integrations: {
     providers: (kind: string) => [admin, "integrations", "providers", kind] as const,
@@ -58,7 +89,9 @@ export const adminQueryKeys = {
     codes: () => [admin, "permissions", "codes"] as const,
   },
   tenants: {
-    list: () => [admin, "tenants", "list"] as const,
+    all: () => [admin, "tenants"] as const,
+    list: (q?: string) => [admin, "tenants", "list", q ?? ""] as const,
+    pages: () => [admin, "tenants", "pages"] as const,
   },
   mall: {
     all: () => [admin, "mall"] as const,
@@ -73,7 +106,8 @@ export const adminQueryKeys = {
     orders: (filter: Record<string, unknown> = {}) =>
       [admin, "mall", "orders", filter] as const,
     order: (id: string) => [admin, "mall", "orders", id] as const,
-    refunds: (status?: string) => [admin, "mall", "refunds", status ?? ""] as const,
+    refunds: (status?: string, page?: number) =>
+      [admin, "mall", "refunds", status ?? "", page ?? 1] as const,
     coupons: () => [admin, "mall", "coupons"] as const,
     fullReductions: () => [admin, "mall", "full-reductions"] as const,
     flashSales: () => [admin, "mall", "flash-sales"] as const,
@@ -95,6 +129,8 @@ export const adminQueryKeys = {
   },
   members: {
     list: [admin, "members", "list"] as const,
+    byIds: (ids: string[]) =>
+      [admin, "members", "by-ids", { ids: [...ids].sort() }] as const,
   },
   distribution: {
     all: () => [admin, "distribution"] as const,

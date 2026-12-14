@@ -8,12 +8,16 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 function Invoke-CargoStripTest {
     param(
         [Parameter(Mandatory = $true)][string]$Label,
-        [string[]]$ExtraFeatures = @()
+        [string[]]$ExtraFeatures = @(),
+        [switch]$NoDefaultFeatures
     )
     Write-Host "=== strip matrix: $Label ===" -ForegroundColor Cyan
     $args = @(
         "test", "-p", "forge-admin-server", "--test", "strip_matrix"
     )
+    if ($NoDefaultFeatures.IsPresent) {
+        $args += "--no-default-features"
+    }
     if ($ExtraFeatures.Count -gt 0) {
         $args += @("--features", ($ExtraFeatures -join ","))
     }
@@ -28,8 +32,12 @@ $hostCargo = Get-Content -Raw "apps/forge-admin/server/Cargo.toml"
 if ($hostCargo -notmatch '(?m)^module-mall\s*=\s*\[[^\]]*forge-module-mall/postgres') {
     throw "host Cargo.toml: module-mall must enable forge-module-mall/postgres"
 }
-if ($hostCargo -match '(?m)^default\s*=\s*\[[^\]]*module-mall') {
-    throw "host Cargo.toml: default features must not enable module-mall (base strip)"
+# The Admin product ships commerce by default (bundles/commerce.bundle.toml);
+# base strip is proven with --no-default-features in the matrix below.
+foreach ($feature in @("module-distribution", "module-mall", "module-cms", "module-affiliate")) {
+    if ($hostCargo -notmatch "(?ms)^default\s*=\s*\[[^\]]*`"$feature`"") {
+        throw "host Cargo.toml: default features must enable $feature (Admin commerce product)"
+    }
 }
 
 # Generator still owns schema→component_key activation for feature-gated biz surfaces.
@@ -55,35 +63,22 @@ if (-not (Test-Path $mallUi)) { throw "missing mall module UI: $mallUi" }
 if (-not (Test-Path $distUi)) { throw "missing distribution module UI: $distUi" }
 if (-not (Test-Path $affUi)) { throw "missing affiliate module UI: $affUi" }
 
-# Active committed schema is the base strip artifact — must not activate mall/distribution UI.
+# Active committed schema is the Admin commerce artifact — it must activate the
+# commerce surfaces (drift guard against an accidental base-strip export).
 $schemaPath = "apps/forge-admin/web/src/spec/admin-schema.json"
 $activeKeysPath = "apps/forge-admin/web/src/spec/active-keys.ts"
 $schema = Get-Content -Raw $schemaPath | ConvertFrom-Json
 $resourceIds = @($schema.resources | ForEach-Object { $_.id })
 $activeKeys = Get-Content -Raw $activeKeysPath
-if ($resourceIds -contains "cms.content") {
-    throw "committed admin-schema.json unexpectedly contains cms.content (base strip)"
+foreach ($resourceId in @("cms.content", "mall.order", "distribution.plan", "affiliate.settlement")) {
+    if ($resourceIds -notcontains $resourceId) {
+        throw "committed admin-schema.json missing $resourceId (Admin commerce product)"
+    }
 }
-if ($resourceIds -contains "mall.order") {
-    throw "committed admin-schema.json unexpectedly contains mall.order (base strip)"
-}
-if ($resourceIds -contains "distribution.plan") {
-    throw "committed admin-schema.json unexpectedly contains distribution.plan (base strip)"
-}
-if ($resourceIds -contains "affiliate.settlement") {
-    throw "committed admin-schema.json unexpectedly contains affiliate.settlement (base strip)"
-}
-if ($activeKeys -match '"content\.cms"') {
-    throw "base active-keys.ts must not activate content.cms"
-}
-if ($activeKeys -match '"biz\.mall"') {
-    throw "base active-keys.ts must not activate biz.mall"
-}
-if ($activeKeys -match '"biz\.distribution"') {
-    throw "base active-keys.ts must not activate biz.distribution"
-}
-if ($activeKeys -match '"biz\.affiliate"') {
-    throw "base active-keys.ts must not activate biz.affiliate"
+foreach ($key in @("content.cms", "biz.mall", "biz.distribution", "biz.affiliate")) {
+    if ($activeKeys -notmatch [regex]::Escape("`"$key`"")) {
+        throw "active-keys.ts must activate $key for the Admin commerce product"
+    }
 }
 
 # Source markers: table / columns / route / component for commerce.
@@ -107,11 +102,11 @@ foreach ($needle in @('/admin/mall', '/mall/orders', '/admin/mall/products')) {
 }
 
 # --- cargo strip matrix ---
-# base: default features (orders/crm/profiles) without mall/distribution/affiliate
-Invoke-CargoStripTest -Label "base"
+# base strip: no optional features at all (proves commerce can still be trimmed)
+Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures
 # mall: commerce store + routes (independent of distribution)
 Invoke-CargoStripTest -Label "mall" -ExtraFeatures @("module-mall")
 # full: mall + affiliate
 Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms", "module-affiliate")
 
-Write-Host "check-strip-matrix OK (base + mall + full)." -ForegroundColor Green
+Write-Host "check-strip-matrix OK (base-strip + mall + full)." -ForegroundColor Green

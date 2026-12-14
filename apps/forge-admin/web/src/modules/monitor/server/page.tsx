@@ -1,5 +1,6 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { formatBytes, formatDateTime, formatUptime, percentUsed } from "@/core/platform/format";
+import { adminQueryKeys } from "@/core/query/keys";
 import { type MonitorSnapshot } from "@/core/platform/types";
 import {
   App,
@@ -34,7 +35,7 @@ export default function ServerMonitorPage() {
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
   const resource = useAsyncResource(
-    ["monitor", "server"],
+    adminQueryKeys.monitor.server(),
     useCallback(async () => {
       const snapshot = await adminApi.monitor();
       const dbOk = await adminApi.ready().then(
@@ -58,6 +59,7 @@ export default function ServerMonitorPage() {
   // Refresh silently while the tab is foregrounded; pause when hidden so
   // keep-alive tabs do not poll or flash a table spinner in the background.
   usePolling(() => void reload({ silent: true }), 10_000, visible);
+  // On tab return refresh immediately instead of waiting for the next poll tick.
   useEffect(() => {
     if (visible && !wasVisible.current) void reload({ silent: true });
     wasVisible.current = visible;

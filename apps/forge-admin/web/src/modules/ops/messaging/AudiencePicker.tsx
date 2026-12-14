@@ -1,6 +1,7 @@
-import { Checkbox, Input, Modal, Space, Tree, Typography } from "antd";
+import { Button, Checkbox, Drawer, Input, Space, Tree, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { AdminState } from "@/ui/AdminState";
 
 export type PickerOption = { value: string; label: string };
@@ -15,7 +16,6 @@ export type DeptNode = {
 type Props = {
   open: boolean;
   kind: "users" | "roles" | "depts";
-  width: number;
   title: string;
   value: string[];
   users: PickerOption[];
@@ -38,7 +38,6 @@ function filterOptions(options: PickerOption[], term: string) {
 export function AudiencePickerDialog({
   open,
   kind,
-  width,
   title,
   value,
   users,
@@ -58,6 +57,7 @@ export function AudiencePickerDialog({
   const searchTimer = useRef<number | undefined>(undefined);
   const valueKey = value.join(",");
 
+  // query-boundary-exception: picker option search is a command-style lookup.
   useEffect(() => {
     if (!open) return;
     setSelected(valueRef.current);
@@ -95,14 +95,19 @@ export function AudiencePickerDialog({
   };
 
   return (
-    <Modal
+    <Drawer
       open={open}
-      width={width}
+      size={DIALOG_WIDTHS.formDrawerWide}
       title={title}
-      okText={t("common.confirm")}
-      cancelText={t("common.cancel")}
-      onCancel={onCancel}
-      onOk={() => onConfirm(selected)}
+      onClose={onCancel}
+      footer={
+        <Space style={{ display: "flex", justifyContent: "flex-end" }}>
+          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+          <Button type="primary" onClick={() => onConfirm(selected)}>
+            {t("common.confirm")}
+          </Button>
+        </Space>
+      }
       forceRender
     >
       <div className="fa-audience-picker">
@@ -148,7 +153,6 @@ export function AudiencePickerDialog({
                   onChange={(event) => toggle(option.value, event.target.checked)}
                 >
                   <span className="fa-audience-picker-label">{option.label}</span>
-                  <span className="fa-muted fa-audience-picker-id">{option.value}</span>
                 </Checkbox>
               ))}
             </Checkbox.Group>
@@ -167,6 +171,6 @@ export function AudiencePickerDialog({
           </Space>
         </div>
       </div>
-    </Modal>
+    </Drawer>
   );
 }

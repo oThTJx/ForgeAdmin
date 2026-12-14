@@ -5,6 +5,7 @@ import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { timeAgo } from "@/core/platform/format";
 import { type NotificationRow } from "@/core/platform/types";
 import { hasPermission } from "@/core/resources/resource-registry";
+import { adminQueryKeys } from "@/core/query/keys";
 import {
   App,
   AutoComplete,
@@ -63,7 +64,13 @@ export default function MessagingInboxPage() {
   const [userOptions, setUserOptions] = useState<{ value: string; label: string }[]>([]);
 
   const resource = useAsyncResource(
-    ["messaging", "inbox", page, pageSize, unreadOnly, category, keyword],
+    adminQueryKeys.messaging.inboxList({
+      page,
+      pageSize,
+      unreadOnly,
+      category,
+      q: keyword,
+    }),
     useCallback(
       () =>
         adminApi.messagingInbox({

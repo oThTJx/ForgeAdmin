@@ -13,12 +13,15 @@ import {
   type JobRun,
 } from "@/core/platform/types";
 import { hasPermission } from "@/core/resources/resource-registry";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { adminQueryKeys } from "@/core/query/keys";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
 import {
   App,
   Button,
   Card,
+  Drawer,
   Form,
   Input,
   Modal,
@@ -54,7 +57,7 @@ function JobRunsPanel() {
   const [detailLoading, setDetailLoading] = useState(false);
   const pageSize = 20;
   const resource = useAsyncResource(
-    ["jobs", "runs", status ?? "", nameFilter, page],
+    adminQueryKeys.jobs.runs({ status: status ?? "", name: nameFilter, page }),
     useCallback(
       async () =>
         (
@@ -168,12 +171,11 @@ function JobRunsPanel() {
           },
         ]}
       />
-      <Modal
+      <Drawer
         open={!!detail}
         title={detail?.id}
-        footer={null}
-        onCancel={() => setDetail(null)}
-        width={640}
+        size={DIALOG_WIDTHS.detailDrawer}
+        onClose={() => setDetail(null)}
       >
         {detailLoading ? (
           <ListSurfacePending />
@@ -182,7 +184,7 @@ function JobRunsPanel() {
             {JSON.stringify(detail, null, 2)}
           </pre>
         ) : null}
-      </Modal>
+      </Drawer>
     </Card>
   );
 }
@@ -220,7 +222,7 @@ export default function JobsPage() {
   const allowEnqueue = hasPermission(permissions, "task", "enqueue");
   const allowSchedule = hasPermission(permissions, "task", "schedule");
   const resource = useAsyncResource(
-    ["jobs", "snapshot"],
+    adminQueryKeys.jobs.snapshot(),
     useCallback(async () => (await adminApi.jobs()).data, []),
     EMPTY_SNAPSHOT,
     { onError: (text) => message.error(text) },
@@ -650,7 +652,7 @@ export default function JobsPage() {
           <Form.Item name="name" label={t("jobs.job")} rules={[{ required: true }]}>
             <Select options={jobOptions} placeholder={t("jobs.selectJob")} />
           </Form.Item>
-          <Form.Item name="payload" label="Payload JSON">
+          <Form.Item name="payload" label={t("jobs.payload")}>
             <Input.TextArea rows={4} placeholder="{}" />
           </Form.Item>
         </Form>
@@ -679,7 +681,7 @@ export default function JobsPage() {
           >
             <Input placeholder="UTC" />
           </Form.Item>
-          <Form.Item name="payload" label="Payload JSON">
+          <Form.Item name="payload" label={t("jobs.payload")}>
             <Input.TextArea rows={3} placeholder="{}" />
           </Form.Item>
           <Form.Item name="enabled" label={t("jobs.enabled")} valuePropName="checked">

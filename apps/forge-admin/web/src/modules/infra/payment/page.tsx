@@ -225,7 +225,7 @@ function ApplicationsPanel() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={save.isPending}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
@@ -406,7 +406,7 @@ function MerchantsPanel() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={save.isPending}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
@@ -471,6 +471,12 @@ function TrustKeysPanel() {
     adminQueryKeys.payment.merchants(),
     useCallback(async () => (await adminApi.payment.merchants()).data, []),
     [] as PaymentMerchantRow[],
+    { onError: message.error },
+  );
+  const applications = useAsyncResource(
+    adminQueryKeys.payment.applications(),
+    useCallback(async () => (await adminApi.payment.applications()).data, []),
+    [] as PaymentApplicationRow[],
     { onError: message.error },
   );
   const resource = useAsyncResource(
@@ -552,7 +558,7 @@ function TrustKeysPanel() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={save.isPending}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
@@ -567,10 +573,41 @@ function TrustKeysPanel() {
             label={t("payment.trustKeys.form.scope")}
             rules={[{ required: true }]}
           >
-            <Select options={scopeOptions} />
+            <Select
+              options={scopeOptions}
+              onChange={() => form.setFieldValue("scope_id", undefined)}
+            />
           </Form.Item>
-          <Form.Item name="scope_id" label={t("payment.trustKeys.form.scopeId")}>
-            <Input placeholder={t("payment.trustKeys.form.scopeIdPlaceholder")} />
+          <Form.Item noStyle shouldUpdate={(prev, next) => prev.scope !== next.scope}>
+            {({ getFieldValue }) => {
+              const scope = getFieldValue("scope") as string | undefined;
+              if (scope !== "application" && scope !== "merchant") return null;
+              const options =
+                scope === "application"
+                  ? applications.data.map((row) => ({
+                      value: row.id,
+                      label: `${row.display_name} (${row.app_id})`,
+                    }))
+                  : merchants.data.map((row) => ({
+                      value: row.id,
+                      label: `${row.display_name} (${row.merchant_id})`,
+                    }));
+              return (
+                <Form.Item
+                  name="scope_id"
+                  label={t("payment.trustKeys.form.scopeId")}
+                  rules={[{ required: true }]}
+                >
+                  <Select
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    options={options}
+                    placeholder={t("common.select")}
+                  />
+                </Form.Item>
+              );
+            }}
           </Form.Item>
           <Form.Item
             name="merchant_connection"
@@ -734,7 +771,7 @@ function BindingsPanel() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={save.isPending}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
@@ -912,7 +949,7 @@ function MethodsPanel() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={save.isPending}
-        destroyOnHidden
+        forceRender
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item

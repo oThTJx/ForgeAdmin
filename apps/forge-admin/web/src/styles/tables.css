@@ -495,6 +495,14 @@
   background: color-mix(in srgb, var(--fa-brand) 6%, var(--fa-card-bg)) !important;
 }
 
+/* Offscreen menu rows render as bare placeholders until they approach the
+   viewport. The 24px bar plus the regular cell padding reproduces the 49px
+   middle-size row height, so materializing content never shifts the layout. */
+.fa-menu-row-deferred-bar {
+  display: block;
+  height: 24px;
+}
+
 .fa-menu-drag-preview {
   display: inline-flex;
   align-items: center;

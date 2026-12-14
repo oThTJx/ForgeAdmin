@@ -16,7 +16,8 @@ impl Seeder for MenusSeeder {
     fn version(&self) -> u64 {
         // v10: AI overview path `/system/infra/ai/overview` (avoid ProLayout prefix clash).
         // v11: RBAC v2 menu button nodes (page/button grants per menu).
-        11
+        // v12: commerce bundle menus (distribution / mall / CMS / affiliate).
+        12
     }
 
     fn order(&self) -> i32 {
@@ -24,7 +25,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v11-rbac-buttons"
+        "v12-commerce-menus"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

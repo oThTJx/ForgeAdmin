@@ -34,8 +34,8 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
 | 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
 | 消息底座 | `forge-module-messaging`（收件箱 / 广播 / Log 通道 / Realtime 推送） | core：`base` + `worker` bundle；`-api` 发布面 |
-| 产品商城 | single/multi merchant commerce（默认 bundle 关闭） | [`COMMERCE.md`](COMMERCE.md)；`cargo test -p forge-module-mall --features postgres` |
-| 生态证明 | distribution / affiliate（默认 bundle 关闭） | `modules.toml` + strip matrix；非默认 CRUD |
+| 产品商城 | single/multi merchant commerce（默认 `commerce` bundle） | [`COMMERCE.md`](COMMERCE.md)；`cargo test -p forge-module-mall --features postgres` |
+| 生态证明 | distribution / affiliate（默认 `commerce` bundle；strip matrix 证明可裁剪） | `modules.toml` + strip matrix |
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
 

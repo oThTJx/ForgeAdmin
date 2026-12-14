@@ -24,7 +24,7 @@ import type {
   MallFreightTemplate,
   MallFreightTemplateInput,
 } from "@/core/http/mall-api";
-import { can, money, statusColor, yuanToCents } from "./shared";
+import { can, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type BrandFormValue = {
   id?: string;
@@ -92,7 +92,7 @@ export function CatalogTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -133,7 +133,7 @@ export function CatalogTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -161,7 +161,7 @@ export function CatalogTab() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Card
+      <Card className="fa-card"
         title={t("mall.brands")}
         extra={
           canWrite ? (
@@ -187,7 +187,7 @@ export function CatalogTab() {
         />
       </Card>
 
-      <Card
+      <Card className="fa-card"
         title={t("mall.freightTemplates")}
         extra={
           canWrite ? (
@@ -233,7 +233,7 @@ export function CatalogTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={brandForm} layout="vertical">
           <Form.Item name="id" hidden>
@@ -250,7 +250,7 @@ export function CatalogTab() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "disabled"].map((value) => ({ value, label: value }))}
+              options={mallStatusOptions(t, ["active", "disabled"])}
             />
           </Form.Item>
         </Form>
@@ -274,7 +274,7 @@ export function CatalogTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={freightForm} layout="vertical">
           <Form.Item name="id" hidden>
@@ -295,7 +295,7 @@ export function CatalogTab() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "disabled"].map((value) => ({ value, label: value }))}
+              options={mallStatusOptions(t, ["active", "disabled"])}
             />
           </Form.Item>
         </Form>

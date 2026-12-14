@@ -271,7 +271,7 @@ export default function ProfilePage() {
               </div>
             </Space>
             <Descriptions column={1} style={{ marginTop: 24 }} size="small">
-              <Descriptions.Item label="ID">{me?.id ?? "-"}</Descriptions.Item>
+              <Descriptions.Item label={t("profile.id")}>{me?.id ?? "-"}</Descriptions.Item>
               <Descriptions.Item label={t("auth.username")}>{name}</Descriptions.Item>
               <Descriptions.Item label={t("profile.dept")}>
                 {deptId ? (depts[deptId] ?? deptId) : "-"}

@@ -5,6 +5,8 @@ import { type FileRow } from "@/core/platform/types";
 import { hasPermission } from "@/core/resources/resource-registry";
 import { useIdentity } from "@/core/auth/identity";
 import { adminQueryKeys } from "@/core/query/keys";
+import { USER_SELECT_EDITOR } from "@/core/crud/presets";
+import { useAsyncLabels } from "@/core/crud/use-async-labels";
 import {
   acceptedExtensions,
   formatForFilename,
@@ -108,6 +110,12 @@ export default function FilesPage() {
   );
 
   const rows = resource.data.data ?? [];
+  const uploaderLabels = useAsyncLabels(
+    USER_SELECT_EDITOR,
+    rows
+      .map((row) => row.uploaded_by)
+      .filter((value): value is string => Boolean(value)),
+  );
   const total = resource.data.total ?? 0;
   const hasRows = rows.length > 0;
   const usageBytes = resource.data.usage_bytes ?? 0;
@@ -379,7 +387,14 @@ export default function FilesPage() {
                   },
                 ]
               : []),
-            { title: t("files.uploader"), dataIndex: "uploaded_by", width: 180, ellipsis: true },
+            {
+              title: t("files.uploader"),
+              dataIndex: "uploaded_by",
+              width: 180,
+              ellipsis: true,
+              render: (value?: string | null) =>
+                value ? uploaderLabels.get(value) ?? value : "-",
+            },
             {
               title: t("common.time"),
               dataIndex: "created_at_unix",

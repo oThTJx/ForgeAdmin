@@ -20,7 +20,7 @@ import { formatDateTime } from "@/core/platform/format";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type { MallRefund } from "@/core/http/mall-api";
-import { can, money, statusColor } from "./shared";
+import { can, money, statusColor, mallStatusLabel, mallStatusOptions } from "./shared";
 
 export function RefundsTab() {
   const { t } = useTranslation();
@@ -36,7 +36,7 @@ export function RefundsTab() {
   const [decideForm] = Form.useForm<{ note?: string }>();
 
   const refundsQuery = useQuery({
-    queryKey: [...adminQueryKeys.mall.refunds(status), page],
+    queryKey: adminQueryKeys.mall.refunds(status, page),
     queryFn: () => mallApi.refunds(status || undefined, page, 20),
   });
   const refunds = refundsQuery.data?.data ?? [];
@@ -64,7 +64,7 @@ export function RefundsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     { title: t("mall.operator"), dataIndex: "operator", render: (v) => v || "-" },
     {
@@ -105,16 +105,13 @@ export function RefundsTab() {
   ];
 
   return (
-    <Card title={t("mall.refunds")}>
+    <Card className="fa-card" title={t("mall.refunds")}>
       <Space wrap style={{ marginBottom: 16 }}>
         <Select
           allowClear
           placeholder={t("mall.status")}
           style={{ width: 160 }}
-          options={["pending", "completed", "rejected"].map((value) => ({
-            value,
-            label: value,
-          }))}
+          options={mallStatusOptions(t, ["pending", "completed", "rejected"])}
           onChange={(value) => {
             setPage(1);
             setStatus(value ?? "");
@@ -157,7 +154,7 @@ export function RefundsTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={decideForm} layout="vertical">
           <Form.Item name="note" label={t("mall.note")}>

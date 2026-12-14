@@ -50,3 +50,41 @@ impl Seeder for AdminSeeder {
         })
     }
 }
+
+/// One-time repair: tenants auto-registered before human naming used their id as
+/// the display name. Only the untouched default row is renamed.
+pub struct TenantDefaultNameSeeder {
+    pub catalog: SharedCatalog,
+}
+
+impl Seeder for TenantDefaultNameSeeder {
+    fn id(&self) -> &'static str {
+        "forge.host.tenant-names"
+    }
+
+    fn version(&self) -> u64 {
+        1
+    }
+
+    fn order(&self) -> i32 {
+        25
+    }
+
+    fn checksum(&self) -> &str {
+        "v1-default-tenant-name"
+    }
+
+    fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
+        Box::pin(async move {
+            let repaired = forge_module_system::tenant::repair_default_tenant_name(
+                self.catalog.as_ref(),
+            )
+            .await
+            .map_err(|e| forge_seed::SeedError::RunFailed {
+                id: self.id().into(),
+                message: e,
+            })?;
+            Ok(report(0, u64::from(repaired)))
+        })
+    }
+}

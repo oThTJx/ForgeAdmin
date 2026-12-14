@@ -31,7 +31,7 @@ import type {
 } from "@/core/http/mall-api";
 import { FlashSalesCard } from "./FlashSalesCard";
 import { MarketingActivitiesCard } from "./MarketingActivitiesCard";
-import { can, centsToYuan, money, statusColor, yuanToCents } from "./shared";
+import { can, centsToYuan, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 
 type FullFormValue = {
   id?: string;
@@ -126,7 +126,7 @@ export function PromotionsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -229,7 +229,7 @@ export function PromotionsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -267,7 +267,7 @@ export function PromotionsTab() {
   ];
 
   return (
-    <Card
+    <Card className="fa-card"
       title={t("mall.promotions")}
       extra={
         canWrite ? (
@@ -297,7 +297,7 @@ export function PromotionsTab() {
 
       <MarketingActivitiesCard />
 
-      <Card
+      <Card className="fa-card"
         title={t("mall.fullReductions")}
         style={{ marginTop: 24 }}
         extra={
@@ -353,7 +353,7 @@ export function PromotionsTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={fullForm} layout="vertical">
           <Form.Item name="id" hidden>
@@ -385,7 +385,7 @@ export function PromotionsTab() {
             <Form.Item name="status" label={t("mall.status")}>
               <Select
                 style={{ width: 130 }}
-                options={["active", "disabled"].map((value) => ({ value, label: value }))}
+                options={mallStatusOptions(t, ["active", "disabled"])}
               />
             </Form.Item>
           </Space>
@@ -401,7 +401,7 @@ export function PromotionsTab() {
         confirmLoading={save.isPending}
         onCancel={() => setOpen(false)}
         onOk={() => void submit()}
-        destroyOnHidden
+        forceRender
       >
         <Form<CouponFormValue> form={form} layout="vertical">
           <Form.Item name="id" hidden>
@@ -435,7 +435,7 @@ export function PromotionsTab() {
             <Form.Item name="status" label={t("mall.status")}>
               <Select
                 style={{ width: 130 }}
-                options={["active", "disabled"].map((value) => ({ value, label: value }))}
+                options={mallStatusOptions(t, ["active", "disabled"])}
               />
             </Form.Item>
           </Space>

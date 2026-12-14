@@ -67,7 +67,7 @@ export function ReportsTab() {
   ];
 
   return (
-    <Card title={t("mall.salesReport")}>
+    <Card className="fa-card" title={t("mall.salesReport")}>
       <Space style={{ marginBottom: 16 }}>
         <DatePicker.RangePicker
           allowClear={false}

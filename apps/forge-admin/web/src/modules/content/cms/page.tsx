@@ -5,10 +5,10 @@ import {
   Button,
   Card,
   DatePicker,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
   Popconfirm,
   Select,
   Space,
@@ -23,6 +23,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { statusLabel, statusOptions } from "@/core/platform/status";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { cmsApi } from "@/runtime/forge-client";
 import type { CmsContent, CmsContentInput } from "@/core/http/cms-api";
@@ -133,7 +135,7 @@ export default function CmsPage() {
       dataIndex: "status",
       render: (value: string) => (
         <Tag color={value === "published" ? "green" : value === "archived" ? "red" : "gold"}>
-          {value}
+          {statusLabel(t, "cms", value)}
         </Tag>
       ),
     },
@@ -208,6 +210,7 @@ export default function CmsPage() {
   return (
     <AdminPage>
       <Card
+        className="fa-card fa-table-card"
         title={t("cms.title")}
         extra={
           canWrite ? (
@@ -240,10 +243,7 @@ export default function CmsPage() {
             allowClear
             placeholder={t("cms.status")}
             style={{ width: 150 }}
-            options={["draft", "published", "archived"].map((value) => ({
-              value,
-              label: value,
-            }))}
+            options={statusOptions(t, "cms", ["draft", "published", "archived"])}
             onChange={(value) => setStatus(value ?? "")}
           />
         </Space>
@@ -264,23 +264,28 @@ export default function CmsPage() {
         />
       </Card>
 
-      <Modal
+      <Drawer
         open={open}
         title={form.getFieldValue("id") ? t("cms.edit") : t("cms.create")}
-        width={760}
-        confirmLoading={save.isPending}
-        onCancel={() => setOpen(false)}
-        onOk={() => void submit()}
-        destroyOnHidden
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button type="primary" loading={save.isPending} onClick={() => void submit()}>
+              {t("common.save")}
+            </Button>
+          </Space>
+        }
+        forceRender
       >
         <Form<ContentFormValue> form={form} layout="vertical">
           <Form.Item name="id" hidden>
             <Input />
           </Form.Item>
-          <Space size="middle" wrap>
+          <div className="fa-form-grid">
             <Form.Item name="kind" label={t("cms.kind")} rules={[{ required: true }]}>
               <Select
-                style={{ width: 170 }}
                 options={[
                   { value: "page", label: t("cms.pages") },
                   { value: "banner", label: t("cms.banners") },
@@ -289,40 +294,36 @@ export default function CmsPage() {
               />
             </Form.Item>
             <Form.Item name="slug" label={t("cms.slug")} rules={[{ required: true }]}>
-              <Input style={{ width: 220 }} placeholder="about-us" />
+              <Input placeholder="about-us" />
             </Form.Item>
             <Form.Item name="status" label={t("cms.status")}>
               <Select
-                style={{ width: 140 }}
-                options={["draft", "published", "archived"].map((value) => ({
-                  value,
-                  label: value,
-                }))}
+                options={statusOptions(t, "cms", ["draft", "published", "archived"])}
               />
             </Form.Item>
             <Form.Item name="sort" label={t("cms.sort")}>
-              <InputNumber style={{ width: 100 }} />
+              <InputNumber style={{ width: "100%" }} />
             </Form.Item>
-          </Space>
+          </div>
           <Form.Item name="title" label={t("cms.titleField")} rules={[{ required: true }]}>
             <Input />
           </Form.Item>
           <Form.Item name="body" label={t("cms.body")}>
             <Input.TextArea rows={8} />
           </Form.Item>
-          <Space size="middle" wrap>
+          <div className="fa-form-grid">
             <Form.Item name="image_url" label={t("cms.imageUrl")}>
-              <Input style={{ width: 320 }} />
+              <Input />
             </Form.Item>
             <Form.Item name="link_url" label={t("cms.linkUrl")}>
-              <Input style={{ width: 320 }} />
+              <Input />
             </Form.Item>
-          </Space>
+          </div>
           <Form.Item name="window" label={t("cms.window")} extra={t("cms.alwaysHint")}>
             <DatePicker.RangePicker showTime style={{ width: "100%" }} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </AdminPage>
   );
 }

@@ -4,6 +4,7 @@ import {
   App,
   Button,
   Card,
+  Drawer,
   Form,
   Input,
   InputNumber,
@@ -18,6 +19,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type {
@@ -28,7 +30,7 @@ import type {
   MallSku,
   MallSkuInput,
 } from "@/core/http/mall-api";
-import { can, centsToYuan, money, statusColor, yuanToCents } from "./shared";
+import { can, centsToYuan, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 import type { ProductFormValue } from "./shared";
 
 type CategoryFormValue = MallCategoryInput;
@@ -293,7 +295,7 @@ export function ProductsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -335,7 +337,7 @@ export function ProductsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     { title: t("mall.sales"), dataIndex: "sales" },
     {
@@ -398,7 +400,7 @@ export function ProductsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.actions"),
@@ -426,7 +428,7 @@ export function ProductsTab() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Card
+      <Card className="fa-card"
         title={t("mall.products")}
         extra={
           canWrite ? (
@@ -453,10 +455,7 @@ export function ProductsTab() {
             allowClear
             placeholder={t("mall.status")}
             style={{ width: 140 }}
-            options={["draft", "on_sale", "off_sale", "archived"].map((value) => ({
-              value,
-              label: value,
-            }))}
+            options={mallStatusOptions(t, ["draft", "on_sale", "off_sale", "archived"])}
             onChange={(status) => {
               setPage(1);
               setFilters((prev) => ({ ...prev, status: status ?? "" }));
@@ -517,7 +516,7 @@ export function ProductsTab() {
         />
       </Card>
 
-      <Card title={t("mall.categories")}>
+      <Card className="fa-card" title={t("mall.categories")}>
         <Table<MallCategory>
           rowKey="id"
           size="small"
@@ -528,48 +527,54 @@ export function ProductsTab() {
         />
       </Card>
 
-      <Modal
+      <Drawer
         open={productOpen}
         title={productForm.getFieldValue("id") ? t("mall.editProduct") : t("mall.newProduct")}
-        width={880}
-        confirmLoading={saveProduct.isPending}
-        onCancel={() => setProductOpen(false)}
-        onOk={() => void submitProduct()}
-        destroyOnHidden
+        size={DIALOG_WIDTHS.formDrawerWide}
+        onClose={() => setProductOpen(false)}
+        extra={
+          <Space>
+            <Button onClick={() => setProductOpen(false)}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={saveProduct.isPending}
+              onClick={() => void submitProduct()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
+        }
+        forceRender
       >
         <Form<ProductFormValue> form={productForm} layout="vertical">
           <Form.Item name="id" hidden>
             <Input />
           </Form.Item>
-          <Space size="middle" wrap>
+          <div className="fa-form-grid">
             <Form.Item
               name="merchant_id"
               label={t("mall.merchant")}
               rules={[{ required: true }]}
             >
               <Select
-                style={{ width: 220 }}
                 options={merchants.map((row) => ({ value: row.id, label: row.name }))}
               />
             </Form.Item>
             <Form.Item name="category_id" label={t("mall.category")}>
               <Select
                 allowClear
-                style={{ width: 200 }}
                 options={categories.map((row) => ({ value: row.id, label: row.name }))}
               />
             </Form.Item>
             <Form.Item name="brand_id" label={t("mall.brand")}>
               <Select
                 allowClear
-                style={{ width: 180 }}
                 options={brands.map((row) => ({ value: row.id, label: row.name }))}
               />
             </Form.Item>
             <Form.Item name="freight_template_id" label={t("mall.freightTemplate")}>
               <Select
                 allowClear
-                style={{ width: 200 }}
                 options={freightTemplates.map((row) => ({
                   value: row.id,
                   label: row.name,
@@ -578,20 +583,16 @@ export function ProductsTab() {
             </Form.Item>
             <Form.Item name="status" label={t("mall.status")} rules={[{ required: true }]}>
               <Select
-                style={{ width: 150 }}
-                options={["draft", "on_sale", "off_sale", "archived"].map((value) => ({
-                  value,
-                  label: value,
-                }))}
+                options={mallStatusOptions(t, ["draft", "on_sale", "off_sale", "archived"])}
               />
             </Form.Item>
             <Form.Item name="sort" label={t("mall.sort")}>
-              <InputNumber style={{ width: 100 }} />
+              <InputNumber style={{ width: "100%" }} />
             </Form.Item>
             <Form.Item name="tax_percent" label={t("mall.taxPercent")}>
-              <InputNumber min={0} max={100} precision={2} style={{ width: 120 }} />
+              <InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} />
             </Form.Item>
-          </Space>
+          </div>
           <Form.Item name="title" label={t("mall.productTitle")} rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -662,10 +663,7 @@ export function ProductsTab() {
                       <Form.Item name={[field.name, "status"]} label={t("mall.status")}>
                         <Select
                           style={{ width: 110 }}
-                          options={["active", "disabled"].map((value) => ({
-                            value,
-                            label: value,
-                          }))}
+                          options={mallStatusOptions(t, ["active", "disabled"])}
                         />
                       </Form.Item>
                       <Form.Item name={[field.name, "spec"]} label={t("mall.spec")}>
@@ -681,7 +679,7 @@ export function ProductsTab() {
             )}
           </Form.List>
         </Form>
-      </Modal>
+      </Drawer>
 
       <Modal
         open={categoryOpen}
@@ -692,7 +690,7 @@ export function ProductsTab() {
           categoryForm.resetFields();
         }}
         onOk={() => void submitCategory()}
-        destroyOnHidden
+        forceRender
       >
         <Form<CategoryFormValue>
           form={categoryForm}
@@ -716,7 +714,7 @@ export function ProductsTab() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "disabled"].map((value) => ({ value, label: value }))}
+              options={mallStatusOptions(t, ["active", "disabled"])}
             />
           </Form.Item>
         </Form>
@@ -736,7 +734,7 @@ export function ProductsTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={adjustForm} layout="vertical">
           <Form.Item

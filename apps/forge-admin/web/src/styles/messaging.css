@@ -181,11 +181,6 @@
   flex: 1;
 }
 
-.fa-audience-picker-id {
-  font-size: var(--fa-font-xs);
-  font-family: var(--fa-font-mono, monospace);
-}
-
 .fa-audience-picker-foot {
   display: flex;
   align-items: center;

@@ -1,12 +1,11 @@
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import {
   Alert,
-  Button,
   Col,
   Descriptions,
-  Drawer,
   Form,
   Input,
+  Modal,
   Row,
   Select,
   Space,
@@ -176,20 +175,16 @@ export function ConnectionEditor({
   };
 
   return (
-    <Drawer
+    <Modal
       title={editing ? t("ai.editConnection") : t("ai.addConnection")}
       open={open}
-      onClose={onClose}
-      size={DIALOG_WIDTHS.formDrawer}
-      destroyOnHidden
-      extra={
-        <Space>
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {t("common.save")}
-          </Button>
-        </Space>
-      }
+      onCancel={onClose}
+      onOk={() => form.submit()}
+      confirmLoading={saving}
+      okText={t("common.save")}
+      cancelText={t("common.cancel")}
+      width={DIALOG_WIDTHS.formModal}
+      forceRender
     >
       <Form
         form={form}
@@ -276,6 +271,6 @@ export function ConnectionEditor({
           </Row>
         </AiSection>
       </Form>
-    </Drawer>
+    </Modal>
   );
 }

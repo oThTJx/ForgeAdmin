@@ -2,15 +2,16 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 1b4e5c9ceb364a84dd9a605e5b01cf92b579fcaac1159d491db6c89fa8c24f2f
+ * SHA-256: bfd7ee1e2d2190df96c2079f2d1543f3c587efeeb685fc13b9e893218717b6e7
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "b2412dea9e6c394e" as const;
-export const ADMIN_SCHEMA_SHA256 = "1b4e5c9ceb364a84dd9a605e5b01cf92b579fcaac1159d491db6c89fa8c24f2f" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "fb36acde3435e652" as const;
+export const ADMIN_SCHEMA_SHA256 = "bfd7ee1e2d2190df96c2079f2d1543f3c587efeeb685fc13b9e893218717b6e7" as const;
 
 export const RESOURCE_IDS = [
   "activities",
+  "affiliate.settlement",
   "ai_budget_policy",
   "ai_connection",
   "ai_invocation",
@@ -19,8 +20,11 @@ export const RESOURCE_IDS = [
   "ai_rate_limit_policy",
   "ai_route",
   "ai_usage",
+  "cms.content",
   "contacts",
   "customers",
+  "distribution.plan",
+  "mall.order",
   "messaging.campaigns",
   "messaging.deliveries",
   "messaging.inbox",
@@ -45,7 +49,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "contacts" | "customers" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "affiliate.settlement" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "cms.content" | "contacts" | "customers" | "distribution.plan" | "mall.order" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -68,6 +72,23 @@ export type ActivitiesInput = {
     owner_id?: string;
     subject: string;
     version?: number;
+};
+
+export type AffiliateSettlementRow = {
+    commission_bps: number;
+    created_at?: string;
+    id: string;
+    order_id: string;
+    rule_code: string;
+    tenant_id?: string;
+    total_cents: number;
+};
+
+export type AffiliateSettlementInput = {
+    commission_bps: number;
+    order_id: string;
+    rule_code: string;
+    total_cents: number;
 };
 
 export type AiBudgetPolicyRow = {
@@ -134,6 +155,32 @@ export type AiUsageInput = {
     // no writable fields
 };
 
+export type CmsContentRow = {
+    body?: string;
+    created_at_unix_ms?: number;
+    id: string;
+    image_url?: string;
+    kind: string;
+    link_url?: string;
+    slug: string;
+    sort?: number;
+    status?: string;
+    tenant_id?: string;
+    title: string;
+    updated_at_unix_ms?: number;
+    version?: number;
+};
+
+export type CmsContentInput = {
+    body?: string;
+    image_url?: string;
+    kind: string;
+    link_url?: string;
+    slug: string;
+    sort?: number;
+    title: string;
+};
+
 export type ContactsRow = {
     customer_id: string;
     deleted?: boolean;
@@ -176,6 +223,47 @@ export type CustomersInput = {
     owner_id?: string;
     status?: string;
     version?: number;
+};
+
+export type DistributionPlanRow = {
+    buyer_id?: string;
+    commission_bps?: number;
+    created_at?: string;
+    id: string;
+    idempotency_key: string;
+    order_id: string;
+    tenant_id?: string;
+    total_cents: number;
+};
+
+export type DistributionPlanInput = {
+    buyer_id?: string;
+    commission_bps?: number;
+    idempotency_key: string;
+    order_id: string;
+    total_cents: number;
+};
+
+export type MallOrderRow = {
+    buyer_id: string;
+    checkout_no: string;
+    created_at_unix_ms?: number;
+    fulfillment_status?: string;
+    id: string;
+    merchant_id: string;
+    order_no: string;
+    paid_cents?: number;
+    payable_cents?: number;
+    payment_status?: string;
+    refunded_cents?: number;
+    status?: string;
+    tenant_id?: string;
+    total_cents?: number;
+    version?: number;
+};
+
+export type MallOrderInput = {
+    // no writable fields
 };
 
 export type MessagingCampaignsRow = {
@@ -618,6 +706,14 @@ export type ResourceTypeMap = {
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
+  "affiliate.settlement": {
+    id: "affiliate.settlement";
+    row: AffiliateSettlementRow;
+    input: AffiliateSettlementInput;
+    fields: "commission_bps" | "created_at" | "id" | "order_id" | "rule_code" | "tenant_id" | "total_cents";
+    actions: "create" | "delete";
+    componentKeys: "biz.affiliate";
+  };
   "ai_budget_policy": {
     id: "ai_budget_policy";
     row: AiBudgetPolicyRow;
@@ -682,6 +778,14 @@ export type ResourceTypeMap = {
     actions: "list" | "read";
     componentKeys: never;
   };
+  "cms.content": {
+    id: "cms.content";
+    row: CmsContentRow;
+    input: CmsContentInput;
+    fields: "body" | "created_at_unix_ms" | "id" | "image_url" | "kind" | "link_url" | "slug" | "sort" | "status" | "tenant_id" | "title" | "updated_at_unix_ms" | "version";
+    actions: "create" | "delete" | "update";
+    componentKeys: "content.cms";
+  };
   "contacts": {
     id: "contacts";
     row: ContactsRow;
@@ -697,6 +801,22 @@ export type ResourceTypeMap = {
     fields: "deleted" | "dept_id" | "id" | "industry" | "name" | "owner_id" | "status" | "tenant_id" | "version";
     actions: "create" | "delete" | "update";
     componentKeys: never;
+  };
+  "distribution.plan": {
+    id: "distribution.plan";
+    row: DistributionPlanRow;
+    input: DistributionPlanInput;
+    fields: "buyer_id" | "commission_bps" | "created_at" | "id" | "idempotency_key" | "order_id" | "tenant_id" | "total_cents";
+    actions: "create" | "delete";
+    componentKeys: "biz.distribution";
+  };
+  "mall.order": {
+    id: "mall.order";
+    row: MallOrderRow;
+    input: MallOrderInput;
+    fields: "buyer_id" | "checkout_no" | "created_at_unix_ms" | "fulfillment_status" | "id" | "merchant_id" | "order_no" | "paid_cents" | "payable_cents" | "payment_status" | "refunded_cents" | "status" | "tenant_id" | "total_cents" | "version";
+    actions: "cancel" | "deliver" | "pay" | "refund" | "ship";
+    componentKeys: "biz.mall";
   };
   "messaging.campaigns": {
     id: "messaging.campaigns";
@@ -878,6 +998,7 @@ export type ResourceTypeMap = {
 
 export const RESOURCES = {
   "activities": {"id":"activities","accessPermission":"activities.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","due_at","id","kind","opportunity_id","owner_id","subject","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "affiliate.settlement": {"id":"affiliate.settlement","accessPermission":"affiliate.settlement.access","ownerId":"forge.module.affiliate","fields":["commission_bps","created_at","id","order_id","rule_code","tenant_id","total_cents"],"actions":["create","delete"],"componentKeys":["biz.affiliate"]} as const,
   "ai_budget_policy": {"id":"ai_budget_policy","accessPermission":"ai.budget.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","update"],"componentKeys":[]} as const,
   "ai_connection": {"id":"ai_connection","accessPermission":"ai.connection.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","test","update"],"componentKeys":[]} as const,
   "ai_invocation": {"id":"ai_invocation","accessPermission":"ai.invocation.read","ownerId":"forge.module.ai","fields":[],"actions":["list","read"],"componentKeys":[]} as const,
@@ -886,8 +1007,11 @@ export const RESOURCES = {
   "ai_rate_limit_policy": {"id":"ai_rate_limit_policy","accessPermission":"ai.rate_limit.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","update"],"componentKeys":[]} as const,
   "ai_route": {"id":"ai_route","accessPermission":"ai.route.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","resolve","update"],"componentKeys":[]} as const,
   "ai_usage": {"id":"ai_usage","accessPermission":"ai.usage.read","ownerId":"forge.module.ai","fields":[],"actions":["list","read"],"componentKeys":[]} as const,
+  "cms.content": {"id":"cms.content","accessPermission":"cms.access","ownerId":"forge.module.cms","fields":["body","created_at_unix_ms","id","image_url","kind","link_url","slug","sort","status","tenant_id","title","updated_at_unix_ms","version"],"actions":["create","delete","update"],"componentKeys":["content.cms"]} as const,
   "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "distribution.plan": {"id":"distribution.plan","accessPermission":"distribution.plan.access","ownerId":"forge.module.distribution","fields":["buyer_id","commission_bps","created_at","id","idempotency_key","order_id","tenant_id","total_cents"],"actions":["create","delete"],"componentKeys":["biz.distribution"]} as const,
+  "mall.order": {"id":"mall.order","accessPermission":"mall.access","ownerId":"forge.module.mall","fields":["buyer_id","checkout_no","created_at_unix_ms","fulfillment_status","id","merchant_id","order_no","paid_cents","payable_cents","payment_status","refunded_cents","status","tenant_id","total_cents","version"],"actions":["cancel","deliver","pay","refund","ship"],"componentKeys":["biz.mall"]} as const,
   "messaging.campaigns": {"id":"messaging.campaigns","accessPermission":"messaging.campaign.read","ownerId":"forge.module.messaging","fields":["id","status","title"],"actions":[],"componentKeys":[]} as const,
   "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["address","attempts","campaign_id","channel","error","id","status","user_id"],"actions":[],"componentKeys":[]} as const,
   "messaging.inbox": {"id":"messaging.inbox","accessPermission":"messaging.inbox.read","ownerId":"forge.module.messaging","fields":["body","category","id","level","title"],"actions":[],"componentKeys":[]} as const,

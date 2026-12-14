@@ -14,6 +14,7 @@ import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/ui/AdminPage";
+import { TenantSelect } from "@/ui/TenantSelect";
 import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -644,7 +645,7 @@ export default function BudgetsPage() {
           setEditing(null);
         }}
         size={DIALOG_WIDTHS.formDrawer}
-        destroyOnHidden
+        forceRender
         extra={
           <Button
             type="primary"
@@ -689,7 +690,7 @@ export default function BudgetsPage() {
             </Form.Item>
             {tenantUi.showTenantControls ? (
               <Form.Item name="tenant_id" label={t("ai.tenantId")}>
-                <Input data-testid="budget-tenant-id" />
+                <TenantSelect testId="budget-tenant-id" />
               </Form.Item>
             ) : null}
             <Form.Item

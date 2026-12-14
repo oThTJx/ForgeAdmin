@@ -201,6 +201,8 @@ const INTERNAL_STORAGE_FIELDS = new Set([
   "deleted",
   "attrs",
   "perm_version",
+  // Tenant scope comes from the platform tenant switcher, never a free-text field.
+  "tenant_id",
 ]);
 
 export function isEditorType(value: string): value is EditorType {

@@ -1426,8 +1426,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--fa-space-2);
-  color: var(--fa-menu-text);
+  /* Header sits on the light canvas; the sider token is too low-contrast here. */
+  color: var(--fa-text-2);
   height: var(--fa-control-h-md);
+}
+
+.fa-header-action:hover {
+  color: var(--fa-text-1);
 }
 
 .fa-command-trigger {

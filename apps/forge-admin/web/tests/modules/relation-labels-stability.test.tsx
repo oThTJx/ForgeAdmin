@@ -43,10 +43,12 @@ describe("useRelationLabels stability", () => {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
     const resource = makeResource(3);
+    const rows = [{ rel0: "a", rel1: "b", rel2: "a" }];
 
-    const { result, rerender } = renderHook(() => useRelationLabels(resource), {
-      wrapper,
-    });
+    const { result, rerender } = renderHook(
+      () => useRelationLabels(resource, rows),
+      { wrapper },
+    );
 
     // Wait for queries to settle.
     await vi.waitFor(() => {

@@ -49,6 +49,10 @@ scope, payment or storage filter. Invalid values fail closed as `tenant_invalid`
 (`400` on request input, `403` on session/admin input). This keeps `run/{tenant}/…`
 object-key prefixes and per-tenant budgets from being rewritten by a stored value.
 
+Tenant **creation** does not ask operators for an id: `POST /admin/tenants` generates
+a `t-<10 hex>` identifier when `id` is omitted, and the Admin UI never exposes an id
+field. Tooling may still pass an explicit id (same shape rules) for automation.
+
 Capability invocation reads the same `tenant` attr as Admin (not a parallel `forge.tenant_id`).
 Model tool arguments that name `tenant` / `tenant_id` are stripped before invoke.
 

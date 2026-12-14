@@ -2,14 +2,14 @@
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
 use crate::catalog::{TenantRecord, TenantStatus};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::{permissions_grant, validate_tenant_id, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
@@ -44,10 +44,25 @@ pub(super) async fn list_tenants(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
     State(users): State<SharedUsers>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.access")?;
     require_console_admin(&user)?;
-    let tenants = catalog.list_tenants().await.map_err(WebError::Internal)?;
+    let keyword = params
+        .get("q")
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty());
+    let mut tenants = catalog.list_tenants().await.map_err(WebError::Internal)?;
+    if let Some(keyword) = keyword.as_deref() {
+        tenants.retain(|tenant| {
+            tenant.name.to_lowercase().contains(keyword)
+                || tenant.id.contains(keyword)
+                || tenant
+                    .description
+                    .as_deref()
+                    .is_some_and(|value| value.to_lowercase().contains(keyword))
+        });
+    }
     let mut user_counts: HashMap<String, u64> = HashMap::new();
     for account in users.list().await.map_err(WebError::from)? {
         if let Some(tenant) = account.attrs.get("tenant") {
@@ -78,7 +93,17 @@ pub(super) async fn list_tenants(
         })
         .collect();
     let total = data.len() as u64;
-    Ok(Json(json!({ "data": data, "total": total })))
+    let page = forge_admin_runtime::parse_page_request(&params, 20, 100)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let start = page.offset() as usize;
+    let data: Vec<Value> = data
+        .into_iter()
+        .skip(start)
+        .take(page.page_size as usize)
+        .collect();
+    Ok(Json(
+        json!({ "data": data, "total": total, "page": page.page, "pageSize": page.page_size }),
+    ))
 }
 
 pub(super) async fn create_tenant(
@@ -89,11 +114,29 @@ pub(super) async fn create_tenant(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.create")?;
     require_console_admin(&user)?;
-    tenant.id = validate_tenant_id(tenant.id.trim())
-        .map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
+    if tenant.id.trim().is_empty() {
+        for _ in 0..5 {
+            let candidate = format!("t-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+            if catalog
+                .get_tenant(candidate.clone())
+                .await
+                .map_err(WebError::Internal)?
+                .is_none()
+            {
+                tenant.id = candidate;
+                break;
+            }
+        }
+        if tenant.id.trim().is_empty() {
+            return Err(WebError::Internal("tenant id generation failed".into()));
+        }
+    } else {
+        tenant.id = validate_tenant_id(&tenant.id)
+            .map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
+    }
     if catalog
         .get_tenant(tenant.id.clone())
         .await
@@ -313,10 +356,45 @@ mod tests {
         .unwrap();
         assert_eq!(created.0["data"]["id"], "tenant-c");
 
-        let listed = list_tenants(admin(), State(catalog.clone()), State(users.clone()))
-            .await
-            .unwrap();
+        let listed = list_tenants(
+            admin(),
+            State(catalog.clone()),
+            State(users.clone()),
+            Query(BTreeMap::new()),
+        )
+        .await
+        .unwrap();
         assert_eq!(listed.0["total"], 1);
+
+        let created_auto = create_tenant(
+            admin(),
+            State(catalog.clone()),
+            State(audit.clone()),
+            Json(TenantRecord {
+                id: String::new(),
+                name: "Auto Tenant".into(),
+                status: TenantStatus::Active,
+                description: None,
+                created_at: 0,
+                updated_at: 0,
+            }),
+        )
+        .await
+        .unwrap();
+        let auto_id = created_auto.0["data"]["id"].as_str().unwrap().to_string();
+        assert!(auto_id.starts_with("t-"), "{auto_id}");
+        forge_kernel::core::validate_tenant_id(&auto_id).expect("generated tenant id is valid");
+
+        let filtered = list_tenants(
+            admin(),
+            State(catalog.clone()),
+            State(users.clone()),
+            Query(BTreeMap::from([("q".to_string(), "auto".to_string())])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(filtered.0["total"], 1);
+        assert_eq!(filtered.0["data"][0]["id"].as_str().unwrap(), auto_id);
 
         let mut disabled = tenant("tenant-c");
         disabled.status = TenantStatus::Disabled;

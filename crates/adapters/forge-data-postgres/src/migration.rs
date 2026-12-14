@@ -13,8 +13,8 @@ use tokio::sync::Mutex;
 
 /// Split migration SQL on semicolons for `sqlx::query` (avoids `raw_sql` + tx HRTB).
 ///
-/// Respects single-quoted strings and PostgreSQL dollar-quotes (`$$` / `$tag$`) so
-/// `DO $$ ...; ... $$;` bodies are not cut on internal semicolons.
+/// Respects single-quoted strings, `--` line comments, `/* */` block comments and
+/// PostgreSQL dollar-quotes (`$$` / `$tag$`) so semicolons inside those are not cut.
 fn split_sql_statements(sql: &str) -> Vec<&str> {
     let bytes = sql.as_bytes();
     let mut out = Vec::new();
@@ -35,6 +35,18 @@ fn split_sql_statements(sql: &str) -> Vec<&str> {
                     }
                     i += 1;
                 }
+            }
+            b'-' if i + 1 < bytes.len() && bytes[i + 1] == b'-' => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
             }
             b'$' => {
                 let tag_start = i;
@@ -383,5 +395,22 @@ ALTER TABLE t ADD COLUMN IF NOT EXISTS x TEXT;
         assert!(parts[0].starts_with("DO $$"), "{parts:?}");
         assert!(parts[0].contains("PERFORM 1;"), "{parts:?}");
         assert!(parts[1].starts_with("ALTER TABLE"), "{parts:?}");
+    }
+
+    #[test]
+    fn ignores_semicolons_inside_comments() {
+        let sql = r#"
+CREATE INDEX a ON t (x);
+-- One index per tenant; a row may appear in many tenants.
+CREATE UNIQUE INDEX b ON t (y)
+    WHERE (y IS NOT NULL);
+/* Block; comment; with semicolons. */
+CREATE INDEX c ON t (z);
+"#;
+        let parts = split_sql_statements(sql);
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert_eq!(parts[0], "CREATE INDEX a ON t (x)");
+        assert!(parts[1].contains("CREATE UNIQUE INDEX b"), "{parts:?}");
+        assert!(parts[2].ends_with("CREATE INDEX c ON t (z)"), "{parts:?}");
     }
 }

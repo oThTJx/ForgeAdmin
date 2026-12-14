@@ -3,6 +3,9 @@ import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
 import { type SessionRow } from "@/core/platform/types";
 import { hasPermission } from "@/core/resources/resource-registry";
+import { adminQueryKeys } from "@/core/query/keys";
+import { USER_SELECT_EDITOR } from "@/core/crud/presets";
+import { useAsyncLabels } from "@/core/crud/use-async-labels";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,12 +23,16 @@ export default function SessionsPage() {
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
   const resource = useAsyncResource(
-    ["sessions"],
+    adminQueryKeys.sessions.list(),
     useCallback(() => adminApi.sessions(), []),
     { data: [] as SessionRow[] },
     { onError: (text) => message.error(text) },
   );
   const rows = resource.data.data ?? [];
+  const userLabels = useAsyncLabels(
+    USER_SELECT_EDITOR,
+    rows.map((row) => row.user_id),
+  );
   const hasRows = rows.length > 0;
 
   const kick = async (id: string) => {
@@ -73,7 +80,12 @@ export default function SessionsPage() {
                 </Tooltip>
               ),
             },
-            { title: t("sessions.user"), dataIndex: "user_id", ellipsis: true },
+            {
+              title: t("sessions.user"),
+              dataIndex: "user_id",
+              ellipsis: true,
+              render: (value?: string) => (value ? userLabels.get(value) ?? value : "-"),
+            },
             {
               title: t("sessions.entry"),
               dataIndex: "entry_id",

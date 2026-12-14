@@ -20,6 +20,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type {
@@ -28,7 +29,7 @@ import type {
   MallMerchantInput,
   MallSettlement,
 } from "@/core/http/mall-api";
-import { can, money, statusColor } from "./shared";
+import { can, money, statusColor, mallStatusLabel, mallStatusOptions } from "./shared";
 
 export function MerchantsTab() {
   const { t } = useTranslation();
@@ -98,7 +99,7 @@ export function MerchantsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.commissionBps"),
@@ -190,7 +191,7 @@ export function MerchantsTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.createdAt"),
@@ -221,7 +222,7 @@ export function MerchantsTab() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Card
+      <Card className="fa-card"
         title={singleMode ? t("mall.defaultMerchant") : t("mall.merchants")}
         extra={
           canWrite && !singleMode ? (
@@ -259,7 +260,7 @@ export function MerchantsTab() {
         />
       </Card>
 
-      <Card title={t("mall.settlements")}>
+      <Card className="fa-card" title={t("mall.settlements")}>
         <Table<MallSettlement>
           rowKey="id"
           loading={settlementsQuery.isLoading}
@@ -286,7 +287,7 @@ export function MerchantsTab() {
             });
           })
         }
-        destroyOnHidden
+        forceRender
       >
         <Form<MallMerchantInput> form={merchantForm} layout="vertical">
           <Form.Item name="id" hidden>
@@ -297,10 +298,7 @@ export function MerchantsTab() {
           </Form.Item>
           <Form.Item name="status" label={t("mall.status")}>
             <Select
-              options={["active", "suspended", "closed"].map((value) => ({
-                value,
-                label: value,
-              }))}
+              options={mallStatusOptions(t, ["active", "suspended", "closed"])}
             />
           </Form.Item>
           <Form.Item name="commission_bps" label={t("mall.commissionBps")}>
@@ -337,7 +335,7 @@ export function MerchantsTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={settleForm} layout="vertical">
           <Form.Item
@@ -359,7 +357,7 @@ export function MerchantsTab() {
 
       <Drawer
         open={balanceId != null}
-        width={720}
+        size={DIALOG_WIDTHS.tableDrawer}
         title={t("mall.balance")}
         onClose={() => setBalanceId(null)}
       >

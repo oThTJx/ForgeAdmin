@@ -1,4 +1,5 @@
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { adminQueryKeys } from "@/core/query/keys";
 import { dictItemsResource, dictTypesResource } from "@/core/resources/resource-registry";
 import { SettingOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Listy, Spin, Typography } from "antd";
@@ -23,11 +24,13 @@ export default function DictsPage() {
   const [manageOpen, setManageOpen] = useState(false);
 
   const resource = useAsyncResource(
-    ["dicts", "list"],
+    adminQueryKeys.dicts.list(),
     useCallback(
       () =>
         client
-          .get<{ data: DictTypeRow[] }>("/admin/dict-types?pagination[page]=1&pagination[pageSize]=200")
+          .get<{ data: DictTypeRow[] }>(
+            `${dictTypesResource.listPath}?pagination[page]=1&pagination[pageSize]=200`,
+          )
           .then((body) => body.data ?? []),
       [],
     ),

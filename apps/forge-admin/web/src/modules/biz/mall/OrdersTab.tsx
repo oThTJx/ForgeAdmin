@@ -23,6 +23,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { mallApi } from "@/runtime/forge-client";
 import type {
@@ -32,7 +33,7 @@ import type {
   MallRefund,
   MallShipment,
 } from "@/core/http/mall-api";
-import { can, centsToYuan, money, statusColor, yuanToCents } from "./shared";
+import { can, centsToYuan, money, statusColor, yuanToCents, mallStatusLabel, mallStatusOptions } from "./shared";
 
 export function OrdersTab() {
   const { t } = useTranslation();
@@ -163,17 +164,17 @@ export function OrdersTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.paymentStatus"),
       dataIndex: "payment_status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.fulfillmentStatus"),
       dataIndex: "fulfillment_status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.payable"),
@@ -259,7 +260,7 @@ export function OrdersTab() {
     {
       title: t("mall.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{mallStatusLabel(t, value)}</Tag>,
     },
     {
       title: t("mall.createdAt"),
@@ -277,19 +278,19 @@ export function OrdersTab() {
     ["paid", "shipped", "completed"].includes(detail?.status ?? "");
 
   return (
-    <Card title={t("mall.orders")}>
+    <Card className="fa-card" title={t("mall.orders")}>
       <Space wrap style={{ marginBottom: 16 }}>
         <Select
           allowClear
           placeholder={t("mall.status")}
           style={{ width: 170 }}
-          options={[
+          options={mallStatusOptions(t, [
             "pending_payment",
             "paid",
             "shipped",
             "completed",
             "cancelled",
-          ].map((value) => ({ value, label: value }))}
+          ])}
           onChange={(status) => {
             setPage(1);
             setFilters((prev) => ({ ...prev, status: status ?? "" }));
@@ -348,7 +349,7 @@ export function OrdersTab() {
 
       <Drawer
         open={selectedId != null}
-        width={920}
+        size={DIALOG_WIDTHS.detailDrawer}
         title={detail?.order_no ?? t("mall.orderDetail")}
         onClose={() => setSelectedId(null)}
         extra={
@@ -539,7 +540,7 @@ export function OrdersTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={payForm} layout="vertical">
           <Form.Item name="provider" label={t("mall.provider")} rules={[{ required: true }]}>
@@ -563,7 +564,7 @@ export function OrdersTab() {
         confirmLoading={ship.isPending}
         onCancel={() => setShipOpen(false)}
         onOk={() => void shipForm.validateFields().then((values) => ship.mutate(values))}
-        destroyOnHidden
+        forceRender
       >
         <Form form={shipForm} layout="vertical">
           <Form.Item name="carrier" label={t("mall.carrier")} rules={[{ required: true }]}>
@@ -594,7 +595,7 @@ export function OrdersTab() {
             }),
           )
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={refundForm} layout="vertical">
           <Form.Item name="order_item_id" label={t("mall.item")}>

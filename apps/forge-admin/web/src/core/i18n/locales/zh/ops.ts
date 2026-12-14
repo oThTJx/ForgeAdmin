@@ -143,7 +143,7 @@ const ops = {
     markedUnread: "已标为未读",
     assign: "指派",
     assignTitle: "指派给用户",
-    assignUserId: "目标用户 ID",
+    assignUserId: "目标用户",
     assigned: "已指派",
     title: "标题",
     body: "内容",
@@ -236,8 +236,8 @@ const ops = {
     deleted: "已删除",
     detailTitle: "消息详情",
     openLink: "打开链接",
-    assignPlaceholder: "搜索用户名或输入用户 ID",
-    assignHint: "优先从列表选择用户；无查询权限时可直接输入用户 ID。",
+    assignPlaceholder: "搜索用户名",
+    assignHint: "从列表中选择要分配的用户。",
     statusFilter: "状态筛选",
     campaignSearch: "搜索标题或内容",
     campaignFilter: "按广播筛选",
@@ -280,8 +280,9 @@ const ops = {
     audienceUsersHint: "搜索并选择用户",
     audienceRolesHint: "选择一个或多个角色",
     audienceDeptsHint: "选择一个或多个部门",
-    audienceIdFallback: "当前账号无权查询列表，可直接粘贴 ID（逗号分隔）",
-    audienceIdPlaceholder: "粘贴 ID，逗号分隔",
+    audienceDenied: "无权限",
+    audienceDeniedHint:
+      "当前账号没有查看用户、角色或部门的权限，无法选择该受众；请选择其他受众或联系管理员授权。",
     audiencePick: "选择受众",
     audiencePickTitle: "选择受众",
     audienceSelected: "已选 {{count}} 项",
@@ -425,6 +426,10 @@ const ops = {
     decision: "决策",
     actor: "操作者",
     resource: "资源",
+    decisionValues: {
+      allow: "允许",
+      deny: "拒绝",
+    },
   },
 };
 

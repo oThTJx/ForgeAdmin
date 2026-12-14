@@ -55,5 +55,7 @@ including an optional publish window. Images are URLs (upload through storage).
 
 ## Enablement
 
-Cargo feature `module-cms` + a Profile/Bundle row for `forge.module.cms`.
-Regenerate Admin schema/active keys for the profile so `content.cms` activates.
+Enabled for the default Admin profile through `bundles/commerce.bundle.toml`
+(`module-cms` is a default server feature). Other profiles need the Cargo
+feature plus a Bundle row. Regenerate Admin schema/active keys for the profile
+so `content.cms` activates.

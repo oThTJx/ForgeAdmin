@@ -20,14 +20,16 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
 import { formatDateTime } from "@/core/platform/format";
+import { statusLabel, statusOptions } from "@/core/platform/status";
 import { adminQueryKeys } from "@/core/query/keys";
-import { distributionApi } from "@/runtime/forge-client";
+import { adminApi, distributionApi } from "@/runtime/forge-client";
 import type {
   CommissionRecord,
   DistributorAdminView,
   DistributionRuleInput,
   Withdrawal,
 } from "@/core/http/distribution-api";
+import { useMemberLabels, type MemberRow } from "@/core/crud/use-member-labels";
 import { AdminPage } from "@/ui/AdminPage";
 
 function can(permissions: readonly string[], code: string): boolean {
@@ -63,8 +65,10 @@ export default function DistributionPage() {
   const queryClient = useQueryClient();
   const permissions = useIdentity().data?.permissions ?? [];
   const canManage = can(permissions, "distribution.manage");
+  const canReadMembers = can(permissions, "member.read");
   const [tab, setTab] = useState("distributors");
   const [distributorQuery, setDistributorQuery] = useState("");
+  const [distributorMemberIds, setDistributorMemberIds] = useState<string[]>([]);
   const [withdrawalStatus, setWithdrawalStatus] = useState("");
   const [commissionStatus, setCommissionStatus] = useState("");
   const [ruleForm] = Form.useForm<DistributionRuleInput>();
@@ -76,8 +80,18 @@ export default function DistributionPage() {
     queryFn: distributionApi.rule,
   });
   const distributorsQuery = useQuery({
-    queryKey: adminQueryKeys.distribution.distributors({ q: distributorQuery }),
-    queryFn: () => distributionApi.distributors({ q: distributorQuery, pageSize: 100 }),
+    queryKey: adminQueryKeys.distribution.distributors({
+      q: distributorQuery,
+      memberIds: distributorMemberIds,
+    }),
+    queryFn: () =>
+      distributionApi.distributors({
+        q: distributorQuery || undefined,
+        member_ids: distributorMemberIds.length
+          ? distributorMemberIds.join(",")
+          : undefined,
+        pageSize: 100,
+      }),
   });
   const commissionsQuery = useQuery({
     queryKey: adminQueryKeys.distribution.commissions({ status: commissionStatus }),
@@ -99,6 +113,35 @@ export default function DistributionPage() {
   const commissions = commissionsQuery.data?.data ?? [];
   const withdrawals = withdrawalsQuery.data?.data ?? [];
   const rule = ruleQuery.data?.data;
+
+  const memberLabels = useMemberLabels([
+    ...distributors.flatMap((row) => [
+      row.distributor.member_id,
+      row.distributor.inviter_id,
+    ]),
+    ...commissions.flatMap((row) => [row.receiver_id, row.buyer_id]),
+    ...withdrawals.map((row) => row.member_id),
+  ]);
+  const memberLabel = (id?: string | null) => (id ? memberLabels.get(id) ?? id : "-");
+
+  const [searching, setSearching] = useState(false);
+  const searchDistributors = async (keyword: string) => {
+    const term = keyword.trim();
+    let ids: string[] = [];
+    if (term && canReadMembers) {
+      setSearching(true);
+      try {
+        const res = await adminApi.members.list<MemberRow>({ q: term, pageSize: 20 });
+        ids = (res.data ?? []).map((member) => member.id);
+      } catch {
+        // Fall back to the invite-code / member-id search.
+      } finally {
+        setSearching(false);
+      }
+    }
+    setDistributorQuery(term);
+    setDistributorMemberIds(ids);
+  };
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: adminQueryKeys.distribution.all() });
@@ -137,9 +180,17 @@ export default function DistributionPage() {
   });
 
   const distributorColumns: ColumnsType<DistributorAdminView> = [
-    { title: t("distribution.member"), dataIndex: ["distributor", "member_id"] },
+    {
+      title: t("distribution.member"),
+      key: "member",
+      render: (_, row) => memberLabel(row.distributor.member_id),
+    },
     { title: t("distribution.inviteCode"), dataIndex: ["distributor", "invite_code"] },
-    { title: t("distribution.inviter"), dataIndex: ["distributor", "inviter_id"], render: (v) => v || "-" },
+    {
+      title: t("distribution.inviter"),
+      key: "inviter",
+      render: (_, row) => memberLabel(row.distributor.inviter_id),
+    },
     { title: t("distribution.depth"), dataIndex: ["distributor", "depth"] },
     {
       title: t("distribution.available"),
@@ -164,8 +215,8 @@ export default function DistributionPage() {
   ];
 
   const commissionColumns: ColumnsType<CommissionRecord> = [
-    { title: t("distribution.receiver"), dataIndex: "receiver_id" },
-    { title: t("distribution.buyer"), dataIndex: "buyer_id" },
+    { title: t("distribution.receiver"), dataIndex: "receiver_id", render: (v) => memberLabel(v) },
+    { title: t("distribution.buyer"), dataIndex: "buyer_id", render: (v) => memberLabel(v) },
     { title: t("distribution.source"), key: "source", render: (_, row) => `${row.source_module}:${row.source_id}` },
     { title: t("distribution.tier"), dataIndex: "tier" },
     {
@@ -186,7 +237,7 @@ export default function DistributionPage() {
     {
       title: t("distribution.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{statusLabel(t, "distribution", value)}</Tag>,
     },
     {
       title: t("distribution.availableAt"),
@@ -196,7 +247,7 @@ export default function DistributionPage() {
   ];
 
   const withdrawalColumns: ColumnsType<Withdrawal> = [
-    { title: t("distribution.member"), dataIndex: "member_id" },
+    { title: t("distribution.member"), dataIndex: "member_id", render: (v) => memberLabel(v) },
     {
       title: t("distribution.amount"),
       dataIndex: "amount_cents",
@@ -217,7 +268,7 @@ export default function DistributionPage() {
     {
       title: t("distribution.status"),
       dataIndex: "status",
-      render: (value: string) => <Tag color={statusColor(value)}>{value}</Tag>,
+      render: (value: string) => <Tag color={statusColor(value)}>{statusLabel(t, "distribution", value)}</Tag>,
     },
     {
       title: t("distribution.actions"),
@@ -270,12 +321,13 @@ export default function DistributionPage() {
             key: "distributors",
             label: t("distribution.distributors"),
             children: (
-              <Card>
+              <Card className="fa-card">
                 <Input.Search
                   allowClear
+                  loading={searching}
                   placeholder={t("distribution.search")}
                   style={{ width: 240, marginBottom: 16 }}
-                  onSearch={setDistributorQuery}
+                  onSearch={(value) => void searchDistributors(value)}
                 />
                 <Table<DistributorAdminView>
                   rowKey={(row) => `${row.distributor.tenant_id}:${row.distributor.member_id}`}
@@ -291,15 +343,12 @@ export default function DistributionPage() {
             key: "commissions",
             label: t("distribution.commissions"),
             children: (
-              <Card>
+              <Card className="fa-card">
                 <Select
                   allowClear
                   placeholder={t("distribution.status")}
                   style={{ width: 160, marginBottom: 16 }}
-                  options={["frozen", "available", "cancelled"].map((value) => ({
-                    value,
-                    label: value,
-                  }))}
+                  options={statusOptions(t, "distribution", ["frozen", "available", "cancelled"])}
                   onChange={(value) => setCommissionStatus(value ?? "")}
                 />
                 <Table<CommissionRecord>
@@ -316,15 +365,12 @@ export default function DistributionPage() {
             key: "withdrawals",
             label: t("distribution.withdrawals"),
             children: (
-              <Card>
+              <Card className="fa-card">
                 <Select
                   allowClear
                   placeholder={t("distribution.status")}
                   style={{ width: 160, marginBottom: 16 }}
-                  options={["pending", "approved", "rejected", "paid"].map((value) => ({
-                    value,
-                    label: value,
-                  }))}
+                  options={statusOptions(t, "distribution", ["pending", "approved", "rejected", "paid"])}
                   onChange={(value) => setWithdrawalStatus(value ?? "")}
                 />
                 <Table<Withdrawal>
@@ -341,7 +387,7 @@ export default function DistributionPage() {
             key: "settings",
             label: t("distribution.settings"),
             children: (
-              <Card>
+              <Card className="fa-card">
                 {ruleQuery.isError ? (
                   <Alert type="error" showIcon title={String(ruleQuery.error)} />
                 ) : null}
@@ -411,7 +457,7 @@ export default function DistributionPage() {
             );
           })
         }
-        destroyOnHidden
+        forceRender
       >
         <Form form={payForm} layout="vertical">
           <Form.Item

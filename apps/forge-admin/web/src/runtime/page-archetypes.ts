@@ -45,6 +45,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "ops.runs": "table",
   "ops.assistant": "chat",
   "ops.kb": "table",
+  "ops.mcp": "table",
   "ops.messaging.inbox": "table",
   "ops.messaging.campaigns": "table",
   "ops.messaging.deliveries": "table",
@@ -52,6 +53,10 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "ops.messaging.templates": "table",
 
   "biz.orders": "table",
+  "biz.affiliate": "table",
+  "biz.distribution": "settings",
+  "biz.mall": "settings",
+  "content.cms": "settings",
   "biz.crm.customers": "table",
   "biz.crm.contacts": "table",
   "biz.crm.opportunities": "table",

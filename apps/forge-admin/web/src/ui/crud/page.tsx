@@ -66,7 +66,7 @@ import {
   CrudFormFields,
   CrudRecycleDrawer,
 } from "@/ui/crud/drawer";
-import { editorOptions } from "@/core/crud/fields";
+import { EditorField, editorOptions } from "@/core/crud/fields";
 import { renderCrudCell } from "@/core/crud/render-cell";
 import { buildCrudToolbarActions } from "@/core/crud/toolbar";
 import { useCrudList } from "@/core/crud/use-crud-list";
@@ -244,7 +244,6 @@ function CrudPage({
     const visible = new Set(listViews.visible);
     return columns.filter((column) => visible.has(column.key));
   }, [columns, listViews.visible]);
-  const relations = useRelationLabels(resource);
 
   const loadList = useCallback(
     async (input: ResourceListInput) => {
@@ -320,6 +319,7 @@ function CrudPage({
     invalidate,
     refetch,
   } = list;
+  const relations = useRelationLabels(resource, listRows);
   const listPage = { current: listCurrentPage, pageSize: listPageSize };
   const listReady = !listPending;
   const listSetFilters = listViews.setFilters;
@@ -898,6 +898,13 @@ function CrudPage({
                 <Input allowClear placeholder={t("common.searchPlaceholder")} />
               </Form.Item>
               {searchColumns.map((column) => {
+                if (column.editor?.type === "asyncSelect") {
+                  return (
+                    <Form.Item key={column.key} name={column.key} label={columnLabel(column, tr)}>
+                      <EditorField column={column} />
+                    </Form.Item>
+                  );
+                }
                 const options = editorOptions(column.editor);
                 if (options.length || column.format === "boolean") {
                   return (

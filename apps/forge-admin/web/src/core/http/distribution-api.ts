@@ -38,7 +38,6 @@ export type DistributionAccount = {
 export type DistributorAdminView = {
   distributor: Distributor;
   account: DistributionAccount;
-  inviter_name?: string | null;
 };
 
 export type CommissionRecord = {
@@ -96,7 +95,13 @@ export function createDistributionApi(client: AdminApiHttpClient) {
     rule: () => client.get<{ data: DistributionRule }>("/admin/distribution/rule"),
     saveRule: (body: DistributionRuleInput) =>
       client.post<{ data: DistributionRule }>("/admin/distribution/rule", body),
-    distributors: (params: { q?: string; status?: string; page?: number; pageSize?: number } = {}) =>
+    distributors: (params: {
+      q?: string;
+      status?: string;
+      member_ids?: string;
+      page?: number;
+      pageSize?: number;
+    } = {}) =>
       client.get<ListEnvelope<DistributorAdminView>>(
         `/admin/distribution/distributors${query(params)}`,
       ),

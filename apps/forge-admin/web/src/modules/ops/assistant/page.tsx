@@ -501,6 +501,7 @@ export default function AssistantPage() {
     }
   }, [conversationId, t]);
 
+  // query-boundary-exception: AI conversation history is a streaming/command surface.
   useEffect(() => {
     abortRef.current?.abort();
     setApproval(null);
@@ -515,6 +516,7 @@ export default function AssistantPage() {
     void refreshHistory();
   }, [refreshHistory]);
 
+  // query-boundary-exception: assistant feedback belongs to the AI conversation surface.
   useEffect(() => {
     if (!metaRunId) {
       setFeedbackRating(null);
@@ -657,6 +659,7 @@ export default function AssistantPage() {
     [message, push, queryClient, refreshHistory, t],
   );
 
+  // query-boundary-exception: resuming a durable AI run is a command/tool-event surface.
   useEffect(() => {
     if (!resumeRunRef.current || !activeRunId) return;
     resumeRunRef.current = false;
@@ -1004,7 +1007,7 @@ export default function AssistantPage() {
           onRename={onRename}
           onDelete={onDelete}
         />
-        <Card style={{ flex: 1 }}>
+        <Card className="fa-card" style={{ flex: 1 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 360 }}>
             <AssistantSurfaceState
               kind={surfaceKind}

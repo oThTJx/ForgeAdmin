@@ -144,7 +144,7 @@ const ops = {
     markedUnread: "Marked as unread",
     assign: "Assign",
     assignTitle: "Assign to user",
-    assignUserId: "Target user ID",
+    assignUserId: "Target user",
     assigned: "Assigned",
     title: "Title",
     body: "Body",
@@ -237,8 +237,8 @@ const ops = {
     deleted: "Deleted",
     detailTitle: "Message detail",
     openLink: "Open link",
-    assignPlaceholder: "Search username or paste a user ID",
-    assignHint: "Pick a user from the list, or paste an ID when list access is denied.",
+    assignPlaceholder: "Search username",
+    assignHint: "Pick a user from the list.",
     statusFilter: "Filter by status",
     campaignSearch: "Search title or body",
     campaignFilter: "Filter by campaign",
@@ -281,8 +281,9 @@ const ops = {
     audienceUsersHint: "Search and select users",
     audienceRolesHint: "Select one or more roles",
     audienceDeptsHint: "Select one or more departments",
-    audienceIdFallback: "This account cannot list options; paste IDs instead (comma separated)",
-    audienceIdPlaceholder: "Paste IDs, comma separated",
+    audienceDenied: "No permission",
+    audienceDeniedHint:
+      "This account cannot list users, roles or departments, so this audience cannot be selected. Choose another audience or ask an administrator for access.",
     audiencePick: "Choose audience",
     audiencePickTitle: "Choose audience",
     audienceSelected: "{{count}} selected",
@@ -427,6 +428,10 @@ const ops = {
     decision: "Decision",
     actor: "Actor",
     resource: "Resource",
+    decisionValues: {
+      allow: "Allowed",
+      deny: "Denied",
+    },
   },
 };
 
