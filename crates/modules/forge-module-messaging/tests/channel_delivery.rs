@@ -4,7 +4,7 @@ mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
+    DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
     FailEmailTransport, MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
     MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
 };
@@ -355,3 +355,5 @@ async fn smtp_failure_never_marks_sent() {
         rows[0].status
     );
 }
+
+use forge_module_messaging::*;

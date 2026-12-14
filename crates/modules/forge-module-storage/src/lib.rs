@@ -36,8 +36,8 @@ pub use routes::{
 };
 pub use store::{
     sha256_hex, CompleteOutcome, FileFuture, FileListQuery, FilePage, FileRecord, FileResult,
-    FileStore, FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadDelivery,
-    UploadIntentPhase,
+    FileStore, FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, StoredFiles,
+    UploadDelivery, UploadIntentPhase, UploadIntents,
 };
 
 #[cfg(feature = "postgres")]

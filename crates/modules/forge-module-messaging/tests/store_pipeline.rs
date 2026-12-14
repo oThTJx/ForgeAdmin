@@ -1,4 +1,4 @@
-use forge_module_messaging::{CampaignStore, DeliveryRecord, MemoryCampaignStore};
+use forge_module_messaging::{DeliveryRecord, MemoryCampaignStore};
 
 fn pending(id: &str) -> DeliveryRecord {
     DeliveryRecord {
@@ -79,3 +79,5 @@ async fn claim_retryable_resets_uncertain_attempts() {
     assert_eq!(row.attempts, 0);
     assert!(row.error_class.is_none());
 }
+
+use forge_module_messaging::*;

@@ -56,9 +56,11 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use catalog::{
-    CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
-    LoginLogRecord, MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuWrite, ParamRecord,
-    RoleRecord, UserProfileExtra,
+    CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore, DeptRecord, DeptStore,
+    DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord, LoginLogStore,
+    MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ParamRecord,
+    RoleRecord, RoleStore, TenantRecord, TenantStatus, TenantStore, UserProfileExtra,
+    UserProfileStore,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{

@@ -6,7 +6,7 @@ use forge_module_payment::{
     MemoryPaymentRateLimiter, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
     PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
     PaymentMethodRuntime, PaymentRateLimits, PaymentRefundRecord, PaymentRuntime,
-    PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
+    PaymentRuntimeSnapshot, PaymentWebhookService,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentAttemptId,
@@ -875,3 +875,5 @@ async fn callback_is_rate_limited_by_binding() {
     assert_eq!(err.code(), "PAYMENT_RATE_LIMITED");
     let _ = store;
 }
+
+use forge_module_payment::*;

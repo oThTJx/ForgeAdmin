@@ -13,7 +13,7 @@ use forge_contracts::storage::{
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig,
+    FileRecord, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig,
     StorageState,
 };
 use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
@@ -1091,3 +1091,5 @@ async fn list_with_huge_page_number_is_ok() {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+use forge_module_storage::*;

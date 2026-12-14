@@ -10,7 +10,7 @@ use forge_auth::{
 use forge_contracts::storage::{ObjectKey, ObjectStore};
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    FileStore, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
+    MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
 };
 use forge_storage::{sign_upload_token, LocalObjectStore, ObjectStoreRegistry};
 use futures_util::StreamExt;
@@ -249,3 +249,5 @@ async fn local_proxy_rejects_oversized_body_and_deletes_partial_object() {
         Err(forge_contracts::storage::ObjectStoreError::NotFound(_))
     ));
 }
+
+use forge_module_storage::*;

@@ -4,7 +4,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod aftersale;
 pub mod memory;
+pub mod ordering;
 #[cfg(feature = "postgres")]
 pub mod pg;
 pub mod service;
@@ -913,130 +915,42 @@ pub struct RefundDecision {
     pub note: Option<String>,
 }
 
+/// 商家与默认初始化。
 #[async_trait]
-pub trait CommerceStore: Send + Sync {
+pub trait MerchantStore: Send + Sync {
     async fn ensure_defaults(&self) -> CommerceResult<()>;
 
     async fn list_merchants(&self) -> CommerceResult<Vec<Merchant>>;
-    async fn get_merchant(&self, id: &str) -> CommerceResult<Option<Merchant>>;
-    async fn upsert_merchant(&self, merchant: Merchant) -> CommerceResult<Merchant>;
 
+    async fn get_merchant(&self, id: &str) -> CommerceResult<Option<Merchant>>;
+
+    async fn upsert_merchant(&self, merchant: Merchant) -> CommerceResult<Merchant>;
+}
+
+/// 类目、品牌、运费、商品、库存。
+#[async_trait]
+pub trait CatalogStore: Send + Sync {
     async fn list_categories(&self) -> CommerceResult<Vec<Category>>;
+
     async fn upsert_category(&self, category: Category) -> CommerceResult<Category>;
 
-    async fn list_group_activities(&self) -> CommerceResult<Vec<GroupActivity>>;
-    async fn upsert_group_activity(&self, activity: GroupActivity)
-        -> CommerceResult<GroupActivity>;
-    async fn start_group(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-        activity_id: &str,
-    ) -> CommerceResult<GroupRecordView>;
-    async fn join_group(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-        record_id: &str,
-    ) -> CommerceResult<GroupRecordView>;
-    async fn group_record(&self, record_id: &str) -> CommerceResult<GroupRecordView>;
-    async fn list_group_records(
-        &self,
-        tenant_id: Option<&str>,
-        member_id: Option<&str>,
-    ) -> CommerceResult<Vec<GroupRecordView>>;
-    async fn claim_group_order(
-        &self,
-        record_id: &str,
-        member_id: &str,
-        order_id: &str,
-    ) -> CommerceResult<GroupRecordView>;
-
-    async fn list_bargain_activities(&self) -> CommerceResult<Vec<BargainActivity>>;
-    async fn upsert_bargain_activity(
-        &self,
-        activity: BargainActivity,
-    ) -> CommerceResult<BargainActivity>;
-    async fn start_bargain(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-        activity_id: &str,
-    ) -> CommerceResult<BargainRecordView>;
-    async fn help_bargain(
-        &self,
-        tenant_id: &str,
-        helper_member_id: &str,
-        record_id: &str,
-    ) -> CommerceResult<BargainRecordView>;
-    async fn bargain_record(&self, record_id: &str) -> CommerceResult<BargainRecordView>;
-    async fn list_bargain_records(
-        &self,
-        tenant_id: Option<&str>,
-        member_id: Option<&str>,
-    ) -> CommerceResult<Vec<BargainRecordView>>;
-    async fn claim_bargain_order(
-        &self,
-        record_id: &str,
-        member_id: &str,
-        order_id: &str,
-    ) -> CommerceResult<BargainRecordView>;
-
-    async fn list_points_activities(&self) -> CommerceResult<Vec<PointsActivity>>;
-    async fn upsert_points_activity(
-        &self,
-        activity: PointsActivity,
-    ) -> CommerceResult<PointsActivity>;
-    async fn redeem_points(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-        activity_id: &str,
-        checkout_no: &str,
-        address: Value,
-        remark: Option<String>,
-    ) -> CommerceResult<OrderView>;
-
-    async fn list_flash_sales(&self) -> CommerceResult<Vec<FlashSale>>;
-    async fn upsert_flash_sale(
-        &self,
-        sale: FlashSale,
-        items: Vec<FlashSaleItem>,
-    ) -> CommerceResult<FlashSale>;
-    async fn list_full_reductions(&self) -> CommerceResult<Vec<FullReduction>>;
-    async fn upsert_full_reduction(
-        &self,
-        reduction: FullReduction,
-    ) -> CommerceResult<FullReduction>;
-    async fn list_member_levels(&self) -> CommerceResult<Vec<MemberLevel>>;
-    async fn upsert_member_level(&self, level: MemberLevel) -> CommerceResult<MemberLevel>;
-    async fn member_account(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-    ) -> CommerceResult<MemberAccountView>;
-    async fn list_member_accounts(
-        &self,
-        tenant_id: Option<&str>,
-    ) -> CommerceResult<Vec<MemberAccountView>>;
-    async fn member_ledger(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-    ) -> CommerceResult<Vec<MemberLedgerEntry>>;
-    async fn sign_in(&self, tenant_id: &str, member_id: &str) -> CommerceResult<SigninResult>;
-
     async fn list_brands(&self) -> CommerceResult<Vec<Brand>>;
+
     async fn upsert_brand(&self, brand: Brand) -> CommerceResult<Brand>;
+
     async fn list_freight_templates(&self) -> CommerceResult<Vec<FreightTemplate>>;
+
     async fn upsert_freight_template(
         &self,
         template: FreightTemplate,
     ) -> CommerceResult<FreightTemplate>;
 
     async fn list_products(&self, filter: ProductFilter) -> CommerceResult<Vec<ProductView>>;
+
     async fn count_products(&self, filter: &ProductFilter) -> CommerceResult<u64>;
+
     async fn get_product(&self, id: &str) -> CommerceResult<Option<ProductView>>;
+
     async fn upsert_product(
         &self,
         product: Product,
@@ -1051,32 +965,40 @@ pub trait CommerceStore: Send + Sync {
         reason: &str,
         actor: &str,
     ) -> CommerceResult<Sku>;
+}
 
+/// 下单、支付、履约、取消、超时、物流。
+#[async_trait]
+pub trait OrderingStore: Send + Sync {
     async fn place_order(
         &self,
         request: CheckoutRequest,
         allowed_merchant: Option<&str>,
     ) -> CommerceResult<Vec<OrderView>>;
+
     async fn list_orders(&self, filter: OrderFilter) -> CommerceResult<Vec<OrderView>>;
+
     async fn count_orders(&self, filter: &OrderFilter) -> CommerceResult<u64>;
+
     async fn get_order(&self, id: &str) -> CommerceResult<Option<OrderView>>;
 
     async fn mark_paid(&self, paid: PaidOrder) -> CommerceResult<OrderView>;
+
     async fn ship_order(&self, ship: ShipOrder) -> CommerceResult<OrderView>;
+
     async fn deliver_order(&self, order_id: &str, actor: &str) -> CommerceResult<OrderView>;
+
     async fn cancel_order(
         &self,
         order_id: &str,
         actor: &str,
         note: Option<&str>,
     ) -> CommerceResult<OrderView>;
+
     async fn expire_pending_orders(&self, before_unix_ms: u64) -> CommerceResult<usize>;
 
-    async fn request_refund(&self, request: RefundRequest) -> CommerceResult<Refund>;
-    async fn decide_refund(&self, decision: RefundDecision) -> CommerceResult<Refund>;
-    async fn list_refunds(&self, status: Option<&str>) -> CommerceResult<Vec<Refund>>;
-
     async fn list_shipment_events(&self, order_id: &str) -> CommerceResult<Vec<ShipmentEvent>>;
+
     async fn append_shipment_event(
         &self,
         order_id: &str,
@@ -1085,55 +1007,16 @@ pub trait CommerceStore: Send + Sync {
         description: Option<&str>,
         occurred_at_unix_ms: u64,
     ) -> CommerceResult<ShipmentEvent>;
+}
 
-    async fn list_cart(&self, tenant_id: &str, buyer_id: &str)
-        -> CommerceResult<Vec<CartItemView>>;
-    async fn upsert_cart_item(
-        &self,
-        tenant_id: &str,
-        buyer_id: &str,
-        sku_id: &str,
-        quantity: i32,
-    ) -> CommerceResult<CartItemView>;
-    async fn set_cart_selected(
-        &self,
-        tenant_id: &str,
-        buyer_id: &str,
-        sku_id: &str,
-        selected: bool,
-    ) -> CommerceResult<()>;
-    async fn remove_cart_item(
-        &self,
-        tenant_id: &str,
-        buyer_id: &str,
-        sku_id: &str,
-    ) -> CommerceResult<()>;
-    async fn clear_selected_cart(&self, tenant_id: &str, buyer_id: &str) -> CommerceResult<()>;
+/// 退款与退货。
+#[async_trait]
+pub trait AftersaleStore: Send + Sync {
+    async fn request_refund(&self, request: RefundRequest) -> CommerceResult<Refund>;
 
-    async fn list_coupons(
-        &self,
-        tenant_id: Option<&str>,
-        include_global: bool,
-    ) -> CommerceResult<Vec<Coupon>>;
-    async fn upsert_coupon(&self, coupon: Coupon) -> CommerceResult<Coupon>;
-    async fn claim_coupon(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-        code: &str,
-    ) -> CommerceResult<CouponClaimView>;
-    async fn list_member_coupons(
-        &self,
-        tenant_id: &str,
-        member_id: &str,
-    ) -> CommerceResult<Vec<CouponClaimView>>;
+    async fn decide_refund(&self, decision: RefundDecision) -> CommerceResult<Refund>;
 
-    async fn sales_report(
-        &self,
-        tenant_id: Option<&str>,
-        from_unix_ms: u64,
-        to_unix_ms: u64,
-    ) -> CommerceResult<Vec<SalesReportRow>>;
+    async fn list_refunds(&self, status: Option<&str>) -> CommerceResult<Vec<Refund>>;
 
     async fn request_return(
         &self,
@@ -1143,12 +1026,14 @@ pub trait CommerceStore: Send + Sync {
         quantity: i32,
         reason: &str,
     ) -> CommerceResult<ReturnRequest>;
+
     async fn list_returns(
         &self,
         tenant_id: Option<&str>,
         member_id: Option<&str>,
         status: Option<&str>,
     ) -> CommerceResult<Vec<ReturnRequest>>;
+
     async fn decide_return(
         &self,
         return_id: &str,
@@ -1156,7 +1041,197 @@ pub trait CommerceStore: Send + Sync {
         note: Option<&str>,
         refund_id: Option<&str>,
     ) -> CommerceResult<ReturnRequest>;
+}
 
+/// 购物车。
+#[async_trait]
+pub trait CartStore: Send + Sync {
+    async fn list_cart(&self, tenant_id: &str, buyer_id: &str)
+        -> CommerceResult<Vec<CartItemView>>;
+
+    async fn upsert_cart_item(
+        &self,
+        tenant_id: &str,
+        buyer_id: &str,
+        sku_id: &str,
+        quantity: i32,
+    ) -> CommerceResult<CartItemView>;
+
+    async fn set_cart_selected(
+        &self,
+        tenant_id: &str,
+        buyer_id: &str,
+        sku_id: &str,
+        selected: bool,
+    ) -> CommerceResult<()>;
+
+    async fn remove_cart_item(
+        &self,
+        tenant_id: &str,
+        buyer_id: &str,
+        sku_id: &str,
+    ) -> CommerceResult<()>;
+
+    async fn clear_selected_cart(&self, tenant_id: &str, buyer_id: &str) -> CommerceResult<()>;
+}
+
+/// 团购、砍价、积分、秒杀、满减、优惠券。
+#[async_trait]
+pub trait MarketingStore: Send + Sync {
+    async fn list_group_activities(&self) -> CommerceResult<Vec<GroupActivity>>;
+
+    async fn upsert_group_activity(&self, activity: GroupActivity)
+        -> CommerceResult<GroupActivity>;
+
+    async fn start_group(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+        activity_id: &str,
+    ) -> CommerceResult<GroupRecordView>;
+
+    async fn join_group(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+        record_id: &str,
+    ) -> CommerceResult<GroupRecordView>;
+
+    async fn group_record(&self, record_id: &str) -> CommerceResult<GroupRecordView>;
+
+    async fn list_group_records(
+        &self,
+        tenant_id: Option<&str>,
+        member_id: Option<&str>,
+    ) -> CommerceResult<Vec<GroupRecordView>>;
+
+    async fn claim_group_order(
+        &self,
+        record_id: &str,
+        member_id: &str,
+        order_id: &str,
+    ) -> CommerceResult<GroupRecordView>;
+
+    async fn list_bargain_activities(&self) -> CommerceResult<Vec<BargainActivity>>;
+
+    async fn upsert_bargain_activity(
+        &self,
+        activity: BargainActivity,
+    ) -> CommerceResult<BargainActivity>;
+
+    async fn start_bargain(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+        activity_id: &str,
+    ) -> CommerceResult<BargainRecordView>;
+
+    async fn help_bargain(
+        &self,
+        tenant_id: &str,
+        helper_member_id: &str,
+        record_id: &str,
+    ) -> CommerceResult<BargainRecordView>;
+
+    async fn bargain_record(&self, record_id: &str) -> CommerceResult<BargainRecordView>;
+
+    async fn list_bargain_records(
+        &self,
+        tenant_id: Option<&str>,
+        member_id: Option<&str>,
+    ) -> CommerceResult<Vec<BargainRecordView>>;
+
+    async fn claim_bargain_order(
+        &self,
+        record_id: &str,
+        member_id: &str,
+        order_id: &str,
+    ) -> CommerceResult<BargainRecordView>;
+
+    async fn list_points_activities(&self) -> CommerceResult<Vec<PointsActivity>>;
+
+    async fn upsert_points_activity(
+        &self,
+        activity: PointsActivity,
+    ) -> CommerceResult<PointsActivity>;
+
+    async fn redeem_points(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+        activity_id: &str,
+        checkout_no: &str,
+        address: Value,
+        remark: Option<String>,
+    ) -> CommerceResult<OrderView>;
+
+    async fn list_flash_sales(&self) -> CommerceResult<Vec<FlashSale>>;
+
+    async fn upsert_flash_sale(
+        &self,
+        sale: FlashSale,
+        items: Vec<FlashSaleItem>,
+    ) -> CommerceResult<FlashSale>;
+
+    async fn list_full_reductions(&self) -> CommerceResult<Vec<FullReduction>>;
+
+    async fn upsert_full_reduction(
+        &self,
+        reduction: FullReduction,
+    ) -> CommerceResult<FullReduction>;
+
+    async fn list_coupons(
+        &self,
+        tenant_id: Option<&str>,
+        include_global: bool,
+    ) -> CommerceResult<Vec<Coupon>>;
+
+    async fn upsert_coupon(&self, coupon: Coupon) -> CommerceResult<Coupon>;
+
+    async fn claim_coupon(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+        code: &str,
+    ) -> CommerceResult<CouponClaimView>;
+
+    async fn list_member_coupons(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+    ) -> CommerceResult<Vec<CouponClaimView>>;
+}
+
+/// 会员等级、账户、流水、签到。
+#[async_trait]
+pub trait MembershipStore: Send + Sync {
+    async fn list_member_levels(&self) -> CommerceResult<Vec<MemberLevel>>;
+
+    async fn upsert_member_level(&self, level: MemberLevel) -> CommerceResult<MemberLevel>;
+
+    async fn member_account(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+    ) -> CommerceResult<MemberAccountView>;
+
+    async fn list_member_accounts(
+        &self,
+        tenant_id: Option<&str>,
+    ) -> CommerceResult<Vec<MemberAccountView>>;
+
+    async fn member_ledger(
+        &self,
+        tenant_id: &str,
+        member_id: &str,
+    ) -> CommerceResult<Vec<MemberLedgerEntry>>;
+
+    async fn sign_in(&self, tenant_id: &str, member_id: &str) -> CommerceResult<SigninResult>;
+}
+
+/// 评价。
+#[async_trait]
+pub trait ReviewStore: Send + Sync {
     async fn create_review(
         &self,
         tenant_id: &str,
@@ -1166,6 +1241,7 @@ pub trait CommerceStore: Send + Sync {
         content: &str,
         images: Vec<String>,
     ) -> CommerceResult<Review>;
+
     async fn list_reviews(
         &self,
         tenant_id: Option<&str>,
@@ -1174,12 +1250,24 @@ pub trait CommerceStore: Send + Sync {
         limit: i64,
         offset: i64,
     ) -> CommerceResult<Vec<Review>>;
+
     async fn moderate_review(
         &self,
         review_id: &str,
         status: &str,
         reply: Option<&str>,
     ) -> CommerceResult<Review>;
+}
+
+/// 结算、账本、报表、发票。
+#[async_trait]
+pub trait SettlementStore: Send + Sync {
+    async fn sales_report(
+        &self,
+        tenant_id: Option<&str>,
+        from_unix_ms: u64,
+        to_unix_ms: u64,
+    ) -> CommerceResult<Vec<SalesReportRow>>;
 
     async fn request_invoice(
         &self,
@@ -1191,12 +1279,14 @@ pub trait CommerceStore: Send + Sync {
         tax_no: Option<&str>,
         email: Option<&str>,
     ) -> CommerceResult<InvoiceRequest>;
+
     async fn list_invoices(
         &self,
         tenant_id: Option<&str>,
         member_id: Option<&str>,
         status: Option<&str>,
     ) -> CommerceResult<Vec<InvoiceRequest>>;
+
     async fn decide_invoice(
         &self,
         invoice_id: &str,
@@ -1210,11 +1300,13 @@ pub trait CommerceStore: Send + Sync {
         merchant_id: &str,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Vec<MerchantLedgerEntry>>;
+
     async fn merchant_balance(
         &self,
         merchant_id: &str,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Money>;
+
     async fn settle_merchant(
         &self,
         merchant_id: &str,
@@ -1223,9 +1315,26 @@ pub trait CommerceStore: Send + Sync {
         actor: &str,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Settlement>;
+
     async fn list_settlements(
         &self,
         merchant_id: Option<&str>,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Vec<Settlement>>;
+}
+
+/// 九个商城端口的聚合门面。
+///
+/// 路由与应用服务应依赖各自使用的最小端口；此聚合仅用于装配与过渡期调用点。
+pub trait CommerceStore:
+    MerchantStore
+    + CatalogStore
+    + OrderingStore
+    + AftersaleStore
+    + CartStore
+    + MarketingStore
+    + MembershipStore
+    + ReviewStore
+    + SettlementStore
+{
 }

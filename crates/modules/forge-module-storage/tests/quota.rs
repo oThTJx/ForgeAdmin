@@ -2,7 +2,7 @@
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, CompleteOutcome,
-    EffectiveUploadPolicy, FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore,
+    EffectiveUploadPolicy, FileRecord, MemoryFileStore, MemoryUploadPolicyStore,
     StorageConfig, StorageState, UploadDelivery, UploadIntentPhase,
 };
 use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
@@ -131,3 +131,5 @@ async fn completion_rejects_quota_overrun_atomically() {
     assert!(matches!(outcome, CompleteOutcome::QuotaExceeded { .. }));
     assert!(store.get("second".into()).await.unwrap().is_none());
 }
+
+use forge_module_storage::*;

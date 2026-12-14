@@ -9,7 +9,7 @@ use forge_module_payment::{
     payment_member_routes, payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter,
     MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentClock,
     PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime,
-    PaymentRateLimits, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore, PaymentWebhookService,
+    PaymentRateLimits, PaymentRuntime, PaymentRuntimeSnapshot, PaymentWebhookService,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot, PaymentAction,
@@ -446,3 +446,5 @@ async fn callback_route_returns_429_when_rate_limited() {
         .unwrap();
     assert_eq!(second.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
 }
+
+use forge_module_payment::*;

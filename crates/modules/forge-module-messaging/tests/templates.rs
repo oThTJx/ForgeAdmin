@@ -8,7 +8,7 @@ use std::sync::Arc;
 use forge_jobs::MemoryJobQueue;
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    campaign_email_payload, render_template, seed_templates, CampaignRecord, CampaignStore,
+    campaign_email_payload, render_template, seed_templates, CampaignRecord, 
     DeliveryListFilter, MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore,
     MemoryInboxStore, MemoryRecipientSnapshotStore, MemorySuppressionStore, MemoryTemplateStore,
     MessagingService, MessagingServiceDeps, RealtimeHub, StaticAudienceResolver, TemplateService,
@@ -181,3 +181,5 @@ async fn fanout_stores_rendered_payload() {
     assert!(!payload["email"]["text"].as_str().unwrap().is_empty());
     assert!(payload.get("token").is_none());
 }
+
+use forge_module_messaging::*;

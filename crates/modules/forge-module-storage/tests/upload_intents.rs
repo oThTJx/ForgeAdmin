@@ -7,8 +7,8 @@ mod support;
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
-    CompleteOutcome, EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, FileStore,
-    FileUploadIntent, MemoryFileStore, UploadIntentPhase,
+    CompleteOutcome, EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, 
+    FileUploadIntent, MemoryFileStore, StoredFiles, UploadIntentPhase, UploadIntents,
 };
 use image::{DynamicImage, ImageFormat};
 use std::io::Cursor;
@@ -546,8 +546,9 @@ mod http {
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
-        BoundaryDraft, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-        SharedStorage, StorageConfig, StorageState, UploadDelivery, UploadIntentPhase,
+        BoundaryDraft, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
+        SharedStorage, StorageConfig, StorageState, UploadDelivery,
+        UploadIntentPhase, UploadIntents,
     };
     use forge_storage::{sign_upload_token, ObjectStoreRegistry};
     use futures_util::StreamExt;
@@ -1132,3 +1133,4 @@ mod http {
         assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
     }
 }
+

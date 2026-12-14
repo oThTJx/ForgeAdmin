@@ -246,3 +246,4 @@ async fn deleting_resource_invalidates_saved_views() {
         .expect("list");
     assert!(listed.is_empty());
 }
+

@@ -1,4 +1,4 @@
-use forge_module_member::{MemberIdentity, MemberStore, MemoryMemberStore};
+use forge_module_member::{MemberIdentity, MemoryMemberStore};
 
 #[tokio::test]
 async fn creates_and_finds_email_identity() {
@@ -186,3 +186,36 @@ async fn create_stamps_default_tenant_and_list_page_filters() {
     assert_eq!(total_other, 0);
     assert!(other.is_empty());
 }
+
+#[tokio::test]
+async fn list_by_ids_returns_only_requested_members_in_tenant() {
+    let store = MemoryMemberStore::new();
+    let a = store
+        .create_with_identity(None, "A", "default")
+        .await
+        .unwrap();
+    let b = store
+        .create_with_identity(None, "B", "default")
+        .await
+        .unwrap();
+    store
+        .create_with_identity(None, "C", "default")
+        .await
+        .unwrap();
+
+    let rows = store
+        .list_by_ids(&[a.id.clone(), b.id.clone(), "missing".into()], None)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row.id == a.id));
+    assert!(rows.iter().any(|row| row.id == b.id));
+
+    let scoped = store
+        .list_by_ids(&[a.id.clone()], Some("tenant-b"))
+        .await
+        .unwrap();
+    assert!(scoped.is_empty());
+}
+
+use forge_module_member::*;

@@ -1,7 +1,7 @@
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
     CreateAttemptResult, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
-    PaymentNotificationRecord, PaymentRefundRecord, PaymentStore,
+    PaymentNotificationRecord, PaymentRefundRecord, 
 };
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
@@ -227,3 +227,5 @@ async fn payment_health_counts_stuck_rows() {
     assert_eq!(health.refund_pending_over_30m, 1);
     assert_eq!(health.notifications_last_hour, 1);
 }
+
+use forge_module_payment::*;

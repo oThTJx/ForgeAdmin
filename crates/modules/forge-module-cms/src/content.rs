@@ -210,17 +210,21 @@ impl ContentStore for MemoryContentStore {
         slug: &str,
         now_ms: u64,
     ) -> CmsResult<Option<Content>> {
-        Ok(self
-            .rows
-            .lock()
-            .expect("cms")
+        let rows = self.rows.lock().expect("cms");
+        let published = |content: &Content| {
+            content.kind == kind && content.slug == slug && published_at(content, now_ms)
+        };
+        if let Some(tenant) = tenant_id {
+            if let Some(row) = rows
+                .values()
+                .find(|content| published(content) && content.tenant_id.as_deref() == Some(tenant))
+            {
+                return Ok(Some(row.clone()));
+            }
+        }
+        Ok(rows
             .values()
-            .find(|content| {
-                content.kind == kind
-                    && content.slug == slug
-                    && (content.tenant_id.as_deref() == tenant_id || content.tenant_id.is_none())
-                    && published_at(content, now_ms)
-            })
+            .find(|content| published(content) && content.tenant_id.is_none())
             .cloned())
     }
 

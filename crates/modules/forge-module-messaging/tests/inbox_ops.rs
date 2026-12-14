@@ -1,7 +1,7 @@
 //! Inbox read/unread/assign and delivery CSV export (Task 16).
 
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, DeliveryRecord, InboxFilter, InboxRecord, InboxStore,
+    DeliveryListFilter, DeliveryRecord, InboxFilter, InboxRecord, InboxStore,
     MemoryCampaignStore, MemoryInboxStore,
 };
 use forge_module_messaging_api::Recipient;
@@ -192,3 +192,5 @@ fn deliveries_csv(rows: &[DeliveryRecord]) -> String {
     }
     out
 }
+
+use forge_module_messaging::*;

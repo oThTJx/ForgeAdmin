@@ -5,7 +5,7 @@ mod support;
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    new_suppression_id, CampaignStore, DeliveryListFilter, FailEmailTransport,
+    new_suppression_id, DeliveryListFilter, FailEmailTransport,
     MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
     MessagingService, RealtimeHub, StaticAudienceResolver, SuppressionRecord, SuppressionStore,
 };
@@ -261,3 +261,5 @@ async fn suppression_matches_address_formatting_variants() {
         .unwrap());
     assert!(!store.is_suppressed("sms", "+861390002222").await.unwrap());
 }
+
+use forge_module_messaging::*;

@@ -1,6 +1,6 @@
 //! Task 21: admin lifecycle — disable blocks login paths; revoke invalidates sessions.
 
-use forge_module_member::{assert_member_active, MemberIdentity, MemberStore, MemoryMemberStore};
+use forge_module_member::{assert_member_active, MemberIdentity, MemoryMemberStore};
 use forge_web_axum::WebError;
 use std::time::Duration;
 
@@ -95,3 +95,5 @@ async fn disable_revokes_and_last_login_stamped() {
     store.revoke_sessions(&member.id).await.unwrap();
     assert!(store.resolve_session(&token).await.unwrap().is_none());
 }
+
+use forge_module_member::*;

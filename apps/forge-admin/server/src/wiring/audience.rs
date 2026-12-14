@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
-    use forge_module_system::{DeptRecord, MemoryCatalog, UserProfileExtra};
+    use forge_module_system::{DeptRecord, DeptStore, MemoryCatalog, UserProfileExtra, UserProfileStore};
 
     async fn upsert_user(dir: &MemoryUserDirectory, id: &str, tenant: Option<&str>) {
         let mut attrs = AttrMap::new();

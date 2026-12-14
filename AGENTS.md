@@ -25,12 +25,14 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `app → layout → ui → runtime → core → spec` with pages in `web/src/modules`. Layer rules enforced by `dependency-cruiser` (`check:layers`). No root `packages/`, no multi-shell `web-*`.
 - Additional profiles: `apps/api-minimal`, `apps/worker` are **profile directories only** (no separate `main.rs`); prove the base is not Admin-only via `--profile` / `--role`.
 - Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
+- Standards carry invariants and decision criteria only; mutable facts (widths, enum lists, field lists) live in code single sources; incident-only exceptions go to ADRs or regression tests.
+- Complex business modules split by change boundary, not by file size: each sub-domain owns its invariants, ports, adapters, routes, permissions and migration fragment; domain rules stay I/O-free; a port serves one role; multiple backends for one port require shared parameterized contract tests. See [`docs/DOMAIN-STRUCTURE.md`](docs/DOMAIN-STRUCTURE.md).
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 
 ## Product
 
 - Host package: `forge-admin-server` (bin `forge-admin`); UI at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md)
-- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; optional `member` / `distribution` / `mall` / `cms` / `affiliate` / `case-analysis` — see `modules.toml`
+- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; Admin profile also enables `member` / `distribution` / `mall` / `cms` / `affiliate` (`base` + `admin` + `commerce` bundles); `case-analysis` stays optional — see `modules.toml`
 - AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile flags alone do not compile them in
 
 ## Docs map
@@ -38,6 +40,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | Doc | Use |
 |-----|-----|
 | `docs/STANDARDS.md` | Norms (authoritative “how”) |
+| `docs/DOMAIN-STRUCTURE.md` | Complex-module sub-domain boundaries, audit, migration waves |
 | `docs/GETTING-STARTED.md` | First boot, local stack, initial verification |
 | `docs/CONFIGURATION.md` | Env vars, Profile/Bundle precedence, feature matrix |
 | `docs/AI-COLLABORATION.md` | AI session protocol, evidence, docs impact, handoff |

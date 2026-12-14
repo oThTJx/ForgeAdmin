@@ -10,7 +10,7 @@ use forge_admin_runtime::{AuditSink, MemoryAuditLog, SharedAudit};
 use forge_auth::{AuthSession, CurrentUser, SessionRecord, UserAccount, UserStatus};
 use forge_kernel::core::{AttrMap, Identity};
 use forge_module_messaging::{
-    messaging_protected_routes, CampaignRecord, CampaignStore, DeliveryRecord,
+    messaging_protected_routes, CampaignRecord, DeliveryRecord,
     EmptyRecipientDirectory, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore,
     MemoryOptoutStore, MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
     StaticAudienceResolver, TemplateService, TestSendLimiter,
@@ -740,3 +740,5 @@ async fn export_header_lists_redacted_columns() {
     assert!(!header.split(',').any(|c| c == "address"));
     assert!(!csv.contains("alice@example.com"));
 }
+
+use forge_module_messaging::*;

@@ -1,6 +1,6 @@
 //! Member session and profile lifecycle.
 
-use forge_module_member::{MemberStore, MemoryMemberStore};
+use forge_module_member::{MemoryMemberStore};
 use std::time::Duration;
 
 #[tokio::test]
@@ -43,3 +43,5 @@ async fn profile_update() {
         .unwrap_err();
     assert!(err.contains("invalid nickname"));
 }
+
+use forge_module_member::*;

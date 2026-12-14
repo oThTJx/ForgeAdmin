@@ -55,3 +55,4 @@ async fn challenge_is_single_use_and_expires() {
         .unwrap();
     assert_eq!(store.consume("c2", 1_001).await.unwrap(), None, "expired");
 }
+

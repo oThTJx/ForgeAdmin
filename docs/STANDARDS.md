@@ -2,6 +2,8 @@
 
 目标：用**可执行的约定**约束实现质量。业务 CRUD 由 AI 按本规范生成即可，不以代码生成器/向导作为主路径。
 
+**本文件只写不变量与判据。** 像素、宽度、枚举清单等易变事实由代码单一来源承担（如 `DIALOG_WIDTHS`、`page-archetypes.ts`、菜单 registry）；只描述单次事故的例外写入 ADR 或回归测试，不写入标准。
+
 权威入口：本文件 · [`AGENTS.md`](../AGENTS.md) · [`.cursor/rules/forge-standards.mdc`](../.cursor/rules/forge-standards.mdc) · [`ADR-021`](ADR/021-module-bundle-profile.md) · [`ADR-022`](ADR/022-contribution-contract-metadata.md)
 
 **裁决优先级**：本文件 > ADR-021 / ADR-022 > `AGENTS.md` / Cursor rules（后两者必须是本文件的压缩投影，不得另立第二套协议）。依赖层权威：[`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md)（禁止并行 `FOUNDATION.md` / `LAYER-CONTRACTS.md`）。
@@ -20,7 +22,7 @@
 
 禁止并行世界观：`Extension*` / `plugin` 包树 / `capabilities/` / 根 `packages/admin-*`。
 
-> **对外叙事 vs 对内词汇（2026-12-04）**：代码、目录与结构文档只使用上面的五个词；
+> **对外叙事 vs 对内词汇**：代码、目录与结构文档只使用上面的五个词；
 > README/营销文案可以说“类型化契约、编译期裁剪、fail-closed、单二进制”，
 > 但不得据此新增结构名词，也不得把 Capability/Hook/Projection 升格为第六个顶层词。
 
@@ -107,9 +109,8 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
    `finish()`。模块工厂经 `module_builds` 从 `HostServices` 取具体槽位，禁止
    TypeId 服务定位器。
 4. Host `wiring/` 按关注点拆分；`host::build` **只编排**，禁止重新长成 God Assembler。
-   Soft LOC budgets and OpenAPI shard rules: [ADR-024](ADR/024-host-thinness-budget.md)
-   （`wiring/*.rs` ≤ 400；`openapi/*.rs` ≤ 800；Admin CRUD OpenAPI 仅从
-   `AdminResourceContribution` 收获）。
+   预算与 OpenAPI 分片规则见 [ADR-024](ADR/024-host-thinness-budget.md)：Admin CRUD OpenAPI
+   仅从 `AdminResourceContribution` 收获。
 5. **禁止** `forge_kernel::di` / `Container` / `Inject` / 请求路径服务查找。
    Seeders 自带依赖；HTTP 用 Axum extractors。页面缓存以 TanStack Query 为准。
    详见 ADR-025。
@@ -140,6 +141,18 @@ registries and downcast access are forbidden.
 - 授权事实源：菜单/按钮节点。每个已发布权限码必须至少有一个 `menu`/`link`/`button` 节点承载（`tests/menu_coverage.rs` + `tests/rbac_menu_coverage.rs` 兜底）；`dir` 节点不得携带 `permission`。
 - 按钮节点：`button_seed(parent, code, zh, en, sort, owner)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段。
 - 菜单：`component_key` 与 `apps/forge-admin/web/src/modules/**/meta.ts` 的 `key` 同名（由 `src/runtime/registry.ts` glob 激活）；`title_i18n` 用 `i18n_map(zh, en)`。
+
+### 2.7 领域结构（复杂 Module 内部）
+
+判据、全项目盘点与迁移顺序：[`DOMAIN-STRUCTURE.md`](DOMAIN-STRUCTURE.md)。以下为不变量，违反即不合规：
+
+- **变更边界即模块边界**：一个子域拥有自己的不变量、端口、适配器、路由、权限与迁移片段，同处一处。
+- **领域规则无 I/O**：状态机、库存、金额、额度写在纯领域层并由单测固定；存储适配器只做持久化。
+- **端口即角色**：trait 服务单一消费者角色；方法集几乎不相交的调用方必须拆端口，禁止万能 store 门面。
+- **一个事实一个来源**：同一规则不得在多个适配器各写一遍；同端口多后端必须共享参数化 contract test，否则不得保留第二个实现。
+- **传输层不承载规则**：handler 只做协议映射与授权，跨上下文编排只在 application service。
+- **先固定行为再重构**：结构改动前先有 characterization 用例，重构中行为不变；URL、权限码、resource id 不为拆文件而变。
+- 行数不是拆分依据；生成代码、映射表、迁移文本可以长。
 
 ---
 
@@ -175,17 +188,50 @@ registries and downcast access are forbidden.
 5. API：`credentials: "include"`；401 由 `@/core` HTTP 客户端统一回登录。
 6. 导出 `src/runtime/manifest.ts`（`schemaChecksum` + `componentKeys`）。
 7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`pnpm --filter forge-admin-web run check:layers`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。
-8. **弹窗与浮层**（按任务形态选表面，禁止一律右侧抽屉）：
+8. **交互表面（同场景同形；页面显式选择）**：
+
+   - 表面由页面显式选择组件变体；禁止运行时按字段数或数据类型自动推断。
    - 确认 / 危险操作：工具栏或批量动作用 `App.useApp().modal.confirm`，行内动作用 `Popconfirm`；确认按钮必须 `danger`，`okText` 用动作词（删除 / 停用 / 撤销 / 作废），不得只写“确定”。
-   - 确认框只放说明；需要用户输入时用小 `Modal` + `Form`，不得在 `modal.confirm` 里塞 `Input`，也不得用表单弹窗替代确认。
-   - 短表单（≤ 8 个可写字段且不含树选择器；纯开关/数字等紧凑控件不计入长表单）：`Modal` 640 两列 `fa-form-grid`；单列表单用 520。
-   - 长表单（≥ 9 个文本类字段）或含 `menuTree` / `permissionCodes`：`Drawer` 560 / 720，保留列表上下文。
-   - 只读详情：`Drawer` 720；仅少量关键字段用 420。表格型子任务（回收站、字典类型管理）：`Drawer` 720；**表格不放进 Modal**。
-   - 全局设置 360；命令面板 `Modal` 560；验证码 `Modal` 400；通知用 `Popover`；超过 12 字段、多步骤或需编辑子表：独立路由页。
-   - 宽度统一取 `src/core/platform/dialogs.ts` 的 `DIALOG_WIDTHS`；页面直接选 `CrudModalPage` / `CrudDrawerPage`（内部共用表格与表单），禁止运行时按字段数自动推断。
-   - 新增资源默认 `CrudModalPage`；长表单或含树选择器用 `CrudDrawerPage`；需要第三种形式时单独写页面，不为个例改共享组件。
+   - 确认框只放说明；需要用户输入时改用表单表面（`Modal` + `Form`），不得在 `modal.confirm` 里塞 `Input`，也不得用表单弹窗替代确认。
+   - 表单表面：默认 `CrudModalPage`；长表单或含 `menuTree` / `permissionCodes` 等树选择器用 `CrudDrawerPage`；需要第三种形式时单独写页面，不为个例改共享组件。
+   - 只读详情用详情表面；表格型子任务（回收站、字典类型管理）用 Drawer；**表格不放进 Modal**；多步骤或需编辑子表用独立路由页。
+   - 尺寸、断点与移动端行为由代码单一来源负责：`src/core/platform/dialogs.ts` 的 `DIALOG_WIDTHS` 与 `src/styles/dialogs.css`；本文件不复制像素值。
    - 使用 `useForm` 的表单弹窗用 `forceRender`；只有无表单实例的状态型弹窗才用 `destroyOnHidden`。
-   - 移动端 `< 768px`：Modal 最大宽 `calc(100vw - 16px)`，Drawer 100vw（`src/styles/dialogs.css`）。
+
+9. **控件由数据语义决定**（规则适用于所有页面）：
+
+   | 数据语义 | 控件 | 示例 |
+   |----------|------|------|
+   | 布尔开关（enabled / visible / create_refund） | `Switch` | 菜单可见、凭据启用、免运费 |
+   | 枚举状态（`status` / `kind` / `stage`，即使只有两个值） | `Select` + i18n 选项；表格用彩色 `Tag`；筛选用 `Select` | 用户状态、商品状态、CMS 发布状态 |
+   | 少量互斥枚举且表单内直接可见（≤3 项） | `Radio.Group` | 是/否语义的选择 |
+   | 可多选枚举 | `Select mode="multiple"` / `TagsField` | 渠道、角色、标签 |
+   | 实体引用（`*_id` 指向其他资源） | `asyncSelect` 关系选择器（服务端搜索）；禁止裸文本框 | 负责人、部门、客户、订单、商品、租户 |
+   | 自由文本 | `Input` / `Input.TextArea` | 名称、备注、正文 |
+   | 数值 | `InputNumber`（带 `min`/`max`/`precision`） | 金额、库存、比例 |
+   | 时间 | `DatePicker` / `DatePicker.RangePicker` | 有效期、发布时间 |
+   | 敏感串 | `Input.Password` | 密钥、AppSecret |
+   | JSON | `Input.TextArea` + 提交前校验 | 规格参数、变量 |
+
+   - 不把枚举或布尔做成自由文本；不把布尔做成下拉；开关只表达布尔，不表达 status。
+   - 二进制状态（active/disabled 字符串）仍用 `Select` 并以 `Tag` 展示，不用 `Switch`。
+   - 状态值必须翻译；表格不得直接显示 `on_sale`、`disabled` 等原始值。
+   - 筛选与表单一致：实体筛选用选择器（按名称搜索，`asyncSelect`），枚举筛选用下拉，关键词搜索统一走 `q`。
+   - 关系选择器服务端搜索：输入时带 `q`，已选值按 `filters[id][in]` 回显；共享预设见 `src/core/crud/presets.ts`，标签解析见 `useAsyncLabels` / `useMemberLabels`。
+
+10. **页面形态**（同场景必须同形；形态显式登记）：
+
+    | 场景 | 形态 | 约束 |
+    |------|------|------|
+    | A. 标准 CRUD 列表 | `CrudModalPage`（默认）/ `CrudDrawerPage`（长表单/树选择） | 禁止手写第二套 CRUD 壳；资源定义在 `core/spec` |
+    | B. 服务端分页/只读列表（审计、会话、日志、任务、文件、消息） | `AdminPage` + `fa-filter-card`（筛选行）+ `fa-card fa-table-card`（搜索+表格） | 服务端分页；`AdminState` / `ListSurfacePending` 空态与骨架；页面操作放 `AdminPage extra` |
+    | C. 设置/工作台聚合（支付、渠道、存储、商城、分销、内容） | `AdminPage` + `Tabs`，每个 Tab 一个 `fa-card`，各自独立保存 | 卡片统一 `fa-card`；不同 Tab 的表格/表单互不嵌套 |
+    | D. AI 工作台（仅 `infra/ai/*`） | `AiPageToolbar` / `AiDataSurface` / `AiSection` 域内私有表面，域内必须一致 | 不得在 AI 域外复用，也不得在单个 AI 页面另起页壳 |
+    | E. 聊天 / 仪表盘 | 专用布局 | 仅 `ops.assistant`、`dashboard`；其余页面不得自建页壳 |
+
+    - 所有内容卡片使用 `fa-card`（表格卡可加 `fa-table-card`）；不得混用原生无类名 `Card`。
+    - 布局层级：页面操作在 `AdminPage extra`，筛选/搜索在表格卡片顶部，不把标题、操作、搜索塞进同一行。
+    - 新增页面必须在 `src/runtime/page-archetypes.ts` 显式登记形态（`table` / `settings` / `dashboard` / `chat` / `form`）；该文件是形态清单的单一来源。
 
 ---
 

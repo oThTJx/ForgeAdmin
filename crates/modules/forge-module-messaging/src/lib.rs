@@ -19,7 +19,8 @@ mod unsubscribe;
 
 pub use audience::{FnAudienceResolver, SharedAudience, StaticAudienceResolver};
 pub use campaign::{
-    CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
+    CampaignCatalogStore, CampaignDeliveryQueue, CampaignDeliveryStats, CampaignListFilter,
+    CampaignProgressStore, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
     DeliveryStats, MemoryCampaignStore, MemoryRecipientSnapshotStore, RecipientSnapshotStore,
 };
 pub use idempotency::{

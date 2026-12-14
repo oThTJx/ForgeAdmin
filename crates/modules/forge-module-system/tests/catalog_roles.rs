@@ -2,7 +2,7 @@
 //! department cleanup (in-memory implementation).
 
 use forge_module_system::{
-    CatalogStore, DataScope, MemoryCatalog, MenuRecord, RoleRecord, RoleStatus,
+    DataScope, MemoryCatalog, MenuRecord, RoleRecord, RoleStatus,
 };
 
 fn menu(id: &str, permission: Option<&str>) -> MenuRecord {
@@ -127,3 +127,5 @@ async fn remove_dept_from_roles_updates_custom_scopes() {
     let role = catalog.get_role("r1".into()).await.unwrap().unwrap();
     assert_eq!(role.dept_ids, vec!["d2".to_string()]);
 }
+
+use forge_module_system::*;

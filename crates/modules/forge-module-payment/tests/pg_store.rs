@@ -329,3 +329,5 @@ impl PaymentClock for FixedClock {
         1_000
     }
 }
+
+use forge_module_payment::*;

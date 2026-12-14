@@ -152,6 +152,24 @@ pub fn require_platform_admin(user: &CurrentUser, scope: &TenantScope) -> Result
     }
 }
 
+/// One-time repair: the default tenant was auto-registered with its id as the
+/// display name before human naming existed. Rename only that untouched row.
+pub async fn repair_default_tenant_name(
+    catalog: &dyn crate::catalog::CatalogStore,
+) -> Result<bool, String> {
+    const SINGLE_TENANT: &str = forge_kernel::core::SINGLE_TENANT_ID;
+    let Some(mut tenant) = catalog.get_tenant(SINGLE_TENANT.into()).await? else {
+        return Ok(false);
+    };
+    if tenant.name != tenant.id {
+        return Ok(false);
+    }
+    tenant.name = "Default".into();
+    tenant.updated_at = forge_auth::unix_now();
+    catalog.save_tenant(tenant).await?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +271,41 @@ mod tests {
                 .unwrap_err(),
             WebError::Forbidden(msg) if msg == "platform_admin_required"
         ));
+    }
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use crate::catalog::*;
+    use crate::tenant::repair_default_tenant_name;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn repairs_placeholder_default_tenant_name_once() {
+        let catalog = Arc::new(MemoryCatalog::new());
+        catalog
+            .save_tenant(TenantRecord {
+                id: "default".into(),
+                name: "default".into(),
+                status: TenantStatus::Active,
+                description: None,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .await
+            .expect("seed placeholder tenant");
+
+        assert!(repair_default_tenant_name(catalog.as_ref())
+            .await
+            .expect("repair"));
+        let tenant = catalog
+            .get_tenant("default".into())
+            .await
+            .expect("get")
+            .expect("row");
+        assert_eq!(tenant.name, "Default");
+        assert!(!repair_default_tenant_name(catalog.as_ref())
+            .await
+            .expect("second repair"));
     }
 }

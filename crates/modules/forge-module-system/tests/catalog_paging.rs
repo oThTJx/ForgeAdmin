@@ -404,3 +404,5 @@ async fn admin_edit_blocks_seed_overwrite() {
     assert_eq!(row.icon.as_deref(), Some("ri:old-line"));
     assert!(row.admin_edited);
 }
+
+use forge_module_system::*;

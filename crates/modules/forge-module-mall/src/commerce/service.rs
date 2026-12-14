@@ -24,6 +24,42 @@ impl MallService {
         &self.store
     }
 
+    pub fn merchant(&self) -> &dyn MerchantStore {
+        self.store.as_ref()
+    }
+
+    pub fn catalog(&self) -> &dyn CatalogStore {
+        self.store.as_ref()
+    }
+
+    pub fn ordering(&self) -> &dyn OrderingStore {
+        self.store.as_ref()
+    }
+
+    pub fn aftersale(&self) -> &dyn AftersaleStore {
+        self.store.as_ref()
+    }
+
+    pub fn cart(&self) -> &dyn CartStore {
+        self.store.as_ref()
+    }
+
+    pub fn marketing(&self) -> &dyn MarketingStore {
+        self.store.as_ref()
+    }
+
+    pub fn membership(&self) -> &dyn MembershipStore {
+        self.store.as_ref()
+    }
+
+    pub fn review(&self) -> &dyn ReviewStore {
+        self.store.as_ref()
+    }
+
+    pub fn settlement(&self) -> &dyn SettlementStore {
+        self.store.as_ref()
+    }
+
     pub fn mode(&self) -> MallMode {
         self.mode
     }

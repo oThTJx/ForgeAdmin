@@ -5,7 +5,7 @@ use forge_module_integrations_api::{
 use forge_module_payment::{
     MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord, PaymentBindingRuntime,
     PaymentClock, PaymentMethodRecord, PaymentMethodRuntime, PaymentReconciler, PaymentRuntime,
-    PaymentRuntimeSnapshot, PaymentStore,
+    PaymentRuntimeSnapshot, 
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PaymentAdapter, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId,
@@ -536,3 +536,5 @@ async fn order_not_found_after_grace_expires() {
     );
     assert!(store.outbox_events().await.is_empty());
 }
+
+use forge_module_payment::*;

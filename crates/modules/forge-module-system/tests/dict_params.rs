@@ -1,7 +1,7 @@
 //! Dict/param validation + config_revision cache invalidation (Task 12).
 
 use forge_module_system::{
-    validate_dict_item, validate_dict_type, validate_param, CatalogStore, DictItemRecord,
+    validate_dict_item, validate_dict_type, validate_param, DictItemRecord,
     DictTypeRecord, MemoryCatalog, ParamRecord,
 };
 
@@ -81,3 +81,5 @@ async fn dict_mutations_validate_and_invalidate_cache() {
     })
     .is_err());
 }
+
+use forge_module_system::*;

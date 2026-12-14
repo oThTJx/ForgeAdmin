@@ -7,7 +7,7 @@ use forge_module_system::authz_sync::{
     resync_role_holders, super_admin_ids, ScopeAttrs,
 };
 use forge_module_system::{
-    CatalogStore, DataScope, MemoryCatalog, MenuRecord, RoleRecord, RoleStatus, UserProfileExtra,
+    DataScope, MemoryCatalog, MenuRecord, RoleRecord, RoleStatus, UserProfileExtra,
     SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
 use std::collections::BTreeSet;
@@ -746,3 +746,5 @@ async fn role_resync_skips_disabled_holders() {
     assert!(disabled.permissions.is_empty());
     assert_eq!(disabled.perm_version, 1);
 }
+
+use forge_module_system::*;

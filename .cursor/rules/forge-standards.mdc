@@ -7,6 +7,8 @@ alwaysApply: true
 
 Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md` for shape choices. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
 
+Standards carry invariants and decision criteria only. Mutable facts (widths, enum lists, field lists, pixel values) live in code single sources; incident-only exceptions go to ADRs or regression tests, not to the standard.
+
 ## Layout
 
 - Framework under `crates/` (kernel, contracts, runtime, adapters, compose, umbrella, tools).
@@ -20,9 +22,10 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 - Implement `Module`; contribute only via typed Contribution slots (incl. `ResourceProviderContribution`, `MigrationContribution`, `JobHandlerContribution`).
 - Seam `provides`/`requires` drive ModuleApp topo (+ compose preflight). Catalog `describe` = real `Module::descriptor` only.
 - Profile enable without Cargo feature fails closed. Feature only trims binary size.
-- Host: `ModuleAppBuilder` → `ModuleRegistration` → migrate → start → bind Shared* → `finish()` one Container. Split wiring under `server/src/wiring/`; do not grow a God Assembler or a second request DI graph.
-- Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
+- Host: `ModuleAppBuilder` → `ModuleRegistration` → migrate → start → bind Shared* → `finish()`. Typed services only (no `Container` / `Inject` / TypeId locator, ADR-025). Split wiring under `server/src/wiring/`; do not grow a God Assembler or a second request DI graph.
+- Permissions `{resource}.{action}`; data scope is a role attribute (`data_scope` + dept attrs, ADR-028), never a permission code.
 - Menus need `component_key` + `title_i18n` + `owner_id`; declare keys in `apps/forge-admin/web/src/modules/**/meta.ts` (registry glob activates).
+- Complex business modules split by change boundary (no god stores; dual backends share contract tests) — see `docs/DOMAIN-STRUCTURE.md`.
 
 ## Authz / CRUD runtime
 
@@ -36,6 +39,7 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 - Product-local layers under `apps/forge-admin/web/src/{app,layout,ui,runtime,core,modules,spec}`; import via `@/spec` / `@/core` / `@/runtime` / `@/modules` / `@/ui` / `@/layout` / `@/app`.
 - Run `pnpm --filter forge-admin-web run check:layers`, `node scripts/check-admin-frontends.mjs`, and `scripts/check-frontend-isolation.sh`.
 - Registry + `src/runtime/manifest.ts` (schema checksum); resources/i18n live in `src/core`.
+- Choose interaction surfaces explicitly: `CrudModalPage` / `CrudDrawerPage`; sizes come from `src/core/platform/dialogs.ts` (`DIALOG_WIDTHS`), never hardcoded per page.
 - Do not revive root `packages/admin-*`, `src/pages`, `src/admin`, or additional `web-*` shells.
 
 ## Do not

@@ -2,7 +2,6 @@ use forge_jobs::{JobQueue, MemoryJobQueue};
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
     MemoryPaymentStore, PaymentAttemptRecord, PaymentClock, PaymentRecovery, PaymentRefundRecord,
-    PaymentStore,
 };
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId, PaymentRefundId,
@@ -197,3 +196,5 @@ async fn submitting_attempt_past_expiry_is_scanned() {
     );
     assert_eq!(queue.len().await.unwrap(), 1);
 }
+
+use forge_module_payment::*;

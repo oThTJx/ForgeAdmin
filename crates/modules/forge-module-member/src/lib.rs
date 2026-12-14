@@ -15,9 +15,10 @@ pub use auth::{
     MemberPublicState, MembersSessionResolver,
 };
 pub use store::{
-    oauth_dry_run, require_member_tenant, resolve_member_tenant, Member, MemberIdentity,
-    MemberStore, MemberTenantGate, MemberTenantPolicy, MemoryMemberStore, SharedMembers,
-    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot, DEFAULT_MEMBER_TENANT,
+    oauth_dry_run, require_member_tenant, resolve_member_tenant, Member, MemberAdmin,
+    MemberIdentity, MemberLookup, MemberSessions, MemberStore, MemberTenantGate,
+    MemberTenantPolicy, MemberWrites, MemoryMemberStore, SharedMembers, SharedWeChatLogin,
+    WeChatLogin, WeChatLoginSlot, DEFAULT_MEMBER_TENANT,
 };
 pub use verification_service::{
     VerificationSendResult, VerificationService, VerificationServiceError, VerificationServiceSlot,

@@ -75,3 +75,4 @@ fn issuer_without_star_cannot_cover_scope_it_lacks() {
         ["system.user.create"]
     ));
 }
+

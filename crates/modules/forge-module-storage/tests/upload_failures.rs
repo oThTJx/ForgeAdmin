@@ -16,7 +16,7 @@ use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
-    FileRecord, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
+    FileRecord, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
     PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, StorageConfig, StorageState,
     UploadIntentPhase,
 };
@@ -669,3 +669,5 @@ async fn reaper_job_purges_expired_intents() {
         .unwrap()
         .is_none());
 }
+
+use forge_module_storage::*;

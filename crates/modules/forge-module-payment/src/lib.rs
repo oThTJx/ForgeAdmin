@@ -55,7 +55,8 @@ pub use service::{
 pub use store::PgPaymentStore;
 pub use store::{
     AttemptTransition, CreateAttemptResult, CreateNotificationResult, MemoryPaymentStore,
-    PaymentHealth, PaymentStore,
+    PaymentAttempts, PaymentBindings, PaymentHealth, PaymentNotifications, PaymentRefunds,
+    PaymentReporting, PaymentStore,
 };
 pub use webhooks::PaymentWebhookService;
 

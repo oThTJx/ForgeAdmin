@@ -6,7 +6,7 @@ use forge_module_payment::{
     DefaultPaymentService, MemoryPaymentRateLimiter, MemoryPaymentStore, PaymentAttemptRecord,
     PaymentBindingRecord, PaymentBindingRuntime, PaymentClock, PaymentIdGenerator,
     PaymentMethodRecord, PaymentMethodRuntime, PaymentRateLimiter, PaymentRuntime,
-    PaymentRuntimeSnapshot, PaymentStore, UuidPaymentIdGenerator,
+    PaymentRuntimeSnapshot, UuidPaymentIdGenerator,
 };
 use forge_module_payment_api::{
     CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
@@ -1155,3 +1155,5 @@ async fn limiter_store_failure_fails_closed() {
     assert_eq!(err.code(), "PAYMENT_UNAVAILABLE");
     assert_eq!(create_calls.load(Ordering::SeqCst), 0);
 }
+
+use forge_module_payment::*;

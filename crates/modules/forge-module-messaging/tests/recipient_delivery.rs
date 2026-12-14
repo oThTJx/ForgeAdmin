@@ -6,7 +6,7 @@ mod support;
 use forge_kernel::core::IdempotencyKey;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
+    DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
     MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
     MessagingService, RealtimeHub, StaticAudienceResolver,
 };
@@ -235,3 +235,5 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
     assert_eq!(id, replay);
     assert_eq!(sent.lock().expect("sent").len(), 1);
 }
+
+use forge_module_messaging::*;

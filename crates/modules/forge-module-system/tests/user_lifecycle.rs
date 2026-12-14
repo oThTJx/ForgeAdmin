@@ -3,7 +3,7 @@
 use forge_admin_runtime::{append_audit, AuditSink, MemoryAuditLog};
 use forge_auth::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
 use forge_module_system::{
-    reject_protected_attrs, CatalogStore, MemoryCatalog, RoleRecord, UserProfileExtra,
+    reject_protected_attrs, MemoryCatalog, RoleRecord, UserProfileExtra,
 };
 use std::sync::Arc;
 
@@ -98,3 +98,5 @@ fn protected_user_attrs_denied() {
     assert!(reject_protected_attrs(["tenant"]).is_err());
     assert!(reject_protected_attrs(["perm_version"]).is_err());
 }
+
+use forge_module_system::*;

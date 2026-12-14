@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryRecord, EmptyRecipientDirectory, FailEmailTransport, LogEmailTransport,
+    DeliveryRecord, EmptyRecipientDirectory, FailEmailTransport, LogEmailTransport,
     MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore, MemoryRecipientSnapshotStore,
     MemorySuppressionStore, MessagingService, MessagingServiceDeps, RateLimitedEmailTransport,
     RealtimeHub, StaticAudienceResolver,
@@ -260,3 +260,5 @@ async fn manual_retry_resets_uncertain() {
     assert_eq!(h.row(&id).await.status, "pending");
     assert_eq!(h.row(&id).await.attempts, 0);
 }
+
+use forge_module_messaging::*;

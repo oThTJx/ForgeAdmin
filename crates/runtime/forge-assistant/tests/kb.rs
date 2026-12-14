@@ -57,11 +57,14 @@ fn tenant_isolation_and_audience() {
 }
 
 #[test]
-fn empty_query_returns_no_hits_from_memory() {
+fn empty_query_browses_visible_docs_from_memory() {
     let docs = DocsToolSource::new(MemoryKb::new());
     docs.index("x.md", "hello world", DocAudience::Public);
-    assert!(docs.kb.search("", Audience::Customer, "", 10).is_empty());
-    assert!(docs.kb.search("   ", Audience::Customer, "", 10).is_empty());
+    for query in ["", "   "] {
+        let hits = docs.kb.search(query, Audience::Customer, "", 10);
+        assert_eq!(hits.len(), 1, "empty query browses visible docs");
+        assert_eq!(hits[0].path, "x.md");
+    }
 }
 
 #[test]

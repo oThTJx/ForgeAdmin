@@ -5,7 +5,7 @@
 
 use forge_data_postgres::PgDatabase;
 use forge_module_system::{
-    CatalogStore, DataScope, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord,
+    DataScope, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord,
     MenuRecord, ParamRecord, PgCatalog, RoleRecord, RoleStatus, UserProfileExtra,
 };
 
@@ -306,3 +306,5 @@ async fn remove_dept_from_roles_preserves_option_order_and_clears_every_scope() 
 
     drop_scratch(&db, &schema).await;
 }
+
+use forge_module_system::*;

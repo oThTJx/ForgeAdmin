@@ -6,7 +6,6 @@ use forge_module_integrations_api::{
 use forge_module_payment::{
     MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentMethodRecord,
     PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot,
-    PaymentStore,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentBindingId, PaymentContext,
@@ -465,3 +464,5 @@ async fn enabled_method_requires_query_and_close() {
 
     assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
 }
+
+use forge_module_payment::*;

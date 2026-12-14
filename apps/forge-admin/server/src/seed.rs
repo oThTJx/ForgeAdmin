@@ -862,3 +862,5 @@ mod tests {
         assert_eq!(second, 0, "re-running the backfill must change nothing");
     }
 }
+
+use forge_module_system::*;

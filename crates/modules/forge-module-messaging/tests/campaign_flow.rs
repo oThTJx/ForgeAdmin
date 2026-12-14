@@ -4,7 +4,7 @@ mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    require_audience_scope, CampaignListFilter, CampaignStore, EmptyRecipientDirectory,
+    require_audience_scope, CampaignListFilter, EmptyRecipientDirectory,
     InboxFilter, InboxStore, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
     MessagingService, RealtimeHub, StaticAudienceResolver,
 };
@@ -339,3 +339,5 @@ fn scope_all_and_dept_enforced() {
     )
     .is_ok());
 }
+
+use forge_module_messaging::*;

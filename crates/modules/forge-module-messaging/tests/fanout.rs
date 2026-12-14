@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use forge_jobs::MemoryJobQueue;
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore,
+    DeliveryListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore,
     MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore,
     MemoryRecipientSnapshotStore, MemorySuppressionStore, MessagingService, MessagingServiceDeps,
     RealtimeHub, StaticAudienceResolver,
@@ -271,3 +271,5 @@ async fn sync_path_without_queue_still_completes() {
         .unwrap();
     assert_eq!(page.len(), 1);
 }
+
+use forge_module_messaging::*;

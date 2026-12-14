@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging::{
-    CampaignStore, DeliveryListFilter, MapRecipientDirectory, MemoryCampaignStore,
+    DeliveryListFilter, MapRecipientDirectory, MemoryCampaignStore,
     MemoryIdempotencyStore, MemoryInboxStore, MemoryOptoutStore, MemoryRecipientSnapshotStore,
     MemorySuppressionStore, MemoryTemplateStore, MessagingPolicy, MessagingService,
     MessagingServiceDeps, RealtimeHub, StaticAudienceResolver, TemplateService, TemplateStore,
@@ -404,3 +404,5 @@ async fn marketing_email_delivery_body_does_not_store_the_signed_url() {
         assert_eq!(body, "仅限今天");
     }
 }
+
+use forge_module_messaging::*;

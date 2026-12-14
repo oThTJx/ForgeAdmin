@@ -20,3 +20,4 @@ fn menu_routes_are_registered_without_all_alias() {
         Some(&Method::PUT)
     );
 }
+
