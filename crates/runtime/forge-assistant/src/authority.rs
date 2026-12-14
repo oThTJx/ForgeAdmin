@@ -141,9 +141,8 @@ pub fn assert_tool_still_authorized(
 /// Strip forged tenant fields from model-supplied tool arguments.
 pub fn strip_forged_tenant_args(mut args: serde_json::Value) -> serde_json::Value {
     if let Some(obj) = args.as_object_mut() {
-        obj.remove("tenant_id");
-        obj.remove("tenant");
-        obj.remove("forge.tenant_id");
+        obj.remove(forge_kernel::core::TENANT_ID_FIELD);
+        obj.remove(forge_kernel::core::TENANT_ATTR);
     }
     args
 }

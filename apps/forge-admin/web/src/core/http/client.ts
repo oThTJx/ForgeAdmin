@@ -41,6 +41,8 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
   let translate: TranslateFn | undefined = options.translate;
   let onUnauthorized = options.onUnauthorized;
   let unauthorizedNotified = false;
+  /** Optional per-request default headers (Admin tenant context, etc.). */
+  let defaultHeaders: () => Record<string, string> = () => ({});
   /** When set, POST/PUT/PATCH/DELETE fail closed (schema drift / maintenance). */
   let mutationBlockReason: string | null = null;
 
@@ -57,6 +59,10 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
   function setUnauthorizedHandler(fn: (() => void) | undefined) {
     onUnauthorized = fn;
     unauthorizedNotified = false;
+  }
+
+  function setDefaultHeaders(provider: () => Record<string, string>) {
+    defaultHeaders = provider;
   }
 
   /** Block destructive HTTP verbs until cleared (`null`). */
@@ -102,6 +108,9 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
     const method = (init.method ?? "GET").toUpperCase();
     assertMutationsAllowed(method);
     const headers = new Headers(init.headers);
+    for (const [key, value] of Object.entries(defaultHeaders())) {
+      if (value && !headers.has(key)) headers.set(key, value);
+    }
     let body: BodyInit | undefined;
     if (init.body !== undefined) {
       if (typeof init.body === "string" || init.body instanceof Blob) {
@@ -190,6 +199,7 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
     blob,
     setTranslate,
     setUnauthorizedHandler,
+    setDefaultHeaders,
     setMutationGuard,
     mutationGuardReason,
     clearInflight,

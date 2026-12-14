@@ -101,7 +101,8 @@ async fn post(
     if let Some(id) = customer_id {
         let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
             .expect("signer")
-            .issue(id, u64::MAX);
+            .issue(id, None, u64::MAX)
+            .expect("token");
         req = req.header(http::header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let resp = req.send().await.expect("send");
@@ -144,7 +145,8 @@ async fn expired_customer_token_is_401() {
     let (addr, _h, handle) = boot("alice").await;
     let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
         .unwrap()
-        .issue("alice", 1);
+        .issue("alice", None, 1)
+        .expect("token");
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("http://{addr}/assistant/conversations/c1/turns"))
@@ -227,7 +229,8 @@ async fn customer_turn_returns_run_scoped_to_principal() {
     let client = reqwest::Client::new();
     let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
         .expect("signer")
-        .issue("alice", u64::MAX);
+        .issue("alice", None, u64::MAX)
+        .expect("token");
     let mut finished = false;
     for _ in 0..50 {
         let resp = client

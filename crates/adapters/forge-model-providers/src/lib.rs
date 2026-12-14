@@ -6,6 +6,7 @@
 
 pub mod anthropic_messages;
 mod common;
+pub mod discover;
 pub mod http;
 pub mod media;
 pub mod openai_chat;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use forge_model::AdapterRegistry;
 
 pub use anthropic_messages::AnthropicMessagesAdapter;
+pub use discover::{list_openai_compatible_models, DiscoveredModel};
 pub use http::{
     map_provider_http_error, normalize_rate_limit_headers, ByteStream, EgressPolicy,
     GuardedHttpClient, RedactedHeader,

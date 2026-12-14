@@ -30,8 +30,14 @@ pub fn build_runtime(
 ) -> Result<AdminRuntime<PermissionPolicy>, String> {
     let mut policy = PermissionPolicy::new().scope_by_dept("dept_id");
     if tenant_mode == TenantMode::Required {
-        policy = policy.enforce_tenant("tenant_id");
-        preflight_tenant_fields(&resources, "tenant_id", tenant_unscoped_allow)?;
+        policy = policy
+            .enforce_tenant_id()
+            .tenant_unscoped(tenant_unscoped_allow.iter().cloned());
+        preflight_tenant_fields(
+            &resources,
+            forge_kernel::core::TENANT_ID_FIELD,
+            tenant_unscoped_allow,
+        )?;
     }
     let mut admin_rt = AdminRuntime::new(policy)
         .with_audit(audit)
@@ -126,6 +132,18 @@ mod tests {
         assert!(
             preflight_tenant_fields(&[spec("system.users", false)], "tenant_id", &allow).is_ok()
         );
+    }
+
+    #[test]
+    fn builtin_ai_resource_ids_allow_handler_owned_isolation() {
+        let allow = default_tenant_unscoped_allow();
+        assert!(
+            preflight_tenant_fields(&[spec("ai_connection", false)], "tenant_id", &allow).is_ok()
+        );
+        assert!(preflight_tenant_fields(&[spec("ai_route", false)], "tenant_id", &allow).is_ok());
+        let err =
+            preflight_tenant_fields(&[spec("ai_unknown", false)], "tenant_id", &allow).unwrap_err();
+        assert!(err.contains("ai_unknown"), "{err}");
     }
 
     #[test]

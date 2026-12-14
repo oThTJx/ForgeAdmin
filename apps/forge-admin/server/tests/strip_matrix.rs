@@ -3,7 +3,8 @@
 #[cfg(feature = "module-mall")]
 mod with_mall {
     use forge_module_mall::{
-        MallModule, ADMIN_ROUTE_PREFIX, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
+        contributed_permission_codes, migration_fragments, MallModule, COMPONENT_KEY, MODULE_ID,
+        RESOURCE_ID, TABLE_NAME,
     };
 
     #[test]
@@ -12,30 +13,58 @@ mod with_mall {
             forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
             "mall module must be linked when module-mall is on"
         );
-        let m = MallModule::strip_markers();
-        assert_eq!(m.resource_id, RESOURCE_ID);
-        assert_eq!(m.table, TABLE_NAME);
-        assert_eq!(m.route_prefix, ADMIN_ROUTE_PREFIX);
-        assert_eq!(m.component_key, COMPONENT_KEY);
+        let fragments = migration_fragments();
+        let sql = &fragments[0].up_sql;
         assert!(
-            m.migration_sql.contains("mall_order"),
-            "migration must create mall_order"
+            sql.contains(TABLE_NAME),
+            "migration must create {TABLE_NAME}"
         );
-        for col in ["buyer_id", "total_cents", "accrual_id", "created_at"] {
+        for col in [
+            "checkout_no",
+            "merchant_id",
+            "buyer_id",
+            "payable_cents",
+            "created_at_unix_ms",
+        ] {
             assert!(
-                m.migration_sql.contains(col),
-                "mall_order migration missing column {col}"
+                sql.contains(col),
+                "{TABLE_NAME} migration missing column {col}"
             );
         }
 
         let spec = MallModule::resource_definition();
-        assert_eq!(spec.id, "mall.order");
-        assert_eq!(spec.views.list.component_key.as_deref(), Some("biz.mall"));
-        assert!(
-            ADMIN_ROUTE_PREFIX.starts_with("/admin/mall"),
-            "expected /admin/mall* prefix, got {ADMIN_ROUTE_PREFIX}"
+        assert_eq!(spec.id, RESOURCE_ID);
+        assert_eq!(
+            spec.views.list.component_key.as_deref(),
+            Some(COMPONENT_KEY)
         );
-        let _ = MallModule::routes();
+        assert!(contributed_permission_codes().contains(&"mall.access".to_string()));
+    }
+}
+
+#[cfg(feature = "module-cms")]
+mod with_cms {
+    use forge_module_cms::{
+        catalog_descriptor, contributed_permission_codes, migration_fragments, CmsModule,
+        COMPONENT_KEY, MODULE_ID, RESOURCE_ID,
+    };
+
+    #[test]
+    fn cms_compiled_and_contributions_present() {
+        assert!(
+            forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
+            "cms module must be linked when module-cms is on"
+        );
+        assert_eq!(catalog_descriptor().id.as_str(), MODULE_ID);
+        let sql = &migration_fragments()[0].up_sql;
+        assert!(sql.contains("cms_content"));
+        let spec = CmsModule::resource_definition();
+        assert_eq!(spec.id, RESOURCE_ID);
+        assert_eq!(
+            spec.views.list.component_key.as_deref(),
+            Some(COMPONENT_KEY)
+        );
+        assert!(contributed_permission_codes().contains(&"cms.manage".to_string()));
     }
 }
 
@@ -104,6 +133,18 @@ mod without_mall {
         assert!(
             resources.iter().all(|r| r.id != "mall.order"),
             "base schema must not include mall.order"
+        );
+    }
+}
+
+#[cfg(not(feature = "module-cms"))]
+mod without_cms {
+    #[test]
+    fn schema_collector_omits_cms_resource() {
+        let resources = forge_admin_server::collect_host_admin_resources();
+        assert!(
+            resources.iter().all(|r| r.id != "cms.content"),
+            "base schema must not include cms.content"
         );
     }
 }

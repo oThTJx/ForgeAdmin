@@ -1,4 +1,4 @@
-//! Order status state machine: draft → paid / cancelled; paid → cancelled.
+//! Order status state machine: draft → paid / cancelled.
 
 use forge_admin_runtime::{
     ActionContext, ActionFuture, ActionHandler, ActionOutcome, AdminError, AdminRuntime,
@@ -10,10 +10,7 @@ use std::sync::Arc;
 
 /// Returns Ok(new_status) when the transition is legal.
 pub fn transition(from: &str, to: &str) -> Result<(), AdminError> {
-    let ok = matches!(
-        (from, to),
-        ("draft", "paid") | ("draft", "cancelled") | ("paid", "cancelled")
-    );
+    let ok = matches!((from, to), ("draft", "paid") | ("draft", "cancelled"));
     if ok {
         Ok(())
     } else {
@@ -42,16 +39,29 @@ async fn apply_status(
     reason: &str,
 ) -> Result<u64, AdminError> {
     transition(from, to)?;
+    let hist_id = uuid::Uuid::new_v4().to_string();
     let result = db
         .execute(Statement::new(
-            "UPDATE orders
-             SET status = $2, version = version + 1
-             WHERE id = $1 AND status = $3 AND tenant_id = $4 AND deleted = false",
+            "WITH updated AS (
+               UPDATE orders
+               SET status = $2, version = version + 1
+               WHERE id = $1 AND status = $3 AND tenant_id = $4 AND deleted = false
+               RETURNING id
+             )
+             INSERT INTO orders_status_history
+               (id, order_id, from_status, to_status, actor_user_id, reason)
+             SELECT $5, id, $3, $2, $6, $7 FROM updated",
             vec![
                 Value::String(order_id.to_string()),
                 Value::String(to.to_string()),
                 Value::String(from.to_string()),
                 Value::String(tenant_id.to_string()),
+                Value::String(hist_id),
+                match actor {
+                    Some(a) => Value::String(a.to_string()),
+                    None => Value::Null,
+                },
+                Value::String(reason.to_string()),
             ],
         ))
         .await
@@ -61,24 +71,6 @@ async fn apply_status(
             "order `{order_id}` status changed concurrently (expected {from})"
         )));
     }
-    let hist_id = uuid::Uuid::new_v4().to_string();
-    db.execute(Statement::new(
-        "INSERT INTO orders_status_history (id, order_id, from_status, to_status, actor_user_id, reason)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-        vec![
-            Value::String(hist_id),
-            Value::String(order_id.to_string()),
-            Value::String(from.to_string()),
-            Value::String(to.to_string()),
-            match actor {
-                Some(a) => Value::String(a.to_string()),
-                None => Value::Null,
-            },
-            Value::String(reason.to_string()),
-        ],
-    ))
-    .await
-    .map_err(|e| AdminError::Message(e.to_string()))?;
     Ok(result.rows_affected)
 }
 
@@ -225,7 +217,7 @@ mod tests {
     fn legal_transitions() {
         assert!(transition("draft", "paid").is_ok());
         assert!(transition("draft", "cancelled").is_ok());
-        assert!(transition("paid", "cancelled").is_ok());
+        assert!(transition("paid", "cancelled").is_err());
     }
 
     #[test]

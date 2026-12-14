@@ -20,7 +20,6 @@ use crate::admission::{
     AdmissionContext, AdmissionController, AdmissionDecision, AdmissionLease, RateLimitScope,
 };
 use crate::billing::{estimate_cost, settle_cost};
-use crate::budget::{BudgetLease, BudgetLedger, BudgetRequest};
 use crate::credential::{CredentialContext, CredentialPool};
 use crate::persistence::{
     AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink, PromptSnapshot,
@@ -28,9 +27,36 @@ use crate::persistence::{
 use crate::prompt::{compile_prompt, CompiledPrompt, SharedPromptStore};
 use crate::route::{RouteContext, RouteResolveError, RouteResolver};
 use crate::snapshot::{ControlPlaneSnapshot, SharedControlPlane};
+use crate::{BudgetBook, BudgetBookError, BudgetHold, BudgetLedger, BudgetPolicyRecord};
 
 fn new_invocation_id() -> String {
     format!("inv_{}", uuid::Uuid::new_v4().simple())
+}
+
+/// Pick admission policy for a rate-limit scope (Bailian-style: connection global + per-model).
+///
+/// - Connection → `{connection_id}_rate` if present, else route admission
+/// - Deployment → `deploy:{deployment_id}_rate` if present, else unbound (process default)
+/// - Credential → route admission when set (key pool shares route/connection budget)
+fn scope_policy_id(
+    snapshot: &ControlPlaneSnapshot,
+    scope: &RateLimitScope,
+    route_admission: &Option<String>,
+) -> Option<String> {
+    let preferred = match scope {
+        RateLimitScope::Connection(id) => Some(format!("{id}_rate")),
+        RateLimitScope::Deployment(id) => Some(format!("deploy:{id}_rate")),
+        RateLimitScope::Credential(_) => None,
+    };
+    if let Some(id) = preferred.as_ref() {
+        if snapshot.admission_policies.by_id.contains_key(id) {
+            return preferred;
+        }
+    }
+    match scope {
+        RateLimitScope::Deployment(_) => None,
+        RateLimitScope::Connection(_) | RateLimitScope::Credential(_) => route_admission.clone(),
+    }
 }
 
 pub struct ModelGatewayBuilder {
@@ -200,6 +226,7 @@ impl UnifiedModelGateway {
         ctx: CallContext,
         invocation: ModelInvocation,
     ) -> Result<InvocationOutcome, AiError> {
+        validate_call_tenant(&ctx)?;
         let snapshot = self.snapshot();
         let operation = invocation.request.operation_kind();
         let resolved = RouteResolver::resolve(
@@ -236,7 +263,8 @@ impl UnifiedModelGateway {
             FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
 
         let estimated_tokens = estimate_tokens(&request);
-        let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
+        let mut budget_hold =
+            self.reserve_budget(&ctx, &resolved, &invocation_id, estimated_tokens)?;
 
         let first_connection = resolved
             .ordered_targets
@@ -244,15 +272,18 @@ impl UnifiedModelGateway {
             .map(|t| t.deployment.connection_id.clone())
             .unwrap_or_default();
 
-        let policy_id = resolved.admission.clone();
+        let route_admission = resolved.admission.clone();
+        let conn_policy = scope_policy_id(
+            &snapshot,
+            &RateLimitScope::Connection(first_connection.clone()),
+            &route_admission,
+        );
         let (mut connection_lease, mut connection_delayed) = self.acquire(&AdmissionContext {
             scope: RateLimitScope::Connection(first_connection),
             now_unix_ms: now_unix_ms(),
             estimated_tokens,
             tenant_id: ctx.tenant_id.clone(),
-            budget_micros: None,
-            reserve_micros: None,
-            policy_id: policy_id.clone(),
+            policy_id: conn_policy,
         })?;
 
         let mut attempts = Vec::new();
@@ -271,9 +302,11 @@ impl UnifiedModelGateway {
                         now_unix_ms: now_unix_ms(),
                         estimated_tokens,
                         tenant_id: ctx.tenant_id.clone(),
-                        budget_micros: None,
-                        reserve_micros: None,
-                        policy_id: policy_id.clone(),
+                        policy_id: scope_policy_id(
+                            &snapshot,
+                            &RateLimitScope::Connection(connection_id.clone()),
+                            &route_admission,
+                        ),
                     })?;
                     connection_lease = acquired.0;
                     connection_delayed = acquired.1;
@@ -312,14 +345,16 @@ impl UnifiedModelGateway {
                 };
 
                 let cred_id = selected.lease.credential_id.clone();
-                let (mut cred_lease, cred_delayed) = match self.acquire(&AdmissionContext {
+                let (cred_lease, cred_delayed) = match self.acquire(&AdmissionContext {
                     scope: RateLimitScope::Credential(cred_id.clone()),
                     now_unix_ms: now_unix_ms(),
                     estimated_tokens,
                     tenant_id: ctx.tenant_id.clone(),
-                    budget_micros: None,
-                    reserve_micros: None,
-                    policy_id: policy_id.clone(),
+                    policy_id: scope_policy_id(
+                        &snapshot,
+                        &RateLimitScope::Credential(cred_id.clone()),
+                        &route_admission,
+                    ),
                 }) {
                     Ok(v) => v,
                     Err(err) => {
@@ -329,14 +364,16 @@ impl UnifiedModelGateway {
                     }
                 };
 
-                let (mut dep_lease, dep_delayed) = match self.acquire(&AdmissionContext {
+                let (dep_lease, dep_delayed) = match self.acquire(&AdmissionContext {
                     scope: RateLimitScope::Deployment(target.deployment.id.clone()),
                     now_unix_ms: now_unix_ms(),
                     estimated_tokens,
                     tenant_id: ctx.tenant_id.clone(),
-                    budget_micros: None,
-                    reserve_micros: None,
-                    policy_id: policy_id.clone(),
+                    policy_id: scope_policy_id(
+                        &snapshot,
+                        &RateLimitScope::Deployment(target.deployment.id.clone()),
+                        &route_admission,
+                    ),
                 }) {
                     Ok(v) => v,
                     Err(err) => {
@@ -401,14 +438,7 @@ impl UnifiedModelGateway {
                         );
                         let cost =
                             settle_cost(&target.deployment.billing, &outcome.usage).unwrap_or(0);
-                        dep_lease.commit_budget(cost);
-                        cred_lease.commit_budget(cost);
-                        connection_lease.commit_budget(cost);
-                        if let (Some(ledger), Some(lease)) =
-                            (self.budget.as_ref(), tenant_budget.take())
-                        {
-                            ledger.commit(lease, cost);
-                        }
+                        self.settle_budget(budget_hold.take(), cost);
                         self.credentials
                             .record_success(&selected.lease.credential_id);
 
@@ -498,6 +528,7 @@ impl UnifiedModelGateway {
                             media_units: 0,
                             finish_reason: None,
                         })?;
+                        self.release_budget(budget_hold.take());
                         return Ok(InvocationOutcome::Accepted(state.handle));
                     }
                     Err(err) => {
@@ -584,9 +615,7 @@ impl UnifiedModelGateway {
             }
         }
 
-        if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), tenant_budget.take()) {
-            ledger.release(lease);
-        }
+        self.release_budget(budget_hold.take());
 
         let err = last_error.unwrap_or_else(|| {
             AiError::new(
@@ -614,67 +643,108 @@ impl UnifiedModelGateway {
         Err(err)
     }
 
-    fn budget_ceiling(
+    /// Every active policy containing the call: route, tenant, then platform.
+    /// The route binding must itself be active and scope-compatible.
+    fn applicable_budget_policies(
         &self,
-        resolved: &crate::route::ResolvedRoute,
-        tenant: Option<&str>,
-    ) -> Result<u64, AiError> {
-        let id = resolved.budget_policy_id.as_deref().ok_or_else(|| {
-            AiError::new(
-                error_codes::AI_BUDGET_EXCEEDED,
-                "route has no budget policy",
-            )
-        })?;
+        tenant_id: Option<&str>,
+        route_key: &str,
+        bound_policy_id: Option<&str>,
+    ) -> Result<Vec<BudgetPolicyRecord>, AiError> {
         let snapshot = self.snapshot();
-        let policy = snapshot.budget_policies.by_id.get(id).ok_or_else(|| {
-            AiError::new(
-                error_codes::AI_BUDGET_EXCEEDED,
-                format!("budget policy `{id}` missing"),
-            )
-        })?;
-        if policy
-            .tenant_id
-            .as_deref()
-            .is_some_and(|t| Some(t) != tenant)
-            || policy
-                .route
-                .as_deref()
-                .is_some_and(|r| r != resolved.route_key.as_str())
-        {
-            return Err(AiError::new(
-                error_codes::AI_BUDGET_EXCEEDED,
-                "policy scope mismatch",
-            ));
+        let mut policies = snapshot.budget_policies.applicable(tenant_id, route_key);
+        if let Some(bound) = bound_policy_id {
+            if !policies.iter().any(|policy| policy.id == bound) {
+                let Some(policy) = snapshot.budget_policies.by_id.get(bound) else {
+                    return Err(AiError::new(
+                        error_codes::AI_BUDGET_UNAVAILABLE,
+                        format!("route binds unknown budget policy `{bound}`"),
+                    ));
+                };
+                if policy.is_active() && !policy.scope.matches(tenant_id, route_key) {
+                    return Err(AiError::new(
+                        error_codes::AI_BUDGET_EXCEEDED,
+                        format!("budget policy `{bound}` does not cover this tenant/route"),
+                    ));
+                }
+                if policy.is_active() {
+                    policies.insert(0, policy.clone());
+                }
+            }
         }
-        Ok(policy.budget_micros)
+        Ok(policies)
     }
 
-    fn reserve_tenant_budget(
+    /// Worst-case cost across eligible targets; the hold covers a fallback.
+    fn estimate_budget_micros(
+        resolved: &crate::route::ResolvedRoute,
+        estimated_tokens: u64,
+    ) -> u64 {
+        resolved
+            .ordered_targets
+            .iter()
+            .map(|target| {
+                let usage = Usage {
+                    input_tokens: estimated_tokens,
+                    output_tokens: estimated_tokens / 2,
+                    ..Usage::default()
+                };
+                estimate_cost(&target.deployment.billing, &usage)
+                    .unwrap_or(1)
+                    .max(1)
+            })
+            .max()
+            .unwrap_or(1)
+    }
+
+    fn reserve_budget(
         &self,
         ctx: &CallContext,
         resolved: &crate::route::ResolvedRoute,
+        request_id: &str,
         estimated_tokens: u64,
-    ) -> Result<Option<BudgetLease>, AiError> {
-        let (Some(ledger), Some(tenant)) = (self.budget.as_ref(), ctx.tenant_id.as_ref()) else {
+    ) -> Result<Option<BudgetHold>, AiError> {
+        let Some(ledger) = self.budget.as_ref() else {
             return Ok(None);
         };
-        let Some(first) = resolved.ordered_targets.first() else {
+        let policies = self.applicable_budget_policies(
+            ctx.tenant_id.as_deref(),
+            resolved.route_key.as_str(),
+            resolved.budget_policy_id.as_deref(),
+        )?;
+        if policies.is_empty() {
+            // Tenant-scoped traffic is never uncapped: a tenant call without a
+            // matching platform/tenant/route policy fails before provider I/O.
+            if let Some(tenant) = ctx.tenant_id.as_deref() {
+                return Err(AiError::new(
+                    error_codes::AI_BUDGET_EXCEEDED,
+                    format!("tenant `{tenant}` has no applicable budget policy"),
+                ));
+            }
             return Ok(None);
+        }
+        let estimated_micros = Self::estimate_budget_micros(resolved, estimated_tokens);
+        BudgetBook::new(ledger.as_ref())
+            .reserve(&policies, request_id, estimated_micros, now_unix_ms())
+            .map(Some)
+            .map_err(map_budget_err)
+    }
+
+    fn settle_budget(&self, hold: Option<BudgetHold>, actual_micros: u64) {
+        let (Some(ledger), Some(hold)) = (self.budget.as_ref(), hold) else {
+            return;
         };
-        let usage = Usage {
-            input_tokens: estimated_tokens,
-            output_tokens: estimated_tokens / 2,
-            ..Usage::default()
-        };
-        let reserve = estimate_cost(&first.deployment.billing, &usage)
-            .unwrap_or(1)
-            .max(1);
-        let budget_micros = self.budget_ceiling(resolved, Some(tenant.as_str()))?;
-        Ok(Some(ledger.reserve(&BudgetRequest {
-            tenant_id: tenant.clone(),
-            budget_micros,
-            reserve_micros: reserve,
-        })?))
+        if let Err(err) =
+            BudgetBook::new(ledger.as_ref()).settle(&hold, actual_micros, now_unix_ms())
+        {
+            tracing::warn!(error = %err, "budget settle failed after completed call");
+        }
+    }
+
+    fn release_budget(&self, hold: Option<BudgetHold>) {
+        if let (Some(ledger), Some(hold)) = (self.budget.as_ref(), hold) {
+            BudgetBook::new(ledger.as_ref()).release(&hold);
+        }
     }
 
     fn acquire(&self, ctx: &AdmissionContext) -> Result<(AdmissionLease, u64), AiError> {
@@ -778,6 +848,7 @@ impl UnifiedModelGateway {
         ctx: CallContext,
         invocation: ModelInvocation,
     ) -> Result<ModelStream, AiError> {
+        validate_call_tenant(&ctx)?;
         let snapshot = self.snapshot();
         let operation = invocation.request.operation_kind();
         if operation != OperationKind::Chat {
@@ -817,22 +888,25 @@ impl UnifiedModelGateway {
             FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
 
         let estimated_tokens = estimate_tokens(&request);
-        let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
+        let mut budget_hold =
+            self.reserve_budget(&ctx, &resolved, &invocation_id, estimated_tokens)?;
 
         let first_connection = resolved
             .ordered_targets
             .first()
             .map(|t| t.deployment.connection_id.clone())
             .unwrap_or_default();
-        let policy_id = resolved.admission.clone();
+        let route_admission = resolved.admission.clone();
         let (mut connection_lease, mut connection_delayed) = self.acquire(&AdmissionContext {
-            scope: RateLimitScope::Connection(first_connection),
+            scope: RateLimitScope::Connection(first_connection.clone()),
             now_unix_ms: now_unix_ms(),
             estimated_tokens,
             tenant_id: ctx.tenant_id.clone(),
-            budget_micros: None,
-            reserve_micros: None,
-            policy_id: policy_id.clone(),
+            policy_id: scope_policy_id(
+                &snapshot,
+                &RateLimitScope::Connection(first_connection),
+                &route_admission,
+            ),
         })?;
 
         let request_tools = chat_tools(&request);
@@ -870,9 +944,11 @@ impl UnifiedModelGateway {
                         now_unix_ms: now_unix_ms(),
                         estimated_tokens,
                         tenant_id: ctx.tenant_id.clone(),
-                        budget_micros: None,
-                        reserve_micros: None,
-                        policy_id: policy_id.clone(),
+                        policy_id: scope_policy_id(
+                            &snapshot,
+                            &RateLimitScope::Connection(connection_id.clone()),
+                            &route_admission,
+                        ),
                     })?;
                     connection_lease = acquired.0;
                     connection_delayed = acquired.1;
@@ -905,9 +981,11 @@ impl UnifiedModelGateway {
                     now_unix_ms: now_unix_ms(),
                     estimated_tokens,
                     tenant_id: ctx.tenant_id.clone(),
-                    budget_micros: None,
-                    reserve_micros: None,
-                    policy_id: policy_id.clone(),
+                    policy_id: scope_policy_id(
+                        &snapshot,
+                        &RateLimitScope::Credential(cred_id.clone()),
+                        &route_admission,
+                    ),
                 }) {
                     Ok(v) => v,
                     Err(err) => {
@@ -921,9 +999,11 @@ impl UnifiedModelGateway {
                     now_unix_ms: now_unix_ms(),
                     estimated_tokens,
                     tenant_id: ctx.tenant_id.clone(),
-                    budget_micros: None,
-                    reserve_micros: None,
-                    policy_id: policy_id.clone(),
+                    policy_id: scope_policy_id(
+                        &snapshot,
+                        &RateLimitScope::Deployment(target.deployment.id.clone()),
+                        &route_admission,
+                    ),
                 }) {
                     Ok(v) => v,
                     Err(err) => {
@@ -978,7 +1058,7 @@ impl UnifiedModelGateway {
                             credentials: Arc::clone(&self.credentials),
                             admission: Arc::clone(&self.admission),
                             budget: self.budget.clone(),
-                            tenant_budget: tenant_budget.take(),
+                            budget_hold: budget_hold.take(),
                             _connection_lease: connection_lease,
                             _cred_lease: cred_lease,
                             _dep_lease: dep_lease,
@@ -1054,9 +1134,7 @@ impl UnifiedModelGateway {
             }
         }
 
-        if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), tenant_budget.take()) {
-            ledger.release(lease);
-        }
+        self.release_budget(budget_hold.take());
         let err = last_error.unwrap_or_else(|| {
             AiError::new(
                 error_codes::AI_NO_ELIGIBLE_DEPLOYMENT,
@@ -1148,6 +1226,11 @@ impl AiGateway for UnifiedModelGateway {
 
     fn poll_media<'a>(&'a self, ctx: CallContext, handle: MediaJobHandle) -> MediaJobFuture<'a> {
         Box::pin(async move {
+            validate_call_tenant(&ctx)?;
+            if let Some(tenant) = &handle.tenant_id {
+                forge_kernel::core::validate_tenant_id(tenant)
+                    .map_err(|_| AiError::invalid_request("tenant_invalid"))?;
+            }
             if ctx.tenant_id != handle.tenant_id {
                 return Err(AiError::invalid_request(
                     "media job handle tenant/route mismatch",
@@ -1297,7 +1380,7 @@ struct StreamSession {
     credentials: Arc<CredentialPool>,
     admission: Arc<dyn AdmissionController>,
     budget: Option<Arc<dyn BudgetLedger>>,
-    tenant_budget: Option<BudgetLease>,
+    budget_hold: Option<BudgetHold>,
     _connection_lease: AdmissionLease,
     _cred_lease: AdmissionLease,
     _dep_lease: AdmissionLease,
@@ -1323,6 +1406,23 @@ impl StreamSession {
         self.emitted = true;
     }
 
+    fn settle_hold(&mut self, actual_micros: u64) {
+        let (Some(ledger), Some(hold)) = (self.budget.as_ref(), self.budget_hold.take()) else {
+            return;
+        };
+        if let Err(err) =
+            BudgetBook::new(ledger.as_ref()).settle(&hold, actual_micros, now_unix_ms())
+        {
+            tracing::warn!(error = %err, "budget settle failed after stream completion");
+        }
+    }
+
+    fn release_hold(&mut self) {
+        if let (Some(ledger), Some(hold)) = (self.budget.as_ref(), self.budget_hold.take()) {
+            BudgetBook::new(ledger.as_ref()).release(&hold);
+        }
+    }
+
     fn finalize_completed(
         &mut self,
         output: forge_module_ai_api::ModelOutput,
@@ -1336,12 +1436,7 @@ impl StreamSession {
         self.admission
             .apply_provider_feedback(&RateLimitScope::Credential(self.cred_id.clone()), &feedback);
         let cost = settle_cost(&self.deployment.billing, &usage).unwrap_or(0);
-        self._dep_lease.commit_budget(cost);
-        self._cred_lease.commit_budget(cost);
-        self._connection_lease.commit_budget(cost);
-        if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), self.tenant_budget.take()) {
-            ledger.commit(lease, cost);
-        }
+        self.settle_hold(cost);
         self.credentials.record_success(&self.cred_id);
         let latency_ms = self.started.elapsed().as_millis() as u64;
         self.invocations.record_attempt(AttemptRecord {
@@ -1424,11 +1519,9 @@ impl StreamSession {
         });
         // Incomplete stream with prior output: retain budget reservation for reconcile.
         if self.emitted {
-            let _ = self.tenant_budget.take();
-        } else if let (Some(ledger), Some(lease)) =
-            (self.budget.as_ref(), self.tenant_budget.take())
-        {
-            ledger.release(lease);
+            let _ = self.budget_hold.take();
+        } else {
+            self.release_hold();
         }
         let status = if outcome_unknown {
             "outcome_unknown"
@@ -1548,6 +1641,34 @@ fn governed_adapter_stream(
             }
         },
     ))
+}
+
+fn validate_call_tenant(ctx: &CallContext) -> Result<(), AiError> {
+    if let Some(tenant) = &ctx.tenant_id {
+        forge_kernel::core::validate_tenant_id(tenant)
+            .map_err(|_| AiError::invalid_request("tenant_invalid"))?;
+    }
+    Ok(())
+}
+
+fn map_budget_err(err: BudgetBookError) -> AiError {
+    match err {
+        BudgetBookError::Denied(deny) => AiError::new(
+            error_codes::AI_BUDGET_EXCEEDED,
+            format!(
+                "budget policy `{}` denied the call (limit={}, spent={}, reserved={}, requested={})",
+                deny.policy_id,
+                deny.limit_micros,
+                deny.spent_micros,
+                deny.reserved_micros,
+                deny.estimated_micros
+            ),
+        ),
+        BudgetBookError::Ledger(err) => AiError::new(
+            error_codes::AI_BUDGET_UNAVAILABLE,
+            format!("budget ledger unavailable: {err}"),
+        ),
+    }
 }
 
 fn map_route_err(err: RouteResolveError) -> AiError {

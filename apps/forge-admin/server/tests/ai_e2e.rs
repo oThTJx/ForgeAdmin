@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex};
 
 use forge_model::{
     settle_cost, AdapterCall, AdapterOutcome, AdapterRegistry, AdmissionController,
-    AdmissionDecision, BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate,
-    CredentialLimits, CredentialPool, EndpointBinding, HttpMethod, InMemoryAdmissionController,
-    MemoryBudgetLedger, MemoryInvocationSink, MemoryMediaJobSink, ModelDeployment,
-    ModelGatewayBuilder, OperationCapabilities, ParameterOverrides, ProviderAdapter,
-    ProviderConnection, ProviderCredential, RateLimitPolicy, RateLimitScope, RecordingAdmissionLog,
-    RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore,
+    AdmissionDecision, BudgetLedger, BudgetPolicyRecord, BudgetScope, BudgetWindow,
+    ConformanceState, ControlPlaneCandidate, CredentialLimits, CredentialPool, EndpointBinding,
+    HttpMethod, InMemoryAdmissionController, MemoryBudgetLedger, MemoryInvocationSink,
+    MemoryMediaJobSink, ModelDeployment, ModelGatewayBuilder, OperationCapabilities,
+    ParameterOverrides, ProviderAdapter, ProviderConnection, ProviderCredential, RateLimitPolicy,
+    RateLimitScope, RecordingAdmissionLog, ReserveOutcome, ReserveRequest, RouteDefinition,
+    RouteRequirements, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
     error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
@@ -217,7 +218,7 @@ fn embedding_deployment(id: &str, connection_id: &str) -> ModelDeployment {
 fn route(key: &str, targets: &[&str], tools: bool, operation: OperationKind) -> RouteDefinition {
     RouteDefinition {
         key: RouteKey::parse(key).unwrap(),
-        owner: "platform".into(),
+        display_name: key.to_string(),
         operation,
         targets: targets
             .iter()
@@ -293,10 +294,16 @@ async fn build_harness(
         BudgetPolicyRecord {
             id: "tenant_default".into(),
             version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: Some(8_000),
+            name: "Platform default".into(),
+            scope: Default::default(),
+            budget_window: BudgetWindow::Month,
+            limit_micros: 10_000_000,
+            hard_stop: true,
+            alert_thresholds_bps: vec![8_000],
+            status: Default::default(),
+            description: None,
+            created_at_unix_ms: 0,
+            updated_at_unix_ms: 0,
         },
     );
     let snap = store.build_and_publish(candidate).unwrap();
@@ -310,10 +317,7 @@ async fn build_harness(
         ..RateLimitPolicy::default()
     };
     let admission = Arc::new(RecordingAdmission {
-        inner: Arc::new(InMemoryAdmissionController::with_budget(
-            policy,
-            Arc::clone(&budget) as Arc<dyn forge_model::BudgetLedger>,
-        )),
+        inner: Arc::new(InMemoryAdmissionController::new(policy)),
         log: Arc::clone(&admission_log),
     }) as Arc<dyn AdmissionController>;
 
@@ -511,34 +515,42 @@ async fn connection_cap_before_credential_selection() {
 #[tokio::test]
 async fn two_instances_share_hard_budget() {
     let ledger = MemoryBudgetLedger::shared();
-    let a = InMemoryAdmissionController::with_budget(
-        RateLimitPolicy::default(),
-        Arc::clone(&ledger) as Arc<dyn forge_model::BudgetLedger>,
-    );
-    let b = InMemoryAdmissionController::with_budget(
-        RateLimitPolicy::default(),
-        Arc::clone(&ledger) as Arc<dyn forge_model::BudgetLedger>,
-    );
-    let mut ctx_a = forge_model::AdmissionContext {
-        scope: RateLimitScope::Connection("c1".into()),
-        now_unix_ms: 1_000,
-        estimated_tokens: 10,
-        tenant_id: Some("t1".into()),
-        budget_micros: Some(1_000),
-        reserve_micros: Some(700),
-        policy_id: None,
+    let policy = BudgetPolicyRecord {
+        id: "shared".into(),
+        version: 1,
+        name: "Shared".into(),
+        scope: BudgetScope::default(),
+        budget_window: BudgetWindow::Day,
+        limit_micros: 1_000,
+        hard_stop: true,
+        alert_thresholds_bps: vec![8_000],
+        status: Default::default(),
+        description: None,
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
     };
-    let lease = match a.acquire(&ctx_a) {
-        AdmissionDecision::Allowed { lease, .. } => *lease,
-        other => panic!("expected allow, got {other:?}"),
-    };
-    ctx_a.scope = RateLimitScope::Connection("c2".into());
-    ctx_a.reserve_micros = Some(400);
-    match b.acquire(&ctx_a) {
-        AdmissionDecision::Denied { code, .. } => assert_eq!(code, "AI_BUDGET_EXCEEDED"),
-        other => panic!("expected shared budget deny, got {other:?}"),
-    }
-    drop(lease);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let first = ledger
+        .reserve(ReserveRequest {
+            policy: &policy,
+            request_id: "a",
+            estimated_micros: 700,
+            now_unix_ms: now,
+        })
+        .unwrap();
+    assert!(matches!(first, ReserveOutcome::Reserved(_)));
+    let second = ledger
+        .reserve(ReserveRequest {
+            policy: &policy,
+            request_id: "b",
+            estimated_micros: 400,
+            now_unix_ms: now,
+        })
+        .unwrap();
+    assert!(matches!(second, ReserveOutcome::Denied(_)));
 }
 
 #[tokio::test]
@@ -713,8 +725,9 @@ mod prompt_plane {
         plane
             .upsert_prompt(PromptAdminRecord {
                 key: "assistant.system".into(),
-                owner: "platform".into(),
+                display_name: "Assistant system".into(),
                 active_version: None,
+                variables: Vec::new(),
                 versions: vec![PromptVersionView {
                     version_id: "v1".into(),
                     status: "draft".into(),

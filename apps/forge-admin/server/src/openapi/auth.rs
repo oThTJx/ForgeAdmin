@@ -263,6 +263,52 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/tenants",
+            protected(
+                "listTenants",
+                "List tenants with user/department counts",
+                "system",
+                "system.tenant.access",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/tenants",
+            protected(
+                "createTenant",
+                "Create a tenant",
+                "system",
+                "system.tenant.create",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/tenants/{id}",
+            protected(
+                "updateTenant",
+                "Update a tenant name/status/description",
+                "system",
+                "system.tenant.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/tenants/{id}",
+            protected(
+                "deleteTenant",
+                "Delete an unreferenced tenant",
+                "system",
+                "system.tenant.delete",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/users",
             protected("listUsers", "List users", "system", "system.user.access")
                 .list_query()

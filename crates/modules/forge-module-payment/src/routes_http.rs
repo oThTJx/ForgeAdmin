@@ -26,17 +26,16 @@ pub struct PaymentHttpState {
     pub webhooks: Arc<PaymentWebhookService>,
 }
 
-/// Member identity is host-wide, so C-end payments use the default payment
-/// tenant. A member-scoped tenant would require a tenant field on the member
-/// record and a matching runtime snapshot.
-const MEMBER_PAYER_TENANT: &str = "default";
-
 fn payer_principal(member: &MemberPrincipal) -> Result<PaymentPrincipal, WebError> {
     if member.test_only {
         return Err(WebError::Forbidden("test-only members cannot pay".into()));
     }
+    let tenant_id = member.tenant_id.trim();
+    if tenant_id.is_empty() {
+        return Err(WebError::Forbidden("member tenant required".into()));
+    }
     Ok(PaymentPrincipal {
-        tenant_id: MEMBER_PAYER_TENANT.into(),
+        tenant_id: tenant_id.to_string(),
         payer_id: member.member_id.clone(),
     })
 }
@@ -470,6 +469,7 @@ mod tests {
     ) -> axum::http::Request<Body> {
         request.extensions_mut().insert(MemberPrincipal {
             member_id: "member-a".into(),
+            tenant_id: "default".into(),
             test_only,
         });
         request

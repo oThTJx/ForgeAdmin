@@ -52,6 +52,7 @@ $ecosystemModules = @(
     "forge-module-distribution",
     "forge-module-distribution-api",
     "forge-module-mall",
+    "forge-module-cms",
     "forge-module-affiliate",
     "forge-module-case-analysis"
 )

@@ -323,7 +323,14 @@ async function consumeAssistantSse(opts: {
         return { ...state, gap: true };
       }
       if (frame.event === "error") {
-        return { ...state, error: frame.data || "sse error" };
+        let detail = frame.data || "sse error";
+        try {
+          const parsed = JSON.parse(detail) as { message?: string; code?: string };
+          detail = parsed.message || parsed.code || detail;
+        } catch {
+          // Non-JSON error payloads are already human-readable.
+        }
+        return { ...state, error: detail };
       }
       if (frame.event !== "assistant" || !frame.data) continue;
       let parsed: unknown;

@@ -55,7 +55,7 @@ describe("AI OverviewPage", () => {
   beforeEach(() => {
     overview.mockReset();
     listInvocations.mockReset();
-    listInvocations.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+    listInvocations.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -72,9 +72,6 @@ describe("AI OverviewPage", () => {
       prompts: 0,
       rate_limit_policies: 0,
       budget_policies: 0,
-      effective_routes: [],
-      effective_ready: 0,
-      effective_blocked: 0,
     });
     renderPage();
     await waitFor(() => {
@@ -102,17 +99,6 @@ describe("AI OverviewPage", () => {
           route: "assistant.operator.chat",
           operation: "chat",
           status: "ready",
-          configured_targets: [
-            {
-              deployment_id: "d1",
-              target_enabled: true,
-              alias: "chat",
-              connection_id: "c1",
-              conformance: "passed",
-              deployment_present: true,
-              deployment_enabled: true,
-            },
-          ],
           eligible: [
             {
               deployment_id: "d1",
@@ -130,83 +116,59 @@ describe("AI OverviewPage", () => {
           operation: "embedding",
           status: "blocked",
           gap: "no_eligible",
-          configured_targets: [
-            {
-              deployment_id: "d2",
-              target_enabled: true,
-              alias: "embed",
-              connection_id: "c1",
-              conformance: "failed",
-              deployment_present: true,
-              deployment_enabled: true,
-              excluded_reason: "conformance",
-            },
-          ],
           eligible: [],
           route_version: 1,
         },
       ],
       cost_windows: {
         today: {
-          from_day: "2026-12-13",
-          to_day: "2026-12-13",
-          source: "invocation",
           invocations: 2,
           errors: 0,
           error_bps: 0,
           cost_micros: 49,
           input_tokens: 11,
           output_tokens: 6,
-          media_units: 0,
         },
         d7: {
-          from_day: "2026-12-07",
-          to_day: "2026-12-13",
-          source: "invocation",
           invocations: 10,
           errors: 1,
           error_bps: 1000,
           cost_micros: 5000,
           input_tokens: 100,
           output_tokens: 40,
-          media_units: 0,
         },
         d30: {
-          from_day: "2026-11-14",
-          to_day: "2026-12-13",
-          source: "invocation",
           invocations: 291,
           errors: 2,
           error_bps: 68,
           cost_micros: 148600,
           input_tokens: 1000,
           output_tokens: 400,
-          media_units: 0,
         },
         mtd: {
-          from_day: "2026-12-01",
-          to_day: "2026-12-13",
-          source: "invocation",
           invocations: 0,
           errors: 0,
           error_bps: 0,
           cost_micros: 0,
           input_tokens: 0,
           output_tokens: 0,
-          media_units: 0,
         },
       },
       budget_windows: [
         {
           policy_id: "tenant_default",
-          label: "tenant_default",
-          budget_micros: 5_000_000,
+          name: "Platform default",
+          budget_window: "month",
+          window_start_unix_ms: 0,
+          window_end_unix_ms: 0,
+          status: "active",
+          hard_stop: true,
+          limit_micros: 5_000_000,
           spent_micros: 0,
           reserved_micros: 0,
           remaining_micros: 5_000_000,
           used_bps: 0,
-          alert_threshold_bps: 8000,
-          alert_hit: false,
+          thresholds_crossed_bps: [],
         },
       ],
     });
@@ -214,28 +176,13 @@ describe("AI OverviewPage", () => {
       items: [
         {
           id: "inv-1",
-          request_id: "req-1",
           route: "platform.chat",
           operation: "chat",
           status: "succeeded",
-          control_plane_version: 3,
-          route_version: 1,
           created_at: "2026-12-13T03:00:00.000Z",
-          created_at_unix_ms: 1_766_000_000_000,
-          cost_micros: 49,
-          outcome_unknown: false,
-          attempts: [],
-          usage: {
-            input_tokens: 11,
-            output_tokens: 6,
-            media_units: 0,
-            cost_micros: 49,
-          },
+          usage: { input_tokens: 11, output_tokens: 6, cost_micros: 49 },
         },
       ],
-      total: 1,
-      page: 1,
-      pageSize: 10,
     });
     renderPage();
     await waitFor(() => {
@@ -263,9 +210,6 @@ describe("AI OverviewPage", () => {
       prompts: 0,
       rate_limit_policies: 0,
       budget_policies: 0,
-      effective_routes: [],
-      effective_ready: 0,
-      effective_blocked: 0,
     });
     renderPage();
     await waitFor(() => {

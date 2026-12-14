@@ -8,8 +8,8 @@ import {
   Button,
   Card,
   Col,
+  DatePicker,
   Form,
-  Input,
   Row,
   Segmented,
   Select,
@@ -18,7 +18,9 @@ import {
   theme,
   Typography,
 } from "antd";
-import { useState } from "react";
+import type { Dayjs } from "dayjs";
+import dayjs from "dayjs";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Bar,
@@ -36,13 +38,16 @@ import {
   AiSection,
 } from "../AiUi";
 import { aiAdminApi } from "../api";
-import {
-  formatCostMicros,
-  formatTokenCount,
-} from "../presentation";
+import { formatCostMicros, formatTokenCount } from "../presentation";
 import type { AiUsageFilter } from "../types";
 
-type UsageMetric = "cost" | "input" | "output";
+type UsageMetric = "cost" | "calls" | "input" | "output" | "errors";
+
+type FilterForm = {
+  group_by?: AiUsageFilter["group_by"];
+  route?: string;
+  range?: [Dayjs, Dayjs] | null;
+};
 
 function isoDay(offsetDays: number): string {
   const date = new Date();
@@ -50,16 +55,33 @@ function isoDay(offsetDays: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function defaultRange(): [Dayjs, Dayjs] {
+  return [dayjs(isoDay(-6)), dayjs(isoDay(0))];
+}
+
+function toApiFilter(values: FilterForm): AiUsageFilter {
+  const range = values.range ?? defaultRange();
+  return {
+    group_by: values.group_by ?? "day",
+    route: values.route || undefined,
+    from: range[0].format("YYYY-MM-DD"),
+    to: range[1].format("YYYY-MM-DD"),
+  };
+}
+
+function errorRateBps(errors: number, invocations: number): number {
+  if (invocations <= 0) return 0;
+  return Math.round((errors * 10_000) / invocations);
+}
+
 export default function UsagePage() {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const [filter, setFilter] = useState<AiUsageFilter>({
-    group_by: "day",
-    from: isoDay(-6),
-    to: isoDay(0),
-  });
+  const [filter, setFilter] = useState<AiUsageFilter>(() =>
+    toApiFilter({ group_by: "day", range: defaultRange() }),
+  );
   const [metric, setMetric] = useState<UsageMetric>("cost");
-  const [form] = Form.useForm<AiUsageFilter>();
+  const [form] = Form.useForm<FilterForm>();
 
   const usageQuery = useQuery({
     queryKey: adminQueryKeys.ai.usage(filter),
@@ -73,6 +95,33 @@ export default function UsagePage() {
     ...queryPolicy.page,
   });
 
+  const routesQuery = useQuery({
+    queryKey: adminQueryKeys.ai.routes(),
+    queryFn: async () => {
+      const response = await aiAdminApi.listRoutes();
+      return response.items;
+    },
+    ...queryPolicy.reference,
+  });
+
+  const modelsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.models(),
+    queryFn: async () => {
+      const response = await aiAdminApi.listModels();
+      return response.items;
+    },
+    ...queryPolicy.reference,
+  });
+
+  const connectionsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.connections(),
+    queryFn: async () => {
+      const response = await aiAdminApi.listConnections();
+      return response.items;
+    },
+    ...queryPolicy.reference,
+  });
+
   const rows = usageQuery.data?.items ?? [];
   const source = usageQuery.data?.source ?? "invocation";
   const sourceLabel =
@@ -82,17 +131,58 @@ export default function UsagePage() {
         ? t("ai.usageSourceDaily")
         : t("ai.usageSourceInvocation");
 
-  const applyRange = (days: number) => {
-    const next = {
-      ...filter,
-      from: isoDay(-(days - 1)),
-      to: isoDay(0),
-    };
-    setFilter(next);
-    form.setFieldsValue(next);
+  const routes = routesQuery.data ?? [];
+  const modelAlias = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const model of modelsQuery.data ?? []) {
+      map.set(model.id, model.alias || model.id);
+    }
+    return map;
+  }, [modelsQuery.data]);
+  const connectionName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const connection of connectionsQuery.data ?? []) {
+      map.set(connection.id, connection.display_name || connection.id);
+    }
+    return map;
+  }, [connectionsQuery.data]);
+
+  const bucketLabel = (bucket?: string | null) => {
+    if (!bucket) return "—";
+    if (filter.group_by === "route") {
+      const route = routes.find((item) => item.key === bucket);
+      return route ? `${route.display_name} · ${bucket}` : bucket;
+    }
+    if (filter.group_by === "model") {
+      return modelAlias.get(bucket) ?? bucket;
+    }
+    if (filter.group_by === "provider") {
+      return connectionName.get(bucket) ?? bucket;
+    }
+    return bucket;
   };
+
+  const applyRange = (days: number) => {
+    const range: [Dayjs, Dayjs] = [
+      dayjs(isoDay(-(days - 1))),
+      dayjs(isoDay(0)),
+    ];
+    const next = toApiFilter({
+      group_by: filter.group_by,
+      route: filter.route,
+      range,
+    });
+    form.setFieldsValue({
+      group_by: next.group_by,
+      route: next.route,
+      range,
+    });
+    setFilter(next);
+  };
+
   const totals = rows.reduce<{
     invocations: number;
+    errors: number;
     input: number;
     output: number;
     cost: number;
@@ -100,18 +190,31 @@ export default function UsagePage() {
   }>(
     (sum, row) => ({
       invocations: sum.invocations + row.invocations,
+      errors: sum.errors + (row.errors ?? 0),
       input: sum.input + row.input_tokens,
       output: sum.output + row.output_tokens,
       cost: sum.cost + row.cost_micros,
       media: sum.media + row.media_units,
     }),
-    { invocations: 0, input: 0, output: 0, cost: 0, media: 0 },
+    { invocations: 0, errors: 0, input: 0, output: 0, cost: 0, media: 0 },
   );
+  const totalTokens = totals.input + totals.output;
+  const avgCost =
+    totals.invocations > 0 ? Math.round(totals.cost / totals.invocations) : 0;
+  const avgTokens =
+    totals.invocations > 0 ? Math.round(totalTokens / totals.invocations) : 0;
+  const errBps = errorRateBps(totals.errors, totals.invocations);
+
   const chartMetric = {
     cost: {
       dataKey: "cost_micros",
       label: t("ai.totalCost"),
       format: formatCostMicros,
+    },
+    calls: {
+      dataKey: "invocations",
+      label: t("ai.totalCalls"),
+      format: formatTokenCount,
     },
     input: {
       dataKey: "input_tokens",
@@ -123,7 +226,18 @@ export default function UsagePage() {
       label: t("ai.totalOutput"),
       format: formatTokenCount,
     },
+    errors: {
+      dataKey: "errors",
+      label: t("ai.totalErrors"),
+      format: formatTokenCount,
+    },
   }[metric];
+
+  const chartRows = rows.map((row) => ({
+    ...row,
+    errors: row.errors ?? 0,
+    bucket_label: bucketLabel(row.bucket),
+  }));
 
   return (
     <AdminPage
@@ -139,7 +253,7 @@ export default function UsagePage() {
             onClick={() => void usageQuery.refetch()}
             loading={usageQuery.isFetching}
           >
-            {t("ai.refresh")}
+            {t("common.refresh")}
           </Button>
         </AiPageToolbar>
       }
@@ -151,8 +265,12 @@ export default function UsagePage() {
         <Form
           form={form}
           layout="vertical"
-          initialValues={filter}
-          onFinish={(values) => setFilter({ ...filter, ...values })}
+          initialValues={{
+            group_by: filter.group_by ?? "day",
+            route: filter.route,
+            range: defaultRange(),
+          }}
+          onFinish={(values) => setFilter(toApiFilter(values))}
           requiredMark="optional"
         >
           <AiFilterGrid>
@@ -167,26 +285,35 @@ export default function UsagePage() {
               />
             </Form.Item>
             <Form.Item name="route" label={t("ai.routeKey")}>
-              <Input allowClear />
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                data-testid="usage-filter-route"
+                placeholder={t("ai.selectRoute")}
+                options={routes.map((route) => ({
+                  value: route.key,
+                  label: `${route.display_name} · ${route.key}`,
+                }))}
+              />
             </Form.Item>
-            <Form.Item name="tenant_id" label={t("ai.tenantId")}>
-              <Input allowClear />
-            </Form.Item>
-            <Form.Item name="from" label={t("ai.from")}>
-              <Input allowClear placeholder="ISO 8601" />
-            </Form.Item>
-            <Form.Item name="to" label={t("ai.to")}>
-              <Input allowClear placeholder="ISO 8601" />
+            <Form.Item name="range" label={t("ai.dateRange")}>
+              <DatePicker.RangePicker
+                data-testid="usage-filter-range"
+                allowClear={false}
+                style={{ width: "100%" }}
+              />
             </Form.Item>
             <div className="fa-ai-filter-actions">
               <Button
                 onClick={() => {
-                  const next: AiUsageFilter = {
+                  const range = defaultRange();
+                  const next = toApiFilter({ group_by: "day", range });
+                  form.setFieldsValue({
                     group_by: "day",
-                    from: isoDay(-6),
-                    to: isoDay(0),
-                  };
-                  form.setFieldsValue(next);
+                    route: undefined,
+                    range,
+                  });
                   setFilter(next);
                 }}
               >
@@ -206,11 +333,56 @@ export default function UsagePage() {
 
       <Row gutter={[12, 12]}>
         {[
-          { key: "calls", label: t("ai.totalCalls"), value: formatTokenCount(totals.invocations) },
-          { key: "cost", label: t("ai.totalCost"), value: formatCostMicros(totals.cost) },
-          { key: "input", label: t("ai.totalInput"), value: formatTokenCount(totals.input) },
-          { key: "output", label: t("ai.totalOutput"), value: formatTokenCount(totals.output) },
-          { key: "media", label: t("ai.mediaTotal"), value: formatTokenCount(totals.media) },
+          {
+            key: "calls",
+            label: t("ai.totalCalls"),
+            value: formatTokenCount(totals.invocations),
+          },
+          {
+            key: "errors",
+            label: t("ai.totalErrors"),
+            value: formatTokenCount(totals.errors),
+          },
+          {
+            key: "errorRate",
+            label: t("ai.errorRate"),
+            value: `${(errBps / 100).toFixed(1)}%`,
+          },
+          {
+            key: "cost",
+            label: t("ai.totalCost"),
+            value: formatCostMicros(totals.cost),
+          },
+          {
+            key: "avgCost",
+            label: t("ai.avgCostPerCall"),
+            value: formatCostMicros(avgCost),
+          },
+          {
+            key: "tokens",
+            label: t("ai.totalTokens"),
+            value: formatTokenCount(totalTokens),
+          },
+          {
+            key: "avgTokens",
+            label: t("ai.avgTokensPerCall"),
+            value: formatTokenCount(avgTokens),
+          },
+          {
+            key: "input",
+            label: t("ai.totalInput"),
+            value: formatTokenCount(totals.input),
+          },
+          {
+            key: "output",
+            label: t("ai.totalOutput"),
+            value: formatTokenCount(totals.output),
+          },
+          {
+            key: "media",
+            label: t("ai.mediaTotal"),
+            value: formatTokenCount(totals.media),
+          },
         ].map((item) => (
           <Col key={item.key} xs={12} md={8} xl={4}>
             <Card size="small">
@@ -228,7 +400,7 @@ export default function UsagePage() {
       ) : (
         <AiSection
           title={t("ai.usageTitle")}
-          description={t("ai.last30Days")}
+          description={t("ai.usageChartHint")}
           extra={
             <Segmented
               aria-label={t("ai.usageMetric")}
@@ -236,6 +408,8 @@ export default function UsagePage() {
               block
               options={[
                 { value: "cost", label: t("ai.totalCost") },
+                { value: "calls", label: t("ai.totalCalls") },
+                { value: "errors", label: t("ai.totalErrors") },
                 { value: "input", label: t("ai.totalInput") },
                 { value: "output", label: t("ai.totalOutput") },
               ]}
@@ -249,14 +423,17 @@ export default function UsagePage() {
             data-metric={metric}
           >
             <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={rows} margin={{ top: 12, right: 12, left: -12, bottom: 0 }}>
+              <BarChart
+                data={chartRows}
+                margin={{ top: 12, right: 12, left: -12, bottom: 0 }}
+              >
                 <CartesianGrid
                   vertical={false}
                   stroke={token.colorBorderSecondary}
                   strokeDasharray="2 7"
                 />
                 <XAxis
-                  dataKey="bucket"
+                  dataKey="bucket_label"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 12, fill: token.colorTextTertiary }}
@@ -297,13 +474,26 @@ export default function UsagePage() {
             {
               title: t("ai.groupBy"),
               onCell: responsiveTableCell(t("ai.groupBy")),
-              render: (_, row) => row.bucket ?? "—",
+              render: (_, row) => bucketLabel(row.bucket),
             },
             {
               title: t("ai.invocationsCount"),
               dataIndex: "invocations",
               onCell: responsiveTableCell(t("ai.invocationsCount")),
               render: (value?: number) => formatTokenCount(value),
+            },
+            {
+              title: t("ai.totalErrors"),
+              dataIndex: "errors",
+              onCell: responsiveTableCell(t("ai.totalErrors")),
+              render: (value?: number) => formatTokenCount(value ?? 0),
+            },
+            {
+              title: t("ai.errorRate"),
+              key: "error_rate",
+              onCell: responsiveTableCell(t("ai.errorRate")),
+              render: (_: unknown, row) =>
+                `${(errorRateBps(row.errors ?? 0, row.invocations) / 100).toFixed(1)}%`,
             },
             {
               title: t("ai.inputTokens"),
@@ -322,6 +512,17 @@ export default function UsagePage() {
               dataIndex: "cost_micros",
               onCell: responsiveTableCell(t("ai.totalCost")),
               render: (value?: number) => formatCostMicros(value),
+            },
+            {
+              title: t("ai.avgCostPerCall"),
+              key: "avg_cost",
+              onCell: responsiveTableCell(t("ai.avgCostPerCall")),
+              render: (_: unknown, row) =>
+                formatCostMicros(
+                  row.invocations > 0
+                    ? Math.round(row.cost_micros / row.invocations)
+                    : 0,
+                ),
             },
             {
               title: t("ai.mediaUnits"),

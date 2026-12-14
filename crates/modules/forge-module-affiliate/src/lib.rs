@@ -116,6 +116,8 @@ impl AffiliateModule {
             .field(AdminFieldSpec::int("total_cents").required())
             .field(AdminFieldSpec::int("commission_bps").required())
             .field(AdminFieldSpec::text("rule_code").required())
+            // Nullable when tenant mode is off; stamped from principal when required.
+            .field(AdminFieldSpec::text("tenant_id").read_only())
             .field(AdminFieldSpec::text("created_at").read_only());
         spec.views = ResourceViews {
             list: ViewSpec {
@@ -128,6 +130,7 @@ impl AffiliateModule {
                     "total_cents".into(),
                     "commission_bps".into(),
                     "rule_code".into(),
+                    "tenant_id".into(),
                     "created_at".into(),
                 ],
                 labels: None,

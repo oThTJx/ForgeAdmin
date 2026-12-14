@@ -85,6 +85,24 @@ pub fn build_modules(
         lifecycle_modules.push(lifecycle);
     }
     let mut module_builder = ModuleAppBuilder::new();
+    #[cfg(feature = "module-distribution")]
+    if let Some(network) = host.distribution_network.as_ref() {
+        network
+            .service
+            .0
+            .install_hooks(forge_module_distribution::api::DistributionHooks {
+                items: contributed.distribution_hooks.clone(),
+            })
+            .map_err(|error| format!("install network distribution hooks: {error}"))?;
+    }
+    #[cfg(feature = "module-distribution")]
+    if let Some(memory) = host.distribution_memory.as_ref() {
+        forge_module_distribution::DistributionModule::install_contribution_hooks(
+            memory,
+            &contributed.distribution_hooks,
+        )
+        .map_err(|error| format!("install distribution hooks: {error}"))?;
+    }
     for module in lifecycle_modules {
         module_builder = module_builder.module_arc(module);
     }
@@ -202,6 +220,45 @@ pub struct ExtraAssembleSlots {
     pub payment: Option<forge_module_payment::PaymentAssembleSlots>,
     #[cfg(feature = "member")]
     pub member: Option<MemberAssembleSlots>,
+    #[cfg(feature = "module-mall")]
+    pub mall: Option<MallAssembleSlots>,
+    #[cfg(feature = "module-cms")]
+    pub cms: Option<CmsAssembleSlots>,
+    #[cfg(feature = "module-distribution")]
+    pub distribution_network: Option<DistributionNetworkSlots>,
+}
+
+#[cfg(feature = "module-distribution")]
+#[derive(Clone)]
+pub struct DistributionNetworkSlots {
+    pub service: forge_module_distribution::api::SharedMemberDistribution,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub tenant_scoped: bool,
+    pub member_enabled: bool,
+}
+
+#[cfg(feature = "module-cms")]
+#[derive(Clone)]
+pub struct CmsAssembleSlots {
+    pub store: std::sync::Arc<dyn forge_module_cms::ContentStore>,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub tenant_scoped: bool,
+    pub member_enabled: bool,
+}
+
+/// Commerce store + policy assembled by the host after migrations.
+#[cfg(feature = "module-mall")]
+#[derive(Clone)]
+pub struct MallAssembleSlots {
+    pub store: std::sync::Arc<dyn forge_module_mall::CommerceStore>,
+    pub mode: forge_module_mall::MallMode,
+    pub default_merchant: String,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub tenant_scoped: bool,
+    pub member_enabled: bool,
+    pub refund_gateway: Option<std::sync::Arc<dyn forge_module_mall::RefundGateway>>,
+    pub notifier: Option<std::sync::Arc<dyn forge_module_mall::MallNotifier>>,
+    pub distribution: Option<std::sync::Arc<dyn forge_module_mall::MallDistributionService>>,
 }
 
 /// Typed AI Module factory inputs (feature `module-ai`).
@@ -217,6 +274,8 @@ pub struct AiAssembleSlots {
     pub plane: forge_module_ai::SharedAdminPlane,
     pub store: Option<forge_module_ai::ControlPlaneStore>,
     pub credential_pool: std::sync::Arc<forge_model::CredentialPool>,
+    /// Host `FORGE_TENANT_MODE=required`.
+    pub tenant_scoped: bool,
 }
 
 /// Typed assistant Module factory inputs (feature `module-assistant`).
@@ -236,9 +295,13 @@ pub async fn assemble(
     #[cfg(feature = "module-assistant")] assistant: Option<AssistantAssembleSlots>,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
-    #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
-    // `..default()` still matters for the feature-gated distribution slots.
-    #[cfg_attr(not(feature = "module-distribution"), allow(clippy::needless_update))]
+    #[cfg(feature = "module-distribution")]
+    let distribution_network = extra.distribution_network.clone();
+    #[cfg(feature = "module-mall")]
+    let mall = extra.mall.clone();
+    #[cfg(feature = "module-cms")]
+    let cms = extra.cms.clone();
+    #[allow(unused_mut, clippy::needless_update)]
     let mut host = HostServices {
         executor: Some(SharedExecutor(executor)),
         messaging,
@@ -247,9 +310,13 @@ pub async fn assemble(
         ai,
         #[cfg(feature = "module-assistant")]
         assistant,
+        #[cfg(feature = "module-mall")]
+        mall,
+        #[cfg(feature = "module-cms")]
+        cms,
         ..HostServices::default()
     };
-    // Seed one DistributionService instance for distribution + mall/affiliate factories.
+    // Seed one DistributionService instance for the distribution factory.
     #[cfg(feature = "module-distribution")]
     {
         use forge_module_distribution::api::{
@@ -262,6 +329,7 @@ pub async fn assemble(
             Arc::clone(&mem) as Arc<dyn DistributionService>
         ));
         host.distribution_memory = Some(mem);
+        host.distribution_network = distribution_network;
     }
     build_modules(resolved, &host)
 }

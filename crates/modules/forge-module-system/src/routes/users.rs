@@ -5,7 +5,9 @@ use super::{
     SharedUsers, LIST_PAGE,
 };
 use crate::catalog::UserProfileExtra;
-use crate::tenant::{actor_tenant, tenant_visible, SharedTenantScope};
+use crate::tenant::{
+    access_filter, access_visible, actor_access, resolve_write_tenant, SharedTenantScope,
+};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
@@ -33,10 +35,10 @@ pub(super) async fn list_users(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.access")?;
-    let tenant = actor_tenant(&user, &scope)?;
+    let access = actor_access(&user, &scope)?;
     let page = crate::paging::parse(&params, LIST_PAGE)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let (list, total) = match tenant.as_deref() {
+    let (list, total) = match access_filter(access.as_ref()) {
         // Isolate **before** paging: slicing first and filtering afterwards would
         // report a deployment-wide `total` and shift the page window per tenant.
         Some(tenant) => {
@@ -106,20 +108,26 @@ pub(super) async fn create_user(
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.create")?;
-    let tenant = actor_tenant(&user, &tenant_scope)?;
-    // The tenant is server-owned: naming a *different* one is an isolation
-    // attempt, not a typo (checked before the generic protected-attr rejection
-    // so the caller learns why).
-    if let (Some(actor), Some(requested)) = (
-        tenant.as_deref(),
-        input
-            .attrs
-            .as_ref()
-            .and_then(|m| m.get("tenant"))
-            .map(String::as_str),
-    ) {
-        if actor != requested {
-            return Err(WebError::Forbidden("tenant_mismatch".into()));
+    let requested_tenant = input
+        .attrs
+        .as_ref()
+        .and_then(|map| map.get("tenant"))
+        .cloned();
+    let tenant = resolve_write_tenant(&user, &tenant_scope, requested_tenant.as_deref())?;
+    if let Some(tenant) = &tenant {
+        match catalog
+            .get_tenant(tenant.clone())
+            .await
+            .map_err(WebError::Internal)?
+        {
+            Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+                return Err(WebError::Forbidden("tenant_disabled".into()));
+            }
+            Some(_) => {}
+            None => catalog
+                .ensure_tenant(tenant.clone())
+                .await
+                .map_err(WebError::Internal)?,
         }
     }
     if users
@@ -157,11 +165,7 @@ pub(super) async fn create_user(
         &scope.dept_ids,
     )
     .map_err(WebError::Forbidden)?;
-    let changing_tenant = input
-        .attrs
-        .as_ref()
-        .map(|m| m.contains_key("tenant"))
-        .unwrap_or(false);
+    let changing_tenant = requested_tenant.is_some();
     crate::validate_user_mutation(crate::UserMutationCheck {
         actor_id: &user.user.id,
         actor_permissions: &user.user.permissions,
@@ -174,22 +178,21 @@ pub(super) async fn create_user(
     .map_err(WebError::Forbidden)?;
     let mut attrs = forge_kernel::core::AttrMap::new();
     if let Some(map) = input.attrs {
+        let map: BTreeMap<String, String> =
+            map.into_iter().filter(|(key, _)| key != "tenant").collect();
         crate::reject_protected_attrs(map.keys().map(|s| s.as_str()))
             .map_err(WebError::Forbidden)?;
         for (k, v) in map {
+            if k == "tenant" {
+                continue;
+            }
             attrs.insert(k, v);
         }
     }
     if let Some(tenant) = &tenant {
         attrs.insert("tenant", tenant.as_str());
     }
-    validate_dept_tenant(
-        &tenant_scope,
-        tenant.as_deref(),
-        &*catalog,
-        dept_id.as_deref(),
-    )
-    .await?;
+    validate_dept_tenant(tenant.as_deref(), &*catalog, dept_id.as_deref()).await?;
     sync_dept_scope(&mut attrs, &*catalog, dept_id.as_deref()).await?;
     write_scope_attrs(&mut attrs, &scope);
     let account = UserAccount {
@@ -257,8 +260,8 @@ pub(super) async fn update_user(
     // Tenant isolation runs first: a cross-tenant target is reported as missing
     // (404), so probing cannot even confirm the account exists — and the builtin
     // guard below never hints at it either.
-    let tenant = actor_tenant(&user, &scope)?;
-    if !tenant_visible(&scope, tenant.as_deref(), account.attrs.get("tenant")) {
+    let access = actor_access(&user, &scope)?;
+    if !access_visible(access.as_ref(), account.attrs.get("tenant")) {
         return Err(WebError::NotFound);
     }
     let before_extra = catalog
@@ -295,11 +298,35 @@ pub(super) async fn update_user(
     let previous_entries = account.allowed_entries.clone();
     let changing_roles = input.role_ids.is_some();
     let changing_status = input.status.is_some();
-    let changing_tenant = input
+    let requested_tenant = input
         .attrs
         .as_ref()
-        .map(|m| m.contains_key("tenant"))
-        .unwrap_or(false);
+        .and_then(|map| map.get("tenant"))
+        .cloned();
+    let changing_tenant = scope.required && requested_tenant.is_some();
+    let target_tenant = if changing_tenant {
+        resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
+    } else {
+        account.attrs.get("tenant").map(str::to_string)
+    };
+    if changing_tenant {
+        if let Some(tenant) = &target_tenant {
+            match catalog
+                .get_tenant(tenant.clone())
+                .await
+                .map_err(WebError::Internal)?
+            {
+                Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+                    return Err(WebError::Forbidden("tenant_disabled".into()));
+                }
+                Some(_) => {}
+                None => catalog
+                    .ensure_tenant(tenant.clone())
+                    .await
+                    .map_err(WebError::Internal)?,
+            }
+        }
+    }
 
     let mut extra = before_extra;
     // Re-enabling a disabled account re-materializes its authorization too: a
@@ -411,8 +438,8 @@ pub(super) async fn update_user(
         // value on every edit, and a stored stored dept (a row from before the
         // required-mode flip, still carrying a NULL tenant) would otherwise make
         // the account un-updatable forever.
-        if next != extra.dept_id {
-            validate_dept_tenant(&scope, tenant.as_deref(), &*catalog, next.as_deref()).await?;
+        if next != extra.dept_id || changing_tenant {
+            validate_dept_tenant(target_tenant.as_deref(), &*catalog, next.as_deref()).await?;
         }
         extra.dept_id = next;
     }
@@ -428,6 +455,8 @@ pub(super) async fn update_user(
         }
     }
     if let Some(map) = input.attrs {
+        let map: BTreeMap<String, String> =
+            map.into_iter().filter(|(key, _)| key != "tenant").collect();
         crate::reject_protected_attrs(map.keys().map(|s| s.as_str()))
             .map_err(WebError::Forbidden)?;
         // A whole-map profile replacement must not wipe server-owned attrs:
@@ -444,12 +473,27 @@ pub(super) async fn update_user(
             .collect();
         let mut attrs = forge_kernel::core::AttrMap::new();
         for (k, v) in map {
+            if k == "tenant" {
+                continue;
+            }
             attrs.insert(k, v);
         }
         for (k, v) in preserved {
             attrs.insert(k, v);
         }
         account.attrs = attrs;
+    }
+    if changing_tenant {
+        match &target_tenant {
+            Some(tenant) => {
+                account.attrs.insert("tenant", tenant.as_str());
+            }
+            None => {
+                account.attrs.remove("tenant");
+            }
+        }
+        account.perm_version = account.perm_version.saturating_add(1);
+        revoke_sessions = true;
     }
     // Dept may change independently of attrs; keep both denormalized keys fresh.
     sync_dept_scope(&mut account.attrs, &*catalog, extra.dept_id.as_deref()).await?;
@@ -492,8 +536,8 @@ pub(super) async fn delete_user(
         .ok_or(WebError::NotFound)?;
     // Tenant isolation before the self/builtin guards: a cross-tenant target is
     // simply missing (404) and must not be distinguishable from an unknown id.
-    let tenant = actor_tenant(&user, &scope)?;
-    if !tenant_visible(&scope, tenant.as_deref(), account.attrs.get("tenant")) {
+    let access = actor_access(&user, &scope)?;
+    if !access_visible(access.as_ref(), account.attrs.get("tenant")) {
         return Err(WebError::NotFound);
     }
     if id == user.user.id {
@@ -614,7 +658,6 @@ async fn sync_dept_scope(
 /// widen the holder's row scope into another tenant. Unknown and foreign ids are
 /// both reported as missing in required mode.
 async fn validate_dept_tenant(
-    scope: &crate::tenant::TenantScope,
     tenant: Option<&str>,
     catalog: &dyn crate::catalog::CatalogStore,
     dept_id: Option<&str>,
@@ -627,7 +670,7 @@ async fn validate_dept_tenant(
         .await
         .map_err(WebError::Internal)?;
     match dept {
-        Some(dept) if tenant_visible(scope, Some(tenant), dept.tenant_id.as_deref()) => Ok(()),
+        Some(dept) if dept.tenant_id.as_deref() == Some(tenant) => Ok(()),
         _ => Err(WebError::NotFound),
     }
 }
@@ -657,8 +700,8 @@ pub(super) async fn reset_password(
         .ok_or(WebError::NotFound)?;
     // A reset is a user write: it must not cross the tenant boundary (a foreign
     // password reset would be a full account takeover).
-    let tenant = actor_tenant(&user, &scope)?;
-    if !tenant_visible(&scope, tenant.as_deref(), account.attrs.get("tenant")) {
+    let access = actor_access(&user, &scope)?;
+    if !access_visible(access.as_ref(), account.attrs.get("tenant")) {
         return Err(WebError::NotFound);
     }
     account.password = hasher.hash(new_password).map_err(WebError::from)?;
@@ -1718,6 +1761,46 @@ mod user_route_tests {
         assert_eq!(out.0["total"], json!(2));
     }
 
+    /// Platform operators read across tenants; selecting a context scopes the list.
+    #[tokio::test]
+    async fn platform_admin_lists_all_or_selected_tenant() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users = users();
+        add_user(&*users, tenant_user("a1", &[], "a")).await;
+        add_user(&*users, tenant_user("b1", &[], "b")).await;
+        let all = list_users(
+            actor("root", &["*"]),
+            State(users.clone()),
+            State(catalog.clone()),
+            State(on()),
+            Query(params(&[])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(all.0["total"], json!(2));
+
+        let mut scoped = actor("root", &["*"]);
+        scoped
+            .user
+            .attrs
+            .insert(forge_kernel::core::TENANT_CONTEXT_ATTR, "b");
+        scoped
+            .identity
+            .attrs
+            .insert(forge_kernel::core::TENANT_CONTEXT_ATTR, "b");
+        let only_b = list_users(
+            scoped,
+            State(users.clone()),
+            State(catalog.clone()),
+            State(on()),
+            Query(params(&[])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(only_b.0["total"], json!(1));
+        assert_eq!(only_b.0["data"][0]["tenant"], json!("b"));
+    }
+
     /// An un-stamped actor cannot be isolated, so it must not act.
     #[tokio::test]
     async fn required_mode_actor_without_tenant_is_forbidden() {
@@ -1770,7 +1853,7 @@ mod user_route_tests {
         input.password = Some("abcd1234".into());
         input.attrs = Some(BTreeMap::from([("tenant".into(), "b".into())]));
         let err = create_user(
-            tenant_actor("root", &["*", "system.user.create"], "a"),
+            tenant_actor("root", &["system.user.create"], "a"),
             State(users.clone()),
             State(hasher()),
             State(catalog.clone()),
@@ -1794,7 +1877,7 @@ mod user_route_tests {
         add_user(&*users, tenant_user("admin", &["*"], "b")).await;
         add_user(&*users, tenant_user("alice", &[], "a")).await;
         let err = update_user(
-            tenant_actor("root", &["*"], "a"),
+            tenant_actor("root", &["system.user.update"], "a"),
             Path("admin".into()),
             State(users.clone()),
             State(hasher()),
@@ -1810,7 +1893,7 @@ mod user_route_tests {
 
         // Inside the tenant the same write is an ordinary update.
         let out = update_user(
-            tenant_actor("root", &["*"], "a"),
+            tenant_actor("root", &["system.user.update"], "a"),
             Path("alice".into()),
             State(users.clone()),
             State(hasher()),
@@ -1931,7 +2014,7 @@ mod user_route_tests {
         let users = users();
         add_user(&*users, tenant_user("admin", &["*"], "b")).await;
         let err = delete_user(
-            tenant_actor("root", &["*", "system.user.delete"], "a"),
+            tenant_actor("root", &["system.user.delete"], "a"),
             Path("admin".into()),
             State(users.clone()),
             State(catalog.clone()),
@@ -1951,7 +2034,7 @@ mod user_route_tests {
         let users = users();
         add_user(&*users, tenant_user("bob", &[], "b")).await;
         let err = reset_password(
-            tenant_actor("root", &["*"], "a"),
+            tenant_actor("root", &["system.user.update"], "a"),
             Path("bob".into()),
             State(users.clone()),
             State(hasher()),
@@ -2024,7 +2107,7 @@ mod user_route_tests {
         input.password = Some("abcd1234".into());
         input.dept_id = Some("d-b".into());
         let err = create_user(
-            tenant_actor("root", &["*", "system.user.create"], "a"),
+            tenant_actor("root", &["system.user.create"], "a"),
             State(users.clone()),
             State(hasher()),
             State(catalog.clone()),

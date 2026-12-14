@@ -19,6 +19,7 @@ fn invalid_cron_and_timezone_rejected() {
         next_fire_at_unix: None,
         last_fire_at_unix: None,
         last_error: None,
+        enqueued_by: None,
     };
     assert!(bad.parse_timezone().is_err());
 }
@@ -39,6 +40,7 @@ fn shanghai_nine_am_is_one_am_utc() {
         next_fire_at_unix: None,
         last_fire_at_unix: None,
         last_error: None,
+        enqueued_by: None,
     };
     assert!(!spec.matches_at(MON_0000).unwrap());
     let next = spec.next_after(MON_0000, 24 * 60).unwrap().unwrap();
@@ -74,6 +76,7 @@ fn new_york_dst_spring_forward_uses_iana_rules() {
         next_fire_at_unix: None,
         last_fire_at_unix: None,
         last_error: None,
+        enqueued_by: None,
     };
     let present = ScheduleSpec {
         cron: "30 3 * * *".into(),

@@ -31,7 +31,7 @@ uuid = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 tracing = { workspace = true }
-time = { workspace = true }
+time = { workspace = true, features = ["formatting", "parsing"] }
 forge-data-postgres = { workspace = true, optional = true }
 sqlx = { workspace = true, features = [
     "runtime-tokio",

@@ -75,43 +75,43 @@ function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function payloadText(payload: unknown): string {
-  if (!isRecord(payload)) return "";
-  if (typeof payload.content === "string") return payload.content;
-  if (typeof payload.text === "string") return payload.text;
+  if (!payload || typeof payload !== "object") return "";
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.content === "string") return obj.content;
+  if (typeof obj.text === "string") return obj.text;
   return "";
 }
 
 function toolKeyFromPayload(payload: unknown): string {
-  if (!isRecord(payload)) return "";
-  if (typeof payload.tool_call_key === "string" && payload.tool_call_key.trim()) {
-    return payload.tool_call_key;
+  if (!payload || typeof payload !== "object") return "";
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.tool_call_key === "string" && obj.tool_call_key.trim()) {
+    return obj.tool_call_key;
   }
   return "";
 }
 
 function approvalRequiredFromPayload(payload: unknown): ApprovalRequiredInput {
-  if (!isRecord(payload)) return {};
+  if (!payload || typeof payload !== "object") return {};
+  const obj = payload as Record<string, unknown>;
   return {
     tool_call_key:
-      typeof payload.tool_call_key === "string" ? payload.tool_call_key : null,
-    summary: typeof payload.summary === "string" ? payload.summary : null,
+      typeof obj.tool_call_key === "string" ? obj.tool_call_key : null,
+    summary: typeof obj.summary === "string" ? obj.summary : null,
     expires_at_unix:
-      typeof payload.expires_at_unix === "number" ? payload.expires_at_unix : null,
+      typeof obj.expires_at_unix === "number" ? obj.expires_at_unix : null,
   };
 }
 
 function approvalDecidedFromPayload(payload: unknown): ApprovalDecidedInput {
-  if (!isRecord(payload)) return {};
+  if (!payload || typeof payload !== "object") return {};
+  const obj = payload as Record<string, unknown>;
   return {
     tool_call_key:
-      typeof payload.tool_call_key === "string" ? payload.tool_call_key : null,
-    approved: typeof payload.approved === "boolean" ? payload.approved : null,
-    reason: typeof payload.reason === "string" ? payload.reason : null,
+      typeof obj.tool_call_key === "string" ? obj.tool_call_key : null,
+    approved: typeof obj.approved === "boolean" ? obj.approved : null,
+    reason: typeof obj.reason === "string" ? obj.reason : null,
   };
 }
 
@@ -340,6 +340,7 @@ export default function AssistantPage() {
   const scrollRafRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastSeqRef = useRef(0);
+  const resumeRunRef = useRef(false);
   const syncedListRef = useRef(false);
 
   const conversationsQuery = useQuery({
@@ -473,6 +474,7 @@ export default function AssistantPage() {
         if (text) next.push({ id: `m-${msg.message_seq}`, role, text });
       }
       setBubbles(next);
+      resumeRunRef.current = Boolean(hist.active_run_id);
       setActiveRunId(hist.active_run_id);
       setRunFailed(String(hist.active_run_status ?? "") === "failed");
       if (hist.active_run_id) setMetaRunId(hist.active_run_id);
@@ -624,9 +626,11 @@ export default function AssistantPage() {
           if (ev.kind === "run_failed") {
             setRunFailed(true);
             setStreamBanner("failed");
+            setActiveRunId(null);
           }
           if (ev.kind === "run_finished" || ev.kind === "run_cancelled") {
             setRunFailed(false);
+            setActiveRunId(null);
           }
           if (ev.kind === "message_interrupted") {
             setStreamBanner("interrupted");
@@ -652,6 +656,12 @@ export default function AssistantPage() {
     },
     [message, push, queryClient, refreshHistory, t],
   );
+
+  useEffect(() => {
+    if (!resumeRunRef.current || !activeRunId) return;
+    resumeRunRef.current = false;
+    void followRun(activeRunId, 0);
+  }, [activeRunId, followRun]);
 
   const send = useCallback(
     async (text: string) => {

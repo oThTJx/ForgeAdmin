@@ -1,6 +1,6 @@
 //! Verification challenge orchestration shared by all C-end identity flows.
 
-use crate::store::{Member, MemberIdentity, MemberStore};
+use crate::store::{require_member_tenant, Member, MemberIdentity, MemberStore};
 use crate::verification::{
     ChallengeVerification, OsVerificationCodeGenerator, VerificationChallengeStore,
     VerificationCodeGenerator, VerificationDestination, VerificationError,
@@ -85,20 +85,26 @@ impl VerificationService {
         raw_destination: &str,
         client_ip: &str,
         locale: forge_module_messaging_api::MessageLocale,
+        tenant_id: &str,
     ) -> Result<VerificationSendResult, VerificationServiceError> {
+        let tenant_id =
+            require_member_tenant(tenant_id).map_err(VerificationServiceError::Invalid)?;
         let destination =
             VerificationDestination::parse(channel, raw_destination).map_err(service_error)?;
         self.hit_limit(
             format!(
-                "send:{}:destination:{}",
+                "send:{tenant_id}:{}:destination:{}",
                 channel.as_str(),
                 destination.normalized()
             ),
             5,
         )
         .await?;
-        self.hit_limit(format!("send:{}:ip:{client_ip}", channel.as_str()), 20)
-            .await?;
+        self.hit_limit(
+            format!("send:{tenant_id}:{}:ip:{client_ip}", channel.as_str()),
+            20,
+        )
+        .await?;
         let mode = self
             .delivery(channel)
             .select_mode(destination.normalized())
@@ -109,7 +115,7 @@ impl VerificationService {
                 .map_err(VerificationServiceError::Invalid)?;
             let member = self
                 .members
-                .find_by_identity(&identity)
+                .find_by_identity(&identity, &tenant_id)
                 .await
                 .map_err(VerificationServiceError::Internal)?
                 .ok_or_else(|| {
@@ -124,9 +130,9 @@ impl VerificationService {
             }
         }
         let now = (self.clock)();
-        let key = self.secret.destination_key(&destination);
+        let key = self.secret.destination_key(&tenant_id, &destination);
         let code = self.generator.generate().map_err(service_error)?;
-        let code_hash = self.secret.code_hash(&destination, &code);
+        let code_hash = self.secret.code_hash(&tenant_id, &destination, &code);
         let issued = self
             .challenges
             .issue(channel, key.clone(), code_hash, mode, now)
@@ -168,15 +174,18 @@ impl VerificationService {
         raw_destination: &str,
         code: &str,
         client_ip: &str,
+        tenant_id: &str,
     ) -> Result<Member, VerificationServiceError> {
+        let tenant_id =
+            require_member_tenant(tenant_id).map_err(VerificationServiceError::Invalid)?;
         let (destination, mode) = self
-            .verify(channel, raw_destination, code, client_ip)
+            .verify(&tenant_id, channel, raw_destination, code, client_ip)
             .await?;
         let identity = MemberIdentity::from_destination(&destination)
             .map_err(VerificationServiceError::Invalid)?;
         let existing = self
             .members
-            .find_by_identity(&identity)
+            .find_by_identity(&identity, &tenant_id)
             .await
             .map_err(VerificationServiceError::Internal)?;
         if mode == VerificationDeliveryMode::Test {
@@ -188,7 +197,7 @@ impl VerificationService {
             Some(member) => Ok(member),
             None => self
                 .members
-                .create_with_identity(Some(identity), "会员")
+                .create_with_identity(Some(identity), "会员", &tenant_id)
                 .await
                 .map_err(VerificationServiceError::Internal),
         }
@@ -209,7 +218,7 @@ impl VerificationService {
             .map_err(VerificationServiceError::Internal)?
             .ok_or_else(|| VerificationServiceError::Forbidden("member not found".into()))?;
         let (destination, mode) = self
-            .verify(channel, raw_destination, code, client_ip)
+            .verify(&member.tenant_id, channel, raw_destination, code, client_ip)
             .await?;
         if mode == VerificationDeliveryMode::Test && !member.test_only {
             return Err(VerificationServiceError::Forbidden(
@@ -232,6 +241,7 @@ impl VerificationService {
 
     async fn verify(
         &self,
+        tenant_id: &str,
         channel: VerificationChannel,
         raw_destination: &str,
         code: &str,
@@ -241,17 +251,20 @@ impl VerificationService {
             VerificationDestination::parse(channel, raw_destination).map_err(service_error)?;
         self.hit_limit(
             format!(
-                "verify:{}:destination:{}",
+                "verify:{tenant_id}:{}:destination:{}",
                 channel.as_str(),
                 destination.normalized()
             ),
             10,
         )
         .await?;
-        self.hit_limit(format!("verify:{}:ip:{client_ip}", channel.as_str()), 40)
-            .await?;
-        let key = self.secret.destination_key(&destination);
-        let candidate = self.secret.code_hash(&destination, code.trim());
+        self.hit_limit(
+            format!("verify:{tenant_id}:{}:ip:{client_ip}", channel.as_str()),
+            40,
+        )
+        .await?;
+        let key = self.secret.destination_key(tenant_id, &destination);
+        let candidate = self.secret.code_hash(tenant_id, &destination, code.trim());
         let result = self
             .challenges
             .verify_and_consume(channel, &key, &candidate, (self.clock)())

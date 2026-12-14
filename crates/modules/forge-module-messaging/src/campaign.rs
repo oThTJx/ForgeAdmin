@@ -9,6 +9,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 use uuid::Uuid;
 
+#[cfg(feature = "postgres")]
 type CampaignDeliveryCountsRow = (String, i64, i64, i64, i64, i64, i64, i64);
 
 pub type CampaignFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
@@ -162,6 +163,7 @@ pub struct CampaignListFilter {
     pub limit: u64,
     pub status: Option<String>,
     pub q: Option<String>,
+    pub tenant_id: Option<String>,
 }
 
 impl CampaignListFilter {
@@ -195,6 +197,7 @@ pub struct DeliveryListFilter {
     pub limit: u64,
     pub campaign_id: Option<String>,
     pub status: Option<String>,
+    pub tenant_id: Option<String>,
 }
 
 impl DeliveryListFilter {
@@ -498,6 +501,11 @@ impl CampaignStore for MemoryCampaignStore {
                     c.title.to_lowercase().contains(q) || c.body.to_lowercase().contains(q)
                 })
             })
+            .filter(|c| {
+                filter.tenant_id.as_deref().is_none_or(|tenant| {
+                    c.audience_json.get("_tenant").and_then(Value::as_str) == Some(tenant)
+                })
+            })
             .cloned()
             .collect();
         rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
@@ -553,11 +561,28 @@ impl CampaignStore for MemoryCampaignStore {
         &'a self,
         filter: DeliveryListFilter,
     ) -> CampaignFuture<'a, (Vec<DeliveryRecord>, u64)> {
+        let allowed_campaigns: Option<std::collections::BTreeSet<String>> =
+            filter.tenant_id.as_deref().map(|tenant| {
+                self.campaigns
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .filter(|c| {
+                        c.audience_json.get("_tenant").and_then(Value::as_str) == Some(tenant)
+                    })
+                    .map(|c| c.id.clone())
+                    .collect()
+            });
         let mut rows: Vec<_> = self
             .deliveries
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|d| {
+                allowed_campaigns
+                    .as_ref()
+                    .is_none_or(|set| d.campaign_id.as_deref().is_some_and(|id| set.contains(id)))
+            })
             .filter(|d| {
                 filter
                     .campaign_id
@@ -1186,10 +1211,12 @@ mod pg {
                      WHERE ($1::text IS NULL OR status = $1)
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
-                            OR body ILIKE $2 ESCAPE '\\')",
+                            OR body ILIKE $2 ESCAPE '\\')
+                       AND ($3::text IS NULL OR audience_json->>'_tenant' = $3)",
                 )
                 .bind(&filter.status)
                 .bind(&pattern)
+                .bind(&filter.tenant_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -1199,12 +1226,14 @@ mod pg {
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
                             OR body ILIKE $2 ESCAPE '\\')
+                       AND ($3::text IS NULL OR audience_json->>'_tenant' = $3)
                      ORDER BY created_at DESC
-                     LIMIT $3 OFFSET $4"
+                     LIMIT $4 OFFSET $5"
                 );
                 let rows = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
                     .bind(&filter.status)
                     .bind(&pattern)
+                    .bind(&filter.tenant_id)
                     .bind(filter.limit as i64)
                     .bind(filter.offset as i64)
                     .fetch_all(self.db.pool())
@@ -1317,10 +1346,16 @@ mod pg {
                 let (total,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FROM messaging_deliveries
                      WHERE ($1::text IS NULL OR campaign_id = $1)
-                       AND ($2::text IS NULL OR status = $2)",
+                       AND ($2::text IS NULL OR status = $2)
+                       AND ($3::text IS NULL OR EXISTS (
+                         SELECT 1 FROM messaging_campaigns c
+                         WHERE c.id = messaging_deliveries.campaign_id
+                           AND c.audience_json->>'_tenant' = $3
+                       ))",
                 )
                 .bind(&filter.campaign_id)
                 .bind(&filter.status)
+                .bind(&filter.tenant_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -1328,12 +1363,18 @@ mod pg {
                     "{DEL_SELECT}
                      WHERE ($1::text IS NULL OR campaign_id = $1)
                        AND ($2::text IS NULL OR status = $2)
+                       AND ($3::text IS NULL OR EXISTS (
+                         SELECT 1 FROM messaging_campaigns c
+                         WHERE c.id = messaging_deliveries.campaign_id
+                           AND c.audience_json->>'_tenant' = $3
+                       ))
                      ORDER BY updated_at DESC
-                     LIMIT $3 OFFSET $4"
+                     LIMIT $4 OFFSET $5"
                 );
                 let rows = sqlx::query_as::<_, DelRow>(sqlx::AssertSqlSafe(sql))
                     .bind(&filter.campaign_id)
                     .bind(&filter.status)
+                    .bind(&filter.tenant_id)
                     .bind(filter.limit as i64)
                     .bind(filter.offset as i64)
                     .fetch_all(self.db.pool())

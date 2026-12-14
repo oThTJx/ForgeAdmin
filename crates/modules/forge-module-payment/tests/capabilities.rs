@@ -132,6 +132,14 @@ impl PaymentOperatorService for Operator {
     ) -> PaymentFuture<'a, PaymentRefundDetail> {
         Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
     }
+
+    fn refund_late_capture<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _input: CreateRefundInput,
+    ) -> PaymentFuture<'a, OperatorRefundOutcome> {
+        Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+    }
 }
 
 #[test]

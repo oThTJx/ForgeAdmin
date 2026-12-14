@@ -207,13 +207,17 @@ pub fn reduce(
             next.tool_execution_ledger.recover_crash();
             next.status = AgentRunStatus::AwaitingModel;
             next.failure_message = None;
+            let mut metadata = next.model_call_metadata();
+            if let Some(object) = metadata.as_object_mut() {
+                object.insert("attempt_id".into(), serde_json::json!(attempt_id.clone()));
+            }
             next.pending_model_call = Some(forge_contracts::agent::ModelRequest {
                 run_id: next.run_id.clone(),
                 turn: next.turn.saturating_add(1),
                 system: next.system.clone(),
                 messages: next.messages.clone(),
                 tools: next.tools.clone(),
-                metadata: serde_json::json!({ "attempt_id": attempt_id }),
+                metadata,
             });
             events.push(AgentStreamEvent::MessageRestarted { attempt_id });
         }

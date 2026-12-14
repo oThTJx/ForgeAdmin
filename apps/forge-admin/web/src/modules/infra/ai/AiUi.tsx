@@ -144,6 +144,7 @@ export function AiEntityIdentity({
   );
 }
 
+/** Form/detail block — typography + spacing only (no nested Card). */
 export function AiSection({
   title,
   description,
@@ -158,24 +159,16 @@ export function AiSection({
   className?: string;
 }) {
   return (
-    <Card
-      className={className}
-      title={
+    <section className={["fa-ai-section", className].filter(Boolean).join(" ")}>
+      <header className="fa-ai-section-head">
         <div>
-          <Typography.Title level={5} style={{ margin: 0 }}>
-            {title}
-          </Typography.Title>
-          {description ? (
-            <Typography.Text type="secondary" style={{ fontWeight: "normal" }}>
-              {description}
-            </Typography.Text>
-          ) : null}
+          <h3>{title}</h3>
+          {description ? <p>{description}</p> : null}
         </div>
-      }
-      extra={extra}
-    >
-      {children}
-    </Card>
+        {extra ? <div className="fa-ai-section-extra">{extra}</div> : null}
+      </header>
+      <div className="fa-ai-section-body">{children}</div>
+    </section>
   );
 }
 

@@ -92,7 +92,7 @@ the sole owner; the host only consumes merged Contributions.
 
 A Module contributes `CapabilityContribution` with atomic `CapabilityBinding`s
 (each pairs one `CapabilityDescriptor` with one invokable handler). Live
-examples: `distribution.accrue`, `mall.order.create`, `analytics.query`.
+examples: `distribution.accrue`, `payment.create`, `analytics.query`.
 Descriptor-only or handler-only registration is invalid. Router / Job /
 AdminResource Contributions remain valid for CRUD and non-catalog surfaces.
 

@@ -13,6 +13,9 @@ import type { AiInvocationView } from "../../src/modules/infra/ai/types";
 const api = vi.hoisted(() => ({
   listInvocations: vi.fn(),
   listUsage: vi.fn(),
+  listRoutes: vi.fn(),
+  listModels: vi.fn(),
+  listConnections: vi.fn(),
 }));
 
 vi.mock("@/modules/infra/ai/api", () => ({
@@ -34,7 +37,15 @@ const sample: AiInvocationView = {
   rate_delayed_ms: 42,
   created_at: "2026-12-01T10:00:00Z",
   created_at_unix_ms: 1_764_583_200_000,
+  finished_at_unix_ms: 1_764_583_200_120,
   cost_micros: 100,
+  finish_reason: "stop",
+  error_code: null,
+  prompt_snapshot: {
+    key: "support.system",
+    version: "v1",
+    content_hash: "abc123",
+  },
   usage: {
     input_tokens: 10,
     output_tokens: 5,
@@ -45,6 +56,7 @@ const sample: AiInvocationView = {
     {
       index: 0,
       deployment_id: "gpt4",
+      credential_id: "cred_1",
       admission_scope: "global",
       admission_decision: "allow",
       rate_delayed_ms: 0,
@@ -55,6 +67,27 @@ const sample: AiInvocationView = {
     },
   ],
 };
+
+async function selectOption(testId: string, label: RegExp | string) {
+  const selector = screen.getByTestId(testId);
+  const root = selector.closest(".ant-select") ?? selector;
+  fireEvent.mouseDown(root.querySelector("input") ?? root);
+  const option = await waitFor(() => {
+    const items = Array.from(
+      document.querySelectorAll(
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content",
+      ),
+    );
+    const match = items.find((el) =>
+      typeof label === "string"
+        ? el.textContent === label
+        : label.test(el.textContent ?? ""),
+    );
+    expect(match).toBeTruthy();
+    return match as HTMLElement;
+  });
+  fireEvent.click(option);
+}
 
 function wrap(ui: React.ReactNode, client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -77,8 +110,8 @@ describe("AI usage helpers", () => {
   it("puts every invocation filter into the query key", () => {
     const a = adminQueryKeys.ai.invocations({
       route: "a",
-      tenant_id: "t",
       status: "ok",
+      operation: "chat",
       from: "2026-01-01",
       to: "2026-01-31",
       page: 1,
@@ -86,8 +119,8 @@ describe("AI usage helpers", () => {
     });
     const b = adminQueryKeys.ai.invocations({
       route: "b",
-      tenant_id: "t",
       status: "ok",
+      operation: "chat",
       from: "2026-01-01",
       to: "2026-01-31",
       page: 1,
@@ -121,10 +154,47 @@ describe("AI InvocationsPage", () => {
   });
 
   beforeEach(() => {
-    api.listInvocations.mockReset();
-    api.listUsage.mockReset();
+    for (const fn of Object.values(api)) fn.mockReset();
     api.listInvocations.mockResolvedValue({ items: [sample], total: 1 });
-    api.listUsage.mockResolvedValue({ items: [] });
+    api.listUsage.mockResolvedValue({
+      items: [
+        {
+          bucket: "2026-12-01",
+          group_by: "day",
+          invocations: 10,
+          errors: 1,
+          input_tokens: 100,
+          output_tokens: 50,
+          cost_micros: 1000,
+          media_units: 0,
+        },
+      ],
+      source: "mixed",
+    });
+    api.listRoutes.mockResolvedValue({
+      items: [
+        {
+          key: "support.reply",
+          display_name: "Support reply",
+          operation: "chat",
+          targets: [],
+          version: 1,
+        },
+      ],
+    });
+    api.listModels.mockResolvedValue({
+      items: [
+        {
+          id: "gpt4",
+          alias: "GPT-4",
+          connection_id: "c1",
+          upstream_model: "gpt-4",
+          operation: "chat",
+          enabled: true,
+        },
+      ],
+    });
+    api.listConnections.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -132,35 +202,43 @@ describe("AI InvocationsPage", () => {
   });
 
   it(
-    "applies supported filters into the query key",
+    "shows range tabs and summary stats",
+    async () => {
+      wrap(<InvocationsPage />);
+      await screen.findByText("inv_1");
+      expect(screen.getByTestId("invocations-range-7d")).toBeTruthy();
+      expect(screen.getByTestId("invocations-range-30d")).toBeTruthy();
+      await waitFor(() => {
+        expect(screen.getByTestId("invocations-stats")).toBeTruthy();
+        expect(screen.getAllByText("Error rate").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("Avg cost / call").length).toBeGreaterThan(0);
+      });
+      fireEvent.click(screen.getByTestId("invocations-range-30d"));
+      await waitFor(() => {
+        const keyText = screen.getByTestId("invocation-filter-key").textContent ?? "";
+        expect(keyText).toContain('"from"');
+        expect(keyText).toContain('"to"');
+      });
+      expect(api.listUsage).toHaveBeenCalled();
+    },
+    30_000,
+  );
+
+  it(
+    "applies select filters into the query key",
     async () => {
       wrap(<InvocationsPage />);
       await screen.findByText("inv_1");
       expect(screen.getByTestId("outcome-unknown-tag")).toBeTruthy();
 
-      fireEvent.change(screen.getByTestId("filter-route"), {
-        target: { value: "support.reply" },
-      });
-      fireEvent.change(screen.getByTestId("filter-tenant"), {
-        target: { value: "t1" },
-      });
-      fireEvent.change(screen.getByTestId("filter-status"), {
-        target: { value: "ok" },
-      });
-      fireEvent.change(screen.getByTestId("filter-from"), {
-        target: { value: "2026-12-01" },
-      });
-      fireEvent.change(screen.getByTestId("filter-to"), {
-        target: { value: "2026-12-09" },
-      });
+      await selectOption("filter-route", /Support reply/);
+      await selectOption("filter-status", /^Succeeded$/);
       fireEvent.click(screen.getByRole("button", { name: /^Apply$/i }));
 
       await waitFor(() => {
         const keyText = screen.getByTestId("invocation-filter-key").textContent ?? "";
         expect(keyText).toContain("support.reply");
-        expect(keyText).toContain("t1");
-        expect(keyText).toContain("2026-12-01");
-        expect(keyText).toContain("2026-12-09");
+        expect(keyText).toContain('"status":"ok"');
       });
       expect(screen.queryByText(/sk-/i)).toBeNull();
     },
@@ -168,16 +246,20 @@ describe("AI InvocationsPage", () => {
   );
 
   it(
-    "shows admission and rate-delayed detail without provider headers",
+    "shows comprehensive invocation detail",
     async () => {
       wrap(<InvocationsPage />);
       await screen.findByText("inv_1");
-      fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
+      fireEvent.click(screen.getByRole("button", { name: /^View$/i }));
       await screen.findByTestId("detail-admission");
       expect(screen.getByTestId("detail-admission").textContent).toBe("allow");
       expect(screen.getByTestId("detail-rate-delayed").textContent).toBe("42");
       expect(screen.getByTestId("detail-cp-version").textContent).toBe("9");
       expect(screen.getByTestId("attempt-error").textContent).toBe("AI_PROVIDER_TIMEOUT");
+      expect(screen.getByText("req_1")).toBeTruthy();
+      expect(screen.getByText("support.system")).toBeTruthy();
+      expect(screen.getByText("abc123")).toBeTruthy();
+      expect(screen.getByText("cred_1")).toBeTruthy();
       expect(screen.queryByText(/provider_headers/i)).toBeNull();
       expect(screen.getByTestId("detail-outcome-unknown")).toBeTruthy();
     },
@@ -185,7 +267,7 @@ describe("AI InvocationsPage", () => {
   );
 
   it(
-    "keeps pagination/sort filter state across Activity restore",
+    "keeps filter state across Activity restore",
     async () => {
       const client = new QueryClient({
         defaultOptions: { queries: { retry: false } },
@@ -205,9 +287,7 @@ describe("AI InvocationsPage", () => {
       );
       const view = render(tree("visible"));
       await screen.findByText("inv_1");
-      fireEvent.change(screen.getByTestId("filter-route"), {
-        target: { value: "support.reply" },
-      });
+      await selectOption("filter-route", /Support reply/);
       fireEvent.click(screen.getByRole("button", { name: /^Apply$/i }));
       await waitFor(() => {
         expect(screen.getByTestId("invocation-filter-key").textContent).toContain(
@@ -234,19 +314,35 @@ describe("AI UsagePage", () => {
   });
 
   beforeEach(() => {
-    api.listInvocations.mockReset().mockResolvedValue({ items: [sample], total: 1 });
-    api.listUsage.mockReset().mockResolvedValue({
+    for (const fn of Object.values(api)) fn.mockReset();
+    api.listInvocations.mockResolvedValue({ items: [sample], total: 1 });
+    api.listRoutes.mockResolvedValue({
+      items: [
+        {
+          key: "support.reply",
+          display_name: "Support reply",
+          operation: "chat",
+          targets: [],
+          version: 1,
+        },
+      ],
+    });
+    api.listModels.mockResolvedValue({ items: [] });
+    api.listConnections.mockResolvedValue({ items: [] });
+    api.listUsage.mockResolvedValue({
       items: [
         {
           bucket: "2026-12-01",
-          day: "2026-12-01",
           group_by: "day",
-          invocations: 1,
-          input_tokens: 10,
-          output_tokens: 5,
-          cost_micros: 100,
+          invocations: 10,
+          errors: 1,
+          input_tokens: 100,
+          output_tokens: 50,
+          cost_micros: 1000,
+          media_units: 0,
         },
       ],
+      source: "mixed",
     });
   });
 
@@ -255,14 +351,17 @@ describe("AI UsagePage", () => {
   });
 
   it(
-    "renders server usage buckets without secret material",
+    "renders usage stats and chart without secret material",
     async () => {
       wrap(<UsagePage />);
       await waitFor(() => {
         expect(screen.getByText("2026-12-01")).toBeTruthy();
       });
+      expect(screen.getAllByText("Error rate").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Avg cost / call").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Total tokens").length).toBeGreaterThan(0);
       await waitFor(() => {
-        expect(screen.getAllByText("$0.0001").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("$0.0010").length).toBeGreaterThan(0);
       });
       const chart = screen.getByTestId("usage-chart");
       expect(chart.dataset.metric).toBe("cost");
@@ -270,6 +369,7 @@ describe("AI UsagePage", () => {
       await waitFor(() => expect(chart.dataset.metric).toBe("input"));
       expect(screen.queryByText(/sk-/i)).toBeNull();
       expect(api.listUsage).toHaveBeenCalled();
+      expect(screen.getByTestId("usage-filter-route")).toBeTruthy();
     },
     30_000,
   );

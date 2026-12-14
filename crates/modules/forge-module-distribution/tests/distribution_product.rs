@@ -264,6 +264,32 @@ async fn accrue_dual_writes_distribution_accrual() {
 }
 
 #[test]
+fn distribution_plan_declares_tenant_id() {
+    let spec = DistributionModule::resource_definition();
+    assert!(
+        spec.fields.iter().any(|f| f.key == "tenant_id"),
+        "{} must declare tenant_id for FORGE_TENANT_MODE=required",
+        spec.id
+    );
+}
+
+#[test]
+fn accrue_outbox_carries_module_context_tenant() {
+    use forge_kernel::core::{IdempotencyKey, TenantId};
+    use forge_module_distribution::api::DistributionService;
+
+    let svc = MemoryDistributionService::new();
+    let mut ctx = test_user_ctx();
+    ctx.tenant = Some(TenantId::new("acme").unwrap());
+    let key = IdempotencyKey::new("order:tenant-outbox").unwrap();
+    svc.accrue(&ctx, &key, "ord-t", 5_000).expect("accrue");
+    let events = svc.outbox_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].tenant_id.as_deref(), Some("acme"));
+    assert_eq!(events[0].order_id, "ord-t");
+}
+
+#[test]
 fn catalog_module_id_stable() {
     assert_eq!(MODULE_ID, "forge.module.distribution");
     assert_eq!(

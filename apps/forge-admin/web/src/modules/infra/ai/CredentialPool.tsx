@@ -37,7 +37,13 @@ function newCredentialId(): string {
   return `cred_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
 }
 
-export function CredentialPool({ connectionId }: { connectionId: string }) {
+export function CredentialPool({
+  connectionId,
+  readOnly = false,
+}: {
+  connectionId: string;
+  readOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -75,7 +81,7 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
       });
     },
     onSuccess: async () => {
-      message.success(t("ai.saved"));
+      message.success(t("common.saved"));
       setOpen(false);
       setRotateTarget(null);
       form.resetFields();
@@ -96,7 +102,7 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
         enabled: false,
       }),
     onSuccess: async () => {
-      message.success(t("ai.saved"));
+      message.success(t("common.saved"));
       await invalidateAiConnectionTree(queryClient, connectionId);
     },
   });
@@ -104,7 +110,7 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => aiAdminApi.deleteCredential(connectionId, id),
     onSuccess: async () => {
-      message.success(t("ai.saved"));
+      message.success(t("common.saved"));
       await invalidateAiConnectionTree(queryClient, connectionId);
     },
   });
@@ -116,6 +122,7 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
       <Button
         type="primary"
         icon={<PlusOutlined />}
+        disabled={readOnly}
         onClick={() => {
           setRotateTarget(null);
           form.setFieldsValue({
@@ -226,11 +233,14 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
             },
           },
           {
-            title: t("ai.actions"),
+            title: t("common.operations"),
             key: "actions",
             width: 170,
-            onCell: responsiveTableCell(t("ai.actions")),
-            render: (_: unknown, row: AiCredentialView) => (
+            onCell: responsiveTableCell(t("common.operations")),
+            render: (_: unknown, row: AiCredentialView) =>
+              readOnly ? (
+                <span>—</span>
+              ) : (
               <Space>
                 <Button
                   type="link"
@@ -260,15 +270,15 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
                 ) : null}
                 <Popconfirm
                   title={t("ai.deleteCredentialConfirm")}
-                  okText={t("ai.delete")}
+                  okText={t("common.delete")}
                   onConfirm={() => deleteMutation.mutate(row.id)}
                 >
                   <Button type="link" size="small" danger>
-                    {t("ai.delete")}
+                    {t("common.delete")}
                   </Button>
                 </Popconfirm>
               </Space>
-            ),
+              ),
           },
         ]}
       />
@@ -285,7 +295,7 @@ export function CredentialPool({ connectionId }: { connectionId: string }) {
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
-            {t("ai.save")}
+            {t("common.save")}
           </Button>
         }
       >

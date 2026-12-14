@@ -720,12 +720,33 @@ export function createAdminApi(client: AdminApiHttpClient) {
       overview: <T>() => client.get<T>("/admin/ai/overview"),
       listPresets: <T>() => client.get<{ items: T[] }>("/admin/ai/presets"),
       listConnections: <T>() => client.get<{ items: T[] }>("/admin/ai/connections"),
-      upsertConnection: <T extends object>(body: T) =>
-        client.put<unknown>("/admin/ai/connections", body),
-      deleteConnection: (id: string) =>
-        client.del<{ ok: boolean }>(`/admin/ai/connections/${encodeURIComponent(id)}`),
+      upsertConnection: <T extends object>(
+        body: T,
+        expectedVersion?: number,
+      ) =>
+        client.put<unknown>("/admin/ai/connections", body, {
+          headers:
+            expectedVersion != null
+              ? { "if-match": `"${expectedVersion}"` }
+              : undefined,
+        }),
+      deleteConnection: (id: string, expectedVersion?: number) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/connections/${encodeURIComponent(id)}`,
+          {
+            headers:
+              expectedVersion != null
+                ? { "if-match": `"${expectedVersion}"` }
+                : undefined,
+          },
+        ),
       testConnection: <T>(id: string) =>
         client.post<T>(`/admin/ai/connections/${encodeURIComponent(id)}/test`),
+      discoverConnectionModels: <T>(id: string) =>
+        client.post<T>(
+          `/admin/ai/connections/${encodeURIComponent(id)}/discover-models`,
+          {},
+        ),
       listCredentials: <T>(connectionId: string) =>
         client.get<{ items: T[] }>(
           `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials`,
@@ -740,21 +761,49 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials/${encodeURIComponent(credentialId)}`,
         ),
       listModels: <T>() => client.get<{ items: T[] }>("/admin/ai/models"),
-      upsertModel: <T extends object>(body: T) =>
-        client.put<unknown>("/admin/ai/models", body),
-      deleteModel: (id: string) =>
-        client.del<{ ok: boolean }>(`/admin/ai/models/${encodeURIComponent(id)}`),
+      upsertModel: <T extends object>(body: T, expectedVersion?: number) =>
+        client.put<unknown>("/admin/ai/models", body, {
+          headers:
+            expectedVersion != null
+              ? { "if-match": `"${expectedVersion}"` }
+              : undefined,
+        }),
+      deleteModel: (id: string, expectedVersion?: number) =>
+        client.del<{ ok: boolean }>(`/admin/ai/models/${encodeURIComponent(id)}`, {
+          headers:
+            expectedVersion != null
+              ? { "if-match": `"${expectedVersion}"` }
+              : undefined,
+        }),
       listRoutes: <T>() => client.get<{ items: T[] }>("/admin/ai/routes"),
-      upsertRoute: <T extends object>(body: T) =>
-        client.put<unknown>("/admin/ai/routes", body),
-      deleteRoute: (key: string) =>
-        client.del<{ ok: boolean }>(`/admin/ai/routes/${encodeURIComponent(key)}`),
+      upsertRoute: <T extends { key: string }>(
+        body: T,
+        expectedVersion?: number,
+      ) =>
+        client.put<unknown>(
+          `/admin/ai/routes/${encodeURIComponent(body.key)}`,
+          body,
+          {
+            headers:
+              expectedVersion != null
+                ? { "if-match": `"${expectedVersion}"` }
+                : undefined,
+          },
+        ),
+      deleteRoute: (key: string, tenantId?: string | null) => {
+        const suffix = tenantId
+          ? `?tenant_id=${encodeURIComponent(tenantId)}`
+          : "";
+        return client.del<{ ok: boolean }>(
+          `/admin/ai/routes/${encodeURIComponent(key)}${suffix}`,
+        );
+      },
       resolveRoute: <T>(key: string, body: object) =>
         client.post<T>(`/admin/ai/routes/${encodeURIComponent(key)}/resolve`, body),
       listRateLimitPolicies: <T>() =>
         client.get<{ items: T[] }>("/admin/ai/rate-limit-policies"),
       upsertRateLimitPolicy: <T extends object>(body: T) =>
-        client.put<unknown>("/admin/ai/rate-limit-policies", body),
+        client.post<unknown>("/admin/ai/rate-limit-policies", body),
       deleteRateLimitPolicy: (id: string) =>
         client.del<{ ok: boolean }>(
           `/admin/ai/rate-limit-policies/${encodeURIComponent(id)}`,
@@ -762,14 +811,22 @@ export function createAdminApi(client: AdminApiHttpClient) {
       listBudgetPolicies: <T>() =>
         client.get<{ items: T[] }>("/admin/ai/budget-policies"),
       upsertBudgetPolicy: <T extends object>(body: T) =>
-        client.put<unknown>("/admin/ai/budget-policies", body),
+        client.post<unknown>("/admin/ai/budget-policies", body),
       deleteBudgetPolicy: (id: string) =>
         client.del<{ ok: boolean }>(
           `/admin/ai/budget-policies/${encodeURIComponent(id)}`,
         ),
+      listBudgetStatus: <T>() =>
+        client.get<{ items: T[] }>("/admin/ai/budget-status"),
+      listBudgetAlerts: <T>() =>
+        client.get<{ items: T[] }>("/admin/ai/budget-alerts"),
       listPrompts: <T>() => client.get<{ items: T[] }>("/admin/ai/prompts"),
       upsertPrompt: <T extends object>(body: T) =>
         client.post<unknown>("/admin/ai/prompts", body),
+      deletePrompt: (key: string) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/prompts/${encodeURIComponent(key)}`,
+        ),
       publishPrompt: (key: string, version: string) =>
         client.post<{ ok: boolean }>(
           `/admin/ai/prompts/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}/publish`,
@@ -778,6 +835,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         route?: string;
         tenant_id?: string;
         status?: string;
+        operation?: string;
         from?: string;
         to?: string;
         page?: number;
@@ -787,6 +845,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         if (filter.route) qs.set("route", filter.route);
         if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
         if (filter.status) qs.set("status", filter.status);
+        if (filter.operation) qs.set("operation", filter.operation);
         if (filter.from) qs.set("from", filter.from);
         if (filter.to) qs.set("to", filter.to);
         if (filter.page != null) qs.set("pagination[page]", String(filter.page));
@@ -820,10 +879,16 @@ export function createAdminApi(client: AdminApiHttpClient) {
         pageSize?: number;
         q?: string;
         filters?: Record<string, string | number | boolean | undefined | null>;
-      }) =>
-        client.get<{ data: T[]; total: number }>(
-          `/admin/members${listQueryString(query ?? {})}`,
-        ),
+      }) => {
+        const base = listQueryString(query ?? {});
+        const status = query?.filters?.status;
+        const suffix = status
+          ? `${base ? "&" : "?"}status=${encodeURIComponent(String(status))}`
+          : "";
+        return client.get<{ data: T[]; total: number }>(
+          `/admin/members${base}${suffix}`,
+        );
+      },
       get: <T>(id: string) =>
         client.get<{ data: T }>(`/admin/members/${encodeURIComponent(id)}`),
       enable: <T>(id: string) =>

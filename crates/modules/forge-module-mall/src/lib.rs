@@ -1,50 +1,95 @@
-//! Mall consumer module (Plan 2 Task 5 / Task 29B product surface).
+//! Commerce module: merchants, catalog, inventory, orders, refunds, settlements.
 //!
-//! Depends on `forge-module-distribution-api` only — never reads distribution tables.
+//! Single-merchant deployments sell only `default_merchant`; multi-merchant
+//! deployments manage merchants and settle each one independently.
 
-mod actions;
-mod pg;
-mod service;
+pub mod commerce;
+#[cfg(feature = "payment")]
+pub mod payment_bridge;
+mod routes;
 
-pub use actions::{register_actions, CancelOrderAction};
-pub use pg::{MALL_ORDER_COLUMNS, MALL_ORDER_SCHEMA_SQL};
-pub use service::{MallOrder, MallOrderService, MemoryRetryQueue};
+#[cfg(feature = "postgres")]
+pub use commerce::PgCommerceStore;
+pub use commerce::{
+    Category, CheckoutLine, CheckoutRequest, CommerceError, CommerceResult, CommerceStore,
+    MallMode, MallNotifier, MallService, MemoryCommerceStore, Merchant, MerchantLedgerEntry, Money,
+    Order, OrderEvent, OrderFilter, OrderItem, OrderView, PaidOrder, PaymentRecord, Product,
+    ProductFilter, ProductView, Refund, RefundDecision, RefundGateway, RefundRequest, Settlement,
+    ShipOrder, Shipment, Sku,
+};
+pub use routes::{member_routes, protected_routes, MallHttpState};
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
-    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
-    MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
-    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
+    button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
+    AdminResourceSpec, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
+    PermissionContribution, SharedAudit,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
-use forge_contracts::capability::{
-    AuditClass, CapabilityBinding, CapabilityContribution, CapabilityDescriptor, CapabilityInvoker,
-    CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
-};
-use forge_data::Executor;
-use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_module_distribution_api::{
-    DistributionService, SharedDistributionService, MODULE_ID as DISTRIBUTION_MODULE_ID,
-};
-use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-pub const MODULE_ID: &str = "forge.module.mall";
+pub use forge_module_distribution_api::MemberDistributionService as MallDistributionService;
 
-/// Host / CI fixture: menu seeds for this module.
+pub const MODULE_ID: &str = "forge.module.mall";
+pub const COMPONENT_KEY: &str = "biz.mall";
+pub const RESOURCE_ID: &str = "mall.order";
+pub const TABLE_NAME: &str = "mall_order";
+pub const METRIC_ORDERS_COUNT: &str = "mall.orders.count";
+pub const METRIC_GMV: &str = "mall.gmv";
+
+const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+
+pub const MALL_PERMISSION_CODES: &[&str] = &[
+    "mall.access",
+    "mall.merchant.manage",
+    "mall.product.manage",
+    "mall.promotion.manage",
+    "mall.inventory.adjust",
+    "mall.order.manage",
+    "mall.refund.manage",
+    "mall.member.manage",
+    "mall.review.manage",
+    "mall.invoice.manage",
+    "mall.settlement.manage",
+];
+
+pub struct MallModule {
+    service: Arc<MallService>,
+    audit: SharedAudit,
+    tenant_scoped: bool,
+    member_enabled: bool,
+    refund_gateway: Option<Arc<dyn RefundGateway>>,
+    notifier: Option<Arc<dyn MallNotifier>>,
+    distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
+}
+
+pub fn migration_fragments() -> Vec<MigrationFragment> {
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
+}
+
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    ModuleDescriptor::new(MODULE_ID)
+        .try_version(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION must be valid semver")
+        .provides("commerce")
+        .requires("admin.system")
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     MallModule::menu_seeds()
 }
 
-/// Permission codes contributed by this Module (host fixtures / coverage tests).
 pub fn contributed_permission_codes() -> Vec<String> {
     MALL_PERMISSION_CODES
         .iter()
@@ -52,143 +97,27 @@ pub fn contributed_permission_codes() -> Vec<String> {
         .collect()
 }
 
-/// Published permission catalogue for this Module.
-pub const MALL_PERMISSION_CODES: &[&str] = &[
-    "mall.order.access",
-    "mall.order.create",
-    "mall.order.delete",
-    "mall.order.cancel",
-];
-pub const RESOURCE_ID: &str = "mall.order";
-pub const COMPONENT_KEY: &str = "biz.mall";
-pub const ADMIN_ROUTE_PREFIX: &str = "/admin/mall";
-pub const TABLE_NAME: &str = "mall_order";
-pub const METRIC_ORDERS_COUNT: &str = "mall.orders.count";
-pub const METRIC_GMV: &str = "mall.gmv";
-
-pub struct MallModule {
-    db: Option<Arc<dyn Executor>>,
-    orders: Arc<MallOrderService>,
-}
-
 impl MallModule {
-    /// Distribution contract only (unit tests / capability path).
-    pub fn new(distribution: Arc<dyn DistributionService>) -> Self {
+    pub fn new(
+        store: Arc<dyn CommerceStore>,
+        mode: MallMode,
+        default_merchant: String,
+        audit: SharedAudit,
+        tenant_scoped: bool,
+        member_enabled: bool,
+        refund_gateway: Option<Arc<dyn RefundGateway>>,
+        notifier: Option<Arc<dyn MallNotifier>>,
+        distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
+    ) -> Self {
         Self {
-            db: None,
-            orders: Arc::new(MallOrderService::new(distribution)),
+            service: Arc::new(MallService::new(store, mode, default_merchant)),
+            audit,
+            tenant_scoped,
+            member_enabled,
+            refund_gateway,
+            notifier,
+            distribution,
         }
-    }
-
-    /// Attach host Executor for Admin CRUD provider + `/admin/mall` routes.
-    pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
-        self.db = Some(db.clone());
-        self.orders.set_db(db);
-        self
-    }
-
-    pub fn orders(&self) -> Arc<MallOrderService> {
-        Arc::clone(&self.orders)
-    }
-
-    pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
-            .try_version("0.2.0")
-            .expect("0.2.0 semver")
-            .depends_on(DISTRIBUTION_MODULE_ID)
-            .depends_on_contract(DISTRIBUTION_MODULE_ID, "^0.2")
-            .requires("distribution")
-    }
-
-    fn order_descriptor() -> CapabilityDescriptor {
-        CapabilityDescriptor::builder("mall.order.create")
-            .version("0.2.0")
-            .description("Create a mall order")
-            .kind(CapabilityKind::Command)
-            .policy(CapabilityPolicy {
-                policy: "mall.write".into(),
-                permissions: vec!["mall.order.create".into()],
-                scopes: vec![],
-                obligations: vec![],
-            })
-            .effect(EffectClass::Mutating)
-            .idempotency(IdempotencyClass::Required)
-            .audit(AuditClass::Required)
-            .trace(true)
-            .build()
-            .expect("mall.order.create descriptor")
-    }
-
-    fn bindings(orders: Arc<MallOrderService>) -> Vec<CapabilityBinding> {
-        vec![CapabilityBinding::new(
-            Self::order_descriptor(),
-            Arc::new(CreateOrderInvoker { orders }),
-        )]
-    }
-
-    pub fn resource_definition() -> AdminResourceSpec {
-        let mut spec = AdminResourceSpec::new(RESOURCE_ID, "mall.order.access")
-            .owner(MODULE_ID)
-            .route_prefix(ADMIN_ROUTE_PREFIX)
-            .entries(["admin"])
-            .soft_delete("deleted")
-            .optimistic_lock("version")
-            .action(AdminActionSpec::record("create").permission("mall.order.create"))
-            .action(AdminActionSpec::record("delete").permission("mall.order.delete"))
-            .action(
-                AdminActionSpec::record("cancel")
-                    .permission("mall.order.cancel")
-                    .require_audit(),
-            )
-            .field(AdminFieldSpec::text("id").required().read_only())
-            .field(AdminFieldSpec::text("buyer_id").required())
-            .field(AdminFieldSpec::int("total_cents").required())
-            .field(AdminFieldSpec::text("accrual_id").read_only())
-            .field(AdminFieldSpec::text("status").read_only())
-            .field(AdminFieldSpec::bool("deleted").read_only())
-            .field(AdminFieldSpec::text("created_at").read_only());
-        // `optimistic_lock("version")` already injects the version Int field.
-        spec.views = ResourceViews {
-            list: ViewSpec {
-                kind: ViewKind::List,
-                enabled: true,
-                component_key: Some(COMPONENT_KEY.into()),
-                fields: vec![
-                    "id".into(),
-                    "buyer_id".into(),
-                    "total_cents".into(),
-                    "accrual_id".into(),
-                    "status".into(),
-                    "created_at".into(),
-                ],
-                labels: None,
-            },
-            create: ViewSpec {
-                kind: ViewKind::Create,
-                enabled: true,
-                component_key: None,
-                fields: vec!["buyer_id".into(), "total_cents".into()],
-                labels: None,
-            },
-            edit: ViewSpec {
-                kind: ViewKind::Edit,
-                enabled: false,
-                component_key: None,
-                fields: vec![],
-                labels: None,
-            },
-            detail: ViewSpec {
-                kind: ViewKind::Detail,
-                enabled: true,
-                component_key: None,
-                fields: MALL_ORDER_COLUMNS
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect(),
-                labels: None,
-            },
-        };
-        spec
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
@@ -197,10 +126,10 @@ impl MallModule {
             id: "biz.mall".into(),
             parent_id: None,
             title: "商城".into(),
-            title_i18n: i18n_map("商城", "Mall"),
+            title_i18n: i18n_map("商城", "Commerce"),
             path: Some("/biz/mall".into()),
             component_key: Some(COMPONENT_KEY.into()),
-            permission: Some("mall.order.access".into()),
+            permission: Some("mall.access".into()),
             menu_type: "menu".into(),
             sort: 46,
             owner_id: owner.into(),
@@ -209,62 +138,174 @@ impl MallModule {
         }];
         menus.push(button_seed(
             "biz.mall",
-            "mall.order.create",
-            "新建订单",
-            "Create order",
+            "mall.merchant.manage",
+            "管理商户",
+            "Manage merchants",
             1,
             owner,
         ));
         menus.push(button_seed(
             "biz.mall",
-            "mall.order.delete",
-            "删除订单",
-            "Delete order",
+            "mall.product.manage",
+            "管理商品",
+            "Manage products",
             2,
             owner,
         ));
         menus.push(button_seed(
             "biz.mall",
-            "mall.order.cancel",
-            "取消订单",
-            "Cancel order",
+            "mall.promotion.manage",
+            "管理优惠",
+            "Manage promotions",
             3,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.inventory.adjust",
+            "调整库存",
+            "Adjust inventory",
+            4,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.order.manage",
+            "处理订单",
+            "Manage orders",
+            5,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.refund.manage",
+            "处理退款",
+            "Manage refunds",
+            6,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.member.manage",
+            "会员等级",
+            "Member levels",
+            7,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.review.manage",
+            "审核评价",
+            "Moderate reviews",
+            8,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.invoice.manage",
+            "处理发票",
+            "Handle invoices",
+            9,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.mall",
+            "mall.settlement.manage",
+            "商户结算",
+            "Settle merchants",
+            10,
             owner,
         ));
         menus
     }
 
-    /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
-    pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
-        mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
-    }
-
-    pub fn build_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
-        Arc::new(
-            TableResourceProvider::new(db, TABLE_NAME, "id", MALL_ORDER_COLUMNS.iter().copied())
-                .with_column_types([
-                    ("total_cents", ColumnType::Int),
-                    ("deleted", ColumnType::Bool),
-                    ("version", ColumnType::Int),
-                ]),
-        )
-    }
-
-    /// Strip-matrix helpers (table / route / resource / component).
-    pub fn strip_markers() -> MallStripMarkers {
-        MallStripMarkers {
-            resource_id: RESOURCE_ID,
-            table: TABLE_NAME,
-            route_prefix: ADMIN_ROUTE_PREFIX,
-            component_key: COMPONENT_KEY,
-            migration_sql: MALL_ORDER_SCHEMA_SQL,
-        }
+    pub fn resource_definition() -> AdminResourceSpec {
+        let mut spec = AdminResourceSpec::new(RESOURCE_ID, "mall.access")
+            .owner(MODULE_ID)
+            .entries(["admin"])
+            .require_audit()
+            .action(AdminActionSpec::record("pay").permission("mall.order.manage"))
+            .action(AdminActionSpec::record("ship").permission("mall.order.manage"))
+            .action(AdminActionSpec::record("deliver").permission("mall.order.manage"))
+            .action(AdminActionSpec::record("cancel").permission("mall.order.manage"))
+            .action(AdminActionSpec::record("refund").permission("mall.refund.manage"))
+            .field(AdminFieldSpec::text("id").required().read_only())
+            .field(AdminFieldSpec::text("order_no").required().read_only())
+            .field(AdminFieldSpec::text("checkout_no").required().read_only())
+            .field(AdminFieldSpec::text("merchant_id").required().read_only())
+            .field(AdminFieldSpec::text("buyer_id").required().read_only())
+            .field(AdminFieldSpec::text("status").read_only())
+            .field(AdminFieldSpec::text("payment_status").read_only())
+            .field(AdminFieldSpec::text("fulfillment_status").read_only())
+            .field(AdminFieldSpec::int("total_cents").read_only())
+            .field(AdminFieldSpec::int("payable_cents").read_only())
+            .field(AdminFieldSpec::int("paid_cents").read_only())
+            .field(AdminFieldSpec::int("refunded_cents").read_only())
+            .field(AdminFieldSpec::text("tenant_id").read_only())
+            .field(AdminFieldSpec::int("version").read_only())
+            .field(AdminFieldSpec::int("created_at_unix_ms").read_only());
+        spec.views = ResourceViews {
+            list: ViewSpec {
+                kind: ViewKind::List,
+                enabled: true,
+                component_key: Some(COMPONENT_KEY.into()),
+                fields: vec![
+                    "order_no".into(),
+                    "merchant_id".into(),
+                    "buyer_id".into(),
+                    "status".into(),
+                    "payment_status".into(),
+                    "fulfillment_status".into(),
+                    "payable_cents".into(),
+                    "created_at_unix_ms".into(),
+                ],
+                labels: None,
+            },
+            create: ViewSpec {
+                kind: ViewKind::Create,
+                enabled: false,
+                component_key: None,
+                fields: Vec::new(),
+                labels: None,
+            },
+            edit: ViewSpec {
+                kind: ViewKind::Edit,
+                enabled: false,
+                component_key: None,
+                fields: Vec::new(),
+                labels: None,
+            },
+            detail: ViewSpec {
+                kind: ViewKind::Detail,
+                enabled: true,
+                component_key: None,
+                fields: vec![
+                    "id".into(),
+                    "order_no".into(),
+                    "checkout_no".into(),
+                    "merchant_id".into(),
+                    "buyer_id".into(),
+                    "status".into(),
+                    "payment_status".into(),
+                    "fulfillment_status".into(),
+                    "total_cents".into(),
+                    "payable_cents".into(),
+                    "paid_cents".into(),
+                    "refunded_cents".into(),
+                    "tenant_id".into(),
+                    "version".into(),
+                    "created_at_unix_ms".into(),
+                ],
+                labels: None,
+            },
+        };
+        spec
     }
 
     pub fn metric_descriptors() -> Vec<MetricDescriptor> {
-        let policy = CapabilityPolicy {
+        let policy = forge_contracts::capability::CapabilityPolicy {
             policy: "mall.analytics".into(),
-            permissions: vec!["mall.order.access".into()],
+            permissions: vec!["mall.access".into()],
             scopes: vec![],
             obligations: vec![],
         };
@@ -275,7 +316,7 @@ impl MallModule {
                 synonyms: vec!["orders".into(), "count".into()],
                 unit: MetricUnit::Count,
                 aggregation: MetricAgg::Count,
-                time_field: "created_at".into(),
+                time_field: "created_at_unix_ms".into(),
                 source: TABLE_NAME.into(),
                 dimensions: vec![],
                 filters: vec![],
@@ -286,8 +327,8 @@ impl MallModule {
                 title: LocalizedText::new("Mall GMV").with_zh_cn("商城GMV"),
                 synonyms: vec!["gmv".into(), "revenue".into()],
                 unit: MetricUnit::Money,
-                aggregation: MetricAgg::sum("total_cents"),
-                time_field: "created_at".into(),
+                aggregation: MetricAgg::sum("payable_cents"),
+                time_field: "created_at_unix_ms".into(),
                 source: TABLE_NAME.into(),
                 dimensions: vec![],
                 filters: vec![],
@@ -303,89 +344,39 @@ impl MallModule {
             Arc::new(DescriptorOnlyHandler::new(metrics)),
         )
     }
-}
 
-/// Observable strip surface for CI / unit tests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MallStripMarkers {
-    pub resource_id: &'static str,
-    pub table: &'static str,
-    pub route_prefix: &'static str,
-    pub component_key: &'static str,
-    pub migration_sql: &'static str,
-}
-
-struct CreateOrderInvoker {
-    orders: Arc<MallOrderService>,
-}
-
-impl CapabilityInvoker for CreateOrderInvoker {
-    fn invoke<'a>(
-        &'a self,
-        ctx: forge_contracts::capability::CapabilityInvokeContext,
-        input: Value,
-    ) -> Pin<
-        Box<
-            dyn Future<Output = Result<Value, forge_contracts::capability::CapabilityError>>
-                + Send
-                + 'a,
-        >,
-    > {
-        Box::pin(async move {
-            let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
-            let buyer = input.get("buyer_id").and_then(|v| v.as_str()).unwrap_or("");
-            let total = input
-                .get("total_cents")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0);
-            let order_id = input
-                .get("order_id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            match self
-                .orders
-                .create_order_async(&mctx, buyer, total, order_id.as_deref())
-                .await
-            {
-                Ok(order) => Ok(json!({
-                    "order_id": order.id,
-                    "accrual_id": order.accrual_id,
-                    "total_cents": order.total_cents,
-                    "status": order.status,
-                })),
-                Err(e) => Err(forge_contracts::capability::CapabilityError::new(
-                    forge_contracts::capability::CapabilityErrorCode::Unknown,
-                    e,
-                )),
-            }
-        })
+    fn http_state(&self) -> MallHttpState {
+        MallHttpState {
+            service: Arc::clone(&self.service),
+            audit: self.audit.clone(),
+            tenant_scoped: self.tenant_scoped,
+            refund_gateway: self.refund_gateway.clone(),
+            notifier: self.notifier.clone(),
+            distribution: self.distribution.clone(),
+        }
     }
-}
-
-pub fn build(
-    exec: forge_data::SharedExecutor,
-    shared: SharedDistributionService,
-) -> ModuleResult<Arc<dyn ContributedModule>> {
-    Ok(Arc::new(
-        MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)),
-    ))
 }
 
 impl Module for MallModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        Self::catalog_descriptor()
+        catalog_descriptor()
     }
 
     fn initialize<'a>(
         &'a self,
-        _: &'a ModuleInitContext,
+        _ctx: &'a ModuleInitContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async {
+            self.service
+                .ensure_defaults()
+                .await
+                .map_err(|err| forge_kernel::module::ModuleError::Message(err.to_string()))
+        })
     }
 
     fn shutdown<'a>(
         &'a self,
-        _: &'a ModuleShutdownContext,
+        _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
@@ -393,45 +384,19 @@ impl Module for MallModule {
 
 impl ContributedModule for MallModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let capability = CapabilityContribution::try_new(
-            ModuleId::new(MODULE_ID),
-            Self::bindings(Arc::clone(&self.orders)),
-        )
-        .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-        let providers = self
-            .db
-            .clone()
-            .map(|db| ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db)))
-            .unwrap_or_default();
-        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
-        Ok(ModuleContributions {
-            migrations: MigrationContribution::from_fragments(
-                MODULE_ID,
-                vec![MigrationFragment::new(
-                    1,
-                    "schema-baseline",
-                    MALL_ORDER_SCHEMA_SQL,
-                )],
-            ),
+        let state = self.http_state();
+        let mut contributions = ModuleContributions {
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(Self::menu_seeds()),
             permissions: PermissionContribution::from_codes(MALL_PERMISSION_CODES.iter().copied()),
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
-            providers,
             metrics: Self::metric_contribution(),
-            capabilities: vec![capability],
+            protected_routes: protected_routes(state.clone()),
             ..ModuleContributions::default()
-        })
-    }
-}
-
-pub fn test_user_ctx() -> ModuleContext {
-    ModuleContext {
-        identity: Identity {
-            user_id: Some("mall-user".into()),
-            ..Identity::default()
-        },
-        tenant: None,
-        trace_id: "t-mall".into(),
-        actor: ActorKind::User,
+        };
+        if self.member_enabled {
+            contributions.member_routes = member_routes(state);
+        }
+        Ok(contributions)
     }
 }

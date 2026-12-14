@@ -16,6 +16,7 @@ CREATE TABLE public.forge_member_social_binds (
 
 CREATE TABLE public.forge_members (
     id text NOT NULL,
+    tenant_id text DEFAULT 'default'::text NOT NULL,
     mobile text,
     password_hash text,
     nickname text DEFAULT ''::text NOT NULL,
@@ -38,9 +39,6 @@ ALTER TABLE ONLY public.forge_member_social_binds
     ADD CONSTRAINT forge_member_social_binds_provider_openid_key UNIQUE (provider, openid);
 
 ALTER TABLE ONLY public.forge_members
-    ADD CONSTRAINT forge_members_mobile_key UNIQUE (mobile);
-
-ALTER TABLE ONLY public.forge_members
     ADD CONSTRAINT forge_members_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.forge_member_sessions
@@ -55,8 +53,15 @@ CREATE INDEX idx_forge_member_social_member ON public.forge_member_social_binds 
 
 CREATE INDEX idx_forge_member_social_union ON public.forge_member_social_binds USING btree (unionid);
 
-CREATE UNIQUE INDEX idx_forge_members_email_lower ON public.forge_members USING btree (lower(email)) WHERE (email IS NOT NULL);
-
 CREATE INDEX idx_forge_members_mobile ON public.forge_members USING btree (mobile);
 
-CREATE UNIQUE INDEX idx_forge_members_mobile_unique ON public.forge_members USING btree (mobile) WHERE (mobile IS NOT NULL);
+CREATE INDEX idx_forge_members_tenant ON public.forge_members USING btree (tenant_id);
+
+-- Uniqueness is per tenant; a member may register the same mobile/email in another tenant.
+CREATE UNIQUE INDEX idx_forge_members_tenant_mobile
+    ON public.forge_members USING btree (tenant_id, mobile)
+    WHERE (mobile IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_forge_members_tenant_email_lower
+    ON public.forge_members USING btree (tenant_id, lower(email))
+    WHERE (email IS NOT NULL);

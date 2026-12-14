@@ -1,9 +1,10 @@
-//! Tenant isolation contract (Task 11): the tenant rules every handler shares.
+//! Tenant isolation contract: the tenant rules every handler shares.
 
 use forge_auth::{CurrentUser, UserAccount, UserStatus};
-use forge_kernel::core::{AttrMap, Identity};
+use forge_kernel::core::{AttrMap, Identity, TENANT_CONTEXT_ATTR};
 use forge_module_system::tenant::{
-    actor_tenant, require_platform_admin, tenant_visible, TenantScope,
+    access_filter, access_visible, actor_access, require_platform_admin, resolve_write_tenant,
+    TenantAccess, TenantScope,
 };
 use forge_web_axum::WebError;
 
@@ -40,33 +41,70 @@ const ON: TenantScope = TenantScope { required: true };
 #[test]
 fn off_mode_allows_everything() {
     let scope = TenantScope { required: false };
-    assert!(tenant_visible(&scope, None, Some("a")));
-    assert!(tenant_visible(&scope, None, None));
-    assert_eq!(actor_tenant(&actor(&[], None), &scope).unwrap(), None);
+    let access = actor_access(&actor(&[], None), &scope).unwrap();
+    assert!(access.is_none());
+    assert!(access_visible(access.as_ref(), Some("a")));
+    assert!(access_visible(access.as_ref(), None));
+    assert_eq!(
+        resolve_write_tenant(&actor(&[], None), &scope, Some("a")).unwrap(),
+        None
+    );
     assert!(require_platform_admin(&actor(&[], None), &scope).is_ok());
 }
 
 #[test]
-fn required_mode_isolates_tenants() {
-    let scope = TenantScope { required: true };
-    assert!(tenant_visible(&scope, Some("a"), Some("a")));
-    assert!(!tenant_visible(&scope, Some("a"), Some("b")));
-    assert!(!tenant_visible(&scope, Some("a"), None));
-    // An un-stamped row is invisible in *both* directions (fail closed).
-    assert!(!tenant_visible(&scope, None, Some("a")));
-    assert!(!tenant_visible(&scope, None, None));
+fn required_mode_isolates_tenant_actors() {
+    let access = actor_access(&actor(&["system.user.access"], Some("a")), &ON).unwrap();
+    assert_eq!(access, Some(TenantAccess::Tenant("a".into())));
+    assert!(access_visible(access.as_ref(), Some("a")));
+    assert!(!access_visible(access.as_ref(), Some("b")));
+    assert!(!access_visible(access.as_ref(), None));
+    assert_eq!(access_filter(access.as_ref()), Some("a"));
+}
+
+#[test]
+fn required_mode_platform_admin_sees_all_until_context() {
+    let admin = actor(&["*"], Some("default"));
+    let access = actor_access(&admin, &ON).unwrap();
+    assert_eq!(access, Some(TenantAccess::All));
+    assert!(access_visible(access.as_ref(), Some("tenant-b")));
+    assert_eq!(access_filter(access.as_ref()), None);
+    assert_eq!(
+        resolve_write_tenant(&admin, &ON, None).unwrap(),
+        Some("default".into())
+    );
+
+    let mut contextual = actor(&["*"], Some("default"));
+    contextual
+        .user
+        .attrs
+        .insert(TENANT_CONTEXT_ATTR, "tenant-b");
+    contextual
+        .identity
+        .attrs
+        .insert(TENANT_CONTEXT_ATTR, "tenant-b");
+    let access = actor_access(&contextual, &ON).unwrap();
+    assert_eq!(access, Some(TenantAccess::Tenant("tenant-b".into())));
+    assert_eq!(access_filter(access.as_ref()), Some("tenant-b"));
+    assert_eq!(
+        resolve_write_tenant(&contextual, &ON, None).unwrap(),
+        Some("tenant-b".into())
+    );
 }
 
 #[test]
 fn required_mode_requires_an_actor_tenant() {
     assert_eq!(
-        actor_tenant(&actor(&["*"], Some("a")), &ON).unwrap(),
-        Some("a".to_string())
-    );
-    assert_eq!(
-        format!("{:?}", actor_tenant(&actor(&["*"], None), &ON).unwrap_err()),
+        format!(
+            "{:?}",
+            actor_access(&actor(&["system.user.access"], None), &ON).unwrap_err()
+        ),
         format!("{:?}", WebError::Forbidden("tenant_required".into()))
     );
+    assert!(matches!(
+        actor_access(&actor(&["*"], None), &ON).unwrap(),
+        Some(TenantAccess::All)
+    ));
 }
 
 #[test]

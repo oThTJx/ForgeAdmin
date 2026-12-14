@@ -170,6 +170,7 @@ impl Harness {
         let (rows, _) = self
             .campaigns
             .list_deliveries(DeliveryListFilter {
+                tenant_id: None,
                 campaign_id: Some(campaign_id.into()),
                 ..DeliveryListFilter::page(0, 50)
             })
@@ -186,6 +187,7 @@ impl Harness {
         let (rows, _) = self
             .campaigns
             .list_deliveries(DeliveryListFilter {
+                tenant_id: None,
                 campaign_id: Some(campaign_id.into()),
                 ..DeliveryListFilter::page(0, 10)
             })
@@ -198,6 +200,7 @@ impl Harness {
         let (rows, _) = self
             .campaigns
             .list_deliveries(DeliveryListFilter {
+                tenant_id: None,
                 campaign_id: Some(campaign_id.into()),
                 ..DeliveryListFilter::page(0, 50)
             })

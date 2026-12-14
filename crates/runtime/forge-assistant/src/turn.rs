@@ -368,6 +368,25 @@ impl AssistantTurnService {
         let meta = AssistantRunMetadata::from_authority(&authority, &conversation_id);
         meta.store_into(&mut state)
             .map_err(AssistantTurnError::Invalid)?;
+        if let Some(tenant) = authority.tenant.as_tenant_id() {
+            state
+                .metadata
+                .insert("tenant_id".into(), serde_json::json!(tenant.as_str()));
+        }
+        state.metadata.insert(
+            "actor_id".into(),
+            serde_json::json!(authority.actor_user_id.clone()),
+        );
+        if let Some(deadline) = state.run_deadline_unix {
+            state.metadata.insert(
+                "deadline_unix_ms".into(),
+                serde_json::json!(deadline.saturating_mul(1000)),
+            );
+        }
+        let metadata = state.model_call_metadata();
+        if let Some(request) = state.pending_model_call.as_mut() {
+            request.metadata = metadata;
+        }
 
         let expected = thread.version;
         self.store
@@ -702,10 +721,10 @@ impl AssistantTurnService {
             meta.audience.as_str().to_string(),
         );
         if let Some(tid) = tenant.as_tenant_id() {
-            principal
-                .identity
-                .attrs
-                .insert("forge.tenant_id".to_string(), tid.as_str().to_string());
+            principal.identity.attrs.insert(
+                forge_kernel::core::TENANT_ATTR.to_string(),
+                tid.as_str().to_string(),
+            );
         }
         if let Ok(json) = serde_json::to_string(&meta.permissions) {
             principal

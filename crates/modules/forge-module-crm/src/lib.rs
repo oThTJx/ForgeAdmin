@@ -66,6 +66,8 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("update").permission(format!("{id}.update")))
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
         .field(AdminFieldSpec::text("id").required().read_only())
+        // Nullable when tenant mode is off; stamped from principal when required.
+        .field(AdminFieldSpec::text("tenant_id").read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
     // `optimistic_lock("version")` already inserts the int version field.
 }
@@ -100,7 +102,15 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
             db.clone(),
             "crm_customers",
             &[
-                "id", "name", "industry", "owner_id", "dept_id", "status", "deleted", "version",
+                "id",
+                "name",
+                "industry",
+                "owner_id",
+                "dept_id",
+                "status",
+                "tenant_id",
+                "deleted",
+                "version",
             ],
             &[],
         ),
@@ -115,6 +125,7 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
                 "email",
                 "owner_id",
                 "dept_id",
+                "tenant_id",
                 "deleted",
                 "version",
             ],
@@ -131,6 +142,7 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
                 "stage",
                 "owner_id",
                 "dept_id",
+                "tenant_id",
                 "deleted",
                 "version",
             ],
@@ -147,6 +159,7 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
                 "subject",
                 "due_at",
                 "owner_id",
+                "tenant_id",
                 "deleted",
                 "version",
             ],
@@ -156,7 +169,16 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
             db,
             "crm_products",
             &[
-                "id", "sku", "name", "price", "unit", "owner_id", "dept_id", "deleted", "version",
+                "id",
+                "sku",
+                "name",
+                "price",
+                "unit",
+                "owner_id",
+                "dept_id",
+                "tenant_id",
+                "deleted",
+                "version",
             ],
             &[("price", ColumnType::Int)],
         ),
@@ -184,23 +206,28 @@ impl CrmModule {
 }
 
 /// Idempotent demo rows (run after host migrations).
+///
+/// Includes a two-tenant host sample (`default` + `tenant-b`) for
+/// `FORGE_TENANT_MODE=required` isolation evidence.
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     let stmts = [
-        "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status)
-         VALUES ('c1', 'Acme Manufacturing', 'manufacturing', 'admin', 'root', 'active')
-         ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_contacts (id, customer_id, name, phone, email, owner_id, dept_id)
-         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example', 'admin', 'root')
-         ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_opportunities (id, customer_id, title, amount, stage, owner_id, dept_id)
-         VALUES ('o1', 'c1', 'Annual maintenance', 120000, 'propose', 'admin', 'root')
-         ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_activities (id, customer_id, opportunity_id, kind, subject, due_at, owner_id)
-         VALUES ('a1', 'c1', 'o1', 'meeting', 'Kickoff call', '2026-12-01', 'admin')
-         ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_products (id, sku, name, price, unit, owner_id, dept_id)
-         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr', 'admin', 'root')
-         ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status, tenant_id)
+         VALUES
+           ('c1', 'Acme Manufacturing', 'manufacturing', 'admin', 'root', 'active', 'default'),
+           ('c-tenant-b', 'Tenant B Co', 'services', 'tenant_b_admin', 'root', 'active', 'tenant-b')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+        "INSERT INTO crm_contacts (id, customer_id, name, phone, email, owner_id, dept_id, tenant_id)
+         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example', 'admin', 'root', 'default')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+        "INSERT INTO crm_opportunities (id, customer_id, title, amount, stage, owner_id, dept_id, tenant_id)
+         VALUES ('o1', 'c1', 'Annual maintenance', 120000, 'propose', 'admin', 'root', 'default')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+        "INSERT INTO crm_activities (id, customer_id, opportunity_id, kind, subject, due_at, owner_id, tenant_id)
+         VALUES ('a1', 'c1', 'o1', 'meeting', 'Kickoff call', '2026-12-01', 'admin', 'default')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+        "INSERT INTO crm_products (id, sku, name, price, unit, owner_id, dept_id, tenant_id)
+         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr', 'admin', 'root', 'default')
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
     ];
     for sql in stmts {
         db.execute(Statement::new(sql, vec![]))
@@ -500,7 +527,14 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         ));
     customers.views = crm_views(
         &[
-            "id", "name", "industry", "status", "owner_id", "dept_id", "version",
+            "id",
+            "name",
+            "industry",
+            "status",
+            "owner_id",
+            "dept_id",
+            "tenant_id",
+            "version",
         ],
         &["name", "industry", "owner_id", "dept_id", "status"],
     );
@@ -522,6 +556,7 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             "email",
             "owner_id",
             "dept_id",
+            "tenant_id",
             "version",
         ],
         &[
@@ -568,6 +603,7 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             "stage",
             "owner_id",
             "dept_id",
+            "tenant_id",
             "version",
         ],
         &[
@@ -606,6 +642,7 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             "subject",
             "due_at",
             "owner_id",
+            "tenant_id",
             "version",
         ],
         &[
@@ -627,7 +664,15 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("dept_id"));
     products.views = crm_views(
         &[
-            "id", "sku", "name", "price", "unit", "owner_id", "dept_id", "version",
+            "id",
+            "sku",
+            "name",
+            "price",
+            "unit",
+            "owner_id",
+            "dept_id",
+            "tenant_id",
+            "version",
         ],
         &["sku", "name", "price", "unit", "owner_id", "dept_id"],
     );

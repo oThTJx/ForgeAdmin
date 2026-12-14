@@ -208,3 +208,25 @@ async fn duplicate_label_rejected() {
         .unwrap_err();
     assert_eq!(err.code(), "AI_INVALID_REQUEST");
 }
+
+#[tokio::test]
+async fn health_tracks_credential_errors_not_request_errors() {
+    let secrets = Arc::new(MemorySecretStore::default());
+    let a = seed_secret(&secrets, "a", "sk-a").await;
+    let pool = CredentialPool::new(secrets);
+    pool.upsert(cred("a", "openai", "a", a, 1, 1, true))
+        .unwrap();
+
+    assert_eq!(pool.health("a", 1_000), Some(CredentialHealth::Healthy));
+    pool.record_failure("a", "AI_INVALID_REQUEST");
+    assert_eq!(pool.health("a", 1_000), Some(CredentialHealth::Healthy));
+    pool.record_failure("a", "AI_PROVIDER_AUTH");
+    assert_eq!(
+        pool.health("a", 1_000),
+        Some(CredentialHealth::Failed {
+            code: "AI_PROVIDER_AUTH".into()
+        })
+    );
+    pool.record_success("a");
+    assert_eq!(pool.health("a", 1_000), Some(CredentialHealth::Healthy));
+}

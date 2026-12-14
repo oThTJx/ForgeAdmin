@@ -8,6 +8,7 @@ mod context;
 mod error;
 mod id;
 mod principal;
+mod tenant_attr;
 
 pub use authz::{
     permission_pattern_covers, permission_pattern_is_valid, permissions_grant,
@@ -17,5 +18,12 @@ pub use authz::{
 pub use cancel::Cancellation;
 pub use context::{ActorKind, ModuleContext};
 pub use error::{CoreError, CoreResult};
-pub use id::{IdempotencyKey, ModuleId, ScopeId, TenantId, IDEMPOTENCY_KEY_MAX_LEN};
+pub use id::{
+    is_valid_tenant_id, validate_tenant_id, IdempotencyKey, ModuleId, ScopeId, TenantId,
+    IDEMPOTENCY_KEY_MAX_LEN, TENANT_ID_MAX_LEN,
+};
 pub use principal::{AttrMap, EntryId};
+pub use tenant_attr::{
+    attrs_tenant, attrs_tenant_context, identity_tenant, identity_tenant_context, SINGLE_TENANT_ID,
+    TENANT_ATTR, TENANT_CONTEXT_ATTR, TENANT_ID_FIELD,
+};

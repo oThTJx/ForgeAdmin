@@ -49,7 +49,8 @@ mod postgres {
                        forge_ai_provider_connection, forge_ai_rate_limit_policy,
                        forge_ai_budget_policy, forge_ai_control_plane_meta,
                        forge_ai_attempt, forge_ai_invocation, forge_ai_media_job,
-                       forge_ai_budget_reservation, forge_ai_budget_window
+                       forge_ai_budget_reservation, forge_ai_budget_ledger,
+                       forge_ai_budget_alert_event
                RESTART IDENTITY CASCADE"#,
         )
         .execute(db.pool())

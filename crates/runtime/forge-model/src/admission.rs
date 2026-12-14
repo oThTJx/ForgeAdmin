@@ -1,4 +1,4 @@
-//! Local RPM/TPM/concurrency admission plus shared budget checks.
+//! Local RPM/TPM/concurrency admission per rate-limit scope.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use forge_module_ai_api::{error_codes, ProviderFeedback};
 use serde::{Deserialize, Serialize};
 
-use crate::budget::{BudgetLease, BudgetLedger, BudgetRequest};
 use crate::preset::RateLimitPolicy;
 use crate::snapshot::SharedControlPlane;
 
@@ -26,8 +25,6 @@ pub struct AdmissionContext {
     pub now_unix_ms: u64,
     pub estimated_tokens: u64,
     pub tenant_id: Option<String>,
-    pub budget_micros: Option<u64>,
-    pub reserve_micros: Option<u64>,
     /// Route-bound admission policy id from the live control plane (optional).
     pub policy_id: Option<String>,
 }
@@ -50,7 +47,6 @@ impl std::fmt::Debug for AdmissionLease {
 struct LeaseInner {
     shared: Arc<SharedAdmissionState>,
     scope: RateLimitScope,
-    budget: Option<BudgetLease>,
     children: Vec<AdmissionLease>,
 }
 
@@ -59,28 +55,12 @@ impl AdmissionLease {
         self.release_inner();
     }
 
-    /// Settle a successful call against the reserved budget (if any).
-    pub fn commit_budget(&mut self, actual_micros: u64) {
-        if let Some(inner) = self.inner.as_mut() {
-            if let Some(budget) = inner.budget.take() {
-                if let Some(ledger) = &inner.shared.budget {
-                    ledger.commit(budget, actual_micros);
-                }
-            }
-        }
-    }
-
     fn release_inner(&mut self) {
         if let Some(inner) = self.inner.take() {
             for mut child in inner.children {
                 child.release_inner();
             }
             inner.shared.release_slot(&inner.scope);
-            if let Some(budget) = inner.budget {
-                if let Some(ledger) = &inner.shared.budget {
-                    ledger.release(budget);
-                }
-            }
         }
     }
 }
@@ -122,7 +102,6 @@ struct WindowCounters {
 struct SharedAdmissionState {
     policy: RateLimitPolicy,
     state: Mutex<BTreeMap<RateLimitScope, WindowCounters>>,
-    budget: Option<Arc<dyn BudgetLedger>>,
 }
 
 impl SharedAdmissionState {
@@ -169,18 +148,6 @@ impl InMemoryAdmissionController {
             shared: Arc::new(SharedAdmissionState {
                 policy,
                 state: Mutex::new(BTreeMap::new()),
-                budget: None,
-            }),
-            control_plane: None,
-        }
-    }
-
-    pub fn with_budget(policy: RateLimitPolicy, budget: Arc<dyn BudgetLedger>) -> Self {
-        Self {
-            shared: Arc::new(SharedAdmissionState {
-                policy,
-                state: Mutex::new(BTreeMap::new()),
-                budget: Some(budget),
             }),
             control_plane: None,
         }
@@ -219,18 +186,7 @@ impl InMemoryAdmissionController {
         }
     }
 
-    fn deny(
-        shared: &SharedAdmissionState,
-        budget_lease: Option<BudgetLease>,
-        code: &'static str,
-        message: String,
-        retry_after_ms: Option<u64>,
-    ) -> AdmissionDecision {
-        if let Some(lease) = budget_lease {
-            if let Some(ledger) = &shared.budget {
-                ledger.release(lease);
-            }
-        }
+    fn deny(code: &'static str, message: String, retry_after_ms: Option<u64>) -> AdmissionDecision {
         AdmissionDecision::Denied {
             code,
             message,
@@ -246,29 +202,6 @@ impl AdmissionController for InMemoryAdmissionController {
             Ok(policy) => policy,
             Err(denied) => return denied,
         };
-        let budget_lease = if let (Some(ledger), Some(tenant), Some(budget), Some(reserve)) = (
-            shared.budget.as_ref(),
-            ctx.tenant_id.as_ref(),
-            ctx.budget_micros,
-            ctx.reserve_micros,
-        ) {
-            match ledger.reserve(&BudgetRequest {
-                tenant_id: tenant.clone(),
-                budget_micros: budget,
-                reserve_micros: reserve,
-            }) {
-                Ok(lease) => Some(lease),
-                Err(err) => {
-                    return AdmissionDecision::Denied {
-                        code: err.code(),
-                        message: err.message().to_string(),
-                        retry_after_ms: None,
-                    };
-                }
-            }
-        } else {
-            None
-        };
 
         let mut state = shared.state.lock().expect("admission lock");
         let window = state.entry(ctx.scope.clone()).or_default();
@@ -279,8 +212,6 @@ impl AdmissionController for InMemoryAdmissionController {
                 let retry = until.saturating_sub(ctx.now_unix_ms);
                 drop(state);
                 return Self::deny(
-                    shared,
-                    budget_lease,
                     error_codes::AI_RATE_LIMITED,
                     format!("scope {:?} is cooling down", ctx.scope),
                     Some(retry),
@@ -292,8 +223,6 @@ impl AdmissionController for InMemoryAdmissionController {
             if window.in_flight >= max {
                 drop(state);
                 return Self::deny(
-                    shared,
-                    budget_lease,
                     error_codes::AI_RATE_LIMITED,
                     format!("concurrency limit `{max}` reached for {:?}", ctx.scope),
                     None,
@@ -311,8 +240,6 @@ impl AdmissionController for InMemoryAdmissionController {
                     .max(1);
                 drop(state);
                 return Self::deny(
-                    shared,
-                    budget_lease,
                     error_codes::AI_RATE_LIMITED,
                     format!("requests_per_minute `{rpm}` exceeded for {:?}", ctx.scope),
                     Some(retry),
@@ -325,8 +252,6 @@ impl AdmissionController for InMemoryAdmissionController {
             if used.saturating_add(ctx.estimated_tokens) > tpm as u64 {
                 drop(state);
                 return Self::deny(
-                    shared,
-                    budget_lease,
                     error_codes::AI_RATE_LIMITED,
                     format!("tokens_per_minute `{tpm}` exceeded for {:?}", ctx.scope),
                     Some(1_000),
@@ -340,8 +265,6 @@ impl AdmissionController for InMemoryAdmissionController {
                 .map(|u| u.saturating_sub(ctx.now_unix_ms));
             drop(state);
             return Self::deny(
-                shared,
-                budget_lease,
                 error_codes::AI_RATE_LIMITED,
                 "provider remaining requests exhausted".into(),
                 retry,
@@ -351,8 +274,6 @@ impl AdmissionController for InMemoryAdmissionController {
             if remaining < ctx.estimated_tokens {
                 drop(state);
                 return Self::deny(
-                    shared,
-                    budget_lease,
                     error_codes::AI_RATE_LIMITED,
                     "provider remaining tokens insufficient".into(),
                     None,
@@ -382,7 +303,6 @@ impl AdmissionController for InMemoryAdmissionController {
                 inner: Some(LeaseInner {
                     shared: Arc::clone(&self.shared),
                     scope: ctx.scope.clone(),
-                    budget: budget_lease,
                     children: Vec::new(),
                 }),
             }),
@@ -454,10 +374,8 @@ impl AdmissionController for CompositeAdmissionController {
                     shared: Arc::new(SharedAdmissionState {
                         policy: RateLimitPolicy::default(),
                         state: Mutex::new(BTreeMap::new()),
-                        budget: None,
                     }),
                     scope: ctx.scope.clone(),
-                    budget: None,
                     children,
                 }),
             }),

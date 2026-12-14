@@ -16,6 +16,8 @@ use tower::{Layer, Service};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberPrincipal {
     pub member_id: String,
+    /// Payment / ledger tenant for this member (from `forge_members.tenant_id`).
+    pub tenant_id: String,
     /// Propagated for payment / verification bridges that reject test accounts.
     pub test_only: bool,
 }

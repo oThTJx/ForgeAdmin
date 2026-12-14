@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use forge_model::AuthScheme;
 use forge_model_providers::{
-    normalize_rate_limit_headers, EgressPolicy, GuardedHttpClient, RedactedHeader,
+    list_openai_compatible_models, normalize_rate_limit_headers, EgressPolicy, GuardedHttpClient,
+    RedactedHeader,
 };
 use forge_secret::SecretString;
 use serde_json::{json, Value};
@@ -124,6 +126,72 @@ async fn dns_resolver_rejects_names_resolving_to_loopback() {
             Ok(_) => panic!("localtest.me resolved to a non-blocked address"),
         }
     }
+}
+
+#[tokio::test]
+async fn live_models_probe_parses_openai_list() {
+    let app = Router::new().route(
+        "/v1/models",
+        get(|| async {
+            Json(json!({
+                "data": [
+                    { "id": "gpt-4o" },
+                    { "id": "gpt-4o-mini" }
+                ]
+            }))
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    // Give the listener a tick so the first request does not race startup.
+    tokio::task::yield_now().await;
+
+    let client = GuardedHttpClient::with_test_policy().unwrap();
+    // No trailing slash — join must preserve `/v1` (OpenAI-style bases).
+    let base = format!("http://{addr}/v1");
+    let models = list_openai_compatible_models(
+        &client,
+        &base,
+        AuthScheme::Bearer,
+        &SecretString::new("sk-test"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        vec!["gpt-4o", "gpt-4o-mini"]
+    );
+}
+
+#[tokio::test]
+async fn base_url_without_trailing_slash_keeps_v1_prefix() {
+    let app = Router::new().route(
+        "/v1/echo",
+        post(|Json(body): Json<Value>| async move { Json(body) }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    tokio::task::yield_now().await;
+
+    let client = GuardedHttpClient::with_test_policy().unwrap();
+    let (status, _, json) = client
+        .post_json(
+            &format!("http://{addr}/v1"),
+            "echo",
+            &[],
+            &json!({ "ok": true }),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["ok"], true);
 }
 
 #[tokio::test]

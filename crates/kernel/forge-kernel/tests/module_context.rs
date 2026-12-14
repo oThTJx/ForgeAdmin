@@ -1,12 +1,27 @@
 use forge_kernel::core::{
-    ActorKind, CoreError, IdempotencyKey, Identity, ModuleContext, ModuleId, TenantId,
-    IDEMPOTENCY_KEY_MAX_LEN,
+    is_valid_tenant_id, validate_tenant_id, ActorKind, CoreError, IdempotencyKey, Identity,
+    ModuleContext, ModuleId, TenantId, IDEMPOTENCY_KEY_MAX_LEN, TENANT_ID_MAX_LEN,
 };
 
 #[test]
 fn tenant_id_rejects_empty() {
     assert!(TenantId::new("").is_err());
     assert_eq!(TenantId::new("t1").unwrap().as_str(), "t1");
+}
+
+#[test]
+fn tenant_id_is_path_safe_and_canonical() {
+    assert!(is_valid_tenant_id("tenant-b"));
+    assert!(is_valid_tenant_id("t_1"));
+    assert!(is_valid_tenant_id("0"));
+    assert!(!is_valid_tenant_id(""));
+    assert!(!is_valid_tenant_id("Tenant"));
+    assert!(!is_valid_tenant_id("tenant/b"));
+    assert!(!is_valid_tenant_id("../etc"));
+    assert!(!is_valid_tenant_id("tenant b"));
+    assert!(!is_valid_tenant_id(&"a".repeat(TENANT_ID_MAX_LEN + 1)));
+    assert_eq!(validate_tenant_id(" tenant-a ").unwrap(), "tenant-a");
+    assert!(TenantId::new("tenant/b").is_err());
 }
 
 #[test]

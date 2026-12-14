@@ -5,6 +5,7 @@
 //! Schedule fields are evaluated in [`ScheduleSpec::timezone`] (default `UTC`).
 
 use crate::error::{JobError, JobResult};
+use crate::JobActor;
 use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +41,9 @@ pub struct ScheduleSpec {
     /// Server-owned last scheduler error.
     #[serde(default)]
     pub last_error: Option<String>,
+    /// Principal recorded when the schedule was saved; fired jobs run under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enqueued_by: Option<JobActor>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -321,6 +325,7 @@ mod tests {
             next_fire_at_unix: None,
             last_fire_at_unix: None,
             last_error: None,
+            enqueued_by: None,
         };
         // 00:00 UTC → next local 09:00 Shanghai = 01:00 UTC same day
         let next = spec.next_after(MON_0000, 24 * 60).unwrap().unwrap();

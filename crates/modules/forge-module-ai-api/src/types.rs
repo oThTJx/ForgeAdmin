@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Stable business route identifier (`owner.scenario`).
+/// Stable business route identifier (`namespace.purpose`, e.g. `platform.chat`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct RouteKey(String);
@@ -782,6 +782,7 @@ pub mod error_codes {
     pub const AI_RATE_LIMITED: &str = "AI_RATE_LIMITED";
     pub const AI_QUOTA_EXHAUSTED: &str = "AI_QUOTA_EXHAUSTED";
     pub const AI_BUDGET_EXCEEDED: &str = "AI_BUDGET_EXCEEDED";
+    pub const AI_BUDGET_UNAVAILABLE: &str = "AI_BUDGET_UNAVAILABLE";
     pub const AI_UNPRICED_OPERATION: &str = "AI_UNPRICED_OPERATION";
     pub const AI_DEADLINE_EXCEEDED: &str = "AI_DEADLINE_EXCEEDED";
     pub const AI_PROVIDER_AUTH: &str = "AI_PROVIDER_AUTH";

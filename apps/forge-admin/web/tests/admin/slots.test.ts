@@ -3,38 +3,38 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SlotRenderer, type UiSlot } from "@/ui/SlotRenderer";
 
-function CommissionStub() {
-  return createElement("div", { "data-testid": "commission" }, "commission");
+function SlotStub() {
+  return createElement("div", { "data-testid": "widget" }, "widget");
 }
 
 describe("SlotRenderer", () => {
-  it("renders distribution commission only when the slot is contributed", () => {
-    const withDist: UiSlot[] = [
+  it("renders a contributed slot component", () => {
+    const slots: UiSlot[] = [
       {
-        slot: "mall.order.detail",
-        component_key: "biz.distribution.commission",
+        slot: "demo.record.detail",
+        component_key: "demo.widget",
         order: 10,
       },
     ];
     const html = renderToStaticMarkup(
       createElement(SlotRenderer, {
-        slot: "mall.order.detail",
-        slots: withDist,
+        slot: "demo.record.detail",
+        slots: slots,
         components: {
-          "biz.distribution.commission": CommissionStub,
+          "demo.widget": SlotStub,
         },
       }),
     );
-    expect(html).toContain("commission");
+    expect(html).toContain("widget");
   });
 
-  it("renders nothing for mall.order.detail when distribution slots are absent", () => {
+  it("renders nothing when no slot is contributed", () => {
     const html = renderToStaticMarkup(
       createElement(SlotRenderer, {
-        slot: "mall.order.detail",
+        slot: "demo.record.detail",
         slots: [],
         components: {
-          "biz.distribution.commission": CommissionStub,
+          "demo.widget": SlotStub,
         },
       }),
     );

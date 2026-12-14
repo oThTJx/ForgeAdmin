@@ -6,11 +6,13 @@
 
 use crate::catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
-    LoginLogRecord, MenuRecord, MenuSeedSyncReport, ParamRecord, RoleRecord, UserProfileExtra,
+    LoginLogRecord, MenuRecord, MenuSeedSyncReport, ParamRecord, RoleRecord, TenantRecord,
+    TenantStatus, UserProfileExtra,
 };
 use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
+use sqlx::Row;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -71,6 +73,15 @@ CREATE TABLE IF NOT EXISTS forge_depts (
     tenant_id TEXT
 );
 CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
+CREATE TABLE IF NOT EXISTS forge_tenants (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    description TEXT,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
+);
 CREATE TABLE IF NOT EXISTS forge_dict_types (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL,
@@ -158,6 +169,10 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
 
 const ROLE_COLUMNS: &str = "id, name, menu_ids, remark, status, sort, data_scope, dept_ids,
     builtin, created_at, updated_at";
+
+fn catalog_db(err: sqlx::Error) -> String {
+    err.to_string()
+}
 
 fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
     use sqlx::Row;
@@ -743,6 +758,88 @@ impl CatalogStore for PgCatalog {
         })
     }
 
+    fn list_tenants(&self) -> CatalogFuture<'_, Vec<TenantRecord>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT id, name, status, description, created_at, updated_at
+                 FROM forge_tenants ORDER BY name ASC, id ASC",
+            )
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            Ok(rows
+                .into_iter()
+                .map(|row| TenantRecord {
+                    id: row.get("id"),
+                    name: row.get("name"),
+                    status: TenantStatus::parse(row.get::<String, _>("status").as_str())
+                        .unwrap_or_default(),
+                    description: row.get("description"),
+                    created_at: row.get::<i64, _>("created_at") as u64,
+                    updated_at: row.get::<i64, _>("updated_at") as u64,
+                })
+                .collect())
+        })
+    }
+
+    fn get_tenant(&self, id: String) -> CatalogFuture<'_, Option<TenantRecord>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT id, name, status, description, created_at, updated_at
+                 FROM forge_tenants WHERE id=$1",
+            )
+            .bind(&id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            Ok(row.map(|row| TenantRecord {
+                id: row.get("id"),
+                name: row.get("name"),
+                status: TenantStatus::parse(row.get::<String, _>("status").as_str())
+                    .unwrap_or_default(),
+                description: row.get("description"),
+                created_at: row.get::<i64, _>("created_at") as u64,
+                updated_at: row.get::<i64, _>("updated_at") as u64,
+            }))
+        })
+    }
+
+    fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "INSERT INTO forge_tenants
+                    (id, name, status, description, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6)
+                 ON CONFLICT (id) DO UPDATE SET
+                    name=EXCLUDED.name,
+                    status=EXCLUDED.status,
+                    description=EXCLUDED.description,
+                    updated_at=EXCLUDED.updated_at",
+            )
+            .bind(&tenant.id)
+            .bind(&tenant.name)
+            .bind(tenant.status.as_str())
+            .bind(&tenant.description)
+            .bind(tenant.created_at as i64)
+            .bind(tenant.updated_at as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            Ok(())
+        })
+    }
+
+    fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query("DELETE FROM forge_tenants WHERE id=$1")
+                .bind(&id)
+                .execute(self.db.pool())
+                .await
+                .map_err(catalog_db)?;
+            Ok(())
+        })
+    }
+
     fn list_dict_types(&self) -> CatalogFuture<'_, Vec<DictTypeRecord>> {
         Box::pin(async move {
             let rows = sqlx::query_as::<_, (String, String, String)>(
@@ -986,17 +1083,25 @@ impl CatalogStore for PgCatalog {
         query: Option<String>,
         offset: u64,
         limit: u64,
+        tenant_user_ids: Option<Vec<String>>,
     ) -> CatalogFuture<'_, (Vec<LoginLogRecord>, u64)> {
         Box::pin(async move {
             let needle = query.unwrap_or_default().trim().to_string();
+            let scoped = tenant_user_ids.is_some();
+            let ids = tenant_user_ids.unwrap_or_default();
             let (count,): (i64,) = sqlx::query_as(
                 "SELECT COUNT(*) FROM forge_login_logs
-                 WHERE $1 = ''
-                    OR strpos(lower(username), lower($1)) > 0
-                    OR strpos(lower(message), lower($1)) > 0
-                    OR (entry IS NOT NULL AND strpos(lower(entry), lower($1)) > 0)",
+                 WHERE (NOT $2 OR user_id = ANY($3))
+                   AND (
+                        $1 = ''
+                        OR strpos(lower(username), lower($1)) > 0
+                        OR strpos(lower(message), lower($1)) > 0
+                        OR (entry IS NOT NULL AND strpos(lower(entry), lower($1)) > 0)
+                   )",
             )
             .bind(&needle)
+            .bind(scoped)
+            .bind(&ids)
             .fetch_one(self.db.pool())
             .await
             .map_err(map)?;
@@ -1014,15 +1119,20 @@ impl CatalogStore for PgCatalog {
             >(
                 "SELECT id, username, user_id, success, message, at_unix, entry
                  FROM forge_login_logs
-                 WHERE $3 = ''
-                    OR strpos(lower(username), lower($3)) > 0
-                    OR strpos(lower(message), lower($3)) > 0
-                    OR (entry IS NOT NULL AND strpos(lower(entry), lower($3)) > 0)
+                 WHERE (NOT $4 OR user_id = ANY($5))
+                   AND (
+                        $3 = ''
+                        OR strpos(lower(username), lower($3)) > 0
+                        OR strpos(lower(message), lower($3)) > 0
+                        OR (entry IS NOT NULL AND strpos(lower(entry), lower($3)) > 0)
+                   )
                  ORDER BY created_at DESC LIMIT $1 OFFSET $2",
             )
             .bind(limit as i64)
             .bind(offset as i64)
             .bind(&needle)
+            .bind(scoped)
+            .bind(&ids)
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -1152,19 +1262,26 @@ impl CatalogStore for PgCatalog {
         &self,
         user_count: usize,
         session_count: usize,
+        tenant_user_ids: Option<Vec<String>>,
     ) -> CatalogFuture<'_, JsonValue> {
         Box::pin(async move {
             let today = (forge_auth::unix_now() / 86_400) as i64;
+            let scoped = tenant_user_ids.is_some();
+            let ids = tenant_user_ids.unwrap_or_default();
             let (roles, menus, login_logs, login_today) =
                 sqlx::query_as::<_, (i64, i64, i64, i64)>(
                     "SELECT
                     (SELECT COUNT(*) FROM forge_roles) AS roles,
                     (SELECT COUNT(*) FROM forge_menus) AS menus,
-                    (SELECT COUNT(*) FROM forge_login_logs) AS login_logs,
                     (SELECT COUNT(*) FROM forge_login_logs
-                       WHERE success AND at_unix / 86400 = $1) AS login_today",
+                        WHERE NOT $2 OR user_id = ANY($3)) AS login_logs,
+                    (SELECT COUNT(*) FROM forge_login_logs
+                       WHERE success AND at_unix / 86400 = $1
+                         AND (NOT $2 OR user_id = ANY($3))) AS login_today",
                 )
                 .bind(today)
+                .bind(scoped)
+                .bind(&ids)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map)?;
@@ -1172,9 +1289,12 @@ impl CatalogStore for PgCatalog {
                 "SELECT r.id, r.name, COUNT(ue.user_id)::BIGINT AS value
                  FROM forge_roles r
                  JOIN forge_user_extras ue ON ue.role_ids ? r.id
+                 WHERE NOT $1 OR ue.user_id = ANY($2)
                  GROUP BY r.id, r.name
                  ORDER BY value DESC, r.name ASC",
             )
+            .bind(scoped)
+            .bind(&ids)
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -1190,9 +1310,12 @@ impl CatalogStore for PgCatalog {
                         COUNT(*) FILTER (WHERE NOT success)::BIGINT AS failed
                  FROM forge_login_logs
                  WHERE at_unix >= $1
+                   AND (NOT $2 OR user_id = ANY($3))
                  GROUP BY day_unix",
             )
             .bind(first_day.saturating_mul(86_400))
+            .bind(scoped)
+            .bind(&ids)
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -1225,8 +1348,12 @@ impl CatalogStore for PgCatalog {
                 ),
             >(
                 "SELECT id, username, user_id, success, message, at_unix, entry
-                 FROM forge_login_logs ORDER BY at_unix DESC LIMIT 8",
+                 FROM forge_login_logs
+                 WHERE NOT $1 OR user_id = ANY($2)
+                 ORDER BY at_unix DESC LIMIT 8",
             )
+            .bind(scoped)
+            .bind(&ids)
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;

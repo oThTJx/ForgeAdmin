@@ -214,6 +214,7 @@ impl DefaultPaymentService {
         tenant_id: &str,
         owner: Option<&PaymentPrincipal>,
         input: CreateRefundInput,
+        allow_late_capture: bool,
     ) -> Result<(crate::PaymentRefundRecord, bool), PaymentError> {
         if input.idempotency_key.trim().is_empty() {
             return Err(PaymentError::InvalidRequest(
@@ -272,7 +273,8 @@ impl DefaultPaymentService {
             PaymentAttemptStatus::Paid
                 | PaymentAttemptStatus::Refunding
                 | PaymentAttemptStatus::PartiallyRefunded
-        ) {
+        ) && !(allow_late_capture && attempt.status == PaymentAttemptStatus::Expired)
+        {
             return Err(PaymentError::Conflict(
                 "only paid or partially refunded payments can be refunded".into(),
             ));
@@ -891,7 +893,7 @@ impl PaymentService for DefaultPaymentService {
     ) -> PaymentFuture<'a, PaymentRefundView> {
         Box::pin(async move {
             let (refund, _) = self
-                .refund_inner(&principal.tenant_id, Some(principal), input)
+                .refund_inner(&principal.tenant_id, Some(principal), input, false)
                 .await?;
             Ok(Self::refund_view(refund))
         })
@@ -1004,7 +1006,21 @@ impl PaymentOperatorService for DefaultPaymentService {
         input: CreateRefundInput,
     ) -> PaymentFuture<'a, forge_module_payment_api::OperatorRefundOutcome> {
         Box::pin(async move {
-            let (refund, replayed) = self.refund_inner(tenant_id, None, input).await?;
+            let (refund, replayed) = self.refund_inner(tenant_id, None, input, false).await?;
+            Ok(forge_module_payment_api::OperatorRefundOutcome {
+                refund: Self::refund_detail_from(refund),
+                replayed,
+            })
+        })
+    }
+
+    fn refund_late_capture<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        input: CreateRefundInput,
+    ) -> PaymentFuture<'a, forge_module_payment_api::OperatorRefundOutcome> {
+        Box::pin(async move {
+            let (refund, replayed) = self.refund_inner(tenant_id, None, input, true).await?;
             Ok(forge_module_payment_api::OperatorRefundOutcome {
                 refund: Self::refund_detail_from(refund),
                 replayed,

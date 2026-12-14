@@ -231,12 +231,25 @@ credentials are configured.
 | `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers; `deploy/nginx-spa.conf` does so |
 | `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
 | `FORGE_TENANT_MODE` | `off` | `off` or `required`; required adds tenant row constraints from identity attrs |
-| `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.`) | Comma-separated resource ids or trailing-dot prefixes allowed without `tenant_id` when mode is `required` (boot warns) |
+| `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.` + exact `ai_*` resource ids) | Exact ids or trailing-`.` prefixes allowed without `tenant_id` when mode is `required` (boot warns). AI uses handler-owned isolation. |
+| `FORGE_MEMBER_TENANT` | `default` | Default C-end tenant for registration / email-mobile / WeChat lookup when no request header overrides |
+| `FORGE_MEMBER_TENANT_HEADER` | unset | Optional request header name (e.g. `x-forge-tenant`) for per-request C-end tenant override |
+| `FORGE_MEMBER_TENANT_HEADER_REQUIRED` | `0` | When header mode is on: require the header (`1`), or auto-required when `FORGE_TENANT_MODE=required` |
+| `FORGE_MEMBER_TENANT_ALLOW` | empty | Optional comma-separated allowlist for resolved C-end tenants (empty = any) |
+| `FORGE_MALL_MODE` | `single` | `single` sells only the default merchant; `multi` enables merchant management and per-merchant order splitting/settlement |
+| `FORGE_MALL_DEFAULT_MERCHANT` | `default` | Merchant id seeded and enforced by single-merchant mode |
 | `FORGE_EXPOSE_DOCS` | loopback only | Serve `/docs` and `/openapi.json` |
 | `FORGE_METRICS_TOKEN` | required off loopback | Required as `Authorization: Bearer <token>` on `GET /metrics` |
 
 Do not trust forwarded headers merely because the service is behind a proxy.
 Enable forwarding only when the edge overwrites client-supplied values.
+
+Tenant ids are canonical: 1–64 lowercase ASCII letters, digits, `-` or `_`
+(`forge_kernel::core::validate_tenant_id`). Invalid session attrs, member headers,
+AI scopes or object-key segments fail closed (`tenant_invalid`). In required mode
+AI connections/deployments/prompts/rate-limit policies are shared configuration and
+require the `*` wildcard to write; tenant admins write tenant route overrides and
+budgets.
 
 ## Observability
 
@@ -283,8 +296,9 @@ needs `module-assistant` **and** a Profile that enables
 | Orders | `orders` (default) | `admin` Bundle |
 | CRM | `crm` (default) | `admin` Bundle |
 | Member identity | `member` (default) | `admin` Bundle |
-| Product distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
-| Product mall | `module-mall` | Enable distribution and mall in a Bundle |
+| Member distribution | `module-distribution` | Enable `forge.module.distribution`; 3-level tree + 2-tier commission, disabled until the Admin rule is enabled |
+| Commerce (standard single/multi merchant) | `module-mall` (needs `forge-module-mall/postgres`) | Enable `forge.module.mall` in a Bundle; single-mode default, `FORGE_MALL_MODE=multi` for marketplaces |
+| Content (pages / banners / announcements) | `module-cms` | Enable `forge.module.cms`; tenant-scoped Admin CRUD + public/member reads |
 | Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
 | Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |

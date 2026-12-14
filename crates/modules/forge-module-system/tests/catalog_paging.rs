@@ -29,14 +29,14 @@ async fn login_logs_page_search_and_slice() {
         .unwrap();
 
     let (items, total) = cat
-        .login_logs_page(Some("alice".into()), 0, 1)
+        .login_logs_page(Some("alice".into()), 0, 1, None)
         .await
         .expect("page");
     assert_eq!(total, 2);
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].id, "3"); // newest alice row first
 
-    let (all, total_all) = cat.login_logs_page(None, 0, 10).await.expect("all");
+    let (all, total_all) = cat.login_logs_page(None, 0, 10, None).await.expect("all");
     assert_eq!(total_all, 3);
     assert_eq!(all[0].id, "3");
 }
@@ -142,7 +142,7 @@ async fn dashboard_aggregates_beyond_detail_page_limits() {
         .unwrap();
     }
 
-    let dashboard = cat.dashboard_stats(205, 9).await.unwrap();
+    let dashboard = cat.dashboard_stats(205, 9, None).await.unwrap();
     let roles = dashboard["role_distribution"].as_array().unwrap();
     assert_eq!(roles.len(), 2);
     assert_eq!(

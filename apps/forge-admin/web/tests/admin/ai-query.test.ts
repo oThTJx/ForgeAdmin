@@ -18,8 +18,8 @@ describe("adminQueryKeys.ai", () => {
     expect(adminQueryKeys.ai.models({ connection_id: "openai" })).toEqual(
       adminQueryKeys.ai.models({ connection_id: "openai" }),
     );
-    expect(adminQueryKeys.ai.routes({ owner: "assistant" })).not.toEqual(
-      adminQueryKeys.ai.routes({ owner: "platform" }),
+    expect(adminQueryKeys.ai.routes({ tenant_id: "t1" })).not.toEqual(
+      adminQueryKeys.ai.routes({ tenant_id: "t2" }),
     );
     expect(
       adminQueryKeys.ai.invocations({ route: "assistant.operator.chat", pageSize: 20 }),
@@ -62,9 +62,9 @@ describe("adminQueryKeys.ai", () => {
     });
 
     spy.mockClear();
-    await invalidateAiRoutes(client, { owner: "assistant" });
+    await invalidateAiRoutes(client, { tenant_id: "t1" });
     expect(spy).toHaveBeenCalledWith({
-      queryKey: adminQueryKeys.ai.routes({ owner: "assistant" }),
+      queryKey: adminQueryKeys.ai.routes({ tenant_id: "t1" }),
     });
 
     spy.mockClear();

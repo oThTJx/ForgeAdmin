@@ -9,8 +9,8 @@ use forge_module_member::verification::{
 use forge_module_member::verification_service::{VerificationService, VerificationServiceSlot};
 use forge_module_member::{
     member_authenticated_routes, member_public_routes, DefaultClientAddressResolver,
-    MemberAuthHttpState, MemberModule, MemberPublicState, MemoryMemberStore, SharedMembers,
-    WeChatLogin,
+    MemberAuthHttpState, MemberModule, MemberPublicState, MemberTenantPolicy, MemoryMemberStore,
+    SharedMembers, WeChatLogin,
 };
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryMode,
@@ -81,6 +81,8 @@ fn public_app(members: SharedMembers) -> axum::Router {
         wechat: Arc::new(DevWeChatLogin),
         verification,
         client_address: Arc::new(DefaultClientAddressResolver::new(false)),
+        tenant_policy: MemberTenantPolicy::fixed("default"),
+        tenant_gate: None,
     };
     member_public_routes(state).router
 }
@@ -100,7 +102,10 @@ fn authed_app(members: SharedMembers) -> axum::Router {
 #[tokio::test]
 async fn me_uses_principal_extractor_and_returns_member() {
     let store: SharedMembers = Arc::new(MemoryMemberStore::new());
-    let member = store.create_with_identity(None, "Alice").await.unwrap();
+    let member = store
+        .create_with_identity(None, "Alice", "default")
+        .await
+        .unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await
@@ -130,7 +135,10 @@ async fn me_uses_principal_extractor_and_returns_member() {
 #[tokio::test]
 async fn disabled_member_cannot_logout() {
     let store: SharedMembers = Arc::new(MemoryMemberStore::new());
-    let member = store.create_with_identity(None, "Bob").await.unwrap();
+    let member = store
+        .create_with_identity(None, "Bob", "default")
+        .await
+        .unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await
@@ -172,4 +180,56 @@ async fn verification_login_still_reachable_without_token() {
         "expected validation failure, got {}",
         response.status()
     );
+}
+
+#[tokio::test]
+async fn verification_send_requires_tenant_header_when_configured() {
+    let store: SharedMembers = Arc::new(MemoryMemberStore::new());
+    let verification = verification(store.clone());
+    let state = MemberPublicState {
+        members: store,
+        wechat: Arc::new(DevWeChatLogin),
+        verification,
+        client_address: Arc::new(DefaultClientAddressResolver::new(false)),
+        tenant_policy: MemberTenantPolicy {
+            default_tenant: "default".into(),
+            header_name: Some("x-forge-tenant".into()),
+            header_required: true,
+            allowlist: Vec::new(),
+        },
+        tenant_gate: None,
+    };
+    let router = member_public_routes(state).router;
+    let missing = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/member/auth/verification/send")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"channel":"sms","destination":"+8613900000000"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+
+    let okish = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/member/auth/verification/send")
+                .header("content-type", "application/json")
+                .header("x-forge-tenant", "tenant-b")
+                .body(Body::from(
+                    json!({"channel":"sms","destination":"+8613900000000"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // Past tenant gate (delivery/rate may still fail closed for noop).
+    assert_ne!(okish.status(), StatusCode::BAD_REQUEST);
 }

@@ -22,8 +22,10 @@ CREATE TABLE IF NOT EXISTS forge_job_schedules (
     last_fire_at TIMESTAMPTZ,
     last_error TEXT,
     last_error_at TIMESTAMPTZ,
-    needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE
+    needs_rebaseline BOOLEAN NOT NULL DEFAULT FALSE,
+    enqueued_by JSONB
 );
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS enqueued_by JSONB;
 CREATE INDEX IF NOT EXISTS forge_job_schedules_due_idx
     ON forge_job_schedules (next_fire_at) WHERE enabled;
 "#;
@@ -40,10 +42,24 @@ type Row = (
     i64,
     Option<i64>,
     Option<String>,
+    Option<Value>,
 );
 
 fn row_to_spec(r: Row) -> ScheduleSpec {
-    let (id, job, cron, payload, enabled, timezone, priority, misfire, next, last, error) = r;
+    let (
+        id,
+        job,
+        cron,
+        payload,
+        enabled,
+        timezone,
+        priority,
+        misfire,
+        next,
+        last,
+        error,
+        enqueued_by,
+    ) = r;
     ScheduleSpec {
         id,
         job,
@@ -60,16 +76,17 @@ fn row_to_spec(r: Row) -> ScheduleSpec {
         next_fire_at_unix: u64::try_from(next).ok(),
         last_fire_at_unix: last.and_then(|value| u64::try_from(value).ok()),
         last_error: error,
+        enqueued_by: enqueued_by.and_then(|value| serde_json::from_value(value).ok()),
     }
 }
 
 const SELECT_COLUMNS: &str = "id, job, cron, payload, enabled, timezone, priority,
     misfire_policy, EXTRACT(EPOCH FROM next_fire_at)::BIGINT,
-    EXTRACT(EPOCH FROM last_fire_at)::BIGINT, last_error";
+    EXTRACT(EPOCH FROM last_fire_at)::BIGINT, last_error, enqueued_by";
 
 const RETURNING_COLUMNS: &str = "s.id, s.job, s.cron, s.payload, s.enabled, s.timezone,
     s.priority, s.misfire_policy, EXTRACT(EPOCH FROM s.next_fire_at)::BIGINT,
-    EXTRACT(EPOCH FROM s.last_fire_at)::BIGINT, s.last_error";
+    EXTRACT(EPOCH FROM s.last_fire_at)::BIGINT, s.last_error, s.enqueued_by";
 
 #[derive(Clone)]
 pub struct PgScheduleStore {
@@ -113,6 +130,7 @@ impl PgScheduleStore {
                 next_fire_at_unix: None,
                 last_fire_at_unix: None,
                 last_error: None,
+                enqueued_by: None,
             };
             match spec.next_occurrence(now) {
                 Ok(Some(next)) => {
@@ -215,8 +233,8 @@ impl ScheduleStore for PgScheduleStore {
             sqlx::query(
                 "INSERT INTO forge_job_schedules
                     (id, job, cron, payload, enabled, timezone, priority, misfire_policy,
-                     next_fire_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9))
+                     next_fire_at, enqueued_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9),$11)
                  ON CONFLICT (id) DO UPDATE SET
                     job = EXCLUDED.job,
                     cron = EXCLUDED.cron,
@@ -226,6 +244,7 @@ impl ScheduleStore for PgScheduleStore {
                     priority = EXCLUDED.priority,
                     misfire_policy = EXCLUDED.misfire_policy,
                     next_fire_at = EXCLUDED.next_fire_at,
+                    enqueued_by = EXCLUDED.enqueued_by,
                     lease_token = CASE WHEN $10 THEN NULL ELSE forge_job_schedules.lease_token END,
                     leased_until = CASE WHEN $10 THEN NULL ELSE forge_job_schedules.leased_until END",
             )
@@ -239,6 +258,13 @@ impl ScheduleStore for PgScheduleStore {
             .bind(policy)
             .bind(next_fire)
             .bind(changed)
+            .bind(
+                next.enqueued_by
+                    .as_ref()
+                    .map(serde_json::to_value)
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
+            )
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -396,6 +422,7 @@ mod tests {
             next_fire_at_unix: None,
             last_fire_at_unix: None,
             last_error: None,
+            enqueued_by: None,
         }
     }
 

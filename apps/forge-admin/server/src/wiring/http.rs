@@ -125,6 +125,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         openapi_docs = crate::openapi::document_integrations_routes(openapi_docs);
     }
     openapi_docs = crate::openapi::document_ai_admin_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_mall_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_cms_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_distribution_routes(openapi_docs);
     if catalog_has_prefix(&catalog, "/member/auth/")
         || catalog_has_prefix(&catalog, "/admin/members")
     {
@@ -276,6 +279,9 @@ fn bypasses_request_timeout(req: &axum::extract::Request) -> bool {
         || path.starts_with("/files/")
         || path.starts_with("/admin/files/")
         || path.ends_with("/events")
+        // Live provider `/models` probe may approach the adapter deadline.
+        || path.ends_with("/discover-models")
+        || path.ends_with("/test") && path.contains("/admin/ai/connections/")
     {
         return true;
     }

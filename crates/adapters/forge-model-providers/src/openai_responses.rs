@@ -15,7 +15,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::common::{
-    apply_default_extra, apply_reasoning, apply_temperature_top_p_seed, arguments_to_string,
+    apply_default_extra, apply_reasoning_openai, apply_temperature_top_p_seed, arguments_to_string,
     bearer_auth, build_chat_output, endpoint_path, expect_chat, header_request_id,
     merge_namespaced_options, parse_usage, read_error_json, resolved_max_output_tokens,
     sse_json_stream, text_parts_joined, AccumToolCall, SsePayload, StreamAccumulator,
@@ -284,7 +284,7 @@ fn build_responses_body(
     if let Some(v) = resolved_max_output_tokens(chat, call) {
         obj.insert("max_output_tokens".into(), json!(v));
     }
-    apply_reasoning(obj, chat);
+    apply_reasoning_openai(obj, chat, Some(call));
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
     apply_tools(obj, &chat.tools);
     apply_text_format(obj, chat)?;

@@ -1,9 +1,17 @@
 //! Distribution provider module (Plan 2 Task 4 / Task 29A product surface).
 
+mod network;
+#[cfg(feature = "postgres")]
+mod network_pg;
+mod network_routes;
 mod pg;
 mod service;
 
 pub use forge_module_distribution_api as api;
+pub use network::MemoryMemberDistribution;
+#[cfg(feature = "postgres")]
+pub use network_pg::PgMemberDistribution;
+pub use network_routes::{member_routes, protected_routes, DistributionHttpState};
 pub use pg::{DISTRIBUTION_ACCRUAL_COLUMNS, DISTRIBUTION_ACCRUAL_SCHEMA_SQL};
 pub use service::{DefaultCommissionHook, MemoryDistributionService};
 
@@ -11,8 +19,8 @@ use forge_admin_runtime::{
     button_seed, i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec,
     AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
     MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
-    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
-    UiSlotContribution, UiSlotSpec,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, SharedAudit,
+    TableResourceProvider,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -29,7 +37,8 @@ use forge_kernel::module::{
 };
 use forge_module_distribution_api::{
     assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
-    DistributionSurface, SharedDistributionService, METRIC_COMMISSION, MODULE_ID,
+    DistributionSurface, MemberDistributionService, SharedDistributionService,
+    SharedMemberDistribution, METRIC_COMMISSION, MODULE_ID,
 };
 use serde_json::{json, Value};
 use std::future::Future;
@@ -62,6 +71,8 @@ pub const DISTRIBUTION_PERMISSION_CODES: &[&str] = &[
     "distribution.plan.accrue",
     "distribution.plan.create",
     "distribution.plan.delete",
+    "distribution.access",
+    "distribution.manage",
 ];
 
 /// Capability surface list (conformance: every id must have a binding).
@@ -76,6 +87,10 @@ impl DistributionSurface for DistributionModuleSurface {
 pub struct DistributionModule {
     service: Arc<MemoryDistributionService>,
     db: Option<Arc<dyn Executor>>,
+    network: Option<Arc<dyn MemberDistributionService>>,
+    audit: SharedAudit,
+    tenant_scoped: bool,
+    member_enabled: bool,
 }
 
 impl DistributionModule {
@@ -83,12 +98,40 @@ impl DistributionModule {
     pub fn memory() -> Self {
         let service = Arc::new(MemoryDistributionService::new());
         service.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
-        Self { service, db: None }
+        Self {
+            service,
+            db: None,
+            network: None,
+            audit: Arc::new(forge_admin_runtime::MemoryAuditLog::new()),
+            tenant_scoped: false,
+            member_enabled: false,
+        }
     }
 
     /// Product host: reuse the shared memory service + optional Executor for PG.
     pub fn from_service(service: Arc<MemoryDistributionService>) -> Self {
-        Self { service, db: None }
+        Self {
+            service,
+            db: None,
+            network: None,
+            audit: Arc::new(forge_admin_runtime::MemoryAuditLog::new()),
+            tenant_scoped: false,
+            member_enabled: false,
+        }
+    }
+
+    pub fn with_network(
+        mut self,
+        network: SharedMemberDistribution,
+        audit: SharedAudit,
+        tenant_scoped: bool,
+        member_enabled: bool,
+    ) -> Self {
+        self.network = Some(network.0);
+        self.audit = audit;
+        self.tenant_scoped = tenant_scoped;
+        self.member_enabled = member_enabled;
+        self
     }
 
     pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
@@ -196,6 +239,8 @@ impl DistributionModule {
             .field(AdminFieldSpec::int("total_cents").required())
             .field(AdminFieldSpec::int("commission_bps"))
             .field(AdminFieldSpec::text("buyer_id"))
+            // Nullable when tenant mode is off; stamped from principal when required.
+            .field(AdminFieldSpec::text("tenant_id").read_only())
             .field(AdminFieldSpec::text("created_at").read_only());
         spec.views = ResourceViews {
             list: ViewSpec {
@@ -208,6 +253,7 @@ impl DistributionModule {
                     "total_cents".into(),
                     "commission_bps".into(),
                     "buyer_id".into(),
+                    "tenant_id".into(),
                     "created_at".into(),
                 ],
                 labels: None,
@@ -255,7 +301,7 @@ impl DistributionModule {
             title_i18n: i18n_map("分销", "Distribution"),
             path: Some("/biz/distribution".into()),
             component_key: Some(COMPONENT_KEY.into()),
-            permission: Some("distribution.plan.access".into()),
+            permission: Some("distribution.access".into()),
             menu_type: "menu".into(),
             sort: 45,
             owner_id: owner.into(),
@@ -264,26 +310,10 @@ impl DistributionModule {
         }];
         menus.push(button_seed(
             "biz.distribution",
-            "distribution.plan.accrue",
-            "计提佣金",
-            "Accrue commission",
+            "distribution.manage",
+            "管理分销",
+            "Manage distribution",
             1,
-            owner,
-        ));
-        menus.push(button_seed(
-            "biz.distribution",
-            "distribution.plan.create",
-            "新建分销计划",
-            "Create plan",
-            2,
-            owner,
-        ));
-        menus.push(button_seed(
-            "biz.distribution",
-            "distribution.plan.delete",
-            "删除分销计划",
-            "Delete plan",
-            3,
             owner,
         ));
         menus
@@ -318,15 +348,6 @@ impl DistributionModule {
                 ("commission_bps", ColumnType::Int),
             ]),
         )
-    }
-
-    /// Strip / schema helper: commission tab slot contributed when this Module is linked.
-    pub fn ui_slots() -> Vec<UiSlotSpec> {
-        vec![UiSlotSpec::new(
-            "mall.order.detail",
-            "biz.distribution.commission",
-            10,
-        )]
     }
 
     pub fn metric_descriptors() -> Vec<MetricDescriptor> {
@@ -473,6 +494,7 @@ impl CapabilityInvoker for AccrueInvoker {
                         total_cents: total,
                         commission_bps: forge_module_distribution_api::DEFAULT_BASE_BPS,
                     });
+                let tenant_id = mctx.tenant.as_ref().map(|t| t.as_str());
                 pg::upsert_accrual(
                     db,
                     &id,
@@ -481,6 +503,7 @@ impl CapabilityInvoker for AccrueInvoker {
                     total,
                     plan.commission_bps,
                     buyer_id.as_deref(),
+                    tenant_id,
                 )
                 .await
                 .map_err(|e| {
@@ -555,7 +578,7 @@ impl ContributedModule for DistributionModule {
             .map(|db| ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db)))
             .unwrap_or_default();
         // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
-        Ok(ModuleContributions {
+        let mut contributions = ModuleContributions {
             migrations: Self::migration_contribution(),
             menus: MenuContribution::from_seeds(Self::menu_seeds()),
             permissions: PermissionContribution::from_codes(
@@ -563,16 +586,23 @@ impl ContributedModule for DistributionModule {
             ),
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             providers,
-            ui_slots: UiSlotContribution::single(UiSlotSpec::new(
-                "mall.order.detail",
-                "biz.distribution.commission",
-                10,
-            )),
             metrics: Self::metric_contribution(),
             capabilities: vec![capability],
             distribution_hooks: vec![Arc::new(DefaultCommissionHook)],
             ..ModuleContributions::default()
-        })
+        };
+        if let Some(network) = self.network.clone() {
+            let state = DistributionHttpState {
+                service: network,
+                audit: self.audit.clone(),
+                tenant_scoped: self.tenant_scoped,
+            };
+            contributions.protected_routes = protected_routes(state.clone());
+            if self.member_enabled {
+                contributions.member_routes = member_routes(state);
+            }
+        }
+        Ok(contributions)
     }
 }
 

@@ -142,6 +142,7 @@ async fn delivery_list_and_csv_shape() {
 
     let (rows, total) = campaigns
         .list_deliveries(DeliveryListFilter {
+            tenant_id: None,
             campaign_id: Some("c1".into()),
             limit: 50,
             ..DeliveryListFilter::default()

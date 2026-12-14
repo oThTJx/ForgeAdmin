@@ -54,7 +54,7 @@ fn deployment(id: &str, connection_id: &str, op: OperationKind) -> ModelDeployme
 fn chat_route(key: &str, deployment_id: &str) -> RouteDefinition {
     RouteDefinition {
         key: RouteKey::parse(key).unwrap(),
-        owner: "platform".into(),
+        display_name: key.to_string(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: deployment_id.into(),

@@ -1,5 +1,8 @@
 //! Distribution contract surface. Other modules may depend on this crate only.
 
+mod network;
+pub use network::*;
+
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_kernel::module::HookSet;
 use serde::{Deserialize, Serialize};
@@ -103,6 +106,9 @@ pub struct DistributionAccruedV1 {
     pub accrual_id: String,
     pub order_id: String,
     pub bps: u32,
+    /// Isolation key when the host stamped `ModuleContext.tenant` (optional for legacy rows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
 }
 
 /// Host handle so distribution consumers share the same provider instance.

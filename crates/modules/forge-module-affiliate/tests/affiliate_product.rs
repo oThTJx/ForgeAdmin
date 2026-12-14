@@ -34,6 +34,16 @@ fn cps_hook_raises_commission_via_distribution() {
 }
 
 #[test]
+fn affiliate_settlement_declares_tenant_id() {
+    let spec = AffiliateModule::resource_definition();
+    assert!(
+        spec.fields.iter().any(|f| f.key == "tenant_id"),
+        "{} must declare tenant_id for FORGE_TENANT_MODE=required",
+        spec.id
+    );
+}
+
+#[test]
 fn module_contributes_settlement_surface() {
     let dist = DistributionModule::memory();
     let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());

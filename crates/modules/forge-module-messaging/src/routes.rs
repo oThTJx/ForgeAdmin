@@ -1,6 +1,8 @@
 //! Inbox + campaign HTTP routes.
 
-use crate::campaign::{CampaignListFilter, CampaignStore, DeliveryListFilter, DeliveryRecord};
+use crate::campaign::{
+    CampaignListFilter, CampaignRecord, CampaignStore, DeliveryListFilter, DeliveryRecord,
+};
 use crate::channels::{mask_delivery_address, mask_error};
 use crate::inbox::{InboxFilter, InboxStore};
 use crate::render::render_template;
@@ -60,18 +62,52 @@ pub fn require_audience_scope(user: &CurrentUser, audience: &Audience) -> Result
     }
 }
 
-fn user_ctx(user: &CurrentUser) -> ModuleContext {
-    ModuleContext {
+fn user_ctx(user: &CurrentUser, tenant_scoped: bool) -> Result<ModuleContext, WebError> {
+    let raw = if has_perm(user, "*") {
+        forge_kernel::core::attrs_tenant_context(&user.user.attrs)
+    } else {
+        forge_kernel::core::attrs_tenant(&user.user.attrs)
+    };
+    let tenant = match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => Some(
+            forge_kernel::core::TenantId::new(value.to_string())
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?,
+        ),
+        None if tenant_scoped => return Err(WebError::Forbidden("tenant_required".into())),
+        None => None,
+    };
+    Ok(ModuleContext {
         identity: Identity {
             user_id: Some(user.user.id.clone()),
             entry: user.identity.entry.clone(),
             attrs: user.identity.attrs.clone(),
             perm_version: user.user.perm_version,
         },
-        tenant: None,
+        tenant,
         trace_id: Uuid::new_v4().to_string(),
         actor: ActorKind::User,
-    }
+    })
+}
+
+fn actor_tenant(user: &CurrentUser) -> Option<String> {
+    let raw = if has_perm(user, "*") {
+        forge_kernel::core::attrs_tenant_context(&user.user.attrs)
+    } else {
+        forge_kernel::core::attrs_tenant(&user.user.attrs)
+    };
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn campaign_visible(campaign: &CampaignRecord, user: &CurrentUser) -> bool {
+    actor_tenant(user).is_none_or(|tenant| {
+        campaign
+            .audience_json
+            .get("_tenant")
+            .and_then(Value::as_str)
+            == Some(tenant.as_str())
+    })
 }
 
 pub(crate) fn parse_page(params: &BTreeMap<String, String>) -> Result<(u64, u64), WebError> {
@@ -384,6 +420,7 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
 
 async fn preview_campaign(
     user: CurrentUser,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
@@ -392,7 +429,7 @@ async fn preview_campaign(
     let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let preview = publisher
-        .preview_campaign(&user_ctx(&user), &req)
+        .preview_campaign(&user_ctx(&user, tenant_scoped)?, &req)
         .await
         .map_err(map_api)?;
     Ok(Json(json!({
@@ -432,6 +469,7 @@ async fn require_draft_owner(
 
 async fn save_draft(
     user: CurrentUser,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
@@ -441,7 +479,7 @@ async fn save_draft(
     let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let id = publisher
-        .save_draft(&user_ctx(&user), req)
+        .save_draft(&user_ctx(&user, tenant_scoped)?, req)
         .await
         .map_err(map_api)?;
     Ok(Json(json!({ "data": { "id": id, "status": "draft" } })))
@@ -450,6 +488,7 @@ async fn save_draft(
 async fn send_campaign(
     user: CurrentUser,
     headers: HeaderMap,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     State(audit): State<SharedAudit>,
@@ -461,7 +500,7 @@ async fn send_campaign(
     let req = into_request(input)?;
     require_audience_scope(&user, &req.audience)?;
     let id = publisher
-        .publish_campaign(&user_ctx(&user), &key, req)
+        .publish_campaign(&user_ctx(&user, tenant_scoped)?, &key, req)
         .await
         .map_err(map_api)?;
     let _ = audit
@@ -480,6 +519,7 @@ async fn send_campaign(
 async fn cancel_campaign(
     user: CurrentUser,
     Path(id): Path<String>,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     State(audit): State<SharedAudit>,
@@ -487,6 +527,9 @@ async fn cancel_campaign(
     require_perm(&user, "messaging.campaign.send")
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
     if let Some(campaign) = store.get_campaign(&id).await.map_err(WebError::Internal)? {
+        if !campaign_visible(&campaign, &user) {
+            return Err(WebError::NotFound);
+        }
         if campaign.created_by.as_deref() != Some(user.user.id.as_str())
             && !has_perm(&user, "messaging.campaign.audience_all")
         {
@@ -496,7 +539,7 @@ async fn cancel_campaign(
         }
     }
     publisher
-        .cancel_campaign(&user_ctx(&user), &id)
+        .cancel_campaign(&user_ctx(&user, tenant_scoped)?, &id)
         .await
         .map_err(map_api)?;
     let _ = audit
@@ -622,6 +665,7 @@ async fn list_campaigns(
     require_perm(&user, "messaging.campaign.read")?;
     let (start, limit) = parse_page(&params)?;
     let mut filter = CampaignListFilter::page(start, limit);
+    filter.tenant_id = actor_tenant(&user);
     if let Some(status) = params.get("status") {
         filter = filter.with_status(status);
     }
@@ -665,6 +709,9 @@ async fn get_campaign(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
+    if !campaign_visible(&row, &user) {
+        return Err(WebError::NotFound);
+    }
     let stats = store
         .delivery_stats(Some(&id))
         .await
@@ -708,16 +755,33 @@ async fn list_deliveries(
     require_perm(&user, "messaging.delivery.read")?;
     let (start, limit) = parse_page(&params)?;
     let mut filter = DeliveryListFilter::page(start, limit);
+    filter.tenant_id = actor_tenant(&user);
     if let Some(campaign_id) = params.get("campaign_id").filter(|s| !s.trim().is_empty()) {
         filter.campaign_id = Some(campaign_id.clone());
     }
     if let Some(status) = params.get("status") {
         filter = filter.with_status(status);
     }
-    let stats = store
-        .delivery_stats(filter.campaign_id.as_deref())
-        .await
-        .map_err(WebError::Internal)?;
+    if let (Some(_), Some(campaign_id)) =
+        (filter.tenant_id.as_deref(), filter.campaign_id.as_deref())
+    {
+        let campaign = store
+            .get_campaign(campaign_id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if !campaign_visible(&campaign, &user) {
+            return Err(WebError::NotFound);
+        }
+    }
+    let stats = if filter.tenant_id.is_none() || filter.campaign_id.is_some() {
+        store
+            .delivery_stats(filter.campaign_id.as_deref())
+            .await
+            .map_err(WebError::Internal)?
+    } else {
+        Default::default()
+    };
     let (rows, total) = store
         .list_deliveries(filter)
         .await
@@ -739,6 +803,8 @@ struct RetryIn {
 
 async fn retry_deliveries_route(
     user: CurrentUser,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
+    State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     State(audit): State<SharedAudit>,
     Json(input): Json<RetryIn>,
@@ -752,8 +818,33 @@ async fn retry_deliveries_route(
             "at most {RETRY_BATCH_MAX} deliveries per retry"
         )));
     }
+    if let Some(tenant) = actor_tenant(&user) {
+        for id in &input.ids {
+            let delivery = store
+                .get_delivery(id)
+                .await
+                .map_err(WebError::Internal)?
+                .ok_or(WebError::NotFound)?;
+            let campaign = match delivery.campaign_id.as_deref() {
+                Some(campaign_id) => store
+                    .get_campaign(campaign_id)
+                    .await
+                    .map_err(WebError::Internal)?
+                    .ok_or(WebError::NotFound)?,
+                None => return Err(WebError::NotFound),
+            };
+            if campaign
+                .audience_json
+                .get("_tenant")
+                .and_then(Value::as_str)
+                != Some(tenant.as_str())
+            {
+                return Err(WebError::NotFound);
+            }
+        }
+    }
     let outcome = publisher
-        .retry_deliveries(&user_ctx(&user), &input.ids)
+        .retry_deliveries(&user_ctx(&user, tenant_scoped)?, &input.ids)
         .await
         .map_err(map_api)?;
     let _ = audit
@@ -777,6 +868,7 @@ async fn retry_deliveries_route(
 async fn retry_campaign_failed(
     user: CurrentUser,
     Path(id): Path<String>,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(store): State<SharedCampaigns>,
     State(publisher): State<SharedPublisher>,
     State(audit): State<SharedAudit>,
@@ -786,7 +878,7 @@ async fn retry_campaign_failed(
         .get_campaign(&id)
         .await
         .map_err(WebError::Internal)?
-        .is_none()
+        .is_none_or(|campaign| !campaign_visible(&campaign, &user))
     {
         return Err(WebError::NotFound);
     }
@@ -801,7 +893,7 @@ async fn retry_campaign_failed(
         forge_module_messaging_api::RetryOutcome::default()
     } else {
         publisher
-            .retry_deliveries(&user_ctx(&user), &ids)
+            .retry_deliveries(&user_ctx(&user, tenant_scoped)?, &ids)
             .await
             .map_err(map_api)?
     };
@@ -885,11 +977,24 @@ async fn export_deliveries(
 ) -> Result<Response, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
     let mut filter = DeliveryListFilter::page(0, 10_000);
+    filter.tenant_id = actor_tenant(&user);
     if let Some(campaign_id) = params.get("campaign_id").filter(|s| !s.trim().is_empty()) {
         filter.campaign_id = Some(campaign_id.clone());
     }
     if let Some(status) = params.get("status") {
         filter = filter.with_status(status);
+    }
+    if let (Some(_), Some(campaign_id)) =
+        (filter.tenant_id.as_deref(), filter.campaign_id.as_deref())
+    {
+        let campaign = store
+            .get_campaign(campaign_id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if !campaign_visible(&campaign, &user) {
+            return Err(WebError::NotFound);
+        }
     }
     let (rows, _) = store
         .list_deliveries(filter)
@@ -929,6 +1034,7 @@ async fn export_deliveries(
 async fn notify_user(
     user: CurrentUser,
     headers: HeaderMap,
+    State(MessagingTenantScoped(tenant_scoped)): State<MessagingTenantScoped>,
     State(publisher): State<SharedPublisher>,
     Json(input): Json<NotifyRequest>,
 ) -> Result<Json<Value>, WebError> {
@@ -939,7 +1045,7 @@ async fn notify_user(
             .map_err(|e| WebError::BadRequest(e.to_string()))?,
     };
     let id = publisher
-        .notify_user(&user_ctx(&user), &key, input)
+        .notify_user(&user_ctx(&user, tenant_scoped)?, &key, input)
         .await
         .map_err(map_api)?;
     Ok(Json(json!({ "data": { "id": id } })))
@@ -985,7 +1091,11 @@ pub struct MessagingHttpState {
     /// Extra destinations allowed for template test-send
     /// (`FORGE_MESSAGING_TEST_SEND_ALLOW`, comma-separated, already normalized).
     pub test_send_allow: Arc<[String]>,
+    pub tenant_scoped: bool,
 }
+
+#[derive(Clone, Copy)]
+pub struct MessagingTenantScoped(pub bool);
 
 macro_rules! msg_from_ref {
     ($field:ident, $ty:ty) => {
@@ -1006,6 +1116,11 @@ msg_from_ref!(email, Arc<dyn EmailTransport>);
 msg_from_ref!(optouts, Arc<dyn OptoutStore>);
 msg_from_ref!(test_send_limiter, Arc<TestSendLimiter>);
 msg_from_ref!(test_send_allow, Arc<[String]>);
+impl axum::extract::FromRef<MessagingHttpState> for MessagingTenantScoped {
+    fn from_ref(state: &MessagingHttpState) -> Self {
+        Self(state.tenant_scoped)
+    }
+}
 
 /// Protected messaging routes (state already applied).
 pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {

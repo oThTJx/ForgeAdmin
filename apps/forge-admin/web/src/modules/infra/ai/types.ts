@@ -58,19 +58,39 @@ export type AiCostWindows = {
   mtd: AiCostWindow;
 };
 
-export type AiBudgetWindow = {
-  tenant_id?: string | null;
-  label: string;
+export type AiBudgetWindowName = "day" | "month";
+
+export type AiBudgetState = "active" | "disabled";
+
+export type AiBudgetStatus = {
   policy_id: string;
-  policy_route?: string | null;
-  budget_micros: number;
+  name: string;
+  tenant_id?: string | null;
+  route?: string | null;
+  budget_window: AiBudgetWindowName;
+  window_start_unix_ms: number;
+  window_end_unix_ms: number;
+  status: AiBudgetState;
+  hard_stop: boolean;
+  limit_micros: number;
   spent_micros: number;
   reserved_micros: number;
   remaining_micros: number;
   used_bps: number;
-  alert_threshold_bps?: number | null;
-  /** True only when policy defines a threshold and used_bps meets it. */
-  alert_hit: boolean;
+  burn_rate_micros_per_hour?: number | null;
+  projected_micros?: number | null;
+  thresholds_crossed_bps: number[];
+};
+
+export type AiBudgetAlert = {
+  policy_id: string;
+  policy_name: string;
+  tenant_id?: string | null;
+  route?: string | null;
+  window_start_unix_ms: number;
+  threshold_bps: number;
+  spent_micros: number;
+  created_at_unix_ms: number;
 };
 
 export type AiOverview = {
@@ -85,7 +105,7 @@ export type AiOverview = {
   effective_routes: AiEffectiveRouteRow[];
   effective_ready: number;
   effective_blocked: number;
-  budget_windows?: AiBudgetWindow[];
+  budget_windows?: AiBudgetStatus[];
   cost_windows?: AiCostWindows;
 };
 
@@ -102,6 +122,15 @@ export type AiRateLimitDefaults = {
   max_concurrency?: number | null;
 };
 
+/** Curated catalog row for Admin searchable seed/autocomplete (not a live `/models` probe). */
+export type AiSuggestedModel = {
+  upstream_model: string;
+  operation: string;
+  label?: string | null;
+  input_per_million?: number | null;
+  output_per_million?: number | null;
+};
+
 export type AiProviderPreset = {
   id: string;
   version: number;
@@ -111,7 +140,10 @@ export type AiProviderPreset = {
   default_base_url?: string | null;
   operation_defaults: Record<string, AiPresetEndpoint>;
   rate_limit_defaults: Record<string, AiRateLimitDefaults>;
+  /** Preset capability defaults per operation (tools, vision, context window, …). */
+  capability_defaults?: Record<string, AiOperationCapabilities>;
   suggested_operations: string[];
+  suggested_models?: AiSuggestedModel[];
 };
 
 export type AiConnection = {
@@ -120,6 +152,7 @@ export type AiConnection = {
   display_name: string;
   base_url: string;
   enabled: boolean;
+  version?: number;
 };
 
 export type AiCredentialHealth = "healthy" | "disabled" | "cooling" | "failed" | "unknown";
@@ -180,14 +213,25 @@ export type AiBillingScheme =
       >;
     };
 
+export type AiReasoningConfig = {
+  enabled: boolean;
+  effort?: "low" | "medium" | "high";
+  budget_tokens?: number;
+};
+
 export type AiParameterOverrides = {
   temperature?: number | null;
+  top_p?: number | null;
+  seed?: number | null;
   max_output_tokens?: number | null;
+  stop?: string[];
+  reasoning?: AiReasoningConfig | string | Record<string, unknown> | null;
   extra?: unknown;
 };
 
 export type AiModelDeployment = {
   id: string;
+  version?: number;
   alias: string;
   connection_id: string;
   upstream_model: string;
@@ -218,7 +262,8 @@ export type AiRouteTarget = {
 
 export type AiRouteDefinition = {
   key: string;
-  owner: string;
+  /** Operator-facing title; key remains the durable id. */
+  display_name: string;
   operation: string;
   targets: AiRouteTarget[];
   version: number;
@@ -249,17 +294,35 @@ export type AiRateLimitPolicyInput = {
 export type AiBudgetPolicy = {
   id: string;
   version: number;
+  name: string;
   tenant_id?: string | null;
   route?: string | null;
-  budget_micros: number;
-  alert_threshold_bps?: number | null;
+  budget_window: AiBudgetWindowName;
+  limit_micros: number;
+  hard_stop: boolean;
+  alert_thresholds_bps: number[];
+  status: AiBudgetState;
+  description?: string | null;
+  created_at_unix_ms?: number;
+  updated_at_unix_ms?: number;
+  expected_version?: number;
 };
 
 export type AiPromptRecord = {
   key: string;
-  owner: string;
+  /** Operator-facing title; key remains the durable id. */
+  display_name: string;
   active_version?: string | null;
+  /** Declared template variables for this prompt. */
+  variables?: AiPromptVariable[];
   versions: AiPromptVersion[];
+};
+
+export type AiPromptVariable = {
+  name: string;
+  required: boolean;
+  default?: string | null;
+  var_type?: string;
 };
 
 export type AiPromptMessage = {
@@ -278,6 +341,7 @@ export type AiInvocationFilter = {
   route?: string;
   tenant_id?: string;
   status?: string;
+  operation?: string;
   from?: string;
   to?: string;
   page?: number;
@@ -354,6 +418,7 @@ export type AiUsageBucket = {
   bucket?: string | null;
   group_by: string;
   invocations: number;
+  errors?: number;
   input_tokens: number;
   output_tokens: number;
   cost_micros: number;
@@ -406,6 +471,17 @@ export type AiRouteResolution = {
   route_version: number;
   operation: string;
   targets: AiResolvedTarget[];
+};
+
+export type AiDiscoveredModel = {
+  id: string;
+};
+
+export type AiDiscoverModelsResponse = {
+  connection_id: string;
+  credential_id: string;
+  auth: string;
+  items: AiDiscoveredModel[];
 };
 
 /** Minimum usable gateway: connection → deployment → route (prompts optional). */

@@ -1,4 +1,5 @@
 import { useIdentity } from "@/core/auth/identity";
+import { useTenantUiPolicy } from "@/core/auth/tenant-mode";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { defaultProTableOptions } from "@/core/platform/table-ux";
 import { hasPermission } from "@/core/resources/resource-registry";
@@ -17,6 +18,7 @@ import { tableLoading } from "@/runtime/table-loading";
 
 type MemberRow = {
   id: string;
+  tenant_id?: string;
   email?: string | null;
   mobile?: string | null;
   nickname?: string;
@@ -44,6 +46,8 @@ export default function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const { data: identity } = useIdentity();
+  const tenantPolicy = useTenantUiPolicy();
+  const showTenant = tenantPolicy.mode === "required";
   const canUpdate = hasPermission(identity?.permissions ?? [], "member", "update");
   const actionRef = useRef<ActionType>(null);
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
@@ -58,13 +62,14 @@ export default function MembersPage() {
   const viewColumns = useMemo(
     () => [
       { key: "id", label: "ID" },
+      ...(showTenant ? [{ key: "tenant_id", label: t("members.tenant") }] : []),
       { key: "mobile", label: t("members.mobile") },
       { key: "email", label: t("members.email") },
       { key: "nickname", label: t("members.nickname") },
       { key: "last_login_at", label: t("members.lastLogin") },
       { key: "status", label: t("members.status") },
     ],
-    [t],
+    [showTenant, t],
   );
   // Custom page — no AdminResourceSpec, so saved views stay local-only.
   const listViews = useListViews("member.users", viewColumns, { remote: false });
@@ -164,6 +169,17 @@ export default function MembersPage() {
         search: false,
         hideInTable: !visible.has("id"),
       },
+      ...(showTenant
+        ? [
+            {
+              title: t("members.tenant"),
+              dataIndex: "tenant_id",
+              search: false,
+              hideInTable: !visible.has("tenant_id"),
+              render: (_: unknown, row: MemberRow) => row.tenant_id || "—",
+            } satisfies ProColumns<MemberRow>,
+          ]
+        : []),
       {
         title: t("members.mobile"),
         dataIndex: "mobile",
@@ -213,7 +229,7 @@ export default function MembersPage() {
       },
     ];
     return defs;
-  }, [listViews.visible, t]);
+  }, [listViews.visible, showTenant, t]);
 
   return (
     <>
@@ -322,6 +338,12 @@ export default function MembersPage() {
               <Typography.Text type="secondary">ID</Typography.Text>
               <div>{detail.id}</div>
             </div>
+            {showTenant ? (
+              <div>
+                <Typography.Text type="secondary">{t("members.tenant")}</Typography.Text>
+                <div>{detail.tenant_id || "—"}</div>
+              </div>
+            ) : null}
             <div>
               <Typography.Text type="secondary">{t("members.mobile")}</Typography.Text>
               <div>{detail.mobile || "—"}</div>
@@ -357,7 +379,7 @@ export default function MembersPage() {
                     : t("members.markTestOnly")}
                 </Button>
               ) : null}
-              {detail.status === "active" ? (
+              {canUpdate && detail.status === "active" ? (
                 <Popconfirm
                   title={`${t("members.disable")}?`}
                   okText={t("members.disable")}
@@ -368,19 +390,21 @@ export default function MembersPage() {
                     {t("members.disable")}
                   </Button>
                 </Popconfirm>
-              ) : (
+              ) : canUpdate ? (
                 <Button type="primary" loading={acting} onClick={() => void runAction("enable")}>
                   {t("members.enable")}
                 </Button>
-              )}
-              <Popconfirm
-                title={`${t("members.revokeSessions")}?`}
-                okText={t("members.revokeSessions")}
-                okButtonProps={{ danger: true }}
-                onConfirm={() => runAction("revoke")}
-              >
-                <Button loading={acting}>{t("members.revokeSessions")}</Button>
-              </Popconfirm>
+              ) : null}
+              {canUpdate ? (
+                <Popconfirm
+                  title={`${t("members.revokeSessions")}?`}
+                  okText={t("members.revokeSessions")}
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => runAction("revoke")}
+                >
+                  <Button loading={acting}>{t("members.revokeSessions")}</Button>
+                </Popconfirm>
+              ) : null}
             </Space>
           </Space>
         ) : null}

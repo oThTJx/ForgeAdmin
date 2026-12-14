@@ -26,14 +26,8 @@ impl Executor for OrderDb {
         statement: Statement,
     ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>> {
         Box::pin(async move {
-            if statement.sql.starts_with("UPDATE orders") {
+            if statement.sql.starts_with("WITH updated") {
                 *self.status.lock().unwrap() = "paid".into();
-                return Ok(ExecutionResult { rows_affected: 1 });
-            }
-            if statement
-                .sql
-                .starts_with("INSERT INTO orders_status_history")
-            {
                 return Ok(ExecutionResult { rows_affected: 1 });
             }
             Err(forge_data::DataError::Message(format!(
@@ -141,14 +135,8 @@ impl Executor for ConflictDb {
         statement: Statement,
     ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>> {
         Box::pin(async move {
-            if statement.sql.starts_with("UPDATE orders") {
+            if statement.sql.starts_with("WITH updated") {
                 return Ok(ExecutionResult { rows_affected: 0 });
-            }
-            if statement
-                .sql
-                .starts_with("INSERT INTO orders_status_history")
-            {
-                return Ok(ExecutionResult { rows_affected: 1 });
             }
             Err(forge_data::DataError::Message(format!(
                 "unsupported execute: {}",

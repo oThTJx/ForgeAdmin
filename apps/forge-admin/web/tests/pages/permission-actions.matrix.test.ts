@@ -43,10 +43,12 @@ const GATES: {
   },
   {
     id: "mall",
-    path: "modules/biz/mall/page.tsx",
+    path: "modules/biz/mall/OrdersTab.tsx",
     needles: [
-      'hasPermission(permissions, "mall.order", "cancel")',
-      "allowCancel",
+      'can(permissions, "mall.order.manage")',
+      'can(permissions, "mall.refund.manage")',
+      "canManage",
+      "canRefund",
     ],
   },
   {

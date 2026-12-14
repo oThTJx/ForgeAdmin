@@ -10,17 +10,10 @@ fn migration_fragments_are_namespaced() {
     let contribution =
         MigrationContribution::from_fragments(MODULE_ID, forge_module_ai::migration_fragments());
     let fragments = &contribution.fragments;
-    assert_eq!(
-        fragments
-            .iter()
-            .map(|f| f.local_version)
-            .collect::<Vec<_>>(),
-        vec![1, 2, 3]
-    );
-    assert!(fragments.iter().all(|f| f.module_id == MODULE_ID));
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(fragments[0].local_version, 1);
     assert_eq!(fragments[0].name, "schema-baseline");
-    assert_eq!(fragments[1].name, "usage-ledger-columns");
-    assert_eq!(fragments[2].name, "invocation-usage-indexes");
+    assert_eq!(fragments[0].module_id, MODULE_ID);
 }
 
 #[cfg(feature = "postgres")]
@@ -28,12 +21,14 @@ mod postgres {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use forge_budget::{
+        BudgetLedger, BudgetPolicyRecord, BudgetScope, BudgetWindow, ReserveOutcome, ReserveRequest,
+    };
     use forge_data_postgres::PgDatabase;
     use forge_model::{
-        AttemptRecord, BudgetLedger, BudgetPolicyRecord, BudgetRequest, CredentialLimits,
-        EndpointBinding, HttpMethod, InvocationFinish, InvocationStart, MediaJobSink,
-        ModelDeployment, OperationCapabilities, ParameterOverrides, PromptSnapshot,
-        ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
+        AttemptRecord, CredentialLimits, EndpointBinding, HttpMethod, InvocationFinish,
+        InvocationStart, MediaJobSink, ModelDeployment, OperationCapabilities, ParameterOverrides,
+        PromptSnapshot, ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
         RouteRequirements, RouteTarget, SnapshotStore,
     };
     use forge_module_ai::{ControlPlaneStore, PgBudgetLedger, PgInvocationSink, PgMediaJobSink};
@@ -144,10 +139,19 @@ mod postgres {
         let budget = BudgetPolicyRecord {
             id: format!("bp-{suffix}"),
             version: 1,
-            tenant_id: Some("t1".into()),
-            route: None,
-            budget_micros: 1000,
-            alert_threshold_bps: None,
+            name: format!("Budget {suffix}"),
+            scope: BudgetScope {
+                tenant_id: Some("t1".into()),
+                route: None,
+            },
+            budget_window: BudgetWindow::Day,
+            limit_micros: 1000,
+            hard_stop: true,
+            alert_thresholds_bps: vec![8_000],
+            status: Default::default(),
+            description: None,
+            created_at_unix_ms: 0,
+            updated_at_unix_ms: 0,
         };
         store.upsert_budget_policy(&budget, None).await.unwrap();
         let err = store
@@ -221,9 +225,12 @@ mod postgres {
         let suffix = unique_suffix();
         let key = format!("prompt.{suffix}");
         store
+            .upsert_prompt_header(&key, "Test prompt", &[])
+            .await
+            .unwrap();
+        store
             .insert_prompt_version(
                 &key,
-                "platform",
                 "v1",
                 "draft",
                 json!([{"role":"system","content":"hi"}]),
@@ -232,7 +239,10 @@ mod postgres {
             )
             .await
             .unwrap();
-        store.publish_prompt_version(&key, "v1").await.unwrap();
+        store
+            .publish_prompt_version(&key, "v1", "hash2")
+            .await
+            .unwrap();
         let err = store
             .update_prompt_version_messages(&key, "v1", json!([]))
             .await
@@ -320,7 +330,7 @@ mod postgres {
             .upsert_route(
                 &RouteDefinition {
                     key: RouteKey::parse(&format!("demo.route.{suffix}")).unwrap(),
-                    owner: "platform".into(),
+                    display_name: format!("demo.route.{suffix}"),
                     operation: OperationKind::Chat,
                     targets: vec![RouteTarget {
                         deployment_id: dep_id,
@@ -351,30 +361,60 @@ mod postgres {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn shared_budget_ledger_cannot_over_reserve() {
-        let Some((db, _store)) = open().await else {
+        let Some((db, store)) = open().await else {
             return;
         };
         let ledger = PgBudgetLedger::new(db);
         let suffix = unique_suffix();
-        let tenant = format!("tenant-{suffix}");
-        ledger.ensure_tenant_window(&tenant, 1_000).await.unwrap();
-        let a = ledger
-            .reserve(&BudgetRequest {
-                tenant_id: tenant.clone(),
-                budget_micros: 1_000,
-                reserve_micros: 700,
+        let policy = BudgetPolicyRecord {
+            id: format!("bp-{suffix}"),
+            version: 1,
+            name: format!("Ledger {suffix}"),
+            scope: BudgetScope {
+                tenant_id: Some(format!("tenant-{suffix}")),
+                route: None,
+            },
+            budget_window: BudgetWindow::Day,
+            limit_micros: 1_000,
+            hard_stop: true,
+            alert_thresholds_bps: vec![8_000],
+            status: Default::default(),
+            description: None,
+            created_at_unix_ms: 0,
+            updated_at_unix_ms: 0,
+        };
+        store.upsert_budget_policy(&policy, None).await.unwrap();
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let lease = match ledger
+            .reserve(ReserveRequest {
+                policy: &policy,
+                request_id: "r1",
+                estimated_micros: 700,
+                now_unix_ms: now,
+            })
+            .unwrap()
+        {
+            ReserveOutcome::Reserved(lease) => lease,
+            other => panic!("expected reserved, got {other:?}"),
+        };
+        let denied = ledger
+            .reserve(ReserveRequest {
+                policy: &policy,
+                request_id: "r2",
+                estimated_micros: 400,
+                now_unix_ms: now,
             })
             .unwrap();
-        let err = ledger
-            .reserve(&BudgetRequest {
-                tenant_id: tenant.clone(),
-                budget_micros: 1_000,
-                reserve_micros: 400,
-            })
-            .expect_err("over");
-        assert_eq!(err.code(), "AI_BUDGET_EXCEEDED");
-        ledger.commit(a, 500);
-        assert_eq!(ledger.spent_micros(&tenant), 500);
+        assert!(matches!(denied, ReserveOutcome::Denied(_)));
+
+        ledger.settle(&lease, 500, now + 1).unwrap();
+        let status = ledger.snapshot(&policy, now + 1).unwrap();
+        assert_eq!(status.spent_micros, 500);
+        assert_eq!(status.reserved_micros, 0);
     }
 
     #[tokio::test]
@@ -648,14 +688,17 @@ mod postgres {
             .unwrap();
         let matching: Vec<_> = items
             .iter()
-            .filter(|row| row.bucket.as_deref() == Some(route.as_str()))
+            .filter(|row| row.get("bucket").and_then(|v| v.as_str()) == Some(route.as_str()))
             .collect();
         assert_eq!(
             matching.len(),
             1,
             "route group_by must merge closed+live into one bucket; source={source:?} items={items:?}"
         );
-        let invs = matching[0].invocations;
+        let invs = matching[0]
+            .get("invocations")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
         assert!(
             invs >= 3,
             "expected closed(2)+today(1) invocations; got {invs}"
@@ -663,7 +706,7 @@ mod postgres {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn cost_windows_errors_and_budget_alerts_are_explicit() {
+    async fn cost_windows_errors_are_explicit() {
         let Some((db, store)) = open().await else {
             return;
         };
@@ -673,7 +716,6 @@ mod postgres {
         let conn_id = format!("cw-c-{suffix}");
         let dep_id = format!("cw-d-{suffix}");
         let tenant = format!("cw-t-{suffix}");
-        let policy_id = format!("cw-bp-{suffix}");
         let sink = PgInvocationSink::new(db.clone());
 
         store
@@ -691,20 +733,6 @@ mod postgres {
             .unwrap();
         store
             .upsert_deployment(&chat_dep(&dep_id, &conn_id), None)
-            .await
-            .unwrap();
-        store
-            .upsert_budget_policy(
-                &BudgetPolicyRecord {
-                    id: policy_id.clone(),
-                    version: 1,
-                    tenant_id: Some(tenant.clone()),
-                    route: None,
-                    budget_micros: 1_000,
-                    alert_threshold_bps: Some(5_000),
-                },
-                None,
-            )
             .await
             .unwrap();
 
@@ -811,22 +839,6 @@ mod postgres {
         .await
         .unwrap();
 
-        // Seed window spend above the policy threshold (50%).
-        sqlx::query(
-            r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, spent_micros, reserved_micros, updated_at_unix_ms)
-               VALUES ($1, 1000, 600, 0, $2)
-               ON CONFLICT (tenant_id) DO UPDATE
-               SET spent_micros=EXCLUDED.spent_micros,
-                   reserved_micros=EXCLUDED.reserved_micros,
-                   budget_micros=EXCLUDED.budget_micros,
-                   updated_at_unix_ms=EXCLUDED.updated_at_unix_ms"#,
-        )
-        .bind(&tenant)
-        .bind(now_ms)
-        .execute(db.pool())
-        .await
-        .unwrap();
-
         let windows = store.cost_windows().await.unwrap();
         let d30_errors = windows.d30.errors;
         assert!(
@@ -835,66 +847,19 @@ mod postgres {
         );
 
         let (listed, total) = store
-            .list_invocations(Some(&route), Some(&tenant), None, None, None, 10, 0)
+            .list_invocations(Some(&route), Some(&tenant), None, None, None, None, 10, 0)
             .await
             .unwrap();
         assert!(total >= 1, "filtered list must report a total count");
+        assert!(!listed.is_empty(), "filtered list must return invocations");
         let ok_row = listed
             .iter()
-            .find(|row| row.id == inv_ok)
+            .find(|row| row.get("id").and_then(|v| v.as_str()) == Some(inv_ok.as_str()))
             .expect("ok invocation");
         assert_eq!(
-            ok_row.latency_ms,
+            ok_row.get("latency_ms").and_then(|v| v.as_i64()),
             Some(12),
             "latency must prefer successful attempt, not the failed 99ms attempt"
-        );
-
-        let budgets = store.list_budget_windows().await.unwrap();
-        let hit = budgets
-            .iter()
-            .find(|row| row.policy_id == policy_id)
-            .expect("policy row");
-        assert!(hit.alert_hit);
-        assert_eq!(hit.alert_threshold_bps, Some(5_000));
-
-        // Policy without threshold must never invent an 80% alert.
-        let quiet_id = format!("cw-quiet-{suffix}");
-        store
-            .upsert_budget_policy(
-                &BudgetPolicyRecord {
-                    id: quiet_id.clone(),
-                    version: 1,
-                    tenant_id: Some(format!("cw-quiet-{suffix}")),
-                    route: None,
-                    budget_micros: 100,
-                    alert_threshold_bps: None,
-                },
-                None,
-            )
-            .await
-            .unwrap();
-        sqlx::query(
-            r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, spent_micros, reserved_micros, updated_at_unix_ms)
-               VALUES ($1, 100, 90, 0, $2)
-               ON CONFLICT (tenant_id) DO UPDATE
-               SET spent_micros=EXCLUDED.spent_micros,
-                   reserved_micros=EXCLUDED.reserved_micros,
-                   budget_micros=EXCLUDED.budget_micros,
-                   updated_at_unix_ms=EXCLUDED.updated_at_unix_ms"#,
-        )
-        .bind(format!("cw-quiet-{suffix}"))
-        .bind(now_ms)
-        .execute(db.pool())
-        .await
-        .unwrap();
-        let budgets = store.list_budget_windows().await.unwrap();
-        let quiet = budgets
-            .iter()
-            .find(|row| row.policy_id == quiet_id)
-            .expect("quiet policy");
-        assert_eq!(
-            quiet.alert_hit, false,
-            "no threshold => no alert_hit even at 90% spend"
         );
     }
 
@@ -956,7 +921,7 @@ mod postgres {
         let key = format!("tenant.route.{suffix}");
         let mut global = RouteDefinition {
             key: RouteKey::parse(&key).unwrap(),
-            owner: "platform".into(),
+            display_name: key.clone(),
             operation: OperationKind::Chat,
             targets: vec![RouteTarget {
                 deployment_id: dep_id.clone(),

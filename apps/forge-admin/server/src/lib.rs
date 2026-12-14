@@ -13,6 +13,8 @@ pub mod host;
 pub mod host_services;
 pub mod http;
 pub mod listeners;
+#[cfg(feature = "module-mall")]
+pub mod mall_notifier;
 pub mod minimal;
 pub mod module_builds;
 pub mod module_registry;

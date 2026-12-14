@@ -51,7 +51,7 @@ impl Executor for NoopExec {
 fn legal_and_illegal_transitions() {
     assert!(order_status_transition("draft", "paid").is_ok());
     assert!(order_status_transition("draft", "cancelled").is_ok());
-    assert!(order_status_transition("paid", "cancelled").is_ok());
+    assert!(order_status_transition("paid", "cancelled").is_err());
     assert!(matches!(
         order_status_transition("paid", "draft"),
         Err(AdminError::Conflict(_))

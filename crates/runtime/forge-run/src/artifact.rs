@@ -57,9 +57,22 @@ impl From<ObjectStoreError> for ArtifactError {
 }
 
 /// Object key: `run/{tenant}/{run_id}/{artifact_id}/{version}`.
-pub fn artifact_object_key(tenant: &str, run_id: &str, artifact_id: &str, version: u32) -> String {
-    let tenant = if tenant.is_empty() { "_none" } else { tenant };
-    format!("run/{tenant}/{run_id}/{artifact_id}/{version}")
+///
+/// A tenant segment is either the single-tenant marker `_none` (empty input) or
+/// a canonical tenant id; anything else could repoint the key prefix.
+pub fn artifact_object_key(
+    tenant: &str,
+    run_id: &str,
+    artifact_id: &str,
+    version: u32,
+) -> Result<String, ArtifactError> {
+    let tenant = if tenant.is_empty() {
+        "_none".to_string()
+    } else {
+        forge_kernel::core::validate_tenant_id(tenant)
+            .map_err(|e| ArtifactError::Invalid(e.to_string()))?
+    };
+    Ok(format!("run/{tenant}/{run_id}/{artifact_id}/{version}"))
 }
 
 pub struct RunArtifactStore {
@@ -95,7 +108,7 @@ impl RunArtifactStore {
         }
         let id = Uuid::new_v4().to_string();
         let version = 1u32;
-        let key_s = artifact_object_key(tenant, &run_id.0, &id, version);
+        let key_s = artifact_object_key(tenant, &run_id.0, &id, version)?;
         let key =
             ObjectKey::new(key_s.clone()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
         let active = self.objects.active()?;

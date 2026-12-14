@@ -17,6 +17,7 @@ fn bailian_ark_and_custom_use_openai_chat_defaults() {
     let registry = PresetRegistry::builtins();
     for id in [
         "alibaba_bailian",
+        "alibaba_bailian_intl",
         "volcengine_ark",
         "custom_openai_compatible",
         "deepseek",
@@ -27,6 +28,22 @@ fn bailian_ark_and_custom_use_openai_chat_defaults() {
         assert_eq!(chat.adapter_id, AdapterId::new("openai_chat"));
         assert_eq!(chat.endpoint_path, "/chat/completions");
     }
+}
+
+#[test]
+fn bailian_china_and_intl_use_distinct_dashscope_hosts() {
+    let registry = PresetRegistry::builtins();
+    let cn = registry.get("alibaba_bailian").unwrap();
+    let intl = registry.get("alibaba_bailian_intl").unwrap();
+    assert_eq!(
+        cn.default_base_url.as_deref(),
+        Some("https://dashscope.aliyuncs.com/compatible-mode/v1")
+    );
+    assert_eq!(
+        intl.default_base_url.as_deref(),
+        Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+    );
+    assert_ne!(cn.default_base_url, intl.default_base_url);
 }
 
 #[test]

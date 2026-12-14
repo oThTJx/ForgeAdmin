@@ -12,14 +12,14 @@ use forge_kernel::core::AttrMap;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-fn principal(tenant: &str) -> AdminPrincipal {
+fn principal(tenant: &str, perms: &[&str]) -> AdminPrincipal {
     AdminPrincipal::new(
         if tenant == "tenant-b" {
             "tenant_b_admin"
         } else {
             "admin"
         },
-        ["orders.access"],
+        perms.iter().copied(),
     )
     .with_entry("admin")
     .with_attrs(
@@ -44,10 +44,9 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     cfg.seed_samples = true;
     cfg.seed_force = true;
     cfg.tenant_mode = TenantMode::Required;
-    // CRM (and similar) stay single-tenant references; allowlist them in required mode.
-    cfg.tenant_unscoped_allow = parse_tenant_unscoped_allow(Some(
-        "customers,contacts,opportunities,activities,products,members",
-    ));
+    // Business samples (orders/CRM/mall/distribution/affiliate) declare tenant_id.
+    // Keep only builtins from parse_tenant_unscoped_allow(None).
+    cfg.tenant_unscoped_allow = parse_tenant_unscoped_allow(None);
 
     let built = host::build(HostBuildInput {
         config: cfg,
@@ -60,10 +59,11 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     let admin = Arc::clone(&built.admin);
 
     let params = BTreeMap::new();
+    let order_perms = ["orders.access"];
     let page_default = admin
         .as_ref()
         .list_request(
-            &principal("default"),
+            &principal("default", &order_perms),
             parse_list_query("orders", &params).expect("parse"),
         )
         .await
@@ -85,7 +85,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     let page_b = admin
         .as_ref()
         .list_request(
-            &principal("tenant-b"),
+            &principal("tenant-b", &order_perms),
             parse_list_query("orders", &params).expect("parse"),
         )
         .await
@@ -107,7 +107,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     let cross = admin
         .as_ref()
         .view(
-            &principal("default"),
+            &principal("default", &order_perms),
             "orders",
             &RecordId::new("o-tenant-b"),
         )
@@ -136,4 +136,66 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
                 .is_some_and(|page| page.items.is_empty()),
         "missing tenant attr must fail closed: {closed:?}"
     );
+
+    #[cfg(feature = "crm")]
+    {
+        let crm_perms = ["customers.access"];
+        let crm_default = admin
+            .as_ref()
+            .list_request(
+                &principal("default", &crm_perms),
+                parse_list_query("customers", &params).expect("parse"),
+            )
+            .await
+            .expect("list customers default");
+        assert!(
+            crm_default.items.iter().any(|r| r.id.0 == "c1"),
+            "default tenant should see c1: {:?}",
+            crm_default
+                .items
+                .iter()
+                .map(|r| r.id.0.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !crm_default.items.iter().any(|r| r.id.0 == "c-tenant-b"),
+            "default tenant must not see c-tenant-b"
+        );
+
+        let crm_b = admin
+            .as_ref()
+            .list_request(
+                &principal("tenant-b", &crm_perms),
+                parse_list_query("customers", &params).expect("parse"),
+            )
+            .await
+            .expect("list customers tenant-b");
+        assert!(
+            crm_b.items.iter().any(|r| r.id.0 == "c-tenant-b"),
+            "tenant-b should see c-tenant-b: {:?}",
+            crm_b
+                .items
+                .iter()
+                .map(|r| r.id.0.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !crm_b.items.iter().any(|r| r.id.0 == "c1"),
+            "tenant-b must not see c1"
+        );
+
+        let crm_cross = admin
+            .as_ref()
+            .view(
+                &principal("default", &crm_perms),
+                "customers",
+                &RecordId::new("c-tenant-b"),
+            )
+            .await
+            .expect("view cross-tenant customer");
+        assert!(
+            crm_cross.is_none(),
+            "default tenant get of c-tenant-b must be empty/404"
+        );
+    }
 }

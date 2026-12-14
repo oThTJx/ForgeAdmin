@@ -169,6 +169,7 @@ async fn fanout_stores_rendered_payload() {
     svc.run_fanout_until_idle(&id).await.unwrap();
     let (rows, _) = campaigns
         .list_deliveries(DeliveryListFilter {
+            tenant_id: None,
             campaign_id: Some(id),
             status: None,
             offset: 0,

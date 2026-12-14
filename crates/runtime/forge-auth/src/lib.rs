@@ -86,7 +86,7 @@ pub use member::{
 #[cfg(feature = "web")]
 pub use middleware::{
     auth_session_optional, auth_session_required, session_credential_from_headers, AuthSession,
-    AuthSessionOptionalLayer, AuthSessionRequiredLayer,
+    AuthSessionOptionalLayer, AuthSessionRequiredLayer, ADMIN_TENANT_HEADER,
 };
 
 #[cfg(feature = "postgres")]

@@ -16,6 +16,9 @@ export type {
 } from "@/core/menu/model";
 export type { MenuItem, NavNode } from "@/core/menu/runtime";
 
+/** Host `FORGE_TENANT_MODE` as projected on `/auth/me`. */
+export type TenantMode = "off" | "required";
+
 /** `GET /auth/me` plus session-derived fields. */
 export type Identity = {
   id?: string;
@@ -24,6 +27,8 @@ export type Identity = {
   permissions?: string[];
   perm_version?: number;
   attrs?: Record<string, string>;
+  /** Deployment tenancy flag from the host (not a user attribute). */
+  tenant_mode?: TenantMode;
   allowed_entries?: string[];
   locale?: string;
   role_ids?: string[];

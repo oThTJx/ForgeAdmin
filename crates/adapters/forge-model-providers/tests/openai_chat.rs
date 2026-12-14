@@ -189,6 +189,119 @@ async fn maps_tool_calls_and_usage() {
 }
 
 #[tokio::test]
+async fn route_param_overrides_beat_deployment_defaults() {
+    let app = Router::new().route(
+        "/chat/completions",
+        post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["temperature"], 0.3);
+            assert_eq!(body["max_tokens"], 512);
+            assert_eq!(body["top_p"], 0.8);
+            assert_eq!(body["reasoning_effort"], "low");
+            assert!(body.get("enable_thinking").is_none());
+            Json(json!({
+                "id": "chatcmpl-params",
+                "choices": [{
+                    "finish_reason": "stop",
+                    "message": { "role": "assistant", "content": "ok" }
+                }],
+                "usage": { "prompt_tokens": 1, "completion_tokens": 1 }
+            }))
+        }),
+    );
+    let (addr, _handle) = spawn(app).await;
+    let adapter = OpenAiChatAdapter::new(GuardedHttpClient::with_test_policy().unwrap());
+    let (connection, mut deployment, credential) = deployment(&format!("http://{addr}"));
+    deployment.default_params = ParameterOverrides {
+        temperature: Some(0.1),
+        max_output_tokens: Some(128),
+        top_p: Some(0.5),
+        reasoning: Some(json!({"enabled": false})),
+        ..Default::default()
+    };
+    let route_params = ParameterOverrides {
+        temperature: Some(0.3),
+        max_output_tokens: Some(512),
+        top_p: Some(0.8),
+        reasoning: Some(json!({"enabled": true, "effort": "low"})),
+        ..Default::default()
+    };
+    let request = ModelRequest::Chat(ChatRequest {
+        items: vec![ChatItem::Message {
+            role: MessageRole::User,
+            content: vec![ContentPart::Text { text: "hi".into() }],
+        }],
+        prompt: None,
+        tools: vec![],
+        params: Default::default(),
+        provider_options: Value::Null,
+        prompt_vars: Default::default(),
+    });
+    let outcome = adapter
+        .invoke(AdapterCall {
+            connection: &connection,
+            deployment: &deployment,
+            endpoint: &deployment.endpoint,
+            credential: &credential,
+            request: &request,
+            deadline: None,
+            params: &route_params,
+            meta: Default::default(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(outcome.finish_reason.as_deref(), Some("stop"));
+}
+
+#[tokio::test]
+async fn reasoning_disabled_omits_effort_fields() {
+    let app = Router::new().route(
+        "/chat/completions",
+        post(|Json(body): Json<Value>| async move {
+            assert!(body.get("reasoning_effort").is_none());
+            Json(json!({
+                "id": "chatcmpl-no-think",
+                "choices": [{
+                    "finish_reason": "stop",
+                    "message": { "role": "assistant", "content": "ok" }
+                }],
+                "usage": { "prompt_tokens": 1, "completion_tokens": 1 }
+            }))
+        }),
+    );
+    let (addr, _handle) = spawn(app).await;
+    let adapter = OpenAiChatAdapter::new(GuardedHttpClient::with_test_policy().unwrap());
+    let (connection, deployment, credential) = deployment(&format!("http://{addr}"));
+    let route_params = ParameterOverrides {
+        reasoning: Some(json!({"enabled": false})),
+        ..Default::default()
+    };
+    let request = ModelRequest::Chat(ChatRequest {
+        items: vec![ChatItem::Message {
+            role: MessageRole::User,
+            content: vec![ContentPart::Text { text: "hi".into() }],
+        }],
+        prompt: None,
+        tools: vec![],
+        params: Default::default(),
+        provider_options: Value::Null,
+        prompt_vars: Default::default(),
+    });
+    adapter
+        .invoke(AdapterCall {
+            connection: &connection,
+            deployment: &deployment,
+            endpoint: &deployment.endpoint,
+            credential: &credential,
+            request: &request,
+            deadline: None,
+            params: &route_params,
+            meta: Default::default(),
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn rejects_reserved_provider_option_overrides() {
     let adapter = OpenAiChatAdapter::new(GuardedHttpClient::with_test_policy().unwrap());
     let (connection, deployment, credential) = deployment("http://127.0.0.1:9");

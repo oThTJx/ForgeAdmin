@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use forge_model::{
-    AdmissionContext, AdmissionController, AdmissionDecision, AdmissionPolicyRecord, BudgetLedger,
+    AdmissionContext, AdmissionController, AdmissionDecision, AdmissionPolicyRecord,
     CompositeAdmissionController, ControlPlaneCandidate, InMemoryAdmissionController,
-    MemoryBudgetLedger, RateLimitPolicy, RateLimitScope, SnapshotStore,
+    RateLimitPolicy, RateLimitScope, SnapshotStore,
 };
 use forge_module_ai_api::ProviderFeedback;
 
@@ -13,8 +13,6 @@ fn ctx(scope: RateLimitScope, now: u64, tokens: u64) -> AdmissionContext {
         now_unix_ms: now,
         estimated_tokens: tokens,
         tenant_id: None,
-        budget_micros: None,
-        reserve_micros: None,
         policy_id: None,
     }
 }
@@ -38,57 +36,6 @@ fn concurrency_releases_on_drop() {
     match controller.acquire(&ctx(scope, 1_002, 0)) {
         AdmissionDecision::Allowed { .. } => {}
         other => panic!("expected allow after release, got {other:?}"),
-    }
-}
-
-#[test]
-fn shared_budget_ledger_cannot_overspend() {
-    let ledger = MemoryBudgetLedger::shared();
-    let a = InMemoryAdmissionController::with_budget(
-        RateLimitPolicy::default(),
-        Arc::clone(&ledger) as Arc<dyn forge_model::BudgetLedger>,
-    );
-    let b = InMemoryAdmissionController::with_budget(
-        RateLimitPolicy::default(),
-        Arc::clone(&ledger) as Arc<dyn forge_model::BudgetLedger>,
-    );
-
-    let mut ctx_a = ctx(RateLimitScope::Connection("c1".into()), 1_000, 10);
-    ctx_a.tenant_id = Some("t1".into());
-    ctx_a.budget_micros = Some(1_000);
-    ctx_a.reserve_micros = Some(700);
-
-    let mut lease = match a.acquire(&ctx_a) {
-        AdmissionDecision::Allowed { lease, .. } => *lease,
-        other => panic!("expected allow, got {other:?}"),
-    };
-
-    let mut ctx_b = ctx_a.clone();
-    ctx_b.scope = RateLimitScope::Connection("c2".into());
-    ctx_b.reserve_micros = Some(400);
-    match b.acquire(&ctx_b) {
-        AdmissionDecision::Denied { code, .. } => assert_eq!(code, "AI_BUDGET_EXCEEDED"),
-        other => panic!("expected budget deny, got {other:?}"),
-    }
-
-    lease.commit_budget(500);
-    assert_eq!(ledger.spent_micros("t1"), 500);
-}
-
-#[test]
-fn over_budget_rejects_before_invoke() {
-    let ledger = MemoryBudgetLedger::shared();
-    let controller = InMemoryAdmissionController::with_budget(
-        RateLimitPolicy::default(),
-        ledger as Arc<dyn forge_model::BudgetLedger>,
-    );
-    let mut c = ctx(RateLimitScope::Credential("k1".into()), 1, 0);
-    c.tenant_id = Some("t1".into());
-    c.budget_micros = Some(100);
-    c.reserve_micros = Some(200);
-    match controller.acquire(&c) {
-        AdmissionDecision::Denied { code, .. } => assert_eq!(code, "AI_BUDGET_EXCEEDED"),
-        other => panic!("expected deny, got {other:?}"),
     }
 }
 

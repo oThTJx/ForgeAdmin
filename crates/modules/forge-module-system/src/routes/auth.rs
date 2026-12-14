@@ -124,6 +124,7 @@ pub(super) async fn captcha_verify(
 pub(super) async fn login(
     State(auth): State<SharedAuth>,
     State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
     State(captchas): State<SharedCaptchas>,
     State(mfa): State<SharedLoginMfa>,
     State(cookie): State<SecureSessionCookie>,
@@ -171,6 +172,35 @@ pub(super) async fn login(
         .await
     {
         Ok(session) => {
+            let account = users
+                .find_by_id(&session.user_id)
+                .await
+                .map_err(WebError::from)?;
+            let Some(account) = account else {
+                let _ = auth.logout(&session.session_id).await;
+                record_domain_failure(DOMAIN_LOGIN);
+                return Err(WebError::Forbidden("account_missing".into()));
+            };
+            let platform_admin = forge_kernel::core::permissions_grant(
+                account.permissions.iter().map(String::as_str),
+                "*",
+            );
+            if !platform_admin {
+                if let Some(tenant) = account.attrs.get(forge_kernel::core::TENANT_ATTR) {
+                    if catalog
+                        .get_tenant(tenant.to_string())
+                        .await
+                        .map_err(WebError::Internal)?
+                        .is_some_and(|record| {
+                            record.status == crate::catalog::TenantStatus::Disabled
+                        })
+                    {
+                        let _ = auth.logout(&session.session_id).await;
+                        record_domain_failure(DOMAIN_LOGIN);
+                        return Err(WebError::Forbidden("tenant_disabled".into()));
+                    }
+                }
+            }
             let totp_on = mfa
                 .totp
                 .is_enabled(&session.user_id)
@@ -270,12 +300,24 @@ pub(super) async fn login(
 pub(super) async fn me(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     let extra = catalog
         .get_user_extra(user.user.id.clone())
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(public_user(&user.user, &extra)))
+    let mut body = public_user(&user.user, &extra);
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert(
+            "tenant_mode".into(),
+            json!(if tenant_scope.required {
+                "required"
+            } else {
+                "off"
+            }),
+        );
+    }
+    Ok(Json(body))
 }
 
 pub(super) async fn logout(
@@ -467,6 +509,7 @@ mod login_mfa_gate_tests {
         let resp = login(
             State(shared_auth(auth)),
             State(catalog),
+            State(users.clone() as super::SharedUsers),
             State(captchas),
             State(mfa),
             State(SecureSessionCookie(false)),

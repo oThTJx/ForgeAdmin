@@ -21,6 +21,7 @@ use forge_module_system::{
 use forge_module_system_api::SharedLoginMfa;
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
 use forge_web_axum::RouteCatalog;
+use http::Method;
 use std::sync::Arc;
 
 /// Inputs required to close [`SystemState`] and Admin SharedAdmin mounts.
@@ -186,6 +187,34 @@ pub fn mount_product_routes(
 
     let crud = crud.with_state(admin.clone());
     protected = protected.merge(crud);
+
+    let mut admin_catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/audit")
+        .route(Method::GET, "/admin/audit/export")
+        .route(Method::GET, "/admin/meta")
+        .route(Method::GET, "/admin/meta/resources")
+        .route(Method::GET, "/admin/meta/resources/{id}")
+        .route(Method::GET, "/admin/saved-views")
+        .route(Method::POST, "/admin/saved-views")
+        .route(Method::PATCH, "/admin/saved-views/{id}")
+        .route(Method::DELETE, "/admin/saved-views/{id}");
+    for spec in &input.resources {
+        let prefix = spec.admin_route_prefix();
+        admin_catalog = admin_catalog
+            .route(Method::GET, &prefix)
+            .route(Method::POST, &prefix)
+            .route(Method::GET, format!("{prefix}/{{id}}"))
+            .route(Method::PUT, format!("{prefix}/{{id}}"))
+            .route(Method::PATCH, format!("{prefix}/{{id}}"))
+            .route(Method::DELETE, format!("{prefix}/{{id}}"))
+            .route(Method::GET, format!("{prefix}/export.xlsx"))
+            .route(Method::POST, format!("{prefix}/import"))
+            .route(Method::GET, format!("{prefix}/recycle"))
+            .route(Method::POST, format!("{prefix}/recycle/{{id}}/restore"))
+            .route(Method::DELETE, format!("{prefix}/recycle/{{id}}"))
+            .route(Method::POST, format!("{prefix}/batch-delete"));
+    }
+    protected_catalog.merge(admin_catalog);
 
     let saved = mount_saved_views::<PermissionPolicy>().with_state(SavedViewsState {
         admin,

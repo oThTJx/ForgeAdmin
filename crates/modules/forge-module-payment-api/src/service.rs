@@ -173,6 +173,13 @@ pub trait PaymentOperatorService: Send + Sync {
         input: CreateRefundInput,
     ) -> PaymentFuture<'a, OperatorRefundOutcome>;
 
+    /// Compensate a verified capture that arrived after the attempt expired.
+    fn refund_late_capture<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        input: CreateRefundInput,
+    ) -> PaymentFuture<'a, OperatorRefundOutcome>;
+
     fn refund_detail<'a>(
         &'a self,
         tenant_id: &'a str,

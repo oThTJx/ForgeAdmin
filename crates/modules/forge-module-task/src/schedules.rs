@@ -245,6 +245,7 @@ mod tests {
             next_fire_at_unix: None,
             last_fire_at_unix: None,
             last_error: None,
+            enqueued_by: None,
         }
     }
 

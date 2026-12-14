@@ -15,10 +15,11 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::common::{
-    apply_default_extra, apply_reasoning, apply_temperature_top_p_seed, arguments_to_string,
-    bearer_auth, build_chat_output, endpoint_path, expect_chat, header_request_id,
-    merge_namespaced_options, parse_usage, read_error_json, resolved_max_output_tokens, role_str,
-    sse_json_stream, AccumToolCall, SsePayload, StreamAccumulator,
+    apply_default_extra, apply_reasoning_openai, apply_reasoning_qwen,
+    apply_temperature_top_p_seed, arguments_to_string, bearer_auth, build_chat_output,
+    endpoint_path, expect_chat, header_request_id, merge_namespaced_options, parse_usage,
+    read_error_json, resolved_max_output_tokens, role_str, sse_json_stream, AccumToolCall,
+    SsePayload, StreamAccumulator,
 };
 use crate::http::{map_provider_http_error, normalize_rate_limit_headers, GuardedHttpClient};
 
@@ -267,7 +268,12 @@ fn build_chat_body(
     if let Some(v) = resolved_max_output_tokens(chat, call) {
         obj.insert("max_tokens".into(), json!(v));
     }
-    apply_reasoning(obj, chat);
+    match call.connection.preset_id.as_deref() {
+        Some("alibaba_bailian" | "alibaba_bailian_intl") => {
+            apply_reasoning_qwen(obj, chat, call);
+        }
+        _ => apply_reasoning_openai(obj, chat, Some(call)),
+    }
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
     apply_tools(&mut body, &chat.tools);
     apply_response_schema(&mut body, chat)?;

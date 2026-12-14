@@ -12,7 +12,7 @@ pub use store::{
 pub use tool_ledger::{ToolExecutionLedger, ToolExecutionRecord, ToolExecutionStatus};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -225,10 +225,28 @@ impl AgentRunState {
             system: self.system.clone(),
             messages: self.messages.clone(),
             tools: self.tools.clone(),
-            metadata: json!({}),
+            metadata: self.model_call_metadata(),
         };
         self.pending_model_call = Some(request);
         self.status = AgentRunStatus::AwaitingModel;
+    }
+
+    /// Scalar execution context copied into the next model call.
+    pub fn model_call_metadata(&self) -> Value {
+        let mut out = serde_json::Map::new();
+        for key in [
+            "tenant_id",
+            "actor_id",
+            "deadline_unix_ms",
+            "request_id",
+            "trace_id",
+            "idempotency_key",
+        ] {
+            if let Some(value) = self.metadata.get(key) {
+                out.insert(key.to_string(), value.clone());
+            }
+        }
+        Value::Object(out)
     }
 
     pub fn pending_approval_calls(&self) -> Vec<PendingToolCall> {

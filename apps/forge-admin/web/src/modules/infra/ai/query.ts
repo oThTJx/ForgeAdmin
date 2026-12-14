@@ -32,13 +32,17 @@ export function invalidateAiModels(
 
 export function invalidateAiRoutes(
   client: QueryClient,
-  filter: { owner?: string; tenant_id?: string } = {},
+  filter: { tenant_id?: string } = {},
 ) {
   return client.invalidateQueries({ queryKey: adminQueryKeys.ai.routes(filter) });
 }
 
 export function invalidateAiBudgetPolicies(client: QueryClient) {
-  return client.invalidateQueries({ queryKey: adminQueryKeys.ai.budgetPolicies() });
+  return Promise.all([
+    client.invalidateQueries({ queryKey: adminQueryKeys.ai.budgetPolicies() }),
+    client.invalidateQueries({ queryKey: adminQueryKeys.ai.budgetStatus() }),
+    client.invalidateQueries({ queryKey: adminQueryKeys.ai.budgetAlerts() }),
+  ]);
 }
 
 export function invalidateAiPrompts(client: QueryClient, key?: string) {

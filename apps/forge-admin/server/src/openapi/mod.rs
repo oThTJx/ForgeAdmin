@@ -14,8 +14,9 @@ pub use common::record_schema_from_spec;
 #[cfg(feature = "member")]
 pub use ops::document_member_routes;
 pub use ops::{
-    document_ai_admin_routes, document_host_ops, document_integrations_routes,
-    document_messaging_routes, document_storage_routes, document_task_routes,
+    document_ai_admin_routes, document_cms_routes, document_distribution_routes, document_host_ops,
+    document_integrations_routes, document_mall_routes, document_messaging_routes,
+    document_storage_routes, document_task_routes,
 };
 
 #[cfg(test)]
@@ -59,6 +60,9 @@ mod tests {
         }
         docs = document_task_routes(docs);
         docs = document_storage_routes(docs);
+        docs = document_mall_routes(docs);
+        docs = document_cms_routes(docs);
+        docs = document_distribution_routes(docs);
         docs
     }
 

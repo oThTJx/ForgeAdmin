@@ -9,7 +9,7 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 │ Modules: crates/modules/forge-module-* (see modules.toml)            │
 │   core: system,task,storage,messaging,integrations,payment            │
 │   samples: orders,crm · C-end: member                                │
-│   ecosystem proofs: distribution,mall,affiliate · profiles: health,  │
+│   commerce,cms,distribution,affiliate · profiles: health,  │
 │   worker · optional: case-analysis                                   │
 │ Compose: crates/compose/forge-compose (resolve + seam preflight)       │
 ├──────────────┬──────────────┬──────────────────┬─────────────────────┤

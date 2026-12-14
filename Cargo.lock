@@ -1579,6 +1579,7 @@ dependencies = [
  "forge-module-ai-api",
  "forge-module-assistant",
  "forge-module-case-analysis",
+ "forge-module-cms",
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",
@@ -1768,6 +1769,17 @@ dependencies = [
  "futures-util",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "forge-budget"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tracing",
 ]
 
 [[package]]
@@ -1993,6 +2005,7 @@ dependencies = [
 name = "forge-model"
 version = "0.1.0"
 dependencies = [
+ "forge-budget",
  "forge-compose",
  "forge-kernel",
  "forge-module-ai-api",
@@ -2004,6 +2017,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "tracing",
  "url",
  "uuid",
 ]
@@ -2049,10 +2063,12 @@ dependencies = [
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
+ "forge-budget",
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
  "forge-model",
+ "forge-model-providers",
  "forge-module-ai-api",
  "forge-secret",
  "forge-web-axum",
@@ -2121,6 +2137,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-cms"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "forge-admin-runtime",
+ "forge-assembly",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-web-axum",
+ "http",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "forge-module-crm"
 version = "0.1.0"
 dependencies = [
@@ -2139,17 +2178,25 @@ dependencies = [
 name = "forge-module-distribution"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "forge-admin-runtime",
  "forge-analytics",
  "forge-assembly",
+ "forge-auth",
  "forge-compose",
  "forge-contracts",
  "forge-data",
+ "forge-data-postgres",
  "forge-kernel",
  "forge-module-distribution-api",
+ "forge-web-axum",
+ "http",
+ "serde",
  "serde_json",
+ "sqlx",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -2157,6 +2204,7 @@ dependencies = [
 name = "forge-module-distribution-api"
 version = "0.2.0"
 dependencies = [
+ "async-trait",
  "forge-kernel",
  "serde",
  "thiserror",
@@ -2211,17 +2259,26 @@ dependencies = [
 name = "forge-module-mall"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "forge-admin-runtime",
  "forge-analytics",
  "forge-assembly",
+ "forge-auth",
  "forge-contracts",
- "forge-data",
+ "forge-data-postgres",
  "forge-kernel",
- "forge-module-distribution",
  "forge-module-distribution-api",
+ "forge-module-payment-api",
+ "forge-web-axum",
+ "http",
+ "serde",
  "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

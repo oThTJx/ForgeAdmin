@@ -13,7 +13,10 @@ use crate::catalog::{
 use crate::menu_tree::{authorized_menu_tree, build_menu_tree};
 use crate::menu_validate::{validate_menu, validate_menu_delete};
 use crate::role_model::{validate_role_grants, DataScope, RoleStatus};
-use crate::tenant::{actor_tenant, require_platform_admin, tenant_visible, SharedTenantScope};
+use crate::tenant::{
+    access_filter, access_visible, actor_access, require_platform_admin, resolve_write_tenant,
+    SharedTenantScope,
+};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
@@ -443,14 +446,15 @@ pub(super) async fn list_depts(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.access")?;
-    let tenant = actor_tenant(&user, &scope)?;
-    // Filter **before** paging so `total` describes the actor's tenant.
+    let access = actor_access(&user, &scope)?;
+    let tenant_filter = access_filter(access.as_ref());
+    // Filter **before** paging so `total` describes the visible tenants.
     let depts: Vec<DeptRecord> = catalog
         .list_depts()
         .await
         .map_err(WebError::Internal)?
         .into_iter()
-        .filter(|d| tenant.is_none() || d.tenant_id.as_deref() == tenant.as_deref())
+        .filter(|d| tenant_filter.is_none() || d.tenant_id.as_deref() == tenant_filter)
         .collect();
     let (data, total) = page_records(depts, &params)?;
     Ok(Json(json!({ "data": data, "total": total })))
@@ -465,7 +469,7 @@ pub(super) async fn save_dept(
     Json(mut dept): Json<DeptRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.update")?;
-    let tenant = actor_tenant(&user, &scope)?;
+    let access = actor_access(&user, &scope)?;
     if dept.id.is_empty() {
         dept.id = Uuid::new_v4().to_string();
     }
@@ -476,20 +480,47 @@ pub(super) async fn save_dept(
     // A department of another tenant is not addressable: report it as missing so
     // the caller cannot overwrite (or probe) it.
     if let Some(existing) = &before {
-        if !tenant_visible(&scope, tenant.as_deref(), existing.tenant_id.as_deref()) {
+        if !access_visible(access.as_ref(), existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
     }
-    // The owning tenant is server-owned: stamped from the actor, never from the
-    // payload (which could otherwise move a department between tenants). In off
-    // mode the tenant is not managed at all, so an existing stamp survives an
-    // ordinary edit (a mode flip must not silently orphan departments).
-    dept.tenant_id = match &tenant {
-        Some(tenant) => Some(tenant.clone()),
-        None => before
-            .as_ref()
-            .and_then(|existing| existing.tenant_id.clone()),
+    let requested_tenant = dept
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| before.as_ref().and_then(|row| row.tenant_id.clone()));
+    let target_tenant = if scope.required {
+        resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
+    } else {
+        before.as_ref().and_then(|row| row.tenant_id.clone())
     };
+    if let (Some(existing), Some(target)) = (
+        before.as_ref().and_then(|row| row.tenant_id.as_deref()),
+        target_tenant.as_deref(),
+    ) {
+        if existing != target {
+            return Err(WebError::BadRequest("dept.tenant_immutable".into()));
+        }
+    }
+    if let Some(tenant) = &target_tenant {
+        match catalog
+            .get_tenant(tenant.clone())
+            .await
+            .map_err(WebError::Internal)?
+        {
+            Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+                return Err(WebError::Forbidden("tenant_disabled".into()));
+            }
+            Some(_) => {}
+            None => catalog
+                .ensure_tenant(tenant.clone())
+                .await
+                .map_err(WebError::Internal)?,
+        }
+    }
+    dept.tenant_id = target_tenant;
     // Only a *changed* parent link is validated — the same rule as a user's
     // `dept_id`: a form re-sends the stored value on every edit, so a stored
     // parent (a row predating required mode) would otherwise freeze
@@ -503,7 +534,13 @@ pub(super) async fn save_dept(
             == next_parent.as_deref()
     });
     if !parent_unchanged {
-        validate_dept_parent(&scope, tenant.as_deref(), &*catalog, next_parent.as_deref()).await?;
+        validate_dept_parent(
+            &scope,
+            dept.tenant_id.as_deref(),
+            &*catalog,
+            next_parent.as_deref(),
+        )
+        .await?;
     }
     dept.parent_id = next_parent;
     catalog
@@ -534,7 +571,7 @@ pub(super) async fn delete_dept(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.delete")?;
-    let tenant = actor_tenant(&user, &scope)?;
+    let access = actor_access(&user, &scope)?;
     let before = catalog
         .get_dept(id.clone())
         .await
@@ -542,7 +579,7 @@ pub(super) async fn delete_dept(
     let Some(before) = before else {
         return Err(WebError::NotFound);
     };
-    if !tenant_visible(&scope, tenant.as_deref(), before.tenant_id.as_deref()) {
+    if !access_visible(access.as_ref(), before.tenant_id.as_deref()) {
         return Err(WebError::NotFound);
     }
     // Capture the roles whose custom scope names this department: the delete
@@ -595,7 +632,7 @@ async fn validate_dept_parent(
         .await
         .map_err(WebError::Internal)?;
     match parent {
-        Some(parent) if tenant_visible(scope, tenant, parent.tenant_id.as_deref()) => Ok(()),
+        Some(parent) if !scope.required || parent.tenant_id.as_deref() == tenant => Ok(()),
         _ => Err(WebError::BadRequest(DEPT_PARENT_INVALID.into())),
     }
 }
@@ -2211,10 +2248,10 @@ mod role_route_tests {
         assert_eq!(out.0["total"], json!(3));
     }
 
-    /// The tenant is server-owned: it is stamped from the actor, whatever the
-    /// payload claims.
+    /// The tenant is server-owned: it is stamped from the actor, and a foreign
+    /// payload tenant is an isolation attempt.
     #[tokio::test]
-    async fn required_mode_save_dept_stamps_the_actor_tenant() {
+    async fn required_mode_save_dept_stamps_or_rejects_the_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let out = save_dept(
             tenant_actor("ops", &["system.dept.update"], "a"),
@@ -2222,13 +2259,25 @@ mod role_route_tests {
             State(users()),
             State(required_scope()),
             State(audit()),
-            Json(dept("d-new", Some("b"))),
+            Json(dept("d-new", None)),
         )
         .await
         .unwrap();
         assert_eq!(out.0["data"]["tenant_id"], json!("a"));
         let stored = catalog.get_dept("d-new".into()).await.unwrap().unwrap();
         assert_eq!(stored.tenant_id.as_deref(), Some("a"));
+
+        let err = save_dept(
+            tenant_actor("ops", &["system.dept.update"], "a"),
+            State(catalog.clone()),
+            State(users()),
+            State(required_scope()),
+            State(audit()),
+            Json(dept("d-other", Some("b"))),
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:?}").contains("tenant_mismatch"), "{err:?}");
     }
 
     /// The parent link is what the subtree (and every holder's data scope) is

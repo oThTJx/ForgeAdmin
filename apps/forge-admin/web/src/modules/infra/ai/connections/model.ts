@@ -7,7 +7,7 @@ export type ConnectionFormValues = {
   enabled: boolean;
 };
 
-export type ConnectionSave = ConnectionFormValues & { id: string };
+export type ConnectionSave = ConnectionFormValues & { id: string; version?: number };
 
 export type PolicyFormValues = Pick<
   AiRateLimitPolicy,
@@ -19,6 +19,12 @@ export type ProbeState = {
   reason?: string;
 };
 
+/** Connection-scoped policy (provider / account style global limit). */
 export function admissionPolicyId(connectionId: string): string {
   return `${connectionId}_rate`;
+}
+
+/** Deployment-scoped policy (per-model limit, Bailian-style). */
+export function deploymentAdmissionPolicyId(deploymentId: string): string {
+  return `deploy:${deploymentId}_rate`;
 }

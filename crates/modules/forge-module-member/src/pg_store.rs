@@ -27,6 +27,7 @@ fn unix_now() -> i64 {
 fn map_member(r: &sqlx::postgres::PgRow) -> Member {
     Member {
         id: r.get("id"),
+        tenant_id: r.get("tenant_id"),
         email: r.get("email"),
         mobile: r.get("mobile"),
         nickname: r.get("nickname"),
@@ -37,8 +38,7 @@ fn map_member(r: &sqlx::postgres::PgRow) -> Member {
     }
 }
 
-const MEMBER_COLS: &str =
-    "id, email, mobile, nickname, avatar, status, test_only, last_login_at::text AS last_login_at";
+const MEMBER_COLS: &str = "id, tenant_id, email, mobile, nickname, avatar, status, test_only, last_login_at::text AS last_login_at";
 
 pub struct PgMemberStore {
     db: PgDatabase,
@@ -63,32 +63,47 @@ impl MemberStore for PgMemberStore {
         Ok(row.as_ref().map(map_member))
     }
 
-    async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String> {
+    async fn find_by_mobile(
+        &self,
+        mobile: &str,
+        tenant_id: &str,
+    ) -> Result<Option<Member>, String> {
+        let tenant_id = crate::store::require_member_tenant(tenant_id)?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1"
+            "SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1 AND tenant_id = $2"
         )))
         .bind(mobile)
+        .bind(tenant_id)
         .fetch_optional(self.db.pool())
         .await
         .map_err(|e| e.to_string())?;
         Ok(row.as_ref().map(map_member))
     }
 
-    async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String> {
+    async fn find_by_identity(
+        &self,
+        identity: &MemberIdentity,
+        tenant_id: &str,
+    ) -> Result<Option<Member>, String> {
+        let tenant_id = crate::store::require_member_tenant(tenant_id)?;
         let row = match identity {
             MemberIdentity::Email(email) => {
                 let query = format!(
-                    "SELECT {MEMBER_COLS} FROM forge_members WHERE lower(email) = lower($1)"
+                    "SELECT {MEMBER_COLS} FROM forge_members WHERE lower(email) = lower($1) AND tenant_id = $2"
                 );
                 sqlx::query(sqlx::AssertSqlSafe(query))
                     .bind(email)
+                    .bind(&tenant_id)
                     .fetch_optional(self.db.pool())
                     .await
             }
             MemberIdentity::Mobile(mobile) => {
-                let query = format!("SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1");
+                let query = format!(
+                    "SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1 AND tenant_id = $2"
+                );
                 sqlx::query(sqlx::AssertSqlSafe(query))
                     .bind(mobile)
+                    .bind(&tenant_id)
                     .fetch_optional(self.db.pool())
                     .await
             }
@@ -99,7 +114,7 @@ impl MemberStore for PgMemberStore {
 
     async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String> {
         let row = sqlx::query(
-            r#"SELECT m.id, m.email, m.mobile, m.nickname, m.avatar, m.status, m.test_only,
+            r#"SELECT m.id, m.tenant_id, m.email, m.mobile, m.nickname, m.avatar, m.status, m.test_only,
                       m.last_login_at::text AS last_login_at
                FROM forge_members m
                JOIN forge_member_social_binds b ON b.member_id = m.id
@@ -135,7 +150,7 @@ impl MemberStore for PgMemberStore {
 
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String> {
         let row = sqlx::query(
-            r#"SELECT m.id, m.email, m.mobile, m.nickname, m.avatar, m.status, m.test_only,
+            r#"SELECT m.id, m.tenant_id, m.email, m.mobile, m.nickname, m.avatar, m.status, m.test_only,
                       m.last_login_at::text AS last_login_at
                FROM forge_members m
                JOIN forge_member_social_binds b ON b.member_id = m.id
@@ -153,9 +168,11 @@ impl MemberStore for PgMemberStore {
         &self,
         identity: Option<MemberIdentity>,
         nickname: &str,
+        tenant_id: &str,
     ) -> Result<Member, String> {
+        let tenant_id = crate::store::require_member_tenant(tenant_id)?;
         if let Some(identity) = identity.as_ref() {
-            if self.find_by_identity(identity).await?.is_some() {
+            if self.find_by_identity(identity, &tenant_id).await?.is_some() {
                 return Err("identity already bound".into());
             }
         }
@@ -169,10 +186,11 @@ impl MemberStore for PgMemberStore {
         };
         let id = Uuid::new_v4().to_string();
         sqlx::query(
-            r#"INSERT INTO forge_members (id, email, mobile, nickname, status)
-               VALUES ($1, $2, $3, $4, 'active')"#,
+            r#"INSERT INTO forge_members (id, tenant_id, email, mobile, nickname, status)
+               VALUES ($1, $2, $3, $4, $5, 'active')"#,
         )
         .bind(&id)
+        .bind(&tenant_id)
         .bind(email)
         .bind(mobile)
         .bind(nickname)
@@ -181,6 +199,7 @@ impl MemberStore for PgMemberStore {
         .map_err(|e| e.to_string())?;
         Ok(Member {
             id,
+            tenant_id,
             email: email.map(str::to_string),
             mobile: mobile.map(str::to_string),
             nickname: nickname.to_string(),
@@ -227,7 +246,12 @@ impl MemberStore for PgMemberStore {
         member_id: &str,
         identity: &MemberIdentity,
     ) -> Result<Member, String> {
-        if let Some(existing) = self.find_by_identity(identity).await? {
+        let tenant_id = self
+            .get(member_id)
+            .await?
+            .ok_or_else(|| "member not found".to_string())?
+            .tenant_id;
+        if let Some(existing) = self.find_by_identity(identity, &tenant_id).await? {
             if existing.id != member_id {
                 return Err("identity already bound".into());
             }
@@ -266,13 +290,16 @@ impl MemberStore for PgMemberStore {
         limit: u64,
         q: Option<&str>,
         status: Option<&str>,
+        tenant_id: Option<&str>,
     ) -> Result<(Vec<Member>, u64), String> {
         let q = q.map(str::trim).filter(|s| !s.is_empty());
         let status = status.map(str::trim).filter(|s| !s.is_empty());
+        let tenant_id = tenant_id.map(str::trim).filter(|s| !s.is_empty());
         let like = q.map(|value| format!("%{value}%"));
         let total: i64 = sqlx::query_scalar(
             r#"SELECT COUNT(*) FROM forge_members
                WHERE ($1::text IS NULL OR status = $1)
+                 AND ($3::text IS NULL OR tenant_id = $3)
                  AND (
                    $2::text IS NULL
                    OR id ILIKE $2
@@ -283,6 +310,7 @@ impl MemberStore for PgMemberStore {
         )
         .bind(status)
         .bind(like.as_deref())
+        .bind(tenant_id)
         .fetch_one(self.db.pool())
         .await
         .map_err(|e| e.to_string())?;
@@ -290,6 +318,7 @@ impl MemberStore for PgMemberStore {
             r#"SELECT {MEMBER_COLS}
                FROM forge_members
                WHERE ($1::text IS NULL OR status = $1)
+                 AND ($3::text IS NULL OR tenant_id = $3)
                  AND (
                    $2::text IS NULL
                    OR id ILIKE $2
@@ -298,10 +327,11 @@ impl MemberStore for PgMemberStore {
                    OR nickname ILIKE $2
                  )
                ORDER BY created_at DESC
-               OFFSET $3 LIMIT $4"#
+               OFFSET $4 LIMIT $5"#
         )))
         .bind(status)
         .bind(like.as_deref())
+        .bind(tenant_id)
         .bind(start as i64)
         .bind(limit as i64)
         .fetch_all(self.db.pool())

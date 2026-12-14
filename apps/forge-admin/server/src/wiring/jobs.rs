@@ -50,6 +50,7 @@ async fn ensure_schedule(
             next_fire_at_unix: None,
             last_fire_at_unix: None,
             last_error: None,
+            enqueued_by: None,
         })
         .await;
 }
@@ -90,6 +91,10 @@ pub async fn build(
         }
     }
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
+    schedule_store
+        .ensure_schema()
+        .await
+        .map_err(|error| format!("schedule schema: {error}"))?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())

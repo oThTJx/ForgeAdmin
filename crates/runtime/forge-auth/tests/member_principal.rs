@@ -55,6 +55,7 @@ async fn missing_bearer_returns_401_empty_body() {
     let router = app(Arc::new(FixedResolver {
         principal: MemberPrincipal {
             member_id: "m1".into(),
+            tenant_id: "default".into(),
             test_only: false,
         },
     }));
@@ -79,6 +80,7 @@ async fn forge_session_cookie_is_not_accepted_on_member_routes() {
     let router = app(Arc::new(FixedResolver {
         principal: MemberPrincipal {
             member_id: "m1".into(),
+            tenant_id: "default".into(),
             test_only: false,
         },
     }));
@@ -100,6 +102,7 @@ async fn valid_token_injects_principal_with_test_only() {
     let router = app(Arc::new(FixedResolver {
         principal: MemberPrincipal {
             member_id: "m42".into(),
+            tenant_id: "acme".into(),
             test_only: true,
         },
     }));

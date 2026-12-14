@@ -87,7 +87,7 @@ fn summarize_one(
         .iter()
         .map(|target| {
             let deployment = snapshot.deployments.get(&target.deployment_id);
-            let excluded_reason = exclude_reason(definition, target.enabled, deployment.as_deref());
+            let excluded_reason = exclude_reason(definition, target.enabled, deployment);
             EffectiveConfiguredTarget {
                 deployment_id: target.deployment_id.clone(),
                 target_enabled: target.enabled,
@@ -276,7 +276,7 @@ mod tests {
         candidate.deployments.insert("d_block".into(), blocked_dep);
         candidate.routes.insert_global(RouteDefinition {
             key: RouteKey::parse("demo.ready").unwrap(),
-            owner: "platform".into(),
+            display_name: "demo.ready".into(),
             operation: OperationKind::Chat,
             targets: vec![RouteTarget {
                 deployment_id: "d_ok".into(),
@@ -293,7 +293,7 @@ mod tests {
         });
         candidate.routes.insert_global(RouteDefinition {
             key: RouteKey::parse("demo.blocked").unwrap(),
-            owner: "platform".into(),
+            display_name: "demo.blocked".into(),
             operation: OperationKind::Chat,
             targets: vec![RouteTarget {
                 deployment_id: "d_block".into(),

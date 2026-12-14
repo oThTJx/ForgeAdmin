@@ -31,6 +31,7 @@ mod monitor;
 mod security;
 mod state;
 mod system;
+mod tenants;
 mod users;
 
 pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
@@ -101,6 +102,7 @@ pub(super) fn public_user(u: &UserAccount, extra: &UserProfileExtra) -> Value {
         "status": match u.status { UserStatus::Active => "active", UserStatus::Disabled => "disabled" },
         "permissions": u.permissions,
         "perm_version": u.perm_version,
+        "tenant": u.attrs.get(forge_kernel::core::TENANT_ATTR),
         "attrs": u.attrs.iter().map(|(k,v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_,_>>(),
         "allowed_entries": u.allowed_entries,
         "locale": u.locale,
@@ -161,6 +163,10 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::GET, "/admin/dashboard")
         .route(Method::GET, "/admin/system/monitor")
         .route(Method::GET, "/admin/security/status")
+        .route(Method::GET, "/admin/tenants")
+        .route(Method::POST, "/admin/tenants")
+        .route(Method::PUT, "/admin/tenants/{id}")
+        .route(Method::DELETE, "/admin/tenants/{id}")
         .route(Method::GET, "/admin/users")
         .route(Method::POST, "/admin/users")
         .route(Method::PUT, "/admin/users/{id}")
@@ -240,6 +246,14 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/dashboard", get(monitor::dashboard))
         .route("/admin/system/monitor", get(monitor::system_monitor))
         .route("/admin/security/status", get(security::security_status))
+        .route(
+            "/admin/tenants",
+            get(tenants::list_tenants).post(tenants::create_tenant),
+        )
+        .route(
+            "/admin/tenants/{id}",
+            put(tenants::update_tenant).delete(tenants::delete_tenant),
+        )
         .route(
             "/admin/users",
             get(users::list_users).post(users::create_user),

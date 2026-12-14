@@ -7,7 +7,8 @@ use forge_data::{
     FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
 };
 use forge_kernel::core::{
-    AttrMap, AuthorizationDecision, EntryId, FieldMask, Identity, PolicyObligation, RowConstraint,
+    identity_tenant, identity_tenant_context, permissions_grant, AttrMap, AuthorizationDecision,
+    EntryId, FieldMask, Identity, PolicyObligation, RowConstraint, TENANT_ID_FIELD,
 };
 
 /// Actor credentials used by Admin policies (decoupled from forge-auth storage).
@@ -109,6 +110,21 @@ pub trait AdminPolicy: Send + Sync {
         None
     }
 
+    /// Resources explicitly exempt from the tenant AND-filter (single-tenant
+    /// surfaces). Exempt resources are neither filtered nor stamped.
+    fn tenant_exempt(&self, _resource_id: &str) -> bool {
+        false
+    }
+
+    /// Resource-aware tenant stamping column.
+    fn tenant_write_field_for(&self, resource_id: &str) -> Option<&str> {
+        if self.tenant_exempt(resource_id) {
+            None
+        } else {
+            self.tenant_write_field()
+        }
+    }
+
     /// Strip fields the principal may not see (ADR-013).
     ///
     /// An empty field list is fail-closed: an undeclared resource exposes no
@@ -164,9 +180,11 @@ pub struct PermissionPolicy {
     pub owner_field: String,
     /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
     pub allowed_entries: Option<Vec<String>>,
-    /// When set (e.g. `"tenant_id"`), every record scope is AND-ed with
-    /// identity attr `"tenant"` matching that column (fail closed if attr missing).
+    /// When set (typically [`TENANT_ID_FIELD`]), every record scope is AND-ed with
+    /// identity attr [`TENANT_ATTR`] matching that column (fail closed if attr missing).
     pub tenant_field: Option<String>,
+    /// Exact resource ids or trailing-`.` prefixes exempt from tenant scoping.
+    pub tenant_exempt: Vec<String>,
 }
 
 impl Default for PermissionPolicy {
@@ -183,6 +201,7 @@ impl PermissionPolicy {
             owner_field: "owner_id".into(),
             allowed_entries: None,
             tenant_field: None,
+            tenant_exempt: Vec::new(),
         }
     }
 
@@ -209,10 +228,31 @@ impl PermissionPolicy {
         self
     }
 
-    /// Enforce tenant column filter from identity attr `tenant` (AND with other scopes).
+    /// Enforce tenant column filter from identity attr [`TENANT_ATTR`] (AND with other scopes).
     pub fn enforce_tenant(mut self, field: impl Into<String>) -> Self {
         self.tenant_field = Some(field.into());
         self
+    }
+
+    /// Enforce the canonical [`TENANT_ID_FIELD`] column against [`TENANT_ATTR`].
+    pub fn enforce_tenant_id(self) -> Self {
+        self.enforce_tenant(TENANT_ID_FIELD)
+    }
+
+    /// Exempt single-tenant resources (exact id or trailing-`.` prefix).
+    pub fn tenant_unscoped(mut self, entries: impl IntoIterator<Item = String>) -> Self {
+        self.tenant_exempt = entries.into_iter().collect();
+        self
+    }
+
+    fn is_tenant_exempt(&self, resource_id: &str) -> bool {
+        self.tenant_exempt.iter().any(|entry| {
+            if entry.ends_with('.') {
+                resource_id.starts_with(entry.as_str())
+            } else {
+                resource_id == entry.as_str()
+            }
+        })
     }
 
     /// Global Entry allow-list for **every** resource under this policy.
@@ -255,14 +295,30 @@ impl PermissionPolicy {
         let Some(field) = &self.tenant_field else {
             return base;
         };
-        // Fail closed: tenant mode requires the resource to declare the tenant field.
-        // Missing field must not silently widen to unscoped data.
+        if self.is_tenant_exempt(&resource.id) {
+            return base;
+        }
+        let platform_admin =
+            permissions_grant(principal.permissions.iter().map(String::as_str), "*");
+        let effective = if platform_admin {
+            identity_tenant_context(&principal.identity)
+        } else {
+            identity_tenant(&principal.identity)
+        };
+        let Some(tid) = effective else {
+            // Platform operators without a selected tenant read across tenants;
+            // every other principal fails closed.
+            return if platform_admin {
+                base
+            } else {
+                RecordScope::None
+            };
+        };
+        // Fail closed: a selected tenant scope requires the resource to declare
+        // the tenant field. Missing field must not silently widen the scope.
         if !declared(resource, field) {
             return RecordScope::None;
         }
-        let Some(tid) = principal.identity.attrs.get("tenant") else {
-            return RecordScope::None;
-        };
         RecordScope::And(
             Box::new(base),
             Box::new(RecordScope::AttrBound {
@@ -424,6 +480,10 @@ impl AdminPolicy for PermissionPolicy {
 
     fn tenant_write_field(&self) -> Option<&str> {
         self.tenant_field.as_deref()
+    }
+
+    fn tenant_exempt(&self, resource_id: &str) -> bool {
+        self.is_tenant_exempt(resource_id)
     }
 }
 
@@ -783,4 +843,90 @@ pub fn project_list(
     rows.into_iter()
         .map(|r| policy.project_record(principal, resource, r))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AdminFieldSpec, AdminResourceSpec};
+    use forge_kernel::core::{AttrMap, Identity, TENANT_ATTR};
+
+    fn tenant_principal(tenant: &str) -> AdminPrincipal {
+        AdminPrincipal::from_identity(
+            Identity {
+                user_id: Some("u1".into()),
+                entry: None,
+                attrs: AttrMap::new()
+                    .set("data_scope", "all")
+                    .set(TENANT_ATTR, tenant),
+                perm_version: 0,
+            },
+            ["orders.access"],
+        )
+    }
+
+    fn platform_principal(tenant: &str, context: Option<&str>) -> AdminPrincipal {
+        let mut attrs = AttrMap::new()
+            .set("data_scope", "all")
+            .set(TENANT_ATTR, tenant);
+        if let Some(context) = context {
+            attrs = attrs.set(forge_kernel::core::TENANT_CONTEXT_ATTR, context);
+        }
+        AdminPrincipal::from_identity(
+            Identity {
+                user_id: Some("u1".into()),
+                entry: None,
+                attrs,
+                perm_version: 0,
+            },
+            ["*"],
+        )
+    }
+
+    fn business_spec() -> AdminResourceSpec {
+        AdminResourceSpec::new("orders", "orders.access").field(AdminFieldSpec::text("name"))
+    }
+
+    #[test]
+    fn allowlisted_resource_skips_the_tenant_filter() {
+        let principal = tenant_principal("t1");
+        let policy = PermissionPolicy::new()
+            .enforce_tenant_id()
+            .tenant_unscoped(["system.".into()]);
+
+        let unscoped = AdminResourceSpec::new("system.roles", "system.role.access")
+            .field(AdminFieldSpec::text("name"));
+        assert_eq!(policy.record_scope(&principal, &unscoped), RecordScope::All);
+
+        let scoped = business_spec();
+        assert!(matches!(
+            policy.record_scope(&principal, &scoped),
+            RecordScope::None
+        ));
+
+        let scoped_with_field = business_spec().field(AdminFieldSpec::text(TENANT_ID_FIELD));
+        assert!(matches!(
+            policy.record_scope(&principal, &scoped_with_field),
+            RecordScope::And(_, _)
+        ));
+    }
+
+    #[test]
+    fn platform_admin_reads_all_until_a_tenant_context_is_selected() {
+        let policy = PermissionPolicy::new().enforce_tenant_id();
+        let spec = business_spec().field(AdminFieldSpec::text(TENANT_ID_FIELD));
+
+        let all = platform_principal("default", None);
+        assert_eq!(policy.record_scope(&all, &spec), RecordScope::All);
+
+        let scoped = platform_principal("default", Some("tenant-b"));
+        assert!(matches!(
+            policy.record_scope(&scoped, &spec),
+            RecordScope::And(_, _)
+        ));
+        assert!(matches!(
+            policy.record_scope(&scoped, &business_spec()),
+            RecordScope::None
+        ));
+    }
 }

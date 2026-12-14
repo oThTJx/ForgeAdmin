@@ -260,6 +260,7 @@ fn request(method: &str, uri: &str, body: Value) -> axum::http::Request<Body> {
         .insert(ConnectInfo("127.0.0.1:3456".parse::<SocketAddr>().unwrap()));
     request.extensions_mut().insert(MemberPrincipal {
         member_id: "member-a".into(),
+        tenant_id: "default".into(),
         test_only: false,
     });
     request

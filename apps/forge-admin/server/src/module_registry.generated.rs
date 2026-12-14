@@ -74,8 +74,14 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
     #[cfg(feature = "module-mall")]
     ModuleEntry {
         id: "forge.module.mall",
-        descriptor: forge_module_mall::MallModule::catalog_descriptor,
+        descriptor: forge_module_mall::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_mall),
+    },
+    #[cfg(feature = "module-cms")]
+    ModuleEntry {
+        id: "forge.module.cms",
+        descriptor: forge_module_cms::catalog_descriptor,
+        build: ModuleBuild::Host(crate::module_builds::forge_module_cms),
     },
     #[cfg(feature = "module-affiliate")]
     ModuleEntry {

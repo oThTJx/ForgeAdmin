@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use forge_budget::BudgetPolicyCatalog;
 use forge_kernel::HotSwap;
 use forge_module_ai_api::{AdapterId, BillingScheme, OperationKind};
 use serde::{Deserialize, Serialize};
@@ -93,7 +94,16 @@ pub struct ParameterOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_p: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop: Vec<String>,
+    /// Normalized thinking control, e.g. `{ "enabled": true, "effort": "medium" }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Value>,
 }
@@ -101,7 +111,11 @@ pub struct ParameterOverrides {
 /// Empty overrides for adapter call sites that do not resolve a route target.
 pub const EMPTY_PARAMETER_OVERRIDES: ParameterOverrides = ParameterOverrides {
     temperature: None,
+    top_p: None,
+    seed: None,
     max_output_tokens: None,
+    stop: Vec::new(),
+    reasoning: None,
     extra: None,
 };
 
@@ -109,9 +123,31 @@ impl ParameterOverrides {
     pub fn merge(&self, over: &Self) -> Self {
         Self {
             temperature: over.temperature.or(self.temperature),
+            top_p: over.top_p.or(self.top_p),
+            seed: over.seed.or(self.seed),
             max_output_tokens: over.max_output_tokens.or(self.max_output_tokens),
-            extra: over.extra.clone().or_else(|| self.extra.clone()),
+            stop: if over.stop.is_empty() {
+                self.stop.clone()
+            } else {
+                over.stop.clone()
+            },
+            reasoning: over.reasoning.clone().or_else(|| self.reasoning.clone()),
+            extra: merge_extra_objects(&self.extra, &over.extra),
         }
+    }
+}
+
+fn merge_extra_objects(base: &Option<Value>, over: &Option<Value>) -> Option<Value> {
+    match (base, over) {
+        (Some(Value::Object(base_map)), Some(Value::Object(over_map))) => {
+            let mut out = base_map.clone();
+            for (key, value) in over_map {
+                out.insert(key.clone(), value.clone());
+            }
+            Some(Value::Object(out))
+        }
+        (_, Some(top)) => Some(top.clone()),
+        (base, None) => base.clone(),
     }
 }
 
@@ -138,25 +174,6 @@ pub struct AdmissionPolicyRecord {
     pub version: u64,
     #[serde(default)]
     pub policy: crate::preset::RateLimitPolicy,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct BudgetPolicyCatalog {
-    pub by_id: BTreeMap<String, BudgetPolicyRecord>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BudgetPolicyRecord {
-    pub id: String,
-    #[serde(default)]
-    pub version: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tenant_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route: Option<String>,
-    pub budget_micros: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_threshold_bps: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -192,6 +209,8 @@ pub enum SnapshotError {
     UnknownAdmissionPolicy(String),
     #[error("unknown budget policy `{0}`")]
     UnknownBudgetPolicy(String),
+    #[error("invalid budget policy: {0}")]
+    InvalidBudgetPolicy(String),
     #[error("budget policy `{0}` scope conflicts with route")]
     BudgetPolicyScopeMismatch(String),
     #[error("deployment `{0}` operation mismatch with route")]
@@ -268,6 +287,10 @@ impl SnapshotStore {
 }
 
 fn validate_candidate(candidate: &ControlPlaneCandidate) -> Result<(), SnapshotError> {
+    candidate
+        .budget_policies
+        .validate()
+        .map_err(|err| SnapshotError::InvalidBudgetPolicy(err.to_string()))?;
     for deployment in candidate.deployments.values() {
         if !candidate
             .connections
@@ -314,10 +337,12 @@ fn validate_candidate(candidate: &ControlPlaneCandidate) -> Result<(), SnapshotE
                 return Err(SnapshotError::UnknownBudgetPolicy(policy_id.clone()));
             };
             if policy
+                .scope
                 .tenant_id
                 .as_deref()
                 .is_some_and(|t| route.tenant_id.as_deref() != Some(t))
                 || policy
+                    .scope
                     .route
                     .as_deref()
                     .is_some_and(|r| r != route.key.as_str())

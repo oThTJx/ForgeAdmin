@@ -328,13 +328,32 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     }
     #[cfg(feature = "module-mall")]
     {
-        let distribution = forge_module_distribution::DistributionModule::memory().service();
+        let audit: forge_admin_runtime::SharedAudit =
+            Arc::new(forge_admin_runtime::MemoryAuditLog::new());
         merge(
-            forge_module_mall::MallModule::new(distribution)
-                .with_db(db.clone())
-                .contribute()
-                .expect("mall contributions"),
+            forge_module_mall::MallModule::new(
+                forge_module_mall::MemoryCommerceStore::shared(),
+                forge_module_mall::MallMode::Single,
+                "default".into(),
+                audit,
+                false,
+                false,
+                None,
+                None,
+                None,
+            )
+            .contribute()
+            .expect("mall contributions"),
         );
+    }
+    #[cfg(feature = "module-cms")]
+    {
+        merge(ModuleContributions {
+            resources: forge_admin_runtime::AdminResourceContribution::from_resources(vec![
+                forge_module_cms::CmsModule::resource_definition(),
+            ]),
+            ..ModuleContributions::default()
+        });
     }
     #[cfg(feature = "module-affiliate")]
     {
@@ -363,10 +382,6 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
 pub fn collect_host_ui_slots() -> Vec<forge_admin_runtime::UiSlotSpec> {
     #[allow(unused_mut)]
     let mut slots = Vec::new();
-    #[cfg(feature = "module-distribution")]
-    {
-        slots.extend(forge_module_distribution::DistributionModule::ui_slots());
-    }
     slots
 }
 
@@ -384,6 +399,7 @@ pub fn document_admin_specs_crud(
             &spec.id,
             tag_for(spec),
             &schema_name,
+            spec,
         );
     }
     builder
@@ -398,15 +414,28 @@ pub fn document_resource_crud(
     resource: &str,
     tag: &str,
     record_schema: &str,
+    spec: &AdminResourceSpec,
 ) -> OpenApiBuilder {
     let item = format!("{base}/{{id}}");
     let relation_collection = format!("{base}/{{id}}/{{relation}}");
     let relation_item = format!("{base}/{{id}}/{{relation}}/{{related_id}}");
     let pascal = pascal_case(resource);
-    let access = format!("{resource}.access");
-    let create_perm = format!("{resource}.create");
-    let update_perm = format!("{resource}.update");
-    let delete_perm = format!("{resource}.delete");
+    let action_permission = |name: &str| {
+        spec.actions
+            .iter()
+            .find(|action| action.name == name)
+            .and_then(|action| action.permission.clone())
+    };
+    let access = spec.permissions.access.clone();
+    let create_perm = action_permission("create")
+        .or_else(|| spec.permissions.create.clone())
+        .unwrap_or_else(|| format!("{resource}.create"));
+    let update_perm = action_permission("update")
+        .or_else(|| spec.permissions.update.clone())
+        .unwrap_or_else(|| format!("{resource}.update"));
+    let delete_perm = action_permission("delete")
+        .or_else(|| spec.permissions.delete.clone())
+        .unwrap_or_else(|| format!("{resource}.delete"));
 
     builder
         .operation(

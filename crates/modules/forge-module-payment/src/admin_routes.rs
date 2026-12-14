@@ -55,10 +55,18 @@ fn require(user: &CurrentUser, permission: &str) -> Result<(), WebError> {
 }
 
 fn tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<String, WebError> {
-    match user.user.attrs.get("tenant") {
-        Some(tenant) if !tenant.trim().is_empty() => Ok(tenant.to_string()),
-        _ if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
-        _ => Ok("default".into()),
+    if has_permission(user, "*") {
+        return match forge_kernel::core::attrs_tenant_context(&user.user.attrs) {
+            Some(context) => forge_kernel::core::validate_tenant_id(context)
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into())),
+            None => Ok(forge_kernel::core::SINGLE_TENANT_ID.into()),
+        };
+    }
+    match forge_kernel::core::attrs_tenant(&user.user.attrs) {
+        Some(tenant) => forge_kernel::core::validate_tenant_id(tenant)
+            .map_err(|_| WebError::Forbidden("tenant_invalid".into())),
+        None if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        None => Ok(forge_kernel::core::SINGLE_TENANT_ID.into()),
     }
 }
 
@@ -976,6 +984,14 @@ mod tests {
             _tenant_id: &'a str,
             _refund_id: &'a PaymentRefundId,
         ) -> PaymentFuture<'a, PaymentRefundDetail> {
+            Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
+        }
+
+        fn refund_late_capture<'a>(
+            &'a self,
+            _tenant_id: &'a str,
+            _input: CreateRefundInput,
+        ) -> PaymentFuture<'a, OperatorRefundOutcome> {
             Box::pin(async { Err(forge_module_payment_api::PaymentError::NotFound) })
         }
     }

@@ -3,8 +3,8 @@
 #[cfg(feature = "postgres")]
 use forge_model::SnapshotStore;
 use forge_model::{
-    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, EndpointBinding, HttpMethod,
-    ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderConnection,
+    BudgetPolicyRecord, BudgetWindow, ConformanceState, ControlPlaneCandidate, EndpointBinding,
+    HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderConnection,
     RateLimitPolicy, RouteDefinition, RouteRequirements, RouteTarget,
 };
 use forge_module_ai_api::{AdapterId, AiError, BillingScheme, OperationKind, RouteKey};
@@ -28,7 +28,7 @@ pub struct AiBootstrapSeed {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SeedPrompt {
     pub key: String,
-    pub owner: String,
+    pub display_name: String,
     pub active_version: Option<String>,
 }
 
@@ -95,7 +95,7 @@ impl AiBootstrapSeed {
             routes: vec![
                 RouteDefinition {
                     key: RouteKey::parse("platform.chat").expect("route"),
-                    owner: "platform".into(),
+                    display_name: "Platform chat".into(),
                     operation: OperationKind::Chat,
                     targets: vec![RouteTarget {
                         deployment_id: "chat_default".into(),
@@ -112,7 +112,7 @@ impl AiBootstrapSeed {
                 },
                 RouteDefinition {
                     key: RouteKey::parse("assistant.operator.chat").expect("route"),
-                    owner: "assistant".into(),
+                    display_name: "Assistant operator chat".into(),
                     operation: OperationKind::Chat,
                     targets: vec![RouteTarget {
                         deployment_id: "chat_default".into(),
@@ -130,7 +130,7 @@ impl AiBootstrapSeed {
             ],
             prompts: vec![SeedPrompt {
                 key: "platform.chat".into(),
-                owner: "platform".into(),
+                display_name: "Platform chat".into(),
                 active_version: None,
             }],
             rate_limit_policies: vec![SeedRateLimitPolicy {
@@ -144,10 +144,18 @@ impl AiBootstrapSeed {
             budget_policies: vec![BudgetPolicyRecord {
                 id: "tenant_default".into(),
                 version: 1,
-                tenant_id: None,
-                route: None,
-                budget_micros: 10_000_000,
-                alert_threshold_bps: Some(8_000),
+                name: "Platform default".into(),
+                scope: Default::default(),
+                budget_window: BudgetWindow::Month,
+                limit_micros: 10_000_000,
+                hard_stop: true,
+                alert_thresholds_bps: vec![5_000, 8_000, 10_000],
+                status: Default::default(),
+                description: Some(
+                    "Platform-wide monthly ceiling; override per tenant or route.".into(),
+                ),
+                created_at_unix_ms: 0,
+                updated_at_unix_ms: 0,
             }],
         }
     }
@@ -239,9 +247,11 @@ pub async fn apply_if_control_plane_empty(
     }
     for prompt in &seed.prompts {
         store
+            .upsert_prompt_header(&prompt.key, &prompt.display_name, &[])
+            .await?;
+        store
             .insert_prompt_version(
                 &prompt.key,
-                &prompt.owner,
                 prompt.active_version.as_deref().unwrap_or("v1"),
                 "draft",
                 serde_json::json!([]),

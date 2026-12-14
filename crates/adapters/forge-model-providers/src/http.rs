@@ -119,7 +119,37 @@ impl GuardedHttpClient {
         deadline: Option<Duration>,
     ) -> Result<(StatusCode, HeaderMap, Value), AiError> {
         let response = self
-            .send_json(base_url, path, headers, body, deadline, "application/json")
+            .send_json(
+                Method::POST,
+                base_url,
+                path,
+                headers,
+                Some(body),
+                deadline,
+                "application/json",
+            )
+            .await?;
+        read_json_response(response).await
+    }
+
+    /// GET JSON (Admin probes such as OpenAI-compatible `/models`).
+    pub async fn get_json(
+        &self,
+        base_url: &str,
+        path: &str,
+        headers: &[RedactedHeader],
+        deadline: Option<Duration>,
+    ) -> Result<(StatusCode, HeaderMap, Value), AiError> {
+        let response = self
+            .send_json(
+                Method::GET,
+                base_url,
+                path,
+                headers,
+                None,
+                deadline,
+                "application/json",
+            )
             .await?;
         read_json_response(response).await
     }
@@ -136,7 +166,15 @@ impl GuardedHttpClient {
         deadline: Option<Duration>,
     ) -> Result<(StatusCode, HeaderMap, ByteStream), AiError> {
         let response = self
-            .send_json(base_url, path, headers, body, deadline, "text/event-stream")
+            .send_json(
+                Method::POST,
+                base_url,
+                path,
+                headers,
+                Some(body),
+                deadline,
+                "text/event-stream",
+            )
             .await?;
         let status = response.status();
         let resp_headers = response.headers().clone();
@@ -150,24 +188,35 @@ impl GuardedHttpClient {
 
     async fn send_json(
         &self,
+        method: Method,
         base_url: &str,
         path: &str,
         headers: &[RedactedHeader],
-        body: &Value,
+        body: Option<&Value>,
         deadline: Option<Duration>,
         accept: &str,
     ) -> Result<Response, AiError> {
-        let base = self.validate_base_url(base_url)?;
+        let mut base = self.validate_base_url(base_url)?;
+        // `Url::join` replaces the final path segment unless the base ends with `/`
+        // (e.g. `…/v1` + `models` → `…/models`). Keep provider `/v1` prefixes intact.
+        if !base.path().ends_with('/') {
+            let path = base.path().to_string();
+            base.set_path(&format!("{path}/"));
+        }
         let url = base
             .join(path.trim_start_matches('/'))
             .map_err(|e| AiError::new(error_codes::AI_INVALID_REQUEST, e.to_string()))?;
 
         let mut req = self
             .client
-            .request(Method::POST, url)
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .header(http::header::ACCEPT, accept)
-            .json(body);
+            .request(method, url)
+            .header(http::header::ACCEPT, accept);
+        if body.is_some() {
+            req = req.header(http::header::CONTENT_TYPE, "application/json");
+        }
+        if let Some(body) = body {
+            req = req.json(body);
+        }
         for header in headers {
             req = req.header(header.name.as_str(), header.value.reveal());
         }

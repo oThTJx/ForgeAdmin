@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Host-projected UI slot: mounts a registered `component_key` into a named slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiSlotSpec {
-    /// Stable slot id, e.g. `mall.order.detail`.
+    /// Stable slot id, e.g. `demo.record.detail`.
     pub slot: String,
     /// Must be registered in the product `componentRegistry`.
     pub component_key: String,

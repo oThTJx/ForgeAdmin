@@ -7,7 +7,6 @@
 mod adapter;
 mod admission;
 mod billing;
-mod budget;
 mod credential;
 mod effective;
 mod egress;
@@ -30,7 +29,6 @@ pub use admission::{
     CompositeAdmissionController, InMemoryAdmissionController, RateLimitScope,
 };
 pub use billing::{estimate_cost, settle_cost, CostMicros};
-pub use budget::{BudgetLease, BudgetLedger, BudgetRequest, MemoryBudgetLedger};
 pub use credential::{
     CredentialContext, CredentialHealth, CredentialLease, CredentialLimits, CredentialPool,
     ProviderCredential, SelectReason, SelectedCredential,
@@ -40,6 +38,12 @@ pub use effective::{
     EffectiveRouteStatus,
 };
 pub use egress::{is_blocked_egress_ip, parse_host_ip, validate_base_url};
+pub use forge_budget::{
+    compute_status, validate_policy, BudgetAlertRecord, BudgetBook, BudgetBookError, BudgetDeny,
+    BudgetHold, BudgetLease, BudgetLedger, BudgetLedgerError, BudgetPolicyCatalog,
+    BudgetPolicyError, BudgetPolicyRecord, BudgetScope, BudgetScopeKind, BudgetState,
+    BudgetStatusView, BudgetWindow, MemoryBudgetLedger, ReserveOutcome, ReserveRequest,
+};
 pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
 pub use persistence::{
     media_units_from_usage, AttemptRecord, InvocationFinish, InvocationSink, InvocationStart,
@@ -47,13 +51,14 @@ pub use persistence::{
 };
 pub use preset::{
     AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset,
-    RateLimitHeaderMap, RateLimitPolicy,
+    RateLimitHeaderMap, RateLimitPolicy, SuggestedModel,
 };
 pub use profile_ai::{load_ai_profile, load_ai_profile_value, AiProfileError, AiProfileSection};
 pub use prompt::{
-    compile_prompt, prompt_ref, shared_prompt_store, CompiledPrompt, PromptDefinition,
-    PromptFragment, PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType,
-    PromptVariable, PromptVersion, SharedPromptStore,
+    compile_prompt, prompt_content_hash, prompt_ref, shared_prompt_store, validate_prompt_draft,
+    validate_prompt_variables, CompiledPrompt, PromptDefinition, PromptFragment,
+    PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType, PromptVariable, PromptVersion,
+    SharedPromptStore,
 };
 pub use retry::{classify_provider_error, classify_with_idempotency, RetryClass};
 pub use route::{
@@ -61,9 +66,8 @@ pub use route::{
     RouteRequirements, RouteResolveError, RouteResolver, RouteTarget,
 };
 pub use snapshot::{
-    prompt_binding, AdmissionPolicyCatalog, AdmissionPolicyRecord, BudgetPolicyCatalog,
-    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, ControlPlaneSnapshot,
-    EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
-    PromptCatalog, PromptRecord, ProviderConnection, SharedControlPlane, SnapshotError,
-    SnapshotStore, EMPTY_PARAMETER_OVERRIDES,
+    prompt_binding, AdmissionPolicyCatalog, AdmissionPolicyRecord, ConformanceState,
+    ControlPlaneCandidate, ControlPlaneSnapshot, EndpointBinding, HttpMethod, ModelDeployment,
+    OperationCapabilities, ParameterOverrides, PromptCatalog, PromptRecord, ProviderConnection,
+    SharedControlPlane, SnapshotError, SnapshotStore, EMPTY_PARAMETER_OVERRIDES,
 };

@@ -597,7 +597,7 @@ async fn invoke_strips_forged_tenant_and_keeps_trusted_ctx_tenant() {
     assert_eq!(ctx.run_id.as_deref(), Some("run-1"));
     assert_eq!(input, json!({"n": 1}));
     assert_eq!(
-        strip_forged_tenant_args(json!({"n": 1, "forge.tenant_id": "x"})),
+        strip_forged_tenant_args(json!({"n": 1, "tenant": "x", "tenant_id": "y"})),
         json!({"n": 1})
     );
 }

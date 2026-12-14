@@ -71,6 +71,7 @@ async fn member_reads_only_own_messages_and_404s_for_others() {
         Arc::new(MemoryPreferenceStore::new()),
         MemberPrincipal {
             member_id: "a".into(),
+            tenant_id: "default".into(),
             test_only: false,
         },
     );
@@ -123,6 +124,7 @@ async fn test_only_member_cannot_read_announce_category() {
         Arc::new(MemoryPreferenceStore::new()),
         MemberPrincipal {
             member_id: "t1".into(),
+            tenant_id: "default".into(),
             test_only: true,
         },
     );
@@ -172,6 +174,7 @@ async fn unread_count_agrees_with_list_unread() {
         Arc::new(MemoryPreferenceStore::new()),
         MemberPrincipal {
             member_id: "u1".into(),
+            tenant_id: "default".into(),
             test_only: false,
         },
     );
@@ -219,6 +222,7 @@ async fn security_category_deny_returns_422() {
         Arc::new(MemoryPreferenceStore::new()),
         MemberPrincipal {
             member_id: "u1".into(),
+            tenant_id: "default".into(),
             test_only: false,
         },
     );
@@ -340,6 +344,7 @@ async fn member_routes_require_bearer_without_body() {
             resolver: Arc::new(FixedMemberResolver {
                 principal: MemberPrincipal {
                     member_id: "a".into(),
+                    tenant_id: "default".into(),
                     test_only: false,
                 },
             }),

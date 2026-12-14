@@ -18,7 +18,7 @@ type Props = {
 };
 
 /**
- * Renders Module UI slots for a named mount point (e.g. `mall.order.detail`).
+ * Renders Module UI slots for a named mount point.
  * Missing component_key entries are skipped (fail soft for optional projections).
  */
 export function SlotRenderer({

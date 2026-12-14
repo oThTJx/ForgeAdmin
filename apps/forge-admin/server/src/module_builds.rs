@@ -64,18 +64,47 @@ pub fn forge_module_crm(host: &HostServices) -> ModuleResult<Arc<dyn Contributed
 #[cfg(feature = "module-distribution")]
 pub fn forge_module_distribution(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
     let exec = host.require_executor()?;
-    forge_module_distribution::build(
-        exec,
-        host.distribution_memory.clone(),
-        host.distribution_shared.clone(),
-    )
+    let slots = host.require_distribution_network()?;
+    let service = host.distribution_memory.clone().ok_or(
+        forge_kernel::module::ModuleError::MissingService("MemoryDistributionService"),
+    )?;
+    Ok(Arc::new(
+        forge_module_distribution::DistributionModule::from_service(service)
+            .with_db(Arc::clone(&exec.0))
+            .with_network(
+                slots.service.clone(),
+                slots.audit.clone(),
+                slots.tenant_scoped,
+                slots.member_enabled,
+            ),
+    ))
 }
 
 #[cfg(feature = "module-mall")]
 pub fn forge_module_mall(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = host.require_executor()?;
-    let shared = host.require_distribution_shared()?;
-    forge_module_mall::build(exec, shared)
+    let slots = host.require_mall()?;
+    Ok(Arc::new(forge_module_mall::MallModule::new(
+        slots.store.clone(),
+        slots.mode,
+        slots.default_merchant.clone(),
+        slots.audit.clone(),
+        slots.tenant_scoped,
+        slots.member_enabled,
+        slots.refund_gateway.clone(),
+        slots.notifier.clone(),
+        slots.distribution.clone(),
+    )))
+}
+
+#[cfg(feature = "module-cms")]
+pub fn forge_module_cms(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_cms()?;
+    Ok(Arc::new(forge_module_cms::CmsModule::new(
+        slots.store.clone(),
+        slots.audit.clone(),
+        slots.tenant_scoped,
+        slots.member_enabled,
+    )))
 }
 
 #[cfg(feature = "module-affiliate")]
@@ -104,6 +133,7 @@ pub fn forge_module_ai(host: &HostServices) -> ModuleResult<Arc<dyn ContributedM
         plane: Some(slots.plane.clone()),
         store: slots.store.clone(),
         credential_pool: Some(slots.credential_pool.clone()),
+        tenant_scoped: slots.tenant_scoped,
     })
 }
 

@@ -89,7 +89,9 @@ fn authority(tenant: TenantScope) -> AssistantAuthority {
 #[test]
 fn identity_tenant_attr_becomes_trusted_scope() {
     let mut identity = Identity::default();
-    identity.attrs.insert("forge.tenant_id", "acme");
+    identity
+        .attrs
+        .insert(forge_kernel::core::TENANT_ATTR, "acme");
     let scope = read_tenant_scope_from_identity(&identity).unwrap();
     assert_eq!(scope, TenantScope::Tenant(TenantId::new("acme").unwrap()));
     assert_eq!(scope.scope_key(), "tenant:acme");
@@ -100,8 +102,7 @@ fn forged_tenant_args_are_stripped() {
     let cleaned = strip_forged_tenant_args(json!({
         "limit": 3,
         "tenant_id": "evil",
-        "tenant": "evil",
-        "forge.tenant_id": "evil"
+        "tenant": "evil"
     }));
     assert_eq!(cleaned, json!({"limit": 3}));
 }

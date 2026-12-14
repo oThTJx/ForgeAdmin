@@ -99,6 +99,7 @@ fn harness() -> Harness {
         optouts: Arc::new(MemoryOptoutStore::new()),
         test_send_limiter: Arc::new(TestSendLimiter::new()),
         test_send_allow: Arc::from(vec!["ops@example.com".to_string()]),
+        tenant_scoped: false,
     };
     let router = messaging_protected_routes(state).router;
     Harness {

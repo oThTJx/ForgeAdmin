@@ -52,6 +52,16 @@ CREATE TABLE public.forge_depts (
     tenant_id text
 );
 
+CREATE TABLE public.forge_tenants (
+    id text NOT NULL,
+    name text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    description text,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT forge_tenants_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
+);
+
 CREATE TABLE public.forge_dict_items (
     id text NOT NULL,
     type_code text NOT NULL,
@@ -152,7 +162,8 @@ CREATE TABLE public.forge_job_schedules (
     last_fire_at timestamp with time zone,
     last_error text,
     last_error_at timestamp with time zone,
-    needs_rebaseline boolean DEFAULT false NOT NULL
+    needs_rebaseline boolean DEFAULT false NOT NULL,
+    enqueued_by jsonb
 );
 
 CREATE TABLE public.forge_jobs (
@@ -361,6 +372,9 @@ ALTER TABLE ONLY public.forge_captchas
 
 ALTER TABLE ONLY public.forge_depts
     ADD CONSTRAINT forge_depts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.forge_tenants
+    ADD CONSTRAINT forge_tenants_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.forge_dict_items
     ADD CONSTRAINT forge_dict_items_pkey PRIMARY KEY (id);

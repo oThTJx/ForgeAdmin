@@ -1,7 +1,7 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 8f5e040189d83a9c6f73194a19422e992fedcc0e01d408e98b9e9bad38f0f8f7
+ * SHA-256: 1b4e5c9ceb364a84dd9a605e5b01cf92b579fcaac1159d491db6c89fa8c24f2f
  *
  * Component keys this deployment may render. runtime/registry.ts filters the
  * discovered page modules against this list.
@@ -23,6 +23,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "ops.files",
   "ops.jobs",
   "ops.kb",
+  "ops.mcp",
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
   "ops.messaging.inbox",
@@ -32,6 +33,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "profile",
   "system.depts",
   "system.dicts",
+  "system.infra.ai.budgets",
   "system.infra.ai.connections",
   "system.infra.ai.invocations",
   "system.infra.ai.models",
@@ -48,5 +50,6 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "system.menus",
   "system.params",
   "system.roles",
+  "system.tenants",
   "system.users",
 ];

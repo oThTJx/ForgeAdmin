@@ -15,10 +15,10 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::common::{
-    api_key_header, apply_default_extra, apply_temperature_top_p_seed, build_chat_output,
-    endpoint_path, expect_chat, header_request_id, merge_namespaced_options, parse_tool_arguments,
-    parse_usage, plain_header, read_error_json, resolved_max_output_tokens, sse_json_stream,
-    text_parts_joined, AccumToolCall, SsePayload, StreamAccumulator,
+    api_key_header, apply_default_extra, apply_reasoning_anthropic, apply_temperature_top_p_seed,
+    build_chat_output, endpoint_path, expect_chat, header_request_id, merge_namespaced_options,
+    parse_tool_arguments, parse_usage, plain_header, read_error_json, resolved_max_output_tokens,
+    sse_json_stream, text_parts_joined, AccumToolCall, SsePayload, StreamAccumulator,
 };
 use crate::http::{map_provider_http_error, normalize_rate_limit_headers, GuardedHttpClient};
 
@@ -325,12 +325,7 @@ fn build_messages_body(
     // Anthropic uses top_p but not seed/stop the same way; keep what we mapped.
     obj.remove("seed");
     obj.remove("stop");
-    if let Some(Value::Object(map)) = &chat.params.reasoning {
-        // Anthropic extended thinking budget via namespaced options or raw object.
-        for (k, v) in map {
-            obj.insert(k.clone(), v.clone());
-        }
-    }
+    apply_reasoning_anthropic(obj, chat, call);
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
     apply_tools(obj, &chat.tools);
     if let Some(schema) = &chat.params.response_schema {

@@ -381,7 +381,7 @@ async fn start_run_carries_authenticated_tenant() {
     let svc = AuthService::new(users.clone(), sessions);
     let password = svc.hash_password("secret123").unwrap();
     let mut attrs = AttrMap::new();
-    attrs.insert("forge.tenant_id", "acme");
+    attrs.insert(forge_kernel::core::TENANT_ATTR, "acme");
     users
         .upsert(UserAccount {
             id: "tenanted".into(),

@@ -137,6 +137,7 @@ impl DistributionService for MemoryDistributionService {
                 accrual_id: id.as_str().to_string(),
                 order_id: order_id.to_string(),
                 bps,
+                tenant_id: ctx.tenant.as_ref().map(|t| t.as_str().to_string()),
             });
 
         Ok(id)

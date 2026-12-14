@@ -18,7 +18,7 @@ impl Default for CorsConfig {
             allowed_origins: BTreeSet::new(),
             allow_methods: "GET, POST, PUT, PATCH, DELETE, OPTIONS".into(),
             allow_headers:
-                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token"
+                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token, x-forge-admin-tenant"
                     .into(),
             max_age_secs: 600,
         }

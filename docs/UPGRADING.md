@@ -3,6 +3,29 @@
 Forge now upgrades through explicit breaking baselines. It does not replay
 historical migrations and it does not dual-read retired formats.
 
+## 2026-12-14: commerce phase 2 + CMS
+
+Mall gains cart, coupons, returns, reviews, invoices, logistics events,
+reports, currency/tax and payment bridges. New `forge.module.cms` owns
+`cms_content`. Both change Module baselines; recreate development databases.
+
+## 2026-12-14: commerce module rewrite
+
+`forge.module.mall` is now the standard commerce core
+(`docs/COMMERCE.md`). Its baseline replaces the former toy `mall_order` table;
+the module no longer depends on `forge.module.distribution`. Recreate
+development databases and enable `module-mall` plus `forge.module.mall` in the
+Profile. Single-merchant mode seeds `FORGE_MALL_DEFAULT_MERCHANT` (default
+`default`); set `FORGE_MALL_MODE=multi` for marketplaces.
+
+## 2026-12-13: single baseline per owner (no schema_vN fragments)
+
+Module schemas are now one final `schema-baseline.sql` per Module. The former
+`schema_v2…v8` / `schema_v2_tenant` fragments (AI, CRM, member, mall,
+distribution, affiliate) were folded into the final table definitions and
+deleted; `migration_fragments()` returns exactly one local version **1** per
+Module. Recreate development databases instead of replaying old fragments.
+
 ## 2026-12-12: schema baseline reset (fresh database required)
 
 All historical Host and Module migration fragments were removed. Every ledger

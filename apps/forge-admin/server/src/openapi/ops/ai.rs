@@ -88,6 +88,17 @@ pub fn document_ai_admin_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/ai/connections/{id}/discover-models",
+            protected(
+                "discoverAiConnectionModels",
+                "Live OpenAI-compatible /models probe for a connection",
+                "ai",
+                "ai.model.write",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/ai/connections/{id}/credentials",
             protected(
@@ -309,6 +320,28 @@ pub fn document_ai_admin_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/ai/budget-status",
+            protected(
+                "listAiBudgetStatus",
+                "Budget window pressure, projection and crossed thresholds",
+                "ai",
+                "ai.budget.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/ai/budget-alerts",
+            protected(
+                "listAiBudgetAlerts",
+                "Persisted budget threshold alert events",
+                "ai",
+                "ai.budget.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/ai/prompts",
             protected(
                 "listAiPrompts",
@@ -324,6 +357,17 @@ pub fn document_ai_admin_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             protected(
                 "upsertAiPrompt",
                 "Create or update an AI prompt catalog entry",
+                "ai",
+                "ai.prompt.write",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/ai/prompts/{key}",
+            protected(
+                "deleteAiPrompt",
+                "Delete an unbound AI prompt and its versions",
                 "ai",
                 "ai.prompt.write",
             )

@@ -133,10 +133,13 @@ impl KbGateway {
 }
 
 fn require_kb(user: &CurrentUser) -> Result<(), WebError> {
-    if has_permission(user, PERMISSION_KB) {
+    if has_permission(user, PERMISSION_KB)
+        && (has_permission(user, "*")
+            || forge_kernel::core::attrs_tenant(&user.user.attrs).is_none())
+    {
         Ok(())
     } else {
-        Err(WebError::Forbidden("kb.manage required".into()))
+        Err(WebError::Forbidden("kb.manage is platform-scoped".into()))
     }
 }
 

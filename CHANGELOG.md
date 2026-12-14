@@ -4,8 +4,57 @@
 
 ## [Unreleased]
 
+### Added
+
+- Payment late-capture compensation: a verified success callback for an expired
+  attempt now creates an idempotent full refund through the provider refund job
+  instead of only recording a rejection.
+- Schedule creator identity: cron schedules persist the saving principal and
+  fired jobs run under that actor, so revoked/deleted creators fail closed.
+- C-end tenant gate: member auth resolves against the live tenant registry and
+  rejects unknown or disabled tenants on every login/registration path.
+- Distribution hooks now apply to the two-tier member network; tier two keeps
+  the configured ratio to tier one.
+- AI persistence detects current-thread runtimes and uses a dedicated blocking
+  runtime instead of `block_in_place` panics; order status + history writes are
+  a single atomic statement.
+- Member distribution network: 3-level tree, two-tier commission, frozen release,
+  proportional refund reversal, member withdrawals and Admin console.
+- Marketing flash sales: SKU price, quota, per-member limit, atomic reservation
+  and timeout/cancel restoration.
+- Marketing campaigns: group buy (member target, per-member starts, expiry,
+  success-then-order at group price), bargain (deterministic per-helper
+  reduction to a floor price, help limits, success-then-order) and points mall
+  (points + stock deduction, per-member limit, zero-price paid order with
+  compensation), each with Admin CRUD, record consoles and member APIs.
+- Commerce phase 2: brands and freight templates, member levels/points/growth
+  with daily sign-in and level discounts, full-reduction rules, order timeout
+  expiry, persistent cart and cart checkout, coupons with claim quota
+  and pro-rata discount allocation, RMA returns with inspection-to-refund,
+  logistics events, verified reviews with moderation, invoice requests, sales
+  reports, expanded product search, merchant currency and product tax, in-app
+  order notifications, and payment-module payable/settlement/refund bridges.
+- Content module (`forge.module.cms`): pages, banners and announcements with
+  tenant scoping, publish windows, Admin CRUD and public/member reads.
+- Standard commerce module (`forge.module.mall`): single (`FORGE_MALL_MODE=single`,
+  default) and multi-merchant modes, merchants/categories/SPU+SKU catalog,
+  inventory ledger and reservation, checkout split per merchant, order
+  lifecycle (pay/ship/deliver/cancel), item-scoped refunds with proportional
+  commission reversal, tenant-scoped merchant ledger and settlement windows,
+  Admin + member HTTP surfaces, and a four-tab Admin page
+  (`docs/COMMERCE.md`).
+- Budget governance v2: standalone `forge-budget` runtime with hierarchical
+  platform/tenant/route policies, UTC day/month windows, hard/soft stop,
+  expiring reservations settled to actual cost, deduplicated threshold alerts,
+  and Admin `/budget-status` + `/budget-alerts` APIs. Schema v8 replaces the
+  legacy tenant-keyed lifetime ledger.
+
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -116,6 +165,10 @@
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -241,6 +294,10 @@
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -293,6 +350,10 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -374,6 +435,10 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -420,6 +485,10 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -448,6 +517,10 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
@@ -486,6 +559,10 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 ### Changed
 
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
 - Replaced every historical Host/Module migration with a single
   `schema-baseline` per ledger owner. The canonical ledger is
   `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`

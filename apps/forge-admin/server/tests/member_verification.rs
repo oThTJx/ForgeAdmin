@@ -91,6 +91,7 @@ async fn test_state(
                         .unwrap_or_else(|_| MemberIdentity::email(destination).unwrap()),
                 ),
                 "tester",
+                "default",
             )
             .await
             .unwrap();
@@ -147,6 +148,8 @@ async fn test_state(
         wechat: Arc::new(NoopWeChat),
         verification: VerificationServiceSlot(verification),
         client_address: Arc::new(DefaultClientAddressResolver::new(false)),
+        tenant_policy: forge_module_member::MemberTenantPolicy::fixed("default"),
+        tenant_gate: None,
     })
     .router;
     (router, members, inbox)
@@ -228,6 +231,7 @@ async fn test_delivery_rejects_normal_member() {
         .create_with_identity(
             Some(MemberIdentity::mobile("13900000000").unwrap()),
             "normal",
+            "default",
         )
         .await
         .unwrap();
@@ -271,6 +275,8 @@ async fn test_delivery_rejects_normal_member() {
         wechat: Arc::new(NoopWeChat),
         verification: VerificationServiceSlot(service),
         client_address: Arc::new(DefaultClientAddressResolver::new(false)),
+        tenant_policy: forge_module_member::MemberTenantPolicy::fixed("default"),
+        tenant_gate: None,
     })
     .router;
     let (status, _) = post(

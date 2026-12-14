@@ -8,7 +8,11 @@ use std::time::Duration;
 async fn disable_blocks_all_login_paths() {
     let store = MemoryMemberStore::new();
     let member = store
-        .create_with_identity(Some(MemberIdentity::mobile("13800000000").unwrap()), "u1")
+        .create_with_identity(
+            Some(MemberIdentity::mobile("13800000000").unwrap()),
+            "u1",
+            "default",
+        )
         .await
         .unwrap();
     store
@@ -46,14 +50,21 @@ async fn disable_blocks_all_login_paths() {
         .unwrap()
         .unwrap();
     assert!(assert_member_active(&via_oauth).is_err());
-    let via_mobile = store.find_by_mobile("13800000000").await.unwrap().unwrap();
+    let via_mobile = store
+        .find_by_mobile("13800000000", "default")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(assert_member_active(&via_mobile).is_err());
 }
 
 #[tokio::test]
 async fn revoke_invalidates_session() {
     let store = MemoryMemberStore::new();
-    let member = store.create_with_identity(None, "u2").await.unwrap();
+    let member = store
+        .create_with_identity(None, "u2", "default")
+        .await
+        .unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await
@@ -68,7 +79,10 @@ async fn revoke_invalidates_session() {
 #[tokio::test]
 async fn disable_revokes_and_last_login_stamped() {
     let store = MemoryMemberStore::new();
-    let member = store.create_with_identity(None, "u3").await.unwrap();
+    let member = store
+        .create_with_identity(None, "u3", "default")
+        .await
+        .unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(3600))
         .await

@@ -256,6 +256,7 @@ fn build_schedule(
         next_fire_at_unix: None,
         last_fire_at_unix: None,
         last_error: None,
+        enqueued_by: Some(JobActor::from_principal(principal)),
     };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -616,6 +617,7 @@ async fn preview_schedule(
         next_fire_at_unix: None,
         last_fire_at_unix: None,
         last_error: None,
+        enqueued_by: None,
     };
     let next_run_unix = spec.next_occurrence(from).map_err(WebError::BadRequest)?;
     Ok(Json(json!({ "data": { "next_run_unix": next_run_unix } })))

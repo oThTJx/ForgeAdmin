@@ -8,9 +8,88 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+/// Default tenant stamp for C-end registration when the host omits a binding.
+pub const DEFAULT_MEMBER_TENANT: &str = forge_kernel::core::SINGLE_TENANT_ID;
+
+/// Require a canonical tenant id (trim + path-safe shape; never invents a default).
+pub fn require_member_tenant(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("tenant_required".into());
+    }
+    forge_kernel::core::validate_tenant_id(trimmed).map_err(|_| "tenant_invalid".to_string())
+}
+
+/// Optional real-time tenant registry gate for C-end tenant resolution.
+#[async_trait::async_trait]
+pub trait MemberTenantGate: Send + Sync {
+    async fn tenant_enabled(&self, tenant: &str) -> Result<bool, String>;
+}
+
+/// Host policy for resolving the C-end registration / login tenant.
+#[derive(Debug, Clone)]
+pub struct MemberTenantPolicy {
+    pub default_tenant: String,
+    /// When set (e.g. `x-forge-tenant`), read that request header.
+    pub header_name: Option<String>,
+    /// Missing/empty header fails closed when the header feature is on.
+    pub header_required: bool,
+    /// When non-empty, only these tenant ids are accepted.
+    pub allowlist: Vec<String>,
+}
+
+impl Default for MemberTenantPolicy {
+    fn default() -> Self {
+        Self {
+            default_tenant: DEFAULT_MEMBER_TENANT.into(),
+            header_name: None,
+            header_required: false,
+            allowlist: Vec::new(),
+        }
+    }
+}
+
+impl MemberTenantPolicy {
+    pub fn fixed(default_tenant: impl Into<String>) -> Self {
+        Self {
+            default_tenant: require_member_tenant(&default_tenant.into())
+                .expect("MemberTenantPolicy::fixed requires a non-empty tenant"),
+            ..Self::default()
+        }
+    }
+}
+
+/// Resolve the member tenant for a public auth request.
+///
+/// Errors are stable codes: `tenant_required`, `tenant_not_allowed`.
+pub fn resolve_member_tenant(
+    policy: &MemberTenantPolicy,
+    headers: &http::HeaderMap,
+) -> Result<String, String> {
+    let from_header = policy.header_name.as_ref().and_then(|name| {
+        headers
+            .get(name.as_str())
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    });
+    let tenant = match from_header {
+        Some(value) => require_member_tenant(&value)?,
+        None if policy.header_required => return Err("tenant_required".into()),
+        None => require_member_tenant(&policy.default_tenant)?,
+    };
+    if !policy.allowlist.is_empty() && !policy.allowlist.iter().any(|allowed| allowed == &tenant) {
+        return Err("tenant_not_allowed".into());
+    }
+    Ok(tenant)
+}
+
 #[derive(Debug, Clone)]
 pub struct Member {
     pub id: String,
+    /// Isolation key shared with payment / Admin tenant mode.
+    pub tenant_id: String,
     pub email: Option<String>,
     pub mobile: Option<String>,
     pub nickname: String,
@@ -55,8 +134,14 @@ impl MemberIdentity {
 #[async_trait::async_trait]
 pub trait MemberStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<Member>, String>;
-    async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String>;
-    async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String>;
+    /// Lookup within `tenant_id` (C-end login / uniqueness).
+    async fn find_by_identity(
+        &self,
+        identity: &MemberIdentity,
+        tenant_id: &str,
+    ) -> Result<Option<Member>, String>;
+    async fn find_by_mobile(&self, mobile: &str, tenant_id: &str)
+        -> Result<Option<Member>, String>;
     async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String>;
     async fn find_social_by_member(
         &self,
@@ -68,6 +153,7 @@ pub trait MemberStore: Send + Sync {
         &self,
         identity: Option<MemberIdentity>,
         nickname: &str,
+        tenant_id: &str,
     ) -> Result<Member, String>;
     async fn bind_social(
         &self,
@@ -82,12 +168,14 @@ pub trait MemberStore: Send + Sync {
         member_id: &str,
         identity: &MemberIdentity,
     ) -> Result<Member, String>;
+    /// When `tenant_id` is `Some`, only members of that tenant (Admin `required` mode).
     async fn list_page(
         &self,
         start: u64,
         limit: u64,
         q: Option<&str>,
         status: Option<&str>,
+        tenant_id: Option<&str>,
     ) -> Result<(Vec<Member>, u64), String>;
     async fn set_status(&self, member_id: &str, status: &str) -> Result<Member, String>;
     async fn set_test_only(&self, member_id: &str, test_only: bool) -> Result<Member, String>;
@@ -110,7 +198,17 @@ fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-fn member_matches_list_filter(member: &Member, q: Option<&str>, status: Option<&str>) -> bool {
+fn member_matches_list_filter(
+    member: &Member,
+    q: Option<&str>,
+    status: Option<&str>,
+    tenant_id: Option<&str>,
+) -> bool {
+    if let Some(tenant_id) = tenant_id {
+        if member.tenant_id != tenant_id {
+            return false;
+        }
+    }
     if let Some(status) = status {
         if member.status != status {
             return false;
@@ -148,8 +246,10 @@ fn unix_now() -> u64 {
 
 pub struct MemoryMemberStore {
     members: tokio::sync::Mutex<BTreeMap<String, Member>>,
-    by_email: tokio::sync::Mutex<BTreeMap<String, String>>,
-    by_mobile: tokio::sync::Mutex<BTreeMap<String, String>>,
+    /// `(tenant_id, email)` ->member id
+    by_email: tokio::sync::Mutex<BTreeMap<(String, String), String>>,
+    /// `(tenant_id, mobile)` ->member id
+    by_mobile: tokio::sync::Mutex<BTreeMap<(String, String), String>>,
     social: tokio::sync::Mutex<BTreeMap<(String, String), String>>,
     union: tokio::sync::Mutex<BTreeMap<String, String>>,
     sessions: tokio::sync::Mutex<BTreeMap<String, (String, u64)>>,
@@ -180,18 +280,43 @@ impl MemberStore for MemoryMemberStore {
         Ok(self.members.lock().await.get(id).cloned())
     }
 
-    async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String> {
-        let id = self.by_mobile.lock().await.get(mobile).cloned();
+    async fn find_by_mobile(
+        &self,
+        mobile: &str,
+        tenant_id: &str,
+    ) -> Result<Option<Member>, String> {
+        let tenant_id = require_member_tenant(tenant_id)?;
+        let id = self
+            .by_mobile
+            .lock()
+            .await
+            .get(&(tenant_id, mobile.to_string()))
+            .cloned();
         match id {
             Some(id) => self.get(&id).await,
             None => Ok(None),
         }
     }
 
-    async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String> {
+    async fn find_by_identity(
+        &self,
+        identity: &MemberIdentity,
+        tenant_id: &str,
+    ) -> Result<Option<Member>, String> {
+        let tenant_id = require_member_tenant(tenant_id)?;
         let id = match identity {
-            MemberIdentity::Email(email) => self.by_email.lock().await.get(email).cloned(),
-            MemberIdentity::Mobile(mobile) => self.by_mobile.lock().await.get(mobile).cloned(),
+            MemberIdentity::Email(email) => self
+                .by_email
+                .lock()
+                .await
+                .get(&(tenant_id, email.clone()))
+                .cloned(),
+            MemberIdentity::Mobile(mobile) => self
+                .by_mobile
+                .lock()
+                .await
+                .get(&(tenant_id, mobile.clone()))
+                .cloned(),
         };
         match id {
             Some(id) => self.get(&id).await,
@@ -240,9 +365,11 @@ impl MemberStore for MemoryMemberStore {
         &self,
         identity: Option<MemberIdentity>,
         nickname: &str,
+        tenant_id: &str,
     ) -> Result<Member, String> {
+        let tenant_id = require_member_tenant(tenant_id)?;
         if let Some(identity) = identity.as_ref() {
-            if self.find_by_identity(identity).await?.is_some() {
+            if self.find_by_identity(identity, &tenant_id).await?.is_some() {
                 return Err("identity already bound".into());
             }
         }
@@ -257,6 +384,7 @@ impl MemberStore for MemoryMemberStore {
         };
         let member = Member {
             id: id.clone(),
+            tenant_id: tenant_id.clone(),
             email: email.clone(),
             mobile: mobile.clone(),
             nickname: nickname.to_string(),
@@ -267,10 +395,13 @@ impl MemberStore for MemoryMemberStore {
         };
         self.members.lock().await.insert(id.clone(), member.clone());
         if let Some(email) = email {
-            self.by_email.lock().await.insert(email, id.clone());
+            self.by_email
+                .lock()
+                .await
+                .insert((tenant_id.clone(), email), id.clone());
         }
         if let Some(m) = mobile {
-            self.by_mobile.lock().await.insert(m, id);
+            self.by_mobile.lock().await.insert((tenant_id, m), id);
         }
         Ok(member)
     }
@@ -305,7 +436,12 @@ impl MemberStore for MemoryMemberStore {
         member_id: &str,
         identity: &MemberIdentity,
     ) -> Result<Member, String> {
-        if let Some(existing) = self.find_by_identity(identity).await? {
+        let tenant_id = self
+            .get(member_id)
+            .await?
+            .ok_or_else(|| "member not found".to_string())?
+            .tenant_id;
+        if let Some(existing) = self.find_by_identity(identity, &tenant_id).await? {
             if existing.id != member_id {
                 return Err("identity already bound".into());
             }
@@ -328,10 +464,16 @@ impl MemberStore for MemoryMemberStore {
         if let Some(old) = old_identity {
             match old {
                 MemberIdentity::Email(email) => {
-                    self.by_email.lock().await.remove(&email);
+                    self.by_email
+                        .lock()
+                        .await
+                        .remove(&(tenant_id.clone(), email));
                 }
                 MemberIdentity::Mobile(mobile) => {
-                    self.by_mobile.lock().await.remove(&mobile);
+                    self.by_mobile
+                        .lock()
+                        .await
+                        .remove(&(tenant_id.clone(), mobile));
                 }
             }
         }
@@ -342,13 +484,13 @@ impl MemberStore for MemoryMemberStore {
                 self.by_email
                     .lock()
                     .await
-                    .insert(email.clone(), member_id.to_string());
+                    .insert((tenant_id, email.clone()), member_id.to_string());
             }
             MemberIdentity::Mobile(mobile) => {
                 self.by_mobile
                     .lock()
                     .await
-                    .insert(mobile.clone(), member_id.to_string());
+                    .insert((tenant_id, mobile.clone()), member_id.to_string());
             }
         }
         Ok(out)
@@ -360,13 +502,15 @@ impl MemberStore for MemoryMemberStore {
         limit: u64,
         q: Option<&str>,
         status: Option<&str>,
+        tenant_id: Option<&str>,
     ) -> Result<(Vec<Member>, u64), String> {
         let g = self.members.lock().await;
         let q = q.map(str::trim).filter(|s| !s.is_empty());
         let status = status.map(str::trim).filter(|s| !s.is_empty());
+        let tenant_id = tenant_id.map(str::trim).filter(|s| !s.is_empty());
         let filtered: Vec<_> = g
             .values()
-            .filter(|member| member_matches_list_filter(member, q, status))
+            .filter(|member| member_matches_list_filter(member, q, status, tenant_id))
             .cloned()
             .collect();
         let total = filtered.len() as u64;

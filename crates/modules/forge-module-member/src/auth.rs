@@ -1,6 +1,9 @@
 //! Public + member-authenticated `/member/auth/*` routes (C-end).
 
-use crate::store::{oauth_dry_run, Member, SharedMembers, SharedWeChatLogin};
+use crate::store::{
+    oauth_dry_run, resolve_member_tenant, Member, MemberTenantGate, MemberTenantPolicy,
+    SharedMembers, SharedWeChatLogin,
+};
 use crate::verification_service::{VerificationServiceError, VerificationServiceSlot};
 use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
@@ -23,9 +26,20 @@ use uuid::Uuid;
 
 const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 
+fn social_member_for_tenant(member: Member, tenant: &str) -> Result<Member, WebError> {
+    if member.tenant_id == tenant {
+        Ok(member)
+    } else {
+        Err(WebError::Forbidden(
+            "social identity belongs to another tenant".into(),
+        ))
+    }
+}
+
 fn member_json(m: &Member) -> Value {
     json!({
         "id": m.id,
+        "tenant_id": m.tenant_id,
         "email": m.email,
         "mobile": m.mobile,
         "nickname": m.nickname,
@@ -34,6 +48,60 @@ fn member_json(m: &Member) -> Value {
         "last_login_at": m.last_login_at,
         "test_only": m.test_only,
     })
+}
+
+/// Admin list/detail filter: `None` when tenant mode is off; actor tenant when required.
+fn admin_tenant_filter(
+    user: &forge_auth::CurrentUser,
+    tenant_scoped: bool,
+) -> Result<Option<String>, WebError> {
+    if !tenant_scoped {
+        return Ok(None);
+    }
+    if forge_auth::has_permission(user, "*") {
+        return Ok(forge_kernel::core::attrs_tenant_context(&user.user.attrs).map(str::to_string));
+    }
+    let Some(tenant) = forge_kernel::core::attrs_tenant(&user.user.attrs) else {
+        return Err(WebError::Forbidden("tenant_required".into()));
+    };
+    forge_kernel::core::validate_tenant_id(tenant)
+        .map(Some)
+        .map_err(|_| WebError::Forbidden("tenant_invalid".into()))
+}
+
+fn member_visible_to_admin(member: &Member, tenant_filter: Option<&str>) -> bool {
+    match tenant_filter {
+        Some(tenant) => member.tenant_id == tenant,
+        None => true,
+    }
+}
+
+fn request_member_tenant(
+    policy: &MemberTenantPolicy,
+    headers: &HeaderMap,
+) -> Result<String, WebError> {
+    resolve_member_tenant(policy, headers).map_err(|code| match code.as_str() {
+        "tenant_required" => WebError::BadRequest("tenant_required".into()),
+        "tenant_not_allowed" => WebError::Forbidden("tenant_not_allowed".into()),
+        other => WebError::BadRequest(other.into()),
+    })
+}
+
+async fn resolve_request_tenant(
+    state: &MemberPublicState,
+    headers: &HeaderMap,
+) -> Result<String, WebError> {
+    let tenant = request_member_tenant(&state.tenant_policy, headers)?;
+    if let Some(gate) = state.tenant_gate.as_ref() {
+        if !gate
+            .tenant_enabled(&tenant)
+            .await
+            .map_err(WebError::Internal)?
+        {
+            return Err(WebError::Forbidden("tenant_disabled".into()));
+        }
+    }
+    Ok(tenant)
 }
 
 /// Shared gate for C-end login / session use.
@@ -102,6 +170,7 @@ impl MemberSessionResolver for MembersSessionResolver {
             }
             Ok(Some(MemberPrincipal {
                 member_id: member.id,
+                tenant_id: member.tenant_id,
                 test_only: member.test_only,
             }))
         })
@@ -193,20 +262,21 @@ struct VerificationSendIn {
 async fn verification_send(
     headers: HeaderMap,
     PeerAddress(peer): PeerAddress,
-    State(verification): State<VerificationServiceSlot>,
-    State(client_address): State<Arc<dyn ClientAddressResolver>>,
+    State(state): State<MemberPublicState>,
     Json(body): Json<VerificationSendIn>,
 ) -> Result<Json<Value>, WebError> {
-    let ip = client_address.resolve(&headers, peer);
+    let tenant = resolve_request_tenant(&state, &headers).await?;
+    let ip = state.client_address.resolve(&headers, peer);
     let locale = match body.locale.as_deref() {
         None | Some("") => forge_module_messaging_api::MessageLocale::default(),
         Some(raw) => forge_module_messaging_api::MessageLocale::parse(raw).ok_or_else(|| {
             WebError::BadRequest(format!("unknown locale '{raw}' (expected zh|en)"))
         })?,
     };
-    let result = verification
+    let result = state
+        .verification
         .0
-        .send(body.channel, &body.destination, &ip, locale)
+        .send(body.channel, &body.destination, &ip, locale, &tenant)
         .await
         .map_err(verification_web_error)?;
     Ok(Json(json!({
@@ -229,18 +299,18 @@ struct VerificationLoginIn {
 async fn verification_login(
     headers: HeaderMap,
     PeerAddress(peer): PeerAddress,
-    State(store): State<SharedMembers>,
-    State(verification): State<VerificationServiceSlot>,
-    State(client_address): State<Arc<dyn ClientAddressResolver>>,
+    State(state): State<MemberPublicState>,
     Json(body): Json<VerificationLoginIn>,
 ) -> Result<Json<Value>, WebError> {
-    let ip = client_address.resolve(&headers, peer);
-    let member = verification
+    let tenant = resolve_request_tenant(&state, &headers).await?;
+    let ip = state.client_address.resolve(&headers, peer);
+    let member = state
+        .verification
         .0
-        .verify_for_login(body.channel, &body.destination, &body.code, &ip)
+        .verify_for_login(body.channel, &body.destination, &body.code, &ip, &tenant)
         .await
         .map_err(verification_web_error)?;
-    let (token, member) = finish_login(&store, &member).await?;
+    let (token, member) = finish_login(&state.members, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -312,8 +382,8 @@ struct MnpLoginIn {
 }
 
 async fn wechat_mnp_login(
-    State(store): State<SharedMembers>,
-    State(wx): State<SharedWeChatLogin>,
+    headers: HeaderMap,
+    State(state): State<MemberPublicState>,
     Json(body): Json<MnpLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     if body.code.trim().is_empty() {
@@ -322,12 +392,16 @@ async fn wechat_mnp_login(
     if body.application_id.trim().is_empty() {
         return Err(WebError::BadRequest("application_id required".into()));
     }
-    let (openid, unionid) = wx
+    let tenant = resolve_request_tenant(&state, &headers).await?;
+    let store = &state.members;
+    let (openid, unionid) = state
+        .wechat
         .mnp_login(body.application_id.trim(), body.code.trim())
         .await
         .map_err(WebError::Internal)?;
     let member = if let Some(u) = unionid.as_deref() {
         if let Some(m) = store.find_by_unionid(u).await.map_err(WebError::Internal)? {
+            let m = social_member_for_tenant(m, &tenant)?;
             store
                 .bind_social(&m.id, "wechat_mnp", &openid, unionid.as_deref())
                 .await
@@ -339,10 +413,10 @@ async fn wechat_mnp_login(
                 .await
                 .map_err(WebError::Internal)?
             {
-                Some(m) => m,
+                Some(m) => social_member_for_tenant(m, &tenant)?,
                 None => {
                     let m = store
-                        .create_with_identity(None, "微信用户")
+                        .create_with_identity(None, "微信用户", &tenant)
                         .await
                         .map_err(WebError::Internal)?;
                     store
@@ -359,10 +433,10 @@ async fn wechat_mnp_login(
             .await
             .map_err(WebError::Internal)?
         {
-            Some(m) => m,
+            Some(m) => social_member_for_tenant(m, &tenant)?,
             None => {
                 let m = store
-                    .create_with_identity(None, "微信用户")
+                    .create_with_identity(None, "微信用户", &tenant)
                     .await
                     .map_err(WebError::Internal)?;
                 store
@@ -373,7 +447,7 @@ async fn wechat_mnp_login(
             }
         }
     };
-    let (token, member) = finish_login(&store, &member).await?;
+    let (token, member) = finish_login(store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -388,8 +462,8 @@ struct OaLoginIn {
 }
 
 async fn wechat_oa_login(
-    State(store): State<SharedMembers>,
-    State(wx): State<SharedWeChatLogin>,
+    headers: HeaderMap,
+    State(state): State<MemberPublicState>,
     Json(body): Json<OaLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     if body.code.trim().is_empty() {
@@ -398,7 +472,10 @@ async fn wechat_oa_login(
     if body.application_id.trim().is_empty() {
         return Err(WebError::BadRequest("application_id required".into()));
     }
-    let (openid, unionid) = wx
+    let tenant = resolve_request_tenant(&state, &headers).await?;
+    let store = &state.members;
+    let (openid, unionid) = state
+        .wechat
         .oa_login(body.application_id.trim(), body.code.trim())
         .await
         .map_err(WebError::Internal)?;
@@ -407,10 +484,11 @@ async fn wechat_oa_login(
         .await
         .map_err(WebError::Internal)?
     {
-        Some(m) => m,
+        Some(m) => social_member_for_tenant(m, &tenant)?,
         None => {
             if let Some(u) = unionid.as_deref() {
                 if let Some(m) = store.find_by_unionid(u).await.map_err(WebError::Internal)? {
+                    let m = social_member_for_tenant(m, &tenant)?;
                     store
                         .bind_social(&m.id, "wechat_oa", &openid, Some(u))
                         .await
@@ -418,7 +496,7 @@ async fn wechat_oa_login(
                     m
                 } else {
                     let m = store
-                        .create_with_identity(None, "公众号用户")
+                        .create_with_identity(None, "公众号用户", &tenant)
                         .await
                         .map_err(WebError::Internal)?;
                     store
@@ -429,7 +507,7 @@ async fn wechat_oa_login(
                 }
             } else {
                 let m = store
-                    .create_with_identity(None, "公众号用户")
+                    .create_with_identity(None, "公众号用户", &tenant)
                     .await
                     .map_err(WebError::Internal)?;
                 store
@@ -440,7 +518,7 @@ async fn wechat_oa_login(
             }
         }
     };
-    let (token, member) = finish_login(&store, &member).await?;
+    let (token, member) = finish_login(store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -488,8 +566,9 @@ struct OAuthCallbackIn {
 }
 
 async fn oauth_callback(
+    headers: HeaderMap,
     Path(provider): Path<String>,
-    State(store): State<SharedMembers>,
+    State(state): State<MemberPublicState>,
     Json(body): Json<OAuthCallbackIn>,
 ) -> Result<Json<Value>, WebError> {
     let provider = provider.trim().to_lowercase();
@@ -501,17 +580,19 @@ async fn oauth_callback(
             "live OAuth/OIDC token exchange is not bound; set FORGE_OAUTH_DRY_RUN=1 for synthetic login or wire an IdP adapter".into(),
         ));
     }
+    let tenant = resolve_request_tenant(&state, &headers).await?;
     // Dry-run only: treat code as stable openid. Never available when dry-run is off.
     let openid = format!("oauth_{provider}_{}", body.code.trim());
+    let store = &state.members;
     let member = match store
         .find_by_social(&provider, &openid)
         .await
         .map_err(WebError::Internal)?
     {
-        Some(m) => m,
+        Some(m) => social_member_for_tenant(m, &tenant)?,
         None => {
             let m = store
-                .create_with_identity(None, &format!("{provider}用户"))
+                .create_with_identity(None, &format!("{provider}用户"), &tenant)
                 .await
                 .map_err(WebError::Internal)?;
             store
@@ -521,7 +602,7 @@ async fn oauth_callback(
             m
         }
     };
-    let (token, member) = finish_login(&store, &member).await?;
+    let (token, member) = finish_login(store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -578,6 +659,10 @@ pub struct MemberPublicState {
     pub wechat: SharedWeChatLogin,
     pub verification: VerificationServiceSlot,
     pub client_address: Arc<dyn ClientAddressResolver>,
+    /// Host policy: default tenant + optional `X-Forge-Tenant` header resolution.
+    pub tenant_policy: MemberTenantPolicy,
+    /// Optional real-time registry gate (disabled/unknown tenants fail closed).
+    pub tenant_gate: Option<Arc<dyn MemberTenantGate>>,
 }
 
 macro_rules! member_pub_from_ref {
@@ -669,6 +754,8 @@ pub fn authenticated_routes(state: MemberAuthHttpState) -> MemberRouterContribut
 pub struct MemberProtectedState {
     pub members: SharedMembers,
     pub audit: SharedAudit,
+    /// When true (`FORGE_TENANT_MODE=required`), Admin APIs isolate by actor `tenant` attr.
+    pub tenant_scoped: bool,
 }
 
 impl axum::extract::FromRef<MemberProtectedState> for SharedMembers {
@@ -683,19 +770,36 @@ impl axum::extract::FromRef<MemberProtectedState> for SharedAudit {
     }
 }
 
+async fn load_admin_member(
+    store: &SharedMembers,
+    id: &str,
+    tenant_filter: Option<&str>,
+) -> Result<Member, WebError> {
+    let member = store
+        .get(id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    if !member_visible_to_admin(&member, tenant_filter) {
+        return Err(WebError::NotFound);
+    }
+    Ok(member)
+}
+
 /// Admin member list / detail / enable / disable / revoke (state already applied).
 pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     use axum::extract::{Path, Query};
-    use forge_admin_runtime::{append_audit, SharedAudit};
+    use forge_admin_runtime::append_audit;
     use forge_auth::{require_permission as require_perm, CurrentUser};
     use std::collections::BTreeMap;
 
     async fn list_members(
         user: CurrentUser,
-        State(store): State<SharedMembers>,
+        State(state): State<MemberProtectedState>,
         Query(params): Query<BTreeMap<String, String>>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.read")?;
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
         let page = forge_admin_runtime::parse_page_request(&params, 20, 100)
             .map_err(|error| WebError::BadRequest(error.to_string()))?;
         let q = params
@@ -706,8 +810,9 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
             .get("status")
             .map(|s| s.as_str())
             .filter(|s| !s.trim().is_empty());
-        let (rows, total) = store
-            .list_page(page.offset(), page.page_size, q, status)
+        let (rows, total) = state
+            .members
+            .list_page(page.offset(), page.page_size, q, status, tenant.as_deref())
             .await
             .map_err(WebError::Internal)?;
         let data: Vec<_> = rows.iter().map(member_json).collect();
@@ -717,39 +822,34 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     async fn get_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        State(store): State<SharedMembers>,
+        State(state): State<MemberProtectedState>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.read")?;
-        let member = store
-            .get(&id)
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
+        let member = load_admin_member(&state.members, &id, tenant.as_deref()).await?;
         Ok(Json(json!({ "data": member_json(&member) })))
     }
 
     async fn disable_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        State(store): State<SharedMembers>,
-        State(audit): State<SharedAudit>,
+        State(state): State<MemberProtectedState>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
-        let before = store
-            .get(&id)
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        let member = store
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
+        let before = load_admin_member(&state.members, &id, tenant.as_deref()).await?;
+        let member = state
+            .members
             .set_status(&id, "disabled")
             .await
             .map_err(WebError::Internal)?;
-        let revoked = store
+        let revoked = state
+            .members
             .revoke_sessions(&id)
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &*audit,
+            &*state.audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -767,21 +867,18 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     async fn enable_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        State(store): State<SharedMembers>,
-        State(audit): State<SharedAudit>,
+        State(state): State<MemberProtectedState>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
-        let before = store
-            .get(&id)
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        let member = store
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
+        let before = load_admin_member(&state.members, &id, tenant.as_deref()).await?;
+        let member = state
+            .members
             .set_status(&id, "active")
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &*audit,
+            &*state.audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -796,21 +893,18 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     async fn revoke_member_sessions(
         user: CurrentUser,
         Path(id): Path<String>,
-        State(store): State<SharedMembers>,
-        State(audit): State<SharedAudit>,
+        State(state): State<MemberProtectedState>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
-        let before = store
-            .get(&id)
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        let revoked = store
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
+        let before = load_admin_member(&state.members, &id, tenant.as_deref()).await?;
+        let revoked = state
+            .members
             .revoke_sessions(&id)
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &*audit,
+            &*state.audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -830,22 +924,19 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
     async fn set_member_test_only(
         user: CurrentUser,
         Path(id): Path<String>,
-        State(store): State<SharedMembers>,
-        State(audit): State<SharedAudit>,
+        State(state): State<MemberProtectedState>,
         Json(body): Json<SetTestOnlyIn>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
-        let before = store
-            .get(&id)
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        let updated = store
+        let tenant = admin_tenant_filter(&user, state.tenant_scoped)?;
+        let before = load_admin_member(&state.members, &id, tenant.as_deref()).await?;
+        let updated = state
+            .members
             .set_test_only(&id, body.test_only)
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &*audit,
+            &*state.audit,
             Some(&user.user.id),
             "member",
             Some(&id),

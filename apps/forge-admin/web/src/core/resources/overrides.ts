@@ -31,6 +31,7 @@ export type ResourceBehavior = {
  * (e.g. `system.users` → `users`, `customers` → `crm`).
  */
 export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
+  "system.tenants": "tenants",
   "system.users": "users",
   "system.roles": "roles",
   "system.menus": "menus",
@@ -78,12 +79,18 @@ export const SCHEMA_TO_MENU_KEY: Record<string, string> = {
 const TECH_FIELDS = ["id", "version", "deleted", "owner_id", "dept_id", "attrs", "perm_version"];
 
 export const RESOURCE_OVERRIDES: ResourceOverrides = {
+  "system.tenants": {
+    titleKey: "tenants.title",
+    untranslated: TECH_FIELDS,
+    fields: {},
+  },
   "system.users": {
     titleKey: "users.title",
     untranslated: [...TECH_FIELDS, "permissions", "locale", "password_hash"],
     fields: {
       id: { hideInForm: true },
       username: { labelKey: "users.username" },
+      tenant: { labelKey: "users.tenant", filterable: false },
       status: {
         labelKey: "users.status",
         editor: {
@@ -235,6 +242,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     fields: {
       id: { hideInForm: true },
       name: { labelKey: "depts.name" },
+      tenant_id: { labelKey: "depts.tenant", filterable: false },
       sort: { labelKey: "depts.sort" },
       status: { labelKey: "depts.status" },
       parent_id: {
@@ -343,8 +351,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
   },
   "messaging.templates": {
     titleKey: "messaging.templatesTitle",
-    // Must match backend `AdminResourceSpec::route_prefix("/admin/templates")`.
-    routes: { listPath: "/admin/templates", writePath: "/admin/templates" },
     untranslated: [...TECH_FIELDS, "sms_mapping", "variables", "html_body"],
     fields: {
       template_key: { labelKey: "messaging.templateKey" },
@@ -659,6 +665,8 @@ export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
       id: values.id || undefined,
       title: values.title,
       qty: Number(values.qty ?? 0),
+      amount_minor: Number(values.amount_minor ?? 0),
+      currency: values.currency,
       owner_id: orNull(values.owner_id),
       site: orNull(values.site),
       dept_id: orNull(values.dept_id),

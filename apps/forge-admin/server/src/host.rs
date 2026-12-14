@@ -106,11 +106,19 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .modules
         .iter()
         .any(|row| row.enable && row.module == forge_module_integrations::MODULE_ID);
-    #[cfg(feature = "member")]
-    let member_enabled = resolved
-        .modules
-        .iter()
-        .any(|row| row.enable && row.module == forge_module_member::MODULE_ID);
+    let member_enabled = {
+        #[cfg(feature = "member")]
+        {
+            resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_member::MODULE_ID)
+        }
+        #[cfg(not(feature = "member"))]
+        {
+            false
+        }
+    };
     let verification_pepper =
         resolve_verification_pepper(config.verification_pepper.as_deref(), loopback)?;
     let verification_policies: Arc<
@@ -466,6 +474,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     )),
                 ));
             }
+            #[cfg(feature = "module-mall")]
+            if resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID)
+            {
+                resolver_impls.push(Arc::new(
+                    forge_module_mall::payment_bridge::MallPayableResolver::new(
+                        forge_module_mall::PgCommerceStore::shared(db.clone()),
+                    ),
+                ));
+            }
             let resolvers = Arc::new(
                 forge_module_payment_api::PayableResolverRegistry::new(resolver_impls)
                     .map_err(|error| error.to_string())?,
@@ -485,6 +505,29 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                         db.clone(),
                     )),
                 ));
+            }
+            #[cfg(feature = "module-mall")]
+            if resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID)
+            {
+                #[allow(unused_mut)]
+                let mut sink = forge_module_mall::payment_bridge::MallSettlementSink::new(
+                    forge_module_mall::PgCommerceStore::shared(db.clone()),
+                );
+                #[cfg(feature = "module-distribution")]
+                {
+                    if resolved.modules.iter().any(|row| {
+                        row.enable
+                            && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
+                    }) {
+                        sink = sink.with_distribution(
+                            forge_module_distribution::PgMemberDistribution::shared(db.clone()),
+                        );
+                    }
+                }
+                sink_impls.push(Arc::new(sink));
             }
             let sinks = Arc::new(
                 forge_module_payment_api::SettlementSinkRegistry::new(sink_impls)
@@ -529,6 +572,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
                 )
+                .with_operator(operator.clone())
                 .with_rate_limiter(rate_limiter),
             );
             Some(forge_module_payment::PaymentAssembleSlots {
@@ -578,6 +622,89 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         slots.config_change = integration_config_change.clone();
     }
 
+    #[cfg(all(feature = "module-mall", feature = "module-payment"))]
+    let mall_refund_gateway: Option<Arc<dyn forge_module_mall::RefundGateway>> =
+        payment_slots.as_ref().map(|slots| {
+            Arc::new(
+                forge_module_mall::payment_bridge::MallPaymentRefundGateway::new(
+                    slots.runtime.operator.clone(),
+                ),
+            ) as Arc<dyn forge_module_mall::RefundGateway>
+        });
+    #[cfg(all(feature = "module-mall", not(feature = "module-payment")))]
+    let mall_refund_gateway: Option<Arc<dyn forge_module_mall::RefundGateway>> = None;
+
+    #[cfg(feature = "module-distribution")]
+    let distribution_network =
+        if resolved.modules.iter().any(|row| {
+            row.enable && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
+        }) {
+            Some(wiring::modules::DistributionNetworkSlots {
+                service: forge_module_distribution::api::SharedMemberDistribution(
+                    forge_module_distribution::PgMemberDistribution::shared(db.clone()),
+                ),
+                audit: audit.clone(),
+                tenant_scoped: config.tenant_mode == TenantMode::Required,
+                member_enabled,
+            })
+        } else {
+            None
+        };
+
+    #[cfg(feature = "module-cms")]
+    let cms_slots = if resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_cms::MODULE_ID)
+    {
+        Some(wiring::modules::CmsAssembleSlots {
+            store: forge_module_cms::PgContentStore::shared(db.clone()),
+            audit: audit.clone(),
+            tenant_scoped: config.tenant_mode == TenantMode::Required,
+            member_enabled,
+        })
+    } else {
+        None
+    };
+
+    #[cfg(feature = "module-mall")]
+    let mall_notifier: Option<Arc<dyn forge_module_mall::MallNotifier>> =
+        messaging_slots.as_ref().map(|slots| {
+            Arc::new(crate::mall_notifier::HostMallNotifier::new(
+                slots.publisher.clone(),
+            )) as Arc<dyn forge_module_mall::MallNotifier>
+        });
+
+    #[cfg(feature = "module-mall")]
+    let mall_slots = if resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID)
+    {
+        Some(wiring::modules::MallAssembleSlots {
+            store: forge_module_mall::PgCommerceStore::shared(db.clone()),
+            mode: if config.mall_single_merchant {
+                forge_module_mall::MallMode::Single
+            } else {
+                forge_module_mall::MallMode::Multi
+            },
+            default_merchant: config.mall_default_merchant.clone(),
+            audit: audit.clone(),
+            tenant_scoped: config.tenant_mode == TenantMode::Required,
+            member_enabled,
+            refund_gateway: mall_refund_gateway,
+            notifier: mall_notifier,
+            #[cfg(feature = "module-distribution")]
+            distribution: distribution_network
+                .as_ref()
+                .map(|slots| slots.service.0.clone()),
+            #[cfg(not(feature = "module-distribution"))]
+            distribution: None,
+        })
+    } else {
+        None
+    };
+
     let extra = wiring::modules::ExtraAssembleSlots {
         integration_catalog,
         integrations: integrations_slots,
@@ -585,6 +712,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         payment: payment_slots,
         #[cfg(feature = "member")]
         member: member_slots,
+        #[cfg(feature = "module-mall")]
+        mall: mall_slots,
+        #[cfg(feature = "module-cms")]
+        cms: cms_slots,
+        #[cfg(feature = "module-distribution")]
+        distribution_network,
     };
 
     // Audit sink is created before Module assemble so AI Admin HTTP can audit writes.
@@ -633,6 +766,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             plane: Arc::clone(&rt.plane),
             store: Some(rt.store.clone()),
             credential_pool: Arc::clone(&rt.credential_pool),
+            tenant_scoped: tenant_mode == TenantMode::Required,
         });
 
     #[cfg(feature = "module-assistant")]
@@ -807,17 +941,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_orders::register_lifecycle_actions(&mut admin_rt, exec);
             }
         }
-        #[cfg(feature = "module-mall")]
-        {
-            let mall_on = resolved
-                .modules
-                .iter()
-                .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID);
-            if mall_on {
-                let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
-                forge_module_mall::register_actions(&mut admin_rt, exec);
-            }
-        }
         admin_rt
     };
     let admin: AppAdmin = Arc::new(admin_rt);
@@ -864,8 +987,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 optouts: messaging_runtime.optouts.clone(),
                 test_send_limiter: Arc::new(forge_module_messaging::TestSendLimiter::new()),
                 test_send_allow: Arc::from(config.messaging_test_send_allow.clone()),
+                tenant_scoped: config.tenant_mode == TenantMode::Required,
             }
         });
+    let integration_tenant_scoped = config.tenant_mode == TenantMode::Required;
     let integrations_http =
         integrations_route_parts
             .as_ref()
@@ -878,6 +1003,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     config: config.clone(),
                     verification_policies: verification_policies.clone(),
                     verification_inbox: verification_inbox.clone(),
+                    tenant_scoped: integration_tenant_scoped,
                 },
             );
     #[cfg(feature = "member")]
@@ -889,6 +1015,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     wechat,
                     verification: verification.clone(),
                     client_address: client_address.clone(),
+                    tenant_policy: forge_module_member::MemberTenantPolicy {
+                        default_tenant: config.member_tenant.clone(),
+                        header_name: config.member_tenant_header.clone(),
+                        header_required: config.member_tenant_header_required,
+                        allowlist: config.member_tenant_allow.clone(),
+                    },
+                    tenant_gate: Some(Arc::new(HostMemberTenantGate {
+                        catalog: catalog.clone(),
+                    })),
                 }),
                 Some(forge_module_member::MemberAuthHttpState {
                     members: members.clone(),
@@ -898,6 +1033,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 Some(forge_module_member::MemberProtectedState {
                     members: members.clone(),
                     audit: audit.clone(),
+                    tenant_scoped: config.tenant_mode == TenantMode::Required,
                 }),
                 Some(forge_auth::MemberAuthState {
                     resolver: forge_module_member::MemberModule::resolver(members),
@@ -1564,6 +1700,27 @@ impl forge_module_messaging_api::RecipientDirectory for MemberDirectory {
 #[cfg(feature = "member")]
 struct HostPayerLink {
     store: Arc<dyn forge_module_member::MemberStore>,
+}
+
+#[cfg(feature = "member")]
+struct HostMemberTenantGate {
+    catalog: SharedCatalog,
+}
+
+#[cfg(feature = "member")]
+#[async_trait::async_trait]
+impl forge_module_member::MemberTenantGate for HostMemberTenantGate {
+    async fn tenant_enabled(&self, tenant: &str) -> Result<bool, String> {
+        let record = self
+            .catalog
+            .get_tenant(tenant.to_string())
+            .await
+            .map_err(|error| error.to_string())?;
+        match record {
+            Some(row) => Ok(row.status.as_str() == "active"),
+            None => Ok(tenant == forge_kernel::core::SINGLE_TENANT_ID),
+        }
+    }
 }
 
 #[cfg(feature = "member")]

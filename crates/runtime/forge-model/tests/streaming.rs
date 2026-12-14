@@ -186,7 +186,7 @@ fn stream_deployment(id: &str, connection_id: &str, tools: bool) -> ModelDeploym
 fn route(key: &str, targets: &[&str], tools: bool) -> RouteDefinition {
     RouteDefinition {
         key: RouteKey::parse(key).unwrap(),
-        owner: "platform".into(),
+        display_name: key.to_string(),
         operation: OperationKind::Chat,
         targets: targets
             .iter()
@@ -261,10 +261,16 @@ async fn build_harness(
         BudgetPolicyRecord {
             id: "tenant_default".into(),
             version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: Some(8_000),
+            name: "tenant_default".into(),
+            scope: Default::default(),
+            budget_window: Default::default(),
+            limit_micros: 10_000_000,
+            hard_stop: true,
+            alert_thresholds_bps: vec![8_000],
+            status: Default::default(),
+            description: None,
+            created_at_unix_ms: 0,
+            updated_at_unix_ms: 0,
         },
     );
     let snap = store.build_and_publish(candidate).unwrap();
@@ -495,7 +501,10 @@ async fn stream_error_after_emit_is_terminal_without_fallback() {
         "{finish:?}"
     );
     // Reservation retained for reconciliation (usage unknown).
-    assert!(h.budget.open_reservation_count() >= 1 || h.budget.reserved_micros("tenant_a") > 0);
+    assert!(
+        h.budget.open_reservation_count() >= 1
+            || h.budget.total_reserved_micros("tenant_default") > 0
+    );
     let _ = id;
 }
 
@@ -531,7 +540,7 @@ async fn dropping_incomplete_stream_finalizes_once() {
     // Duplicate drop/finalize must not rewrite.
     let finish2 = h.invocations.finish_of(&starts[0].invocation_id).unwrap();
     assert_eq!(finish2.status, "outcome_unknown");
-    assert!(h.budget.reserved_micros("tenant_a") > 0);
+    assert!(h.budget.total_reserved_micros("tenant_default") > 0);
 }
 
 #[tokio::test]

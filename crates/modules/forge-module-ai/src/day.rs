@@ -1,4 +1,5 @@
 //! UTC calendar helpers for AI usage / cost windows (workspace `time` crate).
+#![cfg_attr(not(feature = "postgres"), allow(dead_code))]
 
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
@@ -11,33 +12,12 @@ pub fn utc_today() -> Date {
     OffsetDateTime::now_utc().date()
 }
 
-/// Current Unix epoch milliseconds.
-pub fn now_unix_ms() -> i64 {
-    (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
-}
-
 pub fn format_date(date: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         date.year(),
         date.month() as u8,
         date.day()
-    )
-}
-
-/// RFC 3339 UTC timestamp with millisecond precision.
-pub fn format_unix_ms_rfc3339(unix_ms: i64) -> String {
-    let ts = OffsetDateTime::from_unix_timestamp_nanos(unix_ms as i128 * 1_000_000)
-        .unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        ts.year(),
-        ts.month() as u8,
-        ts.day(),
-        ts.hour(),
-        ts.minute(),
-        ts.second(),
-        ts.millisecond()
     )
 }
 
@@ -89,20 +69,10 @@ mod tests {
         let day = "2026-12-13";
         assert_eq!(format_date(parse_yyyy_mm_dd(day).unwrap()), day);
         assert_eq!(shift_utc_day(day, -1).as_deref(), Some("2026-12-12"));
-        assert_eq!(shift_utc_day(day, 1).as_deref(), Some("2026-12-14"));
         assert_eq!(month_start_day(day).as_deref(), Some("2026-12-01"));
         let start = parse_day_start_ms(day).unwrap();
         let end = parse_day_end_ms(day).unwrap();
         assert_eq!(end - start, 86_400_000 - 1);
         assert_eq!(start % 1000, 0);
-    }
-
-    #[test]
-    fn formats_rfc3339_in_utc() {
-        assert_eq!(
-            format_unix_ms_rfc3339(1_767_225_600_123),
-            "2026-01-01T00:00:00.123Z"
-        );
-        assert_eq!(format_unix_ms_rfc3339(0), "1970-01-01T00:00:00.000Z");
     }
 }

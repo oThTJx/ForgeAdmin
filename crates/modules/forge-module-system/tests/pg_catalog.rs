@@ -206,7 +206,7 @@ async fn pg_catalog_roundtrip() {
         .iter()
         .any(|l| l.id == log_id));
 
-    let stats = cat.dashboard_stats(3, 2).await.unwrap();
+    let stats = cat.dashboard_stats(3, 2, None).await.unwrap();
     assert_eq!(stats["users"], 3);
     assert_eq!(stats["sessions"], 2);
 

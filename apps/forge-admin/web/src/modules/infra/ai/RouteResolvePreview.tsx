@@ -1,4 +1,9 @@
-import { Alert, Button, Descriptions, Flex, Form, Input, Listy, Space, Typography } from "antd";
+import { getAdminTenantContext } from "@/core/auth/tenant-context";
+import {
+  effectiveTenantForRequest,
+  useTenantUiPolicy,
+} from "@/core/auth/tenant-mode";
+import { Alert, Button, Descriptions, Flex, Form, Input, List, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AiCodeValue, AiSection, AiStatusTag } from "./AiUi";
@@ -8,10 +13,12 @@ import type { AiRouteResolution } from "./types";
 
 type Props = {
   routeKey?: string;
+  tenantId?: string | null;
 };
 
-export function RouteResolvePreview({ routeKey }: Props) {
+export function RouteResolvePreview({ routeKey, tenantId }: Props) {
   const { t } = useTranslation();
+  const tenantUi = useTenantUiPolicy();
   const [form] = Form.useForm<{ route: string; tenant_id?: string }>();
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AiRouteResolution | null>(null);
@@ -37,7 +44,7 @@ export function RouteResolvePreview({ routeKey }: Props) {
     try {
       const response = await aiAdminApi.resolveRoute(parsed.key, {
         route: parsed.key,
-        tenant_id: values.tenant_id || undefined,
+        tenant_id: effectiveTenantForRequest(tenantUi, values.tenant_id),
       });
       setResult(response);
     } catch (err) {
@@ -54,7 +61,12 @@ export function RouteResolvePreview({ routeKey }: Props) {
         <Form
           form={form}
           layout="vertical"
-          initialValues={{ route: routeKey ?? "" }}
+          initialValues={{
+            route: routeKey ?? "",
+            tenant_id:
+              tenantId ??
+              (tenantUi.showTenantControls ? getAdminTenantContext() : undefined),
+          }}
           onFinish={(values) => void run(values)}
           requiredMark="optional"
         >
@@ -66,9 +78,11 @@ export function RouteResolvePreview({ routeKey }: Props) {
             >
               <Input data-testid="resolve-route-key" />
             </Form.Item>
-            <Form.Item name="tenant_id" label={t("ai.tenantId")}>
-              <Input />
-            </Form.Item>
+            {tenantUi.showTenantControls ? (
+              <Form.Item name="tenant_id" label={t("ai.tenantId")}>
+                <Input data-testid="resolve-tenant-id" />
+              </Form.Item>
+            ) : null}
             <div className="fa-ai-filter-actions">
               <Button type="primary" htmlType="submit" loading={loading}>
                 {t("ai.resolve")}
@@ -120,28 +134,29 @@ export function RouteResolvePreview({ routeKey }: Props) {
               ]}
             />
             <Typography.Text strong>{t("ai.resolveOk")}</Typography.Text>
-            <Listy
-              items={result.targets}
+            <List
+              dataSource={result.targets}
               rowKey="deployment_id"
-              virtual={false}
-              itemRender={(target) => (
-                <Flex
-                  justify="space-between"
-                  align="center"
-                  gap="middle"
-                  style={{ width: "100%", paddingBlock: 8 }}
-                >
-                  <Space orientation="vertical" size={0}>
-                    <Space wrap>
-                      <Typography.Text strong>{target.alias}</Typography.Text>
-                      <AiStatusTag status={target.conformance} />
+              renderItem={(target) => (
+                <List.Item>
+                  <Flex
+                    justify="space-between"
+                    align="center"
+                    gap="middle"
+                    style={{ width: "100%" }}
+                  >
+                    <Space orientation="vertical" size={0}>
+                      <Space wrap>
+                        <Typography.Text strong>{target.alias}</Typography.Text>
+                        <AiStatusTag status={target.conformance} />
+                      </Space>
+                      <Typography.Text type="secondary">
+                        {target.connection_id} · {target.upstream_model}
+                      </Typography.Text>
                     </Space>
-                    <Typography.Text type="secondary">
-                      {target.connection_id} · {target.upstream_model}
-                    </Typography.Text>
-                  </Space>
-                  <AiCodeValue>{target.adapter}</AiCodeValue>
-                </Flex>
+                    <AiCodeValue>{target.adapter}</AiCodeValue>
+                  </Flex>
+                </List.Item>
               )}
             />
           </Space>

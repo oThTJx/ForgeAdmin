@@ -1,4 +1,4 @@
-//! Task 26: CRM export/import quality, dept scope, no tenant columns.
+//! Task 26: CRM export/import quality, dept scope, tenant_id declared.
 
 use forge_admin_runtime::{
     export_bytes, import_rows, AdminPrincipal, AdminRuntime, MemoryKvProvider, PermissionPolicy,
@@ -45,11 +45,11 @@ fn register_all(policy: PermissionPolicy) -> AdminRuntime<PermissionPolicy> {
 }
 
 #[test]
-fn crm_resources_have_no_tenant_column() {
+fn crm_resources_declare_tenant_id() {
     for spec in resource_definitions() {
         assert!(
-            !spec.fields.iter().any(|f| f.key == "tenant_id"),
-            "{} must stay single-tenant (no tenant_id)",
+            spec.fields.iter().any(|f| f.key == "tenant_id"),
+            "{} must declare tenant_id for FORGE_TENANT_MODE=required",
             spec.id
         );
         assert!(
@@ -58,6 +58,78 @@ fn crm_resources_have_no_tenant_column() {
             spec.id
         );
     }
+}
+
+#[tokio::test]
+async fn tenant_policy_isolates_customers() {
+    let mut runtime = AdminRuntime::new(PermissionPolicy::new().enforce_tenant("tenant_id"));
+    let customers = resource_definitions()
+        .into_iter()
+        .find(|r| r.id == "customers")
+        .expect("customers");
+    let provider: Arc<dyn ResourceDataProvider> =
+        Arc::new(MemoryKvProvider::new(MemoryDatabase::new()));
+    runtime.register(customers, provider).expect("register");
+
+    let default_admin = AdminPrincipal::new("admin", all_perms("customers"))
+        .with_entry("admin")
+        .with_attrs(
+            AttrMap::new()
+                .set("data_scope", "all")
+                .set("tenant", "default"),
+        );
+    let tenant_b = AdminPrincipal::new("tenant_b_admin", all_perms("customers"))
+        .with_entry("admin")
+        .with_attrs(
+            AttrMap::new()
+                .set("data_scope", "all")
+                .set("tenant", "tenant-b"),
+        );
+
+    runtime
+        .create(
+            &default_admin,
+            "customers",
+            Record {
+                id: RecordId::new("c1"),
+                data: json!({
+                    "id": "c1",
+                    "name": "Acme",
+                    "status": "active",
+                }),
+            },
+        )
+        .await
+        .expect("create default");
+    runtime
+        .create(
+            &tenant_b,
+            "customers",
+            Record {
+                id: RecordId::new("c2"),
+                data: json!({
+                    "id": "c2",
+                    "name": "Beta",
+                    "status": "active",
+                }),
+            },
+        )
+        .await
+        .expect("create tenant-b");
+
+    let page = runtime
+        .list(&default_admin, UserQuery::new("customers").with_page(1, 50))
+        .await
+        .expect("list");
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].id.0, "c1");
+    assert_eq!(page.items[0].data.get("tenant_id"), Some(&json!("default")));
+
+    let cross = runtime
+        .view(&default_admin, "customers", &RecordId::new("c2"))
+        .await
+        .expect("view");
+    assert!(cross.is_none(), "cross-tenant view must be invisible");
 }
 
 #[tokio::test]

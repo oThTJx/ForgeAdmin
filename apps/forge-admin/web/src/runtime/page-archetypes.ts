@@ -11,6 +11,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
 
   "member.users": "table",
 
+  "system.tenants": "table",
   "system.users": "table",
   "system.roles": "table",
   "system.menus": "table",
@@ -28,6 +29,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.infra.ai.connections": "settings",
   "system.infra.ai.models": "settings",
   "system.infra.ai.routes": "settings",
+  "system.infra.ai.budgets": "settings",
   "system.infra.ai.prompts": "settings",
   "system.infra.ai.invocations": "table",
   "system.infra.ai.usage": "table",

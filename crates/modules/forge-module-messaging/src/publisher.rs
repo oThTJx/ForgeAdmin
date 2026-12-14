@@ -681,13 +681,31 @@ impl MessagingService {
         self.sms.send_message(&message).await
     }
 
-    fn audience_parts(audience: &Audience) -> (String, serde_json::Value) {
-        match audience {
-            Audience::All => ("all".into(), json!({})),
-            Audience::Users { ids } => ("users".into(), json!({ "ids": ids })),
-            Audience::Roles { ids } => ("roles".into(), json!({ "ids": ids })),
-            Audience::Depts { ids } => ("depts".into(), json!({ "ids": ids })),
+    fn audience_parts(audience: &Audience, tenant: Option<&str>) -> (String, serde_json::Value) {
+        let mut body = match audience {
+            Audience::All => json!({}),
+            Audience::Users { ids } => json!({ "ids": ids }),
+            Audience::Roles { ids } => json!({ "ids": ids }),
+            Audience::Depts { ids } => json!({ "ids": ids }),
+        };
+        if let Some(tenant) = tenant {
+            body["_tenant"] = json!(tenant);
         }
+        let kind = match audience {
+            Audience::All => "all",
+            Audience::Users { .. } => "users",
+            Audience::Roles { .. } => "roles",
+            Audience::Depts { .. } => "depts",
+        };
+        (kind.into(), body)
+    }
+
+    fn tenant_from_record(camp: &CampaignRecord) -> Option<&str> {
+        camp.audience_json
+            .get("_tenant")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
     }
 
     fn build_record(
@@ -831,7 +849,8 @@ impl MessagingService {
         match kind {
             RecipientKind::Operator => {
                 let audience = Self::audience_from_record(camp)?;
-                self.audience.resolve_user_ids(&audience).await
+                let tenant = Self::tenant_from_record(camp);
+                self.audience.resolve_user_ids(&audience, tenant).await
             }
             RecipientKind::Member => Err(ApiError::Invalid(
                 "member campaigns are not supported".into(),
@@ -1758,10 +1777,14 @@ impl MessagePublisher for MessagingService {
                     }
                 }
 
+                let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
                 // Sync path still resolves up-front so empty audiences fail closed
                 // before a durable campaign row is created.
                 if !async_path {
-                    let ids = self.audience.resolve_user_ids(&req.audience).await?;
+                    let ids = self
+                        .audience
+                        .resolve_user_ids(&req.audience, tenant)
+                        .await?;
                     if ids.is_empty() {
                         return Err(ApiError::Invalid("audience resolved to zero users".into()));
                     }
@@ -1787,7 +1810,7 @@ impl MessagePublisher for MessagingService {
                         draft.id.clone(),
                         &req,
                         RecipientKind::Operator,
-                        Self::audience_parts(&req.audience),
+                        Self::audience_parts(&req.audience, tenant),
                         initial_status,
                         draft.created_by.clone(),
                         draft.created_at_unix,
@@ -1804,7 +1827,7 @@ impl MessagePublisher for MessagingService {
                         id.clone(),
                         &req,
                         RecipientKind::Operator,
-                        Self::audience_parts(&req.audience),
+                        Self::audience_parts(&req.audience, tenant),
                         initial_status,
                         created_by,
                         now,
@@ -1845,14 +1868,18 @@ impl MessagePublisher for MessagingService {
 
     fn preview_campaign<'a>(
         &'a self,
-        _ctx: &'a ModuleContext,
+        ctx: &'a ModuleContext,
         req: &'a CampaignRequest,
     ) -> MsgFuture<'a, CampaignPreview> {
         Box::pin(async move {
             if let Some(link) = req.link.as_deref() {
                 validate_in_app_link(link).map_err(ApiError::Invalid)?;
             }
-            let user_ids = self.audience.resolve_user_ids(&req.audience).await?;
+            let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
+            let user_ids = self
+                .audience
+                .resolve_user_ids(&req.audience, tenant)
+                .await?;
             let sample = user_ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
             Ok(CampaignPreview {
                 count: user_ids.len() as u64,
@@ -1889,7 +1916,8 @@ impl MessagePublisher for MessagingService {
                 } else {
                     req.channels.clone()
                 };
-                let (kind, audience_json) = Self::audience_parts(&req.audience);
+                let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
+                let (kind, audience_json) = Self::audience_parts(&req.audience, tenant);
                 draft.title = req.title.clone();
                 draft.body = req.body.clone();
                 draft.level = req.level.clone();
@@ -1909,12 +1937,13 @@ impl MessagePublisher for MessagingService {
                     .map_err(ApiError::Internal)?;
                 return Ok(draft_id.to_string());
             }
+            let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
             let id = new_campaign_id();
             let row = Self::build_record(
                 id.clone(),
                 &req,
                 RecipientKind::Operator,
-                Self::audience_parts(&req.audience),
+                Self::audience_parts(&req.audience, tenant),
                 "draft",
                 ctx.identity.user_id.clone(),
                 now,

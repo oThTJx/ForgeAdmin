@@ -2,11 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import { PromptVersionEditor } from "../../src/modules/infra/ai/PromptVersionEditor";
 import PromptsPage from "../../src/modules/infra/ai/prompts/page";
-import { missingRequiredVariables } from "../../src/modules/infra/ai/promptPreview";
+import { nextPromptKey } from "../../src/modules/infra/ai/presets";
+import {
+  mergePromptVariables,
+  missingRequiredVariables,
+  nextPromptVersionId,
+} from "../../src/modules/infra/ai/promptPreview";
 
 const api = vi.hoisted(() => ({
   listPrompts: vi.fn(),
@@ -21,15 +27,17 @@ vi.mock("@/modules/infra/ai/api", () => ({
 
 function wrap(ui: React.ReactNode) {
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <I18nextProvider i18n={i18n}>
-        <ConfigProvider>
-          <App>{ui}</App>
-        </ConfigProvider>
-      </I18nextProvider>
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>{ui}</App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -49,6 +57,27 @@ describe("AI prompt helpers", () => {
         { name: "Ada" },
       ),
     ).toEqual([]);
+  });
+
+  it("merges extracted variables and preserves operator metadata", () => {
+    expect(
+      mergePromptVariables(
+        [{ content: "Hi {{name}}, tenant={{tenant_id}}" }],
+        [{ name: "name", required: false, default: "Ada" }],
+      ),
+    ).toEqual([
+      { name: "name", required: false, default: "Ada" },
+      { name: "tenant_id", required: true },
+    ]);
+    expect(nextPromptVersionId(["v1", "v3", "draft"])).toBe("v4");
+    expect(nextPromptVersionId([])).toBe("v1");
+  });
+
+  it("generates prompt keys from display names", () => {
+    expect(nextPromptKey("Assistant system", new Set())).toBe("assistant_system");
+    expect(nextPromptKey("Assistant system", new Set(["assistant_system"]))).toBe(
+      "assistant_system_2",
+    );
   });
 });
 
@@ -157,7 +186,7 @@ describe("AI PromptsPage bindings", () => {
       items: [
         {
           key: "assistant.system",
-          owner: "platform",
+          display_name: "Assistant system",
           active_version: "v1",
           versions: [
             {
@@ -174,7 +203,7 @@ describe("AI PromptsPage bindings", () => {
       items: [
         {
           key: "assistant.operator.chat",
-          owner: "assistant",
+          display_name: "Assistant operator chat",
           operation: "chat",
           targets: [],
           version: 1,
@@ -189,15 +218,17 @@ describe("AI PromptsPage bindings", () => {
   });
 
   it(
-    "shows route bindings for a prompt",
+    "shows route bindings and drawer action buttons for a draft",
     async () => {
       wrap(<PromptsPage />);
-      await screen.findByText("assistant.system");
-      fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
+      await screen.findByText("Assistant system");
+      fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
       await screen.findByTestId("prompt-route-bindings");
       expect(screen.getByTestId("prompt-route-bindings").textContent).toMatch(
-        /assistant\.operator\.chat/,
+        /Assistant operator chat/,
       );
+      expect(screen.getByTestId("prompt-drawer-save")).toBeTruthy();
+      expect(screen.getByTestId("prompt-drawer-publish")).toBeTruthy();
     },
     30_000,
   );

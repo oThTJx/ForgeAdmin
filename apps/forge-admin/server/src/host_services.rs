@@ -22,12 +22,19 @@ pub struct HostServices {
     pub distribution_memory: Option<std::sync::Arc<MemoryDistributionService>>,
     #[cfg(feature = "module-distribution")]
     pub distribution_shared: Option<SharedDistributionService>,
+    #[cfg(feature = "module-distribution")]
+    pub distribution_network: Option<crate::wiring::modules::DistributionNetworkSlots>,
     /// AI Module assemble slots (feature `module-ai`).
     #[cfg(feature = "module-ai")]
     pub ai: Option<crate::wiring::modules::AiAssembleSlots>,
     /// Assistant Module assemble slots (feature `module-assistant`).
     #[cfg(feature = "module-assistant")]
     pub assistant: Option<crate::wiring::modules::AssistantAssembleSlots>,
+    /// Commerce Module assemble slots (feature `module-mall`).
+    #[cfg(feature = "module-mall")]
+    pub mall: Option<crate::wiring::modules::MallAssembleSlots>,
+    #[cfg(feature = "module-cms")]
+    pub cms: Option<crate::wiring::modules::CmsAssembleSlots>,
 }
 
 impl HostServices {
@@ -77,13 +84,6 @@ impl HostServices {
             .ok_or(ModuleError::MissingService("MemberAssembleSlots"))
     }
 
-    #[cfg(feature = "module-distribution")]
-    pub fn require_distribution_shared(&self) -> ModuleResult<SharedDistributionService> {
-        self.distribution_shared
-            .clone()
-            .ok_or(ModuleError::MissingService("SharedDistributionService"))
-    }
-
     #[cfg(feature = "module-ai")]
     pub fn require_ai(&self) -> ModuleResult<&crate::wiring::modules::AiAssembleSlots> {
         self.ai
@@ -103,5 +103,28 @@ impl HostServices {
         self.assistant
             .as_ref()
             .ok_or(ModuleError::MissingService("AssistantAssembleSlots"))
+    }
+
+    #[cfg(feature = "module-distribution")]
+    pub fn require_distribution_network(
+        &self,
+    ) -> ModuleResult<&crate::wiring::modules::DistributionNetworkSlots> {
+        self.distribution_network
+            .as_ref()
+            .ok_or(ModuleError::MissingService("DistributionNetworkSlots"))
+    }
+
+    #[cfg(feature = "module-mall")]
+    pub fn require_mall(&self) -> ModuleResult<&crate::wiring::modules::MallAssembleSlots> {
+        self.mall
+            .as_ref()
+            .ok_or(ModuleError::MissingService("MallAssembleSlots"))
+    }
+
+    #[cfg(feature = "module-cms")]
+    pub fn require_cms(&self) -> ModuleResult<&crate::wiring::modules::CmsAssembleSlots> {
+        self.cms
+            .as_ref()
+            .ok_or(ModuleError::MissingService("CmsAssembleSlots"))
     }
 }

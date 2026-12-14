@@ -45,15 +45,12 @@ pub fn build(
     forge_model_providers::register_builtins(&mut adapters)
         .map_err(|e| format!("ai adapter registry: {e}"))?;
 
-    let budget = Arc::new(PgBudgetLedger::new(db.clone()));
+    let budget: Arc<PgBudgetLedger> = Arc::new(PgBudgetLedger::new(db.clone()));
     let invocations = Arc::new(PgInvocationSink::new(db.clone()));
     let media_jobs = Arc::new(PgMediaJobSink::new(db.clone()));
     let admission = Arc::new(
-        InMemoryAdmissionController::with_budget(
-            RateLimitPolicy::default(),
-            Arc::clone(&budget) as Arc<dyn forge_model::BudgetLedger>,
-        )
-        .with_control_plane(snapshot.shared()),
+        InMemoryAdmissionController::new(RateLimitPolicy::default())
+            .with_control_plane(snapshot.shared()),
     );
 
     let gateway: Arc<UnifiedModelGateway> = Arc::new(
@@ -62,7 +59,7 @@ pub fn build(
             .adapters(adapters)
             .credentials(Arc::clone(&credential_pool))
             .admission(admission)
-            .budget(budget as Arc<dyn forge_model::BudgetLedger>)
+            .budget(Arc::clone(&budget) as Arc<dyn forge_model::BudgetLedger>)
             .prompts(Arc::clone(&prompts))
             .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
             .media_jobs(media_jobs as Arc<dyn forge_model::MediaJobSink>)
@@ -76,6 +73,8 @@ pub fn build(
         store: Some(store.clone()),
         credential_pool: Some(Arc::clone(&credential_pool)),
         prompts: Some(Arc::clone(&prompts)),
+        budget: Some(Arc::clone(&budget) as Arc<dyn forge_model::BudgetLedger>),
+        http: None,
     });
 
     Ok(AiRuntime {

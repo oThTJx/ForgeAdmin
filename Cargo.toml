@@ -20,6 +20,7 @@ members = [
     "crates/runtime/forge-storage",
     "crates/runtime/forge-analytics",
     "crates/runtime/forge-model",
+    "crates/runtime/forge-budget",
     "crates/runtime/forge-secret",
     "crates/runtime/forge-assistant",
     "crates/runtime/forge-run",
@@ -63,6 +64,7 @@ members = [
     "crates/modules/forge-module-case-analysis",
     "crates/modules/forge-module-distribution-api",
     "crates/modules/forge-module-distribution",
+    "crates/modules/forge-module-cms",
     "crates/modules/forge-module-mall",
     "crates/modules/forge-module-affiliate",
     # Composition (Bundle/Profile)
@@ -134,6 +136,7 @@ forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
 forge-analytics = { path = "crates/runtime/forge-analytics" }
 forge-model = { path = "crates/runtime/forge-model" }
+forge-budget = { path = "crates/runtime/forge-budget" }
 forge-model-providers = { path = "crates/adapters/forge-model-providers" }
 forge-secret = { path = "crates/runtime/forge-secret" }
 forge-assistant = { path = "crates/runtime/forge-assistant" }
@@ -172,6 +175,7 @@ forge-module-case-analysis = { path = "crates/modules/forge-module-case-analysis
 forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
 forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge-module-mall = { path = "crates/modules/forge-module-mall" }
+forge-module-cms = { path = "crates/modules/forge-module-cms" }
 forge-module-affiliate = { path = "crates/modules/forge-module-affiliate" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"

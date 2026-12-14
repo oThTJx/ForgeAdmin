@@ -93,8 +93,9 @@ and security status. See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
 
 ### Tenant-scoped deployments
 
-When the host runs with `FORGE_TENANT_MODE=required`, identity administration is
-partitioned by the `tenant` attribute bound to your session:
+When the host runs with `FORGE_TENANT_MODE=required`, the shell learns the mode
+from `GET /auth/me` (`tenant_mode`) and identity administration is partitioned
+by the `tenant` attribute bound to your session:
 
 - **Users** — the list shows only your tenant (search and `total` included), new
   accounts are stamped with your tenant, and a user of another tenant answers
@@ -111,6 +112,20 @@ partitioned by the `tenant` attribute bound to your session:
   handlers: a session without it is refused there (`403 tenant_required`). Role
   and menu writes check only `*`, so a platform administrator without a tenant
   attribute can still edit shared configuration.
+- **AI routes / budgets / resolve / usage** — tenant operators do not hand-type
+  a tenant id; the server stamps the session tenant. Platform administrators
+  (`*`) may still set tenant overrides or leave a route global.
+- **Members** — Admin list/detail/lifecycle is filtered to your session tenant
+  (`403 tenant_required` without it; cross-tenant ids → `404`). C-end login and
+  registration default to `FORGE_MEMBER_TENANT` (or optional
+  `X-Forge-Tenant` when `FORGE_MEMBER_TENANT_HEADER` is set); sessions carry
+  `forge_members.tenant_id` into payment.
+- **CRM** — customers / contacts / opportunities / activities / products declare
+  `tenant_id` and follow the same stamp + list/get isolation as orders.
+- **Commerce / distribution / affiliate** — Admin resources declare `tenant_id`
+  the same way. Commerce writes stamp the session/tenant-context tenant;
+  storefront orders carry the member tenant and can only buy that tenant's or
+  global products. Distribution accruals inherit `ModuleContext.tenant`.
 
 The "last super administrator" protection counts the whole deployment, not one
 tenant: on the normal path a tenant may lose its only super administrator while
@@ -282,10 +297,16 @@ For AI operations (Module `forge.module.ai`):
 
 - **Connections** define provider base URLs and credential pools (vault secrets).
 - **Models** declare one Operation per Deployment, capabilities, and billing.
-- **Routes** bind RouteKeys to ordered Deployments, prompt bindings, and budgets.
+- **Budgets** own first-class spend policies: platform / tenant / route scope,
+  day or month windows, hard or soft stop, and multiple alert thresholds.
+  Every matching policy constrains a call; status and alert events are on the
+  same page.
+- **Routes** (purposes) bind RouteKeys to ordered Deployments, prompt bindings,
+  admission, and an optional `budget_policy_id`. Use the row **resolve preview**
+  drawer to validate a RouteKey before production traffic.
 
-Use **resolve preview** or connection **test** before enabling an assistant in
-production. Keep secrets in the vault; never copy them into tickets.
+Use connection **test** and route **resolve preview** before enabling an
+assistant in production. Keep secrets in the vault; never copy them into tickets.
 
 See [`AI-PLATFORM.md`](AI-PLATFORM.md) and
 [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).

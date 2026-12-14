@@ -24,6 +24,7 @@ import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
 import { useCompactLayout } from "@/ui/compact";
 import { NotificationBell } from "./NotificationBell";
+import { TenantSwitcher } from "./TenantSwitcher";
 
 export function HeaderActions({
   onOpenCommand,
@@ -148,6 +149,7 @@ export function HeaderActions({
         <span className="fa-command-label">{t("a11y.search")}</span>
         <kbd>Ctrl K</kbd>
       </button>
+      <TenantSwitcher />
       <NotificationBell />
       {assistantPath && !compact ? (
         <Tooltip title={t("assistant.title")}>

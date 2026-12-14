@@ -604,12 +604,18 @@ async fn reveal_verification_test_message(
     Ok(Json(json!({ "code": code })))
 }
 
-fn config_tenant(user: &CurrentUser) -> String {
-    user.user
-        .attrs
-        .get("tenant")
-        .map(str::to_string)
-        .unwrap_or_else(|| "default".into())
+fn config_tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<String, WebError> {
+    if has_permission(user, "*") {
+        return Ok(forge_kernel::core::attrs_tenant_context(&user.user.attrs)
+            .map(str::to_string)
+            .unwrap_or_else(|| forge_kernel::core::SINGLE_TENANT_ID.to_string()));
+    }
+    match forge_kernel::core::attrs_tenant(&user.user.attrs) {
+        Some(tenant) => forge_kernel::core::validate_tenant_id(tenant)
+            .map_err(|_| WebError::Forbidden("tenant_invalid".into())),
+        None if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        None => Ok(forge_kernel::core::SINGLE_TENANT_ID.to_string()),
+    }
 }
 
 fn validate_application_identity(
@@ -672,11 +678,12 @@ fn application_type(
 
 async fn list_integration_applications(
     user: CurrentUser,
-    State(store): State<SharedIntegrationAdmin>,
+    State(http): State<IntegrationsHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
-    let rows = store
-        .list_applications(&config_tenant(&user))
+    let rows = http
+        .config
+        .list_applications(&config_tenant(&user, http.tenant_scoped)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows })))
@@ -685,15 +692,16 @@ async fn list_integration_applications(
 async fn put_integration_application(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(store): State<SharedIntegrationAdmin>,
+    State(http): State<IntegrationsHttpState>,
     State(config_change): State<IntegrationConfigChangeSlot>,
     State(audit): State<SharedAudit>,
     Json(body): Json<ApplicationIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
-    let tenant_id = config_tenant(&user);
-    let existing = store
+    let tenant_id = config_tenant(&user, http.tenant_scoped)?;
+    let existing = http
+        .config
         .list_applications(&tenant_id)
         .await
         .map_err(WebError::Internal)?
@@ -736,7 +744,8 @@ async fn put_integration_application(
     if let Some(existing) = &existing {
         validate_application_identity(existing, &application).map_err(WebError::Conflict)?;
     }
-    let application = store
+    let application = http
+        .config
         .upsert_application(application, body.secrets.unwrap_or_default())
         .await
         .map_err(WebError::Internal)?;
@@ -775,11 +784,12 @@ struct MerchantIn {
 
 async fn list_merchant_credentials(
     user: CurrentUser,
-    State(store): State<SharedIntegrationAdmin>,
+    State(http): State<IntegrationsHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
-    let rows = store
-        .list_merchants(&config_tenant(&user))
+    let rows = http
+        .config
+        .list_merchants(&config_tenant(&user, http.tenant_scoped)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows })))
@@ -788,15 +798,16 @@ async fn list_merchant_credentials(
 async fn put_merchant_credential(
     user: CurrentUser,
     Path(id): Path<String>,
-    State(store): State<SharedIntegrationAdmin>,
+    State(http): State<IntegrationsHttpState>,
     State(config_change): State<IntegrationConfigChangeSlot>,
     State(audit): State<SharedAudit>,
     Json(body): Json<MerchantIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
-    let tenant_id = config_tenant(&user);
-    let existing = store
+    let tenant_id = config_tenant(&user, http.tenant_scoped)?;
+    let existing = http
+        .config
         .list_merchants(&tenant_id)
         .await
         .map_err(WebError::Internal)?
@@ -821,7 +832,8 @@ async fn put_merchant_credential(
     if let Some(existing) = &existing {
         validate_merchant_identity(existing, &merchant).map_err(WebError::Conflict)?;
     }
-    let merchant = store
+    let merchant = http
+        .config
         .upsert_merchant(merchant, body.secrets.unwrap_or_default())
         .await
         .map_err(WebError::Internal)?;
@@ -919,11 +931,12 @@ async fn put_trust_key(
 
 async fn list_trust_keys(
     user: CurrentUser,
-    State(store): State<SharedIntegrationAdmin>,
+    State(http): State<IntegrationsHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
-    let rows = store
-        .list_trust_keys(&config_tenant(&user))
+    let rows = http
+        .config
+        .list_trust_keys(&config_tenant(&user, http.tenant_scoped)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows })))
@@ -951,6 +964,7 @@ pub struct IntegrationsHttpState {
     pub config: SharedIntegrationAdmin,
     pub verification_policies: SharedVerificationPolicies,
     pub verification_inbox: SharedVerificationTestInbox,
+    pub tenant_scoped: bool,
 }
 
 macro_rules! integ_from_ref {

@@ -128,7 +128,7 @@ fn tenant_route_wins_over_global() {
     let mut candidate = base_candidate();
     let mut global = RouteDefinition {
         key: RouteKey::parse("support.reply").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.reply".into(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: "chat_plain".into(),
@@ -170,7 +170,7 @@ fn missing_route_and_kind_mismatch() {
     let mut candidate = base_candidate();
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("knowledge.embed").unwrap(),
-        owner: "platform".into(),
+        display_name: "knowledge.embed".into(),
         operation: OperationKind::Embedding,
         targets: vec![RouteTarget {
             deployment_id: "embed".into(),
@@ -224,7 +224,7 @@ fn tools_required_excludes_plain_model_and_preserves_order() {
     let mut candidate = base_candidate();
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("assistant.operator.chat").unwrap(),
-        owner: "platform".into(),
+        display_name: "assistant.operator.chat".into(),
         operation: OperationKind::Chat,
         targets: vec![
             RouteTarget {
@@ -272,7 +272,7 @@ fn embedding_route_only_accepts_embedding_deployments() {
         let mut bad = candidate.clone();
         bad.routes.insert_global(RouteDefinition {
             key: RouteKey::parse("knowledge.embed").unwrap(),
-            owner: "platform".into(),
+            display_name: "knowledge.embed".into(),
             operation: OperationKind::Embedding,
             targets: vec![RouteTarget {
                 deployment_id: "chat_tools".into(),
@@ -296,7 +296,7 @@ fn embedding_route_only_accepts_embedding_deployments() {
 
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("knowledge.embed").unwrap(),
-        owner: "platform".into(),
+        display_name: "knowledge.embed".into(),
         operation: OperationKind::Embedding,
         targets: vec![RouteTarget {
             deployment_id: "embed".into(),
@@ -334,7 +334,7 @@ fn invoke_ignores_streaming_capability_stream_requires_it() {
     let mut candidate = base_candidate();
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("support.reply").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.reply".into(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: "chat_plain".into(),
@@ -384,7 +384,7 @@ fn duplicate_targets_rejected_at_snapshot_build() {
     let mut candidate = base_candidate();
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("support.reply").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.reply".into(),
         operation: OperationKind::Chat,
         targets: vec![
             RouteTarget {
@@ -453,7 +453,7 @@ fn conformance_gate_excludes_contract_first_by_default() {
     );
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("support.cf").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.cf".into(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: "chat_cf".into(),
@@ -522,7 +522,7 @@ fn conformance_gate_allow_contract_first() {
     );
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("support.cf").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.cf".into(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: "chat_cf".into(),
@@ -585,7 +585,7 @@ fn video_requires_passed_even_with_allow_contract_first() {
     );
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("media.video").unwrap(),
-        owner: "platform".into(),
+        display_name: "media.video".into(),
         operation: OperationKind::VideoGeneration,
         targets: vec![RouteTarget {
             deployment_id: "video_cf".into(),
@@ -626,15 +626,14 @@ fn param_overrides_merge_route_then_target() {
     let mut candidate = base_candidate();
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("support.params").unwrap(),
-        owner: "platform".into(),
+        display_name: "support.params".into(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: "chat_plain".into(),
             enabled: true,
             param_overrides: ParameterOverrides {
                 temperature: Some(0.2),
-                max_output_tokens: None,
-                extra: None,
+                ..ParameterOverrides::default()
             },
         }],
         prompt_binding: None,
@@ -642,7 +641,7 @@ fn param_overrides_merge_route_then_target() {
         params: ParameterOverrides {
             temperature: Some(0.9),
             max_output_tokens: Some(64),
-            extra: None,
+            ..ParameterOverrides::default()
         },
         admission: None,
         budget_policy_id: None,

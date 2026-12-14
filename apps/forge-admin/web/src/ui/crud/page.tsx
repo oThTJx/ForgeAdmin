@@ -225,9 +225,12 @@ function CrudPage({
   const permissionPrefix = resourcePermissionPrefix(resourceName);
   const permissions = identity?.permissions ?? [];
   const hasPermissionCode = (action: string) => hasPermission(permissions, permissionPrefix, action);
-  const allowCreate = hasPermissionCode("create");
-  const allowEdit = hasPermissionCode("update");
-  const allowDelete = hasPermissionCode("delete");
+  const templateManage =
+    resourceName === "templates" &&
+    hasPermission(permissions, "messaging.template", "manage");
+  const allowCreate = templateManage || hasPermissionCode("create");
+  const allowEdit = templateManage || hasPermissionCode("update");
+  const allowDelete = templateManage || hasPermissionCode("delete");
   const canReadAudit = permissions.includes("*") || permissions.includes("audit.read");
 
   const columns = useMemo(() => tableColumns(resource), [resource]);
@@ -271,12 +274,21 @@ function CrudPage({
           ? [{ field: input.sort.field, order: input.sort.direction }]
           : undefined,
       });
+      const fixedQuery = Object.entries(fixedFilters ?? {})
+        .map(
+          ([key, value]) =>
+            `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`,
+        )
+        .join("&");
+      const listQuery = fixedQuery
+        ? `${queryText}${queryText ? "&" : "?"}${fixedQuery}`
+        : queryText;
       const body = await client.get<{ data: Row[]; total: number }>(
-        `${resource.listPath}${queryText}`,
+        `${resource.listPath}${listQuery}`,
       );
       return { rows: body.data ?? [], total: body.total ?? 0 };
     },
-    [columns, parentField, resource.idField, resource.listPath, tree],
+    [columns, parentField, resource.idField, resource.listPath, tree, fixedFilters],
   );
   const list = useCrudList<Row>(
     resource,

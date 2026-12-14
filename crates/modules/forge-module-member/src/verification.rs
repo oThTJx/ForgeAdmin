@@ -98,17 +98,26 @@ impl VerificationSecret {
         Self { key }
     }
 
-    pub fn destination_key(&self, destination: &VerificationDestination) -> String {
+    pub fn destination_key(
+        &self,
+        tenant_id: &str,
+        destination: &VerificationDestination,
+    ) -> String {
         self.mac(format!(
-            "{}\0{}",
+            "{tenant_id}\0{}\0{}",
             destination.channel.as_str(),
             destination.normalized
         ))
     }
 
-    pub fn code_hash(&self, destination: &VerificationDestination, code: &str) -> String {
+    pub fn code_hash(
+        &self,
+        tenant_id: &str,
+        destination: &VerificationDestination,
+        code: &str,
+    ) -> String {
         self.mac(format!(
-            "forge.verification-code\0{}\0{}\0{code}",
+            "forge.verification-code\0{tenant_id}\0{}\0{}\0{code}",
             destination.channel.as_str(),
             destination.normalized
         ))

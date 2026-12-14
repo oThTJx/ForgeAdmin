@@ -93,7 +93,7 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
             "mall.orders.count",
             "mall_order",
             "created_at",
-            "mall.order.access",
+            "mall.access",
             MetricAgg::Count,
             MetricUnit::Count,
         ),
@@ -109,7 +109,7 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
             "mall.gmv",
             "mall_order",
             "created_at",
-            "mall.order.access",
+            "mall.access",
             MetricAgg::sum("total_cents"),
             MetricUnit::Money,
         ),
@@ -127,7 +127,7 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
     let registry = AnalyticsRegistry::new();
     registry.install(metrics, handler);
 
-    let allowed = ctx_with(&["mall.order.access", "users.access", "analytics.snapshot"]);
+    let allowed = ctx_with(&["mall.access", "users.access", "analytics.snapshot"]);
     // Unauthorized distribution metric must be absent from descriptor list.
     let listed: Vec<_> = registry
         .descriptors_for(&allowed)
@@ -209,7 +209,7 @@ fn metric_contribution_wires_handler() {
         "mall.orders.count",
         "mall_order",
         "created_at",
-        "mall.order.access",
+        "mall.access",
         MetricAgg::Count,
         MetricUnit::Count,
     );

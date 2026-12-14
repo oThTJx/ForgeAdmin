@@ -22,6 +22,10 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | R10 | 安全审计硬失败 | 已落地 | `scripts/security-audit.*` + self-test |
 | R11 | a11y 图标按钮与对比度门禁 | 已落地 | `web/tests/a11y/*` |
 
+## 2026-12-14 已补齐范围
+
+租户治理、AI 控制面、标准商城（单商/多商）、购物车、优惠券、满减、限时秒杀、拼团、砍价、积分商城、RMA 退货、物流事件、评价、发票、订单通知、支付网关回调、销售报表、商品搜索、商户币种与税率、三层两级分销、内容模块（页面/轮播/公告）均已落地。剩余为独立产品方向（承运商 API 轮询、地区税制、PDF 发票渲染、汇率换算、独立 C 端店面），不属于当前商城核心闭环。
+
 ## 已落地底座（摘要，有测试/门禁）
 
 | 域 | 说明 | 证据入口 |
@@ -30,7 +34,8 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
 | 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
 | 消息底座 | `forge-module-messaging`（收件箱 / 广播 / Log 通道 / Realtime 推送） | core：`base` + `worker` bundle；`-api` 发布面 |
-| 生态证明 | distribution / mall / affiliate（默认 bundle 关闭） | `modules.toml` + strip matrix；非默认 CRUD |
+| 产品商城 | single/multi merchant commerce（默认 bundle 关闭） | [`COMMERCE.md`](COMMERCE.md)；`cargo test -p forge-module-mall --features postgres` |
+| 生态证明 | distribution / affiliate（默认 bundle 关闭） | `modules.toml` + strip matrix；非默认 CRUD |
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
 

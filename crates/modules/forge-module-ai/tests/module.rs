@@ -20,6 +20,7 @@ fn build_input() -> AiModuleBuildInput {
         #[cfg(feature = "postgres")]
         store: None,
         credential_pool: None,
+        tenant_scoped: false,
     }
 }
 

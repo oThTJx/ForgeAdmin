@@ -5,8 +5,8 @@ use forge_module_member::verification::{
 };
 use forge_module_member::verification_service::{VerificationService, VerificationServiceSlot};
 use forge_module_member::{
-    member_public_routes, DefaultClientAddressResolver, MemberPublicState, MemoryMemberStore,
-    WeChatLogin,
+    member_public_routes, DefaultClientAddressResolver, MemberPublicState, MemberTenantPolicy,
+    MemoryMemberStore, WeChatLogin,
 };
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryMode,
@@ -78,6 +78,8 @@ async fn mnp_login_uses_requested_application_id() {
         wechat: wechat.clone(),
         verification: VerificationServiceSlot(verification),
         client_address: Arc::new(DefaultClientAddressResolver::new(false)),
+        tenant_policy: MemberTenantPolicy::fixed("default"),
+        tenant_gate: None,
     };
     let router = member_public_routes(state).router;
     let response = router

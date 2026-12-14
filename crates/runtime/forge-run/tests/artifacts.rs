@@ -56,8 +56,12 @@ async fn tenants_are_isolated_and_citations_carry_path_version() {
     let err = store.get_bytes("tenant-b", &a.key).await.unwrap_err();
     assert_eq!(err, ArtifactError::Forbidden);
 
-    let expected = artifact_object_key("tenant-a", "run-a", &a.reference.id, 1);
+    let expected = artifact_object_key("tenant-a", "run-a", &a.reference.id, 1).unwrap();
     assert_eq!(a.key, expected);
+    assert!(matches!(
+        artifact_object_key("bad/tenant", "run-a", &a.reference.id, 1),
+        Err(ArtifactError::Invalid(_))
+    ));
 }
 
 #[tokio::test]

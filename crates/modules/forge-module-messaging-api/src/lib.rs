@@ -738,8 +738,17 @@ fn default_operator_kind() -> String {
 }
 
 /// Resolve campaign audiences without depending on system impl.
+///
+/// `tenant` is the actor's session tenant when `FORGE_TENANT_MODE=required`.
+/// Resolvers must confine `Audience::All` / Roles / Depts to that tenant and
+/// must not expand cross-tenant `Audience::Users` ids. Pass `None` for
+/// deployment-wide resolution (`off` mode or platform-wide jobs).
 pub trait AudienceResolver: Send + Sync {
-    fn resolve_user_ids<'a>(&'a self, audience: &'a Audience) -> MsgFuture<'a, Vec<String>>;
+    fn resolve_user_ids<'a>(
+        &'a self,
+        audience: &'a Audience,
+        tenant: Option<&'a str>,
+    ) -> MsgFuture<'a, Vec<String>>;
 }
 
 /// Cross-module publish surface (in-app + optional channel fan-out).

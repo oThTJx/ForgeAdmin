@@ -56,7 +56,7 @@ fn chat_dep(id: &str, connection_id: &str) -> ModelDeployment {
 fn route(key: &str, deployment_id: &str, admission: Option<&str>) -> RouteDefinition {
     RouteDefinition {
         key: RouteKey::parse(key).unwrap(),
-        owner: "platform".into(),
+        display_name: key.to_string(),
         operation: OperationKind::Chat,
         targets: vec![RouteTarget {
             deployment_id: deployment_id.into(),
@@ -170,7 +170,7 @@ async fn failed_republish_rolls_back_memory() {
     // republish — memory must roll back so the bad route never sticks.
     let bad = RouteDefinition {
         key: RouteKey::parse("demo.empty").unwrap(),
-        owner: "platform".into(),
+        display_name: "demo.empty".into(),
         operation: OperationKind::Chat,
         targets: vec![],
         prompt_binding: None,
@@ -275,4 +275,151 @@ async fn delete_credential_removes_vault_secret() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "AI_CREDENTIAL_MISSING");
+}
+
+#[tokio::test]
+async fn prompt_drafts_persist_validate_and_publish_immutably() {
+    let plane = plane();
+    let mut record = forge_module_ai::PromptAdminRecord {
+        key: "platform.prompt".into(),
+        display_name: "Prompt".into(),
+        active_version: None,
+        variables: vec![forge_model::PromptVariable {
+            name: "name".into(),
+            required: true,
+            default: None,
+            var_type: forge_model::PromptVarType::String,
+        }],
+        versions: vec![forge_module_ai::PromptVersionView {
+            version_id: "v1".into(),
+            status: "draft".into(),
+            content_hash: String::new(),
+            messages: serde_json::json!([
+                { "role": "system", "content": "Hi {{name}}" }
+            ]),
+        }],
+    };
+    plane.upsert_prompt(record.clone()).await.unwrap();
+    record.versions[0].messages = serde_json::json!([
+        { "role": "system", "content": "Hello {{name}}" }
+    ]);
+    plane.upsert_prompt(record.clone()).await.unwrap();
+    let stored = plane.list_prompts().remove(0);
+    let draft = &stored.versions[0];
+    assert!(draft.messages.to_string().contains("Hello"));
+    assert!(!draft.content_hash.is_empty());
+
+    plane
+        .publish_prompt_version("platform.prompt", "v1")
+        .await
+        .unwrap();
+    let published = plane.list_prompts().remove(0);
+    assert_eq!(published.active_version.as_deref(), Some("v1"));
+    assert_eq!(published.versions[0].status, "published");
+
+    let err = plane.upsert_prompt(record).await.unwrap_err();
+    assert!(err.message().contains("immutable"), "{}", err.message());
+
+    let bad = forge_module_ai::PromptAdminRecord {
+        key: "platform.bad".into(),
+        display_name: "Bad".into(),
+        active_version: None,
+        variables: Vec::new(),
+        versions: vec![forge_module_ai::PromptVersionView {
+            version_id: "v1".into(),
+            status: "draft".into(),
+            content_hash: String::new(),
+            messages: serde_json::json!([
+                { "role": "system", "content": "Hi {{undeclared}}" }
+            ]),
+        }],
+    };
+    let err = plane.upsert_prompt(bad).await.unwrap_err();
+    assert!(err.message().contains("undeclared"), "{}", err.message());
+
+    plane.delete_prompt("platform.prompt").await.unwrap();
+    assert!(plane.list_prompts().is_empty());
+}
+
+#[tokio::test]
+async fn deployment_write_requires_matching_billing_and_safe_ids() {
+    let plane = plane();
+    plane.upsert_connection(connection("c1")).await.unwrap();
+
+    let mut image = chat_dep("img", "c1");
+    image.operation = OperationKind::ImageGeneration;
+    image.billing = BillingScheme::Tokens {
+        input_per_million: 1.0,
+        output_per_million: 1.0,
+        cached_input_per_million: None,
+    };
+    let err = plane.upsert_deployment(image).await.unwrap_err();
+    assert!(err.message().contains("billing"), "{}", err.message());
+
+    let mut bad_id = chat_dep("bad/id", "c1");
+    bad_id.billing = BillingScheme::Tokens {
+        input_per_million: 1.0,
+        output_per_million: 1.0,
+        cached_input_per_million: None,
+    };
+    let err = plane.upsert_deployment(bad_id).await.unwrap_err();
+    assert!(err.message().contains("deployment id"), "{}", err.message());
+
+    let mut bad_params = chat_dep("p", "c1");
+    bad_params.default_params = ParameterOverrides {
+        temperature: Some(3.0),
+        ..ParameterOverrides::default()
+    };
+    let err = plane.upsert_deployment(bad_params).await.unwrap_err();
+    assert!(err.message().contains("temperature"), "{}", err.message());
+}
+
+#[tokio::test]
+async fn connection_and_deployment_writes_honor_expected_version() {
+    let plane = plane();
+    let conn = connection("c1");
+    let v1 = plane
+        .upsert_connection_versioned(conn.clone(), None)
+        .await
+        .unwrap();
+    assert_eq!(v1, 1);
+    let v2 = plane
+        .upsert_connection_versioned(conn.clone(), Some(1))
+        .await
+        .unwrap();
+    assert_eq!(v2, 2);
+    let err = plane
+        .upsert_connection_versioned(conn.clone(), Some(1))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        forge_module_ai_api::error_codes::AI_VERSION_CONFLICT
+    );
+    assert_eq!(plane.connection_version("c1"), Some(2));
+
+    let dep = chat_dep("d1", "c1");
+    let d1 = plane
+        .upsert_deployment_versioned(dep.clone(), None)
+        .await
+        .unwrap();
+    assert_eq!(d1, 1);
+    let d2 = plane
+        .upsert_deployment_versioned(dep.clone(), Some(1))
+        .await
+        .unwrap();
+    assert_eq!(d2, 2);
+    let err = plane
+        .delete_deployment_versioned("d1", Some(1))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        forge_module_ai_api::error_codes::AI_VERSION_CONFLICT
+    );
+    plane
+        .delete_deployment_versioned("d1", Some(2))
+        .await
+        .unwrap();
+    assert_eq!(plane.deployment_version("d1"), None);
 }

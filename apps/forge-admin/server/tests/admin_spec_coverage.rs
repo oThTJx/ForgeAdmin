@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 fn expected_resource_ids() -> BTreeSet<&'static str> {
     let mut ids = BTreeSet::from([
+        "system.tenants",
         "system.users",
         "system.roles",
         "system.menus",
@@ -49,6 +50,10 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
     #[cfg(feature = "module-mall")]
     {
         ids.insert("mall.order");
+    }
+    #[cfg(feature = "module-cms")]
+    {
+        ids.insert("cms.content");
     }
     #[cfg(feature = "module-affiliate")]
     {

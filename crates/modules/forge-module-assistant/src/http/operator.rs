@@ -12,8 +12,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_assistant::{
     read_tenant_scope_from_identity, AssistantAuthority, AssistantFeedback, AssistantPageContext,
-    AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
-    TurnInput,
+    AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TenantScope,
+    TurnAccept, TurnInput,
 };
 use forge_auth::has_permission;
 use forge_auth::CurrentUser;
@@ -122,7 +122,17 @@ fn authority_for(
     audience: Audience,
     allowed_tools: &[String],
 ) -> Result<AssistantAuthority, WebError> {
-    let tenant = read_tenant_scope_from_identity(&user.identity).map_err(WebError::BadRequest)?;
+    let tenant = if has_permission(user, "*") {
+        match forge_kernel::core::identity_tenant_context(&user.identity) {
+            Some(raw) => TenantScope::Tenant(
+                forge_kernel::core::TenantId::new(raw)
+                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
+            ),
+            None => TenantScope::SingleTenant,
+        }
+    } else {
+        read_tenant_scope_from_identity(&user.identity).map_err(WebError::BadRequest)?
+    };
     Ok(AssistantAuthority {
         actor_user_id: user.user.id.clone(),
         tenant,

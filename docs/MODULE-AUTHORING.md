@@ -32,8 +32,10 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
    projections when the Module exposes them (0.3+ analytics seam). AI I/O from
    other Modules uses `forge-module-ai-api::AiGateway` + RouteKey only (never
    depend on `forge-module-ai` impl or hard-code upstream models).
-7. **Migrations** — `MigrationContribution` fragments with namespaced
-   `(module_id, local_version)`; never edit frozen host ledger SQL.
+7. **Migrations** — one `schema-baseline` fragment (local version 1) per Module
+   with namespaced `(module_id, local_version)`; keep the final schema in that
+   file instead of accumulating `schema_vN` increments. Never edit frozen host
+   ledger SQL.
 8. **Admin** — `AdminResourceContribution` + provider + permissions/menus;
    optional `UiSlotContribution` for cross-module UI mounts. Every published
    permission code needs a menu or button node (see *Menus, buttons, and
@@ -110,10 +112,12 @@ can scope by (`dept_id`, `owner_id`).
 - `forge-module-*` may depend on platform crates and other modules' `-api` only.
 - `scripts/check-dep-edges.ps1 -Fixture bad-module-dep` proves impl→impl edges fail.
 - Do not revive `crates/capabilities/`, Extension*, or root `packages/` UI SDKs.
-- **Ecosystem proofs** (`distribution` / `mall` / `affiliate`) demonstrate
-  Capability + hooks + strip; they may use in-memory stores. Do not treat them
-  as default Admin CRUD product modules unless you add PG providers, Bundle
-  enablement, and schema/registry coverage.
+- **Commerce** (`forge-module-mall`) is a product module with a Postgres store,
+  Admin + member routes, permissions and a real page (see
+  [`COMMERCE.md`](COMMERCE.md)). **Ecosystem proofs** (`distribution` /
+  `affiliate`) demonstrate Capability + hooks + strip and may use in-memory
+  stores; do not treat them as default Admin CRUD product modules unless you
+  add PG providers, Bundle enablement, and schema/registry coverage.
 
 ## Host wiring
 

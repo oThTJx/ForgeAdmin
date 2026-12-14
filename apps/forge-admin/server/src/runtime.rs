@@ -222,6 +222,7 @@ pub(crate) async fn process_schedule_tick(
 
         let mut envelope = JobEnvelope::new(spec.job.clone(), spec.payload.clone());
         envelope.schedule_id = Some(spec.id.clone());
+        envelope.enqueued_by = spec.enqueued_by.clone();
         let options = EnqueueOptions::new()
             .unique_key(format!("schedule:{}:{}", spec.id, fire_at))
             .priority(spec.priority);
@@ -327,6 +328,7 @@ mod scheduler_tests {
             next_fire_at_unix: None,
             last_fire_at_unix: None,
             last_error: None,
+            enqueued_by: None,
         }
     }
 

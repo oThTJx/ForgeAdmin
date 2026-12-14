@@ -117,6 +117,7 @@ impl Harness {
         let (rows, _) = self
             .campaigns
             .list_deliveries(DeliveryListFilter {
+                tenant_id: None,
                 campaign_id: Some(campaign_id.into()),
                 status: None,
                 offset: 0,

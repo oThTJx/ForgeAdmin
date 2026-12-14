@@ -39,12 +39,12 @@ fn code_and_destination_digests_depend_on_pepper() {
     let destination =
         VerificationDestination::parse(VerificationChannel::Sms, "+8613900000000").unwrap();
     assert_ne!(
-        left.destination_key(&destination),
-        right.destination_key(&destination)
+        left.destination_key("default", &destination),
+        right.destination_key("default", &destination)
     );
     assert_ne!(
-        left.code_hash(&destination, "123456"),
-        right.code_hash(&destination, "123456")
+        left.code_hash("default", &destination, "123456"),
+        right.code_hash("default", &destination, "123456")
     );
     assert_eq!(left.scope_key("send:sms:+8613900000000").len(), 64);
     assert_ne!(
@@ -66,9 +66,9 @@ async fn wrong_code_uses_one_attempt_and_fifth_deletes_challenge() {
     let secret = VerificationSecret::new(b"verification-test-pepper");
     let destination =
         VerificationDestination::parse(VerificationChannel::Sms, "+8613900000000").unwrap();
-    let key = secret.destination_key(&destination);
-    let correct = secret.code_hash(&destination, "123456");
-    let wrong = secret.code_hash(&destination, "000000");
+    let key = secret.destination_key("default", &destination);
+    let correct = secret.code_hash("default", &destination, "123456");
+    let wrong = secret.code_hash("default", &destination, "000000");
     let store = MemoryVerificationChallengeStore::new();
     store
         .issue(
@@ -105,8 +105,8 @@ async fn successful_verification_is_single_use() {
     let secret = VerificationSecret::new(b"verification-test-pepper");
     let destination =
         VerificationDestination::parse(VerificationChannel::Email, "member@example.com").unwrap();
-    let key = secret.destination_key(&destination);
-    let hash = secret.code_hash(&destination, "123456");
+    let key = secret.destination_key("default", &destination);
+    let hash = secret.code_hash("default", &destination, "123456");
     let store = std::sync::Arc::new(MemoryVerificationChallengeStore::new());
     store
         .issue(
@@ -236,6 +236,7 @@ async fn member_forwards_locale() {
             "member@example.com",
             "127.0.0.1",
             MessageLocale::En,
+            "default",
         )
         .await
         .unwrap();

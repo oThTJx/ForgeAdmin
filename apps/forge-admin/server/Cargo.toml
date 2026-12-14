@@ -33,8 +33,9 @@ member = ["dep:forge-module-member"]
 module-payment = ["dep:forge-module-payment"]
 payment-wechat = ["dep:forge-payment-wechat"]
 payment-alipay = ["dep:forge-payment-alipay"]
-module-distribution = ["dep:forge-module-distribution"]
-module-mall = ["dep:forge-module-mall", "module-distribution"]
+module-distribution = ["dep:forge-module-distribution", "forge-module-distribution/postgres"]
+module-mall = ["dep:forge-module-mall", "forge-module-mall/postgres", "forge-module-mall/payment"]
+module-cms = ["dep:forge-module-cms", "forge-module-cms/postgres"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
 # Optional case-analysis durable-run tracer (Plan 5); off by default.
 module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
@@ -95,6 +96,7 @@ forge-module-orders = { workspace = true, optional = true }
 forge-module-crm = { workspace = true, optional = true }
 forge-module-distribution = { workspace = true, optional = true }
 forge-module-mall = { workspace = true, optional = true }
+forge-module-cms = { workspace = true, optional = true }
 forge-module-affiliate = { workspace = true, optional = true }
 forge-module-case-analysis = { workspace = true, optional = true }
 forge-module-ai = { workspace = true, optional = true, features = ["postgres"] }

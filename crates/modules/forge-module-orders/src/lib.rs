@@ -285,14 +285,7 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
          VALUES
            ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default', 10000, 'CNY', 'draft'),
            ('o-tenant-b', 'Tenant B sample', 1, 'tenant_b_admin', 'hq', 'root', 'tenant-b', 10000, 'CNY', 'draft')
-         ON CONFLICT (id) DO NOTHING",
-        vec![],
-    ))
-    .await
-    .map_err(|e| e.to_string())?;
-    // Repair a NULL tenant on the default sample row when re-seeded.
-    db.execute(Statement::new(
-        "UPDATE orders SET tenant_id = 'default' WHERE id = 'o1' AND tenant_id IS NULL",
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
         vec![],
     ))
     .await

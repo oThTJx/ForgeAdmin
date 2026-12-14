@@ -15,6 +15,10 @@ use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
 };
+use forge_kernel::core::{
+    identity_tenant, identity_tenant_context, permissions_grant, validate_tenant_id,
+    TENANT_ID_FIELD,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
@@ -527,10 +531,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         strip_soft_field(resource, &mut record.data);
         strip_named_field(&mut record.data, resource.version_field.as_deref());
         // Tenant is never client-writable; stamp only when policy enforces it.
-        if let Some(field) = self.policy.tenant_write_field() {
+        if let Some(field) = self.policy.tenant_write_field_for(&resource.id) {
             strip_named_field(&mut record.data, Some(field));
-        } else if resource.fields.iter().any(|f| f.key == "tenant_id") {
-            strip_named_field(&mut record.data, Some("tenant_id"));
+        } else if resource.fields.iter().any(|f| f.key == TENANT_ID_FIELD) {
+            strip_named_field(&mut record.data, Some(TENANT_ID_FIELD));
         }
         let create_spec = self.specs.get(resource_id).cloned();
         if let Some(spec) = &create_spec {
@@ -562,13 +566,17 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         ) {
             obj.insert(field.to_string(), serde_json::json!(1));
         }
-        if let Some(field) = self.policy.tenant_write_field() {
+        if let Some(field) = self.policy.tenant_write_field_for(&resource.id) {
             if resource.fields.iter().any(|f| f.key == field) {
-                let tid = principal
-                    .identity
-                    .attrs
-                    .get("tenant")
-                    .ok_or(AdminError::Forbidden("tenant_required"))?;
+                let effective =
+                    if permissions_grant(principal.permissions.iter().map(String::as_str), "*") {
+                        identity_tenant_context(&principal.identity)
+                    } else {
+                        identity_tenant(&principal.identity)
+                    };
+                let tid = effective.ok_or(AdminError::Forbidden("tenant_required"))?;
+                let tid =
+                    validate_tenant_id(tid).map_err(|_| AdminError::Forbidden("tenant_invalid"))?;
                 if let Some(obj) = record.data.as_object_mut() {
                     obj.insert(field.to_string(), serde_json::json!(tid));
                 }

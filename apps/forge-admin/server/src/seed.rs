@@ -71,6 +71,7 @@ pub async fn seed_admin(
     seed_password: &str,
     inbox: Option<&dyn InboxStore>,
 ) -> Result<(), String> {
+    catalog.ensure_tenant(DEFAULT_TENANT.into()).await?;
     ensure_admin_role(catalog).await?;
     ensure_root_dept(catalog).await?;
     ensure_admin_user(users, catalog, hasher, seed_password).await?;
@@ -273,6 +274,7 @@ pub async fn seed_tenant_sample_user(
     hasher: &dyn PasswordHasher,
     seed_password: &str,
 ) -> Result<(), String> {
+    catalog.ensure_tenant(TENANT_B.into()).await?;
     ensure_dept(catalog, TENANT_B_DEPT_ID, "Tenant B", Some(TENANT_B)).await?;
     match users
         .find_by_id(TENANT_B_USER_ID)

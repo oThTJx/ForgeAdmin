@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 mod admin_plane;
-mod admin_types;
 mod catalog;
 mod day;
 mod jobs;
@@ -14,8 +13,9 @@ mod schema;
 mod seed;
 #[cfg(feature = "postgres")]
 mod store;
+mod tenant_policy;
 
-pub use overview::{AiOverviewResponse, BudgetWindowRow, CostWindow, CostWindows};
+pub use overview::{AiOverviewResponse, CostWindow, CostWindows};
 
 pub use admin_plane::{
     AdminPlane, AdminPlaneOptions, CredentialView, PromptAdminRecord, PromptVersionView,
@@ -27,7 +27,7 @@ pub use routes::{
     build_http_state, owned_admin_paths, protected_routes, AiHttpState, AiModuleBuildInput,
     SharedAdminPlane, SharedAiGateway,
 };
-pub use schema::{migration_fragments, SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL};
+pub use schema::{migration_fragments, SCHEMA_SQL};
 pub use seed::{AiBootstrapSeed, SeedPrompt, SeedRateLimitPolicy, SeedReport};
 
 #[cfg(feature = "postgres")]
@@ -53,6 +53,7 @@ use forge_admin_runtime::{
     AdminResourceContribution, MenuContribution, MigrationContribution, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
+#[cfg(feature = "postgres")]
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
@@ -120,6 +121,7 @@ impl Module for AiModule {
 
 impl ContributedModule for AiModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        #[cfg_attr(not(feature = "postgres"), allow(unused_mut))]
         let mut contrib = ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(catalog::menu_seeds()),

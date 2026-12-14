@@ -37,6 +37,16 @@ export {
 
 export type { Identity, LoginVars } from "@/core/platform/types";
 export { useIdentity } from "@/core/auth/identity";
+export {
+  effectiveTenantForRequest,
+  isPlatformAdmin,
+  parseTenantMode,
+  resolveTenantUiPolicy,
+  sessionTenantId,
+  useTenantUiPolicy,
+  type TenantMode,
+  type TenantUiPolicy,
+} from "@/core/auth/tenant-mode";
 export { createAccessProvider, type AccessProvider } from "@/core/access/access";
 
 export {

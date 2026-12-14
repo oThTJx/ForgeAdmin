@@ -26,6 +26,8 @@ fn ai_slots() -> AiAssembleSlots {
         store: None,
         credential_pool: Some(Arc::clone(&credential_pool)),
         prompts: None,
+        budget: None,
+        http: None,
     });
     AiAssembleSlots {
         secret_store: secrets,
@@ -36,6 +38,7 @@ fn ai_slots() -> AiAssembleSlots {
         plane,
         store: None,
         credential_pool,
+        tenant_scoped: false,
     }
 }
 

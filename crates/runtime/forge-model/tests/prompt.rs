@@ -10,7 +10,6 @@ use serde_json::json;
 fn base_definition(locale: Option<&str>, allow_extra: bool) -> PromptDefinition {
     PromptDefinition {
         key: "assistant.system".into(),
-        owner: "platform".into(),
         locale: locale.map(str::to_string),
         variables: vec![
             PromptVariable {

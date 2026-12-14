@@ -1530,3 +1530,8 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--fa-brand) 15%, transparent);
 }
 
+
+.fa-tenant-switcher {
+  min-width: 150px;
+  max-width: 240px;
+}

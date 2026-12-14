@@ -103,6 +103,20 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
+            id: "system.infra.ai.budgets".into(),
+            parent_id: Some("system.infra.ai".into()),
+            title: "预算".into(),
+            title_i18n: i18n_map("预算", "Budgets"),
+            path: Some("/system/infra/ai/budgets".into()),
+            component_key: Some("system.infra.ai.budgets".into()),
+            permission: Some("ai.budget.read".into()),
+            menu_type: "menu".into(),
+            sort: 5,
+            owner_id: owner.into(),
+            icon: Some("ri:wallet-3-line".into()),
+            ..MenuSeed::default()
+        },
+        MenuSeed {
             id: "system.infra.ai.prompts".into(),
             parent_id: Some("system.infra.ai".into()),
             title: "提示词".into(),
@@ -111,7 +125,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("system.infra.ai.prompts".into()),
             permission: Some("ai.prompt.read".into()),
             menu_type: "menu".into(),
-            sort: 5,
+            sort: 6,
             owner_id: owner.into(),
             icon: Some("ri:file-text-line".into()),
             ..MenuSeed::default()
@@ -125,7 +139,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("system.infra.ai.invocations".into()),
             permission: Some("ai.invocation.read".into()),
             menu_type: "menu".into(),
-            sort: 6,
+            sort: 7,
             owner_id: owner.into(),
             icon: Some("ri:history-line".into()),
             ..MenuSeed::default()
@@ -139,7 +153,7 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("system.infra.ai.usage".into()),
             permission: Some("ai.usage.read".into()),
             menu_type: "menu".into(),
-            sort: 7,
+            sort: 8,
             owner_id: owner.into(),
             icon: Some("ri:bar-chart-2-line".into()),
             ..MenuSeed::default()
@@ -220,19 +234,11 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
         owner,
     ));
     menus.push(button_seed(
-        "system.infra.ai",
-        "ai.budget.read",
-        "查看预算策略",
-        "Read budgets",
-        10,
-        owner,
-    ));
-    menus.push(button_seed(
-        "system.infra.ai",
+        "system.infra.ai.budgets",
         "ai.budget.write",
         "编辑预算策略",
         "Update budgets",
-        11,
+        1,
         owner,
     ));
     menus
@@ -300,6 +306,7 @@ pub const MENU_COMPONENT_KEYS: &[&str] = &[
     "system.infra.ai.connections",
     "system.infra.ai.models",
     "system.infra.ai.routes",
+    "system.infra.ai.budgets",
     "system.infra.ai.prompts",
     "system.infra.ai.invocations",
     "system.infra.ai.usage",

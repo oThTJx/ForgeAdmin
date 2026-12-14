@@ -14,6 +14,8 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx", "dep:tokio"]
 [dependencies]
 forge-module-ai-api = { workspace = true }
 forge-model = { workspace = true }
+forge-budget = { workspace = true }
+forge-model-providers = { workspace = true }
 forge-secret = { workspace = true }
 forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }

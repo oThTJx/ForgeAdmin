@@ -54,7 +54,8 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RouteDefinition {
     pub key: RouteKey,
-    pub owner: String,
+    /// Operator-facing title. Key remains the durable id.
+    pub display_name: String,
     pub operation: OperationKind,
     pub targets: Vec<RouteTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

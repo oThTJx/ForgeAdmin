@@ -1,9 +1,11 @@
-import { App, Button, Form, Input, Modal, Space, Typography } from "antd";
+import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Form, Input, Modal, Select, Space, Switch, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AiCodeValue, AiSection, AiStatusTag } from "./AiUi";
 import {
   missingRequiredVariables,
+  PROMPT_ROLES,
   renderPromptPreview,
   type PromptVariableDraft,
 } from "./promptPreview";
@@ -17,9 +19,12 @@ type Props = {
   variables: PromptVariableDraft[];
   canPublish: boolean;
   onChangeMessages?: (messages: MessageDraft[]) => void;
+  onChangeVariables?: (variables: PromptVariableDraft[]) => void;
   onPublish?: () => Promise<void> | void;
   onSaveDraft?: () => Promise<void> | void;
   savePending?: boolean;
+  /** Shared configuration is read-only for tenant admins. */
+  locked?: boolean;
 };
 
 export function PromptVersionEditor({
@@ -29,13 +34,16 @@ export function PromptVersionEditor({
   variables,
   canPublish,
   onChangeMessages,
+  onChangeVariables,
   onPublish,
   onSaveDraft,
   savePending,
+  locked = false,
 }: Props) {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const readOnly = status === "published" || status === "archived";
+  const writeLocked = readOnly || locked;
   const [previewValues, setPreviewValues] = useState<Record<string, string>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -57,6 +65,13 @@ export function PromptVersionEditor({
     message.success(t("ai.promptPreviewOk"));
   };
 
+  const updateMessage = (index: number, patch: Partial<MessageDraft>) => {
+    if (!onChangeMessages || writeLocked) return;
+    const next = messages.slice();
+    next[index] = { ...messages[index], ...patch };
+    onChangeMessages(next);
+  };
+
   return (
     <Space orientation="vertical" style={{ width: "100%" }} size="large">
       <AiSection
@@ -69,23 +84,62 @@ export function PromptVersionEditor({
             </span>
           </Space>
         }
-        description={readOnly ? t("ai.promptPublishedReadonly") : t("ai.promptsHint")}
+        description={readOnly ? t("ai.promptPublishedReadonly") : t("ai.promptEditorHint")}
+        extra={
+          !writeLocked ? (
+            <Button
+              icon={<PlusOutlined />}
+              data-testid="prompt-add-message"
+              onClick={() =>
+                onChangeMessages?.([
+                  ...messages,
+                  { role: "user", content: "" },
+                ])
+              }
+            >
+              {t("ai.addPromptMessage")}
+            </Button>
+          ) : null
+        }
       >
         <Space orientation="vertical" style={{ width: "100%" }} size="middle">
+          {messages.length === 0 ? (
+            <Typography.Text type="secondary">{t("ai.emptyPromptMessages")}</Typography.Text>
+          ) : null}
           {messages.map((msg, index) => (
             <div key={`${msg.role}-${index}`} className="fa-ai-prompt-editor">
-              <div className="fa-ai-prompt-role">{msg.role}</div>
+              <div className="fa-ai-prompt-role-row">
+                <Select
+                  data-testid={`prompt-role-${index}`}
+                  value={msg.role}
+                  disabled={writeLocked}
+                  style={{ minWidth: 140 }}
+                  options={PROMPT_ROLES.map((role) => ({
+                    value: role,
+                    label: t(`ai.promptRole.${role}`),
+                  }))}
+                  onChange={(role: string) => updateMessage(index, { role })}
+                />
+                {!writeLocked && messages.length > 1 ? (
+                  <Button
+                    danger
+                    type="text"
+                    aria-label={t("ai.deletePromptMessage")}
+                    icon={<DeleteOutlined />}
+                    data-testid={`prompt-remove-message-${index}`}
+                    onClick={() =>
+                      onChangeMessages?.(messages.filter((_, i) => i !== index))
+                    }
+                  />
+                ) : null}
+              </div>
               <Input.TextArea
                 data-testid={`prompt-message-${index}`}
                 value={msg.content}
-                disabled={readOnly}
+                disabled={writeLocked}
                 rows={5}
-                onChange={(event) => {
-                  if (!onChangeMessages) return;
-                  const next = messages.slice();
-                  next[index] = { ...msg, content: event.target.value };
-                  onChangeMessages(next);
-                }}
+                placeholder={t("ai.promptMessagePlaceholder")}
+                onChange={(event) => updateMessage(index, { content: event.target.value })}
               />
               {readOnly ? (
                 <Typography.Paragraph
@@ -102,6 +156,52 @@ export function PromptVersionEditor({
             </div>
           ))}
         </Space>
+      </AiSection>
+
+      <AiSection title={t("ai.promptVariables")} description={t("ai.promptVariablesHint")}>
+        {variables.length === 0 ? (
+          <Typography.Text type="secondary">{t("ai.emptyPromptVariables")}</Typography.Text>
+        ) : (
+          <Space orientation="vertical" style={{ width: "100%" }} size="small">
+            {variables.map((variable) => (
+              <div key={variable.name} className="fa-ai-prompt-var-row">
+                <AiCodeValue>{`{{${variable.name}}}`}</AiCodeValue>
+                <span className="fa-ai-prompt-var-required">
+                  <Switch
+                    size="small"
+                    data-testid={`prompt-var-required-${variable.name}`}
+                    checked={variable.required}
+                    disabled={writeLocked || !onChangeVariables}
+                    checkedChildren={t("ai.required")}
+                    unCheckedChildren={t("ai.optional")}
+                    onChange={(required) =>
+                      onChangeVariables?.(
+                        variables.map((row) =>
+                          row.name === variable.name ? { ...row, required } : row,
+                        ),
+                      )
+                    }
+                  />
+                </span>
+                <Input
+                  data-testid={`prompt-var-default-${variable.name}`}
+                  placeholder={t("ai.promptVarDefault")}
+                  value={variable.default ?? ""}
+                  disabled={writeLocked || !onChangeVariables}
+                  onChange={(event) =>
+                    onChangeVariables?.(
+                      variables.map((row) =>
+                        row.name === variable.name
+                          ? { ...row, default: event.target.value || null }
+                          : row,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            ))}
+          </Space>
+        )}
       </AiSection>
 
       <AiSection title={t("ai.promptPreview")} description={t("ai.sectionPreviewHint")}>
@@ -135,13 +235,17 @@ export function PromptVersionEditor({
 
       <div className="fa-ai-prompt-actions">
         {onSaveDraft ? (
-          <Button loading={savePending} onClick={() => void onSaveDraft()}>
+          <Button
+            loading={savePending}
+            disabled={locked}
+            onClick={() => void onSaveDraft()}
+          >
             {t("ai.saveDraft")}
           </Button>
         ) : null}
         <Button
           type="primary"
-          disabled={!canPublish || status !== "draft"}
+          disabled={!canPublish || status !== "draft" || locked}
           data-testid="prompt-publish"
           onClick={() => setConfirmOpen(true)}
         >
@@ -153,7 +257,7 @@ export function PromptVersionEditor({
         title={t("ai.publishConfirmTitle")}
         open={confirmOpen}
         okText={t("ai.publishPrompt")}
-        cancelText={t("ai.cancel")}
+        cancelText={t("common.cancel")}
         onCancel={() => setConfirmOpen(false)}
         onOk={async () => {
           await onPublish?.();

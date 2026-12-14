@@ -18,6 +18,7 @@ import {
   syncLocale,
   type ShellIdentity,
 } from "@/core/auth/identity-query";
+import { setAdminTenantContext } from "@/core/auth/tenant-context";
 import {
   clearSessionHint,
   hasSessionHint,
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!sessionActive || !identityQuery.isError) return;
     invalidateBoundMe();
+    setAdminTenantContext(undefined);
     clearSessionHint();
     clearQueryCache();
     setSessionActive(false);
@@ -111,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await authApi.logout();
+    setAdminTenantContext(undefined);
     clearSessionHint();
     clearQueryCache();
     setSessionActive(false);

@@ -163,6 +163,8 @@ const common = {
     mfaWebAuthnUnsupported: "当前浏览器不支持 WebAuthn。如已启用，请改用动态码。",
   },
   layout: {
+    tenantContext: "租户上下文",
+    allTenants: "全部租户",
     profile: "个人中心",
     language: "语言",
     notifications: "通知",

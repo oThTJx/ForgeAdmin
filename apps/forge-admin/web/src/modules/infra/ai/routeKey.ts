@@ -1,5 +1,8 @@
 /** Client-side RouteKey rules — mirrors forge_module_ai_api::RouteKey::parse. */
 
+import { slugifyId } from "./presets";
+import type { AiParameterOverrides } from "./types";
+
 export type RouteKeyErrorCode =
   | "empty"
   | "empty_segment"
@@ -26,9 +29,28 @@ export function parseRouteKey(raw: string): { ok: true; key: string } | { ok: fa
   return { ok: true, key: raw };
 }
 
+/**
+ * Stable RouteKey from display name.
+ * RouteKey needs ≥2 dotted segments, so keys are `platform.{slug}`.
+ */
+export function nextRouteKey(
+  displayName: string,
+  existingKeys: ReadonlySet<string>,
+  seed = "route",
+): string {
+  const slug = slugifyId(displayName) || slugifyId(seed);
+  const base = `platform.${slug}`;
+  if (!existingKeys.has(base)) return base;
+  let n = 2;
+  while (existingKeys.has(`platform.${slug}_${n}`)) n += 1;
+  return `platform.${slug}_${n}`;
+}
+
 export type RouteTargetDraft = {
   deployment_id: string;
   enabled: boolean;
+  /** Per-target overrides; preserved on edit, not edited inline yet. */
+  param_overrides?: AiParameterOverrides;
 };
 
 export function validateRouteTargets(
@@ -52,6 +74,39 @@ export function moveTarget<T>(items: T[], index: number, direction: -1 | 1): T[]
   copy[index] = copy[next];
   copy[next] = tmp;
   return copy;
+}
+
+/** Deployments eligible for a Route Operation; keeps currently selected mismatches visible. */
+export function deploymentsForOperation<
+  T extends { id: string; operation: string },
+>(models: T[], operation: string, selectedIds: readonly string[] = []): T[] {
+  const selected = new Set(selectedIds.filter(Boolean));
+  const matched = models.filter((model) => model.operation === operation);
+  const extras = models.filter(
+    (model) => selected.has(model.id) && model.operation !== operation,
+  );
+  if (extras.length === 0) return matched;
+  const seen = new Set(matched.map((model) => model.id));
+  const merged = matched.slice();
+  for (const model of extras) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    merged.push(model);
+  }
+  return merged;
+}
+
+/** Drop targets whose deployment Operation no longer matches the Route. */
+export function pruneTargetsForOperation<
+  T extends { deployment_id: string },
+  M extends { id: string; operation: string },
+>(targets: T[], models: M[], operation: string): T[] {
+  const byId = new Map(models.map((model) => [model.id, model]));
+  return targets.filter((target) => {
+    if (!target.deployment_id) return true;
+    const model = byId.get(target.deployment_id);
+    return !model || model.operation === operation;
+  });
 }
 
 /** Classify resolve preview failures for operator UX. */

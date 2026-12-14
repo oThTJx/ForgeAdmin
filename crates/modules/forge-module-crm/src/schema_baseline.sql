@@ -6,6 +6,7 @@ CREATE TABLE public.crm_activities (
     subject text NOT NULL,
     due_at text,
     owner_id text,
+    tenant_id text,
     deleted boolean DEFAULT false NOT NULL,
     version bigint DEFAULT 1 NOT NULL
 );
@@ -19,7 +20,8 @@ CREATE TABLE public.crm_contacts (
     deleted boolean DEFAULT false NOT NULL,
     version bigint DEFAULT 1 NOT NULL,
     owner_id text,
-    dept_id text
+    dept_id text,
+    tenant_id text
 );
 
 CREATE TABLE public.crm_customers (
@@ -28,6 +30,7 @@ CREATE TABLE public.crm_customers (
     industry text,
     owner_id text,
     dept_id text,
+    tenant_id text,
     status text DEFAULT 'active'::text NOT NULL,
     deleted boolean DEFAULT false NOT NULL,
     version bigint DEFAULT 1 NOT NULL
@@ -41,6 +44,7 @@ CREATE TABLE public.crm_opportunities (
     stage text DEFAULT 'qualify'::text NOT NULL,
     owner_id text,
     dept_id text,
+    tenant_id text,
     deleted boolean DEFAULT false NOT NULL,
     version bigint DEFAULT 1 NOT NULL
 );
@@ -54,7 +58,8 @@ CREATE TABLE public.crm_products (
     deleted boolean DEFAULT false NOT NULL,
     version bigint DEFAULT 1 NOT NULL,
     owner_id text,
-    dept_id text
+    dept_id text,
+    tenant_id text
 );
 
 ALTER TABLE ONLY public.crm_activities
@@ -76,4 +81,17 @@ CREATE INDEX crm_contacts_customer_idx ON public.crm_contacts USING btree (custo
 
 CREATE INDEX crm_opportunities_customer_idx ON public.crm_opportunities USING btree (customer_id);
 
-CREATE UNIQUE INDEX crm_products_sku_uidx ON public.crm_products USING btree (sku) WHERE (deleted = false);
+CREATE INDEX crm_customers_tenant_idx ON public.crm_customers USING btree (tenant_id);
+
+CREATE INDEX crm_contacts_tenant_idx ON public.crm_contacts USING btree (tenant_id);
+
+CREATE INDEX crm_opportunities_tenant_idx ON public.crm_opportunities USING btree (tenant_id);
+
+CREATE INDEX crm_activities_tenant_idx ON public.crm_activities USING btree (tenant_id);
+
+CREATE INDEX crm_products_tenant_idx ON public.crm_products USING btree (tenant_id);
+
+-- SKU uniqueness is per logical tenant; COALESCE keeps single-tenant mode unique too.
+CREATE UNIQUE INDEX crm_products_tenant_sku_uidx
+    ON public.crm_products USING btree (COALESCE(tenant_id, 'default'::text), sku)
+    WHERE (deleted = false);

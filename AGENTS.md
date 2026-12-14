@@ -30,7 +30,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 ## Product
 
 - Host package: `forge-admin-server` (bin `forge-admin`); UI at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md)
-- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; optional `member` / `distribution` / `mall` / `affiliate` / `case-analysis` — see `modules.toml`
+- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; optional `member` / `distribution` / `mall` / `cms` / `affiliate` / `case-analysis` — see `modules.toml`
 - AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile flags alone do not compile them in
 
 ## Docs map
@@ -50,6 +50,9 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | `docs/ADR/025-rust-native-runtime-boundaries.md` | Axum routing, singleton services, TanStack Query authority |
 | `docs/PLATFORM-CONTRACTS.md` | Contract ownership + dependency-layer authority |
 | `docs/FRONTENDS.md` | Product web layout, ports, e2e |
+| `docs/COMMERCE.md` | Single/multi merchant commerce model, order lifecycle, settlement |
+| `docs/CMS.md` | Pages, banners, announcements and public/member content reads |
+| `docs/DISTRIBUTION.md` | Member referral tree, 2-tier commission, frozen release, withdrawals |
 | `docs/ARCHITECTURE.md` | One-page map |
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |

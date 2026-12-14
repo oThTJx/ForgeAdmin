@@ -74,7 +74,7 @@ function PresetSummary({ preset }: { preset: AiPresetDraft }) {
         },
         {
           key: "operations",
-          label: t("ai.presetOperations"),
+          label: t("ai.providerOperations"),
           children:
             preset.suggested_operations.length > 0 ? (
               <Space wrap size={4}>
@@ -167,6 +167,7 @@ export function ConnectionEditor({
       );
     onSubmit({
       id,
+      version: editing?.version,
       preset_id: values.preset_id ?? null,
       display_name: values.display_name.trim(),
       base_url: values.base_url.trim(),
@@ -183,9 +184,9 @@ export function ConnectionEditor({
       destroyOnHidden
       extra={
         <Space>
-          <Button onClick={onClose}>{t("ai.cancel")}</Button>
+          <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {t("ai.save")}
+            {t("common.save")}
           </Button>
         </Space>
       }
@@ -197,15 +198,15 @@ export function ConnectionEditor({
         requiredMark="optional"
       >
         <AiSection
-          title={t("ai.presetSection")}
-          description={t("ai.presetSectionHint")}
+          title={t("ai.providerSection")}
+          description={t("ai.providerSectionHint")}
         >
-          <Form.Item name="preset_id" label={t("ai.preset")}>
+          <Form.Item name="preset_id" label={t("ai.providerType")}>
             <Select
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder={t("ai.presetCustom")}
+              placeholder={t("ai.providerCustom")}
               data-testid="connection-preset"
               options={presets.map((preset) => ({
                 value: preset.id,
@@ -228,7 +229,7 @@ export function ConnectionEditor({
           </Form.Item>
           {selectedPreset ? (
             <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
-              <Alert type="info" showIcon message={t("ai.presetFilledHint")} />
+              <Alert type="info" showIcon message={t("ai.providerFilledHint")} />
               <PresetSummary preset={selectedPreset} />
             </Space>
           ) : null}
@@ -273,9 +274,6 @@ export function ConnectionEditor({
               </Form.Item>
             </Col>
           </Row>
-          <Typography.Text type="secondary">
-            {t("ai.connectionTransportHint")}
-          </Typography.Text>
         </AiSection>
       </Form>
     </Drawer>

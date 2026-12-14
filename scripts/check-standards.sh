@@ -23,6 +23,7 @@ ecosystem_modules=(
   forge-module-distribution
   forge-module-distribution-api
   forge-module-mall
+  forge-module-cms
   forge-module-affiliate
   forge-module-case-analysis
 )
@@ -31,7 +32,7 @@ for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-ai|forge-module-ai-api|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
+    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-ai|forge-module-ai-api|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-cms|forge-module-affiliate|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done

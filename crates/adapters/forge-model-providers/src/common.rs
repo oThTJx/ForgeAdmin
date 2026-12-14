@@ -202,6 +202,7 @@ pub fn strip_namespace(key: &str, namespace: &str) -> Result<String, AiError> {
     Ok(key.to_string())
 }
 
+/// Request > route/target (`call.params`) > deployment defaults.
 pub fn apply_temperature_top_p_seed(
     obj: &mut Map<String, Value>,
     chat: &ChatRequest,
@@ -210,24 +211,43 @@ pub fn apply_temperature_top_p_seed(
     let temperature = chat
         .params
         .temperature
+        .or(call.params.temperature)
         .or(call.deployment.default_params.temperature);
     if let Some(v) = temperature {
         obj.insert("temperature".into(), json!(v));
     }
-    if let Some(v) = chat.params.top_p {
+    let top_p = chat
+        .params
+        .top_p
+        .or(call.params.top_p)
+        .or(call.deployment.default_params.top_p);
+    if let Some(v) = top_p {
         obj.insert("top_p".into(), json!(v));
     }
-    if let Some(v) = chat.params.seed {
+    let seed = chat
+        .params
+        .seed
+        .or(call.params.seed)
+        .or(call.deployment.default_params.seed);
+    if let Some(v) = seed {
         obj.insert("seed".into(), json!(v));
     }
-    if !chat.params.stop.is_empty() {
-        obj.insert("stop".into(), json!(chat.params.stop));
+    let stop = if !chat.params.stop.is_empty() {
+        &chat.params.stop
+    } else if !call.params.stop.is_empty() {
+        &call.params.stop
+    } else {
+        &call.deployment.default_params.stop
+    };
+    if !stop.is_empty() {
+        obj.insert("stop".into(), json!(stop));
     }
 }
 
 pub fn resolved_max_output_tokens(chat: &ChatRequest, call: &AdapterCall<'_>) -> Option<u32> {
     chat.params
         .max_output_tokens
+        .or(call.params.max_output_tokens)
         .or(call.deployment.default_params.max_output_tokens)
 }
 
@@ -236,29 +256,127 @@ pub fn apply_default_extra(
     call: &AdapterCall<'_>,
     reserved: &[&str],
 ) -> Result<(), AiError> {
-    if let Some(Value::Object(extra)) = &call.deployment.default_params.extra {
-        for (k, v) in extra {
-            reject_reserved_key(k, reserved)?;
-            obj.entry(k.clone()).or_insert_with(|| v.clone());
+    // Deployment extras first, then route/target extras (shallow override).
+    for source in [&call.deployment.default_params.extra, &call.params.extra] {
+        if let Some(Value::Object(extra)) = source {
+            for (k, v) in extra {
+                reject_reserved_key(k, reserved)?;
+                obj.insert(k.clone(), v.clone());
+            }
         }
     }
     Ok(())
 }
 
-pub fn apply_reasoning(obj: &mut Map<String, Value>, chat: &ChatRequest) {
-    if let Some(reasoning) = &chat.params.reasoning {
-        match reasoning {
-            Value::String(s) => {
-                obj.insert("reasoning_effort".into(), json!(s));
+fn resolved_reasoning<'a>(chat: &'a ChatRequest, call: &'a AdapterCall<'_>) -> Option<&'a Value> {
+    chat.params
+        .reasoning
+        .as_ref()
+        .or(call.params.reasoning.as_ref())
+        .or(call.deployment.default_params.reasoning.as_ref())
+}
+
+/// OpenAI-style: `reasoning_effort` from normalized `{enabled, effort}` or legacy string/object.
+pub fn apply_reasoning_openai(
+    obj: &mut Map<String, Value>,
+    chat: &ChatRequest,
+    call: Option<&AdapterCall<'_>>,
+) {
+    let reasoning = match call {
+        Some(call) => resolved_reasoning(chat, call),
+        None => chat.params.reasoning.as_ref(),
+    };
+    let Some(reasoning) = reasoning else {
+        return;
+    };
+    match reasoning {
+        Value::String(s) => {
+            obj.insert("reasoning_effort".into(), json!(s));
+        }
+        Value::Object(map) => {
+            if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+                return;
             }
-            Value::Object(map) => {
-                for (k, v) in map {
-                    obj.insert(k.clone(), v.clone());
+            if let Some(effort) = map.get("effort") {
+                obj.insert("reasoning_effort".into(), effort.clone());
+                return;
+            }
+            if map.get("enabled").and_then(|v| v.as_bool()) == Some(true) {
+                return;
+            }
+            // Legacy raw object passthrough (excluding control keys already handled).
+            for (k, v) in map {
+                if k == "enabled" || k == "effort" || k == "budget_tokens" {
+                    continue;
                 }
+                obj.insert(k.clone(), v.clone());
             }
-            other => {
-                obj.insert("reasoning".into(), other.clone());
+        }
+        other => {
+            obj.insert("reasoning".into(), other.clone());
+        }
+    }
+}
+
+/// Anthropic extended thinking from normalized reasoning or legacy object.
+pub fn apply_reasoning_anthropic(
+    obj: &mut Map<String, Value>,
+    chat: &ChatRequest,
+    call: &AdapterCall<'_>,
+) {
+    let Some(reasoning) = resolved_reasoning(chat, call) else {
+        return;
+    };
+    match reasoning {
+        Value::Object(map) => {
+            if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+                return;
             }
+            if map.get("enabled").and_then(|v| v.as_bool()) == Some(true)
+                || map.contains_key("budget_tokens")
+                || map.contains_key("effort")
+            {
+                let budget = map
+                    .get("budget_tokens")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| match map.get("effort").and_then(|v| v.as_str()) {
+                        Some("low") => Some(1024),
+                        Some("high") => Some(16_384),
+                        Some("medium") | Some(_) => Some(8192),
+                        None => Some(8192),
+                    })
+                    .unwrap_or(8192);
+                obj.insert(
+                    "thinking".into(),
+                    json!({
+                        "type": "enabled",
+                        "budget_tokens": budget,
+                    }),
+                );
+                return;
+            }
+            for (k, v) in map {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        other => {
+            obj.insert("thinking".into(), other.clone());
+        }
+    }
+}
+
+/// OpenAI-compatible Qwen/Bailian: `enable_thinking` bool (+ optional budget in extra).
+pub fn apply_reasoning_qwen(
+    obj: &mut Map<String, Value>,
+    chat: &ChatRequest,
+    call: &AdapterCall<'_>,
+) {
+    let Some(reasoning) = resolved_reasoning(chat, call) else {
+        return;
+    };
+    if let Value::Object(map) = reasoning {
+        if let Some(enabled) = map.get("enabled").and_then(|v| v.as_bool()) {
+            obj.insert("enable_thinking".into(), json!(enabled));
         }
     }
 }

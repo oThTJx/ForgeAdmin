@@ -164,6 +164,8 @@ const common = {
       "This browser does not support WebAuthn. Use an authenticator code if available.",
   },
   layout: {
+    tenantContext: "Tenant context",
+    allTenants: "All tenants",
     profile: "Profile",
     language: "Language",
     notifications: "Notifications",

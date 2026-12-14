@@ -3,30 +3,31 @@
 
 use std::collections::BTreeMap;
 
+use forge_budget::{
+    compute_status, window_start_unix_ms, BudgetAlertRecord, BudgetDeny, BudgetLease, BudgetLedger,
+    BudgetLedgerError, BudgetPolicyRecord, BudgetState, BudgetStatusView, BudgetWindow,
+    ReserveOutcome, ReserveRequest, DEFAULT_RESERVATION_TTL_MS,
+};
 use forge_data_postgres::PgDatabase;
 use forge_model::{
-    AdmissionPolicyRecord, AttemptRecord, BudgetLease, BudgetLedger, BudgetPolicyRecord,
-    BudgetRequest, ControlPlaneCandidate, InvocationFinish, InvocationSink, InvocationStart,
-    MediaJobSink, ModelDeployment, PromptDefinition, PromptFragment, PromptRecord, PromptStatus,
-    PromptStore, PromptVariable, PromptVersion, ProviderConnection, ProviderCredential,
-    RateLimitPolicy, RouteDefinition, RouteTarget, SnapshotStore,
+    AdmissionPolicyRecord, AttemptRecord, ControlPlaneCandidate, InvocationFinish, InvocationSink,
+    InvocationStart, MediaJobSink, ModelDeployment, PromptDefinition, PromptFragment, PromptRecord,
+    PromptStatus, PromptStore, PromptVariable, PromptVersion, ProviderConnection,
+    ProviderCredential, RateLimitPolicy, RouteDefinition, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
     error_codes, AiError, BillingScheme, MediaJobHandle, MediaJobState, MediaJobStatus, RouteKey,
 };
 use serde_json::Value;
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 
 use crate::admin_plane::{PromptAdminRecord, PromptVersionView};
-use crate::admin_types::{
-    AiAttemptView, AiInvocationUsage, AiInvocationView, AiUsageBucket, AiUsageSource,
-};
 use crate::day::{
-    format_unix_ms_rfc3339, month_start_day, now_unix_ms, parse_day_end_ms, parse_day_start_ms,
-    previous_utc_day, shift_utc_day, utc_today_yyyy_mm_dd,
+    month_start_day, parse_day_end_ms, parse_day_start_ms, previous_utc_day, shift_utc_day,
+    utc_today_yyyy_mm_dd,
 };
-use crate::overview::{BudgetWindowRow, CostWindow, CostWindows};
-use crate::schema::{SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL};
+use crate::overview::{CostWindow, CostWindows};
+use crate::schema::SCHEMA_SQL;
 
 type StoreResult<T> = Result<T, AiError>;
 
@@ -34,12 +35,34 @@ fn map_db(err: sqlx::Error) -> AiError {
     AiError::new(error_codes::AI_INVALID_REQUEST, err.to_string())
 }
 
-fn nonneg(value: i64) -> u64 {
-    value.max(0) as u64
+fn now_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn tenant_key(tenant_id: Option<&str>) -> String {
     tenant_id.unwrap_or("").to_string()
+}
+
+#[derive(Default, Clone, Copy)]
+struct UsageDayTotals {
+    invocations: u64,
+    input_tokens: u64,
+    output_tokens: u64,
+    cost_micros: u64,
+    media_units: u64,
+}
+
+fn json_u64(value: Option<&Value>) -> u64 {
+    match value {
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .or_else(|| n.as_i64().map(|v| v.max(0) as u64))
+            .unwrap_or(0),
+        _ => 0,
+    }
 }
 
 fn stale() -> AiError {
@@ -57,8 +80,8 @@ impl ControlPlaneStore {
     }
 
     pub async fn ensure_schema(&self) -> StoreResult<()> {
-        // Baseline is not fully idempotent (sequences). Skip it when already present;
-        // always apply incremental fragments which use IF NOT EXISTS.
+        // One owner, one baseline. Skip DDL when the host migration already
+        // applied it; test/tooling databases create the same baseline here.
         let baseline_present: (bool,) = sqlx::query_as(
             "SELECT EXISTS (
                 SELECT 1 FROM information_schema.tables
@@ -74,15 +97,6 @@ impl ControlPlaneStore {
                 .await
                 .map_err(map_db)?;
         }
-        // Keep test/tooling path aligned with Host `migration_fragments()`.
-        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_V2_SQL))
-            .execute(self.db.pool())
-            .await
-            .map_err(map_db)?;
-        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_V3_SQL))
-            .execute(self.db.pool())
-            .await
-            .map_err(map_db)?;
         Ok(())
     }
 
@@ -335,15 +349,18 @@ impl ControlPlaneStore {
             }
             None => None,
         };
+        if route.display_name.trim().is_empty() {
+            return Err(AiError::invalid_request("display_name is required"));
+        }
         let version = match expected_version {
             None => {
                 let row = sqlx::query(
                     r#"INSERT INTO forge_ai_route
-                       (route_key, tenant_id, owner, operation, requirements, params,
+                       (route_key, tenant_id, display_name, operation, requirements, params,
                         prompt_binding, admission_policy_id, budget_policy_id, version)
                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1)
                        ON CONFLICT (route_key, tenant_id) DO UPDATE SET
-                         owner=EXCLUDED.owner,
+                         display_name=EXCLUDED.display_name,
                          operation=EXCLUDED.operation,
                          requirements=EXCLUDED.requirements,
                          params=EXCLUDED.params,
@@ -355,7 +372,7 @@ impl ControlPlaneStore {
                 )
                 .bind(route.key.as_str())
                 .bind(&tenant)
-                .bind(&route.owner)
+                .bind(&route.display_name)
                 .bind(route.operation.as_str())
                 .bind(&requirements)
                 .bind(&params)
@@ -370,14 +387,14 @@ impl ControlPlaneStore {
             Some(v) => {
                 let res = sqlx::query(
                     r#"UPDATE forge_ai_route
-                       SET owner=$3, operation=$4, requirements=$5, params=$6,
+                       SET display_name=$3, operation=$4, requirements=$5, params=$6,
                            prompt_binding=$7, admission_policy_id=$8, budget_policy_id=$9,
                            version=version+1
                        WHERE route_key=$1 AND tenant_id=$2 AND version=$10"#,
                 )
                 .bind(route.key.as_str())
                 .bind(&tenant)
-                .bind(&route.owner)
+                .bind(&route.display_name)
                 .bind(route.operation.as_str())
                 .bind(&requirements)
                 .bind(&params)
@@ -395,10 +412,11 @@ impl ControlPlaneStore {
             }
         };
 
+        let mut tx = self.db.pool().begin().await.map_err(map_db)?;
         sqlx::query("DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2")
             .bind(route.key.as_str())
             .bind(&tenant)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await
             .map_err(map_db)?;
 
@@ -416,10 +434,11 @@ impl ControlPlaneStore {
             .bind(&target.deployment_id)
             .bind(target.enabled)
             .bind(overrides)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await
             .map_err(map_db)?;
         }
+        tx.commit().await.map_err(map_db)?;
         Ok(version)
     }
 
@@ -472,25 +491,42 @@ impl ControlPlaneStore {
         record: &BudgetPolicyRecord,
         expected_version: Option<u64>,
     ) -> StoreResult<u64> {
+        let thresholds = serde_json::to_value(&record.alert_thresholds_bps)
+            .unwrap_or_else(|_| Value::Array(Vec::new()));
+        let now = now_unix_ms();
         match expected_version {
             None => {
                 let row = sqlx::query(
                     r#"INSERT INTO forge_ai_budget_policy
-                       (id, version, tenant_id, route, budget_micros, alert_threshold_bps)
-                       VALUES ($1,1,$2,$3,$4,$5)
+                       (id, version, name, tenant_id, route, description, budget_window,
+                        budget_micros, hard_stop, alert_thresholds_bps, status,
+                        created_at_unix_ms, updated_at_unix_ms)
+                       VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
                        ON CONFLICT (id) DO UPDATE SET
+                         name=EXCLUDED.name,
                          tenant_id=EXCLUDED.tenant_id,
                          route=EXCLUDED.route,
+                         description=EXCLUDED.description,
+                         budget_window=EXCLUDED.budget_window,
                          budget_micros=EXCLUDED.budget_micros,
-                         alert_threshold_bps=EXCLUDED.alert_threshold_bps,
+                         hard_stop=EXCLUDED.hard_stop,
+                         alert_thresholds_bps=EXCLUDED.alert_thresholds_bps,
+                         status=EXCLUDED.status,
+                         updated_at_unix_ms=EXCLUDED.updated_at_unix_ms,
                          version=forge_ai_budget_policy.version+1
                        RETURNING version"#,
                 )
                 .bind(&record.id)
-                .bind(&record.tenant_id)
-                .bind(&record.route)
-                .bind(record.budget_micros as i64)
-                .bind(record.alert_threshold_bps.map(|v| v as i32))
+                .bind(record.name.trim())
+                .bind(&record.scope.tenant_id)
+                .bind(&record.scope.route)
+                .bind(&record.description)
+                .bind(record.budget_window.as_str())
+                .bind(record.limit_micros as i64)
+                .bind(record.hard_stop)
+                .bind(&thresholds)
+                .bind(record.status.as_str())
+                .bind(now)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_db)?;
@@ -499,15 +535,23 @@ impl ControlPlaneStore {
             Some(v) => {
                 let res = sqlx::query(
                     r#"UPDATE forge_ai_budget_policy
-                       SET tenant_id=$2, route=$3, budget_micros=$4, alert_threshold_bps=$5,
+                       SET name=$2, tenant_id=$3, route=$4, description=$5,
+                           budget_window=$6, budget_micros=$7, hard_stop=$8,
+                           alert_thresholds_bps=$9, status=$10, updated_at_unix_ms=$11,
                            version=version+1
-                       WHERE id=$1 AND version=$6"#,
+                       WHERE id=$1 AND version=$12"#,
                 )
                 .bind(&record.id)
-                .bind(&record.tenant_id)
-                .bind(&record.route)
-                .bind(record.budget_micros as i64)
-                .bind(record.alert_threshold_bps.map(|v| v as i32))
+                .bind(record.name.trim())
+                .bind(&record.scope.tenant_id)
+                .bind(&record.scope.route)
+                .bind(&record.description)
+                .bind(record.budget_window.as_str())
+                .bind(record.limit_micros as i64)
+                .bind(record.hard_stop)
+                .bind(&thresholds)
+                .bind(record.status.as_str())
+                .bind(now)
                 .bind(v as i64)
                 .execute(self.db.pool())
                 .await
@@ -520,27 +564,79 @@ impl ControlPlaneStore {
         }
     }
 
+    pub async fn upsert_prompt_header(
+        &self,
+        prompt_key: &str,
+        display_name: &str,
+        variables: &[PromptVariable],
+    ) -> StoreResult<()> {
+        if display_name.trim().is_empty() {
+            return Err(AiError::invalid_request("display_name is required"));
+        }
+        let variables =
+            serde_json::to_value(variables).map_err(|e| AiError::invalid_request(e.to_string()))?;
+        sqlx::query(
+            r#"INSERT INTO forge_ai_prompt (prompt_key, display_name, variables, version)
+               VALUES ($1,$2,$3,1)
+               ON CONFLICT (prompt_key) DO UPDATE SET
+                 display_name = EXCLUDED.display_name,
+                 variables = EXCLUDED.variables"#,
+        )
+        .bind(prompt_key)
+        .bind(display_name)
+        .bind(variables)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_db)?;
+        Ok(())
+    }
+
+    /// Insert or update a draft version. Published/archived versions are
+    /// immutable: the `WHERE` clause makes a conflicting update affect no row
+    /// and the caller fails closed.
+    pub async fn upsert_prompt_draft(
+        &self,
+        prompt_key: &str,
+        version_id: &str,
+        messages: Value,
+        content_hash: &str,
+        created_by: &str,
+    ) -> StoreResult<()> {
+        let res = sqlx::query(
+            r#"INSERT INTO forge_ai_prompt_version
+               (prompt_key, version_id, status, messages, fragments, content_hash, created_by)
+               VALUES ($1,$2,'draft',$3,'[]'::jsonb,$4,$5)
+               ON CONFLICT (prompt_key, version_id) DO UPDATE SET
+                 messages = EXCLUDED.messages,
+                 content_hash = EXCLUDED.content_hash
+               WHERE forge_ai_prompt_version.status = 'draft'"#,
+        )
+        .bind(prompt_key)
+        .bind(version_id)
+        .bind(messages)
+        .bind(content_hash)
+        .bind(created_by)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_db)?;
+        if res.rows_affected() == 0 {
+            return Err(AiError::invalid_request(format!(
+                "prompt version `{prompt_key}@{version_id}` is not a draft"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Seed/bootstrap insert: keeps the first row for a version id.
     pub async fn insert_prompt_version(
         &self,
         prompt_key: &str,
-        owner: &str,
         version_id: &str,
         status: &str,
         messages: Value,
         content_hash: &str,
         created_by: &str,
     ) -> StoreResult<()> {
-        sqlx::query(
-            r#"INSERT INTO forge_ai_prompt (prompt_key, owner, variables, version)
-               VALUES ($1,$2,'[]'::jsonb,1)
-               ON CONFLICT (prompt_key) DO NOTHING"#,
-        )
-        .bind(prompt_key)
-        .bind(owner)
-        .execute(self.db.pool())
-        .await
-        .map_err(map_db)?;
-
         // Draft re-saves are idempotent: keep the first row for a version_id.
         sqlx::query(
             r#"INSERT INTO forge_ai_prompt_version
@@ -564,15 +660,17 @@ impl ControlPlaneStore {
         &self,
         prompt_key: &str,
         version_id: &str,
+        content_hash: &str,
     ) -> StoreResult<()> {
         let res = sqlx::query(
             r#"UPDATE forge_ai_prompt_version
-               SET status='published', published_at_unix_ms=$3
+               SET status='published', published_at_unix_ms=$3, content_hash=$4
                WHERE prompt_key=$1 AND version_id=$2 AND status='draft'"#,
         )
         .bind(prompt_key)
         .bind(version_id)
         .bind(now_unix_ms())
+        .bind(content_hash)
         .execute(self.db.pool())
         .await
         .map_err(map_db)?;
@@ -688,7 +786,7 @@ impl ControlPlaneStore {
         }
 
         let route_rows = sqlx::query(
-            r#"SELECT route_key, tenant_id, owner, operation, requirements, params,
+            r#"SELECT route_key, tenant_id, display_name, operation, requirements, params,
                       prompt_binding, admission_policy_id, budget_policy_id, version
                FROM forge_ai_route"#,
         )
@@ -727,10 +825,11 @@ impl ControlPlaneStore {
             let params: Value = row.get("params");
             let prompt_binding: Option<Value> = row.get("prompt_binding");
             let operation: String = row.get("operation");
+            let display_name: String = row.get("display_name");
             let def = RouteDefinition {
                 key: RouteKey::parse(&route_key)
                     .map_err(|e| AiError::invalid_request(e.to_string()))?,
-                owner: row.get("owner"),
+                display_name,
                 operation: serde_json::from_value(Value::String(operation))
                     .map_err(|e| AiError::invalid_request(e.to_string()))?,
                 targets: route_targets,
@@ -785,7 +884,10 @@ impl ControlPlaneStore {
         }
 
         let budget_rows = sqlx::query(
-            "SELECT id, version, tenant_id, route, budget_micros, alert_threshold_bps FROM forge_ai_budget_policy",
+            r#"SELECT id, version, name, tenant_id, route, description, budget_window,
+                      budget_micros, hard_stop, alert_thresholds_bps, status,
+                      created_at_unix_ms, updated_at_unix_ms
+               FROM forge_ai_budget_policy"#,
         )
         .fetch_all(self.db.pool())
         .await
@@ -797,12 +899,23 @@ impl ControlPlaneStore {
                 BudgetPolicyRecord {
                     id,
                     version: row.get::<i64, _>("version") as u64,
-                    tenant_id: row.get("tenant_id"),
-                    route: row.get("route"),
-                    budget_micros: row.get::<i64, _>("budget_micros") as u64,
-                    alert_threshold_bps: row
-                        .get::<Option<i32>, _>("alert_threshold_bps")
-                        .map(|v| v as u32),
+                    name: row.get("name"),
+                    scope: forge_budget::BudgetScope {
+                        tenant_id: row.get("tenant_id"),
+                        route: row.get("route"),
+                    },
+                    budget_window: BudgetWindow::parse(
+                        row.get::<String, _>("budget_window").as_str(),
+                    )
+                    .unwrap_or_default(),
+                    limit_micros: row.get::<i64, _>("budget_micros").max(0) as u64,
+                    hard_stop: row.get("hard_stop"),
+                    alert_thresholds_bps: thresholds_from_value(row.get("alert_thresholds_bps")),
+                    status: BudgetState::parse(row.get::<String, _>("status").as_str())
+                        .unwrap_or_default(),
+                    description: row.get("description"),
+                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms").max(0) as u64,
+                    updated_at_unix_ms: row.get::<i64, _>("updated_at_unix_ms").max(0) as u64,
                 },
             );
         }
@@ -847,6 +960,48 @@ impl ControlPlaneStore {
         Ok(())
     }
 
+    pub async fn delete_prompt(&self, prompt_key: &str) -> StoreResult<()> {
+        sqlx::query("DELETE FROM forge_ai_prompt_version WHERE prompt_key=$1")
+            .bind(prompt_key)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_db)?;
+        sqlx::query("DELETE FROM forge_ai_prompt WHERE prompt_key=$1")
+            .bind(prompt_key)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_db)?;
+        Ok(())
+    }
+
+    pub async fn load_resource_versions(
+        &self,
+    ) -> StoreResult<(BTreeMap<String, u64>, BTreeMap<String, u64>)> {
+        let mut connections = BTreeMap::new();
+        let conn_rows = sqlx::query("SELECT id, version FROM forge_ai_provider_connection")
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
+        for row in conn_rows {
+            connections.insert(
+                row.get::<String, _>("id"),
+                row.get::<i64, _>("version") as u64,
+            );
+        }
+        let mut deployments = BTreeMap::new();
+        let dep_rows = sqlx::query("SELECT id, version FROM forge_ai_model_deployment")
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
+        for row in dep_rows {
+            deployments.insert(
+                row.get::<String, _>("id"),
+                row.get::<i64, _>("version") as u64,
+            );
+        }
+        Ok((connections, deployments))
+    }
+
     pub async fn load_deployment_billing(&self, id: &str) -> StoreResult<BillingScheme> {
         let row = sqlx::query("SELECT billing FROM forge_ai_model_deployment WHERE id=$1")
             .bind(id)
@@ -860,14 +1015,18 @@ impl ControlPlaneStore {
     }
 
     pub async fn load_prompt_admin(&self) -> StoreResult<BTreeMap<String, PromptAdminRecord>> {
-        let prompt_rows =
-            sqlx::query("SELECT prompt_key, owner, active_version FROM forge_ai_prompt")
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map_db)?;
+        let prompt_rows = sqlx::query(
+            "SELECT prompt_key, display_name, active_version, variables FROM forge_ai_prompt",
+        )
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(map_db)?;
         let mut out = BTreeMap::new();
         for row in prompt_rows {
             let key: String = row.get("prompt_key");
+            let display_name: String = row.get("display_name");
+            let variables: Vec<PromptVariable> =
+                serde_json::from_value(row.get("variables")).unwrap_or_default();
             let versions_rows = sqlx::query(
                 r#"SELECT version_id, status, content_hash, messages
                    FROM forge_ai_prompt_version
@@ -890,9 +1049,10 @@ impl ControlPlaneStore {
             out.insert(
                 key.clone(),
                 PromptAdminRecord {
-                    key,
-                    owner: row.get("owner"),
+                    key: key.clone(),
+                    display_name,
                     active_version: row.get("active_version"),
+                    variables,
                     versions,
                 },
             );
@@ -903,7 +1063,7 @@ impl ControlPlaneStore {
     /// Hydrate the gateway [`PromptStore`] from durable prompt tables.
     pub async fn load_prompt_store(&self) -> StoreResult<PromptStore> {
         let rows = sqlx::query(
-            r#"SELECT prompt_key, owner, locale, variables, output_schema, active_version
+            r#"SELECT prompt_key, locale, variables, output_schema, active_version
                FROM forge_ai_prompt"#,
         )
         .fetch_all(self.db.pool())
@@ -912,7 +1072,6 @@ impl ControlPlaneStore {
         let mut store = PromptStore::new();
         for row in rows {
             let key: String = row.get("prompt_key");
-            let owner: String = row.get("owner");
             let locale: Option<String> = row.try_get("locale").unwrap_or(None);
             let variables: Vec<PromptVariable> =
                 serde_json::from_value(row.get("variables")).unwrap_or_default();
@@ -920,7 +1079,6 @@ impl ControlPlaneStore {
             let active_version: Option<String> = row.get("active_version");
             store.upsert_definition(PromptDefinition {
                 key: key.clone(),
-                owner: owner.clone(),
                 locale: locale.clone(),
                 variables: variables.clone(),
                 output_schema: output_schema.clone(),
@@ -967,7 +1125,6 @@ impl ControlPlaneStore {
             }
             store.upsert_definition(PromptDefinition {
                 key,
-                owner,
                 locale,
                 variables,
                 output_schema,
@@ -1090,11 +1247,12 @@ impl ControlPlaneStore {
         route: Option<&str>,
         tenant_id: Option<&str>,
         status: Option<&str>,
+        operation: Option<&str>,
         from_unix_ms: Option<i64>,
         to_unix_ms: Option<i64>,
         limit: i64,
         offset: i64,
-    ) -> StoreResult<(Vec<AiInvocationView>, u64)> {
+    ) -> StoreResult<(Vec<Value>, i64)> {
         let limit = limit.clamp(1, 500);
         let offset = offset.max(0);
         let (total,): (i64,) = sqlx::query_as(
@@ -1103,12 +1261,14 @@ impl ControlPlaneStore {
                WHERE ($1::text IS NULL OR route = $1)
                  AND ($2::text IS NULL OR tenant_id = $2)
                  AND ($3::text IS NULL OR status = $3)
-                 AND ($4::bigint IS NULL OR created_at_unix_ms >= $4)
-                 AND ($5::bigint IS NULL OR created_at_unix_ms <= $5)"#,
+                 AND ($4::text IS NULL OR operation = $4)
+                 AND ($5::bigint IS NULL OR created_at_unix_ms >= $5)
+                 AND ($6::bigint IS NULL OR created_at_unix_ms <= $6)"#,
         )
         .bind(route)
         .bind(tenant_id)
         .bind(status)
+        .bind(operation)
         .bind(from_unix_ms)
         .bind(to_unix_ms)
         .fetch_one(self.db.pool())
@@ -1118,19 +1278,23 @@ impl ControlPlaneStore {
             r#"SELECT invocation_id, request_id, route, operation, control_plane_version,
                       route_version, prompt_snapshot, tenant_id, status, error_code,
                       cost_micros, finish_reason, input_tokens, output_tokens, media_units,
-                      created_at_unix_ms, finished_at_unix_ms
+                      created_at_unix_ms, finished_at_unix_ms,
+                      to_char(to_timestamp(created_at_unix_ms/1000.0) AT TIME ZONE 'UTC',
+                              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
                FROM forge_ai_invocation
                WHERE ($1::text IS NULL OR route = $1)
                  AND ($2::text IS NULL OR tenant_id = $2)
                  AND ($3::text IS NULL OR status = $3)
-                 AND ($4::bigint IS NULL OR created_at_unix_ms >= $4)
-                 AND ($5::bigint IS NULL OR created_at_unix_ms <= $5)
+                 AND ($4::text IS NULL OR operation = $4)
+                 AND ($5::bigint IS NULL OR created_at_unix_ms >= $5)
+                 AND ($6::bigint IS NULL OR created_at_unix_ms <= $6)
                ORDER BY created_at_unix_ms DESC
-               LIMIT $6 OFFSET $7"#,
+               LIMIT $7 OFFSET $8"#,
         )
         .bind(route)
         .bind(tenant_id)
         .bind(status)
+        .bind(operation)
         .bind(from_unix_ms)
         .bind(to_unix_ms)
         .bind(limit)
@@ -1139,154 +1303,82 @@ impl ControlPlaneStore {
         .await
         .map_err(map_db)?;
 
-        let invocation_ids: Vec<String> = rows
-            .iter()
-            .map(|row| row.get::<String, _>("invocation_id"))
-            .collect();
-        let mut attempts_by_invocation: BTreeMap<String, Vec<AiAttemptView>> = BTreeMap::new();
-        if !invocation_ids.is_empty() {
-            let attempts = sqlx::query(
-                r#"SELECT invocation_id, attempt_index, deployment_id, credential_id,
-                          admission_scope, admission_decision, rate_delayed_ms, status,
-                          error_code, latency_ms, outcome_unknown
-                   FROM forge_ai_attempt
-                   WHERE invocation_id = ANY($1)
-                   ORDER BY invocation_id, attempt_index"#,
-            )
-            .bind(&invocation_ids)
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(map_db)?;
-            for attempt in attempts {
-                let invocation_id: String = attempt.get("invocation_id");
-                attempts_by_invocation
-                    .entry(invocation_id)
-                    .or_default()
-                    .push(AiAttemptView {
-                        index: attempt.get::<i32, _>("attempt_index").max(0) as u32,
-                        deployment_id: attempt.get("deployment_id"),
-                        credential_id: attempt.get("credential_id"),
-                        admission_scope: attempt.get("admission_scope"),
-                        admission_decision: attempt.get("admission_decision"),
-                        rate_delayed_ms: nonneg(attempt.get("rate_delayed_ms")),
-                        status: attempt.get("status"),
-                        error_code: attempt.get("error_code"),
-                        latency_ms: nonneg(attempt.get("latency_ms")),
-                        outcome_unknown: attempt.get("outcome_unknown"),
-                    });
-            }
-        }
-
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
             let invocation_id: String = row.get("invocation_id");
-            let attempts = attempts_by_invocation
-                .remove(&invocation_id)
-                .unwrap_or_default();
-            let status: String = row.get("status");
-            let reported = attempts
+            let attempts = sqlx::query(
+                r#"SELECT attempt_index, deployment_id, credential_id, admission_scope,
+                          admission_decision, rate_delayed_ms, status, error_code,
+                          latency_ms, outcome_unknown
+                   FROM forge_ai_attempt
+                   WHERE invocation_id=$1
+                   ORDER BY attempt_index"#,
+            )
+            .bind(&invocation_id)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
+            let attempt_items: Vec<Value> = attempts
+                .into_iter()
+                .map(|a| {
+                    serde_json::json!({
+                        "index": a.get::<i32, _>("attempt_index"),
+                        "deployment_id": a.get::<String, _>("deployment_id"),
+                        "credential_id": a.get::<Option<String>, _>("credential_id"),
+                        "admission_scope": a.get::<String, _>("admission_scope"),
+                        "admission_decision": a.get::<String, _>("admission_decision"),
+                        "rate_delayed_ms": a.get::<i64, _>("rate_delayed_ms"),
+                        "status": a.get::<String, _>("status"),
+                        "error_code": a.get::<Option<String>, _>("error_code"),
+                        "latency_ms": a.get::<i64, _>("latency_ms"),
+                        "outcome_unknown": a.get::<bool, _>("outcome_unknown"),
+                    })
+                })
+                .collect();
+            // Prefer the terminal success attempt (ok/accepted/completed); else latest.
+            let reported = attempt_items
                 .iter()
                 .rev()
-                .find(|attempt| matches!(attempt.status.as_str(), "ok" | "accepted" | "completed"))
-                .or_else(|| attempts.last())
+                .find(|a| {
+                    matches!(
+                        a.get("status").and_then(|v| v.as_str()),
+                        Some("ok" | "accepted" | "completed")
+                    )
+                })
+                .or_else(|| attempt_items.last())
                 .cloned();
-            let outcome_unknown = attempts.iter().any(|attempt| attempt.outcome_unknown)
-                || status == "outcome_unknown";
-            let created_at_unix_ms: i64 = row.get("created_at_unix_ms");
-            let prompt_snapshot = row
-                .get::<Option<serde_json::Value>, _>("prompt_snapshot")
-                .and_then(|value| {
-                    serde_json::from_value::<forge_model::PromptSnapshot>(value).ok()
-                });
-            let cost_micros = nonneg(row.get("cost_micros"));
-            items.push(AiInvocationView {
-                id: invocation_id,
-                request_id: row.get("request_id"),
-                route: row.get("route"),
-                operation: row.get("operation"),
-                control_plane_version: nonneg(row.get("control_plane_version")),
-                route_version: nonneg(row.get("route_version")),
-                prompt_snapshot,
-                tenant_id: row.get("tenant_id"),
-                status,
-                error_code: row.get("error_code"),
-                cost_micros,
-                finish_reason: row.get("finish_reason"),
-                created_at: format_unix_ms_rfc3339(created_at_unix_ms),
-                created_at_unix_ms,
-                finished_at_unix_ms: row.get("finished_at_unix_ms"),
-                deployment_id: reported
-                    .as_ref()
-                    .map(|attempt| attempt.deployment_id.clone()),
-                latency_ms: reported.as_ref().map(|attempt| attempt.latency_ms),
-                admission_decision: reported
-                    .as_ref()
-                    .map(|attempt| attempt.admission_decision.clone()),
-                rate_delayed_ms: reported.as_ref().map(|attempt| attempt.rate_delayed_ms),
-                outcome_unknown,
-                attempts,
-                usage: AiInvocationUsage {
-                    input_tokens: nonneg(row.get("input_tokens")),
-                    output_tokens: nonneg(row.get("output_tokens")),
-                    media_units: nonneg(row.get("media_units")),
-                    cost_micros,
+            items.push(serde_json::json!({
+                "id": invocation_id,
+                "request_id": row.get::<String, _>("request_id"),
+                "route": row.get::<String, _>("route"),
+                "operation": row.get::<String, _>("operation"),
+                "control_plane_version": row.get::<i64, _>("control_plane_version"),
+                "route_version": row.get::<i64, _>("route_version"),
+                "prompt_snapshot": row.get::<Value, _>("prompt_snapshot"),
+                "tenant_id": row.get::<Option<String>, _>("tenant_id"),
+                "status": row.get::<String, _>("status"),
+                "error_code": row.get::<Option<String>, _>("error_code"),
+                "cost_micros": row.get::<i64, _>("cost_micros"),
+                "finish_reason": row.get::<Option<String>, _>("finish_reason"),
+                "created_at": row.get::<Option<String>, _>("created_at").unwrap_or_default(),
+                "created_at_unix_ms": row.get::<i64, _>("created_at_unix_ms"),
+                "finished_at_unix_ms": row.get::<Option<i64>, _>("finished_at_unix_ms"),
+                "deployment_id": reported.as_ref().and_then(|p| p.get("deployment_id").cloned()),
+                "latency_ms": reported.as_ref().and_then(|p| p.get("latency_ms").cloned()),
+                "admission_decision": reported.as_ref().and_then(|p| p.get("admission_decision").cloned()),
+                "rate_delayed_ms": reported.as_ref().and_then(|p| p.get("rate_delayed_ms").cloned()),
+                "outcome_unknown": attempt_items.iter().any(|a| a.get("outcome_unknown").and_then(|v| v.as_bool()).unwrap_or(false))
+                    || row.get::<String, _>("status") == "outcome_unknown",
+                "attempts": attempt_items,
+                "usage": {
+                    "input_tokens": row.get::<i64, _>("input_tokens"),
+                    "output_tokens": row.get::<i64, _>("output_tokens"),
+                    "media_units": row.get::<i64, _>("media_units"),
+                    "cost_micros": row.get::<i64, _>("cost_micros"),
                 },
-            });
+            }));
         }
-        Ok((items, nonneg(total)))
-    }
-
-    /// One row per budget **policy** (authoritative ceiling), with live window spend
-    /// for that policy's tenant scope. Alert only when `alert_threshold_bps` is set.
-    pub async fn list_budget_windows(&self) -> StoreResult<Vec<BudgetWindowRow>> {
-        let rows = sqlx::query(
-            r#"SELECT p.id AS policy_id,
-                      p.tenant_id AS policy_tenant_id,
-                      p.route AS policy_route,
-                      p.budget_micros AS policy_budget_micros,
-                      p.alert_threshold_bps,
-                      COALESCE(w.spent_micros, 0)::bigint AS spent_micros,
-                      COALESCE(w.reserved_micros, 0)::bigint AS reserved_micros
-               FROM forge_ai_budget_policy p
-               LEFT JOIN forge_ai_budget_window w
-                 ON w.tenant_id = COALESCE(p.tenant_id, '')
-               ORDER BY p.id"#,
-        )
-        .fetch_all(self.db.pool())
-        .await
-        .map_err(map_db)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| {
-                let budget = row.get::<i64, _>("policy_budget_micros").max(0) as u64;
-                let spent = row.get::<i64, _>("spent_micros").max(0) as u64;
-                let reserved = row.get::<i64, _>("reserved_micros").max(0) as u64;
-                let remaining = budget.saturating_sub(spent.saturating_add(reserved));
-                let used_bps = if budget == 0 {
-                    0_u64
-                } else {
-                    ((spent.saturating_add(reserved)) as u128 * 10_000 / budget as u128) as u64
-                };
-                let policy_id: String = row.get("policy_id");
-                let alert_threshold_bps = row.get::<Option<i32>, _>("alert_threshold_bps");
-                let alert_hit = alert_threshold_bps
-                    .map(|threshold| threshold >= 0 && used_bps >= threshold as u64)
-                    .unwrap_or(false);
-                BudgetWindowRow {
-                    label: policy_id.clone(),
-                    policy_id,
-                    tenant_id: row.get("policy_tenant_id"),
-                    policy_route: row.get("policy_route"),
-                    budget_micros: budget,
-                    spent_micros: spent,
-                    reserved_micros: reserved,
-                    remaining_micros: remaining,
-                    used_bps,
-                    alert_threshold_bps,
-                    alert_hit,
-                }
-            })
-            .collect())
+        Ok((items, total))
     }
 
     /// Finished-invocation error counts by UTC day.
@@ -1329,24 +1421,20 @@ impl ControlPlaneStore {
     fn summarize_window_from_days(
         from_day: &str,
         to_day: &str,
-        by_day: &BTreeMap<String, AiUsageBucket>,
+        by_day: &BTreeMap<String, UsageDayTotals>,
         errors_by_day: &BTreeMap<String, u64>,
-        source: AiUsageSource,
+        source: &'static str,
     ) -> CostWindow {
-        let mut invocations = 0_u64;
-        let mut input_tokens = 0_u64;
-        let mut output_tokens = 0_u64;
-        let mut cost_micros = 0_u64;
-        let mut media_units = 0_u64;
+        let mut totals = UsageDayTotals::default();
         let mut errors = 0_u64;
         let mut day = from_day.to_string();
         loop {
             if let Some(row) = by_day.get(&day) {
-                invocations = invocations.saturating_add(row.invocations);
-                input_tokens = input_tokens.saturating_add(row.input_tokens);
-                output_tokens = output_tokens.saturating_add(row.output_tokens);
-                cost_micros = cost_micros.saturating_add(row.cost_micros);
-                media_units = media_units.saturating_add(row.media_units);
+                totals.invocations = totals.invocations.saturating_add(row.invocations);
+                totals.input_tokens = totals.input_tokens.saturating_add(row.input_tokens);
+                totals.output_tokens = totals.output_tokens.saturating_add(row.output_tokens);
+                totals.cost_micros = totals.cost_micros.saturating_add(row.cost_micros);
+                totals.media_units = totals.media_units.saturating_add(row.media_units);
             }
             errors = errors.saturating_add(*errors_by_day.get(&day).unwrap_or(&0));
             if day.as_str() >= to_day {
@@ -1357,6 +1445,7 @@ impl ControlPlaneStore {
                 None => break,
             };
         }
+        let invocations = totals.invocations;
         CostWindow {
             from_day: from_day.to_string(),
             to_day: to_day.to_string(),
@@ -1367,10 +1456,10 @@ impl ControlPlaneStore {
             } else {
                 (errors as u128 * 10_000 / invocations as u128) as u64
             },
-            cost_micros,
-            input_tokens,
-            output_tokens,
-            media_units,
+            cost_micros: totals.cost_micros,
+            input_tokens: totals.input_tokens,
+            output_tokens: totals.output_tokens,
+            media_units: totals.media_units,
             source,
         }
     }
@@ -1397,25 +1486,32 @@ impl ControlPlaneStore {
                 Some(today.as_str()),
             )
             .await?;
-        let mut by_day: BTreeMap<String, AiUsageBucket> = BTreeMap::new();
+        let mut by_day: BTreeMap<String, UsageDayTotals> = BTreeMap::new();
         for item in items {
-            let Some(day) = item.bucket.clone() else {
+            let day = item
+                .get("bucket")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if day.is_empty() {
                 continue;
-            };
-            let entry = by_day.entry(day).or_insert_with(|| AiUsageBucket {
-                bucket: item.bucket.clone(),
-                group_by: item.group_by.clone(),
-                invocations: 0,
-                input_tokens: 0,
-                output_tokens: 0,
-                cost_micros: 0,
-                media_units: 0,
-            });
-            entry.invocations = entry.invocations.saturating_add(item.invocations);
-            entry.input_tokens = entry.input_tokens.saturating_add(item.input_tokens);
-            entry.output_tokens = entry.output_tokens.saturating_add(item.output_tokens);
-            entry.cost_micros = entry.cost_micros.saturating_add(item.cost_micros);
-            entry.media_units = entry.media_units.saturating_add(item.media_units);
+            }
+            let entry = by_day.entry(day).or_default();
+            entry.invocations = entry
+                .invocations
+                .saturating_add(json_u64(item.get("invocations")));
+            entry.input_tokens = entry
+                .input_tokens
+                .saturating_add(json_u64(item.get("input_tokens")));
+            entry.output_tokens = entry
+                .output_tokens
+                .saturating_add(json_u64(item.get("output_tokens")));
+            entry.cost_micros = entry
+                .cost_micros
+                .saturating_add(json_u64(item.get("cost_micros")));
+            entry.media_units = entry
+                .media_units
+                .saturating_add(json_u64(item.get("media_units")));
         }
         let errors_by_day = self
             .error_counts_by_day(span_from.as_str(), today.as_str())
@@ -1442,7 +1538,7 @@ impl ControlPlaneStore {
         group_by: &str,
         from_day: Option<&str>,
         to_day: Option<&str>,
-    ) -> StoreResult<(Vec<AiUsageBucket>, AiUsageSource)> {
+    ) -> StoreResult<(Vec<Value>, &'static str)> {
         let today = utc_today_yyyy_mm_dd();
         let yesterday = previous_utc_day(&today).unwrap_or_else(|| today.clone());
         let tenant_key = tenant_id.map(|t| tenant_key(Some(t)));
@@ -1502,19 +1598,17 @@ impl ControlPlaneStore {
         }
 
         let source = match (closed.is_empty(), live.is_empty(), closed_from_invocation) {
-            (false, false, _) => AiUsageSource::Mixed,
-            (false, true, true) => AiUsageSource::Invocation,
-            (false, true, false) => AiUsageSource::DailyRollup,
-            (true, false, _) => AiUsageSource::Invocation,
+            (false, false, _) => "mixed",
+            (false, true, true) => "invocation",
+            (false, true, false) => "daily_rollup",
+            (true, false, _) => "invocation",
             (true, true, _) => {
                 if include_closed && !include_live && !closed_from_invocation {
-                    AiUsageSource::DailyRollup
-                } else if include_live && !include_closed {
-                    AiUsageSource::Invocation
-                } else if closed_from_invocation {
-                    AiUsageSource::Invocation
+                    "daily_rollup"
+                } else if (include_live && !include_closed) || closed_from_invocation {
+                    "invocation"
                 } else {
-                    AiUsageSource::Mixed
+                    "mixed"
                 }
             }
         };
@@ -1529,7 +1623,7 @@ impl ControlPlaneStore {
         group_by: &str,
         from_day: Option<&str>,
         to_day: Option<&str>,
-    ) -> StoreResult<Vec<AiUsageBucket>> {
+    ) -> StoreResult<Vec<Value>> {
         let key_expr = match group_by {
             "route" => "d.route",
             "model" => "d.deployment_id",
@@ -1541,6 +1635,7 @@ impl ControlPlaneStore {
         let sql = format!(
             r#"SELECT {key_expr} AS bucket,
                       COALESCE(SUM(d.invocations),0)::bigint AS invocations,
+                      COALESCE(SUM(d.errors),0)::bigint AS errors,
                       COALESCE(SUM(d.input_tokens),0)::bigint AS input_tokens,
                       COALESCE(SUM(d.output_tokens),0)::bigint AS output_tokens,
                       COALESCE(SUM(d.cost_micros),0)::bigint AS cost_micros,
@@ -1564,14 +1659,17 @@ impl ControlPlaneStore {
             .map_err(map_db)?;
         Ok(rows
             .into_iter()
-            .map(|row| AiUsageBucket {
-                bucket: row.get("bucket"),
-                group_by: group_by.to_string(),
-                invocations: nonneg(row.get("invocations")),
-                input_tokens: nonneg(row.get("input_tokens")),
-                output_tokens: nonneg(row.get("output_tokens")),
-                cost_micros: nonneg(row.get("cost_micros")),
-                media_units: nonneg(row.get("media_units")),
+            .map(|row| {
+                serde_json::json!({
+                    "bucket": row.get::<Option<String>, _>("bucket"),
+                    "group_by": group_by,
+                    "invocations": row.get::<i64, _>("invocations"),
+                    "errors": row.get::<i64, _>("errors"),
+                    "input_tokens": row.get::<i64, _>("input_tokens"),
+                    "output_tokens": row.get::<i64, _>("output_tokens"),
+                    "cost_micros": row.get::<i64, _>("cost_micros"),
+                    "media_units": row.get::<i64, _>("media_units"),
+                })
             })
             .collect())
     }
@@ -1583,7 +1681,7 @@ impl ControlPlaneStore {
         group_by: &str,
         from_day: Option<&str>,
         to_day: Option<&str>,
-    ) -> StoreResult<Vec<AiUsageBucket>> {
+    ) -> StoreResult<Vec<Value>> {
         // Prefer a successful/accepted attempt; otherwise the latest attempt; '' if none.
         let attributed_deployment = "COALESCE((
                 SELECT a.deployment_id
@@ -1610,6 +1708,9 @@ impl ControlPlaneStore {
         let sql = format!(
             r#"SELECT {key_expr} AS bucket,
                       COUNT(*)::bigint AS invocations,
+                      COUNT(*) FILTER (
+                        WHERE i.status IN ('failed', 'outcome_unknown')
+                      )::bigint AS errors,
                       COALESCE(SUM(i.input_tokens),0)::bigint AS input_tokens,
                       COALESCE(SUM(i.output_tokens),0)::bigint AS output_tokens,
                       COALESCE(SUM(i.cost_micros),0)::bigint AS cost_micros,
@@ -1636,14 +1737,17 @@ impl ControlPlaneStore {
             .map_err(map_db)?;
         Ok(rows
             .into_iter()
-            .map(|row| AiUsageBucket {
-                bucket: row.get("bucket"),
-                group_by: group_by.to_string(),
-                invocations: nonneg(row.get("invocations")),
-                input_tokens: nonneg(row.get("input_tokens")),
-                output_tokens: nonneg(row.get("output_tokens")),
-                cost_micros: nonneg(row.get("cost_micros")),
-                media_units: nonneg(row.get("media_units")),
+            .map(|row| {
+                serde_json::json!({
+                    "bucket": row.get::<Option<String>, _>("bucket"),
+                    "group_by": group_by,
+                    "invocations": row.get::<i64, _>("invocations"),
+                    "errors": row.get::<i64, _>("errors"),
+                    "input_tokens": row.get::<i64, _>("input_tokens"),
+                    "output_tokens": row.get::<i64, _>("output_tokens"),
+                    "cost_micros": row.get::<i64, _>("cost_micros"),
+                    "media_units": row.get::<i64, _>("media_units"),
+                })
             })
             .collect())
     }
@@ -1656,13 +1760,16 @@ impl ControlPlaneStore {
         let result = sqlx::query(
             r#"
             INSERT INTO forge_ai_usage_daily AS d
-                (day, tenant_key, route, deployment_id, invocations, input_tokens, output_tokens, cost_micros, media_units)
+                (day, tenant_key, route, deployment_id, invocations, errors, input_tokens, output_tokens, cost_micros, media_units)
             SELECT
                 (to_timestamp(i.created_at_unix_ms/1000.0) AT TIME ZONE 'UTC')::date AS day,
                 COALESCE(i.tenant_id, '') AS tenant_key,
                 i.route,
                 COALESCE(a.deployment_id, ''),
                 COUNT(*)::bigint,
+                COUNT(*) FILTER (
+                  WHERE i.status IN ('failed', 'outcome_unknown')
+                )::bigint,
                 COALESCE(SUM(i.input_tokens),0)::bigint,
                 COALESCE(SUM(i.output_tokens),0)::bigint,
                 COALESCE(SUM(i.cost_micros),0)::bigint,
@@ -1689,6 +1796,7 @@ impl ControlPlaneStore {
             GROUP BY 1, 2, 3, 4
             ON CONFLICT (day, tenant_key, route, deployment_id) DO UPDATE SET
                 invocations = EXCLUDED.invocations,
+                errors = EXCLUDED.errors,
                 input_tokens = EXCLUDED.input_tokens,
                 output_tokens = EXCLUDED.output_tokens,
                 cost_micros = EXCLUDED.cost_micros,
@@ -1703,22 +1811,37 @@ impl ControlPlaneStore {
     }
 }
 
-fn merge_usage_buckets(closed: Vec<AiUsageBucket>, live: Vec<AiUsageBucket>) -> Vec<AiUsageBucket> {
-    let mut by_bucket: BTreeMap<String, AiUsageBucket> = BTreeMap::new();
+fn merge_usage_buckets(closed: Vec<Value>, live: Vec<Value>) -> Vec<Value> {
+    let mut by_bucket: BTreeMap<String, Value> = BTreeMap::new();
     for row in closed.into_iter().chain(live) {
-        let key = row.bucket.clone().unwrap_or_default();
+        let key = row
+            .get("bucket")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         if let Some(existing) = by_bucket.get_mut(&key) {
-            existing.invocations = existing.invocations.saturating_add(row.invocations);
-            existing.input_tokens = existing.input_tokens.saturating_add(row.input_tokens);
-            existing.output_tokens = existing.output_tokens.saturating_add(row.output_tokens);
-            existing.cost_micros = existing.cost_micros.saturating_add(row.cost_micros);
-            existing.media_units = existing.media_units.saturating_add(row.media_units);
+            for field in [
+                "invocations",
+                "errors",
+                "input_tokens",
+                "output_tokens",
+                "cost_micros",
+                "media_units",
+            ] {
+                let a = existing.get(field).and_then(|v| v.as_i64()).unwrap_or(0);
+                let b = row.get(field).and_then(|v| v.as_i64()).unwrap_or(0);
+                existing[field] = serde_json::json!(a.saturating_add(b));
+            }
         } else {
             by_bucket.insert(key, row);
         }
     }
-    let mut merged: Vec<AiUsageBucket> = by_bucket.into_values().collect();
-    merged.sort_by(|a, b| b.bucket.cmp(&a.bucket));
+    let mut merged: Vec<Value> = by_bucket.into_values().collect();
+    merged.sort_by(|a, b| {
+        let ab = a.get("bucket").and_then(|v| v.as_str()).unwrap_or_default();
+        let bb = b.get("bucket").and_then(|v| v.as_str()).unwrap_or_default();
+        bb.cmp(ab)
+    });
     merged
 }
 
@@ -2074,172 +2197,491 @@ impl PgBudgetLedger {
     pub fn new(db: PgDatabase) -> Self {
         Self { db }
     }
-
-    pub async fn ensure_tenant_window(
-        &self,
-        tenant_id: &str,
-        budget_micros: u64,
-    ) -> StoreResult<()> {
-        sqlx::query(
-            r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, updated_at_unix_ms)
-               VALUES ($1,$2,$3)
-               ON CONFLICT (tenant_id) DO UPDATE
-               SET budget_micros=EXCLUDED.budget_micros, updated_at_unix_ms=EXCLUDED.updated_at_unix_ms"#,
-        )
-        .bind(tenant_id)
-        .bind(budget_micros as i64)
-        .bind(now_unix_ms())
-        .execute(self.db.pool())
-        .await
-        .map_err(map_db)?;
-        Ok(())
-    }
 }
 
 impl BudgetLedger for PgBudgetLedger {
-    fn reserve(&self, request: &BudgetRequest) -> Result<BudgetLease, AiError> {
+    fn reserve(&self, request: ReserveRequest<'_>) -> Result<ReserveOutcome, BudgetLedgerError> {
         let pool = self.db.pool().clone();
-        let request = request.clone();
+        let policy_id = request.policy.id.clone();
+        let request_id = request.request_id.to_string();
+        let estimated_micros = request.estimated_micros;
+        let now_u64 = request.now_unix_ms;
         futures_executor_block_on(async move {
-            let mut tx = pool.begin().await.map_err(map_db)?;
-            sqlx::query(
-                r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, updated_at_unix_ms)
-                   VALUES ($1,$2,$3)
-                   ON CONFLICT (tenant_id) DO NOTHING"#,
+            let estimated = estimated_micros as i64;
+            let now = now_u64 as i64;
+            let mut tx = pool.begin().await.map_err(ledger_db)?;
+
+            let Some(policy) = sqlx::query(
+                r#"SELECT budget_window, budget_micros, hard_stop, alert_thresholds_bps, status
+                   FROM forge_ai_budget_policy WHERE id=$1 FOR UPDATE"#,
             )
-            .bind(&request.tenant_id)
-            .bind(request.budget_micros as i64)
-            .bind(now_unix_ms())
+            .bind(&policy_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ledger_db)?
+            else {
+                return Err(BudgetLedgerError::Backend(format!(
+                    "budget policy `{policy_id}` not found"
+                )));
+            };
+
+            let window = BudgetWindow::parse(policy.get::<String, _>("budget_window").as_str())
+                .unwrap_or_default();
+            let limit_micros = policy.get::<i64, _>("budget_micros").max(0) as u64;
+            let hard_stop = policy.get::<bool, _>("hard_stop");
+            let thresholds = thresholds_from_value(policy.get("alert_thresholds_bps"));
+            let window_start = window_start_unix_ms(window, now_u64) as i64;
+
+            if policy.get::<String, _>("status") != "active" {
+                tx.commit().await.map_err(ledger_db)?;
+                return Ok(ReserveOutcome::Denied(BudgetDeny {
+                    policy_id,
+                    window_start_unix_ms: window_start.max(0) as u64,
+                    limit_micros,
+                    spent_micros: 0,
+                    reserved_micros: 0,
+                    estimated_micros,
+                }));
+            }
+
+            let existing = sqlx::query(
+                r#"SELECT window_start_unix_ms, reserved_micros, status, expires_at_unix_ms
+                   FROM forge_ai_budget_reservation
+                   WHERE policy_id=$1 AND request_id=$2
+                   FOR UPDATE"#,
+            )
+            .bind(&policy_id)
+            .bind(&request_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ledger_db)?;
+
+            if let Some(existing) = &existing {
+                let state: String = existing.get("status");
+                let expires: i64 = existing.get("expires_at_unix_ms");
+                if state == "settled" {
+                    tx.commit().await.map_err(ledger_db)?;
+                    return Ok(ReserveOutcome::AlreadySettled(lease_from_row(
+                        &policy_id,
+                        &request_id,
+                        existing,
+                    )));
+                }
+                if state == "reserved" && expires > now {
+                    tx.commit().await.map_err(ledger_db)?;
+                    return Ok(ReserveOutcome::Reserved(lease_from_row(
+                        &policy_id,
+                        &request_id,
+                        existing,
+                    )));
+                }
+            }
+
+            sqlx::query(
+                r#"UPDATE forge_ai_budget_reservation SET status='released'
+                   WHERE policy_id=$1 AND status='reserved' AND expires_at_unix_ms <= $2"#,
+            )
+            .bind(&policy_id)
+            .bind(now)
             .execute(&mut *tx)
             .await
-            .map_err(map_db)?;
+            .map_err(ledger_db)?;
 
-            let updated = sqlx::query(
-                r#"UPDATE forge_ai_budget_window
-                   SET reserved_micros = reserved_micros + $2,
-                       updated_at_unix_ms = $3
-                   WHERE tenant_id = $1
-                     AND spent_micros + reserved_micros + $2 <= budget_micros
-                   RETURNING tenant_id"#,
+            sqlx::query(
+                r#"INSERT INTO forge_ai_budget_ledger
+                   (policy_id, window_start_unix_ms, spent_micros, updated_at_unix_ms)
+                   VALUES ($1,$2,0,$3)
+                   ON CONFLICT (policy_id, window_start_unix_ms) DO NOTHING"#,
             )
-            .bind(&request.tenant_id)
-            .bind(request.reserve_micros as i64)
-            .bind(now_unix_ms())
-            .fetch_optional(&mut *tx)
+            .bind(&policy_id)
+            .bind(window_start)
+            .bind(now)
+            .execute(&mut *tx)
             .await
-            .map_err(map_db)?;
-            if updated.is_none() {
-                return Err(AiError::new(
-                    error_codes::AI_BUDGET_EXCEEDED,
-                    format!("tenant `{}` budget exceeded", request.tenant_id),
-                ));
-            }
-            let row = sqlx::query(
-                r#"INSERT INTO forge_ai_budget_reservation (tenant_id, reserved_micros, created_at_unix_ms)
-                   VALUES ($1,$2,$3) RETURNING reservation_id"#,
+            .map_err(ledger_db)?;
+
+            let spent = sqlx::query(
+                r#"SELECT spent_micros FROM forge_ai_budget_ledger
+                   WHERE policy_id=$1 AND window_start_unix_ms=$2
+                   FOR UPDATE"#,
             )
-            .bind(&request.tenant_id)
-            .bind(request.reserve_micros as i64)
-            .bind(now_unix_ms())
+            .bind(&policy_id)
+            .bind(window_start)
             .fetch_one(&mut *tx)
             .await
-            .map_err(map_db)?;
-            tx.commit().await.map_err(map_db)?;
-            Ok(BudgetLease {
-                tenant_id: request.tenant_id,
-                reservation_id: row.get::<i64, _>("reservation_id") as u64,
-                reserved_micros: request.reserve_micros,
-            })
+            .map_err(ledger_db)?
+            .get::<i64, _>("spent_micros")
+            .max(0) as u64;
+
+            let reserved = sqlx::query(
+                r#"SELECT COALESCE(SUM(reserved_micros),0)::bigint AS reserved
+                   FROM forge_ai_budget_reservation
+                   WHERE policy_id=$1 AND window_start_unix_ms=$2
+                     AND status='reserved' AND expires_at_unix_ms > $3"#,
+            )
+            .bind(&policy_id)
+            .bind(window_start)
+            .bind(now)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ledger_db)?
+            .get::<i64, _>("reserved")
+            .max(0) as u64;
+
+            let pressure = spent.saturating_add(reserved);
+            if hard_stop && pressure.saturating_add(estimated_micros) > limit_micros {
+                emit_alerts(
+                    &mut tx,
+                    &policy_id,
+                    window_start,
+                    pressure,
+                    limit_micros,
+                    &thresholds,
+                    now,
+                )
+                .await?;
+                tx.commit().await.map_err(ledger_db)?;
+                return Ok(ReserveOutcome::Denied(BudgetDeny {
+                    policy_id,
+                    window_start_unix_ms: window_start.max(0) as u64,
+                    limit_micros,
+                    spent_micros: spent,
+                    reserved_micros: reserved,
+                    estimated_micros,
+                }));
+            }
+
+            let expires = now.saturating_add(DEFAULT_RESERVATION_TTL_MS as i64);
+            if existing.is_some() {
+                sqlx::query(
+                    r#"UPDATE forge_ai_budget_reservation
+                       SET window_start_unix_ms=$3, reserved_micros=$4,
+                           status='reserved', expires_at_unix_ms=$5
+                       WHERE policy_id=$1 AND request_id=$2"#,
+                )
+                .bind(&policy_id)
+                .bind(&request_id)
+                .bind(window_start)
+                .bind(estimated)
+                .bind(expires)
+                .execute(&mut *tx)
+                .await
+                .map_err(ledger_db)?;
+            } else {
+                sqlx::query(
+                    r#"INSERT INTO forge_ai_budget_reservation
+                       (policy_id, request_id, window_start_unix_ms, reserved_micros,
+                        status, expires_at_unix_ms, created_at_unix_ms)
+                       VALUES ($1,$2,$3,$4,'reserved',$5,$6)"#,
+                )
+                .bind(&policy_id)
+                .bind(&request_id)
+                .bind(window_start)
+                .bind(estimated)
+                .bind(expires)
+                .bind(now)
+                .execute(&mut *tx)
+                .await
+                .map_err(ledger_db)?;
+            }
+
+            tx.commit().await.map_err(ledger_db)?;
+            Ok(ReserveOutcome::Reserved(BudgetLease {
+                policy_id,
+                request_id,
+                window_start_unix_ms: window_start.max(0) as u64,
+                reserved_micros: estimated_micros,
+            }))
         })
     }
 
-    fn commit(&self, lease: BudgetLease, actual_micros: u64) {
+    fn settle(
+        &self,
+        lease: &BudgetLease,
+        actual_micros: u64,
+        now_unix_ms: u64,
+    ) -> Result<(), BudgetLedgerError> {
         let pool = self.db.pool().clone();
-        let _ = futures_executor_block_on(async move {
-            let mut tx = pool.begin().await.map_err(map_db)?;
-            let row = sqlx::query(
-                "DELETE FROM forge_ai_budget_reservation WHERE reservation_id=$1 RETURNING reserved_micros",
-            )
-            .bind(lease.reservation_id as i64)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_db)?;
-            if let Some(row) = row {
-                let reserved: i64 = row.get("reserved_micros");
-                sqlx::query(
-                    r#"UPDATE forge_ai_budget_window
-                       SET reserved_micros = GREATEST(reserved_micros - $2, 0),
-                           spent_micros = spent_micros + $3,
-                           updated_at_unix_ms = $4
-                       WHERE tenant_id = $1"#,
-                )
-                .bind(&lease.tenant_id)
-                .bind(reserved)
-                .bind(actual_micros as i64)
-                .bind(now_unix_ms())
-                .execute(&mut *tx)
-                .await
-                .map_err(map_db)?;
-            }
-            tx.commit().await.map_err(map_db)?;
-            Ok::<(), AiError>(())
-        });
-    }
-
-    fn release(&self, lease: BudgetLease) {
-        let pool = self.db.pool().clone();
-        let _ = futures_executor_block_on(async move {
-            let mut tx = pool.begin().await.map_err(map_db)?;
-            let row = sqlx::query(
-                "DELETE FROM forge_ai_budget_reservation WHERE reservation_id=$1 RETURNING reserved_micros",
-            )
-            .bind(lease.reservation_id as i64)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_db)?;
-            if let Some(row) = row {
-                let reserved: i64 = row.get("reserved_micros");
-                sqlx::query(
-                    r#"UPDATE forge_ai_budget_window
-                       SET reserved_micros = GREATEST(reserved_micros - $2, 0),
-                           updated_at_unix_ms = $3
-                       WHERE tenant_id = $1"#,
-                )
-                .bind(&lease.tenant_id)
-                .bind(reserved)
-                .bind(now_unix_ms())
-                .execute(&mut *tx)
-                .await
-                .map_err(map_db)?;
-            }
-            tx.commit().await.map_err(map_db)?;
-            Ok::<(), AiError>(())
-        });
-    }
-
-    fn spent_micros(&self, tenant_id: &str) -> u64 {
-        let pool = self.db.pool().clone();
-        let tenant_id = tenant_id.to_string();
+        let policy_id = lease.policy_id.clone();
+        let request_id = lease.request_id.clone();
         futures_executor_block_on(async move {
-            let row =
-                sqlx::query("SELECT spent_micros FROM forge_ai_budget_window WHERE tenant_id=$1")
-                    .bind(tenant_id)
-                    .fetch_optional(&pool)
-                    .await
-                    .ok()
-                    .flatten();
-            row.map(|r| r.get::<i64, _>("spent_micros") as u64)
-                .unwrap_or(0)
+            let actual = actual_micros as i64;
+            let now = now_unix_ms as i64;
+            let mut tx = pool.begin().await.map_err(ledger_db)?;
+            let Some(row) = sqlx::query(
+                r#"SELECT window_start_unix_ms, status
+                   FROM forge_ai_budget_reservation
+                   WHERE policy_id=$1 AND request_id=$2
+                   FOR UPDATE"#,
+            )
+            .bind(&policy_id)
+            .bind(&request_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ledger_db)?
+            else {
+                tx.commit().await.map_err(ledger_db)?;
+                return Ok(());
+            };
+            if row.get::<String, _>("status") == "settled" {
+                tx.commit().await.map_err(ledger_db)?;
+                return Ok(());
+            }
+
+            let window_start: i64 = row.get("window_start_unix_ms");
+            sqlx::query(
+                r#"INSERT INTO forge_ai_budget_ledger
+                   (policy_id, window_start_unix_ms, spent_micros, updated_at_unix_ms)
+                   VALUES ($1,$2,$3,$4)
+                   ON CONFLICT (policy_id, window_start_unix_ms) DO UPDATE SET
+                     spent_micros = forge_ai_budget_ledger.spent_micros
+                                    + EXCLUDED.spent_micros,
+                     updated_at_unix_ms = EXCLUDED.updated_at_unix_ms"#,
+            )
+            .bind(&policy_id)
+            .bind(window_start)
+            .bind(actual)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(ledger_db)?;
+            sqlx::query(
+                r#"UPDATE forge_ai_budget_reservation
+                   SET status='settled', reserved_micros=0
+                   WHERE policy_id=$1 AND request_id=$2"#,
+            )
+            .bind(&policy_id)
+            .bind(&request_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(ledger_db)?;
+
+            if let Some(policy) = sqlx::query(
+                "SELECT budget_micros, alert_thresholds_bps FROM forge_ai_budget_policy WHERE id=$1",
+            )
+            .bind(&policy_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(ledger_db)?
+            {
+                let spent = sqlx::query(
+                    r#"SELECT spent_micros FROM forge_ai_budget_ledger
+                       WHERE policy_id=$1 AND window_start_unix_ms=$2"#,
+                )
+                .bind(&policy_id)
+                .bind(window_start)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(ledger_db)?
+                .get::<i64, _>("spent_micros")
+                .max(0) as u64;
+                let limit = policy.get::<i64, _>("budget_micros").max(0) as u64;
+                let thresholds = thresholds_from_value(policy.get("alert_thresholds_bps"));
+                emit_alerts(
+                    &mut tx,
+                    &policy_id,
+                    window_start,
+                    spent,
+                    limit,
+                    &thresholds,
+                    now,
+                )
+                .await?;
+            }
+
+            tx.commit().await.map_err(ledger_db)?;
+            Ok(())
         })
     }
+
+    fn release(&self, lease: &BudgetLease) -> Result<(), BudgetLedgerError> {
+        let pool = self.db.pool().clone();
+        let policy_id = lease.policy_id.clone();
+        let request_id = lease.request_id.clone();
+        futures_executor_block_on(async move {
+            sqlx::query(
+                r#"UPDATE forge_ai_budget_reservation
+                   SET status='released', reserved_micros=0
+                   WHERE policy_id=$1 AND request_id=$2 AND status='reserved'"#,
+            )
+            .bind(&policy_id)
+            .bind(&request_id)
+            .execute(&pool)
+            .await
+            .map_err(ledger_db)?;
+            Ok(())
+        })
+    }
+
+    fn snapshot(
+        &self,
+        policy: &BudgetPolicyRecord,
+        now_unix_ms: u64,
+    ) -> Result<BudgetStatusView, BudgetLedgerError> {
+        let pool = self.db.pool().clone();
+        let policy = policy.clone();
+        futures_executor_block_on(async move {
+            let window_start = window_start_unix_ms(policy.budget_window, now_unix_ms) as i64;
+            let spent = sqlx::query(
+                r#"SELECT spent_micros FROM forge_ai_budget_ledger
+                   WHERE policy_id=$1 AND window_start_unix_ms=$2"#,
+            )
+            .bind(&policy.id)
+            .bind(window_start)
+            .fetch_optional(&pool)
+            .await
+            .map_err(ledger_db)?
+            .map(|row| row.get::<i64, _>("spent_micros").max(0) as u64)
+            .unwrap_or(0);
+            let reserved = sqlx::query(
+                r#"SELECT COALESCE(SUM(reserved_micros),0)::bigint AS reserved
+                   FROM forge_ai_budget_reservation
+                   WHERE policy_id=$1 AND window_start_unix_ms=$2
+                     AND status='reserved' AND expires_at_unix_ms > $3"#,
+            )
+            .bind(&policy.id)
+            .bind(window_start)
+            .bind(now_unix_ms as i64)
+            .fetch_one(&pool)
+            .await
+            .map_err(ledger_db)?
+            .get::<i64, _>("reserved")
+            .max(0) as u64;
+            Ok(compute_status(&policy, spent, reserved, now_unix_ms))
+        })
+    }
+
+    fn active_reservation_count(&self, policy_id: &str) -> Result<u64, BudgetLedgerError> {
+        let pool = self.db.pool().clone();
+        let policy_id = policy_id.to_string();
+        futures_executor_block_on(async move {
+            let count = sqlx::query(
+                r#"SELECT COUNT(*)::bigint AS count FROM forge_ai_budget_reservation
+                   WHERE policy_id=$1 AND status='reserved' AND expires_at_unix_ms > $2"#,
+            )
+            .bind(policy_id)
+            .bind(now_unix_ms())
+            .fetch_one(&pool)
+            .await
+            .map_err(ledger_db)?
+            .get::<i64, _>("count")
+            .max(0);
+            Ok(count as u64)
+        })
+    }
+
+    fn alerts(&self, limit: usize) -> Result<Vec<BudgetAlertRecord>, BudgetLedgerError> {
+        let pool = self.db.pool().clone();
+        futures_executor_block_on(async move {
+            let rows = sqlx::query(
+                r#"SELECT e.policy_id, p.name AS policy_name, p.tenant_id, p.route,
+                          e.window_start_unix_ms, e.threshold_bps, e.spent_micros,
+                          e.created_at_unix_ms
+                   FROM forge_ai_budget_alert_event e
+                   JOIN forge_ai_budget_policy p ON p.id = e.policy_id
+                   ORDER BY e.created_at_unix_ms DESC, e.policy_id
+                   LIMIT $1"#,
+            )
+            .bind(limit.max(1) as i64)
+            .fetch_all(&pool)
+            .await
+            .map_err(ledger_db)?;
+            Ok(rows
+                .into_iter()
+                .map(|row| BudgetAlertRecord {
+                    policy_id: row.get("policy_id"),
+                    policy_name: row.get("policy_name"),
+                    tenant_id: row.get("tenant_id"),
+                    route: row.get("route"),
+                    window_start_unix_ms: row.get::<i64, _>("window_start_unix_ms").max(0) as u64,
+                    threshold_bps: row.get::<i32, _>("threshold_bps").max(0) as u32,
+                    spent_micros: row.get::<i64, _>("spent_micros").max(0) as u64,
+                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms").max(0) as u64,
+                })
+                .collect())
+        })
+    }
+}
+
+fn ledger_db(err: sqlx::Error) -> BudgetLedgerError {
+    BudgetLedgerError::Backend(err.to_string())
+}
+
+fn thresholds_from_value(value: Value) -> Vec<u32> {
+    serde_json::from_value::<Vec<u32>>(value)
+        .unwrap_or_else(|_| forge_budget::DEFAULT_ALERT_THRESHOLDS_BPS.to_vec())
+}
+
+fn lease_from_row(policy_id: &str, request_id: &str, row: &sqlx::postgres::PgRow) -> BudgetLease {
+    BudgetLease {
+        policy_id: policy_id.to_string(),
+        request_id: request_id.to_string(),
+        window_start_unix_ms: row.get::<i64, _>("window_start_unix_ms").max(0) as u64,
+        reserved_micros: row.get::<i64, _>("reserved_micros").max(0) as u64,
+    }
+}
+
+async fn emit_alerts(
+    tx: &mut Transaction<'_, Postgres>,
+    policy_id: &str,
+    window_start_unix_ms: i64,
+    spent_micros: u64,
+    limit_micros: u64,
+    thresholds: &[u32],
+    now_unix_ms: i64,
+) -> Result<(), BudgetLedgerError> {
+    if limit_micros == 0 {
+        return Ok(());
+    }
+    let ratio_bps = u128::from(spent_micros) * 10_000 / u128::from(limit_micros);
+    for threshold in thresholds {
+        if ratio_bps < u128::from(*threshold) {
+            continue;
+        }
+        let inserted = sqlx::query(
+            r#"INSERT INTO forge_ai_budget_alert_event
+               (policy_id, window_start_unix_ms, threshold_bps, spent_micros, created_at_unix_ms)
+               VALUES ($1,$2,$3,$4,$5)
+               ON CONFLICT (policy_id, window_start_unix_ms, threshold_bps) DO NOTHING
+               RETURNING threshold_bps"#,
+        )
+        .bind(policy_id)
+        .bind(window_start_unix_ms)
+        .bind(*threshold as i32)
+        .bind(spent_micros as i64)
+        .bind(now_unix_ms)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(ledger_db)?;
+        if inserted.is_some() {
+            tracing::warn!(
+                policy_id,
+                threshold_bps = *threshold,
+                spent_micros,
+                "budget threshold crossed"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn futures_executor_block_on<F, T>(fut: F) -> T
 where
-    F: std::future::Future<Output = T>,
+    F: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
 {
-    // Prefer existing runtime when called from async tests; fall back to a fresh one.
     match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread => {
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime")
+                    .block_on(fut)
+            })
+            .join()
+            .expect("blocking persistence thread")
+        }
         Ok(handle) => tokio::task::block_in_place(|| handle.block_on(fut)),
         Err(_) => tokio::runtime::Builder::new_current_thread()
             .enable_all()

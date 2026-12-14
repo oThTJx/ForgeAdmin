@@ -38,6 +38,7 @@ type Props = {
   savingPolicy: boolean;
   testing: boolean;
   deleting: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onEdit: () => void;
   onTest: () => void;
@@ -53,6 +54,7 @@ export function ConnectionDetail({
   savingPolicy,
   testing,
   deleting,
+  readOnly = false,
   onClose,
   onEdit,
   onTest,
@@ -83,21 +85,32 @@ export function ConnectionDetail({
           <Button
             icon={<ThunderboltOutlined />}
             loading={testing}
+            disabled={readOnly}
             onClick={onTest}
           >
             {t("ai.test")}
           </Button>
-          <Button icon={<EditOutlined />} onClick={onEdit}>
-            {t("ai.edit")}
+          <Button
+            icon={<EditOutlined aria-hidden />}
+            disabled={readOnly}
+            onClick={onEdit}
+          >
+            {t("common.edit")}
           </Button>
           <Popconfirm
             title={t("ai.deleteConnectionConfirm")}
-            okText={t("ai.delete")}
+            okText={t("common.delete")}
             okButtonProps={{ danger: true }}
             onConfirm={onDelete}
+            disabled={readOnly}
           >
-            <Button danger icon={<DeleteOutlined />} loading={deleting}>
-              {t("ai.delete")}
+            <Button
+              danger
+              icon={<DeleteOutlined aria-hidden />}
+              loading={deleting}
+              disabled={readOnly}
+            >
+              {t("common.delete")}
             </Button>
           </Popconfirm>
         </Space>
@@ -116,7 +129,7 @@ export function ConnectionDetail({
             },
             {
               key: "id",
-              label: "ID",
+              label: t("ai.resourceId"),
               children: <AiCodeValue>{connection.id}</AiCodeValue>,
             },
             {
@@ -171,7 +184,7 @@ export function ConnectionDetail({
           title={t("ai.sectionCredentials")}
           description={t("ai.sectionCredentialsHint")}
         >
-          <CredentialPool connectionId={connection.id} />
+          <CredentialPool connectionId={connection.id} readOnly={readOnly} />
         </AiSection>
         <AiSection
           title={t("ai.admissionPolicyTitle")}
@@ -186,12 +199,12 @@ export function ConnectionDetail({
           >
             <Row gutter={16}>
               <Col xs={24} sm={8}>
-                <Form.Item name="requests_per_minute" label="RPM">
+                <Form.Item name="requests_per_minute" label={t("ai.rpm")}>
                   <InputNumber style={{ width: "100%" }} min={1} />
                 </Form.Item>
               </Col>
               <Col xs={24} sm={8}>
-                <Form.Item name="tokens_per_minute" label="TPM">
+                <Form.Item name="tokens_per_minute" label={t("ai.tpm")}>
                   <InputNumber style={{ width: "100%" }} min={1} />
                 </Form.Item>
               </Col>
@@ -201,7 +214,12 @@ export function ConnectionDetail({
                 </Form.Item>
               </Col>
             </Row>
-            <Button type="primary" htmlType="submit" loading={savingPolicy}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={savingPolicy}
+              disabled={readOnly}
+            >
               {t("ai.savePolicy")}
             </Button>
           </Form>

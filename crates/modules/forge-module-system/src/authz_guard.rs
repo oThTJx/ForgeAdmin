@@ -118,6 +118,7 @@ pub fn validate_user_mutation(check: UserMutationCheck<'_>) -> Result<(), String
 /// Attr keys clients may not write (server-owned / privilege surface).
 pub const PROTECTED_ATTR_KEYS: &[&str] = &[
     "tenant",
+    forge_kernel::core::TENANT_CONTEXT_ATTR,
     SCOPE_ATTR,
     SCOPE_DEPTS_ATTR,
     "perm_version",

@@ -6,15 +6,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import ModelsPage from "../../src/modules/infra/ai/models/page";
 import {
-  billingKindOf,
+  adaptersForOperation,
+  billingKindsForOperation,
   billingPayload,
-  billingValues,
+  capabilityFieldsForOperation,
+  decodeBilling,
   defaultBillingKind,
   defaultCapabilities,
+  defaultEndpoint,
   deploymentStatus,
-  discoveryDraftsFromPreset,
+  endpointPathForAdapter,
+  mergeCatalogWithLive,
   PRESET_ONLY_OPERATIONS,
-  resolveDeploymentSaveId,
+  REGISTERED_ADAPTERS,
   SUPPORTED_OPERATIONS,
 } from "../../src/modules/infra/ai/presets";
 
@@ -22,7 +26,10 @@ const api = vi.hoisted(() => ({
   listModels: vi.fn(),
   listConnections: vi.fn(),
   listPresets: vi.fn(),
+  listRateLimitPolicies: vi.fn(),
   upsertModel: vi.fn(),
+  upsertRateLimitPolicy: vi.fn(),
+  discoverConnectionModels: vi.fn(),
 }));
 
 vi.mock("@/modules/infra/ai/api", () => ({
@@ -73,62 +80,79 @@ describe("AI ModelsPage helpers", () => {
     expect(deploymentStatus("chat", "unknown")).toBe("unknown");
   });
 
-  it("offers only supported operations and discovery drafts stay disabled", () => {
+  it("offers only supported operations", () => {
     expect(SUPPORTED_OPERATIONS).not.toContain("video_generation");
     expect(SUPPORTED_OPERATIONS).toContain("image_generation");
     expect(SUPPORTED_OPERATIONS).not.toContain("image_edit");
     expect(SUPPORTED_OPERATIONS).not.toContain("realtime");
     expect(deploymentStatus("video_generation", "passed")).toBe("ready");
-    const drafts = discoveryDraftsFromPreset("openai", [
-      "chat",
-      "image_generation",
-      "video_generation",
-    ]);
-    expect(drafts.every((d) => d.enabled === false)).toBe(true);
-    expect(drafts.find((d) => d.operation === "image_generation")?.conformance).toBe(
-      "contract_first",
-    );
-    expect(drafts.find((d) => d.operation === "video_generation")?.conformance).toBe(
-      "contract_first",
-    );
+    expect(deploymentStatus("image_generation", "contract_first")).toBe("config");
   });
 
-  it("derives typed capabilities and billing round-trips", () => {
-    expect(defaultCapabilities("chat")).toMatchObject({
-      tools: true,
-      json_schema: true,
-      streaming: true,
-      context_window: 128_000,
+  it("maps media defaults to openai_media endpoints and billing", () => {
+    expect(defaultEndpoint("video_generation")).toEqual({
+      adapter_id: "openai_media",
+      endpoint_path: "/videos",
     });
-    expect(defaultCapabilities("embedding")).toMatchObject({
-      tools: false,
-      streaming: false,
-      context_window: 0,
+    expect(defaultEndpoint("image_generation")).toEqual({
+      adapter_id: "openai_media",
+      endpoint_path: "/images/generations",
     });
-    for (const kind of [
-      "tokens",
-      "per_image",
-      "per_second",
-      "per_character",
-      "hybrid",
-    ] as const) {
-      const payload = billingPayload(kind, {
-        input_per_million: 1,
-        output_per_million: 2,
-        price_per_image: 3,
-        price_per_second: 4,
-        price_per_character: 5,
-      });
-      expect(billingKindOf(payload)).toBe(kind);
-    }
-    expect(
-      billingValues(billingPayload("tokens", { input_per_million: 1.5 })),
-    ).toEqual({ input_per_million: 1.5, output_per_million: 0 });
+    expect(defaultEndpoint("speech_to_text")).toEqual({
+      adapter_id: "openai_media",
+      endpoint_path: "/audio/transcriptions",
+    });
+    expect(defaultEndpoint("text_to_speech")).toEqual({
+      adapter_id: "openai_media",
+      endpoint_path: "/audio/speech",
+    });
+    expect(defaultEndpoint("rerank")).toEqual({
+      adapter_id: "openai_rerank",
+      endpoint_path: "/rerank",
+    });
+    expect(defaultEndpoint("translation")).toEqual({
+      adapter_id: "translation",
+      endpoint_path: "/v1/translate",
+    });
     expect(defaultBillingKind("video_generation")).toBe("per_second");
     expect(defaultBillingKind("text_to_speech")).toBe("per_character");
     expect(defaultBillingKind("image_generation")).toBe("per_image");
     expect(defaultBillingKind("translation")).toBe("per_character");
     expect(defaultBillingKind("chat")).toBe("tokens");
+  });
+
+  it("lists adapters for an operation and keeps a saved unknown value", () => {
+    expect(REGISTERED_ADAPTERS).toEqual([
+      "openai_chat",
+      "openai_responses",
+      "anthropic_messages",
+      "openai_embeddings",
+      "openai_rerank",
+      "translation",
+      "openai_media",
+      "openai_realtime",
+    ]);
+    expect(adaptersForOperation("chat")).toEqual([
+      "openai_chat",
+      "openai_responses",
+      "anthropic_messages",
+    ]);
+    expect(adaptersForOperation("embedding")).toEqual(["openai_embeddings"]);
+    expect(adaptersForOperation("image_generation")).toEqual(["openai_media"]);
+    expect(adaptersForOperation("chat", "legacy_adapter")).toEqual([
+      "openai_chat",
+      "openai_responses",
+      "anthropic_messages",
+      "legacy_adapter",
+    ]);
+    expect(endpointPathForAdapter("openai_responses", "chat")).toBe("/responses");
+    expect(endpointPathForAdapter("anthropic_messages", "chat")).toBe("/v1/messages");
+    expect(endpointPathForAdapter("openai_media", "image_generation")).toBe(
+      "/images/generations",
+    );
+    expect(endpointPathForAdapter("openai_media", "speech_to_text")).toBe(
+      "/audio/transcriptions",
+    );
   });
 });
 
@@ -159,32 +183,15 @@ describe("AI ModelsPage", () => {
     api.listModels.mockReset();
     api.listConnections.mockReset();
     api.listPresets.mockReset();
+    api.listRateLimitPolicies.mockReset();
     api.upsertModel.mockReset();
-    api.listPresets.mockResolvedValue({
-      items: [
-        {
-          id: "openai",
-          version: 1,
-          display_name: "OpenAI",
-          auth: "bearer",
-          docs_url: "https://platform.openai.com/docs/api-reference/introduction",
-          default_base_url: "https://api.openai.com/v1",
-          operation_defaults: {
-            chat: {
-              adapter_id: "openai_chat",
-              endpoint_path: "/chat/completions",
-              method: "post",
-            },
-            image_generation: {
-              adapter_id: "openai_media",
-              endpoint_path: "/images/generations",
-              method: "post",
-            },
-          },
-          rate_limit_defaults: { chat: { requests_per_minute: 60 } },
-          suggested_operations: ["chat", "image_generation"],
-        },
-      ],
+    api.upsertRateLimitPolicy.mockReset();
+    api.discoverConnectionModels.mockReset();
+    api.discoverConnectionModels.mockResolvedValue({
+      connection_id: "openai",
+      credential_id: "cred_1",
+      auth: "bearer",
+      items: [{ id: "gpt-4o-live" }],
     });
     api.listConnections.mockResolvedValue({
       items: [
@@ -194,6 +201,47 @@ describe("AI ModelsPage", () => {
           display_name: "OpenAI",
           base_url: "https://api.openai.com/v1",
           enabled: true,
+        },
+      ],
+    });
+    api.listPresets.mockResolvedValue({
+      items: [
+        {
+          id: "openai",
+          display_name: "OpenAI",
+          auth: "bearer",
+          default_base_url: "https://api.openai.com/v1",
+          suggested_operations: ["chat", "embedding", "image_generation"],
+          suggested_models: [
+            {
+              upstream_model: "gpt-4o-mini",
+              operation: "chat",
+              label: "GPT-4o mini",
+              input_per_million: 0.15,
+              output_per_million: 0.6,
+            },
+          ],
+          operation_defaults: {
+            chat: {
+              adapter_id: "openai_chat",
+              endpoint_path: "/chat/completions",
+            },
+            image_generation: {
+              adapter_id: "openai_media",
+              endpoint_path: "/images/generations",
+            },
+          },
+        },
+      ],
+    });
+    api.listRateLimitPolicies.mockResolvedValue({
+      items: [
+        {
+          id: "deploy:gpt4_rate",
+          version: 1,
+          requests_per_minute: 60,
+          tokens_per_minute: 100000,
+          max_concurrency: 5,
         },
       ],
     });
@@ -207,14 +255,15 @@ describe("AI ModelsPage", () => {
           operation: "chat",
           enabled: true,
           conformance: "passed",
-          endpoint: {
-            adapter_id: "openai_chat",
-            endpoint_path: "/chat/completions",
-            method: "post",
+          endpoint: { adapter_id: "openai_chat", endpoint_path: "/chat/completions" },
+          capabilities: {
+            tools: true,
+            json_schema: true,
+            streaming: true,
+            vision: true,
+            context_window: 200000,
+            max_output_tokens: 16000,
           },
-          capabilities: defaultCapabilities("chat"),
-          billing: billingPayload("tokens", { input_per_million: 1 }),
-          default_params: {},
         },
         {
           id: "img1",
@@ -224,14 +273,6 @@ describe("AI ModelsPage", () => {
           operation: "image_generation",
           enabled: true,
           conformance: "contract_first",
-          endpoint: {
-            adapter_id: "openai_media",
-            endpoint_path: "/images/generations",
-            method: "post",
-          },
-          capabilities: defaultCapabilities("image_generation"),
-          billing: billingPayload("per_image", { price_per_image: 0.04 }),
-          default_params: {},
         },
         {
           id: "img2",
@@ -241,27 +282,22 @@ describe("AI ModelsPage", () => {
           operation: "image_generation",
           enabled: true,
           conformance: "passed",
-          endpoint: {
-            adapter_id: "openai_media",
-            endpoint_path: "/images/generations",
-            method: "post",
-          },
-          capabilities: defaultCapabilities("image_generation"),
-          billing: billingPayload("per_image", { price_per_image: 0.04 }),
-          default_params: {},
         },
       ],
     });
     api.upsertModel.mockImplementation(async (body: Record<string, unknown>) => ({
       item: body,
     }));
+    api.upsertRateLimitPolicy.mockResolvedValue({
+      item: { id: "deploy:gpt4_rate", version: 2 },
+    });
   });
 
   afterEach(() => {
     cleanup();
   });
 
-  it("keeps alias and upstream model as separate fields", async () => {
+  it("keeps alias and model id as separate fields and loads model rate limits", async () => {
     renderPage();
     const alias = await screen.findByText("gpt-4o");
     expect(screen.getByTestId("ai-workspace-summary").textContent).toContain(
@@ -275,28 +311,94 @@ describe("AI ModelsPage", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]);
     expect(await screen.findByTestId("model-alias")).toBeTruthy();
     expect(screen.getByTestId("model-upstream")).toBeTruthy();
-    expect((screen.getByTestId("model-alias") as HTMLInputElement).value).toBe("gpt-4o");
-    expect((screen.getByTestId("model-upstream") as HTMLInputElement).value).toBe(
-      "gpt-4o-2024",
-    );
+    await waitFor(() => {
+      expect((screen.getByTestId("model-alias") as HTMLInputElement).value).toBe(
+        "gpt-4o",
+      );
+      expect(
+        (screen.getByTestId("model-upstream") as HTMLInputElement).value,
+      ).toBe("gpt-4o-2024");
+    });
+    expect(screen.getByText("Model rate limit")).toBeTruthy();
+    expect(screen.getByTestId("model-rpm")).toBeTruthy();
+    await waitFor(() => {
+      const rpm = screen.getByTestId("model-rpm");
+      const input = rpm.querySelector("input") ?? rpm;
+      expect((input as HTMLInputElement).value).toBe("60");
+    });
+    await waitFor(() => {
+      const context = screen.getByTestId("model-context-window");
+      const input = context.querySelector("input") ?? context;
+      expect((input as HTMLInputElement).value).toBe("200000");
+      const maxOut = screen.getByTestId("model-cap-max-output");
+      const maxInput = maxOut.querySelector("input") ?? maxOut;
+      expect((maxInput as HTMLInputElement).value).toBe("16000");
+    });
   });
 
-  it("stores exactly one Operation and creates a new Deployment when kind switches", () => {
-    expect(resolveDeploymentSaveId("gpt4", "gpt4", "embedding", "chat")).toBe(
-      "gpt4_embedding",
+  it("merges live model ids with curated catalog without duplicating priced rows", () => {
+    const merged = mergeCatalogWithLive(
+      [
+        {
+          upstream_model: "gpt-4o-mini",
+          operation: "chat",
+          label: "GPT-4o mini",
+          input_per_million: 0.15,
+        },
+      ],
+      ["gpt-4o-mini", "gpt-4o", ""],
+      "chat",
     );
-    expect(resolveDeploymentSaveId("gpt4", "gpt4", "chat", "chat")).toBe("gpt4");
-    expect(resolveDeploymentSaveId(null, "gpt4", "chat")).toBe("gpt4");
+    expect(merged).toEqual([
+      {
+        upstream_model: "gpt-4o",
+        operation: "chat",
+      },
+      {
+        upstream_model: "gpt-4o-mini",
+        operation: "chat",
+        label: "GPT-4o mini",
+        input_per_million: 0.15,
+      },
+    ]);
+  });
 
-    const payload = {
-      id: resolveDeploymentSaveId("gpt4", "gpt4", "embedding", "chat"),
-      operation: "embedding" as const,
-      billing: billingPayload("tokens", { input_per_million: 1 }),
-    };
-    expect(payload.id).toBe("gpt4_embedding");
-    expect(typeof payload.operation).toBe("string");
-    expect(payload).not.toHaveProperty("operations");
-    expect(Object.keys(payload.billing)).toEqual(["tokens"]);
+  it("decodes stored billing without collapsing it to tokens", () => {
+    expect(
+      decodeBilling({ per_image: { price_per_image: 0.04 } }),
+    ).toEqual({ billing_kind: "per_image", price_per_image: 0.04 });
+    expect(
+      decodeBilling({
+        hybrid: [
+          { tokens: { input_per_million: 1, output_per_million: 2 } },
+          { per_image: { price_per_image: 0.04 } },
+        ],
+      }),
+    ).toEqual({
+      billing_kind: "hybrid",
+      input_per_million: 1,
+      output_per_million: 2,
+      price_per_image: 0.04,
+    });
+    expect(
+      Object.keys(billingPayload("per_image", { price_per_image: 3 })),
+    ).toEqual(["per_image"]);
+  });
+
+  it("links billing kinds and capability fields to the operation", () => {
+    expect(billingKindsForOperation("embedding")).toEqual(["tokens", "hybrid"]);
+    expect(billingKindsForOperation("image_generation")).toEqual([
+      "per_image",
+      "hybrid",
+    ]);
+    expect(billingKindsForOperation("text_to_speech")).toContain("per_character");
+    expect(capabilityFieldsForOperation("chat")).toContain("tools");
+    expect(capabilityFieldsForOperation("embedding")).toEqual([
+      "embedding_dimensions",
+    ]);
+    expect(capabilityFieldsForOperation("image_generation")).toEqual([]);
+    expect(defaultCapabilities("chat").context_window).toBe(128000);
+    expect(defaultCapabilities("embedding").tools).toBe(false);
   });
 
   it("shows Ready for passed media and Config for contract-first", async () => {
@@ -307,14 +409,48 @@ describe("AI ModelsPage", () => {
     expect(screen.getByTestId("status-gpt4").textContent).toBe("Ready");
   });
 
-  it("discovery creates disabled drafts only", async () => {
+  it("does not expose catalog seed action", async () => {
     renderPage();
     await screen.findByText("gpt-4o");
-    fireEvent.click(screen.getByRole("button", { name: /Discover drafts/i }));
+    expect(screen.queryByRole("button", { name: /Add from catalog/i })).toBeNull();
+  });
+
+  it("loads live models without submitting the drawer form", async () => {
+    renderPage();
+    await screen.findByText("gpt-4o");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]);
+    await screen.findByTestId("load-live-models");
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("model-upstream") as HTMLInputElement).value,
+      ).toBe("gpt-4o-2024");
+    });
+    fireEvent.click(screen.getByTestId("load-live-models"));
+    await waitFor(() =>
+      expect(api.discoverConnectionModels).toHaveBeenCalledWith("openai"),
+    );
+    expect(api.upsertModel).not.toHaveBeenCalled();
+    expect(screen.getByTestId("model-alias")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Save$/i })).toBeTruthy();
+  });
+
+  it("saves deployment rate-limit policy with the model", async () => {
+    renderPage();
+    await screen.findByText("gpt-4o");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]);
+    await screen.findByTestId("model-rpm");
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
     await waitFor(() => expect(api.upsertModel).toHaveBeenCalled());
-    for (const call of api.upsertModel.mock.calls) {
-      expect(call[0].enabled).toBe(false);
-    }
-    expect(api.upsertModel.mock.calls.length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(api.upsertRateLimitPolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "deploy:gpt4_rate",
+          requests_per_minute: 60,
+          tokens_per_minute: 100000,
+          max_concurrency: 5,
+          expected_version: 1,
+        }),
+      ),
+    );
   });
 });

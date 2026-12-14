@@ -264,6 +264,13 @@ impl MenuRecord {
     }
 }
 
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeptRecord {
     #[serde(default)]
@@ -277,6 +284,49 @@ pub struct DeptRecord {
     /// such rows are only addressable in off mode.
     #[serde(default)]
     pub tenant_id: Option<String>,
+}
+
+/// Tenant lifecycle state. Disabling blocks new provisioning and existing
+/// sessions are revoked by the tenant admin surface; deleting requires no users
+/// or departments to reference the tenant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TenantStatus {
+    #[default]
+    Active,
+    Disabled,
+}
+
+impl TenantStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "active" => Some(Self::Active),
+            "disabled" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+}
+
+/// Durable tenant registry entry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TenantRecord {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub status: TenantStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -370,6 +420,30 @@ pub trait CatalogStore: Send + Sync {
     fn save_dept(&self, dept: DeptRecord) -> CatalogFuture<'_, ()>;
     fn delete_dept(&self, id: String) -> CatalogFuture<'_, ()>;
 
+    fn list_tenants(&self) -> CatalogFuture<'_, Vec<TenantRecord>>;
+    fn get_tenant(&self, id: String) -> CatalogFuture<'_, Option<TenantRecord>>;
+    fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()>;
+    fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
+
+    /// Register a tenant id when an identity row references it implicitly.
+    fn ensure_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            if self.get_tenant(id.clone()).await?.is_none() {
+                let now = now_unix_secs();
+                self.save_tenant(TenantRecord {
+                    id: id.clone(),
+                    name: id,
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: now,
+                    updated_at: now,
+                })
+                .await?;
+            }
+            Ok(())
+        })
+    }
+
     fn list_dict_types(&self) -> CatalogFuture<'_, Vec<DictTypeRecord>>;
     fn save_dict_type(&self, row: DictTypeRecord) -> CatalogFuture<'_, ()>;
     fn delete_dict_type(&self, id: String) -> CatalogFuture<'_, ()>;
@@ -388,30 +462,44 @@ pub trait CatalogStore: Send + Sync {
     /// Paged login logs (newest first) with optional case-insensitive search over
     /// username / message / entry. Default slices [`Self::list_login_logs`];
     /// database backends should push down LIMIT/OFFSET.
+    ///
+    /// When `tenant_user_ids` is `Some`, only rows whose `user_id` is in that set
+    /// are visible (rows without `user_id` stay hidden — fail closed for tenant
+    /// operators). Pass `None` for deployment-wide lists (`FORGE_TENANT_MODE=off`).
     fn login_logs_page(
         &self,
         query: Option<String>,
         offset: u64,
         limit: u64,
+        tenant_user_ids: Option<Vec<String>>,
     ) -> CatalogFuture<'_, (Vec<LoginLogRecord>, u64)> {
         Box::pin(async move {
             let all = self.list_login_logs().await?;
-            let filtered: Vec<LoginLogRecord> = match query {
-                Some(q) if !q.trim().is_empty() => {
-                    let needle = q.to_lowercase();
-                    all.into_iter()
-                        .filter(|l| {
-                            l.username.to_lowercase().contains(&needle)
-                                || l.message.to_lowercase().contains(&needle)
-                                || l.entry
-                                    .as_deref()
-                                    .map(|e| e.to_lowercase().contains(&needle))
-                                    .unwrap_or(false)
-                        })
-                        .collect()
-                }
-                _ => all,
-            };
+            let tenant_set = tenant_user_ids
+                .map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
+            let filtered: Vec<LoginLogRecord> = all
+                .into_iter()
+                .filter(|l| match &tenant_set {
+                    None => true,
+                    Some(set) => l
+                        .user_id
+                        .as_ref()
+                        .map(|id| set.contains(id))
+                        .unwrap_or(false),
+                })
+                .filter(|l| match &query {
+                    Some(q) if !q.trim().is_empty() => {
+                        let needle = q.to_lowercase();
+                        l.username.to_lowercase().contains(&needle)
+                            || l.message.to_lowercase().contains(&needle)
+                            || l.entry
+                                .as_deref()
+                                .map(|e| e.to_lowercase().contains(&needle))
+                                .unwrap_or(false)
+                    }
+                    _ => true,
+                })
+                .collect();
             let total = filtered.len() as u64;
             let items = filtered
                 .into_iter()
@@ -446,7 +534,17 @@ pub trait CatalogStore: Send + Sync {
     /// `jsonb_agg(elem ORDER BY ord)`).
     fn remove_dept_from_roles(&self, dept_id: String) -> CatalogFuture<'_, Vec<String>>;
 
-    fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value>;
+    /// Aggregate dashboard counters.
+    ///
+    /// When `tenant_user_ids` is `Some`, login trends / recent logins / role
+    /// distribution are restricted to those users. `roles` / `menus` counts stay
+    /// deployment-wide (shared configuration). Pass `None` for the full host.
+    fn dashboard_stats(
+        &self,
+        user_count: usize,
+        session_count: usize,
+        tenant_user_ids: Option<Vec<String>>,
+    ) -> CatalogFuture<'_, Value>;
 
     /// Monotonic revision for dict/param cache consumers (process-local).
     fn config_revision(&self) -> u64 {
@@ -462,6 +560,7 @@ struct Inner {
     roles: HashMap<String, RoleRecord>,
     menus: HashMap<String, MenuRecord>,
     depts: HashMap<String, DeptRecord>,
+    tenants: HashMap<String, TenantRecord>,
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
     params: HashMap<String, ParamRecord>,
@@ -715,6 +814,37 @@ impl CatalogStore for MemoryCatalog {
         })
     }
 
+    fn list_tenants(&self) -> CatalogFuture<'_, Vec<TenantRecord>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut v: Vec<_> = g.tenants.values().cloned().collect();
+            v.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            Ok(v)
+        })
+    }
+
+    fn get_tenant(&self, id: String) -> CatalogFuture<'_, Option<TenantRecord>> {
+        Box::pin(async move { Ok(self.inner.lock().expect("poison").tenants.get(&id).cloned()) })
+    }
+
+    fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            self.inner
+                .lock()
+                .expect("poison")
+                .tenants
+                .insert(tenant.id.clone(), tenant);
+            Ok(())
+        })
+    }
+
+    fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            self.inner.lock().expect("poison").tenants.remove(&id);
+            Ok(())
+        })
+    }
+
     fn list_dict_types(&self) -> CatalogFuture<'_, Vec<DictTypeRecord>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
@@ -917,17 +1047,38 @@ impl CatalogStore for MemoryCatalog {
         })
     }
 
-    fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value> {
+    fn dashboard_stats(
+        &self,
+        user_count: usize,
+        session_count: usize,
+        tenant_user_ids: Option<Vec<String>>,
+    ) -> CatalogFuture<'_, Value> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
+            let tenant_set = tenant_user_ids
+                .map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
+            let log_visible = |log: &LoginLogRecord| match &tenant_set {
+                None => true,
+                Some(set) => log
+                    .user_id
+                    .as_ref()
+                    .map(|id| set.contains(id))
+                    .unwrap_or(false),
+            };
             let today = forge_auth::unix_now() / 86_400;
             let login_today = g
                 .login_logs
                 .iter()
-                .filter(|l| l.success && l.at_unix / 86_400 == today)
+                .filter(|l| log_visible(l) && l.success && l.at_unix / 86_400 == today)
                 .count();
+            let login_logs_total = g.login_logs.iter().filter(|l| log_visible(l)).count();
             let mut role_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
-            for extra in g.user_extras.values() {
+            for (user_id, extra) in &g.user_extras {
+                if let Some(set) = &tenant_set {
+                    if !set.contains(user_id) {
+                        continue;
+                    }
+                }
                 for role_id in &extra.role_ids {
                     if let Some(role) = g.roles.get(role_id) {
                         role_counts
@@ -953,7 +1104,7 @@ impl CatalogStore for MemoryCatalog {
                     let (success, failed) = g
                         .login_logs
                         .iter()
-                        .filter(|log| log.at_unix / 86_400 == day_unix)
+                        .filter(|log| log_visible(log) && log.at_unix / 86_400 == day_unix)
                         .fold((0usize, 0usize), |(success, failed), log| {
                             if log.success {
                                 (success + 1, failed)
@@ -968,7 +1119,12 @@ impl CatalogStore for MemoryCatalog {
                     })
                 })
                 .collect();
-            let mut recent_logins = g.login_logs.clone();
+            let mut recent_logins: Vec<_> = g
+                .login_logs
+                .iter()
+                .filter(|log| log_visible(log))
+                .cloned()
+                .collect();
             recent_logins.sort_by_key(|log| std::cmp::Reverse(log.at_unix));
             recent_logins.truncate(8);
             Ok(serde_json::json!({
@@ -977,7 +1133,7 @@ impl CatalogStore for MemoryCatalog {
                 "menus": g.menus.len(),
                 "sessions": session_count,
                 "login_today": login_today,
-                "login_logs": g.login_logs.len(),
+                "login_logs": login_logs_total,
                 "login_trend": login_trend,
                 "role_distribution": role_distribution,
                 "recent_logins": recent_logins,

@@ -106,9 +106,17 @@ feature = "module-distribution"
 id = "forge.module.mall"
 crate = "forge-module-mall"
 api = ""
-descriptor = "MallModule::catalog_descriptor"
-contract_version = "0.2.0"
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
 feature = "module-mall"
+
+[[module]]
+id = "forge.module.cms"
+crate = "forge-module-cms"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-cms"
 
 [[module]]
 id = "forge.module.affiliate"

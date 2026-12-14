@@ -68,7 +68,6 @@ pub struct PromptVersion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PromptDefinition {
     pub key: String,
-    pub owner: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
     #[serde(default)]
@@ -455,14 +454,110 @@ fn locale_fallback_chain(locale: Option<&str>) -> Vec<Option<String>> {
 }
 
 fn compute_content_hash(version: &PromptVersion) -> String {
+    prompt_content_hash(
+        &version.messages,
+        &version.fragments,
+        version.output_schema.as_ref(),
+    )
+}
+
+/// Stable hash over the parts that change prompt behaviour.
+pub fn prompt_content_hash(
+    messages: &[PromptMessageTemplate],
+    fragments: &[PromptFragment],
+    output_schema: Option<&Value>,
+) -> String {
     let canonical = serde_json::json!({
-        "messages": version.messages,
-        "fragments": version.fragments,
-        "output_schema": version.output_schema,
+        "messages": messages,
+        "fragments": fragments,
+        "output_schema": output_schema,
     });
     let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
     let digest = Sha256::digest(bytes);
     hex::encode(digest)
+}
+
+/// Validate a draft that Admin is about to persist.
+///
+/// Fail closed before publishing: an empty message list, an undeclared
+/// placeholder, or a fragment reference the Admin data model cannot store would
+/// otherwise surface as a runtime error on the first production call.
+pub fn validate_prompt_draft(
+    messages: &[PromptMessageTemplate],
+    variables: &[PromptVariable],
+) -> Result<(), AiError> {
+    if messages.is_empty() {
+        return Err(AiError::new(
+            error_codes::AI_PROMPT_VALIDATION_FAILED,
+            "prompt requires at least one message",
+        ));
+    }
+    validate_prompt_variables(variables)?;
+    let mut declared = BTreeSet::new();
+    for variable in variables {
+        declared.insert(variable.name.as_str());
+    }
+    for message in messages {
+        validate_template_placeholders(&message.content, &declared)?;
+    }
+    Ok(())
+}
+
+/// Validate declared variables independently of message content.
+pub fn validate_prompt_variables(variables: &[PromptVariable]) -> Result<(), AiError> {
+    let mut declared = BTreeSet::new();
+    for variable in variables {
+        validate_ident(&variable.name, "variable")?;
+        if !declared.insert(variable.name.as_str()) {
+            return Err(AiError::new(
+                error_codes::AI_PROMPT_VALIDATION_FAILED,
+                format!("duplicate prompt variable `{}`", variable.name),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_template_placeholders(
+    template: &str,
+    declared: &BTreeSet<&str>,
+) -> Result<(), AiError> {
+    let bytes = template.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+            let end = find_close(bytes, i + 2).ok_or_else(|| {
+                AiError::new(
+                    error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    "unclosed prompt placeholder",
+                )
+            })?;
+            let raw = template[i + 2..end].trim();
+            if raw.is_empty() {
+                return Err(AiError::new(
+                    error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    "empty prompt placeholder",
+                ));
+            }
+            if raw.starts_with('>') {
+                return Err(AiError::new(
+                    error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    "prompt fragments are not editable in Admin",
+                ));
+            }
+            validate_ident(raw, "variable")?;
+            if !declared.contains(raw) {
+                return Err(AiError::new(
+                    error_codes::AI_PROMPT_VALIDATION_FAILED,
+                    format!("prompt uses undeclared variable `{raw}`"),
+                ));
+            }
+            i = end + 2;
+            continue;
+        }
+        i += 1;
+    }
+    Ok(())
 }
 
 mod hex {

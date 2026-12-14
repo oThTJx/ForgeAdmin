@@ -57,8 +57,59 @@ export const adminQueryKeys = {
   permissions: {
     codes: () => [admin, "permissions", "codes"] as const,
   },
+  tenants: {
+    list: () => [admin, "tenants", "list"] as const,
+  },
+  mall: {
+    all: () => [admin, "mall"] as const,
+    merchants: () => [admin, "mall", "merchants"] as const,
+    categories: () => [admin, "mall", "categories"] as const,
+    brands: () => [admin, "mall", "brands"] as const,
+    memberLevels: () => [admin, "mall", "member-levels"] as const,
+    memberAccounts: () => [admin, "mall", "member-accounts"] as const,
+    freightTemplates: () => [admin, "mall", "freight-templates"] as const,
+    products: (filter: Record<string, unknown> = {}) =>
+      [admin, "mall", "products", filter] as const,
+    orders: (filter: Record<string, unknown> = {}) =>
+      [admin, "mall", "orders", filter] as const,
+    order: (id: string) => [admin, "mall", "orders", id] as const,
+    refunds: (status?: string) => [admin, "mall", "refunds", status ?? ""] as const,
+    coupons: () => [admin, "mall", "coupons"] as const,
+    fullReductions: () => [admin, "mall", "full-reductions"] as const,
+    flashSales: () => [admin, "mall", "flash-sales"] as const,
+    groupActivities: () => [admin, "mall", "group-activities"] as const,
+    groupRecords: () => [admin, "mall", "group-records"] as const,
+    bargainActivities: () => [admin, "mall", "bargain-activities"] as const,
+    bargainRecords: () => [admin, "mall", "bargain-records"] as const,
+    pointsActivities: () => [admin, "mall", "points-activities"] as const,
+    reviews: (filter: Record<string, unknown> = {}) =>
+      [admin, "mall", "reviews", filter] as const,
+    invoices: (status?: string) => [admin, "mall", "invoices", status ?? ""] as const,
+    returns: (status?: string) => [admin, "mall", "returns", status ?? ""] as const,
+    salesReport: (from: number, to: number) =>
+      [admin, "mall", "reports", "sales", { from, to }] as const,
+    balance: (merchantId: string) =>
+      [admin, "mall", "merchants", merchantId, "balance"] as const,
+    settlements: (merchantId?: string) =>
+      [admin, "mall", "settlements", merchantId ?? ""] as const,
+  },
   members: {
     list: [admin, "members", "list"] as const,
+  },
+  distribution: {
+    all: () => [admin, "distribution"] as const,
+    rule: () => [admin, "distribution", "rule"] as const,
+    distributors: (filter: Record<string, unknown> = {}) =>
+      [admin, "distribution", "distributors", filter] as const,
+    commissions: (filter: Record<string, unknown> = {}) =>
+      [admin, "distribution", "commissions", filter] as const,
+    withdrawals: (filter: Record<string, unknown> = {}) =>
+      [admin, "distribution", "withdrawals", filter] as const,
+  },
+  cms: {
+    all: () => [admin, "cms"] as const,
+    content: (filter: Record<string, unknown> = {}) =>
+      [admin, "cms", "content", filter] as const,
   },
   payment: {
     all: () => [admin, "payment"] as const,
@@ -81,18 +132,23 @@ export const adminQueryKeys = {
     connection: (id: string) => [admin, "ai", "connections", id] as const,
     credentials: (connectionId: string) =>
       [admin, "ai", "connections", connectionId, "credentials"] as const,
+    discoveredModels: (connectionId: string) =>
+      [admin, "ai", "connections", connectionId, "discovered-models"] as const,
     models: (filter: { operation?: string; connection_id?: string } = {}) =>
       [admin, "ai", "models", filter] as const,
-    routes: (filter: { owner?: string; tenant_id?: string } = {}) =>
+    routes: (filter: { tenant_id?: string } = {}) =>
       [admin, "ai", "routes", filter] as const,
     rateLimitPolicies: () => [admin, "ai", "rate-limit-policies"] as const,
     budgetPolicies: () => [admin, "ai", "budget-policies"] as const,
+    budgetStatus: () => [admin, "ai", "budget-status"] as const,
+    budgetAlerts: () => [admin, "ai", "budget-alerts"] as const,
     prompts: () => [admin, "ai", "prompts"] as const,
     promptVersions: (key: string) => [admin, "ai", "prompts", key, "versions"] as const,
     invocations: (filter: {
       route?: string;
       tenant_id?: string;
       status?: string;
+      operation?: string;
       from?: string;
       to?: string;
       page?: number;

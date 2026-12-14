@@ -3,23 +3,14 @@ import {
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
-  ThunderboltOutlined,
 } from "@ant-design/icons";
+import { useTenantUiPolicy } from "@/core/auth/tenant-mode";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/ui/AdminPage";
 import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App,
-  Button,
-  Space,
-  Switch,
-  Table,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
+import { App, Button, Space, Table } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -27,55 +18,39 @@ import {
   AiDataSurface,
   AiEmptyState,
   AiEntityIdentity,
-  AiOperationTag,
   AiPageToolbar,
   AiStatusTag,
   AiWorkspaceSummary,
 } from "../AiUi";
 import { aiAdminApi } from "../api";
-import { formatRateLimit } from "../presentation";
 import { toPresetDraft, type AiPresetDraft } from "../presets";
 import { invalidateAiConnectionTree, invalidateAiOverview } from "../query";
-import type { AiConnection, AiRateLimitPolicyInput } from "../types";
+import type {
+  AiConnection,
+  AiProviderPreset,
+  AiRateLimitPolicy,
+  AiRateLimitPolicyInput,
+} from "../types";
 import { ConnectionDetail } from "./ConnectionDetail";
 import { ConnectionEditor } from "./ConnectionEditor";
-import {
-  admissionPolicyId,
-  type ConnectionSave,
-  type PolicyFormValues,
-  type ProbeState,
-} from "./model";
-
-function ProbeTag({ probe }: { probe?: ProbeState }) {
-  const { t } = useTranslation();
-  if (!probe) {
-    return <Typography.Text type="secondary">{t("ai.probeNever")}</Typography.Text>;
-  }
-  return (
-    <Tooltip title={probe.reason}>
-      <AiStatusTag
-        status={probe.ok ? "ok" : "failed"}
-        text={probe.ok ? t("ai.probeEgressOk") : t("ai.probeFailed")}
-      />
-    </Tooltip>
-  );
-}
+import { admissionPolicyId, type ConnectionSave, type PolicyFormValues } from "./model";
 
 export default function ConnectionsPage() {
   const { t } = useTranslation();
+  const tenantUi = useTenantUiPolicy();
+  const readOnlyShared = tenantUi.mode === "required" && !tenantUi.isPlatformAdmin;
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AiConnection | null>(null);
   const [seedPreset, setSeedPreset] = useState<AiPresetDraft | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [probes, setProbes] = useState<Record<string, ProbeState>>({});
+  const [detail, setDetail] = useState<AiConnection | null>(null);
 
   const listQuery = useQuery({
     queryKey: adminQueryKeys.ai.connections(),
     queryFn: async () => {
       const res = await aiAdminApi.listConnections();
-      return res.items;
+      return (res.items ?? []) as AiConnection[];
     },
     ...queryPolicy.page,
   });
@@ -84,7 +59,7 @@ export default function ConnectionsPage() {
     queryKey: adminQueryKeys.ai.rateLimitPolicies(),
     queryFn: async () => {
       const res = await aiAdminApi.listRateLimitPolicies();
-      return res.items;
+      return (res.items ?? []) as AiRateLimitPolicy[];
     },
     ...queryPolicy.page,
   });
@@ -93,7 +68,7 @@ export default function ConnectionsPage() {
     queryKey: adminQueryKeys.ai.presets(),
     queryFn: async () => {
       const res = await aiAdminApi.listPresets();
-      return res.items.map(toPresetDraft);
+      return (res.items ?? []).map((item) => toPresetDraft(item as AiProviderPreset));
     },
     ...queryPolicy.reference,
   });
@@ -101,7 +76,75 @@ export default function ConnectionsPage() {
   const overviewQuery = useQuery({
     queryKey: adminQueryKeys.ai.overview(),
     queryFn: () => aiAdminApi.overview(),
-    ...queryPolicy.page,
+    ...queryPolicy.reference,
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (body: ConnectionSave) =>
+      body.version != null
+        ? aiAdminApi.upsertConnection(body, body.version)
+        : aiAdminApi.upsertConnection(body),
+    onSuccess: async () => {
+      message.success(t("common.saved"));
+      setEditorOpen(false);
+      setEditing(null);
+      setSeedPreset(null);
+      await Promise.all([
+        invalidateAiConnectionTree(queryClient),
+        invalidateAiOverview(queryClient),
+      ]);
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (conn: AiConnection) =>
+      aiAdminApi.deleteConnection(conn.id, conn.version),
+    onSuccess: async () => {
+      message.success(t("common.deleted"));
+      setDetail(null);
+      await Promise.all([
+        invalidateAiConnectionTree(queryClient),
+        invalidateAiOverview(queryClient),
+      ]);
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const policyMutation = useMutation({
+    mutationFn: (body: AiRateLimitPolicyInput) =>
+      aiAdminApi.upsertRateLimitPolicy(body),
+    onSuccess: async (_data, variables) => {
+      message.success(t("common.saved"));
+      const connectionId = detail?.id;
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: adminQueryKeys.ai.rateLimitPolicies(),
+        }),
+        invalidateAiConnectionTree(queryClient, connectionId),
+        invalidateAiOverview(queryClient),
+      ]);
+      void variables;
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const testMutation = useMutation({
+    mutationFn: (id: string) => aiAdminApi.testConnection(id),
+    onSuccess: (res) => {
+      const egress = res?.egress as { ok?: boolean | null } | undefined;
+      const auth = res?.authentication as { skipped?: boolean } | undefined;
+      if (egress?.ok === false) {
+        message.error(t("ai.testEgressFail"));
+        return;
+      }
+      if (egress?.ok === true && auth?.skipped) {
+        message.success(t("ai.testEgressOkSkippedAuth"));
+        return;
+      }
+      message.info(t("ai.testSkipped"));
+    },
+    onError: (err: Error) => message.error(err.message || t("ai.testFail")),
   });
 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
@@ -114,150 +157,31 @@ export default function ConnectionsPage() {
     () => new Set(rows.map((row) => row.id)),
     [rows],
   );
-  const policiesById = useMemo(
-    () =>
-      new Map(
-        (policiesQuery.data ?? []).map((policy) => [policy.id, policy]),
-      ),
-    [policiesQuery.data],
-  );
-  const policyUsage = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const route of overviewQuery.data?.effective_routes ?? []) {
-      if (!route.admission) continue;
-      counts.set(route.admission, (counts.get(route.admission) ?? 0) + 1);
-    }
-    return counts;
-  }, [overviewQuery.data]);
 
-  const saveMutation = useMutation({
-    mutationFn: async (body: ConnectionSave) => {
-      await aiAdminApi.upsertConnection(body);
-      return body.id;
-    },
-    onSuccess: async (id) => {
-      message.success(t("ai.saved"));
-      setEditorOpen(false);
-      setEditing(null);
-      setSeedPreset(null);
-      setDetailId(id);
-      await Promise.all([
-        invalidateAiConnectionTree(queryClient, id),
-        invalidateAiOverview(queryClient),
-      ]);
-    },
-    onError: (err: Error) => message.error(err.message),
-  });
-
-  const toggleMutation = useMutation({
-    mutationFn: ({ row, enabled }: { row: AiConnection; enabled: boolean }) =>
-      aiAdminApi.upsertConnection({ ...row, enabled }),
-    onSuccess: async () => {
-      message.success(t("ai.saved"));
-      await Promise.all([
-        invalidateAiConnectionTree(queryClient),
-        invalidateAiOverview(queryClient),
-      ]);
-    },
-    onError: (err: Error) => message.error(err.message),
-  });
-
-  const policyMutation = useMutation({
-    mutationFn: (body: AiRateLimitPolicyInput) =>
-      aiAdminApi.upsertRateLimitPolicy(body),
-    onSuccess: async () => {
-      message.success(t("ai.saved"));
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: adminQueryKeys.ai.rateLimitPolicies(),
-        }),
-        invalidateAiConnectionTree(queryClient, detailId ?? undefined),
-      ]);
-    },
-    onError: (err: Error) => message.error(err.message),
-  });
-
-  const testMutation = useMutation({
-    mutationFn: (id: string) => aiAdminApi.testConnection(id),
-    onSuccess: (res, id) => {
-      if (!res.egress.ok) {
-        setProbes((prev) => ({
-          ...prev,
-          [id]: { ok: false, reason: res.egress.reason ?? undefined },
-        }));
-        message.error(t("ai.testEgressFail"));
-        return;
-      }
-      setProbes((prev) => ({
-        ...prev,
-        [id]: {
-          ok: true,
-          reason: res.authentication.reason ?? undefined,
-        },
-      }));
-      message.success(t("ai.testEgressOkSkippedAuth"));
-    },
-    onError: (err: Error, id) => {
-      setProbes((prev) => ({
-        ...prev,
-        [id]: { ok: false, reason: err.message || t("ai.testFail") },
-      }));
-      message.error(err.message || t("ai.testFail"));
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => aiAdminApi.deleteConnection(id),
-    onSuccess: async (_, id) => {
-      message.success(t("ai.saved"));
-      setDetailId(null);
-      await Promise.all([
-        invalidateAiConnectionTree(queryClient, id),
-        invalidateAiOverview(queryClient),
-      ]);
-    },
-    onError: (err: Error) => message.error(err.message),
-  });
-
-  const detail = detailId ? rows.find((row) => row.id === detailId) ?? null : null;
-  const detailPreset = detail?.preset_id
-    ? presetsById.get(detail.preset_id) ?? null
-    : null;
   const detailPolicy = detail
-    ? policiesById.get(admissionPolicyId(detail.id)) ?? null
+    ? (policiesQuery.data?.find((policy) => policy.id === admissionPolicyId(detail.id)) ??
+      policiesQuery.data?.find((policy) => policy.id === detail.id) ??
+      null)
     : null;
-  const detailPolicyUsage =
-    detail && detailPolicy ? policyUsage.get(detailPolicy.id) ?? 0 : 0;
+
+  const policyUsage = useMemo(() => {
+    if (!detail) return 0;
+    const policyId = admissionPolicyId(detail.id);
+    const routes = overviewQuery.data?.effective_routes ?? [];
+    return routes.filter((row) => row.admission === policyId).length;
+  }, [detail, overviewQuery.data?.effective_routes]);
 
   const openCreate = (preset?: AiPresetDraft) => {
-    setDetailId(null);
     setEditing(null);
     setSeedPreset(preset ?? null);
     setEditorOpen(true);
   };
 
   const openEdit = (row: AiConnection) => {
-    setDetailId(null);
+    setDetail(null);
+    setSeedPreset(null);
     setEditing(row);
-    setSeedPreset(null);
     setEditorOpen(true);
-  };
-
-  const closeEditor = () => {
-    setEditorOpen(false);
-    setEditing(null);
-    setSeedPreset(null);
-  };
-
-  const submitPolicy = (values: PolicyFormValues) => {
-    if (!detail) return;
-    policyMutation.mutate({
-      id: admissionPolicyId(detail.id),
-      requests_per_minute: values.requests_per_minute ?? null,
-      tokens_per_minute: values.tokens_per_minute ?? null,
-      max_concurrency: values.max_concurrency ?? null,
-      expected_version: detailPolicy?.version,
-    });
   };
 
   return (
@@ -271,11 +195,12 @@ export default function ConnectionsPage() {
             onClick={() => void listQuery.refetch()}
             loading={listQuery.isFetching}
           >
-            {t("ai.refresh")}
+            {t("common.refresh")}
           </Button>
           <Button
             type="primary"
             icon={<PlusOutlined />}
+            disabled={readOnlyShared}
             onClick={() => openCreate()}
           >
             {t("ai.addConnection")}
@@ -289,16 +214,18 @@ export default function ConnectionsPage() {
           title={t("ai.connectionsTitle")}
           description={t("ai.connectionsHint")}
           metrics={[
-            { label: t("ai.metric.connections"), value: rows.length },
+            {
+              label: t("ai.metric.connections"),
+              value: rows.length,
+            },
             {
               label: t("ai.metric.activeConnections"),
               value: rows.filter((row) => row.enabled).length,
             },
             {
-              label: t("ai.metric.inactiveConnections"),
-              value: rows.filter((row) => !row.enabled).length,
+              label: t("ai.metric.providers"),
+              value: presets.length,
             },
-            { label: t("ai.metric.presets"), value: presets.length },
           ]}
         />
         <AiDataSurface>
@@ -307,8 +234,6 @@ export default function ConnectionsPage() {
             rowKey="id"
             loading={listQuery.isFetching}
             dataSource={rows}
-            pagination={false}
-            scroll={{ x: 1520 }}
             locale={{
               emptyText: (
                 <AiEmptyState
@@ -326,149 +251,59 @@ export default function ConnectionsPage() {
               {
                 title: t("ai.connection"),
                 dataIndex: "display_name",
-                width: 240,
                 onCell: responsiveTableCell(t("ai.connection")),
                 render: (value: string, row: AiConnection) => (
                   <AiEntityIdentity
                     title={value || row.id}
                     subtitle={<AiCodeValue>{row.id}</AiCodeValue>}
+                    meta={
+                      <AiStatusTag
+                        status={row.enabled ? "enabled" : "disabled"}
+                        text={row.enabled ? t("ai.enabled") : t("ai.disabled")}
+                      />
+                    }
                   />
                 ),
               },
               {
-                title: t("ai.preset"),
+                title: t("ai.provider"),
                 dataIndex: "preset_id",
-                width: 240,
-                onCell: responsiveTableCell(t("ai.preset")),
-                render: (value: string | null | undefined) => {
-                  const preset = value ? presetsById.get(value) : null;
-                  if (!preset) return <Tag>{t("ai.customConnection")}</Tag>;
-                  return (
-                    <Space orientation="vertical" size={4}>
-                      <Typography.Text strong>{preset.display_name}</Typography.Text>
-                      <Space wrap size={4}>
-                        {preset.suggested_operations.slice(0, 2).map((operation) => (
-                          <AiOperationTag key={operation} operation={operation} />
-                        ))}
-                        {preset.suggested_operations.length > 2 ? (
-                          <Tag>+{preset.suggested_operations.length - 2}</Tag>
-                        ) : null}
-                      </Space>
-                    </Space>
-                  );
-                },
+                onCell: responsiveTableCell(t("ai.provider")),
+                render: (value?: string | null) =>
+                  value
+                    ? (presetsById.get(value)?.display_name ?? value)
+                    : t("ai.customConnection"),
               },
               {
                 title: t("ai.baseUrl"),
                 dataIndex: "base_url",
-                width: 280,
+                ellipsis: true,
                 onCell: responsiveTableCell(t("ai.baseUrl")),
                 render: (value: string) => (
-                  <Typography.Text
-                    code
-                    copyable={{ text: value }}
-                    ellipsis={{ tooltip: value }}
-                  >
-                    {value || "—"}
-                  </Typography.Text>
+                  <AiCodeValue title={value}>{value || "—"}</AiCodeValue>
                 ),
               },
               {
-                title: t("ai.connectionRateLimit"),
-                key: "rate_limit",
-                width: 220,
-                onCell: responsiveTableCell(t("ai.connectionRateLimit")),
-                render: (_: unknown, row: AiConnection) => {
-                  const preset = row.preset_id
-                    ? presetsById.get(row.preset_id)
-                    : null;
-                  const policy = policiesById.get(admissionPolicyId(row.id));
-                  const bound = policy ? policyUsage.get(policy.id) ?? 0 : 0;
-                  return (
-                    <Space orientation="vertical" size={4}>
-                      <Typography.Text>
-                        {formatRateLimit(
-                          policy ?? preset?.rate_limit_defaults,
-                        )}
-                      </Typography.Text>
-                      {policy ? (
-                        bound > 0 ? (
-                          <Typography.Text type="secondary">
-                            {t("ai.policyUsedBy", { count: bound })}
-                          </Typography.Text>
-                        ) : (
-                          <Typography.Text type="warning">
-                            {t("ai.policyUnbound")}
-                          </Typography.Text>
-                        )
-                      ) : preset ? (
-                        <Typography.Text type="secondary">
-                          {t("ai.rateLimitDefaults")}
-                        </Typography.Text>
-                      ) : null}
-                    </Space>
-                  );
-                },
-              },
-              {
-                title: t("ai.probe"),
-                key: "probe",
-                width: 150,
-                onCell: responsiveTableCell(t("ai.probe")),
-                render: (_: unknown, row: AiConnection) => (
-                  <ProbeTag probe={probes[row.id]} />
-                ),
-              },
-              {
-                title: t("ai.status"),
-                dataIndex: "enabled",
-                width: 160,
-                onCell: responsiveTableCell(t("ai.status")),
-                render: (enabled: boolean, row: AiConnection) => (
-                  <Space size="small">
-                    <Switch
-                      size="small"
-                      checked={enabled}
-                      loading={
-                        toggleMutation.isPending &&
-                        toggleMutation.variables?.row.id === row.id
-                      }
-                      onChange={(nextEnabled) =>
-                        toggleMutation.mutate({ row, enabled: nextEnabled })
-                      }
-                    />
-                    <Typography.Text type="secondary">
-                      {enabled ? t("ai.enabled") : t("ai.disabled")}
-                    </Typography.Text>
-                  </Space>
-                ),
-              },
-              {
-                title: t("ai.actions"),
+                title: t("common.operations"),
                 key: "actions",
-                width: 230,
-                onCell: responsiveTableCell(t("ai.actions")),
+                onCell: responsiveTableCell(t("common.operations")),
                 render: (_: unknown, row: AiConnection) => (
-                  <Space size="small">
-                    <Button size="small" onClick={() => setDetailId(row.id)}>
-                      {t("ai.open")}
+                  <Space>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => setDetail(row)}
+                    >
+                      {t("ai.manageCredentials")}
                     </Button>
                     <Button
+                      type="link"
                       size="small"
-                      icon={<EditOutlined />}
-                      aria-label={t("ai.editConnection")}
+                      icon={<EditOutlined aria-hidden />}
+                      disabled={readOnlyShared}
                       onClick={() => openEdit(row)}
-                    />
-                    <Button
-                      size="small"
-                      icon={<ThunderboltOutlined />}
-                      loading={
-                        testMutation.isPending &&
-                        testMutation.variables === row.id
-                      }
-                      onClick={() => testMutation.mutate(row.id)}
                     >
-                      {t("ai.test")}
+                      {t("common.edit")}
                     </Button>
                   </Space>
                 ),
@@ -485,28 +320,39 @@ export default function ConnectionsPage() {
         presets={presets}
         existingIds={existingIds}
         saving={saveMutation.isPending}
-        onClose={closeEditor}
+        onClose={() => {
+          setEditorOpen(false);
+          setEditing(null);
+          setSeedPreset(null);
+        }}
         onSubmit={(body) => saveMutation.mutate(body)}
       />
 
       {detail ? (
         <ConnectionDetail
           connection={detail}
-          preset={detailPreset}
+          preset={
+            detail.preset_id ? (presetsById.get(detail.preset_id) ?? null) : null
+          }
           policy={detailPolicy}
-          policyUsage={detailPolicyUsage}
+          policyUsage={policyUsage}
           savingPolicy={policyMutation.isPending}
-          testing={
-            testMutation.isPending && testMutation.variables === detail.id
-          }
-          deleting={
-            deleteMutation.isPending && deleteMutation.variables === detail.id
-          }
-          onClose={() => setDetailId(null)}
+          testing={testMutation.isPending && testMutation.variables === detail.id}
+          deleting={deleteMutation.isPending}
+          readOnly={readOnlyShared}
+          onClose={() => setDetail(null)}
           onEdit={() => openEdit(detail)}
           onTest={() => testMutation.mutate(detail.id)}
-          onDelete={() => deleteMutation.mutate(detail.id)}
-          onSavePolicy={submitPolicy}
+          onDelete={() => deleteMutation.mutate(detail)}
+          onSavePolicy={(values: PolicyFormValues) =>
+            policyMutation.mutate({
+              id: admissionPolicyId(detail.id),
+              requests_per_minute: values.requests_per_minute ?? null,
+              tokens_per_minute: values.tokens_per_minute ?? null,
+              max_concurrency: values.max_concurrency ?? null,
+              expected_version: detailPolicy?.version,
+            })
+          }
         />
       ) : null}
     </AdminPage>

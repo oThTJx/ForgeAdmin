@@ -21,6 +21,23 @@ use forge_module_ai_api::{
 };
 use forge_secret::{MemorySecretStore, SecretRef, SecretStore, SecretString};
 
+fn budget_policy(id: &str, limit_micros: u64) -> BudgetPolicyRecord {
+    BudgetPolicyRecord {
+        id: id.into(),
+        version: 1,
+        name: id.into(),
+        scope: Default::default(),
+        budget_window: Default::default(),
+        limit_micros,
+        hard_stop: true,
+        alert_thresholds_bps: vec![8_000],
+        status: Default::default(),
+        description: None,
+        created_at_unix_ms: 0,
+        updated_at_unix_ms: 0,
+    }
+}
+
 #[derive(Clone)]
 enum ScriptedResult {
     Ok { text: String, usage: Usage },
@@ -242,7 +259,7 @@ fn chat_deployment(id: &str, connection_id: &str, tools: bool) -> ModelDeploymen
 fn route(key: &str, targets: &[&str], tools: bool) -> RouteDefinition {
     RouteDefinition {
         key: RouteKey::parse(key).unwrap(),
-        owner: "platform".into(),
+        display_name: key.to_string(),
         operation: OperationKind::Chat,
         targets: targets
             .iter()
@@ -315,14 +332,7 @@ async fn build_harness(
     }
     candidate.budget_policies.by_id.insert(
         "tenant_default".into(),
-        BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: Some(8_000),
-        },
+        budget_policy("tenant_default", 10_000_000),
     );
     let snap = store.build_and_publish(candidate).unwrap();
     let snapshot_version = snap.version;
@@ -799,14 +809,7 @@ async fn cancellation_releases_admission_and_records_cancelled() {
         .insert_global(route("support.reply", &["d1"], false));
     candidate.budget_policies.by_id.insert(
         "tenant_default".into(),
-        BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: None,
-        },
+        budget_policy("tenant_default", 10_000_000),
     );
     store.build_and_publish(candidate).unwrap();
 
@@ -862,8 +865,6 @@ async fn cancellation_releases_admission_and_records_cancelled() {
         now_unix_ms: 1,
         estimated_tokens: 1,
         tenant_id: None,
-        budget_micros: None,
-        reserve_micros: None,
         policy_id: None,
     }) {
         AdmissionDecision::Allowed { .. } => {}
@@ -934,7 +935,7 @@ async fn cost_settlement_uses_actual_usage() {
     .unwrap();
     let finish = h.invocations.finish_of(&response.invocation_id).unwrap();
     assert_eq!(finish.cost_micros, expected);
-    assert_eq!(h.budget.spent_micros("tenant_a"), expected);
+    assert_eq!(h.budget.total_spent_micros("tenant_default"), expected);
 }
 
 #[tokio::test]
@@ -1060,7 +1061,7 @@ async fn open_realtime_uses_resolved_route_and_sticky_credential() {
     );
     candidate.routes.insert_global(RouteDefinition {
         key: RouteKey::parse("voice.session").unwrap(),
-        owner: "platform".into(),
+        display_name: "voice.session".into(),
         operation: OperationKind::Realtime,
         targets: vec![RouteTarget {
             deployment_id: "rt1".into(),
@@ -1261,39 +1262,39 @@ async fn budget_policy_harness(
 }
 
 #[tokio::test]
-async fn budget_policy_missing_on_route_fails_closed() {
+async fn platform_budget_applies_without_route_binding() {
+    let adapter = ScriptedAdapter::chat("scripted_chat").script(
+        "key_a",
+        vec![ScriptedResult::Ok {
+            text: "ok".into(),
+            usage: usage(1, 1),
+        }],
+    );
     let gateway = budget_policy_harness(
         None,
-        None,
-        Arc::new(PanicAdapter) as Arc<dyn ProviderAdapter>,
+        Some(budget_policy("platform", 10_000_000)),
+        adapter as Arc<dyn ProviderAdapter>,
     )
     .await;
-    let err = gateway
+    let outcome = gateway
         .invoke(ctx(), chat_invocation("support.reply", "hi"))
         .await
-        .expect_err("missing policy");
-    assert_eq!(err.code(), error_codes::AI_BUDGET_EXCEEDED);
+        .expect("platform policy allows");
+    assert!(matches!(outcome, InvocationOutcome::Completed(_)));
 }
 
 #[tokio::test]
-async fn budget_policy_zero_ceiling_fails_closed() {
+async fn platform_budget_hard_stop_denies_before_provider_call() {
     let gateway = budget_policy_harness(
-        Some("zero"),
-        Some(BudgetPolicyRecord {
-            id: "zero".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 0,
-            alert_threshold_bps: None,
-        }),
+        None,
+        Some(budget_policy("platform", 1)),
         Arc::new(PanicAdapter) as Arc<dyn ProviderAdapter>,
     )
     .await;
     let err = gateway
         .invoke(ctx(), chat_invocation("support.reply", "hi"))
         .await
-        .expect_err("zero ceiling");
+        .expect_err("hard stop");
     assert_eq!(err.code(), error_codes::AI_BUDGET_EXCEEDED);
 }
 
@@ -1309,14 +1310,7 @@ async fn budget_policy_ten_million_allows_completion() {
     // Rebind adapter id to match chat_deployment endpoint adapter_id "scripted_chat".
     let gateway = budget_policy_harness(
         Some("tenant_default"),
-        Some(BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: None,
-        }),
+        Some(budget_policy("tenant_default", 10_000_000)),
         adapter as Arc<dyn ProviderAdapter>,
     )
     .await;
@@ -1381,14 +1375,7 @@ async fn prompt_binding_fails_closed_before_admission() {
     candidate.routes.insert_global(r);
     candidate.budget_policies.by_id.insert(
         "tenant_default".into(),
-        BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: None,
-        },
+        budget_policy("tenant_default", 10_000_000),
     );
     store.build_and_publish(candidate).unwrap();
 
@@ -1437,7 +1424,6 @@ async fn prompt_binding_injects_system_before_user() {
     let mut prompts = PromptStore::new();
     prompts.upsert_definition(PromptDefinition {
         key: "p1".into(),
-        owner: "platform".into(),
         locale: None,
         variables: vec![PromptVariable {
             name: "product".into(),
@@ -1514,14 +1500,7 @@ async fn prompt_binding_injects_system_before_user() {
     candidate.routes.insert_global(r);
     candidate.budget_policies.by_id.insert(
         "tenant_default".into(),
-        BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: None,
-        },
+        budget_policy("tenant_default", 10_000_000),
     );
     store.build_and_publish(candidate).unwrap();
 
@@ -1575,7 +1554,6 @@ async fn prompt_missing_variable_fails_before_start() {
     let mut prompts = PromptStore::new();
     prompts.upsert_definition(PromptDefinition {
         key: "p1".into(),
-        owner: "platform".into(),
         locale: None,
         variables: vec![PromptVariable {
             name: "product".into(),
@@ -1651,14 +1629,7 @@ async fn prompt_missing_variable_fails_before_start() {
     candidate.routes.insert_global(r);
     candidate.budget_policies.by_id.insert(
         "tenant_default".into(),
-        BudgetPolicyRecord {
-            id: "tenant_default".into(),
-            version: 1,
-            tenant_id: None,
-            route: None,
-            budget_micros: 10_000_000,
-            alert_threshold_bps: None,
-        },
+        budget_policy("tenant_default", 10_000_000),
     );
     store.build_and_publish(candidate).unwrap();
     let invocations = MemoryInvocationSink::shared();

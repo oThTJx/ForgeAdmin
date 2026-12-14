@@ -8,5 +8,6 @@ pub const AFFILIATE_SETTLEMENT_COLUMNS: &[&str] = &[
     "total_cents",
     "commission_bps",
     "rule_code",
+    "tenant_id",
     "created_at",
 ];

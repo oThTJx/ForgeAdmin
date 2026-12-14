@@ -14,6 +14,7 @@ pub const DISTRIBUTION_ACCRUAL_COLUMNS: &[&str] = &[
     "total_cents",
     "commission_bps",
     "buyer_id",
+    "tenant_id",
     "created_at",
 ];
 
@@ -26,12 +27,13 @@ pub async fn upsert_accrual(
     total_cents: i64,
     commission_bps: u32,
     buyer_id: Option<&str>,
+    tenant_id: Option<&str>,
 ) -> Result<(), String> {
     db.execute(Statement::new(
         r#"
         INSERT INTO distribution_accrual
-          (id, idempotency_key, order_id, total_cents, commission_bps, buyer_id)
-        VALUES ($1, $2, $3, $4, $5, $6)
+          (id, idempotency_key, order_id, total_cents, commission_bps, buyer_id, tenant_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         ON CONFLICT (idempotency_key) DO NOTHING
         "#,
         vec![
@@ -42,6 +44,10 @@ pub async fn upsert_accrual(
             DataValue::I64(commission_bps as i64),
             match buyer_id {
                 Some(v) if !v.is_empty() => DataValue::String(v.to_string()),
+                _ => DataValue::Null,
+            },
+            match tenant_id {
+                Some(v) if !v.trim().is_empty() => DataValue::String(v.to_string()),
                 _ => DataValue::Null,
             },
         ],

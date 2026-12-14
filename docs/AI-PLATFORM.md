@@ -54,9 +54,12 @@ All product AI I/O goes through `forge-module-ai-api::AiGateway`:
 | `open_realtime` | Realtime sessions via `RealtimeInvocation` |
 | `poll_media` | Async media jobs with tenant-bound handles |
 
-Callers select a **RouteKey** (`owner.scenario`, e.g. `assistant.operator.chat`).
+Callers select a **RouteKey** (`namespace.purpose`, e.g. `assistant.operator.chat`).
 They must not hard-code upstream model names. One Model Deployment stores
 exactly one Operation, endpoint, capability set, and BillingScheme.
+Deployment `default_params` and route `params` layer as
+request > route/target > deployment (see
+[`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md#parameter-layering)).
 
 Provider Presets are data (base URL, auth, rate-limit header maps). Protocol
 differences are compile-time Adapters (`openai_chat`, `openai_responses`,
@@ -98,15 +101,33 @@ Session-authenticated routes under `/admin/ai/*` (Module Contributions), includi
 | `GET/PUT /admin/ai/routes` | RouteKey definitions + resolve preview |
 | `GET/POST /admin/ai/prompts` + publish | Versioned prompts |
 | `GET/PUT /admin/ai/rate-limit-policies` | Explicit rate-limit CRUD |
-| `GET/PUT /admin/ai/budget-policies` | Shared hard budgets |
+| `GET/PUT /admin/ai/budget-policies` | Budget policies (scope, window, hard/soft stop, thresholds) |
+| `GET /admin/ai/budget-status` / `budget-alerts` | Window pressure, projection, and threshold events |
 | `GET /admin/ai/invocations` / `usage` | Ledger and aggregates |
 
-There is no legacy `/admin/ai/policy` JSON surface. Admin list/detail
-responses are typed serde DTOs (`overview`, `presets`, connections, credentials,
-models, routes, rate limits, budgets, prompts, invocations, usage); route
-handlers do not assemble ad-hoc `serde_json::Value` envelopes. Rate-limit and
-budget write bodies are flat records (with optional `expected_version`), matching
-the Admin UI rather than a nested policy wrapper.
+There is no legacy `/admin/ai/policy` JSON surface.
+
+### Budgets
+
+Budget governance is a standalone runtime capability (`forge-budget`) shared by
+the gateway and Admin. A call is constrained by **every active policy** whose
+scope contains it: route-scoped, then tenant-scoped, then platform-wide. All
+matching policies must admit the reservation; the narrowest is evaluated first
+and any denial releases holds already taken.
+
+- A policy has a UTC `day` or `month` window, a ceiling in micros, a hard/soft
+  stop, ascending alert thresholds in basis points, and active/disabled state.
+  Scope is `(tenant_id?, route?)`; `(tenant, route, window)` and `name` are unique.
+- Before the provider call the gateway reserves the worst-case estimated cost in
+  every matching policy. Hard-stop policies deny when
+  `spent + reserved + estimate > limit`; soft-stop policies always reserve.
+- After the call the reservation settles to actual cost; zero-cost or failed
+  calls release it. Reservations expire after 15 minutes so a crashed process
+  cannot hold budget.
+- Threshold events are persisted once per `(policy, window, threshold)` and
+  surfaced through `budget-alerts`; they never block traffic.
+- `budget-status` reports window bounds, spent, reserved, remaining, used bps,
+  burn rate, end-of-window projection and crossed thresholds.
 
 ## Operator assistant
 
@@ -171,6 +192,9 @@ restore must reapply the deletion set before history becomes queryable. Operator
 dashboards should track runs, turns, approvals, denials, unknown outcomes,
 TTFT/duration, and token/cost (some counters may ride existing metrics seams).
 
+Operator runs use the selected Admin tenant context (`tenant_context`) for
+platform operators (`*`), otherwise the actor's own `tenant` attr.
+
 The operator profile controls instructions, allowed tools/sources, escalation,
 and optional skills. Tools are projected from the Capability catalog with
 strict schema documents (description required); authorization still comes from
@@ -190,6 +214,11 @@ POST /assistant/escalate
 
 Set `FORGE_CUSTOMER_SESSION_SECRET` to at least 32 bytes before enabling this
 path. Reconcile/abandon remain operator-only.
+
+The HMAC session claims carry `sub`, `aud`, `exp`, and an optional canonical
+`tenant`. Multi-tenant deployments must include `tenant`; it is validated and
+becomes the run/conversation/artifact scope. An absent claim uses the
+single-tenant bucket, so do not run multi-tenant C-end assistant traffic without it.
 
 The customer profile should be narrower than the operator profile:
 

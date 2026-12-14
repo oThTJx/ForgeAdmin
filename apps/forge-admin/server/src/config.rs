@@ -91,6 +91,17 @@ pub struct AppConfig {
     pub messaging_test_send_allow: Vec<String>,
     /// Explicit CORS origins for C-end browsers (`FORGE_MEMBER_CORS_ORIGINS`, comma-separated).
     pub member_cors_origins: Vec<String>,
+    /// Default tenant stamped on C-end member registration / identity lookup
+    /// (`FORGE_MEMBER_TENANT`; default `default`).
+    pub member_tenant: String,
+    /// Optional request header for per-request C-end tenant
+    /// (`FORGE_MEMBER_TENANT_HEADER`, e.g. `x-forge-tenant`). Empty = disabled.
+    pub member_tenant_header: Option<String>,
+    /// When header mode is on, require the header (`FORGE_MEMBER_TENANT_HEADER_REQUIRED`
+    /// or implied by `FORGE_TENANT_MODE=required`).
+    pub member_tenant_header_required: bool,
+    /// Optional allowlist for resolved member tenants (`FORGE_MEMBER_TENANT_ALLOW`).
+    pub member_tenant_allow: Vec<String>,
     /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
     pub webauthn_rp_id: Option<String>,
     /// Normalized WebAuthn origin (`FORGE_WEBAUTHN_ORIGIN` or the origin part of
@@ -102,6 +113,11 @@ pub struct AppConfig {
     /// (`FORGE_TENANT_UNSCOPED_ALLOW`, comma-separated). Merged with
     /// [`default_tenant_unscoped_allow`].
     pub tenant_unscoped_allow: Vec<String>,
+    /// Sell through a single seeded merchant (`FORGE_MALL_MODE=single`, default)
+    /// instead of managing many merchants.
+    pub mall_single_merchant: bool,
+    /// Merchant id used by single-merchant mode (`FORGE_MALL_DEFAULT_MERCHANT`).
+    pub mall_default_merchant: String,
 }
 
 impl AppConfig {
@@ -322,6 +338,11 @@ impl AppConfig {
         let tenant_unscoped_allow = parse_tenant_unscoped_allow(
             std::env::var("FORGE_TENANT_UNSCOPED_ALLOW").ok().as_deref(),
         );
+        let mall_single_merchant =
+            parse_mall_single_merchant(std::env::var("FORGE_MALL_MODE").ok().as_deref())?;
+        let mall_default_merchant = parse_mall_default_merchant(
+            std::env::var("FORGE_MALL_DEFAULT_MERCHANT").ok().as_deref(),
+        )?;
         let member_cors_origins = std::env::var("FORGE_MEMBER_CORS_ORIGINS")
             .ok()
             .map(|s| {
@@ -331,6 +352,19 @@ impl AppConfig {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        let member_tenant =
+            parse_member_tenant(std::env::var("FORGE_MEMBER_TENANT").ok().as_deref())?;
+        let member_tenant_header =
+            parse_member_tenant_header(std::env::var("FORGE_MEMBER_TENANT_HEADER").ok().as_deref());
+        let member_tenant_allow =
+            parse_member_tenant_allow(std::env::var("FORGE_MEMBER_TENANT_ALLOW").ok().as_deref())?;
+        let header_required_env = parse_bool_flag(
+            std::env::var("FORGE_MEMBER_TENANT_HEADER_REQUIRED")
+                .ok()
+                .as_deref(),
+        );
+        let member_tenant_header_required = member_tenant_header.is_some()
+            && (header_required_env || matches!(tenant_mode, TenantMode::Required));
 
         Ok(Self {
             database_url,
@@ -366,10 +400,16 @@ impl AppConfig {
             customer_session_secret,
             messaging_test_send_allow,
             member_cors_origins,
+            member_tenant,
+            member_tenant_header,
+            member_tenant_header_required,
+            member_tenant_allow,
             webauthn_rp_id,
             webauthn_origin,
             tenant_mode,
             tenant_unscoped_allow,
+            mall_single_merchant,
+            mall_default_merchant,
         })
     }
 
@@ -415,10 +455,16 @@ impl AppConfig {
             customer_session_secret: None,
             messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
+            member_tenant: "default".into(),
+            member_tenant_header: None,
+            member_tenant_header_required: false,
+            member_tenant_allow: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
+            mall_single_merchant: true,
+            mall_default_merchant: "default".into(),
         }
     }
 
@@ -679,16 +725,100 @@ pub fn parse_tenant_mode(raw: Option<&str>) -> Result<TenantMode, String> {
     }
 }
 
+/// Parse `FORGE_MALL_MODE` (`single` default, or `multi`).
+pub fn parse_mall_single_merchant(raw: Option<&str>) -> Result<bool, String> {
+    let value = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("single");
+    match value.to_ascii_lowercase().as_str() {
+        "single" => Ok(true),
+        "multi" => Ok(false),
+        other => Err(format!("FORGE_MALL_MODE must be single|multi, got {other}")),
+    }
+}
+
+/// Parse `FORGE_MALL_DEFAULT_MERCHANT` (default `default`).
+pub fn parse_mall_default_merchant(raw: Option<&str>) -> Result<String, String> {
+    let value = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    forge_kernel::core::validate_tenant_id(value)
+        .map_err(|error| format!("FORGE_MALL_DEFAULT_MERCHANT: {error}"))
+}
+
+/// Parse `FORGE_MEMBER_TENANT` (default `default`).
+pub fn parse_member_tenant(raw: Option<&str>) -> Result<String, String> {
+    let value = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(forge_kernel::core::SINGLE_TENANT_ID);
+    forge_kernel::core::validate_tenant_id(value)
+        .map_err(|error| format!("FORGE_MEMBER_TENANT: {error}"))
+}
+
+/// Parse `FORGE_MEMBER_TENANT_HEADER` (empty → disabled).
+pub fn parse_member_tenant_header(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase())
+}
+
+/// Parse comma-separated `FORGE_MEMBER_TENANT_ALLOW`.
+pub fn parse_member_tenant_allow(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for entry in raw.unwrap_or("").split(',').map(str::trim) {
+        if entry.is_empty() {
+            continue;
+        }
+        let tenant = forge_kernel::core::validate_tenant_id(entry).map_err(|error| {
+            format!("FORGE_MEMBER_TENANT_ALLOW contains invalid tenant: {error}")
+        })?;
+        if !out.contains(&tenant) {
+            out.push(tenant);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_bool_flag(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
 /// Built-in unscoped prefixes for core/meta resources (single-tenant surfaces).
 pub fn default_tenant_unscoped_allow() -> Vec<String> {
-    vec![
+    let mut out = vec![
         "system.".into(),
         "monitor.".into(),
         "storage.".into(),
         "messaging.".into(),
         "task.".into(),
         "integrations.".into(),
-    ]
+    ];
+    // AI Admin resources use handler-owned isolation (no tenant_id CRUD field).
+    out.extend(
+        [
+            "ai_connection",
+            "ai_model",
+            "ai_route",
+            "ai_rate_limit_policy",
+            "ai_budget_policy",
+            "ai_prompt",
+            "ai_invocation",
+            "ai_usage",
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
+    out
 }
 
 /// Parse `FORGE_MESSAGING_TEST_SEND_ALLOW` into normalized email destinations.
@@ -734,7 +864,7 @@ pub fn parse_tenant_unscoped_allow(raw: Option<&str>) -> Vec<String> {
     out
 }
 
-/// True when `resource_id` matches an allowlist entry (exact or prefix).
+/// True when `resource_id` matches an allowlist entry (exact or trailing-`.` prefix).
 pub fn tenant_resource_unscoped_allowed(resource_id: &str, allow: &[String]) -> bool {
     allow.iter().any(|entry| {
         if entry.ends_with('.') {
@@ -862,10 +992,16 @@ mod tests {
             customer_session_secret: None,
             messaging_test_send_allow: Vec::new(),
             member_cors_origins: Vec::new(),
+            member_tenant: "default".into(),
+            member_tenant_header: None,
+            member_tenant_header_required: false,
+            member_tenant_allow: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
+            mall_single_merchant: true,
+            mall_default_merchant: "default".into(),
         };
         assert_eq!(cfg.max_body_bytes(), 100 + 256 * 1024);
     }
@@ -903,6 +1039,46 @@ mod tests {
     #[test]
     fn ws_origins_malformed_rejected() {
         assert!(parse_ws_allowed_origins(Some("not-a-url")).is_err());
+    }
+
+    #[test]
+    fn mall_mode_parsers() {
+        assert!(parse_mall_single_merchant(None).unwrap());
+        assert!(parse_mall_single_merchant(Some(" single ")).unwrap());
+        assert!(!parse_mall_single_merchant(Some("MULTI")).unwrap());
+        assert!(parse_mall_single_merchant(Some("both")).is_err());
+        assert_eq!(parse_mall_default_merchant(None).unwrap(), "default");
+        assert!(parse_mall_default_merchant(Some("Bad id")).is_err());
+    }
+
+    #[test]
+    fn member_tenant_parsers() {
+        assert_eq!(parse_member_tenant(None).unwrap(), "default");
+        assert_eq!(parse_member_tenant(Some("  acme  ")).unwrap(), "acme");
+        assert!(parse_member_tenant(Some("Acme/Prod")).is_err());
+        assert_eq!(
+            parse_member_tenant_header(Some("X-Forge-Tenant")),
+            Some("x-forge-tenant".into())
+        );
+        assert_eq!(parse_member_tenant_header(Some("")), None);
+        assert_eq!(
+            parse_member_tenant_allow(Some("a, b ,c, a")).unwrap(),
+            vec!["a".to_string(), "b".into(), "c".into()]
+        );
+        assert!(parse_member_tenant_allow(Some("ok, Bad")).is_err());
+        assert!(parse_bool_flag(Some("1")));
+        assert!(!parse_bool_flag(Some("0")));
+    }
+
+    #[test]
+    fn unscoped_allow_matches_dot_prefix_and_exact_ai_ids() {
+        let allow = default_tenant_unscoped_allow();
+        assert!(tenant_resource_unscoped_allowed("system.users", &allow));
+        assert!(tenant_resource_unscoped_allowed("ai_connection", &allow));
+        assert!(tenant_resource_unscoped_allowed("ai_budget_policy", &allow));
+        assert!(!tenant_resource_unscoped_allowed("ai_unknown", &allow));
+        assert!(!tenant_resource_unscoped_allowed("orders", &allow));
+        assert!(!tenant_resource_unscoped_allowed("mall.order", &allow));
     }
 
     #[test]

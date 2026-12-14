@@ -48,10 +48,15 @@ pub(crate) fn tenant_attr(
     user: &CurrentUser,
     tenant_scoped: bool,
 ) -> Result<Option<String>, WebError> {
-    match user.user.attrs.get("tenant") {
-        Some(tenant) if !tenant.trim().is_empty() => Ok(Some(tenant.to_string())),
-        _ if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
-        _ => Ok(None),
+    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
+        return Ok(forge_kernel::core::attrs_tenant_context(&user.user.attrs).map(str::to_string));
+    }
+    match forge_kernel::core::attrs_tenant(&user.user.attrs) {
+        Some(tenant) => forge_kernel::core::validate_tenant_id(tenant)
+            .map(Some)
+            .map_err(|_| WebError::Forbidden("tenant_invalid".into())),
+        None if tenant_scoped => Err(WebError::Forbidden("tenant_required".into())),
+        None => Ok(None),
     }
 }
 
@@ -59,9 +64,6 @@ pub(crate) fn tenant_scope(
     user: &CurrentUser,
     tenant_scoped: bool,
 ) -> Result<Option<String>, WebError> {
-    if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*") {
-        return Ok(None);
-    }
     tenant_attr(user, tenant_scoped)
 }
 
@@ -255,7 +257,11 @@ async fn create_upload_url(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
     let Json(input) = payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))?;
-    let tenant = tenant_attr(&user, http.tenant_scoped)?.unwrap_or_else(|| "default".into());
+    let tenant = match tenant_attr(&user, http.tenant_scoped)? {
+        Some(tenant) => tenant,
+        None if http.tenant_scoped => return Err(WebError::Forbidden("tenant_required".into())),
+        None => "default".into(),
+    };
     let reserved = http
         .storage
         .reserve_upload(

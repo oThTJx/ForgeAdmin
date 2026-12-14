@@ -34,6 +34,10 @@ struct CustomerClaims {
     sub: String,
     aud: String,
     exp: u64,
+    /// Canonical tenant id. Multi-tenant customer deployments must issue it;
+    /// absent means the deployment runs single-tenant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tenant: Option<String>,
 }
 
 /// HMAC signer/verifier for customer-owned systems that issue customer sessions.
@@ -52,16 +56,29 @@ impl CustomerSessionSigner {
         })
     }
 
-    pub fn issue(&self, user_id: &str, expires_at: u64) -> String {
+    pub fn issue(
+        &self,
+        user_id: &str,
+        tenant: Option<&str>,
+        expires_at: u64,
+    ) -> Result<String, String> {
+        let tenant = tenant
+            .map(forge_kernel::core::validate_tenant_id)
+            .transpose()
+            .map_err(|e| e.to_string())?;
         let claims = CustomerClaims {
             sub: user_id.to_string(),
             aud: CUSTOMER_AUDIENCE.into(),
             exp: expires_at,
+            tenant,
         };
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).expect("claims json"));
         let signing_input = format!("v1.{payload}");
         let signature = self.sign(signing_input.as_bytes());
-        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
+        Ok(format!(
+            "{signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(signature)
+        ))
     }
 
     fn verify(&self, token: &str, now: u64) -> Result<CustomerClaims, String> {
@@ -94,6 +111,10 @@ impl CustomerSessionSigner {
             return Err("customer token expired".into());
         }
         validate_customer_id(&claims.sub)?;
+        if let Some(tenant) = &claims.tenant {
+            forge_kernel::core::validate_tenant_id(tenant)
+                .map_err(|_| "invalid customer tenant claim".to_string())?;
+        }
         Ok(claims)
     }
 
@@ -119,13 +140,16 @@ pub struct CustomerPrincipal {
 }
 
 impl CustomerPrincipal {
-    pub fn from_user_id(user_id: impl Into<String>) -> Self {
-        let user_id = user_id.into();
+    fn from_claims(user_id: String, tenant: Option<String>) -> Self {
+        let mut attrs = AttrMap::new();
+        if let Some(tenant) = tenant {
+            attrs.insert(forge_kernel::core::TENANT_ATTR, tenant);
+        }
         Self {
             identity: Identity {
                 user_id: Some(user_id.clone()),
                 entry: None,
-                attrs: AttrMap::new(),
+                attrs,
                 perm_version: 0,
             },
             user_id,
@@ -150,7 +174,7 @@ impl FromRequestParts<AssistantRuntimeSlot> for CustomerPrincipal {
             .map_err(|_| WebError::Unauthorized("invalid system clock".into()))?
             .as_secs();
         let claims = signer.verify(&token, now).map_err(WebError::Unauthorized)?;
-        Ok(CustomerPrincipal::from_user_id(claims.sub))
+        Ok(CustomerPrincipal::from_claims(claims.sub, claims.tenant))
     }
 }
 
@@ -380,9 +404,18 @@ pub async fn customer_assistant_escalate(
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
+    let tenant = principal
+        .identity
+        .attrs
+        .get(forge_kernel::core::TENANT_ATTR)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("default");
+    let session_prefix = format!("cust:{tenant}:{}", principal.user_id);
     let session_id = body
         .session_id
-        .unwrap_or_else(|| format!("cust:{}", principal.user_id));
+        .filter(|value| value.starts_with(&session_prefix))
+        .unwrap_or_else(|| session_prefix.clone());
     let row = customer.handoffs.escalate(
         session_id,
         principal.user_id.clone(),

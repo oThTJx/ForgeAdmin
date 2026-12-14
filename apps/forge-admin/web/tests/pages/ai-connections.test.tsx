@@ -259,8 +259,10 @@ describe("AI ConnectionsPage", () => {
       const spy = vi.spyOn(client, "invalidateQueries");
 
       await screen.findByText("OpenAI Prod");
-      fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
-      await screen.findByText(/Route admission policy/i);
+      fireEvent.click(
+        screen.getByRole("button", { name: /Credentials & limits/i }),
+      );
+      await screen.findByRole("button", { name: /Save policy/i });
 
       fireEvent.click(screen.getByRole("button", { name: /Save policy/i }));
       await waitFor(() =>
@@ -293,9 +295,9 @@ describe("AI ConnectionsPage", () => {
       const drawer = await screen.findByRole("dialog");
 
       expect(within(drawer).queryByLabelText(/^ID$/i)).toBeNull();
-      const presetInput = within(drawer).getByLabelText(/^Preset/i);
+      const presetInput = within(drawer).getByTestId("connection-preset");
       const selector = presetInput.closest(".ant-select") ?? presetInput;
-      fireEvent.mouseDown(selector);
+      fireEvent.mouseDown(selector.querySelector("input") ?? selector);
 
       const dropdown = await waitFor(() => {
         const element = document.querySelector(".ant-select-dropdown");

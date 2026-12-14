@@ -274,6 +274,7 @@ export type PageKind =
   | "unknown";
 
 export const pageKindByComponentKey: Record<string, PageKind> = {
+  "system.tenants": "crud",
   "system.users": "crud",
   "system.roles": "crud",
   "system.depts": "crud",
@@ -368,6 +369,8 @@ export function resourcePermissionPrefix(resourceName: string): string {
       return "task.schedule";
     case "jobs":
       return "task";
+    case "templates":
+      return "messaging.template";
     default:
       return resourceName;
   }

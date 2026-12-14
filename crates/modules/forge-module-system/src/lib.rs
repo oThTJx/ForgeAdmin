@@ -108,6 +108,10 @@ pub const MODULE_ID: &str = "forge.module.system";
 pub fn system_permission_codes() -> Vec<&'static str> {
     vec![
         "*",
+        "system.tenant.access",
+        "system.tenant.create",
+        "system.tenant.update",
+        "system.tenant.delete",
         "system.user.access",
         "system.user.create",
         "system.user.update",
@@ -180,6 +184,20 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 10,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:briefcase-line".into()),
+            ..MenuSeed::default()
+        },
+        MenuSeed {
+            id: "system.tenants".into(),
+            parent_id: Some("system".into()),
+            title: "租户管理".into(),
+            title_i18n: i18n_map("租户管理", "Tenants"),
+            path: Some("/system/tenants".into()),
+            component_key: Some("system.tenants".into()),
+            permission: Some("system.tenant.access".into()),
+            menu_type: "menu".into(),
+            sort: 10,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:building-line".into()),
             ..MenuSeed::default()
         },
         MenuSeed {
@@ -389,6 +407,27 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
 /// Published action codes without a page of their own, as
 /// `(parent node, permission, title zh, title en, sort)`.
 const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+    (
+        "system.tenants",
+        "system.tenant.create",
+        "新增租户",
+        "Create tenant",
+        1,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.update",
+        "编辑租户",
+        "Update tenant",
+        2,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.delete",
+        "删除租户",
+        "Delete tenant",
+        3,
+    ),
     (
         "system.users",
         "system.user.create",
@@ -604,6 +643,34 @@ fn system_crud(
 /// Audit metadata for routes that write system config directly (no AdminRuntime
 /// resource). Reads are authorized by the entity's own access permission.
 fn system_audit_resources() -> Vec<AdminResourceSpec> {
+    let tenants = system_crud(
+        "system.tenants",
+        "system.tenant.access",
+        "system.tenant.create",
+        "system.tenant.update",
+        "system.tenant.delete",
+    )
+    .field(AdminFieldSpec::text("id").required().read_only())
+    .field(AdminFieldSpec::text("name").required())
+    .field(AdminFieldSpec::text("status"))
+    .field(AdminFieldSpec::text("description"))
+    .field(AdminFieldSpec::int("created_at").read_only())
+    .field(AdminFieldSpec::int("updated_at").read_only())
+    .field(AdminFieldSpec::int("user_count").read_only())
+    .field(AdminFieldSpec::int("dept_count").read_only());
+    let mut tenants = tenants;
+    tenants.views = system_views(
+        &[
+            "id",
+            "name",
+            "status",
+            "description",
+            "user_count",
+            "dept_count",
+        ],
+        &["name", "status", "description"],
+    );
+
     let users = system_crud(
         "system.users",
         "system.user.access",
@@ -613,6 +680,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     )
     .field(AdminFieldSpec::text("id").required().read_only())
     .field(AdminFieldSpec::text("username").required())
+    .field(AdminFieldSpec::text("tenant").read_only())
     .field(AdminFieldSpec::text("status"))
     .field(AdminFieldSpec::json("permissions"))
     .field(AdminFieldSpec::int("perm_version").read_only())
@@ -637,7 +705,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     });
     let mut users = users;
     users.views = system_views(
-        &["id", "username", "status", "dept_id", "locale"],
+        &["id", "username", "tenant", "status", "dept_id", "locale"],
         &[
             "username",
             "status",
@@ -763,6 +831,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::text("name").required())
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("status"))
+    .field(AdminFieldSpec::text("tenant_id").read_only())
     .relation(RelationSpec::belongs_to("parent_id", "system.depts", "id"))
     .relation(RelationSpec::has_many(
         "users",
@@ -772,8 +841,8 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     ));
     let mut depts = depts;
     depts.views = system_views(
-        &["id", "parent_id", "name", "sort", "status"],
-        &["parent_id", "name", "sort", "status"],
+        &["id", "parent_id", "name", "tenant_id", "sort", "status"],
+        &["parent_id", "name", "tenant_id", "sort", "status"],
     );
 
     let dict_types = AdminResourceSpec::new("system.dict_types", "system.dict.access")
@@ -910,8 +979,8 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.edit.enabled = false;
 
     vec![
-        users, roles, menus, depts, dict_types, dict_items, params, sessions, login_logs, audit,
-        monitor,
+        tenants, users, roles, menus, depts, dict_types, dict_items, params, sessions, login_logs,
+        audit, monitor,
     ]
 }
 

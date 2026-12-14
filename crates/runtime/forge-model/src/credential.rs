@@ -183,10 +183,16 @@ impl CredentialPool {
             }
         }
         if let Some(code) = runtime.and_then(|s| s.last_error_code.clone()) {
-            if runtime
-                .and_then(|s| s.cooldown_until_unix_ms)
-                .is_some_and(|u| u > now_unix_ms)
-            {
+            // Only credential-scoped failures make a key unhealthy; a rejected
+            // request or model capability error says nothing about the secret.
+            if matches!(
+                code.as_str(),
+                "AI_PROVIDER_AUTH"
+                    | "AI_CREDENTIAL_MISSING"
+                    | "AI_RATE_LIMITED"
+                    | "AI_QUOTA_EXHAUSTED"
+                    | "AI_ALL_CREDENTIALS_COOLING"
+            ) {
                 return Some(CredentialHealth::Failed { code });
             }
         }

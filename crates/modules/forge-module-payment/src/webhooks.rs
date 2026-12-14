@@ -6,8 +6,9 @@ use crate::PaymentRuntime;
 use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentAttemptStatus, PaymentError, PaymentNotificationId, PaymentNotificationStatus,
-    PaymentRefundStatus, RawNotification, VerifiedNotification,
+    CreateRefundInput, PaymentAttemptStatus, PaymentError, PaymentNotificationId,
+    PaymentNotificationStatus, PaymentOperatorService, PaymentRefundStatus, RawNotification,
+    VerifiedNotification,
 };
 use forge_web_axum::{record_domain_failure, DOMAIN_WEBHOOK};
 use serde_json::json;
@@ -22,6 +23,7 @@ pub struct PaymentWebhookService {
     ids: Arc<dyn PaymentIdGenerator>,
     rate_limiter: Option<Arc<dyn PaymentRateLimiter>>,
     rate_limits: PaymentRateLimits,
+    operator: Option<Arc<dyn PaymentOperatorService>>,
 }
 
 impl PaymentWebhookService {
@@ -38,7 +40,13 @@ impl PaymentWebhookService {
             ids,
             rate_limiter: None,
             rate_limits: PaymentRateLimits::default(),
+            operator: None,
         }
+    }
+
+    pub fn with_operator(mut self, operator: Arc<dyn PaymentOperatorService>) -> Self {
+        self.operator = Some(operator);
+        self
     }
 
     pub fn with_rate_limiter(mut self, limiter: Arc<dyn PaymentRateLimiter>) -> Self {
@@ -241,6 +249,84 @@ impl PaymentWebhookService {
                 return Ok(());
             }
             PaymentAttemptStatus::Expired => {
+                if let Some(operator) = self.operator.as_ref() {
+                    if verified.amount_minor != attempt.amount_minor
+                        || verified.currency != attempt.currency
+                    {
+                        self.record_notification(
+                            &binding,
+                            Some(&attempt),
+                            &verified,
+                            PaymentNotificationStatus::Rejected,
+                            &payload_sha256,
+                            Some("PAYMENT_LATE_AMOUNT_MISMATCH"),
+                            Some("late capture amount or currency mismatch"),
+                            None,
+                        )
+                        .await?;
+                        forge_web_axum::record_domain_event(
+                            "payment_callback",
+                            "late_amount_mismatch",
+                        );
+                        return Err(PaymentError::AmountMismatch(
+                            "late capture amount or currency mismatch".into(),
+                        ));
+                    }
+                    let outcome = operator
+                        .refund_late_capture(
+                            &binding.tenant_id,
+                            CreateRefundInput {
+                                attempt_id: attempt.id.clone(),
+                                amount_minor: verified.amount_minor,
+                                idempotency_key: format!("late-capture:{}", attempt.id.as_str()),
+                                reason: Some("late capture after attempt expiry".into()),
+                            },
+                        )
+                        .await;
+                    match outcome {
+                        Ok(result) => {
+                            self.record_notification(
+                                &binding,
+                                Some(&attempt),
+                                &verified,
+                                PaymentNotificationStatus::Applied,
+                                &payload_sha256,
+                                Some("PAYMENT_LATE_CAPTURE_REFUND"),
+                                Some("late capture refund scheduled"),
+                                None,
+                            )
+                            .await?;
+                            forge_web_axum::record_domain_event(
+                                "payment_callback",
+                                "late_captured_refund",
+                            );
+                            tracing::warn!(
+                                attempt = attempt.id.as_str(),
+                                refund = result.refund.id.as_str(),
+                                "late payment capture refunded"
+                            );
+                            return Ok(());
+                        }
+                        Err(error) => {
+                            self.record_notification(
+                                &binding,
+                                Some(&attempt),
+                                &verified,
+                                PaymentNotificationStatus::Rejected,
+                                &payload_sha256,
+                                Some("PAYMENT_LATE_CAPTURE_FAILED"),
+                                Some(&error.to_string()),
+                                None,
+                            )
+                            .await?;
+                            forge_web_axum::record_domain_event(
+                                "payment_callback",
+                                "late_refund_failed",
+                            );
+                            return Err(error);
+                        }
+                    }
+                }
                 self.record_notification(
                     &binding,
                     Some(&attempt),

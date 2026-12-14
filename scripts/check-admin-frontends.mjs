@@ -43,6 +43,7 @@ const RESOURCE_COMPONENT_MAP = {
   orders: "biz.orders",
   products: "biz.crm.products",
   "mall.order": "biz.mall",
+  "cms.content": "content.cms",
   "distribution.plan": "biz.distribution",
   "affiliate.settlement": "biz.affiliate",
   "storage.files": "ops.files",
@@ -56,6 +57,7 @@ const RESOURCE_COMPONENT_MAP = {
   "system.params": "system.params",
   "system.roles": "system.roles",
   "system.sessions": "monitor.sessions",
+  "system.tenants": "system.tenants",
   "system.users": "system.users",
   "task.jobs": "ops.jobs",
   "task.schedules": "ops.jobs",
@@ -69,7 +71,7 @@ const RESOURCE_COMPONENT_MAP = {
   ai_prompt: "system.infra.ai.prompts",
   ai_invocation: "system.infra.ai.invocations",
   ai_usage: "system.infra.ai.usage",
-  ai_budget_policy: "system.infra.ai.routes", // edited on Routes page
+  ai_budget_policy: "system.infra.ai.budgets",
   ai_rate_limit_policy: "system.infra.ai.routes",
 };
 
@@ -84,6 +86,7 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-payment/src/lib.rs",
   "crates/modules/forge-module-distribution/src/lib.rs",
   "crates/modules/forge-module-mall/src/lib.rs",
+  "crates/modules/forge-module-cms/src/lib.rs",
   "crates/modules/forge-module-affiliate/src/lib.rs",
   "crates/modules/forge-module-case-analysis/src/lib.rs",
   "crates/modules/forge-module-member/src/lib.rs",
@@ -109,6 +112,7 @@ const SHELL_ONLY_KEYS = new Set([
 const PAGE_OPENAPI_PREFIXES = {
   dashboard: ["/admin/dashboard"],
   profile: ["/auth/mfa/status", "/admin/security/status"],
+  "system.tenants": ["/admin/tenants"],
   "system.users": ["/admin/users"],
   "system.roles": ["/admin/roles"],
   "system.menus": ["/admin/menus"],
@@ -141,13 +145,15 @@ const PAGE_OPENAPI_PREFIXES = {
   "biz.crm.opportunities": ["/admin/opportunities"],
   "biz.crm.activities": ["/admin/activities"],
   "biz.crm.products": ["/admin/products"],
-  "biz.mall": ["/admin/mall.order"],
-  "biz.distribution": ["/admin/distribution.plan"],
+  "biz.mall": ["/admin/mall"],
+  "content.cms": ["/admin/cms"],
+  "biz.distribution": ["/admin/distribution"],
   "biz.affiliate": ["/admin/affiliate.settlement"],
   "system.infra.ai.overview": ["/admin/ai/overview"],
   "system.infra.ai.connections": ["/admin/ai/connections"],
   "system.infra.ai.models": ["/admin/ai/models"],
   "system.infra.ai.routes": ["/admin/ai/routes"],
+  "system.infra.ai.budgets": ["/admin/ai/budget-policies"],
   "system.infra.ai.prompts": ["/admin/ai/prompts"],
   "system.infra.ai.invocations": ["/admin/ai/invocations"],
   "system.infra.ai.usage": ["/admin/ai/usage"],
@@ -505,6 +511,7 @@ function checkWeb(schema) {
   /** Feature-gated menus may be absent from the base registry (strip matrix). */
   const FEATURE_GATED_KEYS = new Set([
     "biz.mall",
+    "content.cms",
     "biz.distribution",
     "biz.affiliate",
     "biz.distribution.commission",
@@ -692,6 +699,7 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
 
   const FEATURE_GATED_KEYS = new Set([
     "biz.mall",
+    "content.cms",
     "biz.distribution",
     "biz.affiliate",
     "biz.distribution.commission",
