@@ -1,224 +1,162 @@
-# 产品壳与可嵌入管理面（SharedAdminSurface）
+# 产品壳装配（ProductShellSurface）
 
-**Status:** Draft for review  
+**Status:** Draft for review（经最佳实践审查修订）  
 **Date:** 2026-12-15  
-**Owner:** Composition / Admin runtime / system + product modules  
-**Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md) §4（应用导航与路由门闩）；  
-[platform-admin console nav](./2026-12-15-platform-admin-console-nav-design.md)（超管控制台例外保留）  
-**Depends on:** ADR-021，平铺菜单，`ApplicationSurface`，`resolve_menu_app_key`，Hosted（分销等）  
-**Non-goals:** 应用管理里可视化勾选菜单；通用「跨应用菜单整树投影」；点击静默切 `app_key`；每应用独立账号库（远期可选）；把 Hosted 插件改造成第二套 App。
+**Owner:** Composition / Admin runtime  
+**Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md) §4；  
+[platform-admin console nav](./2026-12-15-platform-admin-console-nav-design.md)  
+**Depends on:** ADR-021，平铺菜单，`ApplicationSurface`，`resolve_menu_app_key`，Hosted  
+**Renames:** 原工作名 `SharedAdminSurface` → 类型正式名 **`ProductShellSurface`**（一种机制；提供方可以是 platform 或任一 App 模块）。保留文件/历史链接可用旧名作别名一个发布周期。
+
+**Non-goals:** 应用管理可配置勾选；任意整树互挂；静默切 `app_key`；W0 合并 Hosted 与 shell 为单一拓扑（记为后续）；每应用独立账号库。
+
+## 0. 审查结论（为何改）
+
+| 问题 | 裁决 |
+|---|---|
+| 「平台菜单进应用」vs「应用菜单进应用」 | **同一机制**；禁止在设计里装成两套路 |
+| 手写 `menu_ids` + `route_prefixes` 双清单 | **懒**；前缀须从路由/资源贡献 **推导或单点登记**，组装时校验覆盖，禁止长期漂移 |
+| 投影时把 `system` 目录原样塞进商城侧栏 | **差 UX**；投影树在响应中挂到壳内 **合成目录**（不写 DB） |
+| mall 写死 includes 而 cms 可能未编译 | 用 **required / optional** includes，optional 仅在 surface 存在时生效 |
+| 嵌入后 mall 会话可打 cms/platform API | **有意放大能力面**；前缀必须最小 + 权限码仍拦；写入安全节 |
+| Hosted vs Surface | W0 并存；不在本迭代强行合一 |
 
 ## 1. 问题
 
-Forge 同时承担：
+需要同时支撑：
 
-1. **控制面**：部署/租户/模块治理（平台应用）。  
-2. **产品面**：可独立交付的业务后台（商城、内容平台、CRM…）。
+1. 控制面（平台）与多个产品壳（商城 / 内容 / CRM）。  
+2. 产品壳内嵌 **跨模块能力**（管人、字典、内容编辑…），且部分模块自身仍是独立产品。  
+3. 会话仍一绑一 `app_key`（超管控制台例外已另案）。
 
-真实交付里还有第三种常见组合：
+正确抽象是 **壳装配（shell composition）**，不是「跨应用抄菜单」。
 
-3. **套件内嵌域**：商城后台要用内容能力，同时内容又可作为独立「内容平台」产品售卖/启用。
+## 2. 原则
 
-现行「一会话一 `app_key` + 侧栏按主归属过滤 + 路由 `app_scope`」适合套件切换，但使产品壳缺共享运营能力；若用「把别的应用整棵菜单挂进来」补洞，会毁掉产品边界。
+1. **一种** `ProductShellSurface` + 产品 **required/optional includes**。  
+2. 菜单仍有唯一 primary 归属；壳只决定 **谁看见 / 谁可调用**。  
+3. 提供方显式切面；消费方显式 opt-in——禁止隐式并集。  
+4. Hosted = 无独立产品壳的插件；可独立成产品的域 = App +（可选）Surface。  
+5. 代码声明装配；应用管理只读。  
+6. 超管控制台正交保留。
 
-## 2. 产品原则（权威）
-
-1. **`App` = Product（产品壳）**；**`Platform` = Control plane（控制面）**。  
-2. 产品壳通过 **声明式 opt-in** 嵌入 **可嵌入管理面（Shell surface）**，在壳内自洽（含管人、含所需域能力）。  
-3. **同一业务模块可以有两面**：完整产品壳（自己的 `app_key`）+ 可被其他产品嵌入的 surface——**同一套领域代码与菜单种子主归属，不同的壳装配**。  
-4. **禁止**通用「任意应用菜单 → 另一应用侧栏」。跨产品整树协作：切产品、选择器、或显式 surface——不是互挂。  
-5. **Hosted**（如分销挂商城）仍表示「插件只能挂在宿主、无独立产品壳」；可独立成产品的域（CMS）用 **App + embeddable surface**，不要硬改成 Hosted。  
-6. 装配是 **代码/模块/Profile（启模块）声明**；应用管理页只读编目。  
-7. 超管控制台（全量侧栏 + scope 豁免）保留；与产品壳嵌入正交。
-
-## 3. 决策摘要
-
-一等类型 **`SharedAdminSurface`**（实现名保留；语义 = 可嵌入壳面，提供方不限于 system）：
-
-- **任何**已启用模块可贡献 surface 定义（system、cms、…）。  
-- **`ModuleKind::App` 产品**声明 `includes: surface id[]`。  
-- Boot：`ProductShellIndex`：侧栏 = 主属菜单 ∪ 投影菜单；`app_scope` = 本产品前缀 ∪ includes 的 `route_prefixes`。  
-- 菜单仍只有一个 **primary 归属**（owner → `resolve_menu_app_key`）；投影是显示/放行上下文。
-
-拒绝：菜单 `app_keys[]`、静默切应用、应用管理勾选、产品↔产品整树互挂。
-
-## 4. 模块双面（关键场景）
-
-```text
-                    ┌─────────────────────────────┐
-                    │  forge.module.cms           │
-                    │  领域：内容/Banner/文章…      │
-                    └────────────┬────────────────┘
-              ┌──────────────────┼──────────────────┐
-              ▼                                     ▼
-   ApplicationSurface                    SharedAdminSurface
-   app_key = forge.app.cms               id = content.editorial
-   完整内容平台壳                          menu_ids / route_prefixes
-   （独立登录选「内容」）                    供 mall 等产品 opt-in
-```
-
-| 用户场景 | 绑定 | 侧栏 |
-|---|---|---|
-| 只做内容平台 | `forge.app.cms` | CMS 主属全量菜单 |
-| 商城运营改 Banner/文章 | `forge.app.mall` | 商城菜单 ∪ `content.editorial` 投影 ∪ 平台共享面 |
-| 只要商城、未启 CMS 模块 | `forge.app.mall` | 不得出现 content surface（host 收集时 feature 门控；不得引用未贡献的 id） |
-
-分销等 **不能**独立成产品的能力：继续 `ModuleKind::Hosted` + hosts，菜单主属解析到宿主 `app_key`——与 surface 机制并存、勿混淆。
-
-## 5. SharedAdminSurface 形状
-
-类型在 `forge_admin_runtime`（与 `ApplicationSurface` 并列）：
+## 3. 类型
 
 ```rust
-pub struct SharedAdminSurface {
-    /// Stable id, e.g. `identity.staff`, `content.editorial`.
-    pub id: String,
+pub struct ProductShellSurface {
+    pub id: String,                    // identity.staff | content.editorial | …
     pub title: String,
     pub title_i18n: BTreeMap<String, String>,
-    /// Providing module id (documentation / validation), e.g. forge.module.cms.
-    pub provider_id: String,
-    /// Menu seed ids owned by the provider; projection does not rewrite owner_id.
-    pub menu_ids: Vec<String>,
-    /// Admin HTTP path prefixes allowed when a product shell opts in.
-    /// Longest-prefix match; minimal; never `/` or `/admin` alone.
+    pub provider_id: String,           // forge.module.*
+    pub menu_ids: Vec<String>,         // provider-owned seed ids (explicit subset)
+    /// If empty at definition site, host MUST fill by deriving from route/resource
+    /// metadata for menu_ids / provider; build fails if still empty.
     pub route_prefixes: Vec<String>,
+}
+
+pub struct ProductShellIncludes {
+    pub required: &'static [&'static str],
+    pub optional: &'static [&'static str],
 }
 ```
 
-约束：
+`ProductShellIndex::build`：
 
-1. `id` 全局唯一；重复 → fail closed。  
-2. `menu_ids` ⊆ 提供方贡献种子；未知 → fail closed。  
-3. `route_prefixes` 非空；非法前缀 → fail closed。  
-4. 不改变菜单 primary `app_key`。  
-5. 产品 `includes` 引用未收集到的 surface（模块未编译/未启用）→ fail closed；因此 **host 必须按 feature 组装 includes**，不可写死「mall 永远 includes content.editorial」而不管 cms 是否在二进制中。
+1. Index surfaces by id（重复失败）。  
+2. 校验 `menu_ids` ∈ known seeds；`route_prefixes` 合法且非空（推导后）。  
+3. 对每个产品：required 必须全部存在；optional 有则并入、无则跳过。  
+4. 产出 `projected_menu_ids`、`allowed_route_prefixes`。
 
-### 5.1 首期 surface 目录
+### 3.1 前缀单一来源（反懒）
 
-#### 控制面提供（system）
+定义 surface 时允许只写 `menu_ids`。Host 组装步骤：
 
-| id | 菜单（首期） | 路由前缀（锁定） |
+1. 对每个 `menu_id` 解析种子的 `path` / `component_key` 与模块 Admin 路由表、`AdminResourceSpec::admin_route_prefix()`。  
+2. 并入手写 API 前缀表（仅 system 身份/字典等与菜单 path 不一致的历史路由）——**一张** `shell_route_overrides: menu_id | surface_id → prefixes[]`，放在 system/cms 模块旁，禁止在 `route_mount` 里散落魔法字符串。  
+3. 合并进 `route_prefixes`；仍空则 fail closed。
+
+计划与实现不得长期维护「菜单一份、前缀一份互不校验」的双列表。
+
+### 3.2 侧栏合成目录（反懒 UX）
+
+投影进产品壳时：
+
+- **不要**把提供方的 `system` / 其它产品顶级 dir 原样露给商城用户当「系统管理」。  
+- `menus_tree` 对投影节点做 **响应期重挂**：置于壳合成 dir（例如 id `shell.embed.identity`，title「组织与权限」；`shell.embed.content` title「内容」），`parent_id` 仅存于树 DTO，不写 `forge_menus`。  
+- 合成 dir 的 sort 由壳约定（如 80+）。
+
+## 4. 首期目录
+
+| id | provider | menu_ids | 备注 |
+|---|---|---|---|
+| `identity.staff` | system | `system.users`, `system.roles`, `system.depts` | 同一身份平面；不是店员独立账号模型 |
+| `dict.shared` | system | `system.dicts` | |
+| `content.editorial` | cms | `content.cms` | CMS 双面：独立 App 全量主属；嵌入仅此入口（日后可再拆） |
+
+**Includes：**
+
+| 产品 | required | optional |
 |---|---|---|
-| `identity.staff` | `system.users`、`system.roles`、`system.depts`（+ 祖先 dir `system`） | `/admin/users`、`/admin/roles`、`/admin/depts`；及 CRUD `/admin/system.users`、`/admin/system.roles`、`/admin/system.depts`（若挂载） |
-| `dict.shared` | `system.dicts`（+ 祖先） | `/admin/dict-types`、`/admin/dict-items`；及 `/admin/system.dict_types`、`/admin/system.dict_items`（若挂载） |
+| mall | `identity.staff`, `dict.shared` | `content.editorial` |
+| cms | `identity.staff`, `dict.shared` | （无；内容靠主属） |
+| crm | `identity.staff`, `dict.shared` | （无） |
 
-不含：tenants、menus、apps、monitor、全站审计、个人中心（可后续另 surface）。
+## 5. 运行时
 
-#### 域嵌入提供（cms，模块启用时）
-
-| id | 菜单（首期） | 路由前缀（锁定） |
-|---|---|---|
-| `content.editorial` | `content.cms`（CMS 现有顶级内容管理入口；后续可拆分子页再收紧 menu_ids） | `/admin/cms/content`；及该资源 `admin_route_prefix()`（若与手写路由并存则一并列入） |
-
-CMS 作为 **独立产品** 时：不依赖 includes；绑定 `forge.app.cms` 即主属全量。  
-`content.editorial` 只服务「被其他产品嵌入」；勿把内容平台整棵控制面菜单塞进该 surface。
-
-### 5.2 首期产品 opt-in
-
-| 产品 | includes（host 按 feature 组装） |
-|---|---|
-| mall | `identity.staff`, `dict.shared`；**若** `module-cms` 启用则再加 `content.editorial` |
-| cms | `identity.staff`, `dict.shared`（自身内容靠主属，不必 include `content.editorial`） |
-| crm | `identity.staff`, `dict.shared` |
-
-平台应用不通过 includes 表达控制面。
-
-## 6. 产品 opt-in 与收集
-
-```rust
-// 每个 App 模块
-pub fn shared_admin_surfaces() -> &'static [&'static str] { /* … */ }
-
-// 提供方模块
-pub fn contributed_shared_admin_surfaces() -> Vec<SharedAdminSurface> { /* … */ }
-```
-
-Host（`shared_surfaces.rs`，对齐 `app_surfaces.rs`）：
-
-1. 收集所有已编译提供方的 surface 定义。  
-2. 收集已启用 App 的 includes；**按 feature 裁剪**（无 cms 则 mall 的 includes 不含 `content.editorial`）。  
-3. `ProductShellIndex::build`；未知 id / 校验失败 → boot fail closed。
-
-Profile 只决定模块是否启用，不散落勾选菜单。
-
-## 7. 运行时行为
-
-### 7.1 侧栏 `menus_tree`
+### 5.1 `menus_tree`
 
 ```text
-if is_platform_admin:
-  all menus ∩ RBAC   # existing console
+if platform_admin: all ∩ RBAC
 else:
-  bound = session.app_key
-  shell = ProductShellIndex[bound]
-  keep where resolve_menu_app_key(m) == bound
-        OR m.id ∈ with_ancestor_dirs(shell.projected_menu_ids)
-  → authorized_menu_tree
+  primary = filter_by_app(bound)
+  embedded = project(shell.projected_menu_ids) with synthetic dirs
+  tree = authorized(primary ∪ embedded)
 ```
 
-祖先策略：投影叶子时带上提供方目录祖先（不写回 DB）。
-
-### 7.2 路由 `app_scope`
+### 5.2 `app_scope`
 
 ```text
-if is_platform_admin: Allow
-else if unbound: SelectionRequired
-else if bound == route_app_key: Allow
-else if request_path matches ProductShellIndex[bound].allowed_prefixes: Allow
-else: Denied
+platform_admin → Allow
+unbound → SelectionRequired
+bound == route_owner_app → Allow
+path ∈ shell.allowed_prefixes → Allow
+else Denied
 ```
 
-`route_app_key` 仍由贡献方 owner 推导（cms 路由 → `forge.app.cms`；system → platform）。  
-嵌入靠前缀白名单，**不**伪造 owner。  
+W0：把今日未入表的 `/admin/users|roles|depts|dict-*` **登记为 platform 前缀**，再靠壳放行（堵未授权作用域漏洞）。`/admin/cms/content` 登记为 `forge.app.cms`。
 
-手写身份路由今日可能未进 scope 表：W0 **先登记为 platform 前缀再按壳放行**（堵「未绑平台也能打 /admin/users」的漏洞）。CMS 手写前缀登记为 `forge.app.cms`，mall 壳用 allowlist 放行。
+### 5.3 安全
 
-### 7.3 写路径 / 授权
+- 嵌入 = 扩大该产品会话的可达路由集合；只扩 surface 声明的最小前缀。  
+- 权限码不变；无码 403。  
+- opt-in 不自动授予其它 `app_key`。  
+- 审查回归：未 includes 的前缀必须 deny。
 
-- `validate_menu_app_domain` 不变。  
-- 嵌入页仍用原权限码（`system.user.*`、`cms.*`）；无码则双拒。  
-- opt-in **不**自动授予其他 `app_key`。
+## 6. Hosted
 
-## 8. 与 Hosted / 超管
+分销等保持 Hosted。W0 **不**把 Hosted 菜单改走 Surface。后续若统一「凡嵌入皆 Surface」，另开 ADR，不在本计划偷做。
 
-| 机制 | 何时用 |
-|---|---|
-| Hosted | 无独立产品壳（分销） |
-| App + surface | 可独立也可嵌入（CMS） |
-| Platform surface | 控制面能力嵌进产品（管人/字典） |
-| 超管控制台 | 运维看全集；不走 includes |
+## 7. 测试
 
-绑 mall 且 includes content：侧栏有内容入口，**会话仍是 mall**；不必切到内容平台。  
-用户若要「纯内容平台」工作台：授予并绑定 `forge.app.cms`。
+1. build：缺 required / 坏前缀 / 重复 id 失败；optional 缺失不失败。  
+2. 推导后 prefixes 覆盖 users 与 cms content。  
+3. 绑 mall：树含合成「组织与权限」下的 users；**不**出现平台「身份与权限」原 dir 文案作为顶级（合成 title）。  
+4. 绑 mall + cms：含合成「内容」→ `content.cms`；`/admin/cms/content` allow。  
+5. 无 cms：mall 无 content 投影。  
+6. 绑 cms：主属内容菜单在；不依赖 mall includes。  
+7. 超管 / platform 不回归。
 
-## 9. 文档
-
-1. ADR-030 §4：Product shell、SharedAdminSurface、双面 App、与 Hosted 分界。  
-2. UPGRADING：无 DB 迁移；产品壳侧栏变长；身份 API 纳入 scope 后须壳放行。  
-3. 应用管理文案：产品与宿主编目（只读）。  
-4. 拒绝登记：通用跨应用整树投影。
-
-## 10. 测试
-
-1. Boot：未知 surface / 坏前缀 / 重复 id → fail。  
-2. 无 cms feature：mall index **不含** `content.editorial`；有 cms：含，且 `menus_tree`（绑 mall）含 `content.cms`。  
-3. 绑 mall：含 `system.users`，不含 `system.tenants`；`/admin/users` 非 scope deny；无权限码仍 403。  
-4. 绑 mall：`/admin/cms/content` 在 includes 时放行；未 includes 时 deny。  
-5. 绑 `forge.app.cms`：主属 CMS 菜单完整；不依赖 mall。  
-6. 超管 / 绑 platform：既有行为不回归。
-
-## 11. 分期
+## 8. 分期
 
 | 期 | 内容 |
 |---|---|
-| W0 | 类型 + `ProductShellIndex` + menus/`app_scope` + system `identity.staff`/`dict.shared` + cms `content.editorial` + mall/cms/crm opt-in（feature 门控） |
+| W0 | 类型改名、Index、前缀推导+overrides、合成 dir 投影、scope、system+cms surfaces、includes |
 | W1 | ADR/UPGRADING/文案；菜单管理只读「嵌入于」可选 |
-| W2+ | 更细 content 子面、`settings.tenant` 等；**不做**整树互挂 |
+| 后续 | 更细 surface；评估 Hosted 与 Surface 合一 |
 
-## 12. 决策记录
+## 9. 决策记录
 
-- 不采用通用跨应用菜单显示。  
-- 不采用应用管理可配置引入。  
-- 不采用静默切应用。  
-- 商城⊃内容：用 **CMS 双面（独立 App + embeddable surface）**，不用 Hosted 冒充、不用整树投影。  
-- 采用 **SharedAdminSurface + 产品壳 opt-in + 路由前缀白名单**；可重构 ADR 与组装。
+- 机制一种；平台/应用提供方无别。  
+- 不整树互挂；要显式 surface。  
+- 不懒：前缀可追溯、侧栏合成目录、optional includes。  
+- 管人 = 嵌入同一身份平面 UI；店员独立模型另案。
