@@ -1,6 +1,7 @@
 # 超管运维控制台导航设计
 
-**Status:** Draft for review  
+**Status:** Approved  
+
 **Date:** 2026-12-15  
 **Owner:** Admin runtime / system authz  
 **Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md) §4（应用作用域对超管的适用边界）  
@@ -66,7 +67,7 @@ if is_platform_admin(user):
 
 MFA 完成后的 `bind_app_after_mfa` 走同一函数，自动获得默认平台绑定。
 
-前端：`app_selection_required == false` 时即使 `applications.length > 1` 也**不得**再强制跳转 `/select-app`（修正当前 `auth-provider` 里 `applications.length > 1` 的过宽条件）；超管直接进平台 `home_path`。
+前端：`app_selection_required == false` 时即使 `applications.length > 1` 也**不得**再强制跳转 `/select-app`（修正当前 `auth-provider` 里 `applications.length > 1` 的过宽条件）。落地路径必须按登录响应的绑定 `app_key` 在 `applications` 里解析 `home_path`，**禁止**用 `applications[0]`（catalog 按 `sort` 排序，平台应用常排在业务应用之后，取首项会误进商城等）。
 
 ### 4.2 菜单树（`menus_tree`）
 

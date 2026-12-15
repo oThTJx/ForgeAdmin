@@ -398,8 +398,10 @@ git commit -m "fix(admin): waive app_scope for platform administrators"
 - Modify: `docs/superpowers/specs/2026-12-15-platform-admin-console-nav-design.md` (Status → Approved)
 
 **Interfaces:**
-- Consumes: login response `{ app_selection_required?: boolean; applications?: { home_path?: string }[] }`
-- Produces: `shouldSelectApp(res): boolean`, `postLoginPath(res): string`
+- Consumes: login response `{ app_key?: string | null; app_selection_required?: boolean; applications?: { app_key: string; home_path?: string }[] }`
+- Produces: `shouldSelectApp(res): boolean`, `postLoginPath(res): string` (home from **bound** `app_key`, never `applications[0]` alone)
+
+**Review fix:** Platform `ApplicationSurface.sort` is typically higher than business apps, so catalog order puts mall first. Using `applications[0].home_path` would send platform admins to `/biz/mall`.
 
 - [ ] **Step 1: Write failing vitest**
 
@@ -410,23 +412,27 @@ import { describe, expect, it } from "vitest";
 import { postLoginPath, shouldSelectApp } from "@/core/auth/post-login-nav";
 
 describe("post-login-nav", () => {
+  const manyApps = [
+    { app_key: "forge.app.mall", home_path: "/biz/mall" },
+    { app_key: "forge.app.platform", home_path: "/dashboard" },
+  ];
+
   it("does not force picker when selection is not required even with many apps", () => {
     expect(
       shouldSelectApp({
         app_selection_required: false,
-        applications: [
-          { app_key: "forge.app.platform", home_path: "/dashboard" },
-          { app_key: "forge.app.mall", home_path: "/biz/mall" },
-        ],
+        app_key: "forge.app.platform",
+        applications: manyApps,
       }),
     ).toBe(false);
+  });
+
+  it("lands on the bound app home_path, not applications[0]", () => {
     expect(
       postLoginPath({
         app_selection_required: false,
-        applications: [
-          { app_key: "forge.app.platform", home_path: "/dashboard" },
-          { app_key: "forge.app.mall", home_path: "/biz/mall" },
-        ],
+        app_key: "forge.app.platform",
+        applications: manyApps,
       }),
     ).toBe("/dashboard");
   });
@@ -435,10 +441,7 @@ describe("post-login-nav", () => {
     expect(
       shouldSelectApp({
         app_selection_required: true,
-        applications: [
-          { app_key: "forge.app.platform", home_path: "/dashboard" },
-          { app_key: "forge.app.mall", home_path: "/biz/mall" },
-        ],
+        applications: manyApps,
       }),
     ).toBe(true);
   });
@@ -456,6 +459,7 @@ Run: `pnpm --filter forge-admin-web exec vitest run tests/auth/post-login-nav.te
 ```ts
 export type PostLoginApp = { app_key?: string; home_path?: string | null };
 export type PostLoginNavInput = {
+  app_key?: string | null;
   app_selection_required?: boolean;
   applications?: PostLoginApp[];
 };
@@ -466,19 +470,21 @@ export function shouldSelectApp(res: PostLoginNavInput): boolean {
 
 export function postLoginPath(res: PostLoginNavInput): string {
   const apps = res.applications ?? [];
-  return apps[0]?.home_path || "/dashboard";
+  const bound = res.app_key
+    ? apps.find((app) => app.app_key === res.app_key)
+    : undefined;
+  return bound?.home_path || apps[0]?.home_path || "/dashboard";
 }
 ```
 
 In `auth-provider.tsx` login success path:
 
 ```ts
-const applications = res.applications ?? [];
 if (shouldSelectApp(res)) {
   navigate("/select-app", { replace: true });
   return;
 }
-navigate(postLoginPath({ ...res, applications }), { replace: true });
+navigate(postLoginPath(res), { replace: true });
 ```
 
 Remove the `applications.length > 1` condition entirely.
@@ -540,3 +546,13 @@ git commit -m "fix(admin-web): stop forcing app picker when selection not requir
 - No TBD/TODO left in steps.
 - `PLATFORM_APP_KEY` / `is_platform_admin` naming matches code.
 - Frontend uses only `app_selection_required === true` (not truthy on missing).
+- Frontend resolves home via bound `app_key` (review fix; not `applications[0]`).
+- `forge-admin-server` exposes `src/lib.rs` (`pub mod wiring`), so `--lib` unit tests for `app_scope_allows` are valid.
+
+## Plan review (pre-execution)
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| `postLoginPath` / auth-provider used `applications[0]` | Critical | Resolve by login `app_key` (patched above) |
+| Host bin-only assumption | Low | Incorrect — `lib.rs` exists; Task 3 `--lib` OK |
+| MFA login UI | Info | Completes via same auth-provider login handler / session stamp; no second `length > 1` path found |
