@@ -36,14 +36,18 @@ fn user_with_tenant(perms: &[&str], tenant: Option<&str>) -> CurrentUser {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        },
+        
+            is_platform_admin: false,},
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs,
             perm_version: 1,
         },
-    }
+    
+        tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+        }
 }
 
 fn auth_session(user: &CurrentUser) -> AuthSession {
@@ -56,6 +60,9 @@ fn auth_session(user: &CurrentUser) -> AuthSession {
             entry_id: None,
             created_at_unix: 0,
             expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
         },
         user: user.user.clone(),
         identity: user.identity.clone(),

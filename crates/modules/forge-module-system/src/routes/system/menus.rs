@@ -1,5 +1,8 @@
 use super::*;
 
+use crate::app_catalog::filter_menus_by_app;
+use crate::tenant::TenantAccess;
+
 pub(crate) async fn list_permission_codes(
     user: CurrentUser,
     State(codes): State<SharedPermissionCodes>,
@@ -19,30 +22,113 @@ pub(crate) async fn list_menus_admin(
     Ok(Json(json!({ "data": menus, "total": total })))
 }
 
+/// Menu forest visible to the actor.
+///
+/// Menu **definitions** stay global; visibility is
+/// `definitions ∩ bound application subtree ∩ bound membership's role menu_ids`
+/// (ADR-030 §4, ADR-031 §4.2). An unbound session fails closed; a super
+/// administrator may request another **granted** application explicitly.
 pub(crate) async fn menus_tree(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(scope): State<SharedTenantScope>,
+    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
+    State(app_policy): State<crate::app_catalog::SharedAppAccessPolicy>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
-    let extra = catalog
-        .get_user_extra(user.user.id.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    let roles = catalog.list_roles().await.map_err(WebError::Internal)?;
-    let granted: BTreeSet<String> = roles
-        .iter()
-        .filter(|role| role.status == RoleStatus::Active)
-        .filter(|role| extra.role_ids.iter().any(|id| id == &role.id))
-        .flat_map(|role| role.menu_ids.iter().cloned())
-        .collect();
-    // A builtin role means "every node" — but only for the accounts holding it.
-    let wildcard = roles.iter().any(|role| {
-        role.status == RoleStatus::Active
-            && role.builtin
-            && extra.role_ids.iter().any(|id| id == &role.id)
-    }) || permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
-    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let access = actor_access(&user, &scope)?;
+    // Global (unscoped platform operator) sees every definition; a tenant context
+    // resolves against that tenant's membership only.
+    let (granted, wildcard) = match access_filter(access.as_ref()) {
+        Some(tenant) => {
+            let membership = catalog
+                .get_membership(user.user.id.clone(), tenant.to_string())
+                .await
+                .map_err(WebError::Internal)?;
+            let role_ids: BTreeSet<String> = membership
+                .filter(|row| row.status == crate::catalog::MembershipStatus::Active)
+                .map(|row| row.role_ids.into_iter().collect())
+                .unwrap_or_default();
+            let roles = catalog
+                .list_roles(tenant.to_string())
+                .await
+                .map_err(WebError::Internal)?;
+            let held = |role: &&RoleRecord| {
+                role.status == RoleStatus::Active && role_ids.contains(&role.id)
+            };
+            let granted: BTreeSet<String> = roles
+                .iter()
+                .filter(held)
+                .flat_map(|role| role.menu_ids.iter().cloned())
+                .collect();
+            // A builtin role means "every node" — but only inside its tenant and
+            // only for the accounts holding it.
+            let wildcard = crate::tenant::is_platform_admin_actor(&user)
+                || roles.iter().filter(held).any(|role| role.builtin);
+            (granted, wildcard)
+        }
+        None => (BTreeSet::new(), crate::tenant::is_platform_admin_actor(&user)),
+    };
+    let app_key = resolve_menu_app(
+        &user,
+        &app_catalog,
+        app_policy.as_ref(),
+        access.as_ref(),
+        params.get("app").map(String::as_str),
+    )
+    .await?;
+    let all = filter_menus_by_app(
+        catalog.list_menus().await.map_err(WebError::Internal)?,
+        &app_key,
+    );
     let tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
-    Ok(Json(json!({ "data": tree })))
+    Ok(Json(json!({ "data": tree, "app_key": app_key })))
+}
+
+/// Application whose subtree the menu query returns.
+///
+/// Unbound sessions fail closed (`app_selection_required`). An explicit
+/// `?app=<key>` is honoured only when granted for the effective tenant and the
+/// deployment allows multiple applications (a super administrator may target
+/// another granted application, but never silently crosses scope).
+async fn resolve_menu_app(
+    user: &CurrentUser,
+    app_catalog: &crate::app_catalog::AppCatalog,
+    app_policy: &dyn crate::app_catalog::AppAccessPolicy,
+    access: Option<&TenantAccess>,
+    requested: Option<&str>,
+) -> Result<String, WebError> {
+    let bound = match (user.app_key.as_deref(), requested.map(str::trim).filter(|s| !s.is_empty())) {
+        (None, _) => {
+            return Err(WebError::Forbidden(
+                crate::routes::apps::APP_SELECTION_REQUIRED.into(),
+            ))
+        }
+        (Some(bound), None) => bound.to_string(),
+        (Some(bound), Some(requested)) if requested == bound => bound.to_string(),
+        (Some(_), Some(requested)) => {
+            if !app_catalog.contains(requested) {
+                return Err(WebError::BadRequest("invalid_app".into()));
+            }
+            let tenant = access_filter(access).map(str::to_string);
+            let multi_app = app_policy
+                .multi_app_enabled(tenant.as_deref())
+                .await
+                .map_err(WebError::Internal)?;
+            if !multi_app {
+                return Err(WebError::Forbidden(
+                    crate::routes::apps::APP_SCOPE_DENIED.into(),
+                ));
+            }
+            if !crate::tenant::is_platform_admin_actor(user) {
+                return Err(WebError::Forbidden(
+                    crate::routes::apps::APP_SCOPE_DENIED.into(),
+                ));
+            }
+            requested.to_string()
+        }
+    };
+    Ok(bound)
 }
 
 pub(crate) async fn permission_tree(
@@ -153,16 +239,21 @@ pub(crate) async fn delete_menu(
     };
     validate_menu_delete(&before, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     // Capture carriers first: the delete strips the node from their `menu_ids`.
-    let carriers = catalog
-        .roles_for_menu(id.clone())
+    // Menu definitions are global, so carriers can live in any tenant.
+    let carriers: Vec<(String, String)> = catalog
+        .list_all_roles()
         .await
-        .map_err(WebError::Internal)?;
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .filter(|role| role.menu_ids.iter().any(|menu_id| menu_id == &id))
+        .map(|role| (role.tenant_id, role.id))
+        .collect();
     catalog
         .delete_menu(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    for role_id in &carriers {
-        resync_role_holders(&*catalog, &*users, &*inv, role_id)
+    for (tenant_id, role_id) in &carriers {
+        resync_role_holders(&*catalog, &*users, &*inv, tenant_id, role_id)
             .await
             .map_err(WebError::Internal)?;
     }

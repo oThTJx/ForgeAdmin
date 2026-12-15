@@ -351,6 +351,21 @@ impl AftersaleStore for PgCommerceStore {
                 decision.note.as_deref(),
             )
             .await?;
+            let tenant = crate::outbox::tenant_scope(order.tenant_id.as_deref())?;
+            let payload = forge_module_mall_api::OrderRefundedV1::new(
+                order.id.clone(),
+                order.buyer_id.clone(),
+                refund.amount_cents,
+                refund.currency.clone(),
+            );
+            let event = forge_contracts::events::EventEnvelope::new(
+                tenant,
+                forge_module_mall_api::EVENT_ORDER_REFUNDED_V1,
+                serde_json::to_value(payload)
+                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+            )
+            .version(1);
+            crate::outbox::append_event(&mut tx, &event).await?;
         } else {
             insert_event(
                 &mut tx,

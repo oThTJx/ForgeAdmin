@@ -230,11 +230,11 @@ credentials are configured.
 |----------|---------|-------|
 | `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers; `deploy/nginx-spa.conf` does so |
 | `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
-| `FORGE_TENANT_MODE` | `off` | `off` or `required`; required adds tenant row constraints from identity attrs |
-| `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.` + exact `ai_*` resource ids) | Exact ids or trailing-`.` prefixes allowed without `tenant_id` when mode is `required` (boot warns). AI uses handler-owned isolation. |
+| `FORGE_TENANT_MODE` | `single` | `single` pins the reserved `default` tenant; `multi` resolves a session/principal tenant and fails closed when missing. Legacy `off\|required` is rejected at boot (ADR-031). |
+| `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.` + exact `ai_*` resource ids) | Exact ids or trailing-`.` prefixes excused from the `tenant_id` AdminResource preflight (boot warns). This never disables RLS or handler scope. |
 | `FORGE_MEMBER_TENANT` | `default` | Default C-end tenant for registration / email-mobile / WeChat lookup when no request header overrides |
 | `FORGE_MEMBER_TENANT_HEADER` | unset | Optional request header name (e.g. `x-forge-tenant`) for per-request C-end tenant override |
-| `FORGE_MEMBER_TENANT_HEADER_REQUIRED` | `0` | When header mode is on: require the header (`1`), or auto-required when `FORGE_TENANT_MODE=required` |
+| `FORGE_MEMBER_TENANT_HEADER_REQUIRED` | `0` | When header mode is on: require the header (`1`), or auto-required when `FORGE_TENANT_MODE=multi` |
 | `FORGE_MEMBER_TENANT_ALLOW` | empty | Optional comma-separated allowlist for resolved C-end tenants (empty = any) |
 | `FORGE_MALL_MODE` | `single` | `single` sells only the default merchant; `multi` enables merchant management and per-merchant order splitting/settlement |
 | `FORGE_MALL_DEFAULT_MERCHANT` | `default` | Merchant id seeded and enforced by single-merchant mode |

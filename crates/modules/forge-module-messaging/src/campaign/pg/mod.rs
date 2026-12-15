@@ -32,7 +32,7 @@
         format!("db: {e}")
     }
 
-    const CAMP_SELECT: &str = "SELECT id, title, body, level, link, audience_kind, audience_json,
+    const CAMP_SELECT: &str = "SELECT id, tenant_id, title, body, level, link, audience_kind, audience_json,
                             channels_json, status, created_by, created_at, sent_at,
                             recipient_kind, idempotency_key, category, locale, fanout_cursor,
                             snapshot_frozen, fanout_attempts, fanout_updated_at,
@@ -42,6 +42,7 @@
     #[derive(sqlx::FromRow)]
     struct CampRow {
         id: String,
+        tenant_id: String,
         title: String,
         body: String,
         level: String,
@@ -68,6 +69,7 @@
     fn map_camp_row(r: CampRow) -> CampaignRecord {
         CampaignRecord {
             id: r.id,
+            tenant_id: r.tenant_id,
             title: r.title,
             body: r.body,
             level: r.level,
@@ -92,7 +94,7 @@
         }
     }
 
-    const DEL_SELECT: &str = "SELECT id, campaign_id, notification_id, user_id, recipient_kind,
+    const DEL_SELECT: &str = "SELECT id, tenant_id, campaign_id, notification_id, user_id, recipient_kind,
                             channel, address, status, error, attempts, updated_at, title, body,
                             payload_json, provider, provider_message_id, error_class,
                             next_attempt_at, lease_until
@@ -101,6 +103,7 @@
     #[derive(sqlx::FromRow)]
     struct DelRow {
         id: String,
+        tenant_id: String,
         campaign_id: Option<String>,
         notification_id: Option<String>,
         user_id: String,
@@ -124,6 +127,7 @@
     fn map_del_row(r: DelRow) -> DeliveryRecord {
         DeliveryRecord {
             id: r.id,
+            tenant_id: r.tenant_id,
             campaign_id: r.campaign_id,
             notification_id: r.notification_id,
             user_id: r.user_id,

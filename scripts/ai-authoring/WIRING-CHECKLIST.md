@@ -22,7 +22,7 @@ Use with [`docs/AUTHORING.md`](../../docs/AUTHORING.md) and
 
 | Intent | Golden path |
 |--------|-------------|
-| CRUD resource | Sample `forge-module-orders` / `forge-module-crm`; fixture `dictionary-crud` |
+| CRUD resource | Sample `forge-module-crm`; fixture `dictionary-crud` |
 | Command (no table) | Live `distribution.accrue`; fixture `refund-approval` (Destructive + approval) |
 | Job | `forge-module-task` / messaging `messaging.deliver` |
 | Event consumer | Fixture `event-consumer` (`event_id` dedupe / at-least-once) |

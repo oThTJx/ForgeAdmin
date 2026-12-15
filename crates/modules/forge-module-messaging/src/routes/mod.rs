@@ -115,6 +115,25 @@ fn actor_tenant(user: &CurrentUser) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Effective tenant for inbox / tenant-owned rows. Fails closed for a `Global`
+/// (platform) session that selected no tenant context (ADR-031 §4).
+fn recipient_tenant(user: &CurrentUser) -> Result<String, WebError> {
+    if let Some(tenant) = actor_tenant(user) {
+        return Ok(tenant);
+    }
+    match &user.tenant {
+        forge_auth::TenantBinding::Tenant { tenant_id } => Ok(tenant_id.clone()),
+        forge_auth::TenantBinding::Global => Err(WebError::Forbidden("tenant_required".into())),
+    }
+}
+
+fn operator_recipient(user: &CurrentUser) -> Result<Recipient, WebError> {
+    Ok(Recipient::operator_in(
+        recipient_tenant(user)?,
+        &user.user.id,
+    ))
+}
+
 fn campaign_visible(campaign: &CampaignRecord, user: &CurrentUser) -> bool {
     actor_tenant(user).is_none_or(|tenant| {
         campaign

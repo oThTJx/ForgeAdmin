@@ -128,6 +128,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     openapi_docs = crate::openapi::document_mall_routes(openapi_docs);
     openapi_docs = crate::openapi::document_cms_routes(openapi_docs);
     openapi_docs = crate::openapi::document_distribution_routes(openapi_docs);
+    if catalog_has_prefix(&catalog, "/admin/settings") {
+        openapi_docs = crate::openapi::document_settings_routes(openapi_docs);
+    }
     if catalog_has_prefix(&catalog, "/member/auth/")
         || catalog_has_prefix(&catalog, "/admin/members")
     {

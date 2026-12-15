@@ -7,7 +7,7 @@ use serde_json::json;
 /// envelope (payment / outbox producers set `unique_key` directly).
 #[test]
 fn default_options_preserve_envelope_unique_key_and_priority() {
-    let mut envelope = JobEnvelope::new("demo", json!({}));
+    let mut envelope = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({}));
     envelope.unique_key = Some("payment:reconcile:pay_1".into());
     envelope.priority = 7;
     envelope.enqueue_id = Some("idem-1".into());
@@ -26,11 +26,11 @@ fn default_options_preserve_envelope_unique_key_and_priority() {
 #[tokio::test]
 async fn plain_enqueue_dedupes_envelope_unique_key() {
     let queue = MemoryJobQueue::new();
-    let mut first = JobEnvelope::new("demo", json!({"n": 1}));
+    let mut first = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1}));
     first.unique_key = Some("payment:settled:evt_1".into());
     queue.enqueue(first).await.unwrap();
 
-    let mut second = JobEnvelope::new("demo", json!({"n": 2}));
+    let mut second = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2}));
     second.unique_key = Some("payment:settled:evt_1".into());
     queue.enqueue(second).await.unwrap();
 
@@ -53,10 +53,10 @@ async fn file_plain_enqueue_dedupes_envelope_unique_key() {
     std::fs::create_dir_all(&dir).unwrap();
     let queue = FileJobQueue::open(dir.join("queue.json")).expect("open");
 
-    let mut first = JobEnvelope::new("demo", json!({"n": 1}));
+    let mut first = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1}));
     first.unique_key = Some("payment:settled:evt_1".into());
     queue.enqueue(first).await.unwrap();
-    let mut second = JobEnvelope::new("demo", json!({"n": 2}));
+    let mut second = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2}));
     second.unique_key = Some("payment:settled:evt_1".into());
     queue.enqueue(second).await.unwrap();
 
@@ -69,7 +69,7 @@ async fn repeated_unique_key_returns_existing_pending_id() {
     let queue = MemoryJobQueue::new();
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 1})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1})),
             EnqueueOptions::new().unique_key("invoice:42"),
         )
         .await
@@ -78,7 +78,7 @@ async fn repeated_unique_key_returns_existing_pending_id() {
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key("invoice:42"),
         )
         .await
@@ -95,7 +95,7 @@ async fn completed_unique_job_allows_new_enqueue() {
     let queue = MemoryJobQueue::new();
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({})),
             EnqueueOptions::new().unique_key("once"),
         )
         .await
@@ -106,7 +106,7 @@ async fn completed_unique_job_allows_new_enqueue() {
 
     let again = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"round": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"round": 2})),
             EnqueueOptions::new().unique_key("once"),
         )
         .await
@@ -120,7 +120,7 @@ async fn running_unique_job_blocks_new_pending() {
     let queue = MemoryJobQueue::new().with_lease(std::time::Duration::from_secs(30));
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({})),
             EnqueueOptions::new().unique_key("run"),
         )
         .await
@@ -129,7 +129,7 @@ async fn running_unique_job_blocks_new_pending() {
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key("run"),
         )
         .await
@@ -146,7 +146,7 @@ async fn dedupe_running_blocks_second_enqueue() {
     let queue = MemoryJobQueue::new().with_lease(std::time::Duration::from_secs(30));
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({})),
             EnqueueOptions::new().unique_key("run"),
         )
         .await
@@ -155,7 +155,7 @@ async fn dedupe_running_blocks_second_enqueue() {
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key("run"),
         )
         .await

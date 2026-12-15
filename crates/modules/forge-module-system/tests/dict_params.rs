@@ -1,41 +1,8 @@
-//! Dict/param validation + config_revision cache invalidation (Task 12).
+//! Dict validation + config_revision cache invalidation.
 
 use forge_module_system::{
-    validate_dict_item, validate_dict_type, validate_param, DictItemRecord,
-    DictTypeRecord, MemoryCatalog, ParamRecord,
+    validate_dict_item, validate_dict_type, DictItemRecord, DictTypeRecord, MemoryCatalog,
 };
-
-#[tokio::test]
-async fn param_save_rejects_invalid_key_and_bumps_revision() {
-    let catalog = MemoryCatalog::new();
-    assert_eq!(catalog.config_revision(), 0);
-
-    let bad = ParamRecord {
-        id: "p0".into(),
-        key: "".into(),
-        value: "x".into(),
-        remark: None,
-    };
-    assert!(validate_param(&bad).is_err());
-
-    let ok = ParamRecord {
-        id: "p1".into(),
-        key: "site.title".into(),
-        value: "Forge".into(),
-        remark: None,
-    };
-    validate_param(&ok).unwrap();
-    catalog.save_param(ok.clone()).await.unwrap();
-    assert_eq!(catalog.config_revision(), 1);
-
-    let rows = catalog.list_params().await.unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].key, "site.title");
-
-    catalog.delete_param("p1".into()).await.unwrap();
-    assert_eq!(catalog.config_revision(), 2);
-    assert!(catalog.list_params().await.unwrap().is_empty());
-}
 
 #[tokio::test]
 async fn dict_mutations_validate_and_invalidate_cache() {

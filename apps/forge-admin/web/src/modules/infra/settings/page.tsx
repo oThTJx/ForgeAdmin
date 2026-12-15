@@ -1,0 +1,86 @@
+import { client } from "@/runtime/forge-client";
+import { Card, Spin, Switch, Typography, message } from "antd";
+import { useCallback, useEffect, useState } from "react";
+
+type SettingsEntry = {
+  key: string;
+  value_type: "bool" | "int" | "string";
+  scope: "deployment" | "tenant";
+  group: string;
+  title_i18n: Record<string, string>;
+  description?: string | null;
+  default?: unknown;
+  value?: unknown;
+  source?: string;
+  has_tenant_override?: boolean;
+};
+
+function title(entry: SettingsEntry): string {
+  return entry.title_i18n["zh-CN"] ?? entry.title_i18n["en-US"] ?? entry.key;
+}
+
+export default function SettingsPage() {
+  const [entries, setEntries] = useState<SettingsEntry[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await client.get<{ data: SettingsEntry[] }>("/admin/settings");
+    setEntries(res.data ?? []);
+  }, []);
+
+  useEffect(() => {
+    void load().catch((err: Error) => message.error(err.message));
+  }, [load]);
+
+  const update = async (entry: SettingsEntry, value: unknown) => {
+    setBusy(entry.key);
+    try {
+      await client.put(`/admin/settings/${encodeURIComponent(entry.key)}`, {
+        value,
+      });
+      await load();
+      message.success(`${title(entry)} 已保存`);
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="fa-settings-page">
+      <Typography.Title level={4}>系统设置</Typography.Title>
+      <Typography.Paragraph type="secondary">
+        运营期产品开关。部署参数、密钥与 Cargo feature 不在此处。
+      </Typography.Paragraph>
+      {entries === null ? (
+        <Spin />
+      ) : (
+        <div className="fa-settings-grid">
+          {entries.map((entry) => (
+            <Card key={entry.key} size="small">
+              <Typography.Text strong>{title(entry)}</Typography.Text>
+              <div>
+                <Typography.Text type="secondary">{entry.key}</Typography.Text>
+              </div>
+              {entry.description ? (
+                <Typography.Paragraph type="secondary">
+                  {entry.description}
+                </Typography.Paragraph>
+              ) : null}
+              {entry.value_type === "bool" ? (
+                <Switch
+                  checked={Boolean(entry.value)}
+                  loading={busy === entry.key}
+                  onChange={(checked) => void update(entry, checked)}
+                />
+              ) : (
+                <Typography.Text>{String(entry.value)}</Typography.Text>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

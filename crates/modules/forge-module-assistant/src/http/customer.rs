@@ -223,8 +223,13 @@ fn customer_authority(
     principal: &CustomerPrincipal,
     profile: &forge_assistant::AssistantProfile,
 ) -> Result<AssistantAuthority, WebError> {
+    let mode = if forge_kernel::core::identity_tenant(&principal.identity).is_some() {
+        forge_contracts::capability::TenantMode::Multi
+    } else {
+        forge_contracts::capability::TenantMode::Single
+    };
     let tenant =
-        read_tenant_scope_from_identity(&principal.identity).map_err(WebError::BadRequest)?;
+        read_tenant_scope_from_identity(&principal.identity, mode).map_err(WebError::BadRequest)?;
     Ok(AssistantAuthority {
         actor_user_id: principal.user_id.clone(),
         tenant,

@@ -6,10 +6,3 @@ contract_version = "0.1.0"
 feature = ""
 requires = []
 
-[[module]]
-id = "forge.module.orders"
-crate = "forge-module-orders"
-api = ""
-contract_version = "0.1.0"
-feature = "orders"
-requires = []

@@ -1,0 +1,240 @@
+# ADR-030: Module kind, host-bound plugins, and application access scope
+
+Status: Accepted
+Date: 2026-12-14
+
+## Context
+
+Forge composes one product host from a flat Module table. `Module` is the only
+composition unit, so the system cannot tell a sellable product subject from a
+capability that only makes sense inside one. The result is visible in code:
+
+- `forge-module-mall` compiles against `forge-module-distribution-api` and calls
+  distribution synchronously from payment settlement; a distribution failure is
+  reported as a payment failure.
+- `forge-module-distribution` declares no `requires`, so a profile can enable it
+  without mall, while its menu is a top-level sibling of mall.
+- `forge_assembly::ModuleContributions` holds
+  `Vec<Arc<dyn DistributionHook>>`, so the framework aggregate knows a business
+  plugin type.
+- `orders` ships in the Admin product profile and registers a second payment
+  settlement sink, so "order paid" has two owners.
+
+Operators also need application-level access: one admin user may be granted one
+or more applications, log in, pick an application when more than one is
+available, and see only that application's menus. This is an authorization
+scope, not runtime module loading: Cargo features, Profile and Bundle still
+decide what is compiled and started (ADR-021, ADR-025). The kernel already uses
+`ProcessRole` for process shape, so the product identity field must not be
+called `role`.
+
+## Decision
+
+### 1. Module kind is subordinate descriptor metadata
+
+Add to `ModuleDescriptor`:
+
+```rust
+pub enum ModuleKind { Platform, App, Plugin, Internal }
+
+pub module_kind: ModuleKind,
+pub hosts: Vec<ModuleId>,
+```
+
+- `ModuleKind` is subordinate metadata on a Module, like Capability metadata in
+  ADR-022. It is not a sixth top-level noun.
+- `module_kind` (not `role`) avoids collision with `ProcessRole`
+  (`crates/kernel/forge-kernel/src/runtime/role.rs`).
+- `hosts` is non-empty only for `Plugin`; every other kind leaves it empty.
+- `ModuleDescriptor::new` defaults to `Internal`, so an unannotated module is
+  never advertised as a product.
+
+Semantics:
+
+| Kind | Meaning |
+|------|---------|
+| Platform | Infrastructure and cross-cutting capability. Its Admin surfaces belong to the built-in platform application. Never depends on App or Plugin. |
+| App | Product subject. Independently enableable with its platform closure. Owns an application root menu, route scope and data. |
+| Plugin | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a plugin-to-plugin chain must terminate at an enabled non-plugin. |
+| Internal | Samples, tracers, process-role modules. Never in the application catalog and never grantable as an application; any profile may enable it explicitly (worker/health are process roles, case-analysis is an optional tracer). |
+
+### 2. Enablement, dependency direction, and contracts
+
+Rules, with the failure point in parentheses:
+
+| Rule | Statement |
+|------|-----------|
+| R1 | Descriptor: a Plugin has hosts; every other kind has none; a host is not self. (`ModuleDescriptor::validate`) |
+| R2 | Compose: an enabled Plugin needs at least one enabled host. (`PluginHostDisabled`) |
+| R3 | Compose: a Plugin host chain must terminate at an enabled non-Plugin; cycles fail. (`PluginHostChainBroken`) |
+| R4 | App to Plugin is optional only. An App crate must not compile against a Plugin crate or its `-api` crate. (static check; lands in W2) |
+| R5 | Platform must not depend on App or Plugin, in descriptors or Cargo edges. (static check) |
+| R6 | App to Platform and App to App required dependencies are allowed. Platform is never a required dependency target of App or Plugin. (descriptor check) |
+| R7 | Internal modules never appear in the application catalog and cannot be granted as applications; profile enablement is explicit. (catalog, app catalog; not a compose rejection) |
+| R8 | A Plugin menu must sit inside a host application's menu subtree. The merged menu tree is validated before the host serves it. (host assembly) |
+
+Plugin activation order uses `optionally_depends_on(host)`: it orders activation
+without auto-enabling the host. Host absence is rejected by R2/R3, not silently
+repaired.
+
+Contracts for host interaction are owned by the application side or a neutral
+contract crate; plugins consume them. Mall provides extension-point seams
+`commerce.order_settled` and `commerce.order_refunded` (replacing the unused
+module-level `commerce` seam) and publishes the corresponding outbox events.
+Distribution requires both seams and consumes the events in its own job.
+Distribution never writes into mall's settlement path; a failed accrual stays
+in distribution's ledger and retries there.
+
+Distribution product/order concepts are projections over mall data: mall owns
+products and orders; distribution owns rules and the commission ledger keyed by
+ids. Product-level commission configuration lives in distribution's own tables
+and its Admin surface is mounted under the mall application.
+
+### 3. Framework neutrality
+
+`ModuleContributions::distribution_hooks` is deleted. Distribution installs its
+own default commission hook during register. If a third-party plugin later needs
+to adjust commission, it registers through distribution's own host-wired
+registry (the payment resolver/sink pattern), never through the framework
+aggregate. No compatibility shim is kept.
+
+### 4. Application access scope
+
+- `app_key` uses the `forge.app.*` namespace. Real applications derive it from
+  their module id (`forge.module.mall` to `forge.app.mall`); the built-in
+  platform application is `forge.app.platform`. Keys are derived from the boot
+  catalog; there is no application table.
+- Each application contributes a root menu whose id equals its `app_key`.
+  Platform module menus live under `forge.app.platform`. The legacy `business`
+  directory is retired.
+- Grants live in the system module as `forge_user_apps` with explicit `scope`
+  (`deployment | tenant`) and nullable `tenant_id` (NULL iff deployment; never
+  an empty-string sentinel), unique on `(scope, tenant_id, user_id, app_key)`.
+  Effective tenant comes from the ADR-031 session binding, not a request
+  header. Resolution is deployment grants ∪ tenant grants for the bound
+  tenant. `is_platform_admin` implicitly holds every enabled application
+  (no separate “super role” grant row).
+- App binding is validated against the effective tenant on every request. A
+  tenant switch that drops the grant returns `app_selection_required` with the
+  application list for the new tenant and the client re-picks.
+  `POST /admin/session/app` rotates the session id/token and requires the same
+  Origin/Referer checks as other admin writes (parity with ADR-031 tenant
+  switch). A `TenantBinding::Global` session cannot bind a business application.
+- Multi-tenancy follows ADR-031: every App isolates data at persistence
+  boundaries through `ModuleContext.tenant` / `RecordScope`, and grants/settings
+  resolve against the effective tenant with global rows as the fallback. This
+  ADR does not restate the tenant model.
+- After login the client receives the granted applications and each
+  application's home path. If `ui.multi_app.enabled` is false, the session
+  binds the single business application grant; platform-only users bind the
+  platform application; more than one business grant fails login loudly. If it
+  is true, one grant binds directly and multiple grants show the picker. Zero
+  grants always reject login.
+- Each application root declares a home path (its `redirect` seed or first
+  visible leaf). Login, the picker and the switcher navigate there, never to
+  the platform-only `/dashboard` unless the platform application is bound.
+- Menu queries are filtered by the bound application. Admin route contributions
+  must carry their owning module; the host derives each route prefix's
+  application scope (App to itself, Plugin to its host App, Platform to the
+  platform application) and rejects requests whose bound application differs.
+- Permission codes stay global. The application is an outer gate, not a
+  replacement for RBAC. Grant changes bump the existing permission version so
+  stale sessions re-resolve.
+- Deep links carry an application hint; a mismatch redirects to the picker.
+- Unbound-session behavior is explicit: application-scoped APIs return
+  `403 app_selection_required` with the application list.
+- Migration default for existing users: platform application only; business
+  applications are granted explicitly (W3).
+
+### 5. Settings surface
+
+`system` currently owns `forge_params`, its `ConfigStore` cache/revision and
+`/admin/params`. Keep one settings surface and one cache. Deliver
+`forge-module-settings` in MT2 (Platform, base bundle, always linked) and move
+the whole surface there in the schema cutover:
+
+- one table `forge_settings` with `scope` (`deployment|tenant`), nullable
+  `tenant_id` (NULL iff deployment), value jsonb, and CHECK/unique as in
+  ADR-031. `forge_params`, its `ConfigStore` params methods, `/admin/params`,
+  `system.param.*` codes and the old page are deleted, not mirrored or aliased.
+- the module owns storage, cache revision, typed key registry, Admin route,
+  menu and permission ownership. System keeps only the dictionary revision; the
+  two revisions do not share a counter.
+- routes move to `/admin/settings`; write ACL is
+  `settings.deployment.write` (platform) vs `settings.tenant.write` (tenant
+  admin). The typed registry rejects unregistered keys.
+- typed keys declare `deployment | tenant` scope; `ui.multi_app.enabled` is
+  deployment-scoped and is the only key W3 consumes. Modules register keys
+  through a fixed `SettingsKeyContribution` slot on `ModuleContributions`
+  (`key` as `{owner}.{area}.{name}`, type, scope, default, group,
+  `title_i18n`, optional description/validator). They must not create private
+  config tables or write `forge_settings` directly. Settings writes are
+  audited; revision authority is DB-backed for multi-replica hosts. MT2 owns
+  the table, service and page; W3 does not create a second settings surface.
+- settings carry only runtime product switches; deployment facts stay in
+  profile, environment or Cargo features.
+
+### 6. Removals
+
+- `forge-module-orders` is deleted in W1b, not demoted. It is sample-only and
+  registers a second payment settlement source; the surface is small enough for
+  a mechanical removal now.
+- `forge-module-affiliate` is deleted in W1b. It has no described product and no
+  users. Its runtime dependency was `distribution-api` only (
+  `forge-module-distribution` was a dev-dependency); removal still clears the
+  plugin chain and the hook slot.
+- `distribution_hooks` slot is deleted (section 3).
+
+No compatibility shims are kept for any of these.
+
+### 7. Rollout
+
+- W0: this ADR, the ADR-021 amendment, and STANDARDS wording correction.
+- W1a: `module_kind` and `hosts`, preflight R1-R3, annotations for every module,
+  narrow static checks. No product behavior change otherwise.
+- W1b: delete orders, affiliate and the hook slot. Regenerate module registry,
+  OpenAPI and admin schema in the same change; migrate touched tests.
+- W1c: application menu roots, retire `business`, R8 validation.
+- W2: mall to distribution flip, after MT3 supplies the tenant envelope. Add
+  `forge-module-mall-api`, outbox events and distribution consumer job; delete
+  the synchronous calls in `payment_bridge.rs` and `routes/mod.rs`, the
+  `MallDistributionService` re-export, and the host wiring.
+- W3: application access. Consume the MT2 settings key
+  (`ui.multi_app.enabled`); tenant-aware grants, session binding, tenant
+  revalidation, menu filtering, route scope, login picker, home-path landing,
+  grant-version bump. Depends on ADR-031 MT1/MT2 for membership, session tenant
+  binding, tenant roles and the settings surface.
+- W4: application catalog page and end-to-end coverage.
+
+## Consequences
+
+- Product identity is explicit; compose rejects standalone plugins; the
+  application picker is an authorization feature, not dynamic loading.
+- Mall no longer mentions distribution, and a distribution failure cannot fail a
+  paid order.
+- Removing orders and affiliate touches seeds, OpenAPI, admin schema and tests;
+  W1b must regenerate artifacts and migrate tests in one change.
+- Grants and settings are tenant-aware in both modes. `single` pins `default`
+  and runs the same schema and code path; the mode only changes tenant
+  resolution and pickers, never column presence.
+- MT2 adds the single `forge-module-settings` surface (contribution metadata,
+  write ACL, audit, DB revision); W3 consumes one key and adds no settings
+  code. The application scope is the only new auth dimension. Permission codes
+  are unchanged for modules; `system.param.*` is removed with the old params
+  surface.
+- STANDARDS wording must distinguish the banned `plugins/` packaging worldview
+  from the `Plugin` module kind. ADR-021 is amended.
+- A single grant skips the picker; with the switch off each user must hold at
+  most one business application grant.
+
+## References
+
+- Design: `docs/superpowers/specs/2026-12-14-module-kind-app-scope-design.md`
+- Multi-tenancy design: `docs/superpowers/specs/2026-12-14-multi-tenancy-foundation-design.md`
+- ADR-031 Foundational multi-tenancy
+- ADR-021 Module / Bundle / Profile
+- ADR-022 Contribution-carried contract metadata
+- ADR-025 Rust native runtime boundaries
+- ADR-027 Payment architecture
+- ADR-028 RBAC role model
+- ADR-029 Member authenticated route class

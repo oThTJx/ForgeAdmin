@@ -48,6 +48,7 @@ members = [
     "crates/modules/forge-module-ai",
     "crates/modules/forge-module-assistant",
     "crates/modules/forge-module-system",
+    "crates/modules/forge-module-settings",
     "crates/modules/forge-module-task",
     "crates/modules/forge-module-storage",
     "crates/modules/forge-module-messaging-api",
@@ -59,14 +60,13 @@ members = [
     "crates/modules/forge-module-member",
     "crates/modules/forge-module-health",
     "crates/modules/forge-module-worker",
-    "crates/modules/forge-module-orders",
     "crates/modules/forge-module-crm",
     "crates/modules/forge-module-case-analysis",
     "crates/modules/forge-module-distribution-api",
     "crates/modules/forge-module-distribution",
     "crates/modules/forge-module-cms",
+    "crates/modules/forge-module-mall-api",
     "crates/modules/forge-module-mall",
-    "crates/modules/forge-module-affiliate",
     # Composition (Bundle/Profile)
     "crates/compose/forge-compose",
     "crates/compose/forge-assembly",
@@ -155,6 +155,7 @@ forge-module-ai-api = { path = "crates/modules/forge-module-ai-api" }
 forge-module-ai = { path = "crates/modules/forge-module-ai" }
 forge-module-assistant = { path = "crates/modules/forge-module-assistant" }
 forge-module-system = { path = "crates/modules/forge-module-system" }
+forge-module-settings = { path = "crates/modules/forge-module-settings" }
 forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }
 forge-module-messaging-api = { path = "crates/modules/forge-module-messaging-api" }
@@ -169,14 +170,13 @@ forge-module-integrations = { path = "crates/modules/forge-module-integrations" 
 forge-module-member = { path = "crates/modules/forge-module-member" }
 forge-module-health = { path = "crates/modules/forge-module-health" }
 forge-module-worker = { path = "crates/modules/forge-module-worker" }
-forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
 forge-module-case-analysis = { path = "crates/modules/forge-module-case-analysis" }
 forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
 forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge-module-mall = { path = "crates/modules/forge-module-mall" }
+forge-module-mall-api = { path = "crates/modules/forge-module-mall-api" }
 forge-module-cms = { path = "crates/modules/forge-module-cms" }
-forge-module-affiliate = { path = "crates/modules/forge-module-affiliate" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

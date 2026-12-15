@@ -126,6 +126,7 @@ mod tests {
                 job: &job_ctx,
                 principal: &principal,
                 payload: json!({ "older_than_secs": 0 }),
+                tenant: forge_contracts::capability::TenantScope::Global,
             })
             .await
             .unwrap();

@@ -8,6 +8,7 @@ CREATE SEQUENCE IF NOT EXISTS public.forge_ai_budget_reservation_reservation_id_
 
 CREATE TABLE public.forge_ai_attempt (
     invocation_id text NOT NULL,
+    tenant_id text,
     attempt_index integer NOT NULL,
     deployment_id text NOT NULL,
     credential_id text,
@@ -182,7 +183,7 @@ CREATE TABLE public.forge_ai_rate_limit_policy (
 
 CREATE TABLE public.forge_ai_route (
     route_key text NOT NULL,
-    tenant_id text DEFAULT ''::text NOT NULL,
+    tenant_id text,
     display_name text NOT NULL,
     operation text NOT NULL,
     requirements jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -195,7 +196,7 @@ CREATE TABLE public.forge_ai_route (
 
 CREATE TABLE public.forge_ai_route_target (
     route_key text NOT NULL,
-    tenant_id text DEFAULT ''::text NOT NULL,
+    tenant_id text,
     "position" integer NOT NULL,
     deployment_id text NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
@@ -205,6 +206,7 @@ CREATE TABLE public.forge_ai_route_target (
 CREATE TABLE public.forge_ai_usage_daily (
     day date NOT NULL,
     tenant_key text DEFAULT ''::text NOT NULL,
+    tenant_id text GENERATED ALWAYS AS (NULLIF(tenant_key, '')) STORED,
     route text NOT NULL,
     deployment_id text NOT NULL,
     invocations bigint DEFAULT 0 NOT NULL,
@@ -266,13 +268,19 @@ ALTER TABLE ONLY public.forge_ai_rate_limit_policy
     ADD CONSTRAINT forge_ai_rate_limit_policy_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.forge_ai_route
-    ADD CONSTRAINT forge_ai_route_pkey PRIMARY KEY (route_key, tenant_id);
+    ADD CONSTRAINT forge_ai_route_scope_uniq
+    UNIQUE NULLS NOT DISTINCT (route_key, tenant_id);
 
 ALTER TABLE ONLY public.forge_ai_route_target
-    ADD CONSTRAINT forge_ai_route_target_pkey PRIMARY KEY (route_key, tenant_id, "position");
+    ADD CONSTRAINT forge_ai_route_target_scope_uniq
+    UNIQUE NULLS NOT DISTINCT (route_key, tenant_id, "position");
 
 ALTER TABLE ONLY public.forge_ai_usage_daily
     ADD CONSTRAINT forge_ai_usage_daily_pkey PRIMARY KEY (day, tenant_key, route, deployment_id);
+
+CREATE INDEX forge_ai_attempt_tenant_idx ON public.forge_ai_attempt USING btree (tenant_id);
+
+CREATE INDEX forge_ai_usage_daily_tenant_idx ON public.forge_ai_usage_daily USING btree (tenant_id);
 
 ALTER TABLE ONLY public.forge_ai_attempt
     ADD CONSTRAINT forge_ai_attempt_invocation_id_fkey FOREIGN KEY (invocation_id) REFERENCES public.forge_ai_invocation(invocation_id) ON DELETE CASCADE;

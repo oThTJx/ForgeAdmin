@@ -33,7 +33,7 @@ pub use channels::{
     EmptyRecipientDirectory, FailEmailTransport, KindDispatchDirectory, LogEmailTransport,
     LogSmsTransport, MapRecipientDirectory, RateLimitedEmailTransport, SharedRecipients,
 };
-pub use hub::{RealtimeHub, SharedRealtimeHub};
+pub use hub::{RealtimeHub, RealtimeKey, SharedRealtimeHub};
 pub use inbox::{
     InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore, MemoryInboxStore,
 };
@@ -221,7 +221,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "ops.messaging".into(),
-            parent_id: Some("business".into()),
+            parent_id: Some("forge.app.platform".into()),
             title: "消息".into(),
             title_i18n: i18n_map("消息", "Messaging"),
             path: None,
@@ -488,7 +488,7 @@ pub struct MessagingModule {
 
 impl MessagingModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
+        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("messaging.publisher")

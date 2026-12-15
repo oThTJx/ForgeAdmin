@@ -180,7 +180,7 @@ export default function ModelsPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const tenantUi = useTenantUiPolicy();
-  const readOnlyShared = tenantUi.mode === "required" && !tenantUi.isPlatformAdmin;
+  const readOnlyShared = tenantUi.mode === "multi" && !tenantUi.isPlatformAdmin;
   const [form] = Form.useForm<ModelForm>();
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

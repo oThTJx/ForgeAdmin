@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn env() -> JobEnvelope {
-    JobEnvelope::new("demo", json!({"x": 1}))
+    JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"x": 1}))
 }
 
 #[tokio::test]
@@ -297,7 +297,7 @@ async fn enqueue_with_unique_key_blocks_a_running_job() {
     let queue = MemoryJobQueue::new().with_lease(Duration::from_secs(30));
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({})),
             EnqueueOptions::new().unique_key("active"),
         )
         .await
@@ -306,7 +306,7 @@ async fn enqueue_with_unique_key_blocks_a_running_job() {
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key("active"),
         )
         .await
@@ -368,7 +368,7 @@ async fn requeue_dead_letter_does_not_drop_it_when_the_id_is_active() {
     queue.abandon(claim.claim, false, "boom").await.unwrap();
     assert_eq!(queue.dead_letters().len(), 1);
 
-    let mut active = JobEnvelope::new("demo", json!({}));
+    let mut active = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({}));
     active.id = envelope.id.clone();
     queue.enqueue(active).await.unwrap();
     let _held = queue.dequeue().await.unwrap().expect("active claim");

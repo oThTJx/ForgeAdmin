@@ -26,6 +26,7 @@ fn transport() -> SmtpEmailTransport {
 fn req(locale: MessageLocale, code: &str) -> VerificationRequest {
     VerificationRequest {
         channel: VerificationChannel::Email,
+        tenant_id: "default".into(),
         challenge_key: "c1".into(),
         destination: "member@example.com".into(),
         code: code.into(),

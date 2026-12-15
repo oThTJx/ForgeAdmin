@@ -30,11 +30,11 @@ impl JobHandler for FlakyJob {
 async fn backlog_counts_pending_running_failed() {
     let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_secs(30)));
     queue
-        .enqueue(JobEnvelope::new("a", json!({})))
+        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "a", json!({})))
         .await
         .unwrap();
     queue
-        .enqueue(JobEnvelope::new("b", json!({})))
+        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "b", json!({})))
         .await
         .unwrap();
 
@@ -99,7 +99,7 @@ async fn retry_once_then_succeeds() {
 #[tokio::test]
 async fn requeue_dead_letter_restores_pending() {
     let queue = MemoryJobQueue::new();
-    let env = JobEnvelope::new("x", json!({ "k": 1 }));
+    let env = JobEnvelope::new(forge_jobs::TenantScope::Global, "x", json!({ "k": 1 }));
     let id = env.id.clone();
     queue.enqueue(env).await.unwrap();
     let claimed = queue.dequeue().await.unwrap().unwrap();

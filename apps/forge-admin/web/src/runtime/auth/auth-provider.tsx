@@ -93,6 +93,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         err.factors = res.factors;
         throw err;
       }
+      if (res.tenant_selection_required) {
+        const err = new Error("tenant_selection_required") as Error & {
+          code?: string;
+          tenants?: Array<{ id: string; name: string }>;
+        };
+        err.code = "tenant_selection_required";
+        err.tenants = res.tenants ?? [];
+        throw err;
+      }
       markSessionHint();
       setSessionActive(true);
       client.resetUnauthorizedLatch();
@@ -106,7 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         queryClient.setQueryData(IDENTITY_QUERY_KEY, shell);
       }
-      navigate("/dashboard", { replace: true });
+      const applications = res.applications ?? [];
+      if (res.app_selection_required || applications.length > 1) {
+        navigate("/select-app", { replace: true });
+        return;
+      }
+      navigate(applications[0]?.home_path ?? "/dashboard", { replace: true });
     },
     [navigate, queryClient],
   );

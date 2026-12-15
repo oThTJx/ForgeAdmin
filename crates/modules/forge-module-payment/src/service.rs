@@ -1047,6 +1047,7 @@ impl PaymentOperatorService for DefaultPaymentService {
 
 fn reconcile_enqueue_event(attempt: &PaymentAttemptRecord) -> Result<EventEnvelope, PaymentError> {
     enqueue_requested_event(JobEnqueueRequest {
+        tenant: crate::tenant_scope(&attempt.tenant_id)?,
         name: crate::JOB_PAYMENT_RECONCILE.into(),
         payload: serde_json::json!({
             "tenant_id": &attempt.tenant_id,
@@ -1067,6 +1068,7 @@ pub(crate) fn refund_enqueue_event(
     refund: &crate::PaymentRefundRecord,
 ) -> Result<EventEnvelope, PaymentError> {
     enqueue_requested_event(JobEnqueueRequest {
+        tenant: crate::tenant_scope(&refund.tenant_id)?,
         name: crate::JOB_PAYMENT_REFUND.into(),
         payload: serde_json::json!({
             "tenant_id": &refund.tenant_id,

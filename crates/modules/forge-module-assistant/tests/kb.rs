@@ -75,7 +75,8 @@ async fn boot(
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);
@@ -219,7 +220,8 @@ async fn uninitialized_slot_returns_503() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);

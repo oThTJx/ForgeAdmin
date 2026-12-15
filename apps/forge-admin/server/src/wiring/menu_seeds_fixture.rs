@@ -9,14 +9,13 @@ use forge_admin_runtime::MenuSeed;
 pub fn active_menu_seed_fixture() -> Vec<MenuSeed> {
     let mut menus = Vec::new();
     menus.extend(forge_module_system::system_menu_seeds());
+    menus.extend(forge_module_settings::contributed_menu_seeds());
     menus.extend(forge_module_task::contributed_menu_seeds());
     menus.extend(forge_module_storage::contributed_menu_seeds());
     menus.extend(forge_module_messaging::contributed_menu_seeds());
     menus.extend(forge_module_integrations::contributed_menu_seeds());
     #[cfg(feature = "module-payment")]
     menus.extend(forge_module_payment::contributed_menu_seeds());
-    #[cfg(feature = "orders")]
-    menus.extend(forge_module_orders::contributed_menu_seeds());
     #[cfg(feature = "crm")]
     menus.extend(forge_module_crm::contributed_menu_seeds());
     #[cfg(feature = "member")]
@@ -25,8 +24,8 @@ pub fn active_menu_seed_fixture() -> Vec<MenuSeed> {
     menus.extend(forge_module_distribution::contributed_menu_seeds());
     #[cfg(feature = "module-mall")]
     menus.extend(forge_module_mall::contributed_menu_seeds());
-    #[cfg(feature = "module-affiliate")]
-    menus.extend(forge_module_affiliate::contributed_menu_seeds());
+    #[cfg(feature = "module-cms")]
+    menus.extend(forge_module_cms::contributed_menu_seeds());
     #[cfg(feature = "module-case-analysis")]
     #[cfg(feature = "module-ai")]
     menus.extend(forge_module_ai::contributed_menu_seeds());

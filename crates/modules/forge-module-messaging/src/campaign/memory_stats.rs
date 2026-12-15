@@ -3,6 +3,7 @@ use super::*;
 impl CampaignDeliveryStats for MemoryCampaignStore {
     fn delivery_stats<'a>(
         &'a self,
+        tenant_id: Option<&'a str>,
         campaign_id: Option<&'a str>,
     ) -> CampaignFuture<'a, DeliveryStats> {
         let mut stats = DeliveryStats::default();
@@ -11,6 +12,7 @@ impl CampaignDeliveryStats for MemoryCampaignStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|d| tenant_id.is_none_or(|tenant| d.tenant_id == tenant))
             .filter(|d| {
                 campaign_id
                     .map(|cid| d.campaign_id.as_deref() == Some(cid))

@@ -9,9 +9,12 @@ How to add a first-class Module under `crates/modules/forge-module-*`.
 ## Checklist
 
 1. **Descriptor** — `ModuleDescriptor` with `forge.module.*` id, semver
-   `version`, Seam `provides`/`requires`, and `depends_on` / contract ranges.
+   `version`, Seam `provides`/`requires`, `depends_on` / contract ranges, and
+   product `module_kind` / `hosts` (ADR-030). Default kind is `Internal`; set
+   `Platform` / `App` / `Plugin` explicitly. Plugins call `hosted_by([...])`.
 2. **Contract crate** — cross-module surface lives in `forge-module-<name>-api`
    only. Consumers depend on `-api`, never the provider impl crate.
+   Platform crates must not depend on App/Plugin crates (or their `-api`).
 
 ### Example: `forge-module-system-api`
 
@@ -22,6 +25,8 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
 
 3. **Calls** — every cross-module entry takes `&ModuleContext` first; classify
    as Query / Command / Event; Commands are idempotent; provider owns the TX.
+   App persistence isolates by `ModuleContext.tenant` / `RecordScope`
+   (ADR-031): `single` pins `default` on the same schema/code path.
 4. **Hooks** — pure policy only (no DB/IO/clock). Escape hatch: event consumer
    or declared Module dependency.
 5. **Capabilities** — register `CapabilityContribution` atomically

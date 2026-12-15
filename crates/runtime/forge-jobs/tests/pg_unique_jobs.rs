@@ -25,7 +25,7 @@ async fn pg_unique_pending_dedupes() {
     let key = format!("pg-unique-{}", uuid::Uuid::new_v4());
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 1})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1})),
             EnqueueOptions::new().unique_key(key.clone()),
         )
         .await
@@ -34,7 +34,7 @@ async fn pg_unique_pending_dedupes() {
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key(key),
         )
         .await
@@ -56,7 +56,7 @@ async fn pg_priority_and_delay() {
     let later = SystemTime::now() + Duration::from_secs(3600);
     queue
         .enqueue_with(
-            JobEnvelope::new(
+            JobEnvelope::new(forge_jobs::TenantScope::Global, 
                 "demo",
                 json!({"when": "later", "tag": uuid::Uuid::new_v4().to_string()}),
             ),
@@ -67,7 +67,7 @@ async fn pg_priority_and_delay() {
     let tag = uuid::Uuid::new_v4().to_string();
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"when": "now", "tag": tag.clone()})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "now", "tag": tag.clone()})),
             EnqueueOptions::new().priority(1),
         )
         .await
@@ -100,12 +100,12 @@ async fn pg_plain_enqueue_honors_envelope_key_and_priority() {
 
     let key = format!("pg-envelope-{}", uuid::Uuid::new_v4());
     let job_name = format!("pg_envelope_{}", uuid::Uuid::new_v4());
-    let mut first = JobEnvelope::new(job_name.clone(), json!({"n": 1}));
+    let mut first = JobEnvelope::new(forge_jobs::TenantScope::Global, job_name.clone(), json!({"n": 1}));
     first.unique_key = Some(key.clone());
     first.priority = 1_000_000;
     queue.enqueue(first).await.unwrap();
 
-    let mut second = JobEnvelope::new(job_name.clone(), json!({"n": 2}));
+    let mut second = JobEnvelope::new(forge_jobs::TenantScope::Global, job_name.clone(), json!({"n": 2}));
     second.unique_key = Some(key);
     second.priority = 1_000_001;
     queue.enqueue(second).await.unwrap();
@@ -131,13 +131,13 @@ async fn pg_reenqueue_of_active_id_does_not_steal_the_claim() {
     let queue = PgJobQueue::new(db).with_lease_secs(30);
     queue.ensure_schema().await.expect("schema");
 
-    let mut envelope = JobEnvelope::new("demo", json!({"n": 1}));
+    let mut envelope = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1}));
     envelope.id = format!("pg-active-{}", uuid::Uuid::new_v4());
     queue.enqueue(envelope.clone()).await.unwrap();
     let claimed = queue.dequeue().await.unwrap().expect("claim");
     assert_eq!(claimed.envelope.id, envelope.id);
 
-    let mut again = JobEnvelope::new("demo", json!({"n": 2}));
+    let mut again = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2}));
     again.id = envelope.id.clone();
     let result = queue
         .enqueue_with(again, EnqueueOptions::new())

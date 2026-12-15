@@ -25,20 +25,19 @@ pub fn build_runtime(
     outbox: Arc<OutboxAppenderAdapter<PgOutboxStore>>,
     resources: Vec<AdminResourceSpec>,
     mut providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
-    tenant_mode: TenantMode,
+    _tenant_mode: TenantMode,
     tenant_unscoped_allow: &[String],
 ) -> Result<AdminRuntime<PermissionPolicy>, String> {
-    let mut policy = PermissionPolicy::new().scope_by_dept("dept_id");
-    if tenant_mode == TenantMode::Required {
-        policy = policy
-            .enforce_tenant_id()
-            .tenant_unscoped(tenant_unscoped_allow.iter().cloned());
-        preflight_tenant_fields(
-            &resources,
-            forge_kernel::core::TENANT_ID_FIELD,
-            tenant_unscoped_allow,
-        )?;
-    }
+    // Both single and multi enforce tenant row scope (ADR-031).
+    let policy = PermissionPolicy::new()
+        .scope_by_dept("dept_id")
+        .enforce_tenant_id()
+        .tenant_unscoped(tenant_unscoped_allow.iter().cloned());
+    preflight_tenant_fields(
+        &resources,
+        forge_kernel::core::TENANT_ID_FIELD,
+        tenant_unscoped_allow,
+    )?;
     let mut admin_rt = AdminRuntime::new(policy)
         .with_audit(audit)
         .with_transaction_factory(uow)
@@ -59,9 +58,9 @@ pub fn build_runtime(
     Ok(admin_rt)
 }
 
-/// When `FORGE_TENANT_MODE=required`, every CRUD-backed resource must declare
-/// `tenant_id` **or** appear on `FORGE_TENANT_UNSCOPED_ALLOW` (exact id or
-/// trailing-dot prefix). Allowlisted resources log a boot warning.
+/// Every CRUD-backed resource must declare `tenant_id` **or** appear on
+/// `FORGE_TENANT_UNSCOPED_ALLOW` (exact id or trailing-dot prefix). Allowlisted
+/// resources log a boot warning. Both `single` and `multi` enforce this.
 pub fn preflight_tenant_fields(
     resources: &[AdminResourceSpec],
     field: &str,
@@ -79,7 +78,7 @@ pub fn preflight_tenant_fields(
             tracing::warn!(
                 resource = %spec.id,
                 owner = %spec.owner_id,
-                "FORGE_TENANT_MODE=required but resource is on FORGE_TENANT_UNSCOPED_ALLOW (single-tenant)"
+                "resource is on FORGE_TENANT_UNSCOPED_ALLOW (deployment-global allowlist)"
             );
             continue;
         }
@@ -89,7 +88,7 @@ pub fn preflight_tenant_fields(
         return Ok(());
     }
     Err(format!(
-        "FORGE_TENANT_MODE=required but these Admin resources lack field `{field}` \
+        "FORGE_TENANT_MODE enforces tenant_id but these Admin resources lack field `{field}` \
          and are not listed in FORGE_TENANT_UNSCOPED_ALLOW: {}",
         missing.join(", ")
     ))

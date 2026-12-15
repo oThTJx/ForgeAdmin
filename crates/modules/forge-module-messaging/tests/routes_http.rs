@@ -35,14 +35,18 @@ fn user_with(perms: &[&str]) -> CurrentUser {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        },
+        
+            is_platform_admin: false,},
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs,
             perm_version: 1,
         },
-    }
+    
+        tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+        }
 }
 
 fn auth_session(user: &CurrentUser) -> AuthSession {
@@ -55,6 +59,9 @@ fn auth_session(user: &CurrentUser) -> AuthSession {
             entry_id: None,
             created_at_unix: 0,
             expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
         },
         user: user.user.clone(),
         identity: user.identity.clone(),
@@ -320,6 +327,7 @@ async fn retry_writes_an_audit_entry() {
     let h = harness();
     h.campaigns
         .save_delivery(DeliveryRecord {
+            tenant_id: "default".into(),
             id: "d1".into(),
             campaign_id: Some("c1".into()),
             notification_id: None,
@@ -369,6 +377,7 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
     let h = harness();
     h.campaigns
         .save_campaign(CampaignRecord {
+            tenant_id: "default".into(),
             id: "draft-1".into(),
             title: "Other operator draft".into(),
             body: "Body".into(),
@@ -457,7 +466,7 @@ async fn foreign_draft_cannot_be_edited_or_sent_without_scope() {
 #[tokio::test]
 async fn preview_and_test_send_are_gated() {
     let h = harness();
-    let templates = h.template_store.list().await.unwrap();
+    let templates = h.template_store.list("default").await.unwrap();
     let email = templates
         .into_iter()
         .find(|t| t.channel == forge_module_messaging_api::Channel::Email)
@@ -569,6 +578,7 @@ fn templates_resource_is_audited_and_versioned() {
 
 fn sample_delivery(status: &str) -> DeliveryRecord {
     DeliveryRecord {
+        tenant_id: "default".into(),
         id: format!("d-{status}"),
         campaign_id: Some("c-progress".into()),
         notification_id: None,
@@ -596,6 +606,7 @@ async fn campaign_progress_is_in_flight_while_deliveries_are_pending() {
     let h = harness();
     h.campaigns
         .save_campaign(CampaignRecord {
+            tenant_id: "default".into(),
             id: "c-progress".into(),
             title: "Progress".into(),
             body: "Body".into(),

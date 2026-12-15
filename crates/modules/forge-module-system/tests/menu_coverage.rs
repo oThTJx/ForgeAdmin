@@ -188,7 +188,6 @@ fn required_config_and_monitor_keys_present() {
         .collect();
     for required in [
         "system.dicts",
-        "system.params",
         "monitor.server",
         "monitor.audit",
     ] {

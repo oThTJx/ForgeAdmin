@@ -52,6 +52,8 @@ async fn fixture() -> Fixture {
             attrs: AttrMap::new().set("data_scope", "all"),
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();

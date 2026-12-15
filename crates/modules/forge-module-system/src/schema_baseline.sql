@@ -4,10 +4,16 @@ CREATE TABLE public.forge_api_keys (
     prefix text NOT NULL,
     secret_hash text NOT NULL,
     scopes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    tenant_scope text DEFAULT 'global'::text NOT NULL,
+    tenant_id text,
     expires_at_unix bigint,
     revoked boolean DEFAULT false NOT NULL,
     last_used_at_unix bigint,
-    created_at_unix bigint NOT NULL
+    created_at_unix bigint NOT NULL,
+    CONSTRAINT forge_api_keys_tenant_check CHECK (
+        (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
+        OR (tenant_scope = ANY (ARRAY['global'::text, 'single_tenant'::text]) AND tenant_id IS NULL)
+    )
 );
 
 CREATE TABLE public.forge_mfa_pending (
@@ -37,6 +43,29 @@ CREATE TABLE public.forge_webauthn_credentials (
     created_at_unix bigint NOT NULL
 );
 
+-- ADR-030 §4.2: application grants. `deployment` rows carry no tenant
+-- (NULL), `tenant` rows always name a real id (never an empty-string sentinel).
+CREATE TABLE public.forge_user_apps (
+    user_id text NOT NULL,
+    app_key text NOT NULL,
+    scope text NOT NULL,
+    tenant_id text,
+    created_at_unix_ms bigint NOT NULL,
+    CONSTRAINT forge_user_apps_scope_check CHECK ((scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
+        ((scope = 'deployment'::text) AND (tenant_id IS NULL))
+        OR ((scope = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text))
+    )
+);
+
+ALTER TABLE ONLY public.forge_user_apps
+    ADD CONSTRAINT forge_user_apps_grant_uniq
+    UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key);
+
+CREATE INDEX forge_user_apps_user_idx ON public.forge_user_apps USING btree (user_id);
+
+CREATE INDEX forge_user_apps_tenant_idx ON public.forge_user_apps USING btree (tenant_id);
+
 ALTER TABLE ONLY public.forge_api_keys
     ADD CONSTRAINT forge_api_keys_pkey PRIMARY KEY (id);
 
@@ -53,5 +82,8 @@ ALTER TABLE ONLY public.forge_webauthn_credentials
     ADD CONSTRAINT forge_webauthn_credentials_pkey PRIMARY KEY (id);
 
 CREATE INDEX forge_api_keys_actor_idx ON public.forge_api_keys USING btree (actor);
+
+CREATE INDEX forge_api_keys_tenant_idx ON public.forge_api_keys USING btree (tenant_id)
+    WHERE tenant_id IS NOT NULL;
 
 CREATE INDEX forge_webauthn_user_idx ON public.forge_webauthn_credentials USING btree (user_id);

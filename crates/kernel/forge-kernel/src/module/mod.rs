@@ -9,7 +9,7 @@ mod hook;
 mod registry;
 mod runner;
 
-pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamName};
+pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, ModuleKind, SeamName};
 pub use error::{ModuleError, ModuleResult};
 pub use graph::topological_order;
 pub use hook::HookSet;

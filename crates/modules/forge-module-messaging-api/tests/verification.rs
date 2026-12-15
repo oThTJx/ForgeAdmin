@@ -15,6 +15,7 @@ fn test_mode_selects_test_delivery() {
 fn verification_request_debug_redacts_the_code() {
     let request = VerificationRequest {
         channel: VerificationChannel::Sms,
+        tenant_id: "default".into(),
         challenge_key: "challenge".into(),
         destination: "+8613900000000".into(),
         code: "123456".into(),

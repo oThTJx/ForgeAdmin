@@ -1,6 +1,6 @@
 //! Case-analysis durable run tracer (Plan 5 Task 7).
 
-use forge_kernel::core::Identity;
+use forge_kernel::core::{Identity, TenantId};
 use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
 use forge_run::{MemoryRunStore, NewRun, RunArtifactStore, RunStatus, RunStore};
 use serde_json::json;
@@ -29,7 +29,7 @@ fn register_contributes_run_kind() {
 
 #[tokio::test]
 async fn approve_path_produces_cited_draft_and_final_report() {
-    let tracer = CaseAnalysisTracer::new("tenant-a");
+    let tracer = CaseAnalysisTracer::new();
     let id = tracer
         .start(NewRun {
             kind: RUN_KIND.into(),
@@ -38,7 +38,7 @@ async fn approve_path_produces_cited_draft_and_final_report() {
                 user_id: Some("analyst".into()),
                 ..Identity::default()
             },
-            tenant: None,
+            tenant: Some(TenantId::new("tenant-a".to_string()).expect("tenant")),
             idempotency_key: Some("case-1".into()),
         })
         .await
@@ -67,7 +67,6 @@ async fn approve_path_produces_cited_draft_and_final_report() {
 async fn execute_existing_pending_run_reaches_review() {
     let store = Arc::new(MemoryRunStore::new());
     let tracer = CaseAnalysisTracer::with_components(
-        "tenant-exec",
         store.clone(),
         Arc::new(RunArtifactStore::new()),
     );
@@ -76,7 +75,7 @@ async fn execute_existing_pending_run_reaches_review() {
             kind: RUN_KIND.into(),
             input: json!({"case":"queued"}),
             created_by: Identity::default(),
-            tenant: None,
+            tenant: Some(TenantId::new("tenant-a".to_string()).expect("tenant")),
             idempotency_key: Some("queued-1".into()),
         })
         .unwrap();
@@ -89,7 +88,6 @@ async fn execute_existing_pending_run_reaches_review() {
 async fn restarted_tracer_hydrates_pending_review_from_run_checkpoint() {
     let store = Arc::new(MemoryRunStore::new());
     let first = CaseAnalysisTracer::with_components(
-        "tenant-restart",
         store.clone(),
         Arc::new(RunArtifactStore::new()),
     );
@@ -98,14 +96,13 @@ async fn restarted_tracer_hydrates_pending_review_from_run_checkpoint() {
             kind: RUN_KIND.into(),
             input: json!({"case":"restart-review"}),
             created_by: Identity::default(),
-            tenant: None,
+            tenant: Some(TenantId::new("tenant-a".to_string()).expect("tenant")),
             idempotency_key: Some("restart-review-1".into()),
         })
         .await
         .expect("start");
 
     let restarted = CaseAnalysisTracer::with_components(
-        "tenant-restart",
         store,
         Arc::new(RunArtifactStore::new()),
     );
@@ -117,13 +114,13 @@ async fn restarted_tracer_hydrates_pending_review_from_run_checkpoint() {
 
 #[tokio::test]
 async fn reject_ends_failed() {
-    let tracer = CaseAnalysisTracer::new("tenant-b");
+    let tracer = CaseAnalysisTracer::new();
     let id = tracer
         .start(NewRun {
             kind: RUN_KIND.into(),
             input: json!({"case":"bad"}),
             created_by: Identity::default(),
-            tenant: None,
+            tenant: Some(TenantId::new("tenant-a".to_string()).expect("tenant")),
             idempotency_key: None,
         })
         .await
@@ -134,13 +131,13 @@ async fn reject_ends_failed() {
 
 #[tokio::test]
 async fn finalize_blocked_without_approval() {
-    let tracer = CaseAnalysisTracer::new("tenant-c");
+    let tracer = CaseAnalysisTracer::new();
     let id = tracer
         .start(NewRun {
             kind: RUN_KIND.into(),
             input: json!({}),
             created_by: Identity::default(),
-            tenant: None,
+            tenant: Some(TenantId::new("tenant-a".to_string()).expect("tenant")),
             idempotency_key: None,
         })
         .await
@@ -163,4 +160,24 @@ async fn finalize_blocked_without_approval() {
         msg.contains("finalize") || msg.contains("blocked") || msg.contains("Fatal"),
         "{msg}"
     );
+}
+
+#[tokio::test]
+async fn tenant_less_run_is_rejected() {
+    let store = Arc::new(MemoryRunStore::new());
+    let tracer = CaseAnalysisTracer::with_components(
+        store.clone(),
+        Arc::new(RunArtifactStore::new()),
+    );
+    let id = store
+        .create(NewRun {
+            kind: RUN_KIND.into(),
+            input: json!({"case":"no-tenant"}),
+            created_by: Identity::default(),
+            tenant: None,
+            idempotency_key: None,
+        })
+        .unwrap();
+    let err = tracer.execute(&id).await.expect_err("tenant required");
+    assert!(err.contains("tenant_required"), "{err}");
 }

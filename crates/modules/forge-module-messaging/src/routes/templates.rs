@@ -29,7 +29,7 @@ pub(super) async fn preview_template(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.template.read")?;
     let template = store
-        .get_by_id(&id)
+        .get_by_id(&id, &recipient_tenant(&user)?)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
@@ -56,7 +56,7 @@ pub(super) async fn test_send_template(
     require_perm(&user, "messaging.template.test_send")?;
     let destination = destination_allowed_for_test_send(&user, &body.destination, &allowlist)?;
     let template = store
-        .get_by_id(&id)
+        .get_by_id(&id, &recipient_tenant(&user)?)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;

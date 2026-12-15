@@ -22,4 +22,4 @@ pub use descriptor::{
 pub use error::{CapabilityError, CapabilityErrorCode, CapabilityResult};
 pub use policy::CapabilityPolicy;
 pub use schema::SchemaRef;
-pub use tenant::{read_tenant_scope_from_identity, TenantScope};
+pub use tenant::{read_tenant_scope_from_identity, TenantMode, TenantScope};

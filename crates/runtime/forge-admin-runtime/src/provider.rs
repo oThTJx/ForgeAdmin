@@ -11,6 +11,7 @@ use crate::resource::{
 use crate::uow::{missing_uow, outbox_requires_uow, AdminUnitOfWork, MemoryAdminUnitOfWork};
 use crate::validation::{validate_create_record, validate_update_record};
 use forge_contracts::admin::{AdminResourceSpec, FieldKind, FieldVisibility};
+use forge_contracts::capability::TenantScope;
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
@@ -27,6 +28,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 pub type AdminProviderFuture<'a, T> = Pin<Box<dyn Future<Output = AdminResult<T>> + Send + 'a>>;
+
+fn principal_tenant_scope(
+    principal: &crate::policy::AdminPrincipal,
+) -> Result<TenantScope, crate::error::AdminError> {
+    let raw = identity_tenant_context(&principal.identity).or(identity_tenant(&principal.identity));
+    TenantScope::from_raw(raw).map_err(crate::error::AdminError::Message)
+}
 
 /// Upper bound for one batch request (rows are authorized individually).
 pub const BATCH_LIMIT: usize = 500;
@@ -612,7 +620,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 if let Err(e) = outbox
                     .append_in(
                         tx.as_ref(),
-                        PendingEvent::new(format!("{resource_id}.created"), record.data.clone()),
+                        PendingEvent::new(
+                            principal_tenant_scope(principal)?,
+                            format!("{resource_id}.created"),
+                            record.data.clone(),
+                        ),
                     )
                     .await
                 {
@@ -769,7 +781,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 if let Err(e) = outbox
                     .append_in(
                         tx.as_ref(),
-                        PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
+                        PendingEvent::new(
+                            principal_tenant_scope(principal)?,
+                            format!("{resource_id}.updated"),
+                            record.data.clone(),
+                        ),
                     )
                     .await
                 {
@@ -911,7 +927,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 if let Err(e) = outbox
                     .append_in(
                         tx.as_ref(),
-                        PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
+                        PendingEvent::new(
+                            principal_tenant_scope(principal)?,
+                            format!("{resource_id}.updated"),
+                            record.data.clone(),
+                        ),
                     )
                     .await
                 {
@@ -998,7 +1018,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 if let Err(e) = outbox
                     .append_in(
                         tx.as_ref(),
-                        PendingEvent::new(format!("{resource_id}.deleted"), payload),
+                        PendingEvent::new(
+                            principal_tenant_scope(principal)?,
+                            format!("{resource_id}.deleted"),
+                            payload,
+                        ),
                     )
                     .await
                 {

@@ -78,7 +78,8 @@ handoff_queue = "ops"
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);
@@ -169,7 +170,8 @@ async fn uninitialized_slot_returns_503() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);

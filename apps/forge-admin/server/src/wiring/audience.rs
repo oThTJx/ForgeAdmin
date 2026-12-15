@@ -15,6 +15,29 @@ impl CatalogAudienceResolver {
     pub fn new(users: Arc<dyn UserDirectory>, catalog: Arc<dyn CatalogStore>) -> Self {
         Self { users, catalog }
     }
+
+    /// Active memberships visible to `tenant` (`None` = deployment-wide scan).
+    async fn memberships(
+        &self,
+        tenant: Option<&str>,
+    ) -> Result<Vec<forge_module_system::UserTenantMembership>, ApiError> {
+        let rows = match tenant {
+            Some(tenant) => self
+                .catalog
+                .list_memberships_for_tenant(tenant.to_string())
+                .await
+                .map_err(ApiError::Internal)?,
+            None => self
+                .catalog
+                .list_all_memberships()
+                .await
+                .map_err(ApiError::Internal)?,
+        };
+        Ok(rows
+            .into_iter()
+            .filter(|row| row.status == forge_module_system::MembershipStatus::Active)
+            .collect())
+    }
 }
 
 fn same_tenant(account_tenant: Option<&str>, required: Option<&str>) -> bool {
@@ -33,19 +56,18 @@ impl AudienceResolver for CatalogAudienceResolver {
         Box::pin(async move {
             match audience {
                 Audience::All => {
-                    let extras = self
-                        .catalog
-                        .list_user_extras()
-                        .await
-                        .map_err(ApiError::Internal)?;
+                    // Memberships are the assignment authority (ADR-031): a user
+                    // is addressable when it has an active membership in a
+                    // visible tenant.
+                    let memberships = self.memberships(tenant).await?;
                     let mut ids = Vec::new();
-                    for (id, _) in extras {
-                        if let Ok(Some(account)) = self.users.find_by_id(&id).await {
+                    for membership in memberships {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
                             if account.deleted {
                                 continue;
                             }
                             if same_tenant(account.attrs.get("tenant"), tenant) {
-                                ids.push(id);
+                                ids.push(membership.user_id);
                             }
                         }
                     }
@@ -54,15 +76,19 @@ impl AudienceResolver for CatalogAudienceResolver {
                     Ok(ids)
                 }
                 Audience::Users { ids } => {
+                    let memberships = self.memberships(tenant).await?;
+                    let allowed: HashSet<&str> =
+                        memberships.iter().map(|m| m.user_id.as_str()).collect();
                     let mut out = Vec::new();
                     for id in ids {
+                        if !allowed.contains(id.as_str()) {
+                            continue;
+                        }
                         if let Ok(Some(account)) = self.users.find_by_id(id).await {
                             if account.deleted {
                                 continue;
                             }
-                            if same_tenant(account.attrs.get("tenant"), tenant) {
-                                out.push(id.clone());
-                            }
+                            out.push(id.clone());
                         }
                     }
                     out.sort();
@@ -71,22 +97,22 @@ impl AudienceResolver for CatalogAudienceResolver {
                 }
                 Audience::Roles { ids } => {
                     let want: HashSet<&str> = ids.iter().map(String::as_str).collect();
-                    let extras = self
-                        .catalog
-                        .list_user_extras()
-                        .await
-                        .map_err(ApiError::Internal)?;
+                    let memberships = self.memberships(tenant).await?;
                     let mut out = Vec::new();
-                    for (uid, extra) in extras {
-                        if !extra.role_ids.iter().any(|r| want.contains(r.as_str())) {
+                    for membership in memberships {
+                        if !membership
+                            .role_ids
+                            .iter()
+                            .any(|r| want.contains(r.as_str()))
+                        {
                             continue;
                         }
-                        if let Ok(Some(account)) = self.users.find_by_id(&uid).await {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
                             if account.deleted {
                                 continue;
                             }
                             if same_tenant(account.attrs.get("tenant"), tenant) {
-                                out.push(uid);
+                                out.push(membership.user_id);
                             }
                         }
                     }
@@ -116,14 +142,10 @@ impl AudienceResolver for CatalogAudienceResolver {
                             want.insert(id);
                         }
                     }
-                    let extras = self
-                        .catalog
-                        .list_user_extras()
-                        .await
-                        .map_err(ApiError::Internal)?;
+                    let memberships = self.memberships(tenant).await?;
                     let mut out = Vec::new();
-                    for (uid, extra) in extras {
-                        if !extra
+                    for membership in memberships {
+                        if !membership
                             .dept_id
                             .as_deref()
                             .map(|d| want.contains(d))
@@ -131,12 +153,12 @@ impl AudienceResolver for CatalogAudienceResolver {
                         {
                             continue;
                         }
-                        if let Ok(Some(account)) = self.users.find_by_id(&uid).await {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
                             if account.deleted {
                                 continue;
                             }
                             if same_tenant(account.attrs.get("tenant"), tenant) {
-                                out.push(uid);
+                                out.push(membership.user_id);
                             }
                         }
                     }
@@ -154,7 +176,9 @@ mod tests {
     use super::*;
     use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
-    use forge_module_system::{DeptRecord, DeptStore, MemoryCatalog, UserProfileExtra, UserProfileStore};
+    use forge_module_system::{
+        active_membership, DeptRecord, DeptStore, MemoryCatalog, MembershipStore,
+    };
 
     async fn upsert_user(dir: &MemoryUserDirectory, id: &str, tenant: Option<&str>) {
         let mut attrs = AttrMap::new();
@@ -172,6 +196,8 @@ mod tests {
             attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();
@@ -203,13 +229,7 @@ mod tests {
             .await
             .unwrap();
         catalog
-            .set_user_extra(
-                "u-child".into(),
-                UserProfileExtra {
-                    role_ids: vec![],
-                    dept_id: Some("child".into()),
-                },
-            )
+            .save_membership(active_membership("u-child", "default", vec![], Some("child".into())))
             .await
             .unwrap();
         let users = Arc::new(MemoryUserDirectory::new());
@@ -231,11 +251,11 @@ mod tests {
     async fn all_audience_respects_tenant_filter() {
         let catalog = Arc::new(MemoryCatalog::new());
         catalog
-            .set_user_extra("a1".into(), UserProfileExtra::default())
+            .save_membership(active_membership("a1", "a", vec![], None))
             .await
             .unwrap();
         catalog
-            .set_user_extra("b1".into(), UserProfileExtra::default())
+            .save_membership(active_membership("b1", "b", vec![], None))
             .await
             .unwrap();
         let users = Arc::new(MemoryUserDirectory::new());

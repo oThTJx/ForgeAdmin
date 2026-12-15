@@ -41,11 +41,12 @@ pub async fn realtime_ws(
         .policy
         .check(headers.get(header::ORIGIN), headers.get(header::HOST))?;
     let user_id = user.user.id.clone();
+    let binding = user.tenant.clone();
     let hub = state.hub.clone();
     Ok(upgrade
         .max_message_size(1024 * 1024)
         .max_frame_size(1024 * 1024)
-        .on_upgrade(move |socket| handle_socket(socket, user_id, hub)))
+        .on_upgrade(move |socket| handle_socket(socket, user_id, binding, hub)))
 }
 
 fn extract_payload_seq(value: &serde_json::Value) -> Option<i64> {
@@ -56,12 +57,22 @@ fn extract_payload_seq(value: &serde_json::Value) -> Option<i64> {
         .or_else(|| value.get("seq").and_then(|s| s.as_i64()))
 }
 
-async fn handle_socket(mut socket: WebSocket, user_id: String, hub: SharedRealtimeHub) {
-    let mut rx = hub.subscribe(&user_id);
+async fn handle_socket(
+    mut socket: WebSocket,
+    user_id: String,
+    binding: forge_auth::TenantBinding,
+    hub: SharedRealtimeHub,
+) {
+    let key = forge_module_messaging::RealtimeKey::new(user_id.clone(), binding.clone());
+    let mut rx = hub.subscribe(&key);
     let mut last_sent_seq: Option<i64> = None;
     let hello = json!({
         "type": "realtime.hello",
         "user_id": user_id,
+        "binding": {
+            "kind": binding.binding_kind(),
+            "tenant_id": binding.as_tenant_id(),
+        },
     })
     .to_string();
     if socket.send(Message::Text(hello.into())).await.is_err() {

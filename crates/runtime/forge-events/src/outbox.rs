@@ -290,7 +290,7 @@ impl<S: OutboxStore> OutboxAppender for OutboxAppenderAdapter<S> {
         event: PendingEvent,
     ) -> OutboxFuture<'a, ()> {
         Box::pin(async move {
-            let envelope = EventEnvelope::new(event.topic, event.payload)
+            let envelope = EventEnvelope::new(event.tenant, event.topic, event.payload)
                 .with_id(event.id)
                 .version(1);
             self.store

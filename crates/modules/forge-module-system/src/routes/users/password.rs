@@ -4,6 +4,7 @@ pub(crate) async fn reset_password(
     user: CurrentUser,
     Path(id): Path<String>,
     State(users): State<SharedUsers>,
+    State(catalog): State<SharedCatalog>,
     State(hasher): State<SharedHasher>,
     State(inv): State<SharedInvalidation>,
     State(publisher): State<SharedPublisher>,
@@ -26,7 +27,7 @@ pub(crate) async fn reset_password(
     // A reset is a user write: it must not cross the tenant boundary (a foreign
     // password reset would be a full account takeover).
     let access = actor_access(&user, &scope)?;
-    if !access_visible(access.as_ref(), account.attrs.get("tenant")) {
+    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
         return Err(WebError::NotFound);
     }
     account.password = hasher.hash(new_password).map_err(WebError::from)?;

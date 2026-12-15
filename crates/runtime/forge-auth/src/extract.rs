@@ -33,6 +33,10 @@ pub struct CurrentUser {
     pub session_id: String,
     pub user: UserAccount,
     pub identity: Identity,
+    /// Effective tenant binding for this session (ADR-031).
+    pub tenant: crate::session::TenantBinding,
+    /// Bound application key, if any.
+    pub app_key: Option<String>,
 }
 
 /// True when the principal's permission set covers `code` (wildcards included).
@@ -65,9 +69,11 @@ where
             .cloned()
             .ok_or_else(|| WebError::Unauthorized("missing authenticated session".into()))?;
         Ok(CurrentUser {
-            session_id: attached.session.session_id,
+            session_id: attached.session.session_id.clone(),
             user: attached.user,
             identity: attached.identity,
+            tenant: attached.session.tenant,
+            app_key: attached.session.app_key,
         })
     }
 }
@@ -107,8 +113,12 @@ mod tests {
                 attrs: AttrMap::new(),
                 allowed_entries: Vec::new(),
                 locale: "en-US".into(),
-            },
+            
+                is_platform_admin: false,},
             identity: Identity::default(),
+        
+            tenant: crate::session::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 

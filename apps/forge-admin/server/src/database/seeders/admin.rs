@@ -76,14 +76,13 @@ impl Seeder for TenantDefaultNameSeeder {
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            let repaired = forge_module_system::tenant::repair_default_tenant_name(
-                self.catalog.as_ref(),
-            )
-            .await
-            .map_err(|e| forge_seed::SeedError::RunFailed {
-                id: self.id().into(),
-                message: e,
-            })?;
+            let repaired =
+                forge_module_system::tenant::repair_default_tenant_name(self.catalog.as_ref())
+                    .await
+                    .map_err(|e| forge_seed::SeedError::RunFailed {
+                        id: self.id().into(),
+                        message: e,
+                    })?;
             Ok(report(0, u64::from(repaired)))
         })
     }

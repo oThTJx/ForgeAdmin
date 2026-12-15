@@ -315,6 +315,7 @@ async fn announce_in_app_deny_skips_inbox_row() {
     let decision = policy
         .policy_check(
             Channel::InApp,
+            "default",
             RecipientKind::Member,
             "m1",
             "",

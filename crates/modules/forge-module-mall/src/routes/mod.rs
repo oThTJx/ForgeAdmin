@@ -45,46 +45,6 @@ pub struct MallHttpState {
     pub tenant_scoped: bool,
     pub refund_gateway: Option<Arc<dyn RefundGateway>>,
     pub notifier: Option<Arc<dyn MallNotifier>>,
-    pub distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
-}
-
-async fn distribute_paid(state: &MallHttpState, order: &OrderView) {
-    let Some(distribution) = state.distribution.as_ref() else {
-        return;
-    };
-    let Some(tenant) = order.order.tenant_id.as_deref() else {
-        return;
-    };
-    if let Err(error) = distribution
-        .on_paid(
-            tenant,
-            &order.order.buyer_id,
-            "mall",
-            &order.order.id,
-            order.order.paid_cents,
-        )
-        .await
-    {
-        tracing::warn!(order = %order.order.id, error = %error, "distribution accrual failed");
-    }
-}
-
-async fn distribute_refund(state: &MallHttpState, order_id: &str, amount_cents: i64) {
-    let Some(distribution) = state.distribution.as_ref() else {
-        return;
-    };
-    let Ok(Some(order)) = state.service.ordering().get_order(order_id).await else {
-        return;
-    };
-    let Some(tenant) = order.order.tenant_id.as_deref() else {
-        return;
-    };
-    if let Err(error) = distribution
-        .on_refund(tenant, "mall", order_id, amount_cents)
-        .await
-    {
-        tracing::warn!(order = %order_id, error = %error, "distribution refund reversal failed");
-    }
 }
 
 async fn notify_order(state: &MallHttpState, order: &OrderView, title: &str, body: &str) {

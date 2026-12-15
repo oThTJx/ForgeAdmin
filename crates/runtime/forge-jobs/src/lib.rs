@@ -24,6 +24,7 @@ pub use enqueue_request::{
     enqueue_requested_event, parse_enqueue_request, JobEnqueueRequest, TOPIC_JOB_ENQUEUE_REQUESTED,
 };
 pub use error::{JobError, JobResult};
+pub use forge_contracts::capability::TenantScope;
 pub use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
 pub use job::{
     JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobRegistry,

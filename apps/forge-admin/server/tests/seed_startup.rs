@@ -55,8 +55,6 @@ async fn startup_twice_is_idempotent() {
     for id in [
         "forge.host.admin",
         "forge.module.system.menus",
-        #[cfg(feature = "orders")]
-        "forge.module.orders.sample",
         #[cfg(feature = "crm")]
         "forge.module.crm.sample",
     ] {
@@ -98,8 +96,6 @@ async fn samples_opt_in_default_off() {
     let store = PgSeedStore::new(db.clone());
     store.ensure_schema().await.expect("schema");
     for id in [
-        #[cfg(feature = "orders")]
-        "forge.module.orders.sample",
         #[cfg(feature = "crm")]
         "forge.module.crm.sample",
     ] {
@@ -114,15 +110,6 @@ async fn samples_opt_in_default_off() {
     .await
     .expect("build without sample seeds");
 
-    #[cfg(feature = "orders")]
-    assert!(
-        store
-            .get("forge.module.orders.sample")
-            .await
-            .unwrap()
-            .is_none(),
-        "orders sample must stay off without FORGE_SEED_SAMPLES"
-    );
     #[cfg(feature = "crm")]
     assert!(
         store

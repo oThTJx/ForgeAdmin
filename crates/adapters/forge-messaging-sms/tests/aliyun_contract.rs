@@ -24,6 +24,7 @@ fn config(endpoint: String) -> AliyunSmsConfig {
 fn request(code: &str) -> VerificationRequest {
     VerificationRequest {
         channel: VerificationChannel::Sms,
+        tenant_id: "default".into(),
         challenge_key: "challenge-1".into(),
         destination: "+8613900000000".into(),
         code: code.into(),

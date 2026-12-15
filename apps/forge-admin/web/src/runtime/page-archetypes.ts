@@ -12,12 +12,13 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "member.users": "table",
 
   "system.tenants": "table",
+  "system.apps": "settings",
   "system.users": "table",
   "system.roles": "table",
   "system.menus": "table",
   "system.depts": "table",
   "system.dicts": "table",
-  "system.params": "table",
+  "settings.general": "settings",
 
   "system.infra.mail": "settings",
   "system.infra.sms": "settings",
@@ -52,11 +53,10 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "ops.messaging.suppressions": "table",
   "ops.messaging.templates": "table",
 
-  "biz.orders": "table",
-  "biz.affiliate": "table",
   "biz.distribution": "settings",
   "biz.mall": "settings",
   "content.cms": "settings",
+  "biz.crm.workbench": "dashboard",
   "biz.crm.customers": "table",
   "biz.crm.contacts": "table",
   "biz.crm.opportunities": "table",

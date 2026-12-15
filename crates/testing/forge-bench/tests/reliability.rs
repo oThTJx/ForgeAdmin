@@ -20,7 +20,7 @@ async fn concurrent_claims_do_not_duplicate_job_ids() {
     let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_secs(30)));
     for i in 0..200 {
         queue
-            .enqueue(JobEnvelope::new("bench.job", json!({ "i": i })))
+            .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "bench.job", json!({ "i": i })))
             .await
             .unwrap();
     }
@@ -55,7 +55,7 @@ async fn delayed_jobs_are_not_claimed_early() {
     let future = std::time::SystemTime::now() + Duration::from_secs(60);
     queue
         .enqueue_with(
-            JobEnvelope::new("delayed", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "delayed", json!({})),
             EnqueueOptions::new().available_at(future),
         )
         .await
@@ -89,7 +89,7 @@ async fn unique_then_claim_exactly_once() {
         let q = queue.clone();
         handles.push(tokio::spawn(async move {
             q.enqueue_with(
-                JobEnvelope::new("once", json!({ "i": i })),
+                JobEnvelope::new(forge_jobs::TenantScope::Global, "once", json!({ "i": i })),
                 EnqueueOptions::new().unique_key("once-key"),
             )
             .await

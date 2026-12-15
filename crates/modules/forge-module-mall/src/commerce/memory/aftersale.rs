@@ -292,6 +292,26 @@ impl AftersaleStore for MemoryCommerceStore {
                     decision.note.as_deref(),
                 );
             }
+            let view = state
+                .orders
+                .get(&order_id)
+                .cloned()
+                .ok_or(CommerceError::NotFound)?;
+            let tenant = crate::outbox::tenant_scope(view.order.tenant_id.as_deref())?;
+            let payload = forge_module_mall_api::OrderRefundedV1::new(
+                view.order.id.clone(),
+                view.order.buyer_id.clone(),
+                refund.amount_cents,
+                view.order.currency.clone(),
+            );
+            let event = forge_contracts::events::EventEnvelope::new(
+                tenant,
+                forge_module_mall_api::EVENT_ORDER_REFUNDED_V1,
+                serde_json::to_value(payload)
+                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+            )
+            .version(1);
+            state.outbox.push(event);
         } else if let Some(order) = state.orders.get_mut(&order_id) {
             add_event(
                 order,

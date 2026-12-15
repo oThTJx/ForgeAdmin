@@ -12,8 +12,8 @@ use forge_admin_runtime::{AdminResourceSpec, MenuSeed, MigrationFragment, Resour
 use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry};
 use forge_assembly::ModuleContributions;
 use forge_compose::{
-    dump_profile, preflight_seams, CapabilityCatalog, CapabilityObservation, HostKind,
-    ResolvedProfile,
+    dump_profile, preflight_module_kinds, preflight_seams, CapabilityCatalog,
+    CapabilityObservation, HostKind, ResolvedProfile,
 };
 use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
@@ -63,6 +63,8 @@ pub fn build_modules(
     tracing::info!("{}", dump_profile(resolved).trim_end());
     catalog::require_feature(resolved)?;
     preflight_seams(resolved, catalog::describe).map_err(|e| format!("profile preflight: {e}"))?;
+    preflight_module_kinds(resolved, catalog::describe)
+        .map_err(|e| format!("module kind preflight: {e}"))?;
 
     let mut module_ids = Vec::new();
     let mut contributed = ModuleContributions::default();
@@ -85,30 +87,21 @@ pub fn build_modules(
         lifecycle_modules.push(lifecycle);
     }
     let mut module_builder = ModuleAppBuilder::new();
-    #[cfg(feature = "module-distribution")]
-    if let Some(network) = host.distribution_network.as_ref() {
-        network
-            .service
-            .0
-            .install_hooks(forge_module_distribution::api::DistributionHooks {
-                items: contributed.distribution_hooks.clone(),
-            })
-            .map_err(|error| format!("install network distribution hooks: {error}"))?;
-    }
-    #[cfg(feature = "module-distribution")]
-    if let Some(memory) = host.distribution_memory.as_ref() {
-        forge_module_distribution::DistributionModule::install_contribution_hooks(
-            memory,
-            &contributed.distribution_hooks,
-        )
-        .map_err(|error| format!("install distribution hooks: {error}"))?;
-    }
     for module in lifecycle_modules {
         module_builder = module_builder.module_arc(module);
     }
     contributed
         .validate()
         .map_err(|e| format!("validate contributions: {e}"))?;
+
+    // Settings keys are contribution-carried (ADR-031 §6): the shared service
+    // resolves only keys the merged aggregate registered.
+    let settings_keys = std::mem::take(&mut contributed.settings).keys;
+    if let Some(slot) = host.extra.settings.as_ref() {
+        slot.0
+            .set_keys(settings_keys)
+            .map_err(|e| format!("settings key registry: {e}"))?;
+    }
 
     let registration = module_builder
         .register()
@@ -145,6 +138,10 @@ pub fn build_modules(
     // Admin host: Router / AdminResource / Migration / JobHandler must be present
     // (Empty batch is OK; Missing contribution fails closed).
     let menus = std::mem::take(&mut contributed.menus).seeds;
+    crate::wiring::menu_app_validate::validate_app_menu_roots(&menus)
+        .map_err(|e| format!("validate app menu roots: {e}"))?;
+    crate::wiring::menu_app_validate::validate_plugin_menu_mounts(&menus, catalog::describe)
+        .map_err(|e| format!("validate plugin menu mounts: {e}"))?;
     let permission_codes = std::mem::take(&mut contributed.permissions).codes;
     let public = std::mem::take(&mut contributed.public_routes);
     let providers = std::mem::take(&mut contributed.providers).providers;
@@ -224,6 +221,9 @@ pub struct ExtraAssembleSlots {
     pub mall: Option<MallAssembleSlots>,
     #[cfg(feature = "module-cms")]
     pub cms: Option<CmsAssembleSlots>,
+    /// Shared settings service (base bundle): host hydrates the merged typed
+    /// key registry after contributions are collected.
+    pub settings: Option<forge_module_settings::SettingsServiceSlot>,
     #[cfg(feature = "module-distribution")]
     pub distribution_network: Option<DistributionNetworkSlots>,
 }
@@ -258,7 +258,6 @@ pub struct MallAssembleSlots {
     pub member_enabled: bool,
     pub refund_gateway: Option<std::sync::Arc<dyn forge_module_mall::RefundGateway>>,
     pub notifier: Option<std::sync::Arc<dyn forge_module_mall::MallNotifier>>,
-    pub distribution: Option<std::sync::Arc<dyn forge_module_mall::MallDistributionService>>,
 }
 
 /// Typed AI Module factory inputs (feature `module-ai`).
@@ -274,7 +273,7 @@ pub struct AiAssembleSlots {
     pub plane: forge_module_ai::SharedAdminPlane,
     pub store: Option<forge_module_ai::ControlPlaneStore>,
     pub credential_pool: std::sync::Arc<forge_model::CredentialPool>,
-    /// Host `FORGE_TENANT_MODE=required`.
+    /// Host always enforces tenant scope (`FORGE_TENANT_MODE=single|multi`).
     pub tenant_scoped: bool,
 }
 

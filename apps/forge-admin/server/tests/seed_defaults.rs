@@ -24,11 +24,6 @@ fn input(seed_samples: bool) -> ProductSeedInput {
 #[test]
 fn sample_seeders_absent_by_default() {
     let registry = product_seed_registry(input(false)).expect("registry");
-    #[cfg(feature = "orders")]
-    assert!(
-        registry.get("forge.module.orders.sample").is_none(),
-        "orders sample must require FORGE_SEED_SAMPLES=1"
-    );
     #[cfg(feature = "crm")]
     assert!(
         registry.get("forge.module.crm.sample").is_none(),
@@ -41,8 +36,6 @@ fn sample_seeders_absent_by_default() {
 #[test]
 fn sample_seeders_registered_when_opted_in() {
     let registry = product_seed_registry(input(true)).expect("registry");
-    #[cfg(feature = "orders")]
-    assert!(registry.get("forge.module.orders.sample").is_some());
     #[cfg(feature = "crm")]
     assert!(registry.get("forge.module.crm.sample").is_some());
 }

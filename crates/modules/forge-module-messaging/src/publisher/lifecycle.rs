@@ -1,6 +1,14 @@
 use super::*;
 
 impl MessagingService {
+    /// Trusted tenant of a `ModuleContext`; tenant-less invocation fails closed.
+    pub(super) fn context_tenant(ctx: &ModuleContext) -> Result<String, ApiError> {
+        match &ctx.tenant {
+            Some(tenant) => Ok(tenant.as_str().to_string()),
+            None => Err(ApiError::Invalid("tenant_required".into())),
+        }
+    }
+
     pub fn new(deps: MessagingServiceDeps) -> Self {
         Self {
             inbox: deps.inbox,

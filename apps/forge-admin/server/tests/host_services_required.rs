@@ -19,10 +19,11 @@ fn messaging_build_fails_without_slots() {
     }
 }
 
+#[cfg(feature = "crm")]
 #[test]
-fn orders_build_fails_without_executor() {
+fn crm_build_fails_without_executor() {
     let host = HostServices::default();
-    match module_builds::forge_module_orders(&host) {
+    match module_builds::forge_module_crm(&host) {
         Err(ModuleError::MissingService(name)) => {
             assert!(
                 name.contains("Executor"),
@@ -30,6 +31,6 @@ fn orders_build_fails_without_executor() {
             );
         }
         Err(other) => panic!("expected MissingService, got {other}"),
-        Ok(_) => panic!("orders needs executor"),
+        Ok(_) => panic!("crm needs executor"),
     }
 }

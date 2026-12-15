@@ -1,0 +1,125 @@
+/* ---------- application catalog (ADR-030 §4) ---------- */
+
+.fa-appcatalog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-4);
+}
+
+.fa-appcatalog-note {
+  margin: 0;
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-xs);
+  line-height: var(--fa-leading-normal);
+}
+
+.fa-appcatalog-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fa-space-5);
+}
+
+.fa-appcatalog-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-3);
+  padding: var(--fa-space-4);
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-lg);
+  background: var(--fa-card-bg);
+}
+
+.fa-appcatalog-column-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--fa-space-2);
+  padding-bottom: var(--fa-space-2);
+  border-bottom: 1px solid var(--fa-border);
+}
+
+.fa-appcatalog-column-head h3 {
+  margin: 0;
+  font-size: var(--fa-font-md);
+  font-weight: var(--fa-weight-semibold);
+}
+
+.fa-appcatalog-column-head span {
+  color: var(--fa-text-3);
+  font-size: var(--fa-font-xs);
+}
+
+.fa-appcatalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fa-appcatalog-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-2);
+  padding: var(--fa-space-3);
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-md);
+  background: var(--fa-surface);
+}
+
+.fa-appcatalog-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fa-space-2);
+}
+
+.fa-appcatalog-card-icon {
+  display: inline-flex;
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-lg);
+}
+
+.fa-appcatalog-card-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--fa-space-hair);
+  min-width: 0;
+}
+
+.fa-appcatalog-card-title strong {
+  font-weight: var(--fa-weight-semibold);
+}
+
+.fa-appcatalog-card-title code {
+  color: var(--fa-text-3);
+  font-size: var(--fa-font-xs);
+}
+
+.fa-appcatalog-card-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--fa-space-1);
+}
+
+.fa-appcatalog-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fa-space-2);
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-xs);
+}
+
+.fa-appcatalog-card-meta code {
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-xs);
+}
+
+@media (max-width: 900px) {
+  .fa-appcatalog-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

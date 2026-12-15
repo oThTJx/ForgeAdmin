@@ -15,6 +15,14 @@ contract_version = "0.1.0"
 feature = ""
 
 [[module]]
+id = "forge.module.settings"
+crate = "forge-module-settings"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = ""
+
+[[module]]
 id = "forge.module.task"
 crate = "forge-module-task"
 api = ""
@@ -78,13 +86,6 @@ descriptor = "MemberModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = "member"
 
-[[module]]
-id = "forge.module.orders"
-crate = "forge-module-orders"
-api = ""
-descriptor = "OrdersModule::catalog_descriptor"
-contract_version = "0.1.0"
-feature = "orders"
 
 [[module]]
 id = "forge.module.crm"
@@ -105,7 +106,7 @@ feature = "module-distribution"
 [[module]]
 id = "forge.module.mall"
 crate = "forge-module-mall"
-api = ""
+api = "forge-module-mall-api"
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "module-mall"
@@ -118,13 +119,6 @@ descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "module-cms"
 
-[[module]]
-id = "forge.module.affiliate"
-crate = "forge-module-affiliate"
-api = ""
-descriptor = "AffiliateModule::catalog_descriptor"
-contract_version = "0.2.0"
-feature = "module-affiliate"
 
 [[module]]
 id = "forge.module.health"

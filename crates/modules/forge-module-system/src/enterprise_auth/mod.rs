@@ -51,12 +51,20 @@ CREATE TABLE IF NOT EXISTS forge_api_keys (
     prefix TEXT NOT NULL UNIQUE,
     secret_hash TEXT NOT NULL,
     scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    tenant_scope TEXT NOT NULL DEFAULT 'global',
+    tenant_id TEXT,
     expires_at_unix BIGINT,
     revoked BOOLEAN NOT NULL DEFAULT FALSE,
     last_used_at_unix BIGINT,
-    created_at_unix BIGINT NOT NULL
+    created_at_unix BIGINT NOT NULL,
+    CONSTRAINT forge_api_keys_tenant_check CHECK (
+        (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (tenant_scope IN ('global','single_tenant') AND tenant_id IS NULL)
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_api_keys_actor_idx ON forge_api_keys(actor);
+CREATE INDEX IF NOT EXISTS forge_api_keys_tenant_idx ON forge_api_keys(tenant_id)
+    WHERE tenant_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS forge_mfa_pending (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,

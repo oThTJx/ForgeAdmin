@@ -239,8 +239,6 @@ export const rolesResource = lazyResource("system.roles");
 export const deptsResource = lazyResource("system.depts");
 export const dictTypesResource = lazyResource("system.dict_types");
 export const dictItemsResource = lazyResource("system.dict_items");
-export const paramsResource = lazyResource("system.params");
-export const ordersResource = lazyResource("biz.orders", "orders");
 export const messagingTemplatesResource = lazyResource(
   "ops.messaging.templates",
   "messaging.templates",
@@ -279,14 +277,13 @@ export const pageKindByComponentKey: Record<string, PageKind> = {
   "system.roles": "crud",
   "system.depts": "crud",
   "system.dicts": "dicts",
-  "system.params": "crud",
   "monitor.sessions": "sessions",
   "monitor.login_logs": "login-logs",
   "monitor.audit": "audit",
   "monitor.server": "monitor",
   "ops.jobs": "jobs",
   "ops.files": "files",
-  "biz.orders": "crud",
+  "biz.crm.workbench": "dashboard",
   "biz.crm.customers": "crud",
   "biz.crm.contacts": "crud",
   "biz.crm.opportunities": "crud",
@@ -363,8 +360,6 @@ export function resourcePermissionPrefix(resourceName: string): string {
     case "dict-types":
     case "dict-items":
       return "system.dict";
-    case "params":
-      return "system.param";
     case "job-schedules":
       return "task.schedule";
     case "jobs":

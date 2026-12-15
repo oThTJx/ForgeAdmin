@@ -5,7 +5,8 @@
 
 use crate::error::{AuthError, AuthResult};
 use crate::session::unix_now;
-use forge_kernel::core::Identity;
+use forge_contracts::capability::TenantScope;
+use forge_kernel::core::{Identity, TENANT_ATTR};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
@@ -26,6 +27,8 @@ pub struct ApiKeyMetadata {
     pub id: String,
     pub actor: String,
     pub scopes: Vec<String>,
+    /// Trusted tenant boundary: `Tenant(id)` or explicit platform `Global`.
+    pub tenant: TenantScope,
     pub expires_at: Option<u64>,
     pub last_used_at: Option<u64>,
 }
@@ -106,6 +109,7 @@ impl ApiKeyAuthenticator {
         actor: impl Into<String>,
         scopes: impl IntoIterator<Item = impl Into<String>>,
         expires_at: Option<u64>,
+        tenant: TenantScope,
     ) -> AuthResult<IssuedApiKey> {
         let actor = actor.into();
         let mut scopes: Vec<String> = scopes.into_iter().map(Into::into).collect();
@@ -122,6 +126,7 @@ impl ApiKeyAuthenticator {
             id: id.clone(),
             actor,
             scopes,
+            tenant,
             expires_at,
             last_used_at: None,
         };
@@ -211,12 +216,16 @@ impl ApiKeyAuthenticator {
     }
 
     pub fn identity_for(meta: &ApiKeyMetadata) -> Identity {
-        Identity {
+        let mut identity = Identity {
             user_id: Some(meta.actor.clone()),
             entry: None,
             attrs: Default::default(),
             perm_version: 0,
+        };
+        if let TenantScope::Tenant(tenant_id) = &meta.tenant {
+            identity.attrs = identity.attrs.set(TENANT_ATTR, tenant_id.as_str());
         }
+        identity
     }
 }
 

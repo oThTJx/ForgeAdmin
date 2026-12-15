@@ -20,6 +20,7 @@ use forge_module_messaging_api::{
 
 fn template(channel: Channel, subject: &str, html: &str) -> MessageTemplate {
     MessageTemplate {
+        tenant_id: "default".into(),
         id: "t1".into(),
         template_key: "notification.generic".into(),
         channel,
@@ -45,6 +46,7 @@ fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 fn campaign(category: MessageCategory, title: &str, body: &str) -> CampaignRecord {
     CampaignRecord {
+        tenant_id: "default".into(),
         id: "c1".into(),
         title: title.into(),
         body: body.into(),

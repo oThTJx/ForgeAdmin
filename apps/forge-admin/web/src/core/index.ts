@@ -185,8 +185,7 @@ export {
   deptsResource,
   dictTypesResource,
   dictItemsResource,
-  paramsResource,
-  ordersResource,
+
   crmCustomersResource,
   crmContactsResource,
   crmOpportunitiesResource,

@@ -28,7 +28,7 @@ foreach ($shell in $shellRoots) {
     }
 }
 
-foreach ($cap in @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm")) {
+foreach ($cap in @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-crm")) {
     $toml = "crates/modules/$cap/Cargo.toml"
     if (Test-Path $toml) {
         $raw = Get-Content -Raw $toml

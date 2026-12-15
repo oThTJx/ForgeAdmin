@@ -8,6 +8,7 @@ use crate::queue::{
     JobQueue, JobQueueFuture, JobQueueStats,
 };
 use crate::run::{JobRun, JobRunFuture, JobRunList, JobRunListQuery, JobRunStatus, JobRunStore};
+use forge_contracts::capability::TenantScope;
 use forge_contracts::jobs::{EnqueueOptions, EnqueueResult};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
@@ -21,6 +22,8 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     payload JSONB NOT NULL,
     attempt INT NOT NULL,
     enqueued_by JSONB,
+    tenant_scope TEXT NOT NULL,
+    tenant_id TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     locked_until TIMESTAMPTZ,
@@ -34,11 +37,17 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     schedule_id TEXT,
     last_error TEXT,
     last_failed_at TIMESTAMPTZ,
-    trace_context JSONB
+    trace_context JSONB,
+    CONSTRAINT forge_jobs_tenant_scope_check CHECK (
+        (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_jobs_claim_priority_idx
     ON forge_jobs (priority DESC, available_at, created_at)
     WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS forge_jobs_tenant_status_idx
+    ON forge_jobs (tenant_scope, tenant_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS forge_jobs_unique_pending_idx
     ON forge_jobs (unique_key)
     WHERE status IN ('pending', 'running')
@@ -50,18 +59,27 @@ CREATE TABLE IF NOT EXISTS forge_jobs_dead (
     payload JSONB NOT NULL,
     attempt INT NOT NULL,
     enqueued_by JSONB,
+    tenant_scope TEXT NOT NULL,
+    tenant_id TEXT,
     trace_context JSONB,
     last_error TEXT NOT NULL,
     failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deliveries INT NOT NULL DEFAULT 0,
-    enqueued_at TIMESTAMPTZ
+    enqueued_at TIMESTAMPTZ,
+    CONSTRAINT forge_jobs_dead_tenant_scope_check CHECK (
+        (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+    )
 );
+CREATE INDEX IF NOT EXISTS forge_jobs_dead_tenant_idx
+    ON forge_jobs_dead (tenant_scope, tenant_id, failed_at DESC);
 "#;
 
 pub const RUNS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_job_runs (
     id TEXT PRIMARY KEY,
     job_id TEXT NOT NULL,
+    tenant_id TEXT,
     name TEXT NOT NULL,
     attempt INT NOT NULL DEFAULT 0,
     delivery INT NOT NULL DEFAULT 1,
@@ -78,6 +96,8 @@ CREATE TABLE IF NOT EXISTS forge_job_runs (
 CREATE INDEX IF NOT EXISTS forge_job_runs_job_id_idx ON forge_job_runs (job_id);
 CREATE INDEX IF NOT EXISTS forge_job_runs_status_started_idx
   ON forge_job_runs (status, started_at DESC);
+CREATE INDEX IF NOT EXISTS forge_job_runs_tenant_started_idx
+  ON forge_job_runs (tenant_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS forge_job_runs_finished_idx
   ON forge_job_runs (finished_at)
   WHERE finished_at IS NOT NULL;
@@ -87,6 +107,33 @@ const LEASE_SECS: i64 = 300;
 
 fn map_sqlx(err: sqlx::Error) -> JobError {
     JobError::Message(err.to_string())
+}
+
+/// Split a tenant scope into the persisted `(tenant_scope, tenant_id)` pair.
+/// `tenant_id` is real for `Tenant` and `NULL` for explicit non-tenant scopes
+/// (ADR-031: no empty-string global sentinel).
+fn tenant_columns(tenant: &TenantScope) -> (&'static str, Option<String>) {
+    match tenant {
+        TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
+        TenantScope::SingleTenant => ("single_tenant", None),
+        TenantScope::Global => ("global", None),
+    }
+}
+
+/// Rebuild a scope from persisted columns (the table CHECK guarantees the pair).
+fn tenant_from_columns(scope: &str, tenant_id: Option<String>) -> JobResult<TenantScope> {
+    match scope {
+        "tenant" => {
+            let raw = tenant_id
+                .ok_or_else(|| JobError::Message("job row has tenant scope without id".into()))?;
+            TenantScope::from_raw(Some(raw.as_str())).map_err(JobError::Message)
+        }
+        "single_tenant" => Ok(TenantScope::SingleTenant),
+        "global" => Ok(TenantScope::Global),
+        other => Err(JobError::Message(format!(
+            "unknown job tenant scope: {other}"
+        ))),
+    }
 }
 
 #[derive(Clone)]
@@ -145,6 +192,7 @@ impl JobQueue for PgJobQueue {
                 .as_ref()
                 .and_then(|t| serde_json::to_value(t).ok());
             let available_at_ms = options.available_at_ms;
+            let (tenant_scope, tenant_id) = tenant_columns(&envelope.tenant);
             let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
 
             // Serialize same-key enqueues so the active-key check cannot race
@@ -188,14 +236,15 @@ impl JobQueue for PgJobQueue {
             sqlx::query(
                 "INSERT INTO forge_jobs
                     (id, name, payload, attempt, enqueued_by, available_at, status,
-                     priority, unique_key, enqueue_id, trace_context, deliveries, schedule_id)
+                     priority, unique_key, enqueue_id, trace_context, deliveries, schedule_id,
+                     tenant_scope, tenant_id)
                  VALUES (
                     $1, $2, $3, $4, $5,
                     COALESCE(
                         to_timestamp(($6::float8) / 1000.0),
                         NOW()
                     ),
-                    'pending', $7, $8, $9, $10, 0, $11
+                    'pending', $7, $8, $9, $10, 0, $11, $12, $13
                  )
                  ON CONFLICT (id) DO NOTHING",
             )
@@ -210,6 +259,8 @@ impl JobQueue for PgJobQueue {
             .bind(&envelope.enqueue_id)
             .bind(trace)
             .bind(&envelope.schedule_id)
+            .bind(tenant_scope)
+            .bind(tenant_id)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
@@ -239,6 +290,8 @@ impl JobQueue for PgJobQueue {
                     Option<JsonValue>,
                     i32,
                     Option<String>,
+                    String,
+                    Option<String>,
                 ),
             >(
                 "WITH candidate AS (
@@ -261,7 +314,7 @@ impl JobQueue for PgJobQueue {
                  WHERE j.id = c.id
                  RETURNING j.id, j.name, j.payload, j.attempt, j.enqueued_by,
                            j.priority, j.unique_key, j.enqueue_id, j.trace_context,
-                           j.deliveries, j.schedule_id",
+                           j.deliveries, j.schedule_id, j.tenant_scope, j.tenant_id",
             )
             .bind(self.lease_secs.to_string())
             .bind(&self.worker_id)
@@ -284,6 +337,8 @@ impl JobQueue for PgJobQueue {
                 trace_context,
                 deliveries,
                 schedule_id,
+                tenant_scope,
+                tenant_id,
             )) = row
             else {
                 return Ok(None);
@@ -291,10 +346,12 @@ impl JobQueue for PgJobQueue {
 
             let enqueued_by = enqueued_by.and_then(|v| serde_json::from_value::<JobActor>(v).ok());
             let trace_context = trace_context.and_then(|v| serde_json::from_value(v).ok());
+            let tenant = tenant_from_columns(&tenant_scope, tenant_id)?;
 
             Ok(Some(ClaimedJob {
                 envelope: JobEnvelope {
                     id: id.clone(),
+                    tenant,
                     name,
                     payload,
                     attempt: attempt as u32,
@@ -427,19 +484,31 @@ impl JobQueue for PgJobQueue {
                     Option<JsonValue>,
                     Option<JsonValue>,
                     i32,
+                    String,
+                    Option<String>,
                 ),
             >(
                 "DELETE FROM forge_jobs
                  WHERE id = $1 AND lease_token = $2 AND status = 'running'
-                 RETURNING id, name, payload, attempt, enqueued_by, trace_context, deliveries",
+                 RETURNING id, name, payload, attempt, enqueued_by, trace_context, deliveries,
+                           tenant_scope, tenant_id",
             )
             .bind(&claim.job_id)
             .bind(&claim.lease_token)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-            let Some((id, name, payload, attempt, enqueued_by, trace_context, deliveries)) =
-                deleted
+            let Some((
+                id,
+                name,
+                payload,
+                attempt,
+                enqueued_by,
+                trace_context,
+                deliveries,
+                tenant_scope,
+                tenant_id,
+            )) = deleted
             else {
                 let _ = tx.rollback().await;
                 return Err(JobError::LeaseLost);
@@ -447,13 +516,15 @@ impl JobQueue for PgJobQueue {
             sqlx::query(
                 "INSERT INTO forge_jobs_dead
                     (id, name, payload, attempt, enqueued_by, trace_context, last_error,
-                     deliveries, enqueued_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+                     deliveries, enqueued_at, tenant_scope, tenant_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10)
                  ON CONFLICT (id) DO UPDATE SET
                     last_error = EXCLUDED.last_error,
                     attempt = EXCLUDED.attempt,
                     trace_context = EXCLUDED.trace_context,
                     deliveries = EXCLUDED.deliveries,
+                    tenant_scope = EXCLUDED.tenant_scope,
+                    tenant_id = EXCLUDED.tenant_id,
                     failed_at = NOW()",
             )
             .bind(&id)
@@ -464,6 +535,8 @@ impl JobQueue for PgJobQueue {
             .bind(trace_context)
             .bind(error)
             .bind(deliveries)
+            .bind(tenant_scope)
+            .bind(tenant_id)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
@@ -485,49 +558,51 @@ impl JobQueue for PgJobQueue {
                     Option<JsonValue>,
                     String,
                     i32,
+                    String,
+                    Option<String>,
                 ),
             >(
                 "SELECT id, name, payload, attempt, enqueued_by, trace_context, last_error,
-                        deliveries
+                        deliveries, tenant_scope, tenant_id
                  FROM forge_jobs_dead ORDER BY failed_at DESC LIMIT 200",
             )
             .fetch_all(self.db.pool())
             .await
             .map_err(map_sqlx)?;
-            Ok(rows
-                .into_iter()
-                .map(
-                    |(
+            let mut letters = Vec::with_capacity(rows.len());
+            for (
+                id,
+                name,
+                payload,
+                attempt,
+                enqueued_by,
+                trace_context,
+                last_error,
+                deliveries,
+                tenant_scope,
+                tenant_id,
+            ) in rows
+            {
+                letters.push(DeadLetter {
+                    envelope: JobEnvelope {
                         id,
+                        tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
                         name,
                         payload,
-                        attempt,
-                        enqueued_by,
-                        trace_context,
-                        last_error,
-                        deliveries,
-                    )| {
-                        DeadLetter {
-                            envelope: JobEnvelope {
-                                id,
-                                name,
-                                payload,
-                                attempt: attempt as u32,
-                                deliveries: deliveries as u32,
-                                schedule_id: None,
-                                enqueued_by: enqueued_by
-                                    .and_then(|v| serde_json::from_value::<JobActor>(v).ok()),
-                                priority: 0,
-                                unique_key: None,
-                                enqueue_id: None,
-                                trace_context: trace_context
-                                    .and_then(|v| serde_json::from_value(v).ok()),
-                            },
-                            error: last_error,
-                        }
+                        attempt: attempt as u32,
+                        deliveries: deliveries as u32,
+                        schedule_id: None,
+                        enqueued_by: enqueued_by
+                            .and_then(|v| serde_json::from_value::<JobActor>(v).ok()),
+                        priority: 0,
+                        unique_key: None,
+                        enqueue_id: None,
+                        trace_context: trace_context.and_then(|v| serde_json::from_value(v).ok()),
                     },
-                )
-                .collect())
+                    error: last_error,
+                });
+            }
+            Ok(letters)
         })
     }
 
@@ -626,16 +701,29 @@ impl JobQueue for PgJobQueue {
                     i32,
                     Option<JsonValue>,
                     Option<JsonValue>,
+                    String,
+                    Option<String>,
                 ),
             >(
-                "SELECT id, name, payload, attempt, enqueued_by, trace_context
+                "SELECT id, name, payload, attempt, enqueued_by, trace_context,
+                        tenant_scope, tenant_id
                  FROM forge_jobs_dead WHERE id = $1 FOR UPDATE",
             )
             .bind(id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-            let Some((jid, name, payload, _attempt, enqueued_by, trace_context)) = row else {
+            let Some((
+                jid,
+                name,
+                payload,
+                _attempt,
+                enqueued_by,
+                trace_context,
+                tenant_scope,
+                tenant_id,
+            )) = row
+            else {
                 let _ = tx.rollback().await;
                 return Err(JobError::Message(format!("dead letter not found: {id}")));
             };
@@ -646,6 +734,7 @@ impl JobQueue for PgJobQueue {
                 .map_err(map_sqlx)?;
             let envelope = JobEnvelope {
                 id: jid,
+                tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
                 name,
                 payload,
                 attempt: 0,
@@ -666,17 +755,20 @@ impl JobQueue for PgJobQueue {
                 .trace_context
                 .as_ref()
                 .and_then(|t| serde_json::to_value(t).ok());
+            let (tenant_scope, tenant_id) = tenant_columns(&envelope.tenant);
             sqlx::query(
                 "INSERT INTO forge_jobs
                     (id, name, payload, attempt, enqueued_by, available_at, status, trace_context,
-                     deliveries, schedule_id)
-                 VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', $6, 0, NULL)
+                     deliveries, schedule_id, tenant_scope, tenant_id)
+                 VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', $6, 0, NULL, $7, $8)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     payload = EXCLUDED.payload,
                     attempt = EXCLUDED.attempt,
                     enqueued_by = EXCLUDED.enqueued_by,
                     trace_context = EXCLUDED.trace_context,
+                    tenant_scope = EXCLUDED.tenant_scope,
+                    tenant_id = EXCLUDED.tenant_id,
                     available_at = NOW(),
                     locked_until = NULL,
                     locked_by = NULL,
@@ -690,6 +782,8 @@ impl JobQueue for PgJobQueue {
             .bind(envelope.attempt as i32)
             .bind(actor)
             .bind(trace)
+            .bind(tenant_scope)
+            .bind(tenant_id)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
@@ -759,16 +853,24 @@ impl JobRunStore for PgJobRunStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_job_runs (
-                    id, job_id, name, attempt, delivery, worker_id, status,
+                    id, job_id, tenant_id, name, attempt, delivery, worker_id, status,
                     scheduled_for, started_at, finished_at, duration_ms, error,
                     trace_id, schedule_id
                  ) VALUES (
-                    $1, $2, $3, $4, $5, $6, $7,
+                    $1, $2,
+                    CASE
+                        WHEN current_setting('app.tenant_id', true) IS NULL
+                          OR current_setting('app.tenant_id', true) IN ('', '__no_tenant__')
+                        THEN NULL
+                        ELSE current_setting('app.tenant_id', true)
+                    END,
+                    $3, $4, $5, $6, $7,
                     CASE WHEN $8::BIGINT IS NULL THEN NULL ELSE to_timestamp($8) END,
                     to_timestamp($9), NULL, NULL, NULL, $10, $11
                  )
                  ON CONFLICT (id) DO UPDATE SET
                     job_id = EXCLUDED.job_id,
+                    tenant_id = EXCLUDED.tenant_id,
                     name = EXCLUDED.name,
                     attempt = EXCLUDED.attempt,
                     delivery = EXCLUDED.delivery,

@@ -21,13 +21,20 @@ fn assistant_profile_toml() -> &'static str {
 
 fn bundles() -> Vec<BundleManifest> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../bundles");
-    ["base", "admin", "commerce", "assistant", "api-minimal", "worker"]
-        .into_iter()
-        .map(|name| {
-            load_bundle_file(dir.join(format!("{name}.bundle.toml")))
-                .unwrap_or_else(|e| panic!("load {name} bundle: {e}"))
-        })
-        .collect()
+    [
+        "base",
+        "admin",
+        "commerce",
+        "assistant",
+        "api-minimal",
+        "worker",
+    ]
+    .into_iter()
+    .map(|name| {
+        load_bundle_file(dir.join(format!("{name}.bundle.toml")))
+            .unwrap_or_else(|e| panic!("load {name} bundle: {e}"))
+    })
+    .collect()
 }
 
 fn manifest(toml: &str) -> ProfileManifest {

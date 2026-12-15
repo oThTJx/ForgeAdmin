@@ -232,7 +232,12 @@ impl forge_agent::ToolHandler for SourceBackedHandler {
                     "invalid assistant audience `{audience_raw}`"
                 ))
             })?;
-            let tenant = crate::read_tenant_scope_from_identity(&ctx.principal.identity)
+            let mode = if forge_kernel::core::identity_tenant(&ctx.principal.identity).is_some() {
+                crate::TenantMode::Multi
+            } else {
+                crate::TenantMode::Single
+            };
+            let tenant = crate::read_tenant_scope_from_identity(&ctx.principal.identity, mode)
                 .map_err(forge_agent::AgentError::Message)?;
             let tool_call_key = ctx.tool_call_key.ok_or_else(|| {
                 forge_agent::AgentError::Message(format!(

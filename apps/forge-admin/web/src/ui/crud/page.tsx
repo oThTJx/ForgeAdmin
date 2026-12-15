@@ -10,6 +10,7 @@ import {
   type ProColumns,
 } from "@ant-design/pro-components";
 import { useIdentity } from "@/core/auth/identity";
+import { useTenantUiPolicy } from "@/core/auth/tenant-mode";
 import { CRUD_PAGE_SIZE_OPTIONS, labeledColumnTitle } from "@/core/crud/table";
 import { newIdempotencyKey } from "@/core/http/idempotency";
 import { downloadBlob, fileToBase64 } from "@/core/platform/browser";
@@ -233,8 +234,21 @@ function CrudPage({
   const allowDelete = templateManage || hasPermissionCode("delete");
   const canReadAudit = permissions.includes("*") || permissions.includes("audit.read");
 
-  const columns = useMemo(() => tableColumns(resource), [resource]);
-  const searchColumns = useMemo(() => filterableColumns(resource), [resource]);
+  // Tenant is a server stamp: show the column/filter/form only to platform
+  // admins in `multi` (single mode and tenant users hide it entirely).
+  const tenantUi = useTenantUiPolicy();
+  const hideTenantField = useCallback(
+    (column: ColumnDef) => column.key !== "tenant_id" || tenantUi.showTenantControls,
+    [tenantUi.showTenantControls],
+  );
+  const columns = useMemo(
+    () => tableColumns(resource).filter(hideTenantField),
+    [resource, hideTenantField],
+  );
+  const searchColumns = useMemo(
+    () => filterableColumns(resource).filter(hideTenantField),
+    [resource, hideTenantField],
+  );
   const viewColumns = useMemo(
     () => columns.map((column) => ({ key: column.key, label: columnLabel(column, tr) })),
     [columns, tr],

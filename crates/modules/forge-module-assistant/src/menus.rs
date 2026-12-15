@@ -9,7 +9,7 @@ use crate::MODULE_ID;
 pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     let mut menus = vec![MenuSeed {
         id: "ops.assistant".into(),
-        parent_id: None,
+        parent_id: Some("forge.app.platform".into()),
         title: "AI 助手".into(),
         title_i18n: i18n_map("AI 助手", "AI Assistant"),
         path: Some("/ops/assistant".into()),
@@ -25,7 +25,7 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     if include_kb {
         menus.push(MenuSeed {
             id: "ops.kb".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "知识库".into(),
             title_i18n: i18n_map("知识库", "Knowledge base"),
             path: Some("/ops/kb".into()),

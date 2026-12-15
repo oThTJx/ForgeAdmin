@@ -761,6 +761,31 @@ impl OrderingStore for PgCommerceStore {
         )
         .await?;
         let view = load_order_by_id(&mut tx, &order.id).await?;
+        let tenant = crate::outbox::tenant_scope(order.tenant_id.as_deref())?;
+        let lines = view
+            .items
+            .iter()
+            .map(|item| forge_module_mall_api::OrderLineV1 {
+                product_id: item.product_id.clone(),
+                sku_id: item.sku_id.clone(),
+                quantity: item.quantity as i64,
+                line_paid_cents: item.total_cents,
+            })
+            .collect();
+        let payload = forge_module_mall_api::OrderSettledV1::new(
+            order.id.clone(),
+            order.buyer_id.clone(),
+            paid.amount_cents,
+            order.currency.clone(),
+            lines,
+        );
+        let event = forge_contracts::events::EventEnvelope::new(
+            tenant,
+            forge_module_mall_api::EVENT_ORDER_SETTLED_V1,
+            serde_json::to_value(payload).map_err(|e| CommerceError::Storage(e.to_string()))?,
+        )
+        .version(1);
+        crate::outbox::append_event(&mut tx, &event).await?;
         tx.commit().await.map_err(map_err)?;
         Ok(view)
     }

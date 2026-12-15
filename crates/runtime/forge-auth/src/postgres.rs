@@ -2,7 +2,7 @@
 #![cfg(feature = "postgres")]
 
 use crate::error::{AuthError, AuthResult};
-use crate::session::{SessionRecord, SessionStore, SessionStoreFuture};
+use crate::session::{SessionRecord, SessionStore, SessionStoreFuture, TenantBinding};
 use crate::user::{UserAccount, UserDirectory, UserDirectoryFuture, UserStatus};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::AttrMap;
@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS forge_users (
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
     allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
-    locale TEXT NOT NULL DEFAULT 'zh-CN'
+    locale TEXT NOT NULL DEFAULT 'zh-CN',
+    is_platform_admin BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS forge_sessions (
     session_id TEXT PRIMARY KEY,
@@ -28,7 +29,14 @@ CREATE TABLE IF NOT EXISTS forge_sessions (
     perm_version BIGINT NOT NULL,
     entry_id TEXT,
     created_at_unix BIGINT NOT NULL DEFAULT 0,
-    expires_at_unix BIGINT
+    expires_at_unix BIGINT,
+    binding_kind TEXT NOT NULL DEFAULT 'tenant',
+    tenant_id TEXT,
+    app_key TEXT,
+    CONSTRAINT forge_sessions_binding_check CHECK (
+        (binding_kind = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (binding_kind = 'global' AND tenant_id IS NULL)
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_sessions_user_idx ON forge_sessions(user_id);
 "#;
@@ -44,6 +52,7 @@ type UserRow = (
     JsonValue,
     JsonValue,
     String,
+    bool,
 );
 
 fn attrs_to_json(attrs: &AttrMap) -> JsonValue {
@@ -111,6 +120,7 @@ impl PgUserDirectory {
             attrs,
             entries,
             locale,
+            is_platform_admin,
         ) = row;
         let permissions: Vec<String> =
             serde_json::from_value(permissions).map_err(|e| AuthError::Message(e.to_string()))?;
@@ -127,6 +137,7 @@ impl PgUserDirectory {
             attrs: attrs_from_json(attrs),
             allowed_entries,
             locale,
+            is_platform_admin,
         })
     }
 }
@@ -137,7 +148,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale
+                        allowed_entries, locale, is_platform_admin
                  FROM forge_users WHERE username = $1",
             )
             .bind(&username)
@@ -156,7 +167,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale
+                        allowed_entries, locale, is_platform_admin
                  FROM forge_users WHERE id = $1",
             )
             .bind(&id)
@@ -178,8 +189,8 @@ impl UserDirectory for PgUserDirectory {
             sqlx::query(
                 "INSERT INTO forge_users
                     (id, username, password, status, permissions, perm_version, deleted, attrs,
-                     allowed_entries, locale)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                     allowed_entries, locale, is_platform_admin)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                  ON CONFLICT (id) DO UPDATE SET
                     username = EXCLUDED.username,
                     password = EXCLUDED.password,
@@ -189,7 +200,8 @@ impl UserDirectory for PgUserDirectory {
                     deleted = EXCLUDED.deleted,
                     attrs = EXCLUDED.attrs,
                     allowed_entries = EXCLUDED.allowed_entries,
-                    locale = EXCLUDED.locale",
+                    locale = EXCLUDED.locale,
+                    is_platform_admin = EXCLUDED.is_platform_admin",
             )
             .bind(&user.id)
             .bind(&user.username)
@@ -201,6 +213,7 @@ impl UserDirectory for PgUserDirectory {
             .bind(attrs)
             .bind(allowed_entries)
             .bind(&user.locale)
+            .bind(user.is_platform_admin)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -212,7 +225,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale
+                        allowed_entries, locale, is_platform_admin
                  FROM forge_users WHERE deleted = false ORDER BY username",
             )
             .fetch_all(self.db.pool())
@@ -245,7 +258,7 @@ impl UserDirectory for PgUserDirectory {
             .map_err(map_sqlx)?;
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale
+                        allowed_entries, locale, is_platform_admin
                  FROM forge_users
                  WHERE deleted = false
                    AND ($3 = '' OR strpos(lower(username), lower($3)) > 0)
@@ -292,17 +305,23 @@ impl SessionStore for PgSessionStore {
             let expires = session.expires_at_unix.map(|v| v as i64);
             // At rest we store only a SHA-256 digest of the bearer token.
             let stored_id = hash_session(&session.session_id);
+            let binding_kind = session.tenant.binding_kind();
+            let tenant_id = session.tenant.as_tenant_id().map(str::to_string);
             sqlx::query(
                 "INSERT INTO forge_sessions
-                    (session_id, user_id, permissions, perm_version, entry_id, created_at_unix, expires_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7)
+                    (session_id, user_id, permissions, perm_version, entry_id, created_at_unix,
+                     expires_at_unix, binding_kind, tenant_id, app_key)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  ON CONFLICT (session_id) DO UPDATE SET
                     user_id = EXCLUDED.user_id,
                     permissions = EXCLUDED.permissions,
                     perm_version = EXCLUDED.perm_version,
                     entry_id = EXCLUDED.entry_id,
                     created_at_unix = EXCLUDED.created_at_unix,
-                    expires_at_unix = EXCLUDED.expires_at_unix",
+                    expires_at_unix = EXCLUDED.expires_at_unix,
+                    binding_kind = EXCLUDED.binding_kind,
+                    tenant_id = EXCLUDED.tenant_id,
+                    app_key = EXCLUDED.app_key",
             )
             .bind(&stored_id)
             .bind(&session.user_id)
@@ -311,6 +330,9 @@ impl SessionStore for PgSessionStore {
             .bind(&session.entry_id)
             .bind(session.created_at_unix as i64)
             .bind(expires)
+            .bind(binding_kind)
+            .bind(tenant_id)
+            .bind(&session.app_key)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -332,10 +354,13 @@ impl SessionStore for PgSessionStore {
                     Option<String>,
                     i64,
                     Option<i64>,
+                    String,
+                    Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key
                  FROM forge_sessions WHERE session_id = $1",
             )
             .bind(&stored_id)
@@ -351,9 +376,17 @@ impl SessionStore for PgSessionStore {
                     entry_id,
                     created_at_unix,
                     expires_at_unix,
+                    binding_kind,
+                    tenant_id,
+                    app_key,
                 )) => {
                     let permissions: Vec<String> = serde_json::from_value(permissions)
                         .map_err(|e| AuthError::Message(e.to_string()))?;
+                    let tenant = TenantBinding::from_parts(
+                        &binding_kind,
+                        tenant_id.as_deref(),
+                    )
+                    .map_err(AuthError::Message)?;
                     let record = SessionRecord {
                         // Return the caller's raw token, never the stored digest.
                         session_id: token,
@@ -363,9 +396,12 @@ impl SessionStore for PgSessionStore {
                         entry_id,
                         created_at_unix: created_at_unix as u64,
                         expires_at_unix: expires_at_unix.map(|v| v as u64),
+                        tenant,
+                        app_key,
                     };
+
                     if record.is_expired_now() {
-                        sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1")
+                        sqlx::query("DELETE FROM forge_sessions WHERE session_id = ")
                             .bind(&stored_id)
                             .execute(self.db.pool())
                             .await
@@ -458,10 +494,13 @@ impl SessionStore for PgSessionStore {
                     Option<String>,
                     i64,
                     Option<i64>,
+                    String,
+                    Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key
                  FROM forge_sessions
                  WHERE expires_at_unix IS NULL OR expires_at_unix > $1
                  ORDER BY created_at_unix DESC",
@@ -479,10 +518,15 @@ impl SessionStore for PgSessionStore {
                 entry_id,
                 created_at_unix,
                 expires_at_unix,
+                binding_kind,
+                tenant_id,
+                app_key,
             ) in rows
             {
                 let permissions: Vec<String> = serde_json::from_value(permissions)
                     .map_err(|e| AuthError::Message(e.to_string()))?;
+                let tenant = TenantBinding::from_parts(&binding_kind, tenant_id.as_deref())
+                    .map_err(AuthError::Message)?;
                 out.push(SessionRecord {
                     // Opaque kick handle (digest); delete() accepts it directly.
                     session_id: stored_id,
@@ -492,11 +536,14 @@ impl SessionStore for PgSessionStore {
                     entry_id,
                     created_at_unix: created_at_unix as u64,
                     expires_at_unix: expires_at_unix.map(|v| v as u64),
+                    tenant,
+                    app_key,
                 });
             }
             Ok(out)
         })
     }
+
 }
 
 #[cfg(test)]

@@ -21,6 +21,8 @@ pub type OptoutFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + 
 pub struct UnsubscribeClaims {
     pub user_id: String,
     pub channel: Channel,
+    /// Tenant the opt-out belongs to (signed, never user-supplied).
+    pub tenant_id: String,
 }
 
 /// HMAC-SHA256 unsubscribe link signer (`FORGE_MESSAGING_UNSUBSCRIBE_KEY`).
@@ -50,9 +52,9 @@ impl UnsubscribeSigner {
         &self.public_url
     }
 
-    pub fn sign(&self, user_id: &str, channel: Channel) -> String {
-        let mac_hex = self.mac_hex(user_id, channel);
-        let payload = format!("v1.{user_id}.{}.{mac_hex}", channel.as_str());
+    pub fn sign(&self, tenant_id: &str, user_id: &str, channel: Channel) -> String {
+        let mac_hex = self.mac_hex(tenant_id, user_id, channel);
+        let payload = format!("v1.{user_id}.{}.{tenant_id}.{mac_hex}", channel.as_str());
         base64::Engine::encode(
             &base64::engine::general_purpose::URL_SAFE_NO_PAD,
             payload.as_bytes(),
@@ -66,7 +68,7 @@ impl UnsubscribeSigner {
         )
         .map_err(|_| "invalid unsubscribe token".to_string())?;
         let text = String::from_utf8(raw).map_err(|_| "invalid unsubscribe token".to_string())?;
-        let mut parts = text.splitn(4, '.');
+        let mut parts = text.splitn(5, '.');
         let ver = parts
             .next()
             .ok_or_else(|| "invalid unsubscribe token".to_string())?;
@@ -76,10 +78,13 @@ impl UnsubscribeSigner {
         let channel_raw = parts
             .next()
             .ok_or_else(|| "invalid unsubscribe token".to_string())?;
+        let tenant_id = parts
+            .next()
+            .ok_or_else(|| "invalid unsubscribe token".to_string())?;
         let mac_hex = parts
             .next()
             .ok_or_else(|| "invalid unsubscribe token".to_string())?;
-        if ver != "v1" || user_id.is_empty() || mac_hex.is_empty() {
+        if ver != "v1" || user_id.is_empty() || tenant_id.is_empty() || mac_hex.is_empty() {
             return Err("invalid unsubscribe token".into());
         }
         let channel =
@@ -88,6 +93,8 @@ impl UnsubscribeSigner {
         let mut mac = HmacSha256::new_from_slice(&self.key)
             .map_err(|_| "unsubscribe key invalid".to_string())?;
         mac.update(b"v1\0");
+        mac.update(tenant_id.as_bytes());
+        mac.update(b"\0");
         mac.update(user_id.as_bytes());
         mac.update(b"\0");
         mac.update(channel.as_str().as_bytes());
@@ -96,17 +103,20 @@ impl UnsubscribeSigner {
         Ok(UnsubscribeClaims {
             user_id: user_id.to_string(),
             channel,
+            tenant_id: tenant_id.to_string(),
         })
     }
 
-    pub fn unsubscribe_url(&self, user_id: &str, channel: Channel) -> String {
-        let token = self.sign(user_id, channel);
+    pub fn unsubscribe_url(&self, tenant_id: &str, user_id: &str, channel: Channel) -> String {
+        let token = self.sign(tenant_id, user_id, channel);
         format!("{}/messaging/unsubscribe?token={token}", self.public_url)
     }
 
-    fn mac_hex(&self, user_id: &str, channel: Channel) -> String {
+    fn mac_hex(&self, tenant_id: &str, user_id: &str, channel: Channel) -> String {
         let mut mac = HmacSha256::new_from_slice(&self.key).expect("HMAC key length");
         mac.update(b"v1\0");
+        mac.update(tenant_id.as_bytes());
+        mac.update(b"\0");
         mac.update(user_id.as_bytes());
         mac.update(b"\0");
         mac.update(channel.as_str().as_bytes());
@@ -141,6 +151,7 @@ fn hex_decode(raw: &str) -> Result<Vec<u8>, ()> {
 pub trait OptoutStore: Send + Sync {
     fn put<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
@@ -149,12 +160,14 @@ pub trait OptoutStore: Send + Sync {
     ) -> OptoutFuture<'a, ()>;
     fn revoke<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
     ) -> OptoutFuture<'a, bool>;
     fn is_opted_out<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
@@ -163,7 +176,7 @@ pub trait OptoutStore: Send + Sync {
 
 #[derive(Default)]
 pub struct MemoryOptoutStore {
-    inner: Mutex<HashSet<(String, String, String)>>,
+    inner: Mutex<HashSet<(String, String, String, String)>>,
 }
 
 impl MemoryOptoutStore {
@@ -175,6 +188,7 @@ impl MemoryOptoutStore {
 impl OptoutStore for MemoryOptoutStore {
     fn put<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
@@ -185,6 +199,7 @@ impl OptoutStore for MemoryOptoutStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert((
+                tenant_id.to_string(),
                 kind.as_str().to_string(),
                 user_id.to_string(),
                 channel.as_str().to_string(),
@@ -194,6 +209,7 @@ impl OptoutStore for MemoryOptoutStore {
 
     fn revoke<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
@@ -203,6 +219,7 @@ impl OptoutStore for MemoryOptoutStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&(
+                tenant_id.to_string(),
                 kind.as_str().to_string(),
                 user_id.to_string(),
                 channel.as_str().to_string(),
@@ -212,6 +229,7 @@ impl OptoutStore for MemoryOptoutStore {
 
     fn is_opted_out<'a>(
         &'a self,
+        tenant_id: &'a str,
         kind: RecipientKind,
         user_id: &'a str,
         channel: Channel,
@@ -221,6 +239,7 @@ impl OptoutStore for MemoryOptoutStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains(&(
+                tenant_id.to_string(),
                 kind.as_str().to_string(),
                 user_id.to_string(),
                 channel.as_str().to_string(),
@@ -265,9 +284,11 @@ impl MessagingPolicy {
         self.now_override.unwrap_or_else(unix_now)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn policy_check(
         &self,
         channel: Channel,
+        tenant_id: &str,
         kind: RecipientKind,
         user_id: &str,
         _address: &str,
@@ -276,12 +297,18 @@ impl MessagingPolicy {
         now: u64,
     ) -> Result<Decision, String> {
         // Order: suppression (elsewhere) → optout(marketing) → preference → template.
-        if intent.is_marketing() && self.optouts.is_opted_out(kind, user_id, channel).await? {
+        if intent.is_marketing()
+            && self
+                .optouts
+                .is_opted_out(tenant_id, kind, user_id, channel)
+                .await?
+        {
             return Ok(Decision::Skip("opted_out".into()));
         }
         let recipient = Recipient {
             kind,
             id: user_id.to_string(),
+            tenant_id: tenant_id.to_string(),
         };
         if self
             .preferences
@@ -378,6 +405,7 @@ mod pg {
     impl OptoutStore for PgOptoutStore {
         fn put<'a>(
             &'a self,
+            tenant_id: &'a str,
             kind: RecipientKind,
             user_id: &'a str,
             channel: Channel,
@@ -387,11 +415,12 @@ mod pg {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO messaging_optouts
-                       (recipient_kind, user_id, channel, source, created_at)
-                     VALUES ($1, $2, $3, $4, $5)
-                     ON CONFLICT (recipient_kind, user_id, channel) DO UPDATE
+                       (tenant_id, recipient_kind, user_id, channel, source, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (tenant_id, recipient_kind, user_id, channel) DO UPDATE
                      SET source = EXCLUDED.source, created_at = EXCLUDED.created_at",
                 )
+                .bind(tenant_id)
                 .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())
@@ -406,6 +435,7 @@ mod pg {
 
         fn revoke<'a>(
             &'a self,
+            tenant_id: &'a str,
             kind: RecipientKind,
             user_id: &'a str,
             channel: Channel,
@@ -413,8 +443,10 @@ mod pg {
             Box::pin(async move {
                 let n = sqlx::query(
                     "DELETE FROM messaging_optouts
-                     WHERE recipient_kind = $1 AND user_id = $2 AND channel = $3",
+                     WHERE tenant_id = $1 AND recipient_kind = $2 AND user_id = $3
+                       AND channel = $4",
                 )
+                .bind(tenant_id)
                 .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())
@@ -428,6 +460,7 @@ mod pg {
 
         fn is_opted_out<'a>(
             &'a self,
+            tenant_id: &'a str,
             kind: RecipientKind,
             user_id: &'a str,
             channel: Channel,
@@ -435,8 +468,10 @@ mod pg {
             Box::pin(async move {
                 let row: Option<(String,)> = sqlx::query_as(
                     "SELECT user_id FROM messaging_optouts
-                     WHERE recipient_kind = $1 AND user_id = $2 AND channel = $3",
+                     WHERE tenant_id = $1 AND recipient_kind = $2 AND user_id = $3
+                       AND channel = $4",
                 )
+                .bind(tenant_id)
                 .bind(kind.as_str())
                 .bind(user_id)
                 .bind(channel.as_str())

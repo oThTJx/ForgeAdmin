@@ -1,7 +1,7 @@
 //! Default CatalogStore::login_logs_page slices + searches (newest first).
 
 use forge_module_system::{
-    CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, RoleRecord, UserProfileExtra,
+    CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, RoleRecord,
 };
 use std::sync::Arc;
 
@@ -60,6 +60,7 @@ async fn seed_sync_keeps_admin_edited_row_same_id_but_removes_stale_id() {
 
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r".into(),
             name: "R".into(),
             menu_ids: vec!["keep".into(), "stale".into()],
@@ -82,7 +83,7 @@ async fn seed_sync_keeps_admin_edited_row_same_id_but_removes_stale_id() {
     assert_eq!(row.icon.as_deref(), Some("ri:old-line"));
     assert!(row.admin_edited);
     assert!(store.get_menu("stale".into()).await.unwrap().is_none());
-    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    let role = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r".into()).await.unwrap().unwrap();
     assert_eq!(role.menu_ids, vec!["keep".to_string()]);
 }
 
@@ -90,6 +91,7 @@ async fn seed_sync_keeps_admin_edited_row_same_id_but_removes_stale_id() {
 async fn dashboard_aggregates_beyond_detail_page_limits() {
     let cat = MemoryCatalog::new();
     cat.save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
         id: "ops".into(),
         name: "Operations".into(),
         menu_ids: Vec::new(),
@@ -99,6 +101,7 @@ async fn dashboard_aggregates_beyond_detail_page_limits() {
     .await
     .unwrap();
     cat.save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
         id: "sales".into(),
         name: "Sales".into(),
         menu_ids: Vec::new(),
@@ -109,13 +112,7 @@ async fn dashboard_aggregates_beyond_detail_page_limits() {
     .unwrap();
 
     for index in 0..205 {
-        cat.set_user_extra(
-            format!("u-{index}"),
-            UserProfileExtra {
-                role_ids: vec![if index < 200 { "ops" } else { "sales" }.into()],
-                dept_id: None,
-            },
-        )
+        cat.save_membership(forge_module_system::active_membership(&format!("u-{index}"), forge_kernel::core::SINGLE_TENANT_ID, vec![if index < 200 { "ops" } else { "sales" }.into()], None))
         .await
         .unwrap();
     }
@@ -201,6 +198,7 @@ async fn delete_menu_removes_role_references() {
     store.save_menu(page_menu("m", None, 0)).await.unwrap();
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r".into(),
             name: "R".into(),
             menu_ids: vec!["m".into(), "other".into()],
@@ -210,7 +208,7 @@ async fn delete_menu_removes_role_references() {
         .await
         .unwrap();
     store.delete_menu("m".into()).await.unwrap();
-    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    let role = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r".into()).await.unwrap().unwrap();
     assert_eq!(role.menu_ids, vec!["other".to_string()]);
 }
 
@@ -226,6 +224,7 @@ async fn seed_sync_deletes_stale_owner_rows_and_role_refs() {
     store.upsert_menu_seed(stale).await.unwrap();
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r".into(),
             name: "R".into(),
             menu_ids: vec!["keep".into(), "stale".into()],
@@ -241,7 +240,7 @@ async fn seed_sync_deletes_stale_owner_rows_and_role_refs() {
         .unwrap();
     assert!(report.deleted >= 1);
     assert!(store.get_menu("stale".into()).await.unwrap().is_none());
-    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    let role = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r".into()).await.unwrap().unwrap();
     assert!(!role.menu_ids.iter().any(|id| id == "stale"));
 }
 
@@ -251,6 +250,7 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
     let store: &dyn CatalogStore = cat.as_ref();
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "ops".into(),
             name: "Ops".into(),
             menu_ids: vec![],
@@ -261,6 +261,7 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .unwrap();
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "admin".into(),
             name: "Admin".into(),
             builtin: true,
@@ -284,9 +285,9 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .unwrap();
     assert!(granted >= 1);
 
-    let ops = store.get_role("ops".into()).await.unwrap().unwrap();
+    let ops = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "ops".into()).await.unwrap().unwrap();
     assert!(ops.menu_ids.iter().any(|id| id == "biz.new"));
-    let admin = store.get_role("admin".into()).await.unwrap().unwrap();
+    let admin = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "admin".into()).await.unwrap().unwrap();
     assert!(
         admin.menu_ids.is_empty(),
         "wildcard roles must not receive menu_ids backfill"
@@ -300,6 +301,7 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
     let store = MemoryCatalog::new();
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "ops-without-grants".into(),
             name: "Ops without grants".into(),
             menu_ids: Vec::new(),
@@ -325,7 +327,7 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
         1
     );
     let role = store
-        .get_role("ops-without-grants".into())
+        .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "ops-without-grants".into())
         .await
         .unwrap()
         .unwrap();
@@ -362,6 +364,7 @@ async fn seed_sync_deletes_admin_edited_stale_owner_row() {
 
     store
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r".into(),
             name: "R".into(),
             menu_ids: vec!["keep".into(), "stale".into()],
@@ -377,7 +380,7 @@ async fn seed_sync_deletes_admin_edited_stale_owner_row() {
         .unwrap();
 
     assert!(store.get_menu("stale".into()).await.unwrap().is_none());
-    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    let role = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r".into()).await.unwrap().unwrap();
     assert_eq!(role.menu_ids, vec!["keep".to_string()]);
 }
 

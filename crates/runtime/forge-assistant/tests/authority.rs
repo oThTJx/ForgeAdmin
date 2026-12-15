@@ -92,7 +92,8 @@ fn identity_tenant_attr_becomes_trusted_scope() {
     identity
         .attrs
         .insert(forge_kernel::core::TENANT_ATTR, "acme");
-    let scope = read_tenant_scope_from_identity(&identity).unwrap();
+    let scope =
+        read_tenant_scope_from_identity(&identity, forge_assistant::TenantMode::Multi).unwrap();
     assert_eq!(scope, TenantScope::Tenant(TenantId::new("acme").unwrap()));
     assert_eq!(scope.scope_key(), "tenant:acme");
 }

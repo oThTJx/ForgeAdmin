@@ -76,6 +76,8 @@ async fn boot(
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();
@@ -116,7 +118,6 @@ async fn configured_case_analysis_kind_executes_after_trigger() {
     let store = Arc::new(MemoryRunStore::new());
     let store_dyn = store.clone() as Arc<dyn RunStore>;
     let tracer = Arc::new(CaseAnalysisTracer::with_components(
-        "default",
         store_dyn.clone(),
         Arc::new(RunArtifactStore::new()),
     ));
@@ -139,7 +140,7 @@ async fn configured_case_analysis_kind_executes_after_trigger() {
             input: json!({"case":"execute"}),
             dedupe_key: None,
             created_by: Identity::default(),
-            tenant: None,
+            tenant: Some(forge_kernel::core::TenantId::new("default".to_string()).expect("tenant")),
         })
         .expect("trigger");
     gateway

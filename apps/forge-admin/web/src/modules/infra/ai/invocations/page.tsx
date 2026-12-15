@@ -551,7 +551,7 @@ export default function InvocationsPage() {
                 <span>{t("ai.finishReason")}</span>
                 <strong>{detail.finish_reason ?? "—"}</strong>
               </div>
-              {tenantUi.mode === "required" ? (
+              {tenantUi.mode === "multi" ? (
                 <div className="fa-ai-detail-stat">
                   <span>{t("ai.tenantId")}</span>
                   <strong>{detail.tenant_id ?? "—"}</strong>

@@ -4,8 +4,43 @@
 
 ## [Unreleased]
 
+### Removed
+
+- Sample `forge.module.orders` / `forge-module-orders` (Admin CRUD, menus,
+  permissions, payment settlement sink, seed sample). Mall owns commerce orders.
+- `forge.module.affiliate` / `forge-module-affiliate` and its Admin surface.
+- Framework `ModuleContributions.distribution_hooks` slot; distribution installs
+  `DefaultCommissionHook` in its own module lifecycle.
+
+### Changed
+
+- `FORGE_TENANT_MODE` is now `single|multi` (ADR-031 / MT1). Old `off|required`
+  values fail closed at startup. Both modes enforce tenant row scope.
+- Admin menus hang under application roots `forge.app.{platform,mall,cms,crm}`;
+  the legacy `business` directory is retired (W1c / ADR-030 R8). Plugin menus
+  (distribution) mount under the host app root; seed sync rejects orphan
+  parents. Frontend menu cache namespace is `forge_menu_tree:v3`.
+
 ### Added
 
+- Postgres RLS in the host baseline (ADR-031 / MT3): per-tenant pools set
+  `app.tenant_id` / `app.platform`, every tenant-owned table gets force-RLS
+  policies, and boot fails closed when a new table is unclassified. Explicit
+  resolution boundaries are documented in `docs/ops/MULTI-TENANCY.md`.
+- Tenant columns on `forge_outbox`, `forge_jobs` / `forge_jobs_dead`,
+  `forge_job_runs`, and `forge_saved_views`; storage object keys are
+  tenant-prefixed (`tenant/{tenant_id}/uploads/...`).
+- AI route/target scopes use nullable `tenant_id` + `NULLS NOT DISTINCT` unique
+  constraints; deployment (`NULL`) and tenant override rows now follow the same
+  scope model as settings and application grants.
+- Assistant KB documents (`forge_kb_docs`) use nullable `tenant_id` (`NULL` =
+  deployment docs); indexing/clearing runs on the platform scope and search is
+  tenant-filtered.
+- Host baseline: `forge_user_tenants` membership, session `binding_kind` /
+  `tenant_id` / `app_key`, `forge_users.is_platform_admin`, login-log tenant
+  columns, and `scripts/check-tenant-schema.mjs` (wired into check-standards).
+- CRM workbench page at `/biz/crm/workbench` (`biz.crm.workbench`) as the CRM
+  application home.
 - Payment late-capture compensation: a verified success callback for an expired
   attempt now creates an idempotent full refund through the provider refund job
   instead of only recording a rejection.

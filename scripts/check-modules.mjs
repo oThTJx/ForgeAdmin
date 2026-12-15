@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Single module table drift gate (Plan 2 Task 1).
+ * Single module table drift gate (Plan 2 Task 1) + ModuleKind catalog shape
+ * (ADR-030 / W1a).
  *
  * Compares `modules.toml` to workspace members, host features, bundle rows,
  * optional `-api` crate versions, and `forge-admin --list-modules` (or fixture
- * `registry.txt`).
+ * `registry.txt`). Live checks also run `export-module-catalog --all-features`
+ * and validate `{id, module_kind, hosts}` (no kind mirror in modules.toml).
  *
  * Usage:
  *   node scripts/check-modules.mjs
@@ -140,6 +142,8 @@ function listBundleModuleIds() {
   return ids;
 }
 
+const MODULE_KINDS = new Set(["platform", "app", "plugin", "internal"]);
+
 function listRegistryIds() {
   if (fixtureName) {
     if (!existsSync(REGISTRY_STUB)) {
@@ -180,6 +184,93 @@ function listRegistryIds() {
   } catch (e) {
     fail(`forge-admin --list-modules failed: ${e.message || e}`);
     return [];
+  }
+}
+
+/** Live-only: descriptors via export-module-catalog (no toml kind mirror). */
+function validateModuleCatalog(tableIds) {
+  if (fixtureName) return;
+  let raw;
+  try {
+    raw = execFileSync(
+      "cargo",
+      [
+        "run",
+        "-q",
+        "-p",
+        "forge-admin-server",
+        "--bin",
+        "export-module-catalog",
+        "--all-features",
+      ],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+  } catch (e) {
+    fail(`export-module-catalog failed: ${e.message || e}`);
+    return;
+  }
+
+  let rows;
+  try {
+    rows = JSON.parse(raw);
+  } catch (e) {
+    fail(`export-module-catalog produced invalid JSON: ${e.message || e}`);
+    return;
+  }
+  if (!Array.isArray(rows)) {
+    fail("export-module-catalog must emit a JSON array");
+    return;
+  }
+
+  const seen = new Set();
+  for (const row of rows) {
+    if (!row || typeof row !== "object") {
+      fail("catalog row must be an object");
+      continue;
+    }
+    const id = row.id;
+    const kind = row.module_kind;
+    const hosts = row.hosts;
+    if (typeof id !== "string" || !id.startsWith("forge.module.")) {
+      fail(`catalog row missing forge.module.* id: ${JSON.stringify(row)}`);
+      continue;
+    }
+    if (seen.has(id)) {
+      fail(`duplicate catalog id: ${id}`);
+    }
+    seen.add(id);
+    if (!MODULE_KINDS.has(kind)) {
+      fail(`${id}: invalid module_kind '${kind}'`);
+    }
+    if (!Array.isArray(hosts) || hosts.some((h) => typeof h !== "string")) {
+      fail(`${id}: hosts must be a string array`);
+      continue;
+    }
+    if (kind === "plugin") {
+      if (hosts.length === 0) {
+        fail(`${id}: plugin must declare hosts`);
+      }
+      if (hosts.includes(id)) {
+        fail(`${id}: plugin must not host itself`);
+      }
+    } else if (hosts.length > 0) {
+      fail(`${id}: non-plugin module_kind '${kind}' must have empty hosts`);
+    }
+  }
+
+  for (const id of tableIds) {
+    if (!seen.has(id)) {
+      fail(`modules.toml id '${id}' missing from export-module-catalog (--all-features)`);
+    }
+  }
+  for (const id of seen) {
+    if (!tableIds.has(id)) {
+      fail(`catalog id '${id}' not listed in modules.toml`);
+    }
   }
 }
 
@@ -292,6 +383,8 @@ function main() {
       `registry ids disagree with modules.toml\n  table: ${tableSorted.join(", ")}\n  registry: ${regSorted.join(", ") || "(empty)"}`,
     );
   }
+
+  validateModuleCatalog(tableIds);
 
   report();
 }

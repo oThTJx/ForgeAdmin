@@ -2,7 +2,8 @@ use axum::body::Body;
 use axum::routing::get;
 use axum::{Json, Router};
 use forge_auth::{
-    auth_session_optional, auth_session_required, memory_auth, CurrentUser, UserAccount, UserStatus,
+    auth_session_optional, auth_session_required, memory_auth, CurrentUser, SessionStore,
+    UserAccount, UserStatus,
 };
 use http::{Request, StatusCode};
 use serde_json::json;
@@ -72,7 +73,8 @@ async fn required_accepts_valid_bearer() {
             allowed_entries: vec![],
             locale: String::new(),
             deleted: false,
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let session = svc.login("alice", "pw").await.unwrap();
@@ -115,26 +117,32 @@ async fn login_user(
             allowed_entries: vec![],
             locale: String::new(),
             deleted: false,
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     svc.login("tenant-admin", "pw").await.unwrap().session_id
 }
 
 #[tokio::test]
-async fn platform_admin_tenant_header_sets_context() {
-    let (users, _sessions, svc, auth) = memory_auth();
+async fn session_binding_stamps_tenant_context_and_ignores_header() {
+    let (users, sessions, svc, auth) = memory_auth();
     let token = login_user(&users, &svc, vec!["*".into()]).await;
-    let svc_router = Router::new()
-        .route("/me", get(me))
-        .layer(auth_session_required(auth.clone()));
 
-    let response = svc_router
+    // Login defaults to Tenant(default); rebind the stored session to tenant-b.
+    let mut record = sessions.get(&token).await.unwrap().unwrap();
+    record.tenant = forge_auth::TenantBinding::tenant("tenant-b");
+    sessions.create(record).await.unwrap();
+
+    let response = Router::new()
+        .route("/me", get(me))
+        .layer(auth_session_required(auth.clone()))
         .oneshot(
             Request::builder()
                 .uri("/me")
                 .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
-                .header("x-forge-admin-tenant", "tenant-b")
+                // Retired header must not override session binding.
+                .header("x-forge-admin-tenant", "other-tenant")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -149,6 +157,10 @@ async fn platform_admin_tenant_header_sets_context() {
     .unwrap();
     assert_eq!(body["tenant_context"], "tenant-b");
 
+    // Global binding clears context (platform All).
+    let mut record = sessions.get(&token).await.unwrap().unwrap();
+    record.tenant = forge_auth::TenantBinding::Global;
+    sessions.create(record).await.unwrap();
     let response = Router::new()
         .route("/me", get(me))
         .layer(auth_session_required(auth))
@@ -156,17 +168,22 @@ async fn platform_admin_tenant_header_sets_context() {
             Request::builder()
                 .uri("/me")
                 .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
-                .header("x-forge-admin-tenant", "Bad/Tenant")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(body["tenant_context"].is_null());
 }
 
 #[tokio::test]
-async fn non_platform_actor_ignores_tenant_header() {
+async fn login_binding_defaults_to_single_tenant() {
     let (users, _sessions, svc, auth) = memory_auth();
     let token = login_user(&users, &svc, vec!["system.user.access".into()]).await;
     let response = Router::new()
@@ -188,5 +205,5 @@ async fn non_platform_actor_ignores_tenant_header() {
             .unwrap(),
     )
     .unwrap();
-    assert!(body["tenant_context"].is_null());
+    assert_eq!(body["tenant_context"], forge_kernel::core::SINGLE_TENANT_ID);
 }

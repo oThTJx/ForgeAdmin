@@ -1,3 +1,4 @@
+use forge_contracts::capability::TenantScope;
 use forge_data::{Executor, MemoryDatabase, Statement, Transaction, Value};
 use forge_events::{
     EventEnvelope, MemoryOutboxStore, OutboxRelay, OutboxStore, RecordingPublisher,
@@ -20,7 +21,7 @@ async fn event_and_business_row_commit_together() {
     .await
     .unwrap();
     store
-        .append_in(&tx, EventEnvelope::new("demo.created", json!({"id": "1"})))
+        .append_in(&tx, EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "1"})))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -51,7 +52,7 @@ async fn rollback_removes_business_and_outbox() {
     .await
     .unwrap();
     store
-        .append_in(&tx, EventEnvelope::new("demo.created", json!({"id": "2"})))
+        .append_in(&tx, EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "2"})))
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -72,7 +73,7 @@ async fn relay_marks_published_only_after_ack() {
     let relay = OutboxRelay::new(store.clone(), publisher.clone());
 
     let mut tx = db.begin();
-    let event = EventEnvelope::new("demo.created", json!({})).with_id("e-ack");
+    let event = EventEnvelope::new(TenantScope::Global, "demo.created", json!({})).with_id("e-ack");
     store.append_in(&tx, event.clone()).await.unwrap();
     tx.commit().await.unwrap();
 
@@ -100,7 +101,7 @@ async fn duplicate_relay_after_crash_is_idempotent() {
     store
         .append_in(
             &tx,
-            EventEnvelope::new("demo.created", json!({})).with_id("e-dup"),
+            EventEnvelope::new(TenantScope::Global, "demo.created", json!({})).with_id("e-dup"),
         )
         .await
         .unwrap();
@@ -115,7 +116,7 @@ async fn duplicate_relay_after_crash_is_idempotent() {
     store
         .append_in(
             &tx,
-            EventEnvelope::new("demo.created", json!({})).with_id("e-dup"),
+            EventEnvelope::new(TenantScope::Global, "demo.created", json!({})).with_id("e-dup"),
         )
         .await
         .unwrap();

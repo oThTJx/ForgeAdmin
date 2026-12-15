@@ -1,5 +1,6 @@
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
+use forge_contracts::capability::TenantScope;
 use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
 use forge_contracts::obs::TraceContext;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,13 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobEnvelope {
     pub id: String,
+    /// Tenant boundary of this job (ADR-031 §7). Business modules must pass
+    /// `Tenant`; only platform jobs may use `Global`. Never read from payload.
+    ///
+    /// Rows persisted before the tenant dimension deserialize as the retained
+    /// legacy [`TenantScope::SingleTenant`] scope instead of failing a reload.
+    #[serde(default = "legacy_tenant_scope")]
+    pub tenant: TenantScope,
     pub name: String,
     pub payload: Value,
     pub attempt: u32,
@@ -40,10 +48,17 @@ pub struct JobEnvelope {
     pub trace_context: Option<TraceContext>,
 }
 
+/// Scope for rows persisted before jobs carried a tenant dimension. The retained
+/// `SingleTenant` variant exists for exactly this stored-data compatibility.
+pub(crate) fn legacy_tenant_scope() -> TenantScope {
+    TenantScope::SingleTenant
+}
+
 impl JobEnvelope {
-    pub fn new(name: impl Into<String>, payload: Value) -> Self {
+    pub fn new(tenant: TenantScope, name: impl Into<String>, payload: Value) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
+            tenant,
             name: name.into(),
             payload,
             attempt: 1,
@@ -86,6 +101,7 @@ impl JobEnvelope {
     pub fn next_attempt(&self) -> Self {
         Self {
             id: self.id.clone(),
+            tenant: self.tenant.clone(),
             name: self.name.clone(),
             payload: self.payload.clone(),
             attempt: self.attempt.saturating_add(1),

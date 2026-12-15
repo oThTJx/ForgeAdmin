@@ -4,12 +4,10 @@
 //! Optional modules are trimmed by Cargo features, so the coverage gate only
 //! runs when every contributing module is compiled in (`--all-features` in CI).
 #![cfg(all(
-    feature = "orders",
     feature = "crm",
     feature = "member",
     feature = "module-mall",
     feature = "module-distribution",
-    feature = "module-affiliate",
     feature = "module-case-analysis",
     feature = "module-assistant",
     feature = "module-ai",
@@ -35,14 +33,12 @@ where
 
 fn all_codes() -> Vec<String> {
     let mut v = Vec::new();
-    v.extend(codes(forge_module_orders::contributed_permission_codes()));
     v.extend(codes(forge_module_crm::contributed_permission_codes()));
     v.extend(codes(forge_module_member::contributed_permission_codes()));
     v.extend(codes(forge_module_mall::contributed_permission_codes()));
     v.extend(codes(
         forge_module_distribution::contributed_permission_codes(),
     ));
-    v.extend(codes(forge_module_affiliate::contributed_permission_codes()));
     v.extend(codes(
         forge_module_case_analysis::contributed_permission_codes(),
     ));
@@ -60,12 +56,10 @@ fn all_codes() -> Vec<String> {
 
 fn all_seeds() -> Vec<MenuSeed> {
     let mut v = Vec::new();
-    v.extend(forge_module_orders::contributed_menu_seeds());
     v.extend(forge_module_crm::contributed_menu_seeds());
     v.extend(forge_module_member::contributed_menu_seeds());
     v.extend(forge_module_mall::contributed_menu_seeds());
     v.extend(forge_module_distribution::contributed_menu_seeds());
-    v.extend(forge_module_affiliate::contributed_menu_seeds());
     v.extend(forge_module_ai::contributed_menu_seeds());
     v.extend(forge_module_assistant::contributed_menu_seeds(true));
     v.extend(forge_module_task::contributed_menu_seeds());

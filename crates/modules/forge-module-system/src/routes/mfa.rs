@@ -1,7 +1,8 @@
 //! TOTP / WebAuthn MFA enroll + login challenge.
 
 use super::{return_session_token, PeerAddr, SecureSessionCookie, TrustForwarded};
-use super::{SharedHasher, SharedSessions, SharedUsers};
+use super::{SharedCatalog, SharedHasher, SharedSessions, SharedUsers};
+use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::enterprise_auth::{
     SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
 };
@@ -171,6 +172,9 @@ pub(super) async fn mfa_challenge(
     State(verifier): State<SharedTotpVerifier>,
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
+    State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<SharedAppCatalog>,
+    State(app_policy): State<SharedAppAccessPolicy>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -210,6 +214,15 @@ pub(super) async fn mfa_challenge(
         .map_err(WebError::from)?
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
+    let tenant = binding_from_pending(&ticket);
+    let app_key = super::apps::bind_app_after_mfa(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        app_policy.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?;
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
@@ -218,6 +231,8 @@ pub(super) async fn mfa_challenge(
         entry_id: Some("admin".into()),
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+        tenant,
+        app_key,
     };
     sessions
         .create(session.clone())
@@ -236,16 +251,38 @@ pub(super) async fn issue_pending_for_login(
     user_id: String,
     client_ip: Option<String>,
     factors: Vec<String>,
+    binding: &forge_auth::TenantBinding,
 ) -> Result<crate::enterprise_auth::MfaPendingTicket, String> {
+    let (binding_kind, tenant_id) = match binding {
+        forge_auth::TenantBinding::Global => (Some("global".into()), None),
+        forge_auth::TenantBinding::Tenant { tenant_id } => {
+            (Some("tenant".into()), Some(tenant_id.clone()))
+        }
+    };
     let ticket = crate::enterprise_auth::MfaPendingTicket {
         token: Uuid::new_v4().to_string(),
         user_id,
         client_ip,
         factors,
         expires_at_unix: unix_now() + MFA_PENDING_TTL_SECS,
+        binding_kind,
+        tenant_id,
     };
     pending.save(ticket.clone()).await?;
     Ok(ticket)
+}
+
+fn binding_from_pending(ticket: &crate::enterprise_auth::MfaPendingTicket) -> forge_auth::TenantBinding {
+    match ticket.binding_kind.as_deref() {
+        Some("global") => forge_auth::TenantBinding::Global,
+        Some("tenant") => ticket
+            .tenant_id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(forge_auth::TenantBinding::tenant)
+            .unwrap_or_else(forge_auth::TenantBinding::single_default),
+        _ => forge_auth::TenantBinding::single_default(),
+    }
 }
 
 fn session_response(
@@ -474,6 +511,9 @@ pub(super) async fn webauthn_assert_finish(
     State(pending): State<SharedMfaPending>,
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
+    State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<SharedAppCatalog>,
+    State(app_policy): State<SharedAppAccessPolicy>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -529,6 +569,15 @@ pub(super) async fn webauthn_assert_finish(
         .map_err(WebError::from)?
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
+    let tenant = binding_from_pending(&ticket);
+    let app_key = super::apps::bind_app_after_mfa(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        app_policy.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?;
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
@@ -537,6 +586,8 @@ pub(super) async fn webauthn_assert_finish(
         entry_id: Some("admin".into()),
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+        tenant,
+        app_key,
     };
     sessions
         .create(session.clone())
@@ -602,7 +653,8 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            },
+            
+                is_platform_admin: false,},
             session_id: "s1".into(),
             identity: Identity {
                 user_id: Some("u1".into()),
@@ -610,6 +662,9 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 perm_version: 1,
             },
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         };
         let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),
@@ -643,10 +698,48 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            })
+            
+                is_platform_admin: false,})
             .await
             .expect("user");
         let users: SharedUsers = users_dir;
+
+        // ADR-030: the completed login binds a granted application. This user
+        // holds the platform grant; the catalog declares the platform root.
+        let catalog_store: crate::routes::SharedCatalog =
+            Arc::new(crate::catalog::MemoryCatalog::new());
+        crate::catalog::AppGrantStore::save_app_grant(
+            catalog_store.as_ref(),
+            crate::catalog::AppGrantRecord::new(
+                user_id,
+                crate::app_catalog::PLATFORM_APP_KEY,
+                crate::catalog::AppGrantScope::Deployment,
+                None,
+                0,
+            )
+            .expect("grant"),
+        )
+        .await
+        .expect("save grant");
+        let app_catalog: crate::app_catalog::SharedAppCatalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(
+                &[forge_kernel::module::ModuleDescriptor::new(
+                    crate::MODULE_ID,
+                )
+                .module_kind(forge_kernel::module::ModuleKind::Platform)],
+                &[forge_admin_runtime::MenuSeed {
+                    id: crate::app_catalog::PLATFORM_APP_KEY.into(),
+                    parent_id: None,
+                    title: "Platform".into(),
+                    menu_type: "dir".into(),
+                    redirect: Some("/dashboard".into()),
+                    owner_id: crate::MODULE_ID.into(),
+                    sort: 1,
+                    ..Default::default()
+                }],
+            )
+            .expect("app catalog"),
+        );
 
         let mut authenticator = WebAuthnTestAuthenticator::new();
         let reg = wa.begin_registration(user_id).expect("begin reg");
@@ -657,10 +750,15 @@ mod webauthn_assert_tests {
             .await
             .expect("save cred");
 
-        let ticket =
-            issue_pending_for_login(&pending, user_id.into(), None, vec!["webauthn".into()])
-                .await
-                .expect("pending");
+        let ticket = issue_pending_for_login(
+            &pending,
+            user_id.into(),
+            None,
+            vec!["webauthn".into()],
+            &forge_auth::TenantBinding::single_default(),
+        )
+        .await
+        .expect("pending");
 
         let begin = webauthn_assert_begin(
             State(wa.clone()),
@@ -714,6 +812,10 @@ mod webauthn_assert_tests {
             State(pending.clone()),
             State(users),
             State(sessions),
+            State(catalog_store),
+            State(app_catalog),
+            State(Arc::new(crate::app_catalog::SingleAppPolicy)
+                as crate::app_catalog::SharedAppAccessPolicy),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
             PeerAddr(None),

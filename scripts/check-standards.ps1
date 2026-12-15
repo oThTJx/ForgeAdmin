@@ -34,6 +34,7 @@ function Has-TrackedContent([string]$path) {
 $coreModules = @(
     "forge-module-system",
     "forge-module-system-api",
+    "forge-module-settings",
     "forge-module-task",
     "forge-module-storage",
     "forge-module-messaging",
@@ -46,14 +47,14 @@ $coreModules = @(
     "forge-module-ai-api",
     "forge-module-assistant"
 )
-$sampleModules = @("forge-module-orders", "forge-module-crm", "forge-module-member")
+$sampleModules = @("forge-module-crm", "forge-module-member")
 $profileModules = @("forge-module-health", "forge-module-worker")
 $ecosystemModules = @(
     "forge-module-distribution",
     "forge-module-distribution-api",
     "forge-module-mall",
+    "forge-module-mall-api",
     "forge-module-cms",
-    "forge-module-affiliate",
     "forge-module-case-analysis"
 )
 
@@ -93,7 +94,6 @@ foreach ($p in @(
         "crates/modules/forge-module-system",
         "crates/modules/forge-module-task",
         "crates/modules/forge-module-storage",
-        "crates/modules/forge-module-orders",
         "crates/modules/forge-module-crm",
         "crates/modules/forge-module-health",
         "crates/modules/forge-module-worker",
@@ -124,7 +124,6 @@ foreach ($needle in @(
         'crates/modules/forge-module-payment',
         'crates/modules/forge-module-payment-api',
         'crates/modules/forge-module-member',
-        'crates/modules/forge-module-orders',
         'crates/modules/forge-module-crm',
         'crates/modules/forge-module-health',
         'crates/modules/forge-module-worker',
@@ -160,7 +159,7 @@ foreach ($banned in @(
 # 6) Core modules must not depend on sample business modules
 foreach ($cap in $coreModules) {
     $toml = Get-Content "crates/modules/$cap/Cargo.toml" -Raw -ErrorAction SilentlyContinue
-    if ($toml -and ($toml -match 'forge-module-orders' -or $toml -match 'forge-module-crm')) {
+    if ($toml -and ($toml -match 'forge-module-crm')) {
         Add-Violation "$cap must not depend on sample business modules"
     }
 }
@@ -175,8 +174,8 @@ if (-not (Has-TrackedContent $modulesPath)) {
 else {
     $metaKeys = (Get-ChildItem $modulesPath -Recurse -Filter meta.ts -ErrorAction SilentlyContinue |
             ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
-    if ($metaKeys -notmatch 'biz\.orders') {
-        Add-Violation "$modulesPath missing biz.orders (sample module contract)"
+    if ($metaKeys -notmatch 'biz\.crm\.customers') {
+        Add-Violation "$modulesPath missing biz.crm.customers (sample module contract)"
     }
     if ($metaKeys -notmatch 'biz\.crm\.customers') {
         Add-Violation "$modulesPath missing biz.crm.customers (CRM module contract)"
@@ -347,6 +346,9 @@ if ($env:REQUIRE_E2E -eq "1") {
 $hostWiringBudget = 400
 $hostOpenapiBudget = 800
 $hostLocAllowlist = @{}
+# Mount table carries the ADR-030 application-scope prefix map plus the ADR-031
+# tenant/app layers; keep it explicit rather than splitting the routing source.
+$hostLocAllowlist["apps/forge-admin/server/src/wiring/route_mount.rs"] = "ADR-030 app scope + ADR-031 mount layers"
 $wiringDir = "apps/forge-admin/server/src/wiring"
 if (Test-Path $wiringDir) {
     Get-ChildItem $wiringDir -Filter "*.rs" -File | ForEach-Object {
@@ -372,6 +374,12 @@ if (Test-Path $openapiDir) {
 node scripts/check-module-registry.mjs
 if ($LASTEXITCODE -ne 0) {
     Add-Violation "generated module registry drift"
+}
+
+# 16b) Tenant schema gate (ADR-031 / MT1+)
+node scripts/check-tenant-schema.mjs
+if ($LASTEXITCODE -ne 0) {
+    Add-Violation "tenant schema gate failed"
 }
 $forbiddenRuntime = Get-ChildItem "crates/kernel/forge-kernel/src/module","crates/adapters/forge-web-axum/src" -Recurse -Filter "*.rs" -ErrorAction SilentlyContinue |
     Select-String -Pattern 'ContributionRegistry|ModuleRegistrar|pub async fn dispatch\(|RequestEnv|ForgeAxumState' -ErrorAction SilentlyContinue

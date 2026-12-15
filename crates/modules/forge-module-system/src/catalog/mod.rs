@@ -13,22 +13,43 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod memory_roles;
+mod memory_role_templates;
 mod memory_menus;
 mod memory_depts;
 mod memory_tenants;
 mod memory_dicts;
 mod memory_config;
-mod memory_profiles;
 mod memory_login_logs;
 mod memory_dashboard;
+mod membership;
+pub mod app_grants;
 
+pub use app_grants::{
+    effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
+};
+pub use membership::{
+    active_membership, MembershipStatus, MembershipStore, MemoryMembershipStore,
+    UserTenantMembership,
+};
 
 /// Role v2: authorization is `menu_ids` (nodes grant permissions) plus
 /// `data_scope`; derived permission codes are never stored on the role.
+///
+/// ADR-031 §5: a role is **always** owned by a real tenant (`tenant_id` is
+/// never empty). Roles are cloned from [`RoleTemplateRecord`] blueprints on
+/// tenant create; `source_template_id` records that provenance (a clone stays
+/// independent of later blueprint edits).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,
+    /// Owning tenant (real id, never empty). Server-owned on write: a console
+    /// payload omits it and the handler stamps the addressed tenant.
+    #[serde(default)]
+    pub tenant_id: String,
+    /// Template this role was cloned from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_template_id: Option<String>,
     pub name: String,
     pub menu_ids: Vec<String>,
     pub remark: Option<String>,
@@ -52,6 +73,8 @@ impl Default for RoleRecord {
     fn default() -> Self {
         Self {
             id: String::new(),
+            tenant_id: String::new(),
+            source_template_id: None,
             name: String::new(),
             menu_ids: Vec::new(),
             remark: None,
@@ -62,6 +85,80 @@ impl Default for RoleRecord {
             builtin: false,
             created_at: 0,
             updated_at: 0,
+        }
+    }
+}
+
+/// Platform role blueprint (`forge_role_templates`): no tenant column, managed
+/// by platform operators only, and **never assignable to a membership**.
+///
+/// Like [`RoleRecord`] it stores grants as `menu_ids` (+ `data_scope` /
+/// `dept_ids`); derived permission codes are materialized on the membership,
+/// never on the blueprint (ADR-031 §5, ADR-028 D1/D2).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleTemplateRecord {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub menu_ids: Vec<String>,
+    #[serde(default)]
+    pub data_scope: DataScope,
+    #[serde(default)]
+    pub dept_ids: Vec<String>,
+    /// System blueprint: non-deletable, and the role cloned from it stays
+    /// non-deletable for tenant administrators.
+    #[serde(default)]
+    pub builtin: bool,
+    #[serde(default)]
+    pub sort: i32,
+    pub remark: Option<String>,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+impl Default for RoleTemplateRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            menu_ids: Vec::new(),
+            data_scope: DataScope::SelfOnly,
+            dept_ids: Vec::new(),
+            builtin: false,
+            sort: 0,
+            remark: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+}
+
+/// Deterministic id of the role a tenant receives for `template_id`: tenants
+/// clone once, so a re-run must not create a second copy.
+pub fn cloned_role_id(tenant_id: &str, template_id: &str) -> String {
+    format!("{tenant_id}-{template_id}")
+}
+
+impl RoleTemplateRecord {
+    /// Clone the blueprint into `tenant_id` as an independent role row.
+    pub fn clone_into_role(&self, tenant_id: &str, now: u64) -> RoleRecord {
+        RoleRecord {
+            id: cloned_role_id(tenant_id, &self.id),
+            tenant_id: tenant_id.to_string(),
+            source_template_id: Some(self.id.clone()),
+            name: self.name.clone(),
+            menu_ids: self.menu_ids.clone(),
+            remark: self.remark.clone(),
+            data_scope: self.data_scope,
+            dept_ids: self.dept_ids.clone(),
+            status: RoleStatus::Active,
+            sort: self.sort,
+            builtin: self.builtin,
+            created_at: now,
+            updated_at: now,
         }
     }
 }
@@ -290,9 +387,9 @@ pub struct DeptRecord {
     pub name: String,
     pub sort: i32,
     pub status: String,
-    /// Owning tenant ([`crate::tenant`]). `None` when the deployment runs with
-    /// `FORGE_TENANT_MODE=off` or for rows created before tenant mode was on;
-    /// such rows are only addressable in off mode.
+    /// Owning tenant. Always a real id for rows written by the product paths
+    /// (single mode stamps `default`); only legacy rows can carry `None`, and
+    /// those are invisible to every tenant-scoped read.
     #[serde(default)]
     pub tenant_id: Option<String>,
 }
@@ -362,15 +459,6 @@ pub struct DictItemRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParamRecord {
-    #[serde(default)]
-    pub id: String,
-    pub key: String,
-    pub value: String,
-    pub remark: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginLogRecord {
     #[serde(default)]
     pub id: String,
@@ -380,12 +468,6 @@ pub struct LoginLogRecord {
     pub message: String,
     pub at_unix: u64,
     pub entry: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct UserProfileExtra {
-    pub role_ids: Vec<String>,
-    pub dept_id: Option<String>,
 }
 
 pub type CatalogResult<T> = Result<T, String>;
@@ -398,27 +480,49 @@ pub struct MenuSeedSyncReport {
     pub role_links_removed: u64,
 }
 
-/// Persistence contract for roles / menus / org / dicts / params / login logs /
-/// user extras. Async so a database backend fits; implementations decide storage.
+/// Persistence contract for roles / menus / org / dicts / login logs /
+/// memberships. Async so a database backend fits; implementations decide storage.
 pub trait RoleStore: Send + Sync {
-    fn list_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>>;
+    /// Roles owned by `tenant_id` (the store path for every tenant-scoped read).
+    fn list_roles(&self, tenant_id: String) -> CatalogFuture<'_, Vec<RoleRecord>>;
 
-    fn get_role(&self, id: String) -> CatalogFuture<'_, Option<RoleRecord>>;
+    /// Deployment-wide scan for platform maintenance (role/menu propagation and
+    /// super-admin guards). Not an operator listing path.
+    fn list_all_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>>;
+
+    fn get_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, Option<RoleRecord>>;
 
     fn save_role(&self, role: RoleRecord) -> CatalogFuture<'_, ()>;
 
-    fn delete_role(&self, id: String) -> CatalogFuture<'_, ()>;
+    fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()>;
 
     /// Maintenance grant: give every enabled non-button node to roles that have
     /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only.
     fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64>;
 
     /// Union of the permission codes carried by the menu nodes granted to
-    /// `role_ids` (active roles only; a builtin role yields `*`).
-    fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>>;
+    /// `role_ids` (active roles **of `tenant_id`** only; a builtin role yields
+    /// `*`). Role ids of another tenant are ignored (fail closed).
+    fn permissions_for_roles(
+        &self,
+        tenant_id: String,
+        role_ids: Vec<String>,
+    ) -> CatalogFuture<'_, Vec<String>>;
 
-    /// Role ids whose `menu_ids` contain `menu_id` (sorted).
-    fn roles_for_menu(&self, menu_id: String) -> CatalogFuture<'_, Vec<String>>;
+    /// Role ids of `tenant_id` whose `menu_ids` contain `menu_id` (sorted).
+    fn roles_for_menu(&self, tenant_id: String, menu_id: String) -> CatalogFuture<'_, Vec<String>>;
+}
+
+/// Platform role blueprints (`forge_role_templates`). No tenant scope: the
+/// table is a deployment-global allowlist entry (ADR-031 §1).
+pub trait RoleTemplateStore: Send + Sync {
+    fn list_role_templates(&self) -> CatalogFuture<'_, Vec<RoleTemplateRecord>>;
+
+    fn get_role_template(&self, id: String) -> CatalogFuture<'_, Option<RoleTemplateRecord>>;
+
+    fn save_role_template(&self, template: RoleTemplateRecord) -> CatalogFuture<'_, ()>;
+
+    fn delete_role_template(&self, id: String) -> CatalogFuture<'_, ()>;
 }
 
 pub trait MenuStore: Send + Sync {
@@ -469,6 +573,17 @@ pub trait DeptStore: Send + Sync {
     fn remove_dept_from_roles(&self, dept_id: String) -> CatalogFuture<'_, Vec<String>>;
 }
 
+/// Result of one atomic tenant-create transaction.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProvisionedTenant {
+    pub tenant: TenantRecord,
+    /// Roles cloned from the platform templates (with `source_template_id`).
+    pub roles: Vec<RoleRecord>,
+    pub root_dept_id: String,
+    /// First tenant-administrator membership, when a bootstrap user was named.
+    pub bootstrap_membership: Option<UserTenantMembership>,
+}
+
 pub trait TenantStore: Send + Sync {
     fn list_tenants(&self) -> CatalogFuture<'_, Vec<TenantRecord>>;
 
@@ -477,6 +592,18 @@ pub trait TenantStore: Send + Sync {
     fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()>;
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
+
+    /// One transaction: tenant row + root department + a clone of **every**
+    /// platform role template + (optionally) the first tenant-admin membership
+    /// on the cloned builtin role ids.
+    ///
+    /// Cloning is idempotent per template (`source_template_id`), so a tenant
+    /// can never exist without its cloned defaults.
+    fn provision_tenant(
+        &self,
+        tenant: TenantRecord,
+        bootstrap_user: Option<String>,
+    ) -> CatalogFuture<'_, ProvisionedTenant>;
 
     /// Register a tenant id when an identity row references it implicitly.
     fn ensure_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
@@ -518,28 +645,13 @@ pub trait DictionaryStore: Send + Sync {
 }
 
 pub trait ConfigStore: Send + Sync {
-    fn list_params(&self) -> CatalogFuture<'_, Vec<ParamRecord>>;
-
-    fn save_param(&self, row: ParamRecord) -> CatalogFuture<'_, ()>;
-
-    fn delete_param(&self, id: String) -> CatalogFuture<'_, ()>;
-
-    /// Monotonic revision for dict/param cache consumers (process-local).
+    /// Monotonic revision for dict cache consumers (process-local).
     fn config_revision(&self) -> u64 {
         0
     }
 
-    /// Bump [`Self::config_revision`] after a dict/param mutation (default no-op).
+    /// Bump [`Self::config_revision`] after a dict mutation (default no-op).
     fn invalidate_config_cache(&self) {}
-}
-
-pub trait UserProfileStore: Send + Sync {
-    fn get_user_extra(&self, user_id: String) -> CatalogFuture<'_, UserProfileExtra>;
-
-    fn set_user_extra(&self, user_id: String, extra: UserProfileExtra) -> CatalogFuture<'_, ()>;
-
-    /// All stored extras (user id + roles + dept) — used to refresh dept scopes.
-    fn list_user_extras(&self) -> CatalogFuture<'_, Vec<(String, UserProfileExtra)>>;
 }
 
 pub trait LoginLogStore: Send + Sync {
@@ -613,17 +725,19 @@ pub trait DashboardStore: Send + Sync {
     ) -> CatalogFuture<'_, Value>;
 }
 
-/// Aggregate catalog facade over the nine system sub-domain ports.
+/// Aggregate catalog facade over the system sub-domain ports.
 pub trait CatalogStore:
     RoleStore
+    + RoleTemplateStore
     + MenuStore
     + DeptStore
     + TenantStore
     + DictionaryStore
     + ConfigStore
-    + UserProfileStore
     + LoginLogStore
     + DashboardStore
+    + MembershipStore
+    + AppGrantStore
 {}
 
 #[derive(Default)]
@@ -634,9 +748,10 @@ struct Inner {
     tenants: HashMap<String, TenantRecord>,
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
-    params: HashMap<String, ParamRecord>,
     login_logs: Vec<LoginLogRecord>,
-    user_extras: HashMap<String, UserProfileExtra>,
+    role_templates: HashMap<String, RoleTemplateRecord>,
+    memberships: HashMap<(String, String), UserTenantMembership>,
+    app_grants: Vec<AppGrantRecord>,
 }
 
 /// In-process catalog for examples and unit tests (not durable).

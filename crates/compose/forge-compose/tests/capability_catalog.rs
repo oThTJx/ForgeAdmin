@@ -37,8 +37,8 @@ impl CapabilityInvoker for Echo {
 
 fn policy() -> CapabilityPolicy {
     CapabilityPolicy {
-        policy: "orders.write".into(),
-        permissions: vec!["orders.create".into()],
+        policy: "fixture.write".into(),
+        permissions: vec!["fixture.create".into()],
         scopes: vec![],
         obligations: vec![],
     }
@@ -79,15 +79,15 @@ fn code(err: CapabilityCatalogError) -> CapabilityErrorCode {
 #[test]
 fn catalog_sorts_deterministically() {
     let modules = [
-        ModuleId::new("forge.module.orders"),
-        ModuleId::new("forge.module.crm"),
+        ModuleId::new("forge.module.alpha"),
+        ModuleId::new("forge.module.beta"),
     ];
     let catalog = build_capability_catalog(
         &modules,
         vec![
-            obs("forge.module.crm", "crm.lead.create", "1.0.0"),
-            obs("forge.module.orders", "orders.create", "1.0.0"),
-            obs("forge.module.orders", "orders.list", "1.0.0"),
+            obs("forge.module.beta", "beta.lead.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.list", "1.0.0"),
         ],
     )
     .expect("catalog");
@@ -98,19 +98,19 @@ fn catalog_sorts_deterministically() {
     assert_eq!(
         ids,
         vec![
-            "crm.lead.create".to_string(),
-            "orders.create".to_string(),
-            "orders.list".to_string()
+            "alpha.create".to_string(),
+            "alpha.list".to_string(),
+            "beta.lead.create".to_string(),
         ]
     );
 }
 
 #[test]
 fn unknown_owner_is_rejected() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.alpha")];
     let err = build_capability_catalog(
         &modules,
-        vec![obs("forge.module.ghost", "orders.create", "1.0.0")],
+        vec![obs("forge.module.ghost", "alpha.create", "1.0.0")],
     )
     .expect_err("unknown owner");
     let c = code(err);
@@ -120,12 +120,12 @@ fn unknown_owner_is_rejected() {
 
 #[test]
 fn duplicate_capability_id_is_rejected() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.alpha")];
     let err = build_capability_catalog(
         &modules,
         vec![
-            obs("forge.module.orders", "orders.create", "1.0.0"),
-            obs("forge.module.orders", "orders.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.create", "1.0.0"),
         ],
     )
     .expect_err("duplicate");
@@ -137,14 +137,14 @@ fn duplicate_capability_id_is_rejected() {
 #[test]
 fn owner_conflict_is_rejected() {
     let modules = [
-        ModuleId::new("forge.module.orders"),
-        ModuleId::new("forge.module.crm"),
+        ModuleId::new("forge.module.alpha"),
+        ModuleId::new("forge.module.beta"),
     ];
     let err = build_capability_catalog(
         &modules,
         vec![
-            obs("forge.module.orders", "shared.cap", "1.0.0"),
-            obs("forge.module.crm", "shared.cap", "1.0.0"),
+            obs("forge.module.alpha", "shared.cap", "1.0.0"),
+            obs("forge.module.beta", "shared.cap", "1.0.0"),
         ],
     )
     .expect_err("owner conflict");
@@ -155,12 +155,12 @@ fn owner_conflict_is_rejected() {
 
 #[test]
 fn incompatible_versions_are_rejected() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.alpha")];
     let err = build_capability_catalog(
         &modules,
         vec![
-            obs("forge.module.orders", "orders.create", "1.0.0"),
-            obs("forge.module.orders", "orders.create", "2.0.0"),
+            obs("forge.module.alpha", "alpha.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.create", "2.0.0"),
         ],
     )
     .expect_err("version incompatible");
@@ -171,11 +171,11 @@ fn incompatible_versions_are_rejected() {
 
 #[test]
 fn absent_required_capability_is_rejected() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.alpha")];
     let err = preflight_capabilities(
         &modules,
-        vec![obs("forge.module.orders", "orders.create", "1.0.0")],
-        &["orders.create", "orders.approve"],
+        vec![obs("forge.module.alpha", "alpha.create", "1.0.0")],
+        &["alpha.create", "alpha.approve"],
     )
     .expect_err("missing required");
     let c = code(err);
@@ -185,11 +185,11 @@ fn absent_required_capability_is_rejected() {
 
 #[test]
 fn preflight_accepts_satisfied_requirements() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.alpha")];
     let catalog = preflight_capabilities(
         &modules,
-        vec![obs("forge.module.orders", "orders.create", "1.0.0")],
-        &["orders.create"],
+        vec![obs("forge.module.alpha", "alpha.create", "1.0.0")],
+        &["alpha.create"],
     )
     .expect("ok");
     assert_eq!(catalog.len(), 1);
@@ -198,22 +198,22 @@ fn preflight_accepts_satisfied_requirements() {
 #[test]
 fn inspect_json_consumes_same_catalog_objects() {
     let modules = [
-        ModuleId::new("forge.module.orders"),
-        ModuleId::new("forge.module.crm"),
+        ModuleId::new("forge.module.alpha"),
+        ModuleId::new("forge.module.beta"),
     ];
     let catalog = build_capability_catalog(
         &modules,
         vec![
-            obs("forge.module.crm", "crm.lead.create", "1.0.0"),
-            obs("forge.module.orders", "orders.create", "1.0.0"),
+            obs("forge.module.beta", "beta.lead.create", "1.0.0"),
+            obs("forge.module.alpha", "alpha.create", "1.0.0"),
         ],
     )
     .expect("catalog");
     let inspect = catalog.inspect();
     assert_eq!(inspect.format_version, CAPABILITY_CATALOG_INSPECT_FORMAT);
     assert_eq!(inspect.capabilities.len(), 2);
-    assert_eq!(inspect.capabilities[0].descriptor.id, "crm.lead.create");
-    assert_eq!(inspect.capabilities[1].module_id, "forge.module.orders");
+    assert_eq!(inspect.capabilities[0].descriptor.id, "alpha.create");
+    assert_eq!(inspect.capabilities[1].module_id, "forge.module.beta");
 
     let bytes = catalog.to_inspect_json().expect("json");
     let again = catalog.to_inspect_json().expect("json again");

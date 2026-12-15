@@ -1,13 +1,14 @@
 #![cfg(feature = "postgres")]
 
 use forge_data_postgres::PgDatabase;
+use forge_contracts::capability::TenantScope;
 use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
     payment_migration_fragments, AttemptTransition, CreateAttemptResult, CreateNotificationResult,
     MemoryPaymentRateLimiter, PaymentAttemptRecord, PaymentBindingRecord, PaymentClock,
     PaymentMethodRecord, PaymentNotificationRecord, PaymentRateLimiter, PaymentRateLimits,
-    PaymentRefundRecord, PaymentStore, PgPaymentRateLimiter, PgPaymentStore, SystemPaymentClock,
+    PaymentRefundRecord, PgPaymentRateLimiter, PgPaymentStore, SystemPaymentClock,
 };
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
@@ -212,7 +213,7 @@ async fn duplicate_callback_inserts_one_notification_and_event() {
         updated_at_unix: 101,
         paid_at_unix: Some(101),
     };
-    let settlement = EventEnvelope::new("payment.settled", json!({"attempt_id":"attempt-1"}));
+    let settlement = EventEnvelope::new(TenantScope::Global, "payment.settled", json!({"attempt_id":"attempt-1"}));
     let first = store
         .apply_notification(
             notification.clone(),

@@ -57,7 +57,7 @@ export default function PromptsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const tenantUi = useTenantUiPolicy();
-  const readOnlyShared = tenantUi.mode === "required" && !tenantUi.isPlatformAdmin;
+  const readOnlyShared = tenantUi.mode === "multi" && !tenantUi.isPlatformAdmin;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<PromptForm>();

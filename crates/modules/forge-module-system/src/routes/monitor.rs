@@ -224,6 +224,7 @@ mod monitor_tenant_tests {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+            is_platform_admin: false,
         }
     }
 
@@ -245,6 +246,7 @@ mod monitor_tenant_tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
+                is_platform_admin: false,
             },
             identity: Identity {
                 user_id: Some(id.into()),
@@ -252,16 +254,15 @@ mod monitor_tenant_tests {
                 attrs,
                 perm_version: 1,
             },
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 
     fn on() -> SharedTenantScope {
-        Arc::new(crate::tenant::TenantScope { required: true })
+        Arc::new(crate::tenant::TenantScope::Multi)
     }
 
-    fn off() -> SharedTenantScope {
-        Arc::new(crate::tenant::TenantScope { required: false })
-    }
 
     async fn seed_users(dir: &dyn UserDirectory) {
         dir.save(account("a1", Some("a"))).await.unwrap();
@@ -287,6 +288,9 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 1,
                 expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
             },
         )
         .await;
@@ -300,6 +304,9 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
             },
         )
         .await;
@@ -331,6 +338,9 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
             },
         )
         .await;
@@ -402,11 +412,15 @@ mod monitor_tenant_tests {
         assert_eq!(out.0["total"], json!(1));
         assert_eq!(out.0["data"][0]["id"], "1");
 
+        // Deployment-wide read: the platform flag is the only `All` path
+        // (ADR-031 §5), a permission string never widens the tenant filter.
+        let mut open_actor = actor("a1", None, &["system.login_log.access"]);
+        open_actor.user.is_platform_admin = true;
         let open = list_login_logs(
-            actor("a1", None, &["system.login_log.access"]),
+            open_actor,
             State(catalog),
             State(users),
-            State(off()),
+            State(on()),
             Query(BTreeMap::new()),
         )
         .await
@@ -430,6 +444,9 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 1,
                 expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
             },
         )
         .await;
@@ -443,6 +460,9 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
             },
         )
         .await;

@@ -90,7 +90,7 @@ impl ControlPlaneStore {
         route: &RouteDefinition,
         expected_version: Option<u64>,
     ) -> StoreResult<u64> {
-        let tenant = tenant_key(route.tenant_id.as_deref());
+        let tenant = route.tenant_id.as_deref();
         let requirements = serde_json::to_value(&route.requirements)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
         let params = serde_json::to_value(&route.params)
@@ -111,7 +111,7 @@ impl ControlPlaneStore {
                        (route_key, tenant_id, display_name, operation, requirements, params,
                         prompt_binding, admission_policy_id, budget_policy_id, version)
                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1)
-                       ON CONFLICT (route_key, tenant_id) DO UPDATE SET
+                       ON CONFLICT ON CONSTRAINT forge_ai_route_scope_uniq DO UPDATE SET
                          display_name=EXCLUDED.display_name,
                          operation=EXCLUDED.operation,
                          requirements=EXCLUDED.requirements,
@@ -123,7 +123,7 @@ impl ControlPlaneStore {
                        RETURNING version"#,
                 )
                 .bind(route.key.as_str())
-                .bind(&tenant)
+                .bind(tenant)
                 .bind(&route.display_name)
                 .bind(route.operation.as_str())
                 .bind(&requirements)
@@ -142,10 +142,10 @@ impl ControlPlaneStore {
                        SET display_name=$3, operation=$4, requirements=$5, params=$6,
                            prompt_binding=$7, admission_policy_id=$8, budget_policy_id=$9,
                            version=version+1
-                       WHERE route_key=$1 AND tenant_id=$2 AND version=$10"#,
+                       WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2 AND version=$10"#,
                 )
                 .bind(route.key.as_str())
-                .bind(&tenant)
+                .bind(tenant)
                 .bind(&route.display_name)
                 .bind(route.operation.as_str())
                 .bind(&requirements)
@@ -165,9 +165,12 @@ impl ControlPlaneStore {
         };
 
         let mut tx = self.db.pool().begin().await.map_err(map_db)?;
-        sqlx::query("DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2")
-            .bind(route.key.as_str())
-            .bind(&tenant)
+        sqlx::query(
+            "DELETE FROM forge_ai_route_target
+             WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2",
+        )
+        .bind(route.key.as_str())
+        .bind(tenant)
             .execute(&mut *tx)
             .await
             .map_err(map_db)?;
@@ -181,7 +184,7 @@ impl ControlPlaneStore {
                    VALUES ($1,$2,$3,$4,$5,$6)"#,
             )
             .bind(route.key.as_str())
-            .bind(&tenant)
+            .bind(tenant)
             .bind(idx as i32)
             .bind(&target.deployment_id)
             .bind(target.enabled)
@@ -207,16 +210,22 @@ impl ControlPlaneStore {
     }
 
     pub async fn delete_route(&self, route_key: &str, tenant_id: Option<&str>) -> StoreResult<()> {
-        let tenant = tenant_id.unwrap_or("");
-        sqlx::query("DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2")
-            .bind(route_key)
-            .bind(tenant)
+        let tenant = tenant_id;
+        sqlx::query(
+            "DELETE FROM forge_ai_route_target
+             WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2",
+        )
+        .bind(route_key)
+        .bind(tenant)
             .execute(self.db.pool())
             .await
             .map_err(map_db)?;
-        let res = sqlx::query("DELETE FROM forge_ai_route WHERE route_key=$1 AND tenant_id=$2")
-            .bind(route_key)
-            .bind(tenant)
+        let res = sqlx::query(
+            "DELETE FROM forge_ai_route
+             WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2",
+        )
+        .bind(route_key)
+        .bind(tenant)
             .execute(self.db.pool())
             .await
             .map_err(map_db)?;

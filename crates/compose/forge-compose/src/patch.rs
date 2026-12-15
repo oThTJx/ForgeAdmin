@@ -4,7 +4,9 @@ use crate::capability_catalog::{
 use crate::error::{ComposeError, ComposeResult};
 use crate::types::{BundleManifest, ModuleRow, ProfileManifest, ResolvedProfile};
 use forge_kernel::core::ModuleId;
-use forge_kernel::module::{topological_order, DependencyKind, ModuleDescriptor, ModuleError};
+use forge_kernel::module::{
+    topological_order, DependencyKind, ModuleDescriptor, ModuleError, ModuleKind,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -287,18 +289,161 @@ where
     Ok(())
 }
 
-/// Profile preflight: Seam topo first, then Capability catalog validation.
+/// Preflight ADR-030 R2/R3: every enabled Plugin needs an enabled host chain
+/// that terminates at a non-Plugin. A host omitted from `describe` fails closed.
+pub fn preflight_module_kinds<F>(resolved: &ResolvedProfile, mut describe: F) -> ComposeResult<()>
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    let enabled: BTreeSet<String> = resolved
+        .modules
+        .iter()
+        .filter(|row| row.enable)
+        .map(|row| row.module.clone())
+        .collect();
+
+    for row in &resolved.modules {
+        if !row.enable {
+            continue;
+        }
+        let Some(desc) = describe(&row.module) else {
+            return Err(ComposeError::UnknownModule(row.module.clone()));
+        };
+        // Descriptor R1 must already hold for compiled modules; fail closed here too.
+        desc.validate().map_err(|e| ComposeError::Message(e.to_string()))?;
+        if desc.module_kind != ModuleKind::Plugin {
+            continue;
+        }
+        let plugin_id = desc.id.0.to_string();
+        match find_plugin_host_terminus(&plugin_id, &desc.hosts, &enabled, &mut describe) {
+            Ok(()) => {}
+            Err(HostChainError::Disabled { hosts }) => {
+                return Err(ComposeError::PluginHostDisabled {
+                    plugin: plugin_id,
+                    hosts,
+                });
+            }
+            Err(HostChainError::Broken { chain }) => {
+                return Err(ComposeError::PluginHostChainBroken {
+                    plugin: plugin_id,
+                    chain,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+enum HostChainError {
+    Disabled { hosts: String },
+    Broken { chain: String },
+}
+
+fn find_plugin_host_terminus<F>(
+    plugin: &str,
+    hosts: &[ModuleId],
+    enabled: &BTreeSet<String>,
+    describe: &mut F,
+) -> Result<(), HostChainError>
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    if hosts.is_empty() {
+        return Err(HostChainError::Disabled {
+            hosts: "(none)".into(),
+        });
+    }
+
+    let mut saw_enabled_host = false;
+    let mut last_chain = String::new();
+    for host in hosts {
+        let host_id = host.0.to_string();
+        if !enabled.contains(&host_id) {
+            continue;
+        }
+        saw_enabled_host = true;
+        match walk_host_chain(plugin, &host_id, enabled, describe) {
+            Ok(()) => return Ok(()),
+            Err(chain) => last_chain = chain,
+        }
+    }
+    if !saw_enabled_host {
+        let hosts_fmt = hosts
+            .iter()
+            .map(|h| h.0.as_ref())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(HostChainError::Disabled { hosts: hosts_fmt });
+    }
+    Err(HostChainError::Broken { chain: last_chain })
+}
+
+fn walk_host_chain<F>(
+    plugin: &str,
+    start_host: &str,
+    enabled: &BTreeSet<String>,
+    describe: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    let mut chain = vec![plugin.to_string(), start_host.to_string()];
+    let mut seen: BTreeSet<String> = BTreeSet::from([plugin.to_string(), start_host.to_string()]);
+    let mut current = start_host.to_string();
+
+    loop {
+        let Some(desc) = describe(&current) else {
+            return Err(format!(
+                "{} -> (host `{current}` not compiled)",
+                chain.join(" -> ")
+            ));
+        };
+        if desc.module_kind != ModuleKind::Plugin {
+            return Ok(());
+        }
+        // Nested plugin: need one of its hosts enabled and terminating.
+        let mut advanced = false;
+        for next in &desc.hosts {
+            let next_id = next.0.to_string();
+            if !enabled.contains(&next_id) {
+                continue;
+            }
+            if !seen.insert(next_id.clone()) {
+                return Err(format!("{} -> {next_id} (cycle)", chain.join(" -> ")));
+            }
+            chain.push(next_id.clone());
+            current = next_id;
+            advanced = true;
+            break;
+        }
+        if !advanced {
+            let hosts_fmt = desc
+                .hosts
+                .iter()
+                .map(|h| h.0.as_ref())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!(
+                "{} (no enabled non-plugin terminus; hosts: {hosts_fmt})",
+                chain.join(" -> ")
+            ));
+        }
+    }
+}
+
+/// Profile preflight: Seam topo first, then module kinds, then Capability catalog.
 ///
 /// Call after Contribution registration supplies `observations`, and before
 /// migrations / listener startup.
 pub fn preflight_profile(
     resolved: &ResolvedProfile,
-    describe: impl FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>,
+    mut describe: impl FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>,
     module_ids: &[ModuleId],
     observations: impl IntoIterator<Item = CapabilityObservation>,
     required_capability_ids: &[&str],
 ) -> Result<CapabilityCatalog, ComposeError> {
-    preflight_seams(resolved, describe)?;
+    preflight_seams(resolved, &mut describe)?;
+    preflight_module_kinds(resolved, &mut describe)?;
     preflight_capabilities(module_ids, observations, required_capability_ids).map_err(|e| match e {
         CapabilityCatalogError::Code(code, message) => {
             ComposeError::Message(format!("{}: {message}", code.as_code()))

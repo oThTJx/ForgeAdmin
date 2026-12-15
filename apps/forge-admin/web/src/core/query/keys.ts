@@ -198,4 +198,8 @@ export const adminQueryKeys = {
       to?: string;
     } = {}) => [admin, "ai", "usage", filter] as const,
   },
+  appCatalog: {
+    all: () => [admin, "app-catalog"] as const,
+    view: () => [admin, "app-catalog", "view"] as const,
+  },
 } as const;

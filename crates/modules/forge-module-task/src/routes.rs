@@ -6,6 +6,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{require_permission as require_perm, CurrentUser};
+use forge_contracts::capability::TenantScope;
 use forge_jobs::{
     parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobRunListQuery,
     JobRunStatus, ScheduleSpec,
@@ -24,6 +25,13 @@ use uuid::Uuid;
 struct EnqueueIn {
     name: String,
     payload: Option<Value>,
+}
+
+/// Job envelope tenant from the session's effective tenant binding (ADR-031 §7).
+/// An invalid bound tenant id fails closed instead of guessing a scope.
+fn envelope_tenant(user: &CurrentUser) -> Result<TenantScope, WebError> {
+    TenantScope::from_raw(user.tenant.as_tenant_id())
+        .map_err(|error| WebError::Internal(format!("invalid tenant binding: {error}")))
 }
 
 async fn list_runs(
@@ -164,8 +172,11 @@ async fn enqueue_job(
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    let envelope =
-        JobEnvelope::new(input.name, input.payload.unwrap_or(json!({}))).with_actor(JobActor {
+    // Envelope tenant is authoritative and comes from the session binding, not
+    // from the request body (ADR-031 §7).
+    let tenant = envelope_tenant(&user)?;
+    let envelope = JobEnvelope::new(tenant, input.name, input.payload.unwrap_or(json!({})))
+        .with_actor(JobActor {
             user_id: Some(user.user.id.clone()),
             entry: user.identity.entry.as_ref().map(|e| e.0.clone()),
             permissions: user.user.permissions.clone(),
@@ -653,13 +664,15 @@ async fn run_schedule_now(
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    let envelope = JobEnvelope::new(spec.job.clone(), spec.payload.clone()).with_actor(JobActor {
-        user_id: Some(user.user.id.clone()),
-        entry: user.identity.entry.as_ref().map(|e| e.0.clone()),
-        permissions: user.user.permissions.clone(),
-        perm_version: user.user.perm_version,
-        attrs,
-    });
+    let tenant = envelope_tenant(&user)?;
+    let envelope =
+        JobEnvelope::new(tenant, spec.job.clone(), spec.payload.clone()).with_actor(JobActor {
+            user_id: Some(user.user.id.clone()),
+            entry: user.identity.entry.as_ref().map(|e| e.0.clone()),
+            permissions: user.user.permissions.clone(),
+            perm_version: user.user.perm_version,
+            attrs,
+        });
     append_audit(
         &*audit,
         Some(&user.user.id),

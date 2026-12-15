@@ -45,7 +45,6 @@ export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
   "system.depts": "depts",
   "system.dict_types": "dicts",
   "system.dict_items": "dicts",
-  "system.params": "params",
   "system.sessions": "sessions",
   "system.login_logs": "loginLogs",
   "system.audit": "audit",
@@ -66,7 +65,6 @@ export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
 
 /** Schema resource id → product menu / registry component key when they differ. */
 export const SCHEMA_TO_MENU_KEY: Record<string, string> = {
-  orders: "biz.orders",
   customers: "biz.crm.customers",
   contacts: "biz.crm.contacts",
   opportunities: "biz.crm.opportunities",
@@ -269,16 +267,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       sort: { labelKey: "dicts.sort" },
     },
   },
-  "system.params": {
-    titleKey: "params.title",
-    untranslated: TECH_FIELDS,
-    fields: {
-      id: { hideInForm: true },
-      key: { labelKey: "params.key", required: true },
-      value: { labelKey: "params.value" },
-      remark: { labelKey: "params.remark" },
-    },
-  },
   "system.sessions": {
     titleKey: "sessions.title",
     untranslated: [
@@ -404,36 +392,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     untranslated: [...TECH_FIELDS, "enqueued_by"],
     fields: {
       name: { labelKey: "jobs.job" },
-    },
-  },
-  orders: {
-    titleKey: "orders.title",
-    untranslated: TECH_FIELDS,
-    fields: {
-      id: { hideInForm: true },
-      title: { labelKey: "orders.fieldTitle" },
-      qty: { labelKey: "orders.qty", format: "number" },
-      owner_id: {
-        labelKey: "orders.owner",
-        editor: USER_SELECT_EDITOR,
-      },
-      site: { labelKey: "orders.site" },
-      dept_id: {
-        labelKey: "orders.dept",
-        editor: DEPT_SELECT_EDITOR,
-      },
-      status: {
-        labelKey: "common.status",
-        format: "status",
-        editor: {
-          type: "select",
-          options: [
-            { labelKey: "orders.statusDraft", value: "draft" },
-            { labelKey: "orders.statusPaid", value: "paid" },
-            { labelKey: "orders.statusCancelled", value: "cancelled" },
-          ],
-        },
-      },
     },
   },
   customers: {
@@ -635,31 +593,6 @@ export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
       label_i18n: orNull(values.label_i18n),
       value: values.value,
       sort: Number(values.sort ?? 0),
-    }),
-  },
-  "system.params": {
-    toBody: (values) => ({
-      id: values.id || undefined,
-      key: values.key,
-      value: values.value,
-      remark: orNull(values.remark),
-    }),
-  },
-  orders: {
-    softDelete: true,
-    excel: true,
-    batchDelete: true,
-    versionField: "version",
-    toBody: (values) => ({
-      id: values.id || undefined,
-      title: values.title,
-      qty: Number(values.qty ?? 0),
-      amount_minor: Number(values.amount_minor ?? 0),
-      currency: values.currency,
-      owner_id: orNull(values.owner_id),
-      site: orNull(values.site),
-      dept_id: orNull(values.dept_id),
-      version: values.version,
     }),
   },
   customers: {

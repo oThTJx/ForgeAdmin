@@ -53,34 +53,34 @@ async fn owned_ledgers_are_independent_under_canonical_table() {
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let host = PgMigrationStore::new(db.clone());
-    let orders =
-        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.orders"));
+    let mall =
+        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.mall"));
 
     host.ensure_table().await.unwrap();
-    orders.ensure_table().await.unwrap();
+    mall.ensure_table().await.unwrap();
     sqlx::query(
         "DELETE FROM forge_schema_migrations
          WHERE (owner_kind = 'host' AND owner_id = 'forge.host')
-            OR (owner_kind = 'module' AND owner_id = 'forge.module.orders')",
+            OR (owner_kind = 'module' AND owner_id = 'forge.module.mall')",
     )
     .execute(db.pool())
     .await
     .unwrap();
 
     let host_mig = Migrator::new(vec![Migration::new(9210, "host", "SELECT 1")]).unwrap();
-    let orders_mig = Migrator::new(vec![Migration::new(9210, "orders", "SELECT 1")]).unwrap();
+    let mall_mig = Migrator::new(vec![Migration::new(9210, "mall", "SELECT 1")]).unwrap();
     host_mig.up(&host).await.unwrap();
-    orders_mig.up(&orders).await.unwrap();
+    mall_mig.up(&mall).await.unwrap();
 
     assert_eq!(host.applied_versions().await.unwrap(), vec![9210]);
-    assert_eq!(orders.applied_versions().await.unwrap(), vec![9210]);
+    assert_eq!(mall.applied_versions().await.unwrap(), vec![9210]);
 
     sqlx::query(
         "DELETE FROM forge_schema_migrations
          WHERE version = 9210
            AND (
              (owner_kind = 'host' AND owner_id = 'forge.host')
-             OR (owner_kind = 'module' AND owner_id = 'forge.module.orders')
+             OR (owner_kind = 'module' AND owner_id = 'forge.module.mall')
            )",
     )
     .execute(db.pool())

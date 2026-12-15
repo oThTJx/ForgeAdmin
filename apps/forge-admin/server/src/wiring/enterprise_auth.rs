@@ -117,14 +117,28 @@ fn sha256_key(pepper: &[u8]) -> [u8; 32] {
     key
 }
 
-/// When tenant mode is required, missing `tenant` attr must not be invented.
-/// Callers rely on `PermissionPolicy::apply_tenant` returning `RecordScope::None`.
+/// Stamp or warn about the actor tenant attr based on host mode.
+///
+/// - **single**: always stamp the reserved `default` tenant when missing.
+/// - **multi**: missing `tenant` attr must not be invented (fail closed downstream).
 fn ensure_tenant_attr(user: &mut UserAccount, mode: TenantMode) {
-    if mode == TenantMode::Required && user.attrs.get("tenant").is_none() {
-        tracing::warn!(
-            user_id = %user.id,
-            "FORGE_TENANT_MODE=required but user has no tenant attr; requests will see empty scope"
-        );
+    match mode {
+        TenantMode::Single => {
+            if user.attrs.get("tenant").is_none() {
+                user.attrs.insert(
+                    forge_kernel::core::TENANT_ATTR,
+                    forge_kernel::core::SINGLE_TENANT_ID,
+                );
+            }
+        }
+        TenantMode::Multi => {
+            if user.attrs.get("tenant").is_none() {
+                tracing::warn!(
+                    user_id = %user.id,
+                    "FORGE_TENANT_MODE=multi but user has no tenant attr; requests will see empty scope"
+                );
+            }
+        }
     }
 }
 
@@ -190,8 +204,19 @@ impl AuthGateway for CompositeAuth {
                 let identity = Identity {
                     user_id: Some(account.id.clone()),
                     entry: Some("admin".into()),
-                    attrs: account.attrs.clone(),
+                    attrs: account.attrs.clone(), // after single-mode default stamp
                     perm_version: account.perm_version,
+                };
+                let tenant = match &meta.tenant {
+                    forge_contracts::capability::TenantScope::Tenant(id) => {
+                        forge_auth::TenantBinding::tenant(id.as_str())
+                    }
+                    forge_contracts::capability::TenantScope::Global => {
+                        forge_auth::TenantBinding::Global
+                    }
+                    forge_contracts::capability::TenantScope::SingleTenant => {
+                        forge_auth::TenantBinding::single_default()
+                    }
                 };
                 let session = SessionRecord {
                     session_id: format!("apikey:{}", meta.id),
@@ -201,14 +226,16 @@ impl AuthGateway for CompositeAuth {
                     entry_id: Some("admin".into()),
                     created_at_unix: unix_now(),
                     expires_at_unix: meta.expires_at,
+                    tenant,
+                    app_key: None,
                 };
                 return Ok((session, account, identity));
             }
             let (session, mut account, mut identity) = self.sessions.authenticate(token).await?;
             ensure_tenant_attr(&mut account, self.tenant_mode);
-            if self.tenant_mode == TenantMode::Required {
-                identity.attrs = account.attrs.clone();
-            }
+            // Keep identity attrs aligned after single-mode default stamp (and
+            // multi-mode membership attrs once Task 3 binds sessions).
+            identity.attrs = account.attrs.clone();
             Ok((session, account, identity))
         })
     }

@@ -110,6 +110,7 @@ impl Harness {
     async fn delivery(&self) -> String {
         let id = format!("del-{}", now());
         let row = DeliveryRecord {
+            tenant_id: "default".into(),
             id: id.clone(),
             campaign_id: Some("camp-1".into()),
             notification_id: None,
@@ -153,6 +154,7 @@ impl Harness {
     async fn claimed_then_crashed(&self) -> String {
         let id2 = format!("crash-{}", now());
         let row = DeliveryRecord {
+            tenant_id: "default".into(),
             id: id2.clone(),
             campaign_id: Some("camp-crash".into()),
             notification_id: None,

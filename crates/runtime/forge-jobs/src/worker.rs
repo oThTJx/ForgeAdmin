@@ -3,8 +3,11 @@ use crate::error::JobError;
 use crate::job::{JobDefinition, JobInvokeContext, JobPrincipal, JobRegistry};
 use crate::queue::{Claim, ClaimedJob, JobEnvelope, JobOutcome, JobQueue};
 use crate::run::{run_id, JobRun, JobRunStatus, JobRunStore};
+use forge_contracts::capability::TenantScope;
 use forge_kernel::context::{ExecutionContext, JobContext};
-use forge_kernel::core::Cancellation;
+use forge_kernel::core::{
+    identity_tenant, with_tenant, Cancellation, TenantContext, TenantId, SINGLE_TENANT_ID,
+};
 use futures_util::future::FutureExt;
 use serde_json::Value;
 use std::future::Future;
@@ -13,6 +16,17 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
+fn scope_context(scope: &TenantScope) -> TenantContext {
+    match scope {
+        TenantScope::Tenant(id) => TenantContext::Tenant(id.clone()),
+        TenantScope::SingleTenant => TenantContext::Tenant(
+            TenantId::new(SINGLE_TENANT_ID).expect("reserved tenant id"),
+        ),
+        TenantScope::Global => TenantContext::Global,
+    }
+}
 
 /// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
 pub trait JobActorValidator: Send + Sync {
@@ -81,30 +95,35 @@ impl Heartbeat {
         let interval = (lease / 2).max(Duration::from_millis(1));
         let retry = (interval / 4).max(Duration::from_millis(1));
         let handle = tokio::spawn(async move {
-            let mut deadline = Instant::now() + lease;
-            let mut delay = interval;
-            loop {
-                tokio::time::sleep(delay).await;
-                match queue.renew(&claim).await {
-                    Ok(()) => {
-                        deadline = Instant::now() + lease;
-                        delay = interval;
-                    }
-                    Err(JobError::LeaseLost) => {
-                        lost.store(true, Ordering::SeqCst);
-                        cancel.cancel();
-                        break;
-                    }
-                    Err(_) if Instant::now() >= deadline => {
-                        lost.store(true, Ordering::SeqCst);
-                        cancel.cancel();
-                        break;
-                    }
-                    Err(_) => {
-                        delay = retry;
+            // Spawned tasks do not inherit the worker's task-local scope; lease
+            // renewal is a cross-tenant queue operation.
+            forge_kernel::core::with_tenant(forge_kernel::core::TenantContext::Global, async move {
+                let mut deadline = Instant::now() + lease;
+                let mut delay = interval;
+                loop {
+                    tokio::time::sleep(delay).await;
+                    match queue.renew(&claim).await {
+                        Ok(()) => {
+                            deadline = Instant::now() + lease;
+                            delay = interval;
+                        }
+                        Err(JobError::LeaseLost) => {
+                            lost.store(true, Ordering::SeqCst);
+                            cancel.cancel();
+                            break;
+                        }
+                        Err(_) if Instant::now() >= deadline => {
+                            lost.store(true, Ordering::SeqCst);
+                            cancel.cancel();
+                            break;
+                        }
+                        Err(_) => {
+                            delay = retry;
+                        }
                     }
                 }
-            }
+            })
+            .await;
         });
         Self {
             handle: Some(handle),
@@ -190,8 +209,12 @@ impl JobWorker {
         if !decision.allowed() {
             return Err(JobError::Denied(decision.reason_code));
         }
+        // Tenant comes from the trusted enqueuer identity, never from payload.
+        // A missing claim is an explicit platform `Global` (ADR-031 §7).
+        let tenant = TenantScope::from_raw(identity_tenant(&principal.identity))
+            .map_err(|error| JobError::Message(format!("invalid tenant: {error}")))?;
         let mut envelope =
-            JobEnvelope::new(name, payload).with_actor(JobActor::from_principal(principal));
+            JobEnvelope::new(tenant, name, payload).with_actor(JobActor::from_principal(principal));
         if let Some(trace) = trace {
             envelope = envelope.with_trace(trace);
         }
@@ -207,7 +230,14 @@ impl JobWorker {
         if self.cancel.is_cancelled() {
             return Some(JobOutcome::Cancelled);
         }
-        let claimed = match self.queue.dequeue().await {
+        // Claiming and settling a job are platform queue operations that touch
+        // every tenant; the handler itself re-enters its own tenant scope below.
+        let claimed = match forge_kernel::core::with_tenant(
+            forge_kernel::core::TenantContext::Global,
+            self.queue.dequeue(),
+        )
+        .await
+        {
             Ok(v) => v?,
             Err(e) => {
                 return Some(JobOutcome::Failed {
@@ -215,7 +245,13 @@ impl JobWorker {
                 })
             }
         };
-        Some(self.execute(worker_principal, claimed).await)
+        Some(
+            forge_kernel::core::with_tenant(
+                forge_kernel::core::TenantContext::Global,
+                self.execute(worker_principal, claimed),
+            )
+            .await,
+        )
     }
 
     /// Drain immediately-available jobs.
@@ -287,7 +323,9 @@ impl JobWorker {
         if let Some(observer) = &self.observer {
             observer.on_started(&envelope.name);
         }
-        self.record_start(&envelope, deliveries).await;
+        // Run history carries the job's tenant so RLS can scope run listings.
+        let tenant_context = scope_context(&envelope.tenant);
+        with_tenant(tenant_context.clone(), self.record_start(&envelope, deliveries)).await;
         let outcome = self
             .execute_claimed(worker_principal, envelope.clone(), claim, deliveries)
             .await;
@@ -295,8 +333,11 @@ impl JobWorker {
         if let Some(observer) = &self.observer {
             observer.on_finished(&envelope.name, &outcome, duration);
         }
-        self.record_finish(&envelope, deliveries, &outcome, started)
-            .await;
+        with_tenant(
+            tenant_context,
+            self.record_finish(&envelope, deliveries, &outcome, started),
+        )
+        .await;
         outcome
     }
 
@@ -472,12 +513,17 @@ impl JobWorker {
         );
         // A handler panic must not unwind the worker task: contain it, record a
         // normal failure (retry/dead-letter policy still applies), keep polling.
-        let invoke = AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
-            job: &job_ctx,
-            principal: actor,
-            payload: envelope.payload.clone(),
-        }))
-        .catch_unwind();
+        let tenant_context = scope_context(&envelope.tenant);
+        let invoke = with_tenant(
+            tenant_context,
+            AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
+                job: &job_ctx,
+                principal: actor,
+                payload: envelope.payload.clone(),
+                tenant: envelope.tenant.clone(),
+            }))
+            .catch_unwind(),
+        );
         let invoke = async {
             tokio::select! {
                 result = invoke => Some(result),

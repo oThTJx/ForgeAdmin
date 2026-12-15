@@ -189,7 +189,8 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
                 attrs,
                 allowed_entries: entries,
                 locale: "zh-CN".into(),
-            })
+            
+                is_platform_admin: false,})
             .await
             .unwrap();
     }

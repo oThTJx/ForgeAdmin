@@ -12,7 +12,7 @@ use forge_module_member::verification::{
 };
 use forge_module_member::{
     member_public_routes, ClientAddressResolver, DefaultClientAddressResolver, MemberIdentity,
-    MemberPublicState, MemberStore, MemoryMemberStore, VerificationService,
+    MemberPublicState, MemoryMemberStore, VerificationService,
     VerificationServiceSlot, WeChatLogin,
 };
 use forge_module_messaging_api::{

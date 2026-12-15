@@ -2,6 +2,7 @@ use forge_module_messaging::{DeliveryRecord, MemoryCampaignStore};
 
 fn pending(id: &str) -> DeliveryRecord {
     DeliveryRecord {
+        tenant_id: "default".into(),
         id: id.into(),
         campaign_id: Some("c1".into()),
         notification_id: None,

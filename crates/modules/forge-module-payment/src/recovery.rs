@@ -73,6 +73,7 @@ impl PaymentRecovery {
                 report.attempts_recovered += 1;
             }
             let job = JobEnvelope::new(
+                crate::tenant_scope(&attempt.tenant_id)?,
                 crate::JOB_PAYMENT_RECONCILE,
                 serde_json::json!({
                     "tenant_id": &attempt.tenant_id,
@@ -107,6 +108,7 @@ impl PaymentRecovery {
                 report.refunds_recovered += 1;
             }
             let job = JobEnvelope::new(
+                crate::tenant_scope(&refund.tenant_id)?,
                 crate::JOB_PAYMENT_REFUND,
                 serde_json::json!({
                     "tenant_id": &refund.tenant_id,
@@ -145,6 +147,7 @@ impl PaymentRecovery {
                 }
             }
             let job = JobEnvelope::new(
+                crate::tenant_scope(&attempt.tenant_id)?,
                 crate::JOB_PAYMENT_RECONCILE,
                 serde_json::json!({
                     "tenant_id": &attempt.tenant_id,

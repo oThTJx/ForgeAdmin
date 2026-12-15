@@ -19,6 +19,8 @@ pub(super) struct IssueIn {
     inherit_permissions: bool,
     /// Optional actor override (requires system.apikey.manage).
     actor: Option<String>,
+    /// Platform admins may scope the key to a tenant; omitted = deployment key.
+    tenant_id: Option<String>,
 }
 
 fn can_manage_others(user: &CurrentUser) -> bool {
@@ -26,6 +28,27 @@ fn can_manage_others(user: &CurrentUser) -> bool {
         user.user.permissions.iter().map(|s| s.as_str()),
         "system.apikey.manage",
     ) || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
+}
+
+fn tenant_scope_for(
+    user: &CurrentUser,
+    requested: Option<&str>,
+) -> Result<forge_contracts::capability::TenantScope, WebError> {
+    use forge_contracts::capability::TenantScope;
+    if crate::tenant::is_platform_admin_actor(user) {
+        return TenantScope::from_raw(requested).map_err(WebError::BadRequest);
+    }
+    match &user.tenant {
+        forge_auth::TenantBinding::Tenant { tenant_id } => {
+            if requested.is_some_and(|value| value.trim() != tenant_id.as_str()) {
+                return Err(WebError::Forbidden("tenant_forbidden".into()));
+            }
+            TenantScope::from_raw(Some(tenant_id.as_str())).map_err(WebError::BadRequest)
+        }
+        forge_auth::TenantBinding::Global => {
+            Err(WebError::Forbidden("tenant_required".into()))
+        }
+    }
 }
 
 pub(super) async fn list_keys(
@@ -116,7 +139,7 @@ pub(super) async fn issue_key(
         }
     }
     let issued = keys
-        .issue(&actor, scopes, input.expires_at)
+        .issue(&actor, scopes, input.expires_at, tenant_scope_for(&user, input.tenant_id.as_deref())?)
         .await
         .map_err(WebError::Internal)?;
     let warning = if inherit {
@@ -175,6 +198,7 @@ mod tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+            is_platform_admin: false,
         }
     }
 
@@ -189,6 +213,9 @@ mod tests {
                 perm_version: 1,
             },
             user,
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 
@@ -209,6 +236,7 @@ mod tests {
             expires_at: None,
             inherit_permissions: inherit,
             actor: actor.map(str::to_string),
+            tenant_id: None,
         }
     }
 

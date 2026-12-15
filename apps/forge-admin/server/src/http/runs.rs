@@ -10,7 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_auth::CurrentUser;
-use forge_contracts::capability::read_tenant_scope_from_identity;
+use forge_contracts::capability::{read_tenant_scope_from_identity, TenantMode};
 use forge_kernel::core::permissions_grant;
 use forge_run::{
     AgentRun, RunId, RunLifecycleStore, RunStatus, RunTrigger, TriggerError, TriggerRequest,
@@ -137,7 +137,14 @@ pub async fn start_run(
         )));
     }
     let kind = body.kind.clone();
-    let tenant = read_tenant_scope_from_identity(&user.identity)
+    // Interim until RunsGateway carries host TenantMode (Task 3): honor claim
+    // when present, else stamp default.
+    let mode = if forge_kernel::core::identity_tenant(&user.identity).is_some() {
+        TenantMode::Multi
+    } else {
+        TenantMode::Single
+    };
+    let tenant = read_tenant_scope_from_identity(&user.identity, mode)
         .map_err(WebError::BadRequest)?
         .as_tenant_id()
         .cloned();

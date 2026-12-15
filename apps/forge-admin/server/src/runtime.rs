@@ -1,8 +1,9 @@
 //! Role-aware process orchestration for API / Worker / Scheduler.
 
 use axum::Router;
+use forge_contracts::capability::TenantScope;
 use forge_jobs::{EnqueueOptions, JobEnvelope, JobQueue, MisfirePolicy};
-use forge_kernel::core::Cancellation;
+use forge_kernel::core::{Cancellation, TENANT_ATTR};
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_task::{JobAdminState, ScheduleStore, SharedJobAdmin};
@@ -100,7 +101,12 @@ pub fn start_outbox_relay(
     let cancel_loop = cancel.clone();
     let idle = Duration::from_secs(1);
     let handle = tokio::spawn(async move {
-        relay.run_forever(batch, idle, cancel_loop).await;
+        // The relay claims pending events for every tenant and hands each
+        // envelope its own tenant scope; the claim itself is platform work.
+        forge_kernel::core::with_tenant(forge_kernel::core::TenantContext::Global, async move {
+            relay.run_forever(batch, idle, cancel_loop).await;
+        })
+        .await;
     });
     roles.outbox = Some((cancel, handle));
     tracing::info!(batch, "process role: outbox relay started");
@@ -121,30 +127,35 @@ pub fn start_scheduler(
     let sched_cancel = Cancellation::new();
     let sched_cancel_loop = sched_cancel.clone();
     let handle = tokio::spawn(async move {
-        let schedule_store = job_admin.schedules();
-        let mut last_minute: Option<u64> = None;
-        loop {
-            if sched_cancel_loop.is_cancelled() {
-                break;
+        // Schedules belong to every tenant; claiming one is platform work and
+        // the enqueued job envelope carries the owning tenant.
+        forge_kernel::core::with_tenant(forge_kernel::core::TenantContext::Global, async move {
+            let schedule_store = job_admin.schedules();
+            let mut last_minute: Option<u64> = None;
+            loop {
+                if sched_cancel_loop.is_cancelled() {
+                    break;
+                }
+                let now = forge_auth::unix_now();
+                let minute = now / 60;
+                if last_minute != Some(minute)
+                    && process_schedule_tick(
+                        schedule_store.as_ref(),
+                        job_queue.as_ref(),
+                        &job_admin,
+                        now,
+                    )
+                    .await
+                {
+                    last_minute = Some(minute);
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                    _ = sched_cancel_loop.cancelled() => break,
+                }
             }
-            let now = forge_auth::unix_now();
-            let minute = now / 60;
-            if last_minute != Some(minute)
-                && process_schedule_tick(
-                    schedule_store.as_ref(),
-                    job_queue.as_ref(),
-                    &job_admin,
-                    now,
-                )
-                .await
-            {
-                last_minute = Some(minute);
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(15)) => {}
-                _ = sched_cancel_loop.cancelled() => break,
-            }
-        }
+        })
+        .await;
     });
     roles.scheduler = Some((sched_cancel, handle));
     tracing::info!("process role: scheduler started");
@@ -220,7 +231,29 @@ pub(crate) async fn process_schedule_tick(
             continue;
         }
 
-        let mut envelope = JobEnvelope::new(spec.job.clone(), spec.payload.clone());
+        // A schedule fires inside the tenant recorded on its saved principal
+        // (ADR-031 §7). An invalid stored tenant fails the tick closed.
+        let scheduled_tenant = spec
+            .enqueued_by
+            .as_ref()
+            .and_then(|actor| actor.attrs.get(TENANT_ATTR))
+            .map(String::as_str);
+        let tenant = match TenantScope::from_raw(scheduled_tenant) {
+            Ok(tenant) => tenant,
+            Err(error) => {
+                let _ = schedule_store
+                    .mark_fired(&spec.id, &due.lease_token, fire_at, now.saturating_add(60))
+                    .await;
+                let _ = schedule_store.record_error(&spec.id, &error).await;
+                tracing::error!(schedule_id = %spec.id, error = %error, "schedule tenant rejected");
+                job_admin.push_scheduler_failure(spec.id.clone(), error);
+                record_domain_event(DOMAIN_SCHEDULE, "error");
+                complete = false;
+                continue;
+            }
+        };
+
+        let mut envelope = JobEnvelope::new(tenant, spec.job.clone(), spec.payload.clone());
         envelope.schedule_id = Some(spec.id.clone());
         envelope.enqueued_by = spec.enqueued_by.clone();
         let options = EnqueueOptions::new()

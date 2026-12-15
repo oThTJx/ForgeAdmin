@@ -2,10 +2,10 @@ import type { MenuNode } from "@/core/menu/model";
 
 type MenuStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-const V2_PREFIX = "forge_menu_tree:v2:";
+const V3_PREFIX = "forge_menu_tree:v3:";
 const MENU_TYPES: ReadonlySet<string> = new Set(["dir", "menu", "link"]);
 
-const v2Key = (userId: string) => `${V2_PREFIX}${userId}`;
+const v3Key = (userId: string) => `${V3_PREFIX}${userId}`;
 
 function isBool(value: unknown): value is boolean {
   return typeof value === "boolean";
@@ -64,11 +64,11 @@ export function readCachedMenuTree(
 ): MenuNode[] | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(v2Key(userId));
+    const raw = storage.getItem(v3Key(userId));
     if (!raw) return null;
     const tree = sanitizeTree(JSON.parse(raw));
     if (!tree) {
-      storage.removeItem(v2Key(userId));
+      storage.removeItem(v3Key(userId));
       return null;
     }
     return tree;
@@ -85,7 +85,7 @@ export function writeCachedMenuTree(
   if (!storage) return;
   if (!sanitizeTree(tree)) return;
   try {
-    storage.setItem(v2Key(userId), JSON.stringify(tree));
+    storage.setItem(v3Key(userId), JSON.stringify(tree));
   } catch {
     /* quota exceeded or private mode */
   }
@@ -97,7 +97,7 @@ export function clearCachedMenuTree(
 ): void {
   if (!storage) return;
   try {
-    storage.removeItem(v2Key(userId));
+    storage.removeItem(v3Key(userId));
   } catch {
     /* private mode */
   }

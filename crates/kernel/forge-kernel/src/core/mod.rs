@@ -9,6 +9,7 @@ mod error;
 mod id;
 mod principal;
 mod tenant_attr;
+mod tenant_context;
 
 pub use authz::{
     permission_pattern_covers, permission_pattern_is_valid, permissions_grant,
@@ -26,4 +27,7 @@ pub use principal::{AttrMap, EntryId};
 pub use tenant_attr::{
     attrs_tenant, attrs_tenant_context, identity_tenant, identity_tenant_context, SINGLE_TENANT_ID,
     TENANT_ATTR, TENANT_CONTEXT_ATTR, TENANT_ID_FIELD,
+};
+pub use tenant_context::{
+    current_tenant, current_tenant_id, with_tenant, TenantContext,
 };

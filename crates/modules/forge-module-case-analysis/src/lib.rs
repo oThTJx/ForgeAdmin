@@ -31,7 +31,7 @@ pub const RUN_KIND: &str = "case.analysis";
 pub struct CaseAnalysisModule;
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID)
+    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Internal)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("agent.run.case_analysis")
@@ -110,38 +110,44 @@ impl RunStep for NamedStep {
 }
 
 /// Orchestrates a case-analysis run with review gating finalize.
+///
+/// Tenancy (ADR-031 §7): the tracer holds **no** constructor-fixed tenant.
+/// Every request resolves the tenant from the run row, which the host stamped
+/// from the trusted `ModuleContext.tenant`; a tenant-less run is rejected.
 #[derive(Clone)]
 pub struct CaseAnalysisTracer {
     pub store: Arc<dyn RunStore>,
     pub artifacts: Arc<RunArtifactStore>,
     pub reviews: Arc<ReviewQueue>,
     approved: Arc<Mutex<HashSet<String>>>,
-    pub tenant: String,
 }
 
 impl CaseAnalysisTracer {
     /// In-memory store for unit tests / local demos.
-    pub fn new(tenant: impl Into<String>) -> Self {
-        Self::with_store(tenant, Arc::new(MemoryRunStore::new()))
+    pub fn new() -> Self {
+        Self::with_store(Arc::new(MemoryRunStore::new()))
     }
 
     /// Product hosts should pass [`forge_run::PgRunStore`] (or any [`RunStore`]).
-    pub fn with_store(tenant: impl Into<String>, store: Arc<dyn RunStore>) -> Self {
-        Self::with_components(tenant, store, Arc::new(RunArtifactStore::new()))
+    pub fn with_store(store: Arc<dyn RunStore>) -> Self {
+        Self::with_components(store, Arc::new(RunArtifactStore::new()))
     }
 
-    pub fn with_components(
-        tenant: impl Into<String>,
-        store: Arc<dyn RunStore>,
-        artifacts: Arc<RunArtifactStore>,
-    ) -> Self {
+    pub fn with_components(store: Arc<dyn RunStore>, artifacts: Arc<RunArtifactStore>) -> Self {
         Self {
             store,
             artifacts,
             reviews: Arc::new(ReviewQueue::new()),
             approved: Arc::new(Mutex::new(HashSet::new())),
-            tenant: tenant.into(),
         }
+    }
+
+    /// Tenant of a persisted run (stamped from `ModuleContext.tenant`).
+    fn run_tenant(id: &RunId, store: &dyn RunStore) -> Result<String, String> {
+        let run = store.load(id).map_err(|e| e.to_string())?;
+        run.tenant
+            .map(|tenant| tenant.as_str().to_string())
+            .ok_or_else(|| "tenant_required".to_string())
     }
 
     pub fn steps(&self) -> Vec<Arc<dyn RunStep>> {
@@ -183,6 +189,7 @@ impl CaseAnalysisTracer {
     }
 
     pub async fn execute(&self, id: &RunId) -> Result<(), String> {
+        let tenant = Self::run_tenant(id, self.store.as_ref())?;
         let runner = LocalRunner::new(self.store.clone(), self.steps());
         let run = runner.run(id).await.map_err(|e| e.to_string())?;
         if run.status != RunStatus::WaitingReview {
@@ -192,7 +199,7 @@ impl CaseAnalysisTracer {
         let draft = self
             .artifacts
             .put(
-                &self.tenant,
+                &tenant,
                 id,
                 NewArtifact {
                     name: "draft".into(),
@@ -234,6 +241,7 @@ impl CaseAnalysisTracer {
     }
 
     pub async fn approve_and_finalize(&self, id: &RunId) -> Result<(), String> {
+        let tenant = Self::run_tenant(id, self.store.as_ref())?;
         self.hydrate_review(id)?;
         self.reviews
             .approve(self.store.as_ref(), id)
@@ -254,7 +262,7 @@ impl CaseAnalysisTracer {
         let final_artifact = self
             .artifacts
             .put(
-                &self.tenant,
+                &tenant,
                 id,
                 NewArtifact {
                     name: "report".into(),

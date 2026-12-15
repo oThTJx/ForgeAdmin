@@ -70,6 +70,7 @@ fn contact(email: &str) -> RecipientContact {
 
 fn member_delivery() -> DeliveryRecord {
     DeliveryRecord {
+        tenant_id: "default".into(),
         id: "d-member".into(),
         campaign_id: None,
         notification_id: None,
@@ -187,6 +188,7 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
         recipient: Recipient {
             kind: RecipientKind::Member,
             id: "m1".into(),
+            tenant_id: "default".into(),
         },
         title: "Hi".into(),
         body: "There".into(),
@@ -208,6 +210,7 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
             &Recipient {
                 kind: RecipientKind::Member,
                 id: "m1".into(),
+                tenant_id: "default".into(),
             },
             forge_module_messaging::InboxFilter::page(0, 10),
         )

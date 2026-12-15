@@ -51,6 +51,7 @@ struct State {
     invoices: BTreeMap<String, InvoiceRequest>,
     shipment_events: BTreeMap<String, ShipmentEvent>,
     returns: BTreeMap<String, ReturnRequest>,
+    outbox: Vec<forge_contracts::events::EventEnvelope>,
 }
 
 #[derive(Clone, Default)]
@@ -65,6 +66,11 @@ impl MemoryCommerceStore {
 
     pub fn shared() -> Arc<dyn CommerceStore> {
         Arc::new(Self::new())
+    }
+
+    /// Staged outbox events (memory twin of `forge_outbox`), for tests.
+    pub fn outbox_events(&self) -> Vec<forge_contracts::events::EventEnvelope> {
+        self.state.lock().expect("commerce").outbox.clone()
     }
 }
 

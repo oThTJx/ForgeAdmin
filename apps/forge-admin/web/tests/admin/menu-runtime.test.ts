@@ -113,13 +113,86 @@ describe("menu runtime", () => {
   it("hides utility pages when seed marks them invisible", () => {
     const nav = toNavTree(
       [
-        menuNode({ id: "business", path: "/business" }),
+        menuNode({ id: "forge.app.mall", path: "/biz/mall" }),
         menuNode({ id: "profile", path: "/profile", visible: false }),
         menuNode({ id: "ops.assistant", path: "/ops/assistant", visible: false }),
       ],
       "zh-CN",
     );
-    expect(nav.map((node) => node.path)).toEqual(["/business"]);
+    expect(nav.map((node) => node.path)).toEqual(["/biz/mall"]);
+  });
+
+  it("keeps forge.app.* roots as first-level nav groups", () => {
+    const tree: MenuNode[] = [
+      menuDefaults({
+        id: "forge.app.mall",
+        title: "商城",
+        menu_type: "dir",
+        sort: 10,
+        redirect: "/biz/mall",
+        children: [
+          menuNode({
+            id: "biz.mall",
+            path: "/biz/mall",
+            component_key: "biz.mall",
+          }),
+          menuNode({
+            id: "biz.distribution",
+            path: "/biz/distribution",
+            component_key: "biz.distribution",
+          }),
+        ],
+      }),
+      menuDefaults({
+        id: "forge.app.cms",
+        title: "内容",
+        menu_type: "dir",
+        sort: 20,
+        redirect: "/content/cms",
+        children: [
+          menuNode({
+            id: "content.cms",
+            path: "/content/cms",
+            component_key: "content.cms",
+          }),
+        ],
+      }),
+      menuDefaults({
+        id: "forge.app.crm",
+        title: "客户",
+        menu_type: "dir",
+        sort: 30,
+        redirect: "/biz/crm/workbench",
+        children: [
+          menuNode({
+            id: "crm.workbench",
+            path: "/biz/crm/workbench",
+            component_key: "biz.crm.workbench",
+          }),
+        ],
+      }),
+      menuDefaults({
+        id: "forge.app.platform",
+        title: "平台管理",
+        menu_type: "dir",
+        sort: 900,
+        redirect: "/dashboard",
+        children: [
+          menuNode({
+            id: "dashboard",
+            path: "/dashboard",
+            component_key: "dashboard",
+          }),
+        ],
+      }),
+    ];
+    const nav = toNavTree(tree, "zh-CN");
+    expect(nav.map((n) => n.key)).toEqual([
+      "dir:forge.app.mall",
+      "dir:forge.app.cms",
+      "dir:forge.app.crm",
+      "dir:forge.app.platform",
+    ]);
   });
 
   it("removes disabled nodes and their descendants from flat and nav", () => {

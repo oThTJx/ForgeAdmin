@@ -2,19 +2,18 @@
 
 use crate::cookie::session_token_from_cookie_header;
 use crate::gateway::{AuthGateway, SharedAuth};
-use crate::session::SessionRecord;
+use crate::session::{SessionRecord, TenantBinding};
 use crate::user::UserAccount;
 use axum::extract::Request;
 use axum::response::{IntoResponse, Response};
-use forge_kernel::core::{permissions_grant, validate_tenant_id, Identity, TENANT_CONTEXT_ATTR};
+use forge_kernel::core::{
+    with_tenant, Identity, TenantContext, TenantId, TENANT_ATTR, TENANT_CONTEXT_ATTR,
+};
 use forge_web_axum::WebError;
 use futures_util::future::BoxFuture;
 use std::convert::Infallible;
 use std::task::{Context, Poll};
 use tower::{Layer, Service};
-
-/// Admin console tenant switcher header (platform operators only).
-pub const ADMIN_TENANT_HEADER: &str = "x-forge-admin-tenant";
 
 /// Authenticated session attached by auth middleware.
 #[derive(Debug, Clone)]
@@ -118,11 +117,14 @@ where
         Box::pin(async move {
             match authenticate(auth.as_ref(), token).await {
                 Ok(mut session) => {
-                    if let Err(err) = apply_admin_tenant_context(&mut session, req.headers()) {
-                        return Ok(err.into_response());
-                    }
+                    apply_session_tenant_binding(&mut session);
+                    let context = session_tenant_context(&session.session.tenant);
                     req.extensions_mut().insert(session);
-                    Ok(inner.call(req).await.expect("infallible").into_response())
+                    let response = with_tenant(context, async move {
+                        inner.call(req).await.expect("infallible")
+                    })
+                    .await;
+                    Ok(response.into_response())
                 }
                 Err(err) => Ok(err.into_response()),
             }
@@ -155,8 +157,15 @@ where
         let mut inner = self.inner.clone();
         let token = session_credential_from_headers(req.headers());
         Box::pin(async move {
-            if let Ok(session) = authenticate(auth.as_ref(), token).await {
+            if let Ok(mut session) = authenticate(auth.as_ref(), token).await {
+                apply_session_tenant_binding(&mut session);
+                let context = session_tenant_context(&session.session.tenant);
                 req.extensions_mut().insert(session);
+                let response = with_tenant(context, async move {
+                    inner.call(req).await.expect("infallible")
+                })
+                .await;
+                return Ok(response.into_response());
             }
             Ok(inner.call(req).await.expect("infallible").into_response())
         })
@@ -172,41 +181,43 @@ pub fn auth_session_optional(auth: SharedAuth) -> AuthSessionOptionalLayer {
     AuthSessionOptionalLayer::new(auth)
 }
 
-/// Resolve the platform-operator tenant switcher header.
+fn session_tenant_context(binding: &TenantBinding) -> TenantContext {
+    match binding {
+        TenantBinding::Tenant { tenant_id } => TenantContext::Tenant(
+            TenantId::new(tenant_id.clone()).expect("session tenant validated on write"),
+        ),
+        TenantBinding::Global => TenantContext::Global,
+    }
+}
+
+/// Stamp trusted tenant attrs from the session `TenantBinding` (ADR-031).
 ///
-/// Only wildcard (`*`) actors may switch tenant context; other actors silently
-/// keep their own tenant. The selected id must be canonical.
-fn apply_admin_tenant_context(
-    session: &mut AuthSession,
-    headers: &http::HeaderMap,
-) -> Result<(), WebError> {
-    // Context is request-scoped: never trust a stored attribute from an older
-    // write or imported row.
+/// Request headers are not an authority. `Tenant` binding sets both
+/// `TENANT_ATTR` and `TENANT_CONTEXT_ATTR`; `Global` clears them (platform All).
+fn apply_session_tenant_binding(session: &mut AuthSession) {
     session.user.attrs.remove(TENANT_CONTEXT_ATTR);
     session.identity.attrs.remove(TENANT_CONTEXT_ATTR);
-    if !permissions_grant(session.user.permissions.iter().map(String::as_str), "*") {
-        return Ok(());
+    match &session.session.tenant {
+        TenantBinding::Tenant { tenant_id } => {
+            session.user.attrs.insert(TENANT_ATTR, tenant_id.as_str());
+            session
+                .identity
+                .attrs
+                .insert(TENANT_ATTR, tenant_id.as_str());
+            session
+                .user
+                .attrs
+                .insert(TENANT_CONTEXT_ATTR, tenant_id.as_str());
+            session
+                .identity
+                .attrs
+                .insert(TENANT_CONTEXT_ATTR, tenant_id.as_str());
+        }
+        TenantBinding::Global => {
+            session.user.attrs.remove(TENANT_ATTR);
+            session.identity.attrs.remove(TENANT_ATTR);
+        }
     }
-    let Some(raw) = headers
-        .get(ADMIN_TENANT_HEADER)
-        .and_then(|value| value.to_str().ok())
-    else {
-        return Ok(());
-    };
-    if raw.trim().is_empty() {
-        return Ok(());
-    }
-    let tenant =
-        validate_tenant_id(raw).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
-    session
-        .user
-        .attrs
-        .insert(TENANT_CONTEXT_ATTR, tenant.as_str());
-    session
-        .identity
-        .attrs
-        .insert(TENANT_CONTEXT_ATTR, tenant.as_str());
-    Ok(())
 }
 
 async fn authenticate(

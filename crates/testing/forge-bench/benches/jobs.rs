@@ -17,7 +17,7 @@ fn job_claim_throughput(c: &mut Criterion) {
                 let queue = MemoryJobQueue::new().with_lease(Duration::from_secs(5));
                 for i in 0..1_000 {
                     queue
-                        .enqueue(JobEnvelope::new("bench.job", json!({ "i": i })))
+                        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "bench.job", json!({ "i": i })))
                         .await
                         .expect("enqueue");
                 }
@@ -41,14 +41,14 @@ fn unique_enqueue_contention(c: &mut Criterion) {
                 let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_secs(5)));
                 queue
                     .enqueue_with(
-                        JobEnvelope::new("low", json!({})),
+                        JobEnvelope::new(forge_jobs::TenantScope::Global, "low", json!({})),
                         EnqueueOptions::new().priority(-10),
                     )
                     .await
                     .unwrap();
                 queue
                     .enqueue_with(
-                        JobEnvelope::new("high", json!({})),
+                        JobEnvelope::new(forge_jobs::TenantScope::Global, "high", json!({})),
                         EnqueueOptions::new().priority(100),
                     )
                     .await

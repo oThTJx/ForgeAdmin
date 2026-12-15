@@ -114,6 +114,8 @@ async fn boot() -> Fixture {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
+
+                is_platform_admin: false,
             })
             .await
             .unwrap();
@@ -295,6 +297,8 @@ async fn star_only_user_can_start_and_review() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();
@@ -394,6 +398,8 @@ async fn start_run_carries_authenticated_tenant() {
             attrs,
             allowed_entries: vec![],
             locale: "en-US".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();

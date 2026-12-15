@@ -1,6 +1,9 @@
 # ADR-021: Module / Bundle / Profile (DeepSeek Harness–aligned composition)
 
 Status: Accepted  
+Amended by [ADR-030](030-module-kind-and-app-scope.md) (2026-12-14): adds
+`ModuleKind` product identity and application access scope. The `plugins/`
+packaging ban is unchanged.
 Date: 2026-12-03
 
 ## Context

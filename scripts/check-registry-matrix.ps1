@@ -57,10 +57,6 @@ Assert-Same "profile-worker" `
     (Get-ModuleList @("--no-default-features", "--features", "profile-worker")) `
     ($core + @("forge.module.worker"))
 
-Assert-Same "orders" `
-    (Get-ModuleList @("--no-default-features", "--features", "orders")) `
-    ($core + @("forge.module.orders"))
-
 Assert-Same "crm" `
     (Get-ModuleList @("--no-default-features", "--features", "crm")) `
     ($core + @("forge.module.crm"))
@@ -73,14 +69,9 @@ Assert-Same "module-distribution" `
     (Get-ModuleList @("--no-default-features", "--features", "module-distribution")) `
     ($core + @("forge.module.distribution"))
 
-# module-mall pulls module-distribution via Cargo feature deps.
 Assert-Same "module-mall" `
     (Get-ModuleList @("--no-default-features", "--features", "module-mall")) `
-    ($core + @("forge.module.distribution", "forge.module.mall"))
-
-Assert-Same "module-affiliate" `
-    (Get-ModuleList @("--no-default-features", "--features", "module-affiliate")) `
-    ($core + @("forge.module.affiliate", "forge.module.distribution"))
+    ($core + @("forge.module.mall"))
 
 Assert-Same "module-case-analysis" `
     (Get-ModuleList @("--no-default-features", "--features", "module-case-analysis")) `
@@ -96,16 +87,16 @@ Assert-Same "module-assistant" `
     ($core + @("forge.module.ai", "forge.module.assistant"))
 
 $all = $core + @(
-    "forge.module.affiliate",
     "forge.module.ai",
     "forge.module.assistant",
     "forge.module.case_analysis",
+    "forge.module.cms",
     "forge.module.crm",
     "forge.module.distribution",
     "forge.module.health",
     "forge.module.mall",
     "forge.module.member",
-    "forge.module.orders",
+    "forge.module.payment",
     "forge.module.worker"
 )
 Assert-Same "all-features" `

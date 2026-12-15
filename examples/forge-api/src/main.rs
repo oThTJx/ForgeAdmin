@@ -193,7 +193,8 @@ async fn main() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(auth_svc);

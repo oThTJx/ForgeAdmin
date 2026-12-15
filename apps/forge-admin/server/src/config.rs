@@ -14,13 +14,25 @@ use std::time::Duration;
 /// Never use this value via `from_env` product startup.
 pub const TEST_ADMIN_PASSWORD: &str = "ForgeHarness-Test-Only-9f3a!";
 
-/// Multi-tenant filter mode (`FORGE_TENANT_MODE=off|required`).
+/// Deployment tenancy mode (`FORGE_TENANT_MODE=single|multi`, ADR-031).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TenantMode {
+    /// Always bind/stamp the reserved `default` tenant; still filters by tenant.
     #[default]
-    Off,
-    /// AND `tenant_id` onto Admin list/get scopes from identity attr `tenant`.
-    Required,
+    Single,
+    /// Resolve an effective tenant from the session binding; missing → fail closed.
+    Multi,
+}
+
+impl TenantMode {
+    /// Both `single` and `multi` enforce a concrete tenant on tenant-owned surfaces.
+    pub fn enforces_tenant(self) -> bool {
+        true
+    }
+
+    pub fn is_multi(self) -> bool {
+        matches!(self, Self::Multi)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -98,7 +110,7 @@ pub struct AppConfig {
     /// (`FORGE_MEMBER_TENANT_HEADER`, e.g. `x-forge-tenant`). Empty = disabled.
     pub member_tenant_header: Option<String>,
     /// When header mode is on, require the header (`FORGE_MEMBER_TENANT_HEADER_REQUIRED`
-    /// or implied by `FORGE_TENANT_MODE=required`).
+    /// or implied by `FORGE_TENANT_MODE=multi`).
     pub member_tenant_header_required: bool,
     /// Optional allowlist for resolved member tenants (`FORGE_MEMBER_TENANT_ALLOW`).
     pub member_tenant_allow: Vec<String>,
@@ -109,7 +121,7 @@ pub struct AppConfig {
     pub webauthn_origin: Option<String>,
     /// Tenant row filter mode (`FORGE_TENANT_MODE`).
     pub tenant_mode: TenantMode,
-    /// Resource ids / id-prefixes allowed without `tenant_id` when mode is `required`
+    /// Resource ids / id-prefixes allowed without `tenant_id`
     /// (`FORGE_TENANT_UNSCOPED_ALLOW`, comma-separated). Merged with
     /// [`default_tenant_unscoped_allow`].
     pub tenant_unscoped_allow: Vec<String>,
@@ -364,7 +376,7 @@ impl AppConfig {
                 .as_deref(),
         );
         let member_tenant_header_required = member_tenant_header.is_some()
-            && (header_required_env || matches!(tenant_mode, TenantMode::Required));
+            && (header_required_env || matches!(tenant_mode, TenantMode::Multi));
 
         Ok(Self {
             database_url,
@@ -461,7 +473,7 @@ impl AppConfig {
             member_tenant_allow: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
-            tenant_mode: TenantMode::Off,
+            tenant_mode: TenantMode::Single,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,
             mall_default_merchant: "default".into(),
@@ -710,17 +722,26 @@ fn optional_env_secret(name: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Parse `FORGE_TENANT_MODE` (`off` default, or `required`).
+/// Parse `FORGE_TENANT_MODE` (`single` default, or `multi`).
+///
+/// Old values `off|required` (and aliases) are rejected with no compatibility
+/// alias — see `docs/UPGRADING.md`.
 pub fn parse_tenant_mode(raw: Option<&str>) -> Result<TenantMode, String> {
     let raw = raw
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("off");
+        .unwrap_or("single");
     match raw.to_ascii_lowercase().as_str() {
-        "off" | "0" | "false" | "none" => Ok(TenantMode::Off),
-        "required" | "on" | "1" | "true" => Ok(TenantMode::Required),
+        "single" => Ok(TenantMode::Single),
+        "multi" => Ok(TenantMode::Multi),
+        other @ ("off" | "required" | "0" | "1" | "false" | "true" | "none" | "on") => {
+            Err(format!(
+                "FORGE_TENANT_MODE={other} is no longer valid; use single|multi \
+             (see docs/UPGRADING.md)"
+            ))
+        }
         other => Err(format!(
-            "FORGE_TENANT_MODE must be off|required, got {other}"
+            "FORGE_TENANT_MODE must be single|multi, got {other}"
         )),
     }
 }
@@ -998,7 +1019,7 @@ mod tests {
             member_tenant_allow: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
-            tenant_mode: TenantMode::Off,
+            tenant_mode: TenantMode::Single,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,
             mall_default_merchant: "default".into(),
@@ -1049,6 +1070,23 @@ mod tests {
         assert!(parse_mall_single_merchant(Some("both")).is_err());
         assert_eq!(parse_mall_default_merchant(None).unwrap(), "default");
         assert!(parse_mall_default_merchant(Some("Bad id")).is_err());
+    }
+
+    #[test]
+    fn parse_tenant_mode_single_multi_and_rejects_legacy() {
+        assert_eq!(parse_tenant_mode(None).unwrap(), TenantMode::Single);
+        assert_eq!(
+            parse_tenant_mode(Some("single")).unwrap(),
+            TenantMode::Single
+        );
+        assert_eq!(parse_tenant_mode(Some("MULTI")).unwrap(), TenantMode::Multi);
+        for legacy in ["off", "required", "0", "1", "true", "false", "on", "none"] {
+            let err = parse_tenant_mode(Some(legacy)).unwrap_err();
+            assert!(err.contains("single|multi"), "{err}");
+            assert!(err.contains("UPGRADING"), "{err}");
+        }
+        let err = parse_tenant_mode(Some("weird")).unwrap_err();
+        assert!(err.contains("single|multi"), "{err}");
     }
 
     #[test]

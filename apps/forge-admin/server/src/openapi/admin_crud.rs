@@ -302,14 +302,6 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
         .contribute()
         .expect("messaging contributions"),
     );
-    #[cfg(feature = "orders")]
-    {
-        merge(
-            forge_module_orders::OrdersModule::new(db.clone())
-                .contribute()
-                .expect("orders contributions"),
-        );
-    }
     #[cfg(feature = "crm")]
     {
         merge(
@@ -340,7 +332,6 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
                 false,
                 None,
                 None,
-                None,
             )
             .contribute()
             .expect("mall contributions"),
@@ -354,15 +345,6 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
             ]),
             ..ModuleContributions::default()
         });
-    }
-    #[cfg(feature = "module-affiliate")]
-    {
-        merge(
-            forge_module_affiliate::AffiliateModule::new()
-                .with_db(db.clone())
-                .contribute()
-                .expect("affiliate contributions"),
-        );
     }
     #[cfg(feature = "module-ai")]
     {

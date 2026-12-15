@@ -27,7 +27,7 @@ gates:
 Add a basic dictionary Admin resource Module with Resource/Action/Field/Scope
 declarations and Contribution-only registration.
 
-Live golden paths: `forge-module-orders` / `forge-module-crm`.
+Live golden path: `forge-module-crm`.
 Follow `scripts/ai-authoring/WIRING-CHECKLIST.md` for host wiring.
 
 Optional live evidence: `powershell -File scripts/ai-authoring/check-scenario.ps1 -Scenario dictionary-crud -RunGates`

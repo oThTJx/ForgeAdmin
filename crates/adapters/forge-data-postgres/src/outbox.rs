@@ -1,10 +1,10 @@
 //! PostgreSQL transactional outbox store.
 
 use crate::pool::PgDatabase;
+use forge_contracts::capability::TenantScope;
 use forge_contracts::events::EventEnvelope;
 use forge_data::{DataError, DataResult, Statement, Transaction, Value};
 use serde_json::Value as JsonValue;
-use sqlx::PgPool;
 
 /// Default claim lease used when reclaiming outbox rows.
 pub const DEFAULT_CLAIM_LEASE_SECS: i64 = 60;
@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     name TEXT NOT NULL,
     version INT NOT NULL,
     occurred_at_ms BIGINT NOT NULL,
+    tenant_scope TEXT NOT NULL,
+    tenant_id TEXT,
     actor TEXT,
     trace_context JSONB NOT NULL DEFAULT '{}'::jsonb,
     payload JSONB NOT NULL,
@@ -24,7 +26,11 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     published_at TIMESTAMPTZ,
     claimed_at TIMESTAMPTZ,
-    claim_expires_at TIMESTAMPTZ
+    claim_expires_at TIMESTAMPTZ,
+    CONSTRAINT forge_outbox_tenant_scope_check CHECK (
+        (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
     ON forge_outbox (created_at)
@@ -32,7 +38,36 @@ CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_expire_idx
     ON forge_outbox (claim_expires_at)
     WHERE status = 'claimed';
+CREATE INDEX IF NOT EXISTS forge_outbox_tenant_idx
+    ON forge_outbox (tenant_id)
+    WHERE tenant_id IS NOT NULL;
 "#;
+
+/// Outbox `(tenant_scope, tenant_id)` columns for a tenant boundary.
+///
+/// `Tenant(..)` stores a real non-empty id; `Global` / `SingleTenant` store
+/// `NULL` so the CHECK constraint can reject empty-string sentinels.
+fn tenant_columns(scope: &TenantScope) -> (&'static str, Option<String>) {
+    match scope {
+        TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
+        TenantScope::SingleTenant => ("single_tenant", None),
+        TenantScope::Global => ("global", None),
+    }
+}
+
+/// Rebuild the tenant boundary from the stored columns (fail closed).
+fn tenant_from_columns(scope: &str, tenant_id: Option<String>) -> DataResult<TenantScope> {
+    match (scope, tenant_id) {
+        ("tenant", Some(id)) => TenantScope::from_raw(Some(id.as_str()))
+            .map_err(|e| DataError::Message(format!("invalid forge_outbox tenant_id: {e}"))),
+        ("global", None) => Ok(TenantScope::Global),
+        ("single_tenant", None) => Ok(TenantScope::SingleTenant),
+        (scope, tenant_id) => Err(DataError::Message(format!(
+            "invalid forge_outbox tenant scope {scope} (tenant_id present: {})",
+            tenant_id.is_some()
+        ))),
+    }
+}
 
 fn map_err(err: sqlx::Error) -> DataError {
     DataError::Message(err.to_string())
@@ -41,19 +76,17 @@ fn map_err(err: sqlx::Error) -> DataError {
 /// Appends [`EventEnvelope`] rows inside a Postgres transaction / pool.
 #[derive(Clone)]
 pub struct PgOutboxStore {
-    pool: PgPool,
+    db: PgDatabase,
 }
 
 impl PgOutboxStore {
     pub fn new(db: &PgDatabase) -> Self {
-        Self {
-            pool: db.pool().clone(),
-        }
+        Self { db: db.clone() }
     }
 
     pub async fn ensure_schema(&self) -> DataResult<()> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
-            .execute(&self.pool)
+            .execute(self.db.pool())
             .await
             .map_err(map_err)?;
         Ok(())
@@ -66,16 +99,20 @@ impl PgOutboxStore {
     ) -> DataResult<()> {
         let trace = serde_json::to_value(&event.trace_context)
             .map_err(|e| DataError::Message(e.to_string()))?;
+        let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
         sqlx::query(
             "INSERT INTO forge_outbox
-                (id, name, version, occurred_at_ms, actor, trace_context, payload, attempt, status)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+                (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
+                 actor, trace_context, payload, attempt, status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(&event.id)
         .bind(&event.name)
         .bind(event.version as i32)
         .bind(event.occurred_at_ms as i64)
+        .bind(tenant_scope)
+        .bind(tenant_id)
         .bind(&event.actor)
         .bind(trace)
         .bind(&event.payload)
@@ -98,7 +135,7 @@ impl PgOutboxStore {
         lease_secs: i64,
     ) -> DataResult<Vec<EventEnvelope>> {
         let lease_secs = lease_secs.max(1);
-        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        let mut tx = self.db.pool().begin().await.map_err(map_err)?;
         let rows = sqlx::query_as::<
             _,
             (
@@ -106,6 +143,8 @@ impl PgOutboxStore {
                 String,
                 i32,
                 i64,
+                String,
+                Option<String>,
                 Option<String>,
                 JsonValue,
                 JsonValue,
@@ -128,8 +167,9 @@ impl PgOutboxStore {
                  claim_expires_at = NOW() + make_interval(secs => $2)
              FROM candidate c
              WHERE o.id = c.id
-             RETURNING o.id, o.name, o.version, o.occurred_at_ms, o.actor,
-                       o.trace_context, o.payload, o.attempt",
+             RETURNING o.id, o.name, o.version, o.occurred_at_ms,
+                       o.tenant_scope, o.tenant_id,
+                       o.actor, o.trace_context, o.payload, o.attempt",
         )
         .bind(limit as i64)
         .bind(lease_secs as f64)
@@ -138,24 +178,35 @@ impl PgOutboxStore {
         .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
 
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(
-                |(id, name, version, occurred_at_ms, actor, trace_context, payload, attempt)| {
+                |(
+                    id,
+                    name,
+                    version,
+                    occurred_at_ms,
+                    tenant_scope,
+                    tenant_id,
+                    actor,
+                    trace_context,
+                    payload,
+                    attempt,
+                )| {
                     let trace = serde_json::from_value(trace_context).unwrap_or_default();
-                    EventEnvelope {
+                    Ok(EventEnvelope {
                         id,
                         name,
                         version: version as u32,
                         occurred_at_ms: occurred_at_ms as u64,
+                        tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
                         actor,
                         trace_context: trace,
                         payload,
                         attempt: attempt as u32,
-                    }
+                    })
                 },
             )
-            .collect())
+            .collect()
     }
 
     pub async fn mark_published(&self, ids: &[String]) -> DataResult<()> {
@@ -168,7 +219,7 @@ impl PgOutboxStore {
              WHERE id = ANY($1)",
         )
         .bind(ids)
-        .execute(&self.pool)
+        .execute(self.db.pool())
         .await
         .map_err(map_err)?;
         Ok(())
@@ -182,7 +233,7 @@ impl PgOutboxStore {
         )
         .bind(id)
         .bind(error)
-        .execute(&self.pool)
+        .execute(self.db.pool())
         .await
         .map_err(map_err)?;
         Ok(())
@@ -193,16 +244,20 @@ impl PgOutboxStore {
 pub async fn append_event_in(tx: &dyn Transaction, event: &EventEnvelope) -> DataResult<()> {
     let trace = serde_json::to_value(&event.trace_context)
         .map_err(|e| DataError::Message(e.to_string()))?;
+    let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
     tx.execute(Statement::new(
         "INSERT INTO forge_outbox
-            (id, name, version, occurred_at_ms, actor, trace_context, payload, attempt, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+            (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
+             actor, trace_context, payload, attempt, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
          ON CONFLICT (id) DO NOTHING",
         vec![
             Value::String(event.id.clone()),
             Value::String(event.name.clone()),
             Value::I64(event.version as i64),
             Value::I64(event.occurred_at_ms as i64),
+            Value::String(tenant_scope.to_string()),
+            tenant_id.map(Value::String).unwrap_or(Value::Null),
             match &event.actor {
                 Some(a) => Value::String(a.clone()),
                 None => Value::Null,
@@ -218,7 +273,7 @@ pub async fn append_event_in(tx: &dyn Transaction, event: &EventEnvelope) -> Dat
 
 /// Bridge for callers that do not already hold a transaction.
 pub async fn append_event_via_pool(store: &PgOutboxStore, event: EventEnvelope) -> DataResult<()> {
-    let mut tx = store.pool.begin().await.map_err(map_err)?;
+    let mut tx = store.db.pool().begin().await.map_err(map_err)?;
     store.append_in_tx(&mut tx, &event).await?;
     tx.commit().await.map_err(map_err)?;
     Ok(())

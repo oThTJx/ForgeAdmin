@@ -107,8 +107,17 @@ where
             };
             match resolver.resolve(&token).await {
                 Ok(Some(principal)) => {
+                    let context = match forge_kernel::core::TenantId::new(principal.tenant_id.clone())
+                    {
+                        Ok(tenant) => forge_kernel::core::TenantContext::Tenant(tenant),
+                        Err(_) => return Ok(unauthorized_empty()),
+                    };
                     req.extensions_mut().insert(principal);
-                    Ok(inner.call(req).await.expect("infallible").into_response())
+                    let response = forge_kernel::core::with_tenant(context, async move {
+                        inner.call(req).await.expect("infallible")
+                    })
+                    .await;
+                    Ok(response.into_response())
                 }
                 Ok(None) | Err(_) => Ok(unauthorized_empty()),
             }

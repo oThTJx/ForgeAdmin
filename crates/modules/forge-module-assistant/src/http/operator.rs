@@ -128,10 +128,21 @@ fn authority_for(
                 forge_kernel::core::TenantId::new(raw)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
             ),
-            None => TenantScope::SingleTenant,
+            // Until Task 3 Global binding: platform without context stays on default.
+            None => read_tenant_scope_from_identity(
+                &user.identity,
+                forge_contracts::capability::TenantMode::Single,
+            )
+            .map_err(WebError::BadRequest)?,
         }
     } else {
-        read_tenant_scope_from_identity(&user.identity).map_err(WebError::BadRequest)?
+        // Interim until host injects TenantMode: honor claim when present, else stamp default.
+        let mode = if forge_kernel::core::identity_tenant(&user.identity).is_some() {
+            forge_contracts::capability::TenantMode::Multi
+        } else {
+            forge_contracts::capability::TenantMode::Single
+        };
+        read_tenant_scope_from_identity(&user.identity, mode).map_err(WebError::BadRequest)?
     };
     Ok(AssistantAuthority {
         actor_user_id: user.user.id.clone(),

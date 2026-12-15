@@ -1,9 +1,9 @@
 use forge_compose::{
-    apply_patches, dump_profile, load_resolved_with_catalog, preflight_seams, resolve_from_parts,
-    resolve_profile, EmbeddedProfile, HostKind, ModuleRow, ProfileManifest, ProfileSource,
-    ResolvedProfile,
+    apply_patches, dump_profile, load_resolved_with_catalog, preflight_module_kinds, preflight_seams,
+    resolve_from_parts, resolve_profile, EmbeddedProfile, HostKind, ModuleRow, ProfileManifest,
+    ProfileSource, ResolvedProfile,
 };
-use forge_kernel::module::ModuleDescriptor;
+use forge_kernel::module::{ModuleDescriptor, ModuleKind};
 use std::path::PathBuf;
 
 fn row(id: &str, module: &str) -> ModuleRow {
@@ -244,4 +244,161 @@ fn preflight_ok_when_requires_satisfied() {
         _ => None,
     })
     .expect("ok");
+}
+
+#[test]
+fn module_kinds_reject_plugin_without_enabled_host() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![row("distribution", "forge.module.distribution")],
+        ai: None,
+        assistant: None,
+    };
+    let err = preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.distribution" => Some(
+            ModuleDescriptor::new("forge.module.distribution")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mall"]),
+        ),
+        _ => None,
+    })
+    .expect_err("plugin alone");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("PluginHostDisabled")
+            || msg.contains("no enabled host")
+            || msg.contains("distribution"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn module_kinds_ok_with_enabled_host() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![
+            row("mall", "forge.module.mall"),
+            row("distribution", "forge.module.distribution"),
+        ],
+        ai: None,
+        assistant: None,
+    };
+    preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.mall" => {
+            Some(ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App))
+        }
+        "forge.module.distribution" => Some(
+            ModuleDescriptor::new("forge.module.distribution")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mall"]),
+        ),
+        _ => None,
+    })
+    .expect("plugin + host");
+}
+
+#[test]
+fn module_kinds_ok_plugin_to_plugin_to_app() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![
+            row("mall", "forge.module.mall"),
+            row("mid", "forge.module.mid"),
+            row("leaf", "forge.module.leaf"),
+        ],
+        ai: None,
+        assistant: None,
+    };
+    preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.mall" => {
+            Some(ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App))
+        }
+        "forge.module.mid" => Some(
+            ModuleDescriptor::new("forge.module.mid")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mall"]),
+        ),
+        "forge.module.leaf" => Some(
+            ModuleDescriptor::new("forge.module.leaf")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mid"]),
+        ),
+        _ => None,
+    })
+    .expect("plugin chain to app");
+}
+
+#[test]
+fn module_kinds_reject_chain_ending_at_disabled_host() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![
+            ModuleRow {
+                id: "mall".into(),
+                module: "forge.module.mall".into(),
+                enable: false,
+                config: toml::Value::Table(Default::default()),
+            },
+            row("mid", "forge.module.mid"),
+            row("leaf", "forge.module.leaf"),
+        ],
+        ai: None,
+        assistant: None,
+    };
+    let err = preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.mall" => {
+            Some(ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App))
+        }
+        "forge.module.mid" => Some(
+            ModuleDescriptor::new("forge.module.mid")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mall"]),
+        ),
+        "forge.module.leaf" => Some(
+            ModuleDescriptor::new("forge.module.leaf")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.mid"]),
+        ),
+        _ => None,
+    })
+    .expect_err("disabled terminus");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("PluginHost") || msg.contains("host") || msg.contains("chain"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn module_kinds_reject_cycle() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![row("a", "forge.module.a"), row("b", "forge.module.b")],
+        ai: None,
+        assistant: None,
+    };
+    let err = preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.a" => Some(
+            ModuleDescriptor::new("forge.module.a")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.b"]),
+        ),
+        "forge.module.b" => Some(
+            ModuleDescriptor::new("forge.module.b")
+                .module_kind(ModuleKind::Plugin)
+                .hosted_by(["forge.module.a"]),
+        ),
+        _ => None,
+    })
+    .expect_err("cycle");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("cycle") || msg.contains("PluginHostChainBroken") || msg.contains("chain"),
+        "{msg}"
+    );
 }

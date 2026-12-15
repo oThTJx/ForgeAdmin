@@ -32,6 +32,11 @@
 > Tool ∈ ProjectionKind。现有 Router/Job/Migration/AdminResource/Provider 槽在未挂
 > Capability 元数据时仍有效。一致性清单见 ADR-022。
 
+> **ModuleKind（ADR-030）**：`Platform` / `App` / `Plugin` / `Internal` 是
+> `ModuleDescriptor` 上的**从属**产品身份元数据（同 ADR-022 对 Capability 的处理），
+> **不是**第六个顶层词。`Plugin` kind **不**复活根/`crates`/`apps` 的 `plugins/`
+> 树或 `forge-plugin-*` 包名；组合单位仍是 Module / Bundle / Profile。
+
 ---
 
 ## 1. 仓库所有权
@@ -39,7 +44,7 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations/payment；样板 orders/crm/member；产品 mall/cms/distribution/affiliate；profile health/worker；可选 Proof tracer case-analysis） |
+| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations/payment；样板 crm/member；产品 mall/cms/distribution；profile health/worker；可选 Proof tracer case-analysis） |
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
@@ -60,9 +65,35 @@
 - 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/`、`crates/capabilities/`、`crates/extensions/`、`apps/*/extensions/` **禁止存在**
 - 禁止 `forge-extension-*` / `ExtensionHost` / `Extension` trait / `forge-plugin-*` 回潮
 - 根目录不得存在 `packages/`；禁止多套 `web-*` 壳与 `@forge/admin-*` workspace 包
-- 核心 Module（system/task/storage）**不得**依赖样板业务 Module（orders/crm）或生态 Module（distribution/mall/affiliate/case-analysis）
+- 核心 Module（system/task/storage）**不得**依赖样板业务 Module（crm）或生态 Module（distribution/mall/case-analysis）
+- **Platform ↛ App/Plugin**（Cargo 与 descriptor；门禁读 `export-module-catalog`，见 ADR-030 R5）
 
-**门禁**：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `scripts/check-registry-matrix.ps1` · `node scripts/check-admin-frontends.mjs` · `scripts/check-frontend-isolation.ps1`
+**租户维度（ADR-031）**：每个 App 在持久化边界用 `ModuleContext.tenant` /
+`RecordScope` 隔离数据。`single` 模式钉死 `default` 租户，**同一套** schema/代码路径；
+模式只改变解析，不增减列。租户所有权必须双层落地：应用 SQL 过滤 + Postgres
+RLS（`FORCE ROW LEVEL SECURITY`，按 per-tenant pool 的 `app.tenant_id`/`app.platform`
+GUC 判定）；新增含 `tenant_id` 的表必须被 RLS 安装器分类，否则启动 fail closed。
+跨租户基础设施（outbox relay、scheduler、job claim）显式 `Global`，handler/请求
+回到租户上下文。详见 [ADR-031](ADR/031-foundational-multi-tenancy.md) 与
+[`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md)。
+
+**ModuleKind 规则摘要（ADR-030 R1–R8）**
+
+| # | 规则 |
+|---|------|
+| R1 | Plugin 必须有 `hosts`；其它 kind 禁止 `hosts`；host 不得是自身 |
+| R2 | 启用的 Plugin 至少有一个启用的 host |
+| R3 | Plugin host 链终止于启用的非 Plugin；环失败 |
+| R4 | App→Plugin 仅可选（Cargo/`-api` 禁边在 W2 收紧） |
+| R5 | Platform 不得依赖 App/Plugin |
+| R6 | App→Platform / App→App 允许；Platform 不得作为 App/Plugin 的 required 依赖目标 |
+| R7 | Internal 不进应用目录、不可授予为应用 |
+| R8 | Plugin 菜单必须挂在 host 应用菜单子树下 |
+
+权威细节：[ADR-030](ADR/030-module-kind-and-app-scope.md)。kind/`hosts` **只**在
+`Module::descriptor`；工具经 `export-module-catalog` 读取，禁止 `modules.toml` 镜像。
+
+**门禁**：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `scripts/check-registry-matrix.ps1` · `node scripts/check-modules.mjs` · `node scripts/check-admin-frontends.mjs` · `scripts/check-frontend-isolation.ps1`
 
 ---
 
@@ -132,8 +163,8 @@ registries and downcast access are forbidden.
 | `RunKindContribution`（`forge-run`） | 模块声明的 durable run kind；host 仅在 Module 启用且贡献存在时挂 executor |
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
-样板 CRUD：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。  
-产品模块（默认 Admin bundle **不**启用；启用后具备 provider/路由/真实页面/持久化/权限审计）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-cms`](../crates/modules/forge-module-cms)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
+样板 CRUD：[`forge-module-crm`](../crates/modules/forge-module-crm)。
+产品模块（commerce bundle）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-cms`](../crates/modules/forge-module-cms)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
 
 ### 2.6 权限 / 菜单
 

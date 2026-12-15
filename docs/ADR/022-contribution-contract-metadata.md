@@ -84,8 +84,8 @@ If any box cannot be checked, the change is inconsistent with this ADR.
 
 ### Module → Contribution
 
-`forge-module-orders` owns `MenuContribution` and `AdminResourceContribution`
-written in `Module::register` (menus + `orders` Admin resource). The Module is
+`forge-module-crm` owns `MenuContribution` and `AdminResourceContribution`
+written in `Module::register` (menus + CRM Admin resources). The Module is
 the sole owner; the host only consumes merged Contributions.
 
 ### Contribution → CapabilityBinding
@@ -104,9 +104,9 @@ ProjectionKind.
 
 ### Module → Seam
 
-`forge-module-orders` declares `.provides("biz.orders").requires("admin.system")`
-on `ModuleDescriptor`. `forge-module-system` provides `admin.system`. Compose
-preflight and `ModuleApp` topo use these edges; they are not Capability ids.
+`forge-module-crm` declares business Seam edges on `ModuleDescriptor`.
+`forge-module-system` provides `admin.system`. Compose preflight and
+`ModuleApp` topo use these edges; they are not Capability ids.
 
 ## Consequences
 

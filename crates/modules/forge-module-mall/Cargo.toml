@@ -22,7 +22,7 @@ forge-auth = { workspace = true, features = ["web"] }
 forge-web-axum = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
 forge-module-payment-api = { workspace = true, optional = true }
-forge-module-distribution-api = { workspace = true }
+forge-module-mall-api = { workspace = true }
 axum = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }

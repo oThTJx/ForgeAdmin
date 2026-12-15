@@ -35,6 +35,7 @@ async fn suppressed_recipient_is_skipped() {
     let suppressions = Arc::new(MemorySuppressionStore::new());
     suppressions
         .add(SuppressionRecord {
+            tenant_id: "default".into(),
             id: new_suppression_id(),
             channel: "email".into(),
             address: "skip@example.com".into(),
@@ -108,6 +109,7 @@ async fn suppression_add_remove_and_audit() {
     let id = new_suppression_id();
     store
         .add(SuppressionRecord {
+            tenant_id: "default".into(),
             id: id.clone(),
             channel: "sms".into(),
             address: "+15550001".into(),
@@ -118,8 +120,8 @@ async fn suppression_add_remove_and_audit() {
         })
         .await
         .unwrap();
-    assert!(store.is_suppressed("sms", "+15550001").await.unwrap());
-    assert!(store.is_suppressed("sms", "+15550001").await.unwrap());
+    assert!(store.is_suppressed("default", "sms", "+15550001").await.unwrap());
+    assert!(store.is_suppressed("default", "sms", "+15550001").await.unwrap());
 
     audit
         .append(forge_admin_runtime::AuditEntry::new(
@@ -133,8 +135,8 @@ async fn suppression_add_remove_and_audit() {
         .await
         .unwrap();
 
-    assert!(store.remove(&id).await.unwrap());
-    assert!(!store.is_suppressed("sms", "+15550001").await.unwrap());
+    assert!(store.remove("default", &id).await.unwrap());
+    assert!(!store.is_suppressed("default", "sms", "+15550001").await.unwrap());
 
     audit
         .append(forge_admin_runtime::AuditEntry::new(
@@ -216,6 +218,7 @@ async fn retry_respects_opt_out_added_after_failure() {
 
     suppressions
         .add(SuppressionRecord {
+            tenant_id: "default".into(),
             id: new_suppression_id(),
             channel: "email".into(),
             address: "later@example.com".into(),
@@ -244,6 +247,7 @@ async fn suppression_matches_address_formatting_variants() {
     let store = MemorySuppressionStore::new();
     store
         .add(SuppressionRecord {
+            tenant_id: "default".into(),
             id: "s1".into(),
             channel: "sms".into(),
             address: "+86 139-0000-1111".into(),
@@ -254,12 +258,12 @@ async fn suppression_matches_address_formatting_variants() {
         })
         .await
         .unwrap();
-    assert!(store.is_suppressed("sms", "+8613900001111").await.unwrap());
+    assert!(store.is_suppressed("default", "sms", "+8613900001111").await.unwrap());
     assert!(store
-        .is_suppressed("sms", "+86 139 0000 1111")
+        .is_suppressed("default", "sms", "+86 139 0000 1111")
         .await
         .unwrap());
-    assert!(!store.is_suppressed("sms", "+861390002222").await.unwrap());
+    assert!(!store.is_suppressed("default", "sms", "+861390002222").await.unwrap());
 }
 
 use forge_module_messaging::*;

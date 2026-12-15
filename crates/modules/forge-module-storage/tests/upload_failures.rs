@@ -166,7 +166,8 @@ async fn fixture(quota: u64) -> Fixture {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(service);
@@ -615,6 +616,7 @@ async fn purge_job_removes_soft_deleted_objects_and_rows() {
         job: &jc,
         principal: &principal,
         payload: json!({"limit": 10}),
+        tenant: forge_contracts::capability::TenantScope::Global,
     })
     .await
     .unwrap();
@@ -654,6 +656,7 @@ async fn reaper_job_purges_expired_intents() {
             job: &jc,
             principal: &principal,
             payload: json!({}),
+            tenant: forge_contracts::capability::TenantScope::Global,
         })
         .await
         .unwrap();

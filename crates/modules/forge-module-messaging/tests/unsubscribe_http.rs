@@ -36,7 +36,7 @@ impl App {
             "sms" => Channel::Sms,
             _ => Channel::Email,
         };
-        self.signer.sign(user_id, ch)
+        self.signer.sign("default", user_id, ch)
     }
 
     async fn get(&self, path: &str) -> axum::http::Response<Body> {
@@ -57,7 +57,7 @@ impl App {
 
     async fn opted_out(&self, user_id: &str) -> bool {
         self.optouts
-            .is_opted_out(RecipientKind::Operator, user_id, Channel::Email)
+            .is_opted_out("default", RecipientKind::Operator, user_id, Channel::Email)
             .await
             .unwrap()
     }

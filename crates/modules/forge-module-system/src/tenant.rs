@@ -4,14 +4,14 @@
 //! choice: the host closes a [`TenantScope`] into [`SystemState`] once and every
 //! handler consults it.
 //!
-//! Platform administrators (`*`) get two modes:
+//! - **single**: effective tenant is always the reserved `default` id for
+//!   everyone (stamp/filter; no picker).
+//! - **multi**: resolve from trusted request context; missing →
+//!   `tenant_required`. Platform operators with `TENANT_CONTEXT_ATTR` are
+//!   scoped to that tenant; without context they may still see `All` for
+//!   registry/list until session `Global` binding lands (MT1 Task 3).
 //!
-//! - no `tenant_context` attr → **all tenants** (reads are unscoped; writes
-//!   require an explicit target or the actor's own tenant);
-//! - `tenant_context` attr → the selected tenant (set from the Admin console
-//!   switcher header by the auth middleware).
-//!
-//! Non-platform actors are always confined to their own `tenant` attr.
+//! Both modes are tenant-enforcing — there is no "off".
 //!
 //! The **last super administrator** guard is deliberately *not* per tenant: it
 //! is computed deployment-wide (ruling R12, see
@@ -23,15 +23,29 @@
 
 use forge_auth::CurrentUser;
 use forge_kernel::core::{
-    attrs_tenant, attrs_tenant_context, permissions_grant, validate_tenant_id,
+    attrs_tenant, attrs_tenant_context, validate_tenant_id, SINGLE_TENANT_ID,
 };
 use forge_web_axum::WebError;
 use std::sync::Arc;
 
-/// Tenant mode as seen by handlers.
-#[derive(Debug, Clone, Copy)]
-pub struct TenantScope {
-    pub required: bool,
+/// Host tenant mode as seen by handlers (`FORGE_TENANT_MODE=single|multi`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TenantScope {
+    Single,
+    Multi,
+}
+
+impl TenantScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Multi => "multi",
+        }
+    }
+
+    pub fn is_multi(self) -> bool {
+        matches!(self, Self::Multi)
+    }
 }
 
 pub type SharedTenantScope = Arc<TenantScope>;
@@ -64,29 +78,50 @@ impl TenantAccess {
     }
 }
 
-/// Effective access. `None` means tenant mode is off (no tenant management).
+/// Platform-operator authority (ADR-031 §5).
+///
+/// The flag is the **only** platform wildcard path: a membership role granting
+/// `*` (a tenant builtin role) is still confined to its tenant, so it can never
+/// widen into deployment-wide authority. `forge_users.permissions` is derived
+/// state, not an authority source.
+pub fn is_platform_admin(user: &forge_auth::UserAccount) -> bool {
+    user.is_platform_admin
+}
+
+pub fn is_platform_admin_actor(user: &CurrentUser) -> bool {
+    is_platform_admin(&user.user)
+}
+
+/// Effective access for the actor under the host tenant mode.
 pub fn actor_access(
     user: &CurrentUser,
     scope: &TenantScope,
 ) -> Result<Option<TenantAccess>, WebError> {
-    if !scope.required {
-        return Ok(None);
+    match scope {
+        TenantScope::Single => Ok(Some(TenantAccess::Tenant(SINGLE_TENANT_ID.into()))),
+        TenantScope::Multi => {
+            if is_platform_admin_actor(user) {
+                return Ok(Some(match attrs_tenant_context(&user.user.attrs) {
+                    Some(tenant) => {
+                        let tenant = validate_tenant_id(tenant)
+                            .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
+                        TenantAccess::Tenant(tenant)
+                    }
+                    // Global binding (or unbound platform): deployment-wide All.
+                    None => TenantAccess::All,
+                }));
+            }
+            let raw = attrs_tenant(&user.user.attrs)
+                .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
+            let tenant = validate_tenant_id(raw)
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
+            Ok(Some(TenantAccess::Tenant(tenant)))
+        }
     }
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
-        return Ok(Some(match attrs_tenant_context(&user.user.attrs) {
-            Some(tenant) => TenantAccess::Tenant(tenant.to_string()),
-            None => TenantAccess::All,
-        }));
-    }
-    let raw = attrs_tenant(&user.user.attrs)
-        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
-    let tenant =
-        validate_tenant_id(raw).map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
-    Ok(Some(TenantAccess::Tenant(tenant)))
 }
 
-/// Whether `target` is addressable. Off mode / `All` see everything; a missing
-/// target tenant stays invisible to a tenant-scoped actor (fail closed).
+/// Whether `target` is addressable. `All` sees everything; a missing target
+/// tenant stays invisible to a tenant-scoped actor (fail closed).
 pub fn access_visible(access: Option<&TenantAccess>, target: Option<&str>) -> bool {
     match access {
         None | Some(TenantAccess::All) => true,
@@ -101,55 +136,108 @@ pub fn access_filter(access: Option<&TenantAccess>) -> Option<&str> {
 
 /// Resolve the tenant stamped on a write.
 ///
-/// - off → `None` (nothing is stamped)
-/// - platform admin → requested tenant, else the selected context, else the
-///   actor's own tenant; a missing target is `tenant_required`
-/// - tenant actor → own tenant only; a different requested value is
+/// - single → always `default`
+/// - multi + platform admin → requested tenant, else the selected context, else
+///   the actor's own tenant; a missing target is `tenant_required`
+/// - multi + tenant actor → own tenant only; a different requested value is
 ///   `tenant_mismatch`
 pub fn resolve_write_tenant(
     user: &CurrentUser,
     scope: &TenantScope,
     requested: Option<&str>,
 ) -> Result<Option<String>, WebError> {
-    if !scope.required {
-        return Ok(None);
-    }
-    let requested = requested
-        .map(|value| {
-            validate_tenant_id(value).map_err(|_| WebError::BadRequest("tenant_invalid".into()))
-        })
-        .transpose()?;
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
-        let selected = requested
-            .or_else(|| attrs_tenant_context(&user.user.attrs).map(str::to_string))
-            .or_else(|| attrs_tenant(&user.user.attrs).map(str::to_string));
-        return selected
-            .map(Some)
-            .ok_or_else(|| WebError::Forbidden("tenant_required".into()));
-    }
-    let raw = attrs_tenant(&user.user.attrs)
-        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
-    let own = validate_tenant_id(raw).map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
-    match requested {
-        None => Ok(Some(own)),
-        Some(tenant) if tenant == own => Ok(Some(own)),
-        Some(_) => Err(WebError::Forbidden("tenant_mismatch".into())),
+    match scope {
+        TenantScope::Single => Ok(Some(SINGLE_TENANT_ID.into())),
+        TenantScope::Multi => {
+            let requested = requested
+                .map(|value| {
+                    validate_tenant_id(value)
+                        .map_err(|_| WebError::BadRequest("tenant_invalid".into()))
+                })
+                .transpose()?;
+            if is_platform_admin_actor(user) {
+                let selected = requested
+                    .or_else(|| attrs_tenant_context(&user.user.attrs).map(str::to_string))
+                    .or_else(|| attrs_tenant(&user.user.attrs).map(str::to_string));
+                return selected
+                    .map(Some)
+                    .ok_or_else(|| WebError::Forbidden("tenant_required".into()));
+            }
+            let raw = attrs_tenant(&user.user.attrs)
+                .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
+            let own = validate_tenant_id(raw)
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
+            match requested {
+                None => Ok(Some(own)),
+                Some(tenant) if tenant == own => Ok(Some(own)),
+                Some(_) => Err(WebError::Forbidden("tenant_mismatch".into())),
+            }
+        }
     }
 }
 
 /// Guard shared configuration writes (roles, menus).
 ///
-/// In required mode only platform administrators hold the cross-tenant
-/// wildcard; every other actor is confined to tenant-scoped resources.
+/// In multi mode only platform administrators hold the cross-tenant wildcard;
+/// every other actor is confined to tenant-scoped resources. Single mode has
+/// one tenant, so ordinary permission checks elsewhere are enough.
 pub fn require_platform_admin(user: &CurrentUser, scope: &TenantScope) -> Result<(), WebError> {
-    if !scope.required {
+    if !scope.is_multi() {
         return Ok(());
     }
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
+    if is_platform_admin_actor(user) {
         Ok(())
     } else {
         Err(WebError::Forbidden("platform_admin_required".into()))
     }
+}
+
+/// Validate a membership's role assignment (ADR-031 §5).
+///
+/// Every id must be a `forge_roles` row **of that tenant**. Platform role
+/// templates are blueprints, never assignable, so a template id is simply an
+/// unknown role id here; a role id of another tenant is equally unknown. The
+/// check lives in the store path (not only in the UI) so no caller can write a
+/// cross-tenant or template id into `forge_user_tenants.role_ids`.
+pub async fn validate_tenant_role_ids(
+    catalog: &dyn crate::catalog::CatalogStore,
+    tenant_id: &str,
+    role_ids: &[String],
+) -> Result<(), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for id in role_ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        if catalog
+            .get_role(tenant_id.to_string(), id.clone())
+            .await?
+            .is_none()
+        {
+            return Err(format!("membership.role.unknown: {id}"));
+        }
+    }
+    Ok(())
+}
+
+/// Role ids a membership may hold: the tenant roles it already references,
+/// filtered to rows that still exist in that tenant.
+pub async fn live_membership_role_ids(
+    catalog: &dyn crate::catalog::CatalogStore,
+    tenant_id: &str,
+    role_ids: &[String],
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(role_ids.len());
+    for id in role_ids {
+        if catalog
+            .get_role(tenant_id.to_string(), id.clone())
+            .await?
+            .is_some()
+        {
+            out.push(id.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// One-time repair: the default tenant was auto-registered with its id as the
@@ -194,59 +282,84 @@ mod tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-            },
+            
+                is_platform_admin: false,},
             identity: Identity {
                 user_id: Some("u1".into()),
                 entry: None,
                 attrs,
                 perm_version: 1,
             },
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 
-    const OFF: TenantScope = TenantScope { required: false };
-    const ON: TenantScope = TenantScope { required: true };
+    /// Platform operator: the `is_platform_admin` flag is the only wildcard
+    /// authority (ADR-031 §5).
+    fn platform_actor(tenant: Option<&str>) -> CurrentUser {
+        let mut actor = actor(&[], tenant);
+        actor.user.is_platform_admin = true;
+        actor
+    }
+
+    const SINGLE: TenantScope = TenantScope::Single;
+    const MULTI: TenantScope = TenantScope::Multi;
 
     #[test]
-    fn off_mode_allows_everything() {
-        let access = actor_access(&actor(&[], None), &OFF).unwrap();
-        assert!(access.is_none());
-        assert!(access_visible(access.as_ref(), Some("a")));
-        assert!(access_visible(access.as_ref(), None));
+    fn single_mode_stamps_default_for_everyone() {
+        let access = actor_access(&actor(&[], None), &SINGLE).unwrap();
+        assert_eq!(access, Some(TenantAccess::Tenant(SINGLE_TENANT_ID.into())));
+        assert!(access_visible(access.as_ref(), Some(SINGLE_TENANT_ID)));
+        assert!(!access_visible(access.as_ref(), Some("a")));
         assert_eq!(
-            resolve_write_tenant(&actor(&[], None), &OFF, Some("a")).unwrap(),
-            None
+            resolve_write_tenant(&actor(&[], None), &SINGLE, Some("a")).unwrap(),
+            Some(SINGLE_TENANT_ID.into())
         );
-        assert!(require_platform_admin(&actor(&[], None), &OFF).is_ok());
+        assert!(require_platform_admin(&actor(&[], None), &SINGLE).is_ok());
     }
 
     #[test]
-    fn required_mode_scopes_tenant_actors() {
+    fn multi_mode_scopes_tenant_actors() {
         let actor = actor(&["system.user.access"], Some("a"));
-        let access = actor_access(&actor, &ON).unwrap();
+        let access = actor_access(&actor, &MULTI).unwrap();
         assert_eq!(access, Some(TenantAccess::Tenant("a".into())));
         assert!(access_visible(access.as_ref(), Some("a")));
         assert!(!access_visible(access.as_ref(), Some("b")));
         assert!(!access_visible(access.as_ref(), None));
         assert_eq!(access_filter(access.as_ref()), Some("a"));
         assert_eq!(
-            resolve_write_tenant(&actor, &ON, None).unwrap(),
+            resolve_write_tenant(&actor, &MULTI, None).unwrap(),
             Some("a".into())
         );
         assert!(matches!(
-            resolve_write_tenant(&actor, &ON, Some("b")).unwrap_err(),
+            resolve_write_tenant(&actor, &MULTI, Some("b")).unwrap_err(),
             WebError::Forbidden(msg) if msg == "tenant_mismatch"
         ));
     }
 
     #[test]
+    fn multi_missing_tenant_fails_closed() {
+        assert!(matches!(
+            actor_access(&actor(&["system.user.access"], None), &MULTI).unwrap_err(),
+            WebError::Forbidden(msg) if msg == "tenant_required"
+        ));
+        assert!(matches!(
+            resolve_write_tenant(&actor(&["system.user.access"], None), &MULTI, None)
+                .unwrap_err(),
+            WebError::Forbidden(msg) if msg == "tenant_required"
+        ));
+    }
+
+    #[test]
     fn platform_admin_sees_all_until_a_context_is_selected() {
-        let admin = actor(&["*"], Some("default"));
-        let access = actor_access(&admin, &ON).unwrap();
+        let admin = platform_actor(Some("default"));
+        let access = actor_access(&admin, &MULTI).unwrap();
         assert_eq!(access, Some(TenantAccess::All));
         assert!(access_visible(access.as_ref(), Some("b")));
 
-        let mut with_context = actor(&["*"], Some("default"));
+        let mut with_context = platform_actor(Some("default"));
         with_context
             .user
             .attrs
@@ -255,19 +368,21 @@ mod tests {
             .identity
             .attrs
             .insert(forge_kernel::core::TENANT_CONTEXT_ATTR, "tenant-b");
-        let access = actor_access(&with_context, &ON).unwrap();
+        let access = actor_access(&with_context, &MULTI).unwrap();
         assert_eq!(access, Some(TenantAccess::Tenant("tenant-b".into())));
         assert_eq!(
-            resolve_write_tenant(&with_context, &ON, None).unwrap(),
+            resolve_write_tenant(&with_context, &MULTI, None).unwrap(),
             Some("tenant-b".into())
         );
     }
 
     #[test]
-    fn required_mode_reserves_shared_writes_to_platform_admins() {
-        assert!(require_platform_admin(&actor(&["*"], Some("default")), &ON).is_ok());
+    fn multi_mode_reserves_shared_writes_to_platform_admins() {
+        assert!(require_platform_admin(&platform_actor(Some("default")), &MULTI).is_ok());
+        // A `*` permission without the flag is not platform authority.
+        assert!(require_platform_admin(&actor(&["*"], Some("default")), &MULTI).is_err());
         assert!(matches!(
-            require_platform_admin(&actor(&["system.role.update"], Some("default")), &ON)
+            require_platform_admin(&actor(&["system.role.update"], Some("default")), &MULTI)
                 .unwrap_err(),
             WebError::Forbidden(msg) if msg == "platform_admin_required"
         ));

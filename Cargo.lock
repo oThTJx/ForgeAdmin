@@ -1574,7 +1574,6 @@ dependencies = [
  "forge-messaging-smtp",
  "forge-model",
  "forge-model-providers",
- "forge-module-affiliate",
  "forge-module-ai",
  "forge-module-ai-api",
  "forge-module-assistant",
@@ -1589,9 +1588,9 @@ dependencies = [
  "forge-module-member",
  "forge-module-messaging",
  "forge-module-messaging-api",
- "forge-module-orders",
  "forge-module-payment",
  "forge-module-payment-api",
+ "forge-module-settings",
  "forge-module-storage",
  "forge-module-system",
  "forge-module-system-api",
@@ -1671,7 +1670,6 @@ dependencies = [
  "forge-contracts",
  "forge-jobs",
  "forge-kernel",
- "forge-module-distribution-api",
  "forge-run",
  "forge-web-axum",
  "serde_json",
@@ -1708,6 +1706,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64 0.23.1",
+ "forge-contracts",
  "forge-data",
  "forge-data-postgres",
  "forge-jobs",
@@ -2040,22 +2039,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-module-affiliate"
-version = "0.1.0"
-dependencies = [
- "axum",
- "forge-admin-runtime",
- "forge-assembly",
- "forge-contracts",
- "forge-data",
- "forge-kernel",
- "forge-module-distribution",
- "forge-module-distribution-api",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "forge-module-ai"
 version = "0.1.0"
 dependencies = [
@@ -2188,8 +2171,10 @@ dependencies = [
  "forge-contracts",
  "forge-data",
  "forge-data-postgres",
+ "forge-jobs",
  "forge-kernel",
  "forge-module-distribution-api",
+ "forge-module-mall-api",
  "forge-web-axum",
  "http",
  "serde",
@@ -2268,7 +2253,7 @@ dependencies = [
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
- "forge-module-distribution-api",
+ "forge-module-mall-api",
  "forge-module-payment-api",
  "forge-web-axum",
  "http",
@@ -2280,6 +2265,14 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-mall-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2350,23 +2343,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-module-orders"
-version = "0.1.0"
-dependencies = [
- "axum",
- "forge-admin-runtime",
- "forge-assembly",
- "forge-contracts",
- "forge-data",
- "forge-kernel",
- "forge-module-payment-api",
- "serde_json",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "forge-module-payment"
 version = "0.1.0"
 dependencies = [
@@ -2405,6 +2381,28 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "forge-module-settings"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "forge-admin-runtime",
+ "forge-assembly",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data",
+ "forge-kernel",
+ "forge-web-axum",
+ "http",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

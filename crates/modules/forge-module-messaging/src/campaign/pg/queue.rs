@@ -5,10 +5,11 @@ impl CampaignDeliveryQueue for PgCampaignStore {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO messaging_deliveries
-                       (id, campaign_id, notification_id, user_id, recipient_kind, channel, address,
-                        status, error, attempts, updated_at, title, body, payload_json,
-                        provider, provider_message_id, error_class, next_attempt_at, lease_until)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                       (id, tenant_id, campaign_id, notification_id, user_id, recipient_kind,
+                        channel, address, status, error, attempts, updated_at, title, body,
+                        payload_json, provider, provider_message_id, error_class, next_attempt_at,
+                        lease_until)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
                      ON CONFLICT (id) DO UPDATE SET
                        campaign_id = EXCLUDED.campaign_id,
                        notification_id = EXCLUDED.notification_id,
@@ -30,6 +31,7 @@ impl CampaignDeliveryQueue for PgCampaignStore {
                        lease_until = EXCLUDED.lease_until",
                 )
                 .bind(&row.id)
+                .bind(&row.tenant_id)
                 .bind(&row.campaign_id)
                 .bind(&row.notification_id)
                 .bind(&row.user_id)
@@ -102,11 +104,7 @@ impl CampaignDeliveryQueue for PgCampaignStore {
                     "SELECT COUNT(*) FROM messaging_deliveries
                      WHERE ($1::text IS NULL OR campaign_id = $1)
                        AND ($2::text IS NULL OR status = $2)
-                       AND ($3::text IS NULL OR EXISTS (
-                         SELECT 1 FROM messaging_campaigns c
-                         WHERE c.id = messaging_deliveries.campaign_id
-                           AND c.audience_json->>'_tenant' = $3
-                       ))",
+                       AND ($3::text IS NULL OR tenant_id = $3)",
                 )
                 .bind(&filter.campaign_id)
                 .bind(&filter.status)
@@ -118,11 +116,7 @@ impl CampaignDeliveryQueue for PgCampaignStore {
                     "{DEL_SELECT}
                      WHERE ($1::text IS NULL OR campaign_id = $1)
                        AND ($2::text IS NULL OR status = $2)
-                       AND ($3::text IS NULL OR EXISTS (
-                         SELECT 1 FROM messaging_campaigns c
-                         WHERE c.id = messaging_deliveries.campaign_id
-                           AND c.audience_json->>'_tenant' = $3
-                       ))
+                       AND ($3::text IS NULL OR tenant_id = $3)
                      ORDER BY updated_at DESC
                      LIMIT $4 OFFSET $5"
                 );
@@ -193,13 +187,15 @@ impl CampaignDeliveryQueue for PgCampaignStore {
             Box::pin(async move {
                 let result = sqlx::query(
                     "INSERT INTO messaging_deliveries
-                       (id, campaign_id, notification_id, user_id, recipient_kind, channel, address,
-                        status, error, attempts, updated_at, title, body, payload_json,
-                        provider, provider_message_id, error_class, next_attempt_at, lease_until)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                       (id, tenant_id, campaign_id, notification_id, user_id, recipient_kind,
+                        channel, address, status, error, attempts, updated_at, title, body,
+                        payload_json, provider, provider_message_id, error_class, next_attempt_at,
+                        lease_until)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
                      ON CONFLICT DO NOTHING",
                 )
                 .bind(&row.id)
+                .bind(&row.tenant_id)
                 .bind(&row.campaign_id)
                 .bind(&row.notification_id)
                 .bind(&row.user_id)

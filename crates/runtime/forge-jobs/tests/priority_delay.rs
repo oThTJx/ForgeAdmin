@@ -7,21 +7,21 @@ async fn higher_priority_executes_first_among_available() {
     let queue = MemoryJobQueue::new();
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"p": 1})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"p": 1})),
             EnqueueOptions::new().priority(1),
         )
         .await
         .unwrap();
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"p": 10})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"p": 10})),
             EnqueueOptions::new().priority(10),
         )
         .await
         .unwrap();
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"p": 5})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"p": 5})),
             EnqueueOptions::new().priority(5),
         )
         .await
@@ -41,14 +41,14 @@ async fn future_available_at_jobs_are_not_claimed() {
     let later = SystemTime::now() + Duration::from_secs(3600);
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"when": "later"})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "later"})),
             EnqueueOptions::new().available_at(later).priority(100),
         )
         .await
         .unwrap();
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"when": "now"})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "now"})),
             EnqueueOptions::new().priority(1),
         )
         .await

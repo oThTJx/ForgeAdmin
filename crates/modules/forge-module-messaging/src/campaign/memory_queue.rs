@@ -44,27 +44,16 @@ impl CampaignDeliveryQueue for MemoryCampaignStore {
         &'a self,
         filter: DeliveryListFilter,
     ) -> CampaignFuture<'a, (Vec<DeliveryRecord>, u64)> {
-        let allowed_campaigns: Option<std::collections::BTreeSet<String>> =
-            filter.tenant_id.as_deref().map(|tenant| {
-                self.campaigns
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .iter()
-                    .filter(|c| {
-                        c.audience_json.get("_tenant").and_then(Value::as_str) == Some(tenant)
-                    })
-                    .map(|c| c.id.clone())
-                    .collect()
-            });
         let mut rows: Vec<_> = self
             .deliveries
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|d| {
-                allowed_campaigns
-                    .as_ref()
-                    .is_none_or(|set| d.campaign_id.as_deref().is_some_and(|id| set.contains(id)))
+                filter
+                    .tenant_id
+                    .as_deref()
+                    .is_none_or(|tenant| d.tenant_id == tenant)
             })
             .filter(|d| {
                 filter
@@ -142,7 +131,8 @@ impl CampaignDeliveryQueue for MemoryCampaignStore {
         }
         if let Some(campaign_id) = row.campaign_id.as_deref() {
             if guard.iter().any(|existing| {
-                existing.campaign_id.as_deref() == Some(campaign_id)
+                existing.tenant_id == row.tenant_id
+                    && existing.campaign_id.as_deref() == Some(campaign_id)
                     && existing.user_id == row.user_id
                     && existing.channel == row.channel
             }) {

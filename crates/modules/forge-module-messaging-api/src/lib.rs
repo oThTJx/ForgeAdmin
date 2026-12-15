@@ -42,25 +42,53 @@ impl RecipientKind {
 }
 
 /// Typed recipient used by inbox / delivery / preference scopes.
+///
+/// `tenant_id` is part of the recipient identity (ADR-031 §1): an inbox row,
+/// delivery, opt-out and preference belong to exactly one tenant. The
+/// `operator` / `member` constructors stamp the reserved single-tenant id and
+/// exist for single-tenant hosts and tests; multi-tenant callers must use
+/// `operator_in` / `member_in` with the trusted tenant.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Recipient {
     pub kind: RecipientKind,
     pub id: String,
+    #[serde(default = "single_tenant_id")]
+    pub tenant_id: String,
+}
+
+fn single_tenant_id() -> String {
+    forge_kernel::core::SINGLE_TENANT_ID.to_string()
 }
 
 impl Recipient {
     pub fn operator(id: impl Into<String>) -> Self {
-        Self {
-            kind: RecipientKind::Operator,
-            id: id.into(),
-        }
+        Self::operator_in(single_tenant_id(), id)
     }
 
     pub fn member(id: impl Into<String>) -> Self {
+        Self::member_in(single_tenant_id(), id)
+    }
+
+    pub fn operator_in(tenant_id: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Operator,
+            id: id.into(),
+            tenant_id: tenant_id.into(),
+        }
+    }
+
+    pub fn member_in(tenant_id: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
             kind: RecipientKind::Member,
             id: id.into(),
+            tenant_id: tenant_id.into(),
         }
+    }
+
+    /// Rebind the recipient to a trusted tenant (never from payload guesswork).
+    pub fn with_tenant(mut self, tenant_id: impl Into<String>) -> Self {
+        self.tenant_id = tenant_id.into();
+        self
     }
 }
 
@@ -481,6 +509,9 @@ pub struct SmsTemplateMapping {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageTemplate {
     pub id: String,
+    /// Owning tenant (ADR-031 §1); templates are tenant-owned rows.
+    #[serde(default = "single_tenant_id")]
+    pub tenant_id: String,
     pub template_key: String,
     pub channel: Channel,
     pub locale: MessageLocale,
@@ -506,11 +537,14 @@ pub struct RenderedMessage {
 /// Server-side template rendering. Adapters use it so a request never carries
 /// a subject or body supplied by a client.
 pub trait TemplateCatalog: Send + Sync {
+    /// Render a template inside one tenant. The tenant is always a trusted
+    /// argument (caller context / row owner), never request payload.
     fn render<'a>(
         &'a self,
         key: &'a str,
         channel: Channel,
         locale: MessageLocale,
+        tenant_id: &'a str,
         vars: &'a BTreeMap<String, String>,
     ) -> TemplateFuture<'a, RenderedMessage>;
 }
@@ -716,6 +750,8 @@ pub struct RetryOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InboxMessage {
     pub id: String,
+    #[serde(default = "default_operator_tenant")]
+    pub tenant_id: String,
     pub user_id: String,
     #[serde(default = "default_operator_kind")]
     pub recipient_kind: String,
@@ -735,6 +771,10 @@ pub struct InboxMessage {
 
 fn default_operator_kind() -> String {
     RecipientKind::Operator.as_str().into()
+}
+
+fn default_operator_tenant() -> String {
+    single_tenant_id()
 }
 
 /// Resolve campaign audiences without depending on system impl.
@@ -872,6 +912,8 @@ pub enum VerificationDeliveryMode {
 #[derive(Clone, PartialEq, Eq)]
 pub struct VerificationRequest {
     pub channel: VerificationChannel,
+    /// Trusted tenant of the challenge/owner; never request payload.
+    pub tenant_id: String,
     pub challenge_key: String,
     pub destination: String,
     pub code: String,

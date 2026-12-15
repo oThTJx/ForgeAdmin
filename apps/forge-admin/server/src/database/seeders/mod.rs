@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
 pub use menus::MenusSeeder;
-pub use samples::{CrmSampleSeeder, OrdersSampleSeeder, TenantHostSampleSeeder};
+pub use samples::{CrmSampleSeeder, TenantHostSampleSeeder};
 
 /// Inputs required to build the product seeder registry.
 pub struct ProductSeedInput {
@@ -26,7 +26,7 @@ pub struct ProductSeedInput {
     pub menus: Vec<MenuSeed>,
     pub active_owner_ids: Vec<String>,
     pub db: Arc<dyn Executor>,
-    /// When false (default), skip orders/CRM demo sample seeders.
+    /// When false (default), skip CRM demo sample seeders.
     pub seed_samples: bool,
 }
 
@@ -60,13 +60,9 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
             catalog: sample_catalog,
             hasher: sample_hasher,
         }))?;
-        #[cfg(feature = "orders")]
-        registry.register(Arc::new(OrdersSampleSeeder {
-            db: input.db.clone(),
-        }))?;
         #[cfg(feature = "crm")]
         registry.register(Arc::new(CrmSampleSeeder { db: input.db }))?;
-        #[cfg(not(any(feature = "orders", feature = "crm")))]
+        #[cfg(not(feature = "crm"))]
         let _ = input.db;
     } else {
         let _ = input.db;

@@ -1,5 +1,6 @@
 //! Transactional outbox contract (production adapter lands in Plan 05).
 
+use crate::capability::TenantScope;
 use crate::data::error::DataResult;
 use crate::data::executor::Transaction;
 use serde_json::Value;
@@ -11,19 +12,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Debug, Clone)]
 pub struct PendingEvent {
     pub id: String,
+    /// Tenant boundary stamped on the published envelope (ADR-031 §7).
+    pub tenant: TenantScope,
     pub topic: String,
     pub payload: Value,
     pub created_at_unix: u64,
 }
 
 impl PendingEvent {
-    pub fn new(topic: impl Into<String>, payload: Value) -> Self {
+    pub fn new(tenant: TenantScope, topic: impl Into<String>, payload: Value) -> Self {
         let created_at_unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         Self {
             id: uuid_v4(),
+            tenant,
             topic: topic.into(),
             payload,
             created_at_unix,

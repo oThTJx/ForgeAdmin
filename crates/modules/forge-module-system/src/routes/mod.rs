@@ -4,7 +4,7 @@
 //! and the public/protected router assembly.
 
 use crate::captcha::CaptchaSettings;
-use crate::catalog::{CatalogStore, UserProfileExtra};
+use crate::catalog::{CatalogStore, UserTenantMembership};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use forge_auth::{
@@ -25,6 +25,7 @@ pub type SharedHasher = Arc<dyn PasswordHasher>;
 pub type SharedInvalidation = Arc<dyn SessionInvalidation>;
 
 mod api_keys;
+mod apps;
 mod auth;
 mod mfa;
 mod monitor;
@@ -95,7 +96,12 @@ pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(),
     }
 }
 
-pub(super) fn public_user(u: &UserAccount, extra: &UserProfileExtra) -> Value {
+/// Wire projection of one account.
+///
+/// `role_ids` / `dept_id` come from the account's **membership** (ADR-031:
+/// memberships are the assignment authority; there is no user-row role list).
+/// A platform operator holds no membership, so both are empty.
+pub(super) fn public_user(u: &UserAccount, membership: Option<&UserTenantMembership>) -> Value {
     json!({
         "id": u.id,
         "username": u.username,
@@ -106,8 +112,9 @@ pub(super) fn public_user(u: &UserAccount, extra: &UserProfileExtra) -> Value {
         "attrs": u.attrs.iter().map(|(k,v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_,_>>(),
         "allowed_entries": u.allowed_entries,
         "locale": u.locale,
-        "role_ids": extra.role_ids,
-        "dept_id": extra.dept_id,
+        "role_ids": membership.map(|m| m.role_ids.clone()).unwrap_or_default(),
+        "dept_id": membership.and_then(|m| m.dept_id.clone()),
+        "is_platform_admin": u.is_platform_admin,
     })
 }
 
@@ -176,6 +183,10 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::POST, "/admin/roles")
         .route(Method::PUT, "/admin/roles/{id}")
         .route(Method::DELETE, "/admin/roles/{id}")
+        .route(Method::GET, "/admin/role-templates")
+        .route(Method::POST, "/admin/role-templates")
+        .route(Method::PUT, "/admin/role-templates/{id}")
+        .route(Method::DELETE, "/admin/role-templates/{id}")
         .route(Method::GET, "/admin/permission-codes")
         .route(Method::GET, "/admin/permission-tree")
         .route(Method::GET, "/admin/menus")
@@ -195,13 +206,15 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::POST, "/admin/dict-items")
         .route(Method::PUT, "/admin/dict-items/{id}")
         .route(Method::DELETE, "/admin/dict-items/{id}")
-        .route(Method::GET, "/admin/params")
-        .route(Method::POST, "/admin/params")
-        .route(Method::PUT, "/admin/params/{id}")
-        .route(Method::DELETE, "/admin/params/{id}")
         .route(Method::GET, "/admin/login-logs")
         .route(Method::GET, "/admin/sessions")
         .route(Method::DELETE, "/admin/sessions/{id}")
+        .route(Method::POST, "/admin/session/tenant")
+        .route(Method::GET, "/admin/apps")
+        .route(Method::POST, "/admin/session/app")
+        .route(Method::GET, "/admin/users/{id}/apps")
+        .route(Method::POST, "/admin/users/{id}/apps")
+        .route(Method::DELETE, "/admin/users/{id}/apps/{app_key}")
 }
 
 /// Protected system routes (state already applied).
@@ -216,6 +229,7 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/auth/change-password", post(auth::change_password))
         .route("/auth/reauth", post(auth::reauth))
         .route("/auth/locale", post(auth::set_locale))
+        .route("/admin/session/tenant", post(auth::bind_session_tenant))
         .route("/auth/mfa/status", get(mfa::mfa_status))
         .route("/auth/mfa/totp/enroll", post(mfa::totp_enroll))
         .route("/auth/mfa/totp/confirm", post(mfa::totp_confirm))
@@ -275,6 +289,14 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             put(system::save_role_put).delete(system::delete_role),
         )
         .route(
+            "/admin/role-templates",
+            get(system::list_role_templates).post(system::save_role_template),
+        )
+        .route(
+            "/admin/role-templates/{id}",
+            put(system::save_role_template_put).delete(system::delete_role_template),
+        )
+        .route(
             "/admin/permission-codes",
             get(system::list_permission_codes),
         )
@@ -312,17 +334,19 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             "/admin/dict-items/{id}",
             put(system::save_dict_item_put).delete(system::delete_dict_item),
         )
-        .route(
-            "/admin/params",
-            get(system::list_params).post(system::save_param),
-        )
-        .route(
-            "/admin/params/{id}",
-            put(system::save_param_put).delete(system::delete_param),
-        )
         .route("/admin/login-logs", get(monitor::list_login_logs))
         .route("/admin/sessions", get(monitor::list_sessions))
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
+        .route("/admin/apps", get(apps::list_my_apps))
+        .route("/admin/session/app", post(apps::bind_session_app))
+        .route(
+            "/admin/users/{id}/apps",
+            get(apps::list_user_apps).post(apps::assign_user_app),
+        )
+        .route(
+            "/admin/users/{id}/apps/{app_key}",
+            delete(apps::remove_user_app),
+        )
         .with_state(state);
     RouterContribution::new(router, catalog)
 }

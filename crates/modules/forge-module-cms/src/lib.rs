@@ -41,7 +41,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
 }
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID)
+    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("content")
@@ -82,20 +82,37 @@ impl CmsModule {
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
-        let mut menus = vec![MenuSeed {
-            id: "content.cms".into(),
-            parent_id: None,
-            title: "内容".into(),
-            title_i18n: i18n_map("内容", "Content"),
-            path: Some("/content/cms".into()),
-            component_key: Some(COMPONENT_KEY.into()),
-            permission: Some("cms.access".into()),
-            menu_type: "menu".into(),
-            sort: 47,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:file-text-line".into()),
-            ..MenuSeed::default()
-        }];
+        let mut menus = vec![
+            MenuSeed {
+                id: "forge.app.cms".into(),
+                parent_id: None,
+                title: "内容".into(),
+                title_i18n: i18n_map("内容", "Content"),
+                path: None,
+                component_key: None,
+                permission: None,
+                menu_type: "dir".into(),
+                redirect: Some("/content/cms".into()),
+                sort: 20,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:file-text-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "content.cms".into(),
+                parent_id: Some("forge.app.cms".into()),
+                title: "内容管理".into(),
+                title_i18n: i18n_map("内容管理", "Content admin"),
+                path: Some("/content/cms".into()),
+                component_key: Some(COMPONENT_KEY.into()),
+                permission: Some("cms.access".into()),
+                menu_type: "menu".into(),
+                sort: 47,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:file-text-line".into()),
+                ..MenuSeed::default()
+            },
+        ];
         menus.push(button_seed(
             "content.cms",
             "cms.manage",

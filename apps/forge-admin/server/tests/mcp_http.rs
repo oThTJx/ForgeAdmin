@@ -51,6 +51,8 @@ async fn auth_and_gateway(
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();

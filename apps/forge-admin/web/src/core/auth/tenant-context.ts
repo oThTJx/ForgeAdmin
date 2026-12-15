@@ -1,12 +1,10 @@
 /**
- * Platform-operator tenant context.
+ * Optimistic UI mirror of the session tenant binding.
  *
- * The selected tenant is sent as `x-forge-admin-tenant` on every Admin request;
- * the server ignores it for non-wildcard actors. Kept outside React so the HTTP
- * client can read it without a provider.
+ * Authority lives on the session (`POST /admin/session/tenant`); this module
+ * only caches the last selected tenant id for switcher display and does not
+ * inject request headers.
  */
-
-export const ADMIN_TENANT_HEADER = "x-forge-admin-tenant";
 
 const STORAGE_KEY = "forge.admin.tenant";
 
@@ -54,8 +52,4 @@ export function subscribeAdminTenantContext(
 ): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
-
-export function adminTenantHeaders(): Record<string, string> {
-  return current ? { [ADMIN_TENANT_HEADER]: current } : {};
 }

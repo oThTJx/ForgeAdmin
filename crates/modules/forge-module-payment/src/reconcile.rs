@@ -1,6 +1,8 @@
 use crate::service::{PaymentClock, SystemPaymentClock};
 use crate::store::{AttemptTransition, PaymentStore};
 use crate::{PaymentMethodRuntime, PaymentRuntime};
+use forge_contracts::capability::TenantScope;
+use forge_contracts::kernel::core::TenantId;
 use forge_events::EventEnvelope;
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentAttemptStatus, PaymentClose, PaymentError, PaymentQuery,
@@ -374,6 +376,9 @@ fn settlement_event(
     trade_state: &str,
 ) -> EventEnvelope {
     EventEnvelope::new(
+        TenantScope::Tenant(
+            TenantId::new(attempt.tenant_id.clone()).expect("validated tenant id"),
+        ),
         "payment.settled",
         json!({
             "tenant_id": &attempt.tenant_id,

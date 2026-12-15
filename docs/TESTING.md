@@ -116,7 +116,7 @@ powershell -File scripts/check-frontend-isolation.ps1
 ```
 
 Use the same Cargo features as the running host (Docker defaults to
-`module-ai`, which keeps `orders`/`crm`/`member`). The schema checksum in
+`module-ai`, which keeps `crm`/`member`). The schema checksum in
 `apps/forge-admin/web/src/runtime/manifest.ts` must match the exported schema
 and `/admin/meta` `artifact_checksum`.
 
@@ -286,7 +286,7 @@ cargo test -p forge-module-payment-api
 cargo test -p forge-module-payment
 cargo test -p forge-payment-wechat
 cargo test -p forge-payment-alipay
-cargo test -p forge-module-orders
+cargo test -p forge-module-crm
 cargo test -p forge-module-integrations
 cargo test -p forge-module-payment --test native_flow
 cargo test -p forge-admin-server --test payment_operations

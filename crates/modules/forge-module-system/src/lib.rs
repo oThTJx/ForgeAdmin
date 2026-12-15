@@ -1,5 +1,6 @@
-//! System Module: auth + org + menus + dicts + params + sessions + audit.
+//! System Module: auth + org + menus + dicts + sessions + audit.
 
+pub mod app_catalog;
 mod authz_guard;
 pub mod authz_sync;
 mod captcha;
@@ -16,14 +17,17 @@ mod routes;
 mod saved_views;
 mod sys_monitor;
 pub mod tenant;
+pub mod tenant_provision;
 
 pub use authz_guard::{
     actor_covers, is_builtin_user, reject_protected_attrs, validate_scope_escalation,
     validate_user_mutation, would_remove_last_super_admin, UserMutationCheck, BUILTIN_USER_ID,
     PROTECTED_ATTR_KEYS,
 };
-pub use config_validate::{validate_dict_item, validate_dict_type, validate_param};
-pub use tenant::{SharedTenantScope, TenantScope};
+pub use config_validate::{validate_dict_item, validate_dict_type};
+pub use tenant::{
+    is_platform_admin, is_platform_admin_actor, SharedTenantScope, TenantScope,
+};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -56,11 +60,19 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use catalog::{
-    CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore, DeptRecord, DeptStore,
-    DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord, LoginLogStore,
-    MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ParamRecord,
-    RoleRecord, RoleStore, TenantRecord, TenantStatus, TenantStore, UserProfileExtra,
-    UserProfileStore,
+    active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
+    AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
+    DashboardStore,
+    DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
+    LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
+    MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant,
+    RoleRecord, RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus,
+    TenantStore, UserTenantMembership,
+};
+pub use app_catalog::{
+    app_key_for_module, app_key_for_owner, filter_menus_by_app, AppAccessPolicy, AppCatalog,
+    AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy, SharedAppCatalog, SingleAppPolicy,
+    APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
@@ -130,9 +142,6 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.dict.access",
         "system.dict.update",
         "system.dict.delete",
-        "system.param.access",
-        "system.param.update",
-        "system.param.delete",
         "system.login_log.access",
         "system.session.access",
         "system.session.kick",
@@ -146,8 +155,23 @@ pub fn system_permission_codes() -> Vec<&'static str> {
 fn default_menu_seeds() -> Vec<MenuSeed> {
     let mut menus = vec![
         MenuSeed {
-            id: "dashboard".into(),
+            id: "forge.app.platform".into(),
             parent_id: None,
+            title: "平台管理".into(),
+            title_i18n: i18n_map("平台管理", "Platform"),
+            path: None,
+            component_key: None,
+            permission: None,
+            menu_type: "dir".into(),
+            redirect: Some("/dashboard".into()),
+            sort: 900,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:settings-4-line".into()),
+            ..MenuSeed::default()
+        },
+        MenuSeed {
+            id: "dashboard".into(),
+            parent_id: Some("forge.app.platform".into()),
             title: "工作台".into(),
             title_i18n: i18n_map("工作台", "Dashboard"),
             // Avoid path "/" which confuses client routers / active keys.
@@ -162,7 +186,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "身份与权限".into(),
             title_i18n: i18n_map("身份与权限", "Identity & access"),
             path: None,
@@ -172,20 +196,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 20,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:settings-3-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "business".into(),
-            parent_id: None,
-            title: "业务运营".into(),
-            title_i18n: i18n_map("业务运营", "Business"),
-            path: None,
-            component_key: None,
-            permission: None,
-            menu_type: "dir".into(),
-            sort: 10,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:briefcase-line".into()),
             ..MenuSeed::default()
         },
         MenuSeed {
@@ -273,22 +283,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
-            id: "system.params".into(),
-            parent_id: Some("system".into()),
-            title: "系统参数".into(),
-            title_i18n: i18n_map("系统参数", "Parameters"),
-            path: Some("/system/params".into()),
-            component_key: Some("system.params".into()),
-            permission: Some("system.param.access".into()),
-            menu_type: "menu".into(),
-            sort: 16,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:equalizer-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
             id: "monitor".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "监控".into(),
             title_i18n: i18n_map("监控", "Monitoring"),
             path: None,
@@ -300,10 +296,24 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             icon: Some("ri:computer-line".into()),
             ..MenuSeed::default()
         },
+        MenuSeed {
+            id: "system.apps".into(),
+            parent_id: Some("forge.app.platform".into()),
+            title: "应用管理".into(),
+            title_i18n: i18n_map("应用管理", "Applications"),
+            path: Some("/system/apps".into()),
+            component_key: Some("system.apps".into()),
+            permission: None,
+            menu_type: "menu".into(),
+            sort: 25,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:apps-2-line".into()),
+            ..MenuSeed::default()
+        },
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
         MenuSeed {
             id: "ops".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "平台运维".into(),
             title_i18n: i18n_map("平台运维", "Platform operations"),
             path: None,
@@ -373,7 +383,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "profile".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "个人中心".into(),
             title_i18n: i18n_map("个人中心", "Profile"),
             path: Some("/profile".into()),
@@ -390,7 +400,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         // sharing) that have no page of their own.
         MenuSeed {
             id: "capabilities".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.platform".into()),
             title: "全局能力".into(),
             title_i18n: i18n_map("全局能力", "Global capabilities"),
             permission: None,
@@ -508,20 +518,6 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         2,
     ),
     (
-        "system.params",
-        "system.param.update",
-        "保存参数",
-        "Save parameter",
-        1,
-    ),
-    (
-        "system.params",
-        "system.param.delete",
-        "删除参数",
-        "Delete parameter",
-        2,
-    ),
-    (
         "monitor.sessions",
         "system.session.kick",
         "强制下线",
@@ -584,11 +580,25 @@ pub fn menu_seed_to_record(seed: &MenuSeed) -> MenuRecord {
 }
 
 /// Sync active menu seeds and prune stale owner rows (single catalog transaction).
+///
+/// Fail closed when a seed references a `parent_id` that is not in the merged
+/// seed set (prevents orphan trees after app-root / plugin remounts).
 pub async fn apply_menu_seeds(
     catalog: &dyn CatalogStore,
     active_owner_ids: &[String],
     seeds: &[MenuSeed],
 ) -> CatalogResult<MenuSeedSyncReport> {
+    let ids: std::collections::HashSet<&str> = seeds.iter().map(|s| s.id.as_str()).collect();
+    for seed in seeds {
+        if let Some(parent) = seed.parent_id.as_deref() {
+            if !ids.contains(parent) {
+                return Err(format!(
+                    "menu seed `{}` parent `{}` missing from merged seed set",
+                    seed.id, parent
+                ));
+            }
+        }
+    }
     let records: Vec<MenuRecord> = seeds.iter().map(menu_seed_to_record).collect();
     catalog.sync_menu_seeds(active_owner_ids, records).await
 }
@@ -886,23 +896,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
         &["type_code", "label", "label_i18n", "value", "sort"],
     );
 
-    let params = system_crud(
-        "system.params",
-        "system.param.access",
-        "system.param.update",
-        "system.param.update",
-        "system.param.delete",
-    )
-    .field(AdminFieldSpec::text("id").required().read_only())
-    .field(AdminFieldSpec::text("key").required())
-    .field(AdminFieldSpec::text("value"))
-    .field(AdminFieldSpec::text("remark"));
-    let mut params = params;
-    params.views = system_views(
-        &["id", "key", "value", "remark"],
-        &["key", "value", "remark"],
-    );
-
     let sessions = AdminResourceSpec::new("system.sessions", "system.session.access")
         .owner(MODULE_ID)
         .action(AdminActionSpec::record("delete").permission("system.session.kick"))
@@ -981,17 +974,17 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.edit.enabled = false;
 
     vec![
-        tenants, users, roles, menus, depts, dict_types, dict_items, params, sessions, login_logs,
+        tenants, users, roles, menus, depts, dict_types, dict_items, sessions, login_logs,
         audit, monitor,
     ]
 }
 
-/// Platform module: auth/org/menus/dicts/params/sessions/audit.
+/// Platform module: auth/org/menus/dicts/sessions/audit.
 pub struct SystemModule;
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID)
+    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("admin.system")
@@ -1073,10 +1066,7 @@ mod navigation_tests {
             .map(|menu| menu.id.as_str())
             .collect();
 
-        assert_eq!(
-            top_level,
-            vec!["dashboard", "system", "business", "monitor", "ops"]
-        );
+        assert_eq!(top_level, vec!["forge.app.platform"]);
         let capabilities = seeds
             .iter()
             .find(|menu| menu.id == "capabilities")
@@ -1086,10 +1076,9 @@ mod navigation_tests {
         let profile = seeds.iter().find(|menu| menu.id == "profile").unwrap();
         assert!(!profile.visible);
         let system = seeds.iter().find(|menu| menu.id == "system").unwrap();
-        let business = seeds.iter().find(|menu| menu.id == "business").unwrap();
         let ops = seeds.iter().find(|menu| menu.id == "ops").unwrap();
+        assert!(seeds.iter().all(|menu| menu.id != "business"));
         assert_eq!(system.title_i18n["zh-CN"], "身份与权限");
-        assert_eq!(business.title_i18n["en-US"], "Business");
         assert_eq!(ops.title_i18n["zh-CN"], "平台运维");
     }
 }

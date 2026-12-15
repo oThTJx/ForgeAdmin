@@ -38,7 +38,7 @@ import { admissionPolicyId, type ConnectionSave, type PolicyFormValues } from ".
 export default function ConnectionsPage() {
   const { t } = useTranslation();
   const tenantUi = useTenantUiPolicy();
-  const readOnlyShared = tenantUi.mode === "required" && !tenantUi.isPlatformAdmin;
+  const readOnlyShared = tenantUi.mode === "multi" && !tenantUi.isPlatformAdmin;
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [editorOpen, setEditorOpen] = useState(false);

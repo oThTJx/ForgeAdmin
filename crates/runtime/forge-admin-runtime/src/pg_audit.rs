@@ -50,17 +50,18 @@ impl PgAuditLog {
 }
 
 fn insert_statement(entry: &AuditEntry) -> Statement {
-    // Encode JSON payloads as text and cast with `::jsonb`. Binding
-    // `DataValue::Json` (sqlx binary jsonb) into `$n::jsonb` makes Postgres
-    // parse the binary header (`\x01…`) as JSON text and fails with
-    // `invalid input syntax for type json`.
+    let tenant = forge_kernel::core::current_tenant_id();
     Statement::new(
         "INSERT INTO forge_audit
-         (id, at_unix, actor_user_id, resource_id, record_id, action, before, after)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)",
+         (id, at_unix, tenant_id, actor_user_id, resource_id, record_id, action, before, after)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)",
         vec![
             DataValue::String(entry.id.clone()),
             DataValue::I64(entry.at_unix as i64),
+            match tenant {
+                Some(tenant) => DataValue::String(tenant.as_str().to_string()),
+                None => DataValue::Null,
+            },
             match &entry.actor_user_id {
                 Some(s) => DataValue::String(s.clone()),
                 None => DataValue::Null,
@@ -85,6 +86,11 @@ fn json_text_param(value: Option<&JsonValue>) -> DataValue {
 }
 
 fn push_filters(query: &mut QueryBuilder<Postgres>, filter: &AuditFilter) {
+    if let Some(tenant) = forge_kernel::core::current_tenant_id() {
+        query
+            .push(" AND tenant_id = ")
+            .push_bind(tenant.as_str().to_string());
+    }
     if let Some(resource_ids) = &filter.allowed_resource_ids {
         if resource_ids.is_empty() {
             query.push(" AND FALSE");
@@ -217,6 +223,7 @@ impl AuditSink for PgAuditLog {
         Box::pin(async move {
             let limit = limit.min(10_000) as i64;
             let offset = offset as i64;
+            let tenant = forge_kernel::core::current_tenant_id();
             let rows = sqlx::query_as::<
                 _,
                 (
@@ -232,9 +239,11 @@ impl AuditSink for PgAuditLog {
             >(
                 "SELECT id, at_unix, actor_user_id, resource_id, record_id, action, before, after
                  FROM forge_audit
+                 WHERE ($1::text IS NULL OR tenant_id = $1)
                  ORDER BY created_at DESC
-                 LIMIT $1 OFFSET $2",
+                 LIMIT $2 OFFSET $3",
             )
+            .bind(tenant.as_ref().map(|tenant| tenant.as_str().to_string()))
             .bind(limit)
             .bind(offset)
             .fetch_all(self.db.pool())
@@ -277,10 +286,15 @@ impl AuditSink for PgAuditLog {
 
     fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
         Box::pin(async move {
-            let row = sqlx::query_as::<_, (i64,)>("SELECT COUNT(*)::bigint FROM forge_audit")
-                .fetch_one(self.db.pool())
-                .await
-                .map_err(|e| e.to_string())?;
+            let tenant = forge_kernel::core::current_tenant_id();
+            let row = sqlx::query_as::<_, (i64,)>(
+                "SELECT COUNT(*)::bigint FROM forge_audit
+                 WHERE ($1::text IS NULL OR tenant_id = $1)",
+            )
+            .bind(tenant.as_ref().map(|tenant| tenant.as_str().to_string()))
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
             Ok(row.0 as u64)
         })
     }

@@ -41,16 +41,17 @@ pub fn template_seed_sql() -> String {
         sql.push_str(&format!(
             r#"
 INSERT INTO messaging_templates
-  (id, template_key, channel, locale, category, intent, subject, text_body,
+  (id, tenant_id, template_key, channel, locale, category, intent, subject, text_body,
    html_body, variables, sms_mapping, enabled, version, updated_at, created_at)
 VALUES (
-  {id}, {key}, {channel}, {locale}, {category}, {intent}, {subject}, {text},
+  {id}, {tenant}, {key}, {channel}, {locale}, {category}, {intent}, {subject}, {text},
   {html}, {variables}, {sms_mapping}, {enabled}, 1,
   EXTRACT(EPOCH FROM NOW())::BIGINT, EXTRACT(EPOCH FROM NOW())::BIGINT
 )
-ON CONFLICT (template_key, channel, locale) DO NOTHING;
+ON CONFLICT (tenant_id, template_key, channel, locale) DO NOTHING;
 "#,
             id = sql_lit(&row.id),
+            tenant = sql_lit(&row.tenant_id),
             key = sql_lit(&row.template_key),
             channel = sql_lit(row.channel.as_str()),
             locale = sql_lit(row.locale.as_str()),
@@ -76,11 +77,16 @@ pub trait TemplateStore: Send + Sync {
         key: &'a str,
         channel: Channel,
         locale: MessageLocale,
+        tenant_id: &'a str,
     ) -> TemplateStoreFuture<'a, Option<MessageTemplate>>;
-    fn get_by_id<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, Option<MessageTemplate>>;
-    fn list<'a>(&'a self) -> TemplateStoreFuture<'a, Vec<MessageTemplate>>;
+    fn get_by_id<'a>(
+        &'a self,
+        id: &'a str,
+        tenant_id: &'a str,
+    ) -> TemplateStoreFuture<'a, Option<MessageTemplate>>;
+    fn list<'a>(&'a self, tenant_id: &'a str) -> TemplateStoreFuture<'a, Vec<MessageTemplate>>;
     fn upsert<'a>(&'a self, row: MessageTemplate) -> TemplateStoreFuture<'a, MessageTemplate>;
-    fn delete<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, bool>;
+    fn delete<'a>(&'a self, id: &'a str, tenant_id: &'a str) -> TemplateStoreFuture<'a, bool>;
 }
 
 #[derive(Default)]
@@ -106,6 +112,7 @@ impl TemplateStore for MemoryTemplateStore {
         key: &'a str,
         channel: Channel,
         locale: MessageLocale,
+        tenant_id: &'a str,
     ) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
         let found = self
             .rows
@@ -113,7 +120,8 @@ impl TemplateStore for MemoryTemplateStore {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|row| {
-                row.template_key == key
+                row.tenant_id == tenant_id
+                    && row.template_key == key
                     && row.channel == channel
                     && row.locale == locale
                     && row.enabled
@@ -122,19 +130,30 @@ impl TemplateStore for MemoryTemplateStore {
         Box::pin(async move { Ok(found) })
     }
 
-    fn get_by_id<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
+    fn get_by_id<'a>(
+        &'a self,
+        id: &'a str,
+        tenant_id: &'a str,
+    ) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
         let found = self
             .rows
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .find(|row| row.id == id)
+            .find(|row| row.id == id && row.tenant_id == tenant_id)
             .cloned();
         Box::pin(async move { Ok(found) })
     }
 
-    fn list<'a>(&'a self) -> TemplateStoreFuture<'a, Vec<MessageTemplate>> {
-        let rows = self.rows.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    fn list<'a>(&'a self, tenant_id: &'a str) -> TemplateStoreFuture<'a, Vec<MessageTemplate>> {
+        let rows: Vec<MessageTemplate> = self
+            .rows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|row| row.tenant_id == tenant_id)
+            .cloned()
+            .collect();
         Box::pin(async move { Ok(rows) })
     }
 
@@ -148,10 +167,10 @@ impl TemplateStore for MemoryTemplateStore {
         Box::pin(async move { Ok(row) })
     }
 
-    fn delete<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, bool> {
+    fn delete<'a>(&'a self, id: &'a str, tenant_id: &'a str) -> TemplateStoreFuture<'a, bool> {
         let mut guard = self.rows.lock().unwrap_or_else(|e| e.into_inner());
         let before = guard.len();
-        guard.retain(|r| r.id != id);
+        guard.retain(|r| !(r.id == id && r.tenant_id == tenant_id));
         let removed = guard.len() < before;
         Box::pin(async move { Ok(removed) })
     }
@@ -232,19 +251,20 @@ impl TemplateCatalog for TemplateService {
         key: &'a str,
         channel: Channel,
         locale: MessageLocale,
+        tenant_id: &'a str,
         vars: &'a BTreeMap<String, String>,
     ) -> TemplateFuture<'a, RenderedMessage> {
         Box::pin(async move {
             let template = match self
                 .store
-                .get(key, channel, locale)
+                .get(key, channel, locale, tenant_id)
                 .await
                 .map_err(ApiError::Internal)?
             {
                 Some(t) => t,
                 None if locale != MessageLocale::Zh => self
                     .store
-                    .get(key, channel, MessageLocale::Zh)
+                    .get(key, channel, MessageLocale::Zh, tenant_id)
                     .await
                     .map_err(ApiError::Internal)?
                     .ok_or_else(|| {
@@ -393,6 +413,7 @@ fn tpl(
 ) -> MessageTemplate {
     MessageTemplate {
         id: format!("tpl:{key}:{}:{}", channel.as_str(), locale.as_str()),
+        tenant_id: forge_kernel::core::SINGLE_TENANT_ID.to_string(),
         template_key: key.into(),
         channel,
         locale,
@@ -448,7 +469,8 @@ pub fn campaign_email_payload(
     let template = rows
         .iter()
         .find(|row| {
-            row.template_key == key
+            row.tenant_id == campaign.tenant_id
+                && row.template_key == key
                 && row.channel == Channel::Email
                 && (row.locale == locale || row.locale == MessageLocale::Zh)
                 && row.enabled
@@ -459,7 +481,8 @@ pub fn campaign_email_payload(
     let template = rows
         .iter()
         .find(|row| {
-            row.template_key == key
+            row.tenant_id == campaign.tenant_id
+                && row.template_key == key
                 && row.channel == Channel::Email
                 && row.locale == locale
                 && row.enabled
@@ -476,7 +499,9 @@ pub async fn campaign_email_payload_async(
     unsubscribe_url: Option<&str>,
 ) -> Result<RenderedMessage, ApiError> {
     let (_intent, locale, key, vars) = campaign_email_vars(campaign, unsubscribe_url);
-    catalog.render(key, Channel::Email, locale, &vars).await
+    catalog
+        .render(key, Channel::Email, locale, &campaign.tenant_id, &vars)
+        .await
 }
 
 pub fn rendered_email_json(
@@ -613,6 +638,7 @@ mod pg {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: String,
+        tenant_id: String,
         template_key: String,
         channel: String,
         locale: String,
@@ -630,6 +656,7 @@ mod pg {
     fn map_row(r: Row) -> Option<MessageTemplate> {
         Some(MessageTemplate {
             id: r.id,
+            tenant_id: r.tenant_id,
             template_key: r.template_key,
             channel: parse_channel(&r.channel)?,
             locale: MessageLocale::parse(&r.locale)?,
@@ -657,17 +684,20 @@ mod pg {
             key: &'a str,
             channel: Channel,
             locale: MessageLocale,
+            tenant_id: &'a str,
         ) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
             Box::pin(async move {
                 let row = sqlx::query_as::<_, Row>(
-                    "SELECT id, template_key, channel, locale, category, intent, subject,
+                    "SELECT id, tenant_id, template_key, channel, locale, category, intent, subject,
                             text_body, html_body, variables, sms_mapping, enabled, version
                      FROM messaging_templates
-                     WHERE template_key = $1 AND channel = $2 AND locale = $3 AND enabled = TRUE",
+                     WHERE template_key = $1 AND channel = $2 AND locale = $3 AND enabled = TRUE
+                       AND tenant_id = $4",
                 )
                 .bind(key)
                 .bind(channel_str(channel))
                 .bind(locale.as_str())
+                .bind(tenant_id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -678,14 +708,16 @@ mod pg {
         fn get_by_id<'a>(
             &'a self,
             id: &'a str,
+            tenant_id: &'a str,
         ) -> TemplateStoreFuture<'a, Option<MessageTemplate>> {
             Box::pin(async move {
                 let row = sqlx::query_as::<_, Row>(
-                    "SELECT id, template_key, channel, locale, category, intent, subject,
+                    "SELECT id, tenant_id, template_key, channel, locale, category, intent, subject,
                             text_body, html_body, variables, sms_mapping, enabled, version
-                     FROM messaging_templates WHERE id = $1",
+                     FROM messaging_templates WHERE id = $1 AND tenant_id = $2",
                 )
                 .bind(id)
+                .bind(tenant_id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -693,14 +725,16 @@ mod pg {
             })
         }
 
-        fn list<'a>(&'a self) -> TemplateStoreFuture<'a, Vec<MessageTemplate>> {
+        fn list<'a>(&'a self, tenant_id: &'a str) -> TemplateStoreFuture<'a, Vec<MessageTemplate>> {
             Box::pin(async move {
                 let rows = sqlx::query_as::<_, Row>(
-                    "SELECT id, template_key, channel, locale, category, intent, subject,
+                    "SELECT id, tenant_id, template_key, channel, locale, category, intent, subject,
                             text_body, html_body, variables, sms_mapping, enabled, version
                      FROM messaging_templates
+                     WHERE tenant_id = $1
                      ORDER BY template_key, channel, locale",
                 )
+                .bind(tenant_id)
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -721,10 +755,11 @@ mod pg {
                     .and_then(|m| serde_json::to_value(m).ok());
                 sqlx::query(
                     "INSERT INTO messaging_templates
-                       (id, template_key, channel, locale, category, intent, subject, text_body,
-                        html_body, variables, sms_mapping, enabled, version, updated_at, created_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)
-                     ON CONFLICT (template_key, channel, locale) DO UPDATE SET
+                       (id, tenant_id, template_key, channel, locale, category, intent, subject,
+                        text_body, html_body, variables, sms_mapping, enabled, version,
+                        updated_at, created_at)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
+                     ON CONFLICT (tenant_id, template_key, channel, locale) DO UPDATE SET
                        subject = EXCLUDED.subject,
                        text_body = EXCLUDED.text_body,
                        html_body = EXCLUDED.html_body,
@@ -735,6 +770,7 @@ mod pg {
                        updated_at = EXCLUDED.updated_at",
                 )
                 .bind(&row.id)
+                .bind(&row.tenant_id)
                 .bind(&row.template_key)
                 .bind(channel_str(row.channel))
                 .bind(row.locale.as_str())
@@ -755,10 +791,13 @@ mod pg {
             })
         }
 
-        fn delete<'a>(&'a self, id: &'a str) -> TemplateStoreFuture<'a, bool> {
+        fn delete<'a>(&'a self, id: &'a str, tenant_id: &'a str) -> TemplateStoreFuture<'a, bool> {
             Box::pin(async move {
-                let result = sqlx::query("DELETE FROM messaging_templates WHERE id = $1")
-                    .bind(id)
+                let result = sqlx::query(
+                    "DELETE FROM messaging_templates WHERE id = $1 AND tenant_id = $2",
+                )
+                .bind(id)
+                .bind(tenant_id)
                     .execute(self.db.pool())
                     .await
                     .map_err(map_sqlx)?;

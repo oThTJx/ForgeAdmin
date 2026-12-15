@@ -3,11 +3,29 @@
 #[cfg(feature = "postgres")]
 use forge_auth::{unix_now, AuthResult};
 use forge_auth::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, IssuedApiKey};
+use forge_contracts::capability::TenantScope;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub type ApiKeyFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
+
+fn tenant_columns(tenant: &TenantScope) -> (&'static str, Option<String>) {
+    match tenant {
+        TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
+        TenantScope::Global => ("global", None),
+        TenantScope::SingleTenant => ("single_tenant", None),
+    }
+}
+
+fn tenant_from_columns(scope: String, tenant_id: Option<String>) -> Result<TenantScope, String> {
+    match scope.as_str() {
+        "tenant" => TenantScope::from_raw(tenant_id.as_deref()),
+        "global" => Ok(TenantScope::Global),
+        "single_tenant" => Ok(TenantScope::SingleTenant),
+        other => Err(format!("invalid api key tenant scope: {other}")),
+    }
+}
 
 pub trait ApiKeyStore: Send + Sync {
     fn issue<'a>(
@@ -15,6 +33,7 @@ pub trait ApiKeyStore: Send + Sync {
         actor: &'a str,
         scopes: Vec<String>,
         expires_at: Option<u64>,
+        tenant: TenantScope,
     ) -> ApiKeyFuture<'a, IssuedApiKey>;
     fn list_for_actor<'a>(&'a self, actor: &'a str) -> ApiKeyFuture<'a, Vec<ApiKeyMetadata>>;
     fn revoke<'a>(&'a self, id: &'a str, actor: Option<&'a str>) -> ApiKeyFuture<'a, ()>;
@@ -46,10 +65,11 @@ impl ApiKeyStore for MemoryApiKeyStore {
         actor: &'a str,
         scopes: Vec<String>,
         expires_at: Option<u64>,
+        tenant: TenantScope,
     ) -> ApiKeyFuture<'a, IssuedApiKey> {
         Box::pin(async move {
             self.inner
-                .issue(actor, scopes, expires_at)
+                .issue(actor, scopes, expires_at, tenant)
                 .map_err(|e| e.to_string())
         })
     }
@@ -159,6 +179,7 @@ mod pg {
             actor: &'a str,
             scopes: Vec<String>,
             expires_at: Option<u64>,
+            tenant: TenantScope,
         ) -> ApiKeyFuture<'a, IssuedApiKey> {
             Box::pin(async move {
                 let mut scopes = scopes;
@@ -171,16 +192,20 @@ mod pg {
                 let secret_hash = self.keyed_hash(&secret)?;
                 let scopes_json = serde_json::to_value(&scopes).unwrap_or(Value::Array(vec![]));
                 let now = unix_now() as i64;
+                let (tenant_scope, tenant_id) = tenant_columns(&tenant);
                 sqlx::query(
                     "INSERT INTO forge_api_keys
-                       (id, actor, prefix, secret_hash, scopes, expires_at_unix, revoked, created_at_unix)
-                     VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7)",
+                       (id, actor, prefix, secret_hash, scopes, tenant_scope, tenant_id,
+                        expires_at_unix, revoked, created_at_unix)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,FALSE,$9)",
                 )
                 .bind(&id)
                 .bind(actor)
                 .bind(&prefix)
                 .bind(&secret_hash)
                 .bind(scopes_json)
+                .bind(tenant_scope)
+                .bind(tenant_id)
                 .bind(expires_at.map(|e| e as i64))
                 .bind(now)
                 .execute(self.db.pool())
@@ -192,6 +217,7 @@ mod pg {
                         id,
                         actor: actor.to_string(),
                         scopes,
+                        tenant,
                         expires_at,
                         last_used_at: None,
                     },
@@ -201,9 +227,18 @@ mod pg {
 
         fn list_for_actor<'a>(&'a self, actor: &'a str) -> ApiKeyFuture<'a, Vec<ApiKeyMetadata>> {
             Box::pin(async move {
-                type ApiKeyRow = (String, String, Value, Option<i64>, bool, Option<i64>);
+                type ApiKeyRow = (
+                    String,
+                    String,
+                    Value,
+                    String,
+                    Option<String>,
+                    Option<i64>,
+                    Option<i64>,
+                );
                 let rows: Vec<ApiKeyRow> = sqlx::query_as(
-                    "SELECT id, actor, scopes, expires_at_unix, revoked, last_used_at_unix
+                    "SELECT id, actor, scopes, tenant_scope, tenant_id,
+                            expires_at_unix, last_used_at_unix
                          FROM forge_api_keys WHERE actor = $1 AND revoked = FALSE
                          ORDER BY created_at_unix DESC",
                 )
@@ -211,16 +246,18 @@ mod pg {
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-                Ok(rows
-                    .into_iter()
-                    .map(|(id, actor, scopes, exp, _rev, last)| ApiKeyMetadata {
+                let mut out = Vec::with_capacity(rows.len());
+                for (id, actor, scopes, tenant_scope, tenant_id, exp, last) in rows {
+                    out.push(ApiKeyMetadata {
                         id,
                         actor,
                         scopes: serde_json::from_value(scopes).unwrap_or_default(),
+                        tenant: tenant_from_columns(tenant_scope, tenant_id)?,
                         expires_at: exp.map(|e| e as u64),
                         last_used_at: last.map(|e| e as u64),
-                    })
-                    .collect())
+                    });
+                }
+                Ok(out)
             })
         }
 
@@ -261,16 +298,26 @@ mod pg {
                     Ok(h) => h,
                     Err(e) => return Ok(Err(ApiKeyError::Message(e))),
                 };
-                let row: Option<(String, String, String, Value, Option<i64>, bool)> =
-                    sqlx::query_as(
-                        "SELECT id, actor, secret_hash, scopes, expires_at_unix, revoked
+                let row: Option<(
+                    String,
+                    String,
+                    String,
+                    Value,
+                    String,
+                    Option<String>,
+                    Option<i64>,
+                    bool,
+                )> = sqlx::query_as(
+                    "SELECT id, actor, secret_hash, scopes, tenant_scope, tenant_id,
+                            expires_at_unix, revoked
                          FROM forge_api_keys WHERE prefix = $1",
-                    )
-                    .bind(&prefix)
-                    .fetch_optional(self.db.pool())
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let Some((id, actor, hash, scopes_v, exp, revoked)) = row else {
+                )
+                .bind(&prefix)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+                let Some((id, actor, hash, scopes_v, tenant_scope, tenant_id, exp, revoked)) = row
+                else {
                     return Ok(Err(ApiKeyError::InvalidCredentials));
                 };
                 if !constant_time_eq(&hash, &expected) {
@@ -297,10 +344,15 @@ mod pg {
                         .bind(now)
                         .execute(self.db.pool())
                         .await;
+                let tenant = match tenant_from_columns(tenant_scope, tenant_id) {
+                    Ok(tenant) => tenant,
+                    Err(error) => return Ok(Err(ApiKeyError::Message(error))),
+                };
                 Ok(Ok(ApiKeyMetadata {
                     id,
                     actor,
                     scopes,
+                    tenant,
                     expires_at: exp.map(|e| e as u64),
                     last_used_at: Some(unix_now()),
                 }))

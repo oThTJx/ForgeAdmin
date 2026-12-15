@@ -11,6 +11,10 @@
 
 当前版本：`0.1.x`（SemVer）。在 `1.0.0` 之前，**次要版本也可能破坏 public API**；破坏会写入 `CHANGELOG.md`。
 
+W1b（2026-12-14）移除了 sample `orders` 与 `affiliate` 的 Admin 路由 / 权限 /
+菜单 / seed；`ModuleContributions.distribution_hooks` 槽一并删除。见
+[`UPGRADING.md`](UPGRADING.md) 与 `CHANGELOG.md` Unreleased。
+
 | 分级 | 含义 | 示例 |
 |------|------|------|
 | **stable-intent** | 0.1 起尽量保持形状；破坏需 ADR + CHANGELOG | `AdminPolicy` 四维、`Executor`、Axum `Router` / `WebError` envelope `code` |

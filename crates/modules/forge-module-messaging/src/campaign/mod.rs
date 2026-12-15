@@ -31,6 +31,9 @@ fn default_campaign_locale() -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CampaignRecord {
     pub id: String,
+    /// Owning tenant (ADR-031 §1). Audience JSON no longer carries `_tenant`.
+    #[serde(default = "default_tenant")]
+    pub tenant_id: String,
     pub title: String,
     pub body: String,
     pub level: String,
@@ -76,9 +79,16 @@ fn default_operator_kind() -> String {
     "operator".into()
 }
 
+fn default_tenant() -> String {
+    forge_kernel::core::SINGLE_TENANT_ID.to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeliveryRecord {
     pub id: String,
+    /// Owning tenant (ADR-031 §1); fan-out inherits the campaign tenant.
+    #[serde(default = "default_tenant")]
+    pub tenant_id: String,
     pub campaign_id: Option<String>,
     pub notification_id: Option<String>,
     pub user_id: String,
@@ -329,9 +339,11 @@ pub trait CampaignDeliveryQueue: Send + Sync {
 }
 
 pub trait CampaignDeliveryStats: Send + Sync {
-    /// Status breakdown for one campaign scope (or the whole table).
+    /// Status breakdown for one tenant's campaign scope (`tenant_id = None` is
+    /// the explicit platform cross-tenant view).
     fn delivery_stats<'a>(
         &'a self,
+        tenant_id: Option<&'a str>,
         campaign_id: Option<&'a str>,
     ) -> CampaignFuture<'a, DeliveryStats>;
 

@@ -23,7 +23,7 @@
     {
       "id": "module-to-sample-module",
       "code": "ILLEGAL_EDGE:module->module-sample",
-      "edge": "forge-module-system -> forge-module-orders"
+      "edge": "forge-module-system -> forge-module-crm"
     },
     {
       "id": "profile-to-kernel-internal",

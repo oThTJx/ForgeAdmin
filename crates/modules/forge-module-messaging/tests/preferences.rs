@@ -39,6 +39,7 @@ async fn preference_deny_blocks_announce_in_app_but_optout_still_marketing_only(
     let denied = policy
         .policy_check(
             Channel::InApp,
+            "default",
             RecipientKind::Member,
             "shared",
             "",
@@ -54,6 +55,7 @@ async fn preference_deny_blocks_announce_in_app_but_optout_still_marketing_only(
     let allowed = policy
         .policy_check(
             Channel::InApp,
+            "default",
             RecipientKind::Member,
             "shared",
             "",
@@ -69,6 +71,7 @@ async fn preference_deny_blocks_announce_in_app_but_optout_still_marketing_only(
     let email = policy
         .policy_check(
             Channel::Email,
+            "default",
             RecipientKind::Member,
             "shared",
             "a@b.c",
@@ -127,6 +130,7 @@ async fn preference_is_scoped_by_recipient_kind() {
     let op = policy
         .policy_check(
             Channel::InApp,
+            "default",
             RecipientKind::Operator,
             "shared",
             "",
@@ -141,6 +145,7 @@ async fn preference_is_scoped_by_recipient_kind() {
     let mb = policy
         .policy_check(
             Channel::InApp,
+            "default",
             RecipientKind::Member,
             "shared",
             "",

@@ -93,6 +93,7 @@ async fn delivery_list_and_csv_shape() {
     let campaigns = MemoryCampaignStore::new();
     campaigns
         .save_delivery(DeliveryRecord {
+            tenant_id: "default".into(),
             id: "d1".into(),
             campaign_id: Some("c1".into()),
             notification_id: None,
@@ -117,6 +118,7 @@ async fn delivery_list_and_csv_shape() {
         .unwrap();
     campaigns
         .save_delivery(DeliveryRecord {
+            tenant_id: "default".into(),
             id: "d2".into(),
             campaign_id: Some("c1".into()),
             notification_id: None,

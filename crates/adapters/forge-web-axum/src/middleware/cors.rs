@@ -17,8 +17,10 @@ impl Default for CorsConfig {
         Self {
             allowed_origins: BTreeSet::new(),
             allow_methods: "GET, POST, PUT, PATCH, DELETE, OPTIONS".into(),
+            // Tenant is a session binding (POST /admin/session/tenant), never a
+            // browser-supplied override header.
             allow_headers:
-                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token, x-forge-admin-tenant"
+                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token"
                     .into(),
             max_age_secs: 600,
         }

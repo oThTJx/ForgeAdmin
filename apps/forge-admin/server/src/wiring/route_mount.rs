@@ -1,5 +1,9 @@
 //! Mount system / Admin CRUD / meta routes after typed services exist.
 
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use forge_admin_runtime::{
     mount_admin_meta, mount_audit_log, mount_resource_crud, mount_saved_views, PermissionPolicy,
     SavedViewsState, SharedAdmin, SharedSavedViews,
@@ -22,10 +26,15 @@ use forge_module_system_api::SharedLoginMfa;
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
 use forge_web_axum::RouteCatalog;
 use http::Method;
+use serde_json::json;
 use std::sync::Arc;
 
 /// Inputs required to close [`SystemState`] and Admin SharedAdmin mounts.
 pub struct RouteMountInput {
+    pub app_catalog: forge_module_system::app_catalog::SharedAppCatalog,
+    pub app_policy: forge_module_system::app_catalog::SharedAppAccessPolicy,
+    /// Read-only application / plugin catalog served at `/admin/app-catalog`.
+    pub app_catalog_view: std::sync::Arc<crate::catalog::AppCatalogView>,
     pub auth: SharedAuth,
     pub users: SharedUsers,
     pub sessions: SharedSessions,
@@ -44,8 +53,8 @@ pub struct RouteMountInput {
     pub webauthn: SharedWebAuthn,
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
-    /// Host tenant mode (`FORGE_TENANT_MODE=required`).
-    pub tenant_scoped: bool,
+    /// Host tenant mode (`FORGE_TENANT_MODE=single|multi`).
+    pub tenant_mode: crate::config::TenantMode,
     /// Add the `Secure` attribute to session cookies.
     pub cookie_secure: bool,
     pub trust_forwarded: bool,
@@ -127,6 +136,8 @@ impl MessagePublisher for NoopMessagePublisher {
 
 pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     SystemState {
+        app_catalog: input.app_catalog.clone(),
+        app_policy: input.app_policy.clone(),
         auth: input.auth.clone(),
         users: input.users.clone(),
         sessions: input.sessions.clone(),
@@ -145,17 +156,68 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
         webauthn: input.webauthn.clone(),
         webauthn_creds: input.webauthn_creds.clone(),
         api_keys: input.api_keys.clone(),
-        tenant_scope: Arc::new(TenantScope {
-            required: input.tenant_scoped,
+        tenant_scope: Arc::new(match input.tenant_mode {
+            crate::config::TenantMode::Single => TenantScope::Single,
+            crate::config::TenantMode::Multi => TenantScope::Multi,
         }),
         cookie_secure: input.cookie_secure,
         trust_forwarded: input.trust_forwarded,
     }
 }
 
+fn app_selection_required() -> Response {
+    (StatusCode::FORBIDDEN, axum::Json(json!({ "code": "app_selection_required" })))
+        .into_response()
+}
+
+fn app_scope_denied() -> Response {
+    (StatusCode::FORBIDDEN, axum::Json(json!({ "code": "app_scope_denied" }))).into_response()
+}
+
+/// Resource-prefix → application gate (ADR-030 route scope, resource routes).
+async fn app_scope_layer(
+    State(scope): State<Arc<Vec<(String, String)>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    const GLOBAL: &[&str] = &[
+        "/auth",
+        "/admin/apps",
+        "/admin/session/app",
+        "/admin/session/tenant",
+        "/admin/menus",
+        "/admin/meta",
+        "/admin/access",
+        "/openapi",
+        "/health",
+        "/realtime",
+    ];
+    if GLOBAL
+        .iter()
+        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")))
+    {
+        return next.run(request).await;
+    }
+    let matched = scope
+        .iter()
+        .filter(|(prefix, _)| path == *prefix || path.starts_with(&format!("{prefix}/")))
+        .max_by_key(|(prefix, _)| prefix.len());
+    let Some((_, app_key)) = matched else {
+        return next.run(request).await;
+    };
+    let Some(user) = request.extensions().get::<forge_auth::CurrentUser>().cloned() else {
+        return app_selection_required();
+    };
+    match user.app_key.as_deref() {
+        None => app_selection_required(),
+        Some(bound) if bound == app_key => next.run(request).await,
+        Some(_) => app_scope_denied(),
+    }
+}
+
 /// Merge Module contribution routers with system + Admin CRUD/meta mounts.
-pub fn mount_product_routes(
-    mut public: axum::Router,
+pub fn mount_product_routes(    mut public: axum::Router,
     mut public_catalog: RouteCatalog,
     mut protected: axum::Router,
     mut protected_catalog: RouteCatalog,
@@ -172,13 +234,33 @@ pub fn mount_product_routes(
     protected = protected.merge(prot_sys.router);
     protected_catalog.merge(prot_sys.catalog);
 
+    // Read-only application catalog: platform application scope (ADR-030 §4).
+    let app_catalog_mounted = crate::http::app_catalog::protected_routes(
+        crate::http::app_catalog::AppCatalogHttpState {
+            view: input.app_catalog_view.clone(),
+        },
+    );
+    protected = protected.merge(app_catalog_mounted.router);
+    protected_catalog.merge(app_catalog_mounted.catalog);
+
     let admin: SharedAdmin<PermissionPolicy> = input.admin.clone();
+    let mut app_scope: Vec<(String, String)> = vec![(
+        "/admin/app-catalog".to_string(),
+        forge_module_system::app_catalog::PLATFORM_APP_KEY.to_string(),
+    )];
     let mut crud = axum::Router::new()
         .merge(mount_admin_meta::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
 
     for spec in &input.resources {
         let prefix = spec.admin_route_prefix();
+        if let Ok(Some(app_key)) =
+            forge_module_system::app_catalog::app_key_for_owner(&spec.owner_id, |id| {
+                crate::catalog::describe(id)
+            })
+        {
+            app_scope.push((prefix.clone(), app_key));
+        }
         crud = crud.merge(mount_resource_crud::<PermissionPolicy>(
             prefix,
             spec.id.clone(),
@@ -226,7 +308,7 @@ pub fn mount_product_routes(
         let state = StorageHttpState {
             storage,
             audit: input.audit.clone(),
-            tenant_scoped: input.tenant_scoped,
+            tenant_scoped: input.tenant_mode.enforces_tenant(),
         };
         let public_mounted = forge_module_storage::storage_public_routes(state.clone());
         public = public.merge(public_mounted.router);
@@ -310,7 +392,10 @@ pub fn mount_product_routes(
     MountedRoutes {
         public,
         public_catalog,
-        protected,
+        protected: protected.layer(middleware::from_fn_with_state(
+            Arc::new(app_scope),
+            app_scope_layer,
+        )),
         protected_catalog,
         member,
         member_catalog,

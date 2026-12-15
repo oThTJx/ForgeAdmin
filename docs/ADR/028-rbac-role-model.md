@@ -1,6 +1,7 @@
 # ADR-028: RBAC role model — menu/button authority, role data scope, builtin supers
 
-- Status: Accepted
+- Status: Accepted (D5 superseded 2026-12-14 by
+  [ADR-031](031-foundational-multi-tenancy.md))
 - Date: 2026-12-10
 - Supersedes: the `RoleRecord.permissions` + `{resource}.scope.*` model
 - Related: ADR-002 (authorization dimensions and session invalidation),
@@ -76,6 +77,15 @@ a subtree). The frontend `hasPermission` implements the same rule.
 
 ### D5 — Tenants isolate users and departments; roles and menus are global
 
+**Superseded by [ADR-031](031-foundational-multi-tenancy.md) (2026-12-14):**
+`forge_role_templates` (platform blueprints) + tenant-owned `forge_roles`
+cloned on tenant create; memberships assign tenant role ids only; menu
+definitions stay global; permission codes stay global; platform operator
+authority is `is_platform_admin` (not a shared global role assignment). D1–D4
+(menu_ids as authz source, data_scope attribute, builtin template protection,
+permission patterns) remain in force under the new tables. The text below is
+the historical decision.
+
 `FORGE_TENANT_MODE=required` filters `/admin/users` and `/admin/depts` by the
 caller's `tenant` attribute (filter before pagination, cross-tenant targets answer
 `404`), stamps the tenant on create, and refuses a session without the attribute
@@ -134,6 +144,6 @@ anyone out.
   materialized attributes cover the operational cases without a second table.
 - **Role inheritance / role groups and ABAC/CEL.** Out of scope; the enumeration
   and the fixed order answer "which rows" with one field.
-- **Tenant-scoping roles and menus too.** Rejected for this iteration: it would
-  duplicate every template per tenant; the platform-admin write gate covers the
-  actual risk.
+- **Tenant-scoping roles and menus too.** Rejected for this iteration; later
+  superseded by ADR-031: tenant roles are clones of platform templates; menu
+  definitions stay global; live cross-tenant template binding is forbidden.

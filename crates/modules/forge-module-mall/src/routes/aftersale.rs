@@ -138,9 +138,6 @@ pub(super) async fn decide_refund(
         })
         .await
         .map_err(map)?;
-    if body.approve {
-        distribute_refund(&state, &refund.order_id, refund.amount_cents).await;
-    }
     audit(
         &state.audit,
         &user,
@@ -245,7 +242,6 @@ pub(super) async fn decide_return(
             })
             .await
             .map_err(map)?;
-        distribute_refund(&state, &refund.order_id, refund.amount_cents).await;
         refund_id = Some(refund.id);
     }
     let ret = state

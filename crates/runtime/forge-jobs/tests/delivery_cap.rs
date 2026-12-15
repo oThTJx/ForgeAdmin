@@ -34,7 +34,7 @@ async fn max_deliveries_dead_letters_before_handler() {
         .expect("register");
 
     queue
-        .enqueue(JobEnvelope::new("poison", json!({})))
+        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "poison", json!({})))
         .await
         .expect("enqueue");
 

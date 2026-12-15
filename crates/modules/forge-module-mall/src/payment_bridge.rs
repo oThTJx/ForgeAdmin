@@ -65,23 +65,11 @@ impl PayableResolver for MallPayableResolver {
 
 pub struct MallSettlementSink {
     store: Arc<dyn CommerceStore>,
-    distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
 }
 
 impl MallSettlementSink {
     pub fn new(store: Arc<dyn CommerceStore>) -> Self {
-        Self {
-            store,
-            distribution: None,
-        }
-    }
-
-    pub fn with_distribution(
-        mut self,
-        distribution: Arc<dyn forge_module_distribution_api::MemberDistributionService>,
-    ) -> Self {
-        self.distribution = Some(distribution);
-        self
+        Self { store }
     }
 }
 
@@ -138,27 +126,7 @@ impl PaymentSettlementSink for MallSettlementSink {
                 })
                 .await;
             match result {
-                Ok(view) => {
-                    if let (Some(distribution), Some(tenant)) =
-                        (self.distribution.as_ref(), view.order.tenant_id.as_deref())
-                    {
-                        distribution
-                            .on_paid(
-                                tenant,
-                                &view.order.buyer_id,
-                                "mall",
-                                &view.order.id,
-                                view.order.paid_cents,
-                            )
-                            .await
-                            .map_err(|error| {
-                                PaymentError::Internal(format!(
-                                    "distribution accrual failed: {error}"
-                                ))
-                            })?;
-                    }
-                    Ok(SettlementOutcome::Applied)
-                }
+                Ok(_view) => Ok(SettlementOutcome::Applied),
                 Err(CommerceError::Conflict(_)) => {
                     let latest = self
                         .store
@@ -167,25 +135,6 @@ impl PaymentSettlementSink for MallSettlementSink {
                         .map_err(|error| PaymentError::Internal(error.to_string()))?
                         .ok_or(PaymentError::NotFound)?;
                     if latest.order.status == "paid" {
-                        if let (Some(distribution), Some(tenant)) = (
-                            self.distribution.as_ref(),
-                            latest.order.tenant_id.as_deref(),
-                        ) {
-                            distribution
-                                .on_paid(
-                                    tenant,
-                                    &latest.order.buyer_id,
-                                    "mall",
-                                    &latest.order.id,
-                                    latest.order.paid_cents,
-                                )
-                                .await
-                                .map_err(|error| {
-                                    PaymentError::Internal(format!(
-                                        "distribution accrual failed: {error}"
-                                    ))
-                                })?;
-                        }
                         Ok(SettlementOutcome::AlreadyApplied)
                     } else {
                         Err(PaymentError::Conflict(format!(

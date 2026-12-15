@@ -19,6 +19,11 @@ pub struct MfaPendingTicket {
     pub client_ip: Option<String>,
     pub factors: Vec<String>,
     pub expires_at_unix: u64,
+    /// Session binding chosen at password-ok (ADR-031). Carried through MFA.
+    #[serde(default)]
+    pub binding_kind: Option<String>,
+    #[serde(default)]
+    pub tenant_id: Option<String>,
 }
 
 pub type MfaPendingFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;

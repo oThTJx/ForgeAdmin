@@ -32,10 +32,10 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 |----|------|----------|
 | Auth / RBAC / Scope→SQL / 字段权限 / 审计 | deny-by-default AdminRuntime 写路径 | `cargo test -p forge-auth -p forge-admin-runtime` |
 | Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
-| 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
+| 样本业务 | `forge-module-crm` | Admin registry + schema drift gate |
 | 消息底座 | `forge-module-messaging`（收件箱 / 广播 / Log 通道 / Realtime 推送） | core：`base` + `worker` bundle；`-api` 发布面 |
 | 产品商城 | single/multi merchant commerce（默认 `commerce` bundle） | [`COMMERCE.md`](COMMERCE.md)；`cargo test -p forge-module-mall --features postgres` |
-| 生态证明 | distribution / affiliate（默认 `commerce` bundle；strip matrix 证明可裁剪） | `modules.toml` + strip matrix |
+| 生态证明 | distribution（默认 `commerce` bundle；strip matrix 证明可裁剪） | `modules.toml` + strip matrix |
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
 
@@ -71,7 +71,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 
 | 项 | 状态 | 证据 |
 |----|------|------|
-| 多租户产品路径 | `FORGE_TENANT_MODE=required` host 样板 + orders 隔离 IT（Track B） | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| 多租户产品路径 | `FORGE_TENANT_MODE=required` host 样板 + CRM/mall 隔离 IT（Track B） | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
 | MFA / WebAuthn / API Key 可发现 | status API + Profile；WebAuthn **Stable (scoped)** 登录 MFA（ES256） | [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) · [auth plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
 | Host / system 瘦身 + `*-api` | **Partial** — OpenAPI shards + CRUD harvest + `forge-module-system-api` + recipients→messaging + ADR-024 LOC soft gate; `ai.rs`/`ops.rs` allowlisted; enterprise_auth host extract deferred until B lands on master | [thinning plan](superpowers/plans/2026-12-07-host-system-thinning.md) · [ADR-024](ADR/024-host-thinness-budget.md) |
 | Docs / DX 硬化 | **Track C** 阅读路径 + claims 硬化 | [docs-dx plan](superpowers/plans/2026-12-07-docs-dx-hardening.md) |

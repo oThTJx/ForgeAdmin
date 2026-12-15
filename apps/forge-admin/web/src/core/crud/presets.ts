@@ -43,10 +43,3 @@ export const OPPORTUNITY_SELECT_EDITOR: FieldEditor = {
   allowClear: true,
 };
 
-export const ORDER_SELECT_EDITOR: FieldEditor = {
-  type: "asyncSelect",
-  endpoint: "/admin/orders",
-  labelField: "title",
-  valueField: "id",
-  allowClear: true,
-};

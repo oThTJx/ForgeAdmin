@@ -2,8 +2,10 @@
 
 use forge_admin_runtime::{append_audit, AuditSink, MemoryAuditLog};
 use forge_auth::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
+use forge_kernel::core::SINGLE_TENANT_ID;
 use forge_module_system::{
-    reject_protected_attrs, MemoryCatalog, RoleRecord, UserProfileExtra,
+    active_membership, reject_protected_attrs, MembershipStore, MemoryCatalog, RoleRecord,
+    RoleStore,
 };
 use std::sync::Arc;
 
@@ -14,6 +16,7 @@ async fn role_delete_strips_holders_and_audits() {
     catalog
         .save_role(RoleRecord {
             id: "r1".into(),
+            tenant_id: SINGLE_TENANT_ID.into(),
             name: "ops".into(),
             menu_ids: Vec::new(),
             remark: None,
@@ -33,41 +36,45 @@ async fn role_delete_strips_holders_and_audits() {
             attrs: Default::default(),
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();
     catalog
-        .set_user_extra(
-            "u1".into(),
-            UserProfileExtra {
-                role_ids: vec!["r1".into()],
-                dept_id: None,
-            },
-        )
+        .save_membership(active_membership(
+            "u1",
+            SINGLE_TENANT_ID,
+            vec!["r1".into()],
+            None,
+        ))
         .await
         .unwrap();
 
     // Simulate delete_role holder strip (same logic as route).
     let id = "r1";
-    for u in users.list().await.unwrap() {
-        let mut extra = catalog.get_user_extra(u.id.clone()).await.unwrap();
-        if !extra.role_ids.iter().any(|r| r == id) {
-            continue;
-        }
-        extra.role_ids.retain(|r| r != id);
-        let mut account = u;
-        account.permissions = catalog
-            .permissions_for_roles(extra.role_ids.clone())
-            .await
-            .unwrap();
-        account.perm_version = account.perm_version.saturating_add(1);
-        users.save(account.clone()).await.unwrap();
-        catalog
-            .set_user_extra(account.id.clone(), extra)
-            .await
-            .unwrap();
-    }
-    catalog.delete_role(id.into()).await.unwrap();
+    let mut membership = catalog
+        .get_membership("u1".into(), SINGLE_TENANT_ID.into())
+        .await
+        .unwrap()
+        .expect("membership");
+    membership.role_ids.retain(|r| r != id);
+    assert!(membership.role_ids.is_empty());
+    let mut account = users.find_by_id("u1").await.unwrap().unwrap();
+    account.permissions = catalog
+        .permissions_for_roles(SINGLE_TENANT_ID.into(), membership.role_ids.clone())
+        .await
+        .unwrap();
+    account.perm_version = account.perm_version.saturating_add(1);
+    users.save(account.clone()).await.unwrap();
+    catalog
+        .save_membership(membership.clone())
+        .await
+        .unwrap();
+    catalog
+        .delete_role(SINGLE_TENANT_ID.into(), id.into())
+        .await
+        .unwrap();
 
     let audit = MemoryAuditLog::shared();
     append_audit(
@@ -82,8 +89,12 @@ async fn role_delete_strips_holders_and_audits() {
     .await
     .unwrap();
 
-    let extra = catalog.get_user_extra("u1".into()).await.unwrap();
-    assert!(extra.role_ids.is_empty());
+    let stored = catalog
+        .get_membership("u1".into(), SINGLE_TENANT_ID.into())
+        .await
+        .unwrap()
+        .expect("membership");
+    assert!(stored.role_ids.is_empty());
     let alice = users.find_by_id("u1").await.unwrap().unwrap();
     assert!(alice.permissions.is_empty());
     assert_eq!(alice.perm_version, 2);
@@ -98,5 +109,3 @@ fn protected_user_attrs_denied() {
     assert!(reject_protected_attrs(["tenant"]).is_err());
     assert!(reject_protected_attrs(["perm_version"]).is_err());
 }
-
-use forge_module_system::*;

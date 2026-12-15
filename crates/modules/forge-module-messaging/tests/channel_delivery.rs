@@ -83,7 +83,7 @@ async fn resolves_email_and_records_address() {
     assert_eq!(rows[0].status, "sent");
     assert!(rows[0].title.is_some() && rows[0].body.is_some());
 
-    let stats = campaigns.delivery_stats(None).await.unwrap();
+    let stats = campaigns.delivery_stats(None, None).await.unwrap();
     assert_eq!((stats.total, stats.sent, stats.failed), (1, 1, 0));
     let campaign_id = rows[0].campaign_id.clone().unwrap();
     let per = campaigns.delivery_stats_for(&[campaign_id]).await.unwrap();

@@ -117,7 +117,9 @@ impl StorageState {
             .active()
             .map_err(|error| UploadReservationError::Internal(error.to_string()))?;
         let intent_id = Uuid::new_v4().to_string();
-        let key = ObjectKey::generate("uploads", &extension);
+        // ADR-031 §8: object keys are tenant-prefixed so a leaked key cannot
+        // address another tenant's object even with a stale signed URL.
+        let key = ObjectKey::generate(&format!("tenant/{tenant}/uploads"), &extension);
         let object_key = key.as_str().to_string();
         let expires_at_unix = forge_auth::unix_now().saturating_add(policy.upload_intent_ttl_secs);
         let policy_digest = policy

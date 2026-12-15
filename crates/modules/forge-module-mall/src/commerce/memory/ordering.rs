@@ -570,6 +570,39 @@ impl OrderingStore for MemoryCommerceStore {
                 None,
             );
         }
+        {
+            let view = state
+                .orders
+                .get(&paid.order_id)
+                .cloned()
+                .ok_or(CommerceError::NotFound)?;
+            let tenant = crate::outbox::tenant_scope(view.order.tenant_id.as_deref())?;
+            let lines = view
+                .items
+                .iter()
+                .map(|item| forge_module_mall_api::OrderLineV1 {
+                    product_id: item.product_id.clone(),
+                    sku_id: item.sku_id.clone(),
+                    quantity: item.quantity as i64,
+                    line_paid_cents: item.total_cents,
+                })
+                .collect();
+            let payload = forge_module_mall_api::OrderSettledV1::new(
+                view.order.id.clone(),
+                view.order.buyer_id.clone(),
+                paid.amount_cents,
+                view.order.currency.clone(),
+                lines,
+            );
+            let event = forge_contracts::events::EventEnvelope::new(
+                tenant,
+                forge_module_mall_api::EVENT_ORDER_SETTLED_V1,
+                serde_json::to_value(payload)
+                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+            )
+            .version(1);
+            state.outbox.push(event);
+        }
         let sold: Vec<(String, i64)> = state.orders[&paid.order_id]
             .items
             .iter()

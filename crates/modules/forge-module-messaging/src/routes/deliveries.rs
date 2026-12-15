@@ -29,7 +29,10 @@ pub(super) async fn list_deliveries(
     }
     let stats = if filter.tenant_id.is_none() || filter.campaign_id.is_some() {
         store
-            .delivery_stats(filter.campaign_id.as_deref())
+            .delivery_stats(
+                actor_tenant(&user).as_deref(),
+                filter.campaign_id.as_deref(),
+            )
             .await
             .map_err(WebError::Internal)?
     } else {

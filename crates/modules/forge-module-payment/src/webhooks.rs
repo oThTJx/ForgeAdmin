@@ -3,6 +3,7 @@ use crate::rate_limit::{PaymentRateLimiter, PaymentRateLimits};
 use crate::service::{PaymentClock, PaymentIdGenerator};
 use crate::store::{AttemptTransition, CreateNotificationResult, PaymentStore};
 use crate::PaymentRuntime;
+use forge_contracts::capability::TenantScope;
 use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
@@ -84,7 +85,43 @@ impl PaymentWebhookService {
         }
     }
 
+    /// Resolve the tenant that owns a public binding before touching tenant
+    /// tables. Binding snapshots are in-memory, so this lookup itself is safe
+    /// on the unauthenticated webhook boundary.
+    async fn webhook_tenant(
+        &self,
+        provider: &str,
+        binding_public_id: &str,
+    ) -> Result<forge_kernel::core::TenantContext, PaymentError> {
+        let provider = ProviderKey::parse(provider)
+            .map_err(|error| PaymentError::InvalidRequest(error.to_string()))?;
+        let (_, binding_runtime) = self
+            .runtime
+            .binding_by_public_id(binding_public_id)
+            .await
+            .ok_or(PaymentError::NotFound)?;
+        if binding_runtime.context.provider != provider {
+            return Err(PaymentError::ProviderRejected(
+                "provider does not match binding".into(),
+            ));
+        }
+        forge_kernel::core::TenantId::new(binding_runtime.binding.tenant_id.clone())
+            .map(forge_kernel::core::TenantContext::Tenant)
+            .map_err(|error| PaymentError::Internal(format!("binding tenant: {error}")))
+    }
+
     pub async fn handle(
+        &self,
+        provider: &str,
+        binding_public_id: &str,
+        raw: RawNotification,
+    ) -> Result<(), PaymentError> {
+        let context = self.webhook_tenant(provider, binding_public_id).await?;
+        forge_kernel::core::with_tenant(context, self.handle_bound(provider, binding_public_id, raw))
+            .await
+    }
+
+    async fn handle_bound(
         &self,
         provider: &str,
         binding_public_id: &str,
@@ -349,6 +386,8 @@ impl PaymentWebhookService {
             }
         };
         let event = EventEnvelope::new(
+            TenantScope::from_raw(Some(binding.tenant_id.as_str()))
+                .map_err(PaymentError::Internal)?,
             "payment.settled",
             json!({
                 "tenant_id": &binding.tenant_id,
@@ -384,6 +423,20 @@ impl PaymentWebhookService {
     }
 
     pub async fn handle_refund(
+        &self,
+        provider: &str,
+        binding_public_id: &str,
+        raw: RawNotification,
+    ) -> Result<(), PaymentError> {
+        let context = self.webhook_tenant(provider, binding_public_id).await?;
+        forge_kernel::core::with_tenant(
+            context,
+            self.handle_refund_bound(provider, binding_public_id, raw),
+        )
+        .await
+    }
+
+    async fn handle_refund_bound(
         &self,
         provider: &str,
         binding_public_id: &str,

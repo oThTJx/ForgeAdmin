@@ -1,4 +1,5 @@
 use super::*;
+use crate::hub::RealtimeKey;
 
 impl MessagingService {
     pub(super) async fn enqueue_fanout(
@@ -24,7 +25,9 @@ impl MessagingService {
             .await?
             .ok_or_else(|| format!("campaign {campaign_id} missing"))?;
         let cursor = camp.fanout_cursor.clone().unwrap_or_default();
+        let tenant = job_tenant(&camp.tenant_id).map_err(|error| error.to_string())?;
         let mut envelope = JobEnvelope::new(
+            tenant,
             crate::jobs::JOB_FANOUT,
             json!({ "campaign_id": campaign_id }),
         );
@@ -136,6 +139,7 @@ impl MessagingService {
                         policy
                             .policy_check(
                                 Channel::InApp,
+                                camp.tenant_id.as_str(),
                                 camp_kind,
                                 user_id,
                                 "",
@@ -153,6 +157,7 @@ impl MessagingService {
                 if !skip_in_app {
                     let row = InboxRecord {
                         id: deterministic_inbox_id(camp_kind, campaign_id, user_id),
+                        tenant_id: camp.tenant_id.clone(),
                         user_id: user_id.clone(),
                         recipient_kind: camp.recipient_kind.clone(),
                         title: camp.title.clone(),
@@ -174,7 +179,10 @@ impl MessagingService {
                     note_id = Some(row.id.clone());
                     if let Some(seq) = inserted_seq {
                         self.hub.publish_notification(
-                            user_id,
+                            &RealtimeKey::new(
+                                user_id,
+                                forge_auth::TenantBinding::tenant(camp.tenant_id.clone()),
+                            ),
                             json!({
                                 "id": row.id,
                                 "title": row.title,
@@ -189,7 +197,9 @@ impl MessagingService {
             }
 
             for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
-                let address = self.resolve_address(ch, camp_kind, user_id).await?;
+                let address = self
+                    .resolve_address(ch, &camp.tenant_id, camp_kind, user_id)
+                    .await?;
                 let channel = ch.as_str();
                 let delivery_id =
                     deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
@@ -197,7 +207,7 @@ impl MessagingService {
                 let unsubscribe_url = if intent.is_marketing() {
                     self.policy
                         .as_ref()
-                        .and_then(|p| p.signer.as_ref().map(|s| s.unsubscribe_url(user_id, ch)))
+                        .and_then(|p| p.signer.as_ref().map(|s| s.unsubscribe_url(&camp.tenant_id, user_id, ch)))
                 } else {
                     None
                 };
@@ -226,7 +236,7 @@ impl MessagingService {
                         ApiError::Invalid("SMS campaign missing sms_template_key".into())
                     })?;
                     let locale = MessageLocale::parse(&camp.locale).unwrap_or_default();
-                    let template = self.load_sms_template(key, locale).await?;
+                    let template = self.load_sms_template(key, locale, &camp.tenant_id).await?;
                     let mapping = require_sms_mapping(&template, intent)?;
                     let sms_params: BTreeMap<String, String> = camp
                         .sms_params_json
@@ -274,6 +284,7 @@ impl MessagingService {
                     .campaigns
                     .insert_delivery_if_absent(DeliveryRecord {
                         id: delivery_id.clone(),
+                        tenant_id: camp.tenant_id.clone(),
                         campaign_id: Some(campaign_id.to_string()),
                         notification_id: note_id.clone(),
                         user_id: user_id.clone(),
@@ -300,6 +311,7 @@ impl MessagingService {
                 }
                 if let Some(queue) = &self.queue {
                     let mut envelope = JobEnvelope::new(
+                        job_tenant(&camp.tenant_id)?,
                         "messaging.deliver",
                         json!({
                             "delivery_id": delivery_id,

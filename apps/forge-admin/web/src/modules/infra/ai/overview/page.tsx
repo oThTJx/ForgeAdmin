@@ -405,7 +405,7 @@ export default function OverviewPage() {
                             <strong>{row.route}</strong>
                             <small>
                               {row.operation}
-                              {tenantUi.mode === "required" && row.tenant_id
+                              {tenantUi.mode === "multi" && row.tenant_id
                                 ? ` · ${row.tenant_id}`
                                 : ""}
                             </small>

@@ -79,6 +79,7 @@ fn mapping(opt_out: Option<SmsOptOut>) -> SmsTemplateMapping {
 
 fn sms_template(key: &str, map: Option<SmsTemplateMapping>) -> MessageTemplate {
     MessageTemplate {
+        tenant_id: "default".into(),
         id: format!("tpl-{key}"),
         template_key: key.into(),
         channel: Channel::Sms,

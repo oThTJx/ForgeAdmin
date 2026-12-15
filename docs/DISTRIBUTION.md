@@ -49,10 +49,19 @@ Member (Bearer `MemberPrincipal`):
 - `GET /member/distribution/commissions`, `/ledger`
 - `GET|POST /member/distribution/withdrawals`
 
-Mall integration:
+Mall integration (transactional outbox + jobs, no synchronous call):
 
-- paid order → `on_paid(tenant, buyer, "mall", order_id, paid_cents)`
-- approved refund → `on_refund(tenant, "mall", order_id, refund_amount)`
+- paid order → mall stages `commerce.order.settled` v1; host enqueues
+  `distribution.accrue_order`; the job calls
+  `on_paid(tenant, buyer, "mall", order_id, paid_cents)`.
+- approved refund → mall stages `commerce.order.refunded` v1; host enqueues
+  `distribution.reverse_order`; the job calls
+  `on_refund(tenant, "mall", order_id, refund_amount)`.
+- The tenant comes from the job envelope, never from the payload. Mall no longer
+  compiles against or calls distribution; settlement succeeds even when the
+  accrual job fails.
+- The outbox relay only runs in a process with workers; a deployment without a
+  worker does not accrue commissions.
 
 ## Tables
 

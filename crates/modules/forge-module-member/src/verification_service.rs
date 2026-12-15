@@ -140,6 +140,7 @@ impl VerificationService {
             .map_err(service_error)?;
         let request = VerificationRequest {
             channel,
+            tenant_id: tenant_id.clone(),
             challenge_key: key.clone(),
             destination: destination.normalized().to_string(),
             code,

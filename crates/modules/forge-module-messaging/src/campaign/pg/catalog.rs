@@ -5,11 +5,11 @@ impl CampaignCatalogStore for PgCampaignStore {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO messaging_campaigns
-                       (id, title, body, level, link, audience_kind, audience_json,
+                       (id, tenant_id, title, body, level, link, audience_kind, audience_json,
                         channels_json, status, created_by, created_at, sent_at, recipient_kind,
                         idempotency_key, category, locale, fanout_cursor, snapshot_frozen,
                         fanout_attempts, fanout_updated_at, sms_template_key, sms_params_json)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
                      ON CONFLICT (id) DO UPDATE SET
                        title = EXCLUDED.title,
                        body = EXCLUDED.body,
@@ -32,6 +32,7 @@ impl CampaignCatalogStore for PgCampaignStore {
                        idempotency_key = COALESCE(EXCLUDED.idempotency_key, messaging_campaigns.idempotency_key)",
                 )
                 .bind(&row.id)
+                .bind(&row.tenant_id)
                 .bind(&row.title)
                 .bind(&row.body)
                 .bind(&row.level)
@@ -102,7 +103,7 @@ impl CampaignCatalogStore for PgCampaignStore {
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
                             OR body ILIKE $2 ESCAPE '\\')
-                       AND ($3::text IS NULL OR audience_json->>'_tenant' = $3)",
+                       AND ($3::text IS NULL OR tenant_id = $3)",
                 )
                 .bind(&filter.status)
                 .bind(&pattern)
@@ -116,7 +117,7 @@ impl CampaignCatalogStore for PgCampaignStore {
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
                             OR body ILIKE $2 ESCAPE '\\')
-                       AND ($3::text IS NULL OR audience_json->>'_tenant' = $3)
+                       AND ($3::text IS NULL OR tenant_id = $3)
                      ORDER BY created_at DESC
                      LIMIT $4 OFFSET $5"
                 );

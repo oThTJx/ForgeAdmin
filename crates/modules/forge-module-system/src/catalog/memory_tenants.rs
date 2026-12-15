@@ -28,4 +28,80 @@ impl TenantStore for MemoryCatalog {
             Ok(())
         })
     }
+    fn provision_tenant(
+        &self,
+        tenant: TenantRecord,
+        bootstrap_user: Option<String>,
+    ) -> CatalogFuture<'_, ProvisionedTenant> {
+        Box::pin(async move {
+            // One lock: the tenant row, its cloned roles, the root department and
+            // the bootstrap membership land together or not at all.
+            let mut g = self.inner.lock().expect("poison");
+            let tenant_id = tenant.id.clone();
+            let now = now_unix_secs();
+            g.tenants.insert(tenant_id.clone(), tenant.clone());
+
+            let mut templates: Vec<RoleTemplateRecord> =
+                g.role_templates.values().cloned().collect();
+            templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
+            let mut roles = Vec::new();
+            for template in &templates {
+                let role = template.clone_into_role(&tenant_id, now);
+                g.roles.insert(role.id.clone(), role.clone());
+                roles.push(role);
+            }
+
+            let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
+                "root".to_string()
+            } else {
+                format!("root-{tenant_id}")
+            };
+            g.depts.entry(root_dept_id.clone()).or_insert(DeptRecord {
+                id: root_dept_id.clone(),
+                parent_id: None,
+                name: "Root".into(),
+                sort: 0,
+                status: "active".into(),
+                tenant_id: Some(tenant_id.clone()),
+            });
+
+            let bootstrap_membership = bootstrap_user.map(|user_id| {
+                let role_ids: Vec<String> = roles
+                    .iter()
+                    .filter(|role| role.builtin)
+                    .map(|role| role.id.clone())
+                    .collect();
+                let role_ids = if role_ids.is_empty() {
+                    roles.iter().map(|role| role.id.clone()).collect()
+                } else {
+                    role_ids
+                };
+                let permissions = crate::role_model::permissions_from_roles(
+                    &roles,
+                    &g.menus.values().cloned().collect::<Vec<_>>(),
+                );
+                let row = UserTenantMembership {
+                    user_id,
+                    tenant_id: tenant_id.clone(),
+                    role_ids,
+                    dept_id: Some(root_dept_id.clone()),
+                    permissions,
+                    status: MembershipStatus::Active,
+                    created_at_unix_ms: (now as i64).saturating_mul(1000),
+                };
+                g.memberships.insert(
+                    (row.user_id.clone(), row.tenant_id.clone()),
+                    row.clone(),
+                );
+                row
+            });
+
+            Ok(ProvisionedTenant {
+                tenant,
+                roles,
+                root_dept_id,
+                bootstrap_membership,
+            })
+        })
+    }
 }

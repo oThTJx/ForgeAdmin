@@ -9,6 +9,7 @@ import { AuthProvider } from "@/runtime/auth/auth-provider";
 import { BeforeLeaveEffect } from "@/app/before-leave";
 import { DocumentTitleEffect } from "@/app/document-title";
 import { LoginPage } from "@/app/routes/login";
+import SelectAppPage from "@/app/routes/select-app";
 import { AdminLayout } from "@/layout/AdminLayout";
 import { QuerySessionScope } from "@/layout/QuerySessionScope";
 import { AppErrorBoundary } from "@/ui/AppErrorBoundary";
@@ -53,6 +54,7 @@ const router = createBrowserRouter([
     children: [
       // Guest login: no RequireAuth, so no /auth/me probe / 401 noise.
       { path: "/login", element: <LoginPage /> },
+      { path: "/select-app", element: <SelectAppPage /> },
       {
         path: "/*",
         element: (

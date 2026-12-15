@@ -13,6 +13,15 @@ impl PgInvocationSink {
 
 impl InvocationSink for PgInvocationSink {
     fn start(&self, start: InvocationStart) -> Result<(), AiError> {
+        // The trusted execution context is the authority: a tenant request must
+        // not record an invocation for another (or no) tenant.
+        if let Some(active) = forge_kernel::core::current_tenant_id() {
+            if start.tenant_id.as_deref() != Some(active.as_str()) {
+                return Err(AiError::invalid_request(
+                    "ai invocation tenant does not match the request context",
+                ));
+            }
+        }
         let prompt = serde_json::to_value(&start.prompt_snapshot)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
         let pool = self.db.pool().clone();
@@ -45,10 +54,14 @@ impl InvocationSink for PgInvocationSink {
         let fut = async move {
             sqlx::query(
                 r#"INSERT INTO forge_ai_attempt
-                   (invocation_id, attempt_index, deployment_id, credential_id,
+                   (invocation_id, tenant_id, attempt_index, deployment_id, credential_id,
                     admission_scope, admission_decision, rate_delayed_ms, status,
                     error_code, latency_ms, outcome_unknown)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
+                   VALUES (
+                    $1,
+                    (SELECT tenant_id FROM forge_ai_invocation WHERE invocation_id=$1),
+                    $2,$3,$4,$5,$6,$7,$8,$9,$10,$11
+                   )"#,
             )
             .bind(&attempt.invocation_id)
             .bind(attempt.attempt_index as i32)
@@ -160,10 +173,14 @@ impl PgInvocationSink {
         for attempt in attempts {
             sqlx::query(
                 r#"INSERT INTO forge_ai_attempt
-                   (invocation_id, attempt_index, deployment_id, credential_id,
+                   (invocation_id, tenant_id, attempt_index, deployment_id, credential_id,
                     admission_scope, admission_decision, rate_delayed_ms, status,
                     error_code, latency_ms, outcome_unknown)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
+                   VALUES (
+                    $1,
+                    (SELECT tenant_id FROM forge_ai_invocation WHERE invocation_id=$1),
+                    $2,$3,$4,$5,$6,$7,$8,$9,$10,$11
+                   )"#,
             )
             .bind(&attempt.invocation_id)
             .bind(attempt.attempt_index as i32)

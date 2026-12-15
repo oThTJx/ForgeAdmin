@@ -4,16 +4,15 @@ use forge_admin_runtime::{
 };
 use forge_analytics::MetricContribution;
 use forge_contracts::capability::CapabilityContribution;
+use forge_contracts::settings::SettingsKeyContribution;
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{Module, ModuleResult};
-use forge_module_distribution_api::DistributionHook;
 use forge_run::RunKindContribution;
 use forge_web_axum::{
     normalize_route_path, MemberRouterContribution, PublicRouterContribution, RouteCatalog,
     RouterContribution,
 };
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 /// The fixed set of Module contribution families.
 #[derive(Default)]
@@ -31,8 +30,9 @@ pub struct ModuleContributions {
     pub run_kinds: RunKindContribution,
     pub metrics: MetricContribution,
     pub ui_slots: UiSlotContribution,
+    /// Typed settings keys (ADR-031 §6); owned by `forge.module.settings`.
+    pub settings: SettingsKeyContribution,
     pub capabilities: Vec<CapabilityContribution>,
-    pub distribution_hooks: Vec<Arc<dyn DistributionHook>>,
 }
 
 impl ModuleContributions {
@@ -65,8 +65,8 @@ impl ModuleContributions {
         self.run_kinds.merge(other.run_kinds);
         self.metrics.merge(other.metrics);
         self.ui_slots.merge(other.ui_slots);
+        merge_settings(&mut self.settings, other.settings)?;
         merge_capabilities(&mut self.capabilities, other.capabilities)?;
-        self.distribution_hooks.extend(other.distribution_hooks);
         Ok(())
     }
 
@@ -87,6 +87,13 @@ impl ModuleContributions {
                 .map(|resource| resource.id.clone()),
         )?;
         ensure_unique(
+            "settings key",
+            self.settings.keys.iter().map(|key| key.key.clone()),
+        )?;
+        self.settings
+            .validate()
+            .map_err(forge_kernel::module::ModuleError::Message)?;
+        ensure_unique(
             "capability",
             self.capabilities.iter().flat_map(|batch| {
                 batch
@@ -94,12 +101,6 @@ impl ModuleContributions {
                     .iter()
                     .map(|entry| entry.binding.descriptor().id.clone())
             }),
-        )?;
-        ensure_unique(
-            "distribution hook",
-            self.distribution_hooks
-                .iter()
-                .map(|hook| hook.code().to_string()),
         )?;
         reject_intra_catalog_collisions("public", &self.public_routes.catalog)?;
         reject_intra_catalog_collisions("protected", &self.protected_routes.catalog)?;
@@ -245,6 +246,22 @@ fn merge_jobs(
             .iter()
             .chain(source.entries.iter())
             .map(|entry| entry.definition.name.clone()),
+    )?;
+    target.merge(source);
+    Ok(())
+}
+
+fn merge_settings(
+    target: &mut SettingsKeyContribution,
+    source: SettingsKeyContribution,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "settings key",
+        target
+            .keys
+            .iter()
+            .chain(source.keys.iter())
+            .map(|key| key.key.clone()),
     )?;
     target.merge(source);
     Ok(())

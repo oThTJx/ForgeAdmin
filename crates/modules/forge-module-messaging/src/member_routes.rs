@@ -44,7 +44,7 @@ fn unix_now() -> u64 {
 }
 
 fn recipient(principal: &MemberPrincipal) -> Recipient {
-    Recipient::member(&principal.member_id)
+    Recipient::member_in(&principal.tenant_id, &principal.member_id)
 }
 
 fn category_visible(test_only: bool, category: &str) -> bool {

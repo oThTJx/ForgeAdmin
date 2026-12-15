@@ -8,13 +8,14 @@ fn event_relay_batch_zero_rejected() {
     assert!(err.contains("> 0"), "{err}");
 }
 
-#[cfg(feature = "orders")]
 mod live {
     use forge_admin_runtime::{
-        AdminPrincipal, AdminRuntime, AdminUnitOfWork, ColumnType, PermissionPolicy, Record,
-        RecordId, RecordingOutbox, TableResourceProvider,
+        AdminActionSpec, AdminFieldSpec, AdminPrincipal, AdminResourceSpec, AdminRuntime,
+        AdminUnitOfWork, PermissionPolicy, Record, RecordId, RecordingOutbox,
+        TableResourceProvider,
     };
     use forge_admin_server::database::migrations;
+    use forge_contracts::capability::TenantScope;
     use forge_data::{Executor, Statement, Transaction, Value};
     use forge_data_postgres::PgDatabase;
     use forge_events::{
@@ -33,41 +34,47 @@ mod live {
     fn admin() -> AdminPrincipal {
         AdminPrincipal::new(
             "admin",
-            [
-                "orders.access",
-                "orders.create",
-                "orders.update",
-                "orders.delete",
-            ],
+            ["demo.access", "demo.create", "demo.update", "demo.delete"],
         )
         .with_entry("admin")
         .with_attrs(AttrMap::new().set("data_scope", "all"))
     }
 
+    fn demo_resource() -> AdminResourceSpec {
+        AdminResourceSpec::new("demo", "demo.access")
+            .owner("forge.host")
+            .entries(["admin"])
+            .action(AdminActionSpec::record("create").permission("demo.create"))
+            .action(AdminActionSpec::record("update").permission("demo.update"))
+            .action(AdminActionSpec::record("delete").permission("demo.delete"))
+            .field(AdminFieldSpec::text("id").required().read_only())
+            .field(AdminFieldSpec::text("title").required())
+    }
+
     #[tokio::test]
-    async fn outbox_failure_rolls_back_order_or_skip() {
+    async fn outbox_failure_rolls_back_create_or_skip() {
         let Some(url) = database_url() else {
             eprintln!("FORGE_DATABASE_URL unset -- explicit Postgres skip");
             return;
         };
         let db = PgDatabase::connect(&url).await.expect("connect");
         migrations::run(&db).await.expect("migrate");
+        db.execute(Statement::new(
+            "CREATE TABLE IF NOT EXISTS demo_tx_evt (
+                id text PRIMARY KEY,
+                title text NOT NULL
+            )",
+            vec![],
+        ))
+        .await
+        .expect("create demo table");
 
-        let provider = Arc::new(
-            TableResourceProvider::new(
-                Arc::new(db.clone()),
-                "orders",
-                "id",
-                [
-                    "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
-                ],
-            )
-            .with_column_types([
-                ("qty", ColumnType::Int),
-                ("deleted", ColumnType::Bool),
-                ("version", ColumnType::Int),
-            ]),
-        );
+        let provider = Arc::new(TableResourceProvider::new(
+            Arc::new(db.clone()),
+            "demo_tx_evt",
+            "id",
+            ["id", "title"],
+        ));
         let outbox = RecordingOutbox::shared();
         outbox.fail_next_append_in();
         let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
@@ -76,7 +83,7 @@ mod live {
             .with_outbox(outbox)
             .expect("factory");
         runtime
-            .register(forge_module_orders::resource_definition(), provider)
+            .register(demo_resource(), provider)
             .expect("register");
 
         let id = format!(
@@ -89,18 +96,12 @@ mod live {
         let err = runtime
             .create(
                 &admin(),
-                "orders",
+                "demo",
                 Record {
                     id: RecordId::new(&id),
                     data: json!({
                         "id": id,
                         "title": "rollback-me",
-                        "qty": 1,
-                        "owner_id": "admin",
-                        "site": "east",
-                        "dept_id": "root",
-                        "deleted": false,
-                        "version": 1
                     }),
                 },
             )
@@ -110,12 +111,12 @@ mod live {
 
         let row = db
             .fetch_one(Statement::new(
-                "SELECT id FROM orders WHERE id = $1",
+                "SELECT id FROM demo_tx_evt WHERE id = $1",
                 vec![Value::String(id)],
             ))
             .await
             .expect("select");
-        assert!(row.is_none(), "order must be absent after outbox failure");
+        assert!(row.is_none(), "row must be absent after outbox failure");
     }
 
     #[tokio::test]
@@ -132,7 +133,7 @@ mod live {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let event = EventEnvelope::new("orders.created", json!({"ok": true}))
+        let event = EventEnvelope::new(TenantScope::Global, "demo.created", json!({"ok": true}))
             .with_id(format!("host-relay-{nanos}"));
 
         let mut tx = db.begin().await.expect("begin");
@@ -148,7 +149,7 @@ mod live {
             }
         }
         let mut dispatcher = EventDispatcher::new();
-        dispatcher.subscribe("orders.created", Arc::new(OkHandler));
+        dispatcher.subscribe("demo.created", Arc::new(OkHandler));
         let relay = OutboxRelay::new(store.clone(), dispatcher);
         let report = relay.publish_batch(20).await.expect("relay");
         assert!(report.published + report.already_published >= 1);

@@ -162,10 +162,15 @@ const common = {
     mfaRecoveryCode: "Recovery code",
     mfaWebAuthnUnsupported:
       "This browser does not support WebAuthn. Use an authenticator code if available.",
+    selectTenantTitle: "Select a tenant",
+    selectTenantSubtitle: "Your account belongs to more than one tenant",
+    selectTenantContinue: "Continue",
+    selectTenantBack: "Back",
   },
   layout: {
     tenantContext: "Tenant context",
     allTenants: "All tenants",
+    tenantSwitchFailed: "Could not switch tenant",
     profile: "Profile",
     language: "Language",
     notifications: "Notifications",

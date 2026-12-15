@@ -17,7 +17,12 @@ export type {
 export type { MenuItem, NavNode } from "@/core/menu/runtime";
 
 /** Host `FORGE_TENANT_MODE` as projected on `/auth/me`. */
-export type TenantMode = "off" | "required";
+export type TenantMode = "single" | "multi";
+
+/** Session tenant authority projected on `/auth/me` (ADR-031). */
+export type TenantBinding =
+  | { kind: "tenant"; tenant_id: string }
+  | { kind: "global" };
 
 /** `GET /auth/me` plus session-derived fields. */
 export type Identity = {
@@ -29,6 +34,17 @@ export type Identity = {
   attrs?: Record<string, string>;
   /** Deployment tenancy flag from the host (not a user attribute). */
   tenant_mode?: TenantMode;
+  /** Platform operator flag (not inferred from `*` alone once seeds land). */
+  is_platform_admin?: boolean;
+  /** Bound tenant for this session. */
+  tenant_binding?: TenantBinding;
+  tenant_name?: string | null;
+  app_key?: string | null;
+  memberships?: Array<{
+    tenant_id: string;
+    tenant_name?: string;
+    status?: string;
+  }>;
   allowed_entries?: string[];
   locale?: string;
   role_ids?: string[];
@@ -45,6 +61,22 @@ export type LoginVars = {
   entry?: string;
   captcha_id?: string;
   captcha_code?: string;
+  /** Explicit tenant after picker, or platform operator override. */
+  tenant_id?: string;
+  /** Platform operators may request Global binding. */
+  global?: boolean;
+};
+
+export type LoginTenantOption = {
+  id: string;
+  name: string;
+};
+
+export type LoginAppOption = {
+  app_key: string;
+  title: string;
+  icon?: string | null;
+  home_path: string;
 };
 
 export type LoginResponse = {
@@ -53,6 +85,12 @@ export type LoginResponse = {
   mfa_required?: boolean;
   pending_token?: string;
   factors?: string[];
+  tenant_selection_required?: boolean;
+  tenants?: LoginTenantOption[];
+  tenant_binding?: { kind: string; tenant_id?: string | null };
+  app_key?: string | null;
+  applications?: LoginAppOption[];
+  app_selection_required?: boolean;
 };
 
 export type MfaChallengeVars = {

@@ -6,6 +6,7 @@ import type { AdminApiClient } from "@/core/http/client";
 import type {
   CaptchaChallenge,
   Identity,
+  LoginAppOption,
   LoginResponse,
   LoginVars,
   MfaChallengeVars,
@@ -44,6 +45,17 @@ export function createAuthApi(client: AuthHttpClient) {
   }
 
   return {
+    apps: () =>
+      client.get<{
+        data: LoginAppOption[];
+        app_key?: string | null;
+        app_selection_required?: boolean;
+      }>("/admin/apps"),
+    bindApp: (app_key: string) =>
+      client.post<{ ok: boolean; app_key: string; home_path?: string | null }>(
+        "/admin/session/app",
+        { app_key },
+      ),
     loginConfig: () => client.get<{ captcha_required: boolean }>("/auth/login-config"),
     captcha: () => client.get<CaptchaChallenge>("/auth/captcha"),
     async login(vars: LoginVars) {
@@ -53,8 +65,10 @@ export function createAuthApi(client: AuthHttpClient) {
         entry: vars.entry || undefined,
         captcha_id: vars.captcha_id,
         captcha_code: vars.captcha_code,
+        tenant_id: vars.tenant_id,
+        global: vars.global ?? false,
       });
-      if (res.mfa_required) {
+      if (res.mfa_required || res.tenant_selection_required) {
         return res;
       }
       if (vars.entry) {

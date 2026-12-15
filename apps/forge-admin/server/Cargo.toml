@@ -13,9 +13,12 @@ path = "src/main.rs"
 name = "export-admin-schema"
 path = "src/bin/export-admin-schema.rs"
 
+[[bin]]
+name = "export-module-catalog"
+path = "src/bin/export-module-catalog.rs"
+
 [features]
 default = [
-    "orders",
     "crm",
     "member",
     "module-ai",
@@ -25,12 +28,10 @@ default = [
     "module-distribution",
     "module-mall",
     "module-cms",
-    "module-affiliate",
     "profile-health",
     "profile-worker",
 ]
 # Sample business modules (crates/modules); feature only trims binary size.
-orders = ["dep:forge-module-orders"]
 crm = ["dep:forge-module-crm"]
 # C-end member identity + /member/auth/* APIs.
 member = ["dep:forge-module-member"]
@@ -40,7 +41,6 @@ payment-alipay = ["dep:forge-payment-alipay"]
 module-distribution = ["dep:forge-module-distribution", "forge-module-distribution/postgres"]
 module-mall = ["dep:forge-module-mall", "forge-module-mall/postgres", "forge-module-mall/payment"]
 module-cms = ["dep:forge-module-cms", "forge-module-cms/postgres"]
-module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
 # Optional case-analysis durable-run tracer (Plan 5); off by default.
 module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
 # Optional unified AI model gateway Module (Tasks 15+).
@@ -80,6 +80,7 @@ forge-mcp = { workspace = true, optional = true }
 forge-run = { workspace = true, optional = true }
 forge-module-system-api = { workspace = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
+forge-module-settings = { workspace = true }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
 forge-module-messaging-api = { workspace = true }
@@ -96,12 +97,10 @@ forge-messaging-sms = { workspace = true }
 forge-storage = { workspace = true }
 forge-storage-s3 = { workspace = true }
 forge-seed = { workspace = true, features = ["postgres"] }
-forge-module-orders = { workspace = true, optional = true }
 forge-module-crm = { workspace = true, optional = true }
 forge-module-distribution = { workspace = true, optional = true }
 forge-module-mall = { workspace = true, optional = true }
 forge-module-cms = { workspace = true, optional = true }
-forge-module-affiliate = { workspace = true, optional = true }
 forge-module-case-analysis = { workspace = true, optional = true }
 forge-module-ai = { workspace = true, optional = true, features = ["postgres"] }
 forge-module-assistant = { workspace = true, optional = true }
@@ -118,6 +117,7 @@ tokio = { workspace = true }
 http = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio", "postgres"] }
 
 [dev-dependencies]
 axum = { workspace = true }

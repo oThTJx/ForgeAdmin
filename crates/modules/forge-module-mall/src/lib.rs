@@ -4,6 +4,7 @@
 //! deployments manage merchants and settle each one independently.
 
 pub mod commerce;
+mod outbox;
 #[cfg(feature = "payment")]
 pub mod payment_bridge;
 mod routes;
@@ -35,8 +36,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-pub use forge_module_distribution_api::MemberDistributionService as MallDistributionService;
-
 pub const MODULE_ID: &str = "forge.module.mall";
 pub const COMPONENT_KEY: &str = "biz.mall";
 pub const RESOURCE_ID: &str = "mall.order";
@@ -67,7 +66,6 @@ pub struct MallModule {
     member_enabled: bool,
     refund_gateway: Option<Arc<dyn RefundGateway>>,
     notifier: Option<Arc<dyn MallNotifier>>,
-    distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
 }
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
@@ -79,10 +77,11 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
 }
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID)
+    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
-        .provides("commerce")
+        .provides("commerce.order_settled")
+        .provides("commerce.order_refunded")
         .requires("admin.system")
 }
 
@@ -107,7 +106,6 @@ impl MallModule {
         member_enabled: bool,
         refund_gateway: Option<Arc<dyn RefundGateway>>,
         notifier: Option<Arc<dyn MallNotifier>>,
-        distribution: Option<Arc<dyn forge_module_distribution_api::MemberDistributionService>>,
     ) -> Self {
         Self {
             service: Arc::new(MallService::new(store, mode, default_merchant)),
@@ -116,26 +114,42 @@ impl MallModule {
             member_enabled,
             refund_gateway,
             notifier,
-            distribution,
         }
     }
 
     fn menu_seeds() -> Vec<MenuSeed> {
         let owner = MODULE_ID;
-        let mut menus = vec![MenuSeed {
-            id: "biz.mall".into(),
-            parent_id: None,
-            title: "商城".into(),
-            title_i18n: i18n_map("商城", "Commerce"),
-            path: Some("/biz/mall".into()),
-            component_key: Some(COMPONENT_KEY.into()),
-            permission: Some("mall.access".into()),
-            menu_type: "menu".into(),
-            sort: 46,
-            owner_id: owner.into(),
-            icon: Some("ri:store-2-line".into()),
-            ..MenuSeed::default()
-        }];
+        let mut menus = vec![
+            MenuSeed {
+                id: "forge.app.mall".into(),
+                parent_id: None,
+                title: "商城".into(),
+                title_i18n: i18n_map("商城", "Commerce"),
+                path: None,
+                component_key: None,
+                permission: None,
+                menu_type: "dir".into(),
+                redirect: Some("/biz/mall".into()),
+                sort: 10,
+                owner_id: owner.into(),
+                icon: Some("ri:store-2-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "biz.mall".into(),
+                parent_id: Some("forge.app.mall".into()),
+                title: "商城管理".into(),
+                title_i18n: i18n_map("商城管理", "Commerce admin"),
+                path: Some("/biz/mall".into()),
+                component_key: Some(COMPONENT_KEY.into()),
+                permission: Some("mall.access".into()),
+                menu_type: "menu".into(),
+                sort: 46,
+                owner_id: owner.into(),
+                icon: Some("ri:store-2-line".into()),
+                ..MenuSeed::default()
+            },
+        ];
         menus.push(button_seed(
             "biz.mall",
             "mall.merchant.manage",
@@ -352,7 +366,6 @@ impl MallModule {
             tenant_scoped: self.tenant_scoped,
             refund_gateway: self.refund_gateway.clone(),
             notifier: self.notifier.clone(),
-            distribution: self.distribution.clone(),
         }
     }
 }

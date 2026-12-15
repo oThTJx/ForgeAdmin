@@ -46,13 +46,13 @@ async fn changed_sql_returns_checksum_mismatch() {
 #[tokio::test]
 async fn owned_ledgers_allow_same_version_under_different_owners() {
     let ledger = MemoryOwnedMigrationLedger::new();
-    let orders = ledger.for_owner(MigrationOwner::module("forge.module.orders"));
+    let mall = ledger.for_owner(MigrationOwner::module("forge.module.mall"));
     let crm = ledger.for_owner(MigrationOwner::module("forge.module.crm"));
 
-    let orders_mig = Migrator::new(vec![Migration::new(
+    let mall_mig = Migrator::new(vec![Migration::new(
         1,
-        "orders_baseline",
-        "CREATE TABLE orders(id text)",
+        "mall_baseline",
+        "CREATE TABLE mall(id text)",
     )])
     .unwrap();
     let crm_mig = Migrator::new(vec![Migration::new(
@@ -62,24 +62,24 @@ async fn owned_ledgers_allow_same_version_under_different_owners() {
     )])
     .unwrap();
 
-    orders_mig.up(&orders).await.unwrap();
+    mall_mig.up(&mall).await.unwrap();
     crm_mig.up(&crm).await.unwrap();
 
-    orders_mig.check(&orders).await.unwrap();
+    mall_mig.check(&mall).await.unwrap();
     crm_mig.check(&crm).await.unwrap();
 
-    let orders_reg = orders.applied_registry().await.unwrap();
-    assert_eq!(orders_reg[0].owner.id, "forge.module.orders");
+    let mall_reg = mall.applied_registry().await.unwrap();
+    assert_eq!(mall_reg[0].owner.id, "forge.module.mall");
     assert!(!ledger.attempts().is_empty());
 
-    let orders_tampered = Migrator::new(vec![Migration::new(
+    let mall_tampered = Migrator::new(vec![Migration::new(
         1,
-        "orders_baseline",
-        "CREATE TABLE orders(id int)",
+        "mall_baseline",
+        "CREATE TABLE mall(id int)",
     )])
     .unwrap();
     assert!(matches!(
-        orders_tampered.check(&orders).await.unwrap_err(),
+        mall_tampered.check(&mall).await.unwrap_err(),
         DataError::ChecksumMismatch { version: 1 }
     ));
     crm_mig.check(&crm).await.expect("crm ledger untouched");

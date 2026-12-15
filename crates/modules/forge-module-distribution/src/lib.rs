@@ -6,6 +6,7 @@ mod network_pg;
 mod network_routes;
 mod pg;
 mod service;
+mod jobs;
 
 pub use forge_module_distribution_api as api;
 pub use network::MemoryMemberDistribution;
@@ -24,6 +25,7 @@ use forge_admin_runtime::{
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_jobs::JobHandlerContribution;
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::{
@@ -36,9 +38,8 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
-    assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
-    DistributionSurface, MemberDistributionService, SharedDistributionService,
-    SharedMemberDistribution, METRIC_COMMISSION, MODULE_ID,
+    DistributionHooks, DistributionService, DistributionSurface, MemberDistributionService,
+    SharedDistributionService, SharedMemberDistribution, METRIC_COMMISSION, MODULE_ID,
 };
 use serde_json::{json, Value};
 use std::future::Future;
@@ -110,6 +111,7 @@ impl DistributionModule {
 
     /// Product host: reuse the shared memory service + optional Executor for PG.
     pub fn from_service(service: Arc<MemoryDistributionService>) -> Self {
+        service.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
         Self {
             service,
             db: None,
@@ -127,7 +129,11 @@ impl DistributionModule {
         tenant_scoped: bool,
         member_enabled: bool,
     ) -> Self {
-        self.network = Some(network.0);
+        let service = network.0;
+        service
+            .install_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)))
+            .expect("default distribution commission hook");
+        self.network = Some(service);
         self.audit = audit;
         self.tenant_scoped = tenant_scoped;
         self.member_enabled = member_enabled;
@@ -143,23 +149,14 @@ impl DistributionModule {
         Arc::clone(&self.service)
     }
 
-    /// Apply the fixed Contribution hook list.
-    pub fn install_contribution_hooks(
-        service: &MemoryDistributionService,
-        hooks: &[Arc<dyn DistributionHook>],
-    ) -> ModuleResult<()> {
-        let hooks = DistributionHooks {
-            items: hooks.to_vec(),
-        };
-        assert_unique_hook_codes(&hooks).map_err(|e| ModuleError::Message(e.to_string()))?;
-        service.set_hooks(hooks);
-        Ok(())
-    }
-
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
+        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Plugin)
             .try_version("0.2.0")
             .expect("0.2.0 semver")
+            .hosted_by(["forge.module.mall"])
+            .optionally_depends_on("forge.module.mall")
+            .requires("commerce.order_settled")
+            .requires("commerce.order_refunded")
             .provides("distribution")
     }
 
@@ -296,7 +293,7 @@ impl DistributionModule {
         let owner = MODULE_ID;
         let mut menus = vec![MenuSeed {
             id: "biz.distribution".into(),
-            parent_id: None,
+            parent_id: Some("forge.app.mall".into()),
             title: "分销".into(),
             title_i18n: i18n_map("分销", "Distribution"),
             path: Some("/biz/distribution".into()),
@@ -314,6 +311,38 @@ impl DistributionModule {
             "管理分销",
             "Manage distribution",
             1,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.access",
+            "查看分销计划",
+            "View distribution plans",
+            2,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.create",
+            "创建分销计划",
+            "Create distribution plans",
+            3,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.delete",
+            "删除分销计划",
+            "Delete distribution plans",
+            4,
+            owner,
+        ));
+        menus.push(button_seed(
+            "biz.distribution",
+            "distribution.plan.accrue",
+            "计提分销佣金",
+            "Accrue distribution commission",
+            5,
             owner,
         ));
         menus
@@ -588,10 +617,18 @@ impl ContributedModule for DistributionModule {
             providers,
             metrics: Self::metric_contribution(),
             capabilities: vec![capability],
-            distribution_hooks: vec![Arc::new(DefaultCommissionHook)],
             ..ModuleContributions::default()
         };
         if let Some(network) = self.network.clone() {
+            let mut jobs = JobHandlerContribution::single(
+                jobs::AccrueOrderJob::definition(),
+                Arc::new(jobs::AccrueOrderJob::new(network.clone())),
+            );
+            jobs.merge(JobHandlerContribution::single(
+                jobs::ReverseOrderJob::definition(),
+                Arc::new(jobs::ReverseOrderJob::new(network.clone())),
+            ));
+            contributions.jobs = jobs;
             let state = DistributionHttpState {
                 service: network,
                 audit: self.audit.clone(),

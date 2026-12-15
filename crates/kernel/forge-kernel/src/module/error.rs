@@ -13,6 +13,15 @@ pub enum ModuleError {
         message: String,
     },
 
+    #[error("plugin `{module}` must declare at least one host")]
+    PluginMissingHosts { module: ModuleId },
+
+    #[error("module `{module}` is not a plugin but declares hosts")]
+    HostsOnNonPlugin { module: ModuleId },
+
+    #[error("plugin `{module}` cannot list itself as a host")]
+    PluginSelfHost { module: ModuleId },
+
     #[error("missing required module dependency: {module} -> {dependency}")]
     MissingDependency {
         module: ModuleId,

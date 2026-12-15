@@ -16,7 +16,6 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
         "system.depts",
         "system.dict_types",
         "system.dict_items",
-        "system.params",
         "system.sessions",
         "system.login_logs",
         "system.audit",
@@ -29,10 +28,6 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
         "messaging.deliveries",
         "messaging.templates",
     ]);
-    #[cfg(feature = "orders")]
-    {
-        ids.insert("orders");
-    }
     #[cfg(feature = "crm")]
     {
         ids.extend([
@@ -54,10 +49,6 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
     #[cfg(feature = "module-cms")]
     {
         ids.insert("cms.content");
-    }
-    #[cfg(feature = "module-affiliate")]
-    {
-        ids.insert("affiliate.settlement");
     }
     #[cfg(feature = "module-ai")]
     {
@@ -276,11 +267,9 @@ fn required_relations_are_declared() {
 }
 
 #[cfg(any(
-    feature = "orders",
     feature = "crm",
     feature = "module-distribution",
-    feature = "module-mall",
-    feature = "module-affiliate"
+    feature = "module-mall"
 ))]
 #[test]
 fn business_crud_openapi_is_spec_driven() {
@@ -288,10 +277,6 @@ fn business_crud_openapi_is_spec_driven() {
     use forge_web_axum::{OpenApiBuilder, OpenApiInfo};
 
     let mut business = Vec::new();
-    #[cfg(feature = "orders")]
-    {
-        business.push(forge_module_orders::resource_definition());
-    }
     #[cfg(feature = "crm")]
     {
         business.extend(forge_module_crm::resource_definitions());
@@ -303,10 +288,6 @@ fn business_crud_openapi_is_spec_driven() {
     #[cfg(feature = "module-mall")]
     {
         business.push(forge_module_mall::MallModule::resource_definition());
-    }
-    #[cfg(feature = "module-affiliate")]
-    {
-        business.push(forge_module_affiliate::AffiliateModule::resource_definition());
     }
 
     let mut docs = with_product_schemas(

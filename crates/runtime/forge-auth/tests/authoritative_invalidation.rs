@@ -28,7 +28,8 @@ async fn setup() -> (
             attrs: AttrMap::new(),
             allowed_entries: vec!["ops-console".into(), "partner".into()],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     (users, sessions, auth)
@@ -160,6 +161,9 @@ fn session_validator_checks_active_version_and_entry() {
         entry_id: Some("ops-console".into()),
         created_at_unix: 1,
         expires_at_unix: None,
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
+
     };
     assert!(SessionValidator::validate_principal(&session, &state).is_ok());
 

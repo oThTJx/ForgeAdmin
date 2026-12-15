@@ -7,6 +7,35 @@ pub enum DependencyKind {
     Optional,
 }
 
+/// Product identity for a Module (ADR-030). Subordinate descriptor metadata —
+/// not a sixth top-level noun. Default is `Internal` so an unannotated module
+/// is never advertised as a product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ModuleKind {
+    Platform,
+    App,
+    Plugin,
+    #[default]
+    Internal,
+}
+
+impl ModuleKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Platform => "platform",
+            Self::App => "app",
+            Self::Plugin => "plugin",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+impl std::fmt::Display for ModuleKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ModuleDependency {
     pub id: ModuleId,
@@ -29,6 +58,10 @@ pub struct ModuleDescriptor {
     pub provides: Vec<SeamName>,
     /// Seams that must exist before this module can activate.
     pub requires: Vec<SeamName>,
+    /// Product kind (Platform / App / Plugin / Internal). Defaults to Internal.
+    pub module_kind: ModuleKind,
+    /// Host module ids. Non-empty only for [`ModuleKind::Plugin`].
+    pub hosts: Vec<ModuleId>,
 }
 
 impl ModuleDescriptor {
@@ -39,7 +72,20 @@ impl ModuleDescriptor {
             dependencies: Vec::new(),
             provides: Vec::new(),
             requires: Vec::new(),
+            module_kind: ModuleKind::Internal,
+            hosts: Vec::new(),
         }
+    }
+
+    pub fn module_kind(mut self, kind: ModuleKind) -> Self {
+        self.module_kind = kind;
+        self
+    }
+
+    /// Declare one or more host modules (Plugin only). Cleared/replaced on each call.
+    pub fn hosted_by(mut self, hosts: impl IntoIterator<Item = impl Into<ModuleId>>) -> Self {
+        self.hosts = hosts.into_iter().map(Into::into).collect();
+        self
     }
 
     /// Set a pre-validated semantic version.
@@ -60,13 +106,35 @@ impl ModuleDescriptor {
     }
 
     /// Kernel-generic validation (no Capability catalog / forge-contracts link).
+    ///
+    /// Enforces ADR-030 R1: Plugin has hosts; every other kind has none; a host
+    /// is not self.
     pub fn validate(&self) -> ModuleResult<()> {
-        // `semver::Version` is always structurally valid; keep this hook for
-        // future Module/Seam contract checks without Capability re-declaration.
         if self.id.as_str().trim().is_empty() {
             return Err(ModuleError::Message(
                 "module descriptor id must not be empty".into(),
             ));
+        }
+        match self.module_kind {
+            ModuleKind::Plugin => {
+                if self.hosts.is_empty() {
+                    return Err(ModuleError::PluginMissingHosts {
+                        module: self.id.clone(),
+                    });
+                }
+                if self.hosts.iter().any(|h| h == &self.id) {
+                    return Err(ModuleError::PluginSelfHost {
+                        module: self.id.clone(),
+                    });
+                }
+            }
+            ModuleKind::Platform | ModuleKind::App | ModuleKind::Internal => {
+                if !self.hosts.is_empty() {
+                    return Err(ModuleError::HostsOnNonPlugin {
+                        module: self.id.clone(),
+                    });
+                }
+            }
         }
         Ok(())
     }

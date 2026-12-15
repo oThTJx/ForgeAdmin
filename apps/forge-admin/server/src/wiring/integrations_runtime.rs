@@ -240,6 +240,7 @@ impl IntegrationApply for IntegrationsRuntime {
                 email
                     .send(&VerificationRequest {
                         channel: VerificationChannel::Email,
+                        tenant_id: forge_kernel::core::SINGLE_TENANT_ID.to_string(),
                         challenge_key: probe_key(),
                         destination: to.to_string(),
                         code: "000000".into(),
@@ -258,6 +259,7 @@ impl IntegrationApply for IntegrationsRuntime {
                 let sms = self.sms_verification.get();
                 sms.send(&VerificationRequest {
                     channel: VerificationChannel::Sms,
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.to_string(),
                     challenge_key: probe_key(),
                     destination: to.to_string(),
                     code: "000000".into(),

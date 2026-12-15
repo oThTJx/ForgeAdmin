@@ -19,6 +19,15 @@ mod webhooks;
 /// CLOSED, because a late SUCCESS would otherwise over-refund the attempt.
 pub const REFUND_ABNORMAL_FAILURE_CODE: &str = "PAYMENT_REFUND_ABNORMAL";
 
+/// Envelope tenant for a payment row. Payment rows are always tenant-owned, so
+/// an invalid stored tenant fails closed instead of falling back (ADR-031 §7).
+pub(crate) fn tenant_scope(
+    tenant_id: &str,
+) -> Result<forge_contracts::capability::TenantScope, forge_module_payment_api::PaymentError> {
+    forge_contracts::capability::TenantScope::from_raw(Some(tenant_id))
+        .map_err(forge_module_payment_api::PaymentError::Internal)
+}
+
 pub use admin_routes::{
     protected_route_catalog as payment_admin_route_catalog,
     protected_routes as payment_admin_routes, PaymentAdminState,
@@ -110,7 +119,7 @@ impl PaymentModule {
     }
 
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
+        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("payments")

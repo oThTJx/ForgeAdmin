@@ -29,6 +29,7 @@ impl MessagingService {
         req: &CampaignRequest,
         channels: &[Channel],
         intent: MessageIntent,
+        tenant: &str,
     ) -> Result<(), ApiError> {
         if !channels.contains(&Channel::Sms) {
             return Ok(());
@@ -40,7 +41,7 @@ impl MessagingService {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| ApiError::Invalid("SMS channel requires sms_template_key".into()))?;
         let locale = req.locale.unwrap_or_default();
-        let template = self.load_sms_template(key, locale).await?;
+        let template = self.load_sms_template(key, locale, tenant).await?;
         require_sms_mapping(&template, intent)?;
         if !self.sms.sender().configured {
             return Err(ApiError::Invalid(
@@ -57,10 +58,11 @@ impl MessagingService {
         &self,
         key: &str,
         locale: MessageLocale,
+        tenant: &str,
     ) -> Result<forge_module_messaging_api::MessageTemplate, ApiError> {
         if let Some(row) = self
             .template_store
-            .get(key, Channel::Sms, locale)
+            .get(key, Channel::Sms, locale, tenant)
             .await
             .map_err(ApiError::Internal)?
         {
@@ -69,7 +71,7 @@ impl MessagingService {
         if locale != MessageLocale::Zh {
             if let Some(row) = self
                 .template_store
-                .get(key, Channel::Sms, MessageLocale::Zh)
+                .get(key, Channel::Sms, MessageLocale::Zh, tenant)
                 .await
                 .map_err(ApiError::Internal)?
             {
@@ -79,16 +81,15 @@ impl MessagingService {
         Err(ApiError::Invalid(format!("SMS template '{key}' not found")))
     }
 
-    pub(super) fn audience_parts(audience: &Audience, tenant: Option<&str>) -> (String, serde_json::Value) {
-        let mut body = match audience {
+    /// Audience JSON carries audience data only; the owning tenant is the
+    /// `messaging_campaigns.tenant_id` column (ADR-031 §1).
+    pub(super) fn audience_parts(audience: &Audience) -> (String, serde_json::Value) {
+        let body = match audience {
             Audience::All => json!({}),
             Audience::Users { ids } => json!({ "ids": ids }),
             Audience::Roles { ids } => json!({ "ids": ids }),
             Audience::Depts { ids } => json!({ "ids": ids }),
         };
-        if let Some(tenant) = tenant {
-            body["_tenant"] = json!(tenant);
-        }
         let kind = match audience {
             Audience::All => "all",
             Audience::Users { .. } => "users",
@@ -98,16 +99,15 @@ impl MessagingService {
         (kind.into(), body)
     }
 
+    /// Campaign tenant authority: the row column, never audience JSON.
     pub(super) fn tenant_from_record(camp: &CampaignRecord) -> Option<&str> {
-        camp.audience_json
-            .get("_tenant")
-            .and_then(|value| value.as_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
+        Some(camp.tenant_id.as_str())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn build_record(
         id: String,
+        tenant_id: String,
         req: &CampaignRequest,
         kind: RecipientKind,
         audience: (String, serde_json::Value),
@@ -124,6 +124,7 @@ impl MessagingService {
         };
         CampaignRecord {
             id,
+            tenant_id,
             title: req.title.clone(),
             body: req.body.clone(),
             level: req.level.clone(),

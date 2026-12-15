@@ -4,9 +4,9 @@ use super::{
     public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation, SharedPublisher,
     SharedUsers, LIST_PAGE,
 };
-use crate::catalog::UserProfileExtra;
+use crate::catalog::{MembershipStatus, UserTenantMembership};
 use crate::tenant::{
-    access_filter, access_visible, actor_access, resolve_write_tenant, SharedTenantScope,
+    access_filter, actor_access, resolve_write_tenant, SharedTenantScope, TenantAccess,
 };
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -47,10 +47,128 @@ pub(super) struct UserWrite {
     allowed_entries: Option<Vec<String>>,
     attrs: Option<BTreeMap<String, String>>,
     locale: Option<String>,
+    /// Membership tenant (multi mode). Prefer this over `attrs.tenant`.
+    #[serde(default)]
+    tenant_id: Option<String>,
+    /// Platform-operator flag. Mutually exclusive with memberships.
+    #[serde(default)]
+    is_platform_admin: Option<bool>,
 }
 
+fn requested_tenant_id(input: &UserWrite) -> Option<String> {
+    input
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            input
+                .attrs
+                .as_ref()
+                .and_then(|map| map.get("tenant").cloned())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+}
 
+async fn user_visible_in_access(
+    catalog: &dyn crate::catalog::CatalogStore,
+    access: Option<&TenantAccess>,
+    account: &UserAccount,
+) -> Result<bool, WebError> {
+    let Some(access) = access else {
+        return Ok(true);
+    };
+    match access {
+        TenantAccess::All => Ok(true),
+        TenantAccess::Tenant(tenant) => {
+            let membership = catalog
+                .get_membership(account.id.clone(), tenant.clone())
+                .await
+                .map_err(WebError::Internal)?;
+            if membership
+                .as_ref()
+                .is_some_and(|m| m.status == MembershipStatus::Active)
+            {
+                return Ok(true);
+            }
+            // Cutover: attrs.tenant remains readable until Task 7 retires it.
+            Ok(account.attrs.get("tenant") == Some(tenant.as_str()))
+        }
+    }
+}
 
+async fn require_existing_tenant(
+    catalog: &dyn crate::catalog::CatalogStore,
+    tenant_id: &str,
+) -> Result<(), WebError> {
+    match catalog
+        .get_tenant(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+            Err(WebError::Forbidden("tenant_disabled".into()))
+        }
+        Some(_) => Ok(()),
+        None => Err(WebError::NotFound),
+    }
+}
+
+/// Write one membership (the assignment authority) with its materialized
+/// permission codes.
+///
+/// `role_ids` must already be validated against the tenant
+/// ([`crate::tenant::validate_tenant_role_ids`]); the existing `created_at` stamp
+/// is preserved so a repair is not read as a new assignment.
+async fn write_user_membership(
+    catalog: &dyn crate::catalog::CatalogStore,
+    user_id: &str,
+    tenant_id: &str,
+    role_ids: Vec<String>,
+    dept_id: Option<String>,
+    permissions: Vec<String>,
+) -> Result<UserTenantMembership, WebError> {
+    let now_ms = forge_auth::unix_now().saturating_mul(1000) as i64;
+    let created_at_unix_ms = catalog
+        .get_membership(user_id.to_string(), tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+        .map(|row| row.created_at_unix_ms)
+        .unwrap_or(now_ms);
+    let row = UserTenantMembership {
+        user_id: user_id.into(),
+        tenant_id: tenant_id.into(),
+        role_ids,
+        dept_id,
+        permissions,
+        status: MembershipStatus::Active,
+        created_at_unix_ms,
+    };
+    catalog
+        .save_membership(row.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(row)
+}
+
+async fn clear_user_memberships(
+    catalog: &dyn crate::catalog::CatalogStore,
+    user_id: &str,
+) -> Result<(), WebError> {
+    let rows = catalog
+        .list_memberships_for_user(user_id.to_string())
+        .await
+        .map_err(WebError::Internal)?;
+    for row in rows {
+        catalog
+            .delete_membership(row.user_id, row.tenant_id)
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    Ok(())
+}
 
 /// Attrs the server owns on every account: a client `attrs` map replaces only
 /// the free-form remainder, these survive a whole-map profile edit.
@@ -138,6 +256,9 @@ mod user_route_tests {
     use std::sync::Arc;
 
     fn account(id: &str, permissions: &[&str]) -> UserAccount {
+        let mut attrs = AttrMap::new();
+        // Single-mode fixtures stamp the reserved default tenant.
+        attrs.insert("tenant", forge_kernel::core::SINGLE_TENANT_ID);
         UserAccount {
             id: id.into(),
             username: id.into(),
@@ -146,14 +267,26 @@ mod user_route_tests {
             permissions: permissions.iter().map(|p| (*p).to_string()).collect(),
             perm_version: 1,
             deleted: false,
-            attrs: AttrMap::new(),
+            attrs,
             allowed_entries: vec!["admin".into()],
             locale: "zh-CN".into(),
+            is_platform_admin: false,
         }
     }
 
     fn actor(id: &str, permissions: &[&str]) -> CurrentUser {
         actor_of(account(id, permissions))
+    }
+
+    /// Platform operator: the flag (not a `*` permission) is platform authority.
+    fn platform_actor(id: &str) -> CurrentUser {
+        platform_with(id, &["system.user.access"])
+    }
+
+    fn platform_with(id: &str, permissions: &[&str]) -> CurrentUser {
+        let mut user = account(id, permissions);
+        user.is_platform_admin = true;
+        actor_of(user)
     }
 
     fn actor_of(user: UserAccount) -> CurrentUser {
@@ -167,6 +300,9 @@ mod user_route_tests {
                 perm_version: user.perm_version,
             },
             user,
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 
@@ -216,6 +352,7 @@ mod user_route_tests {
     async fn add_role(catalog: &MemoryCatalog, id: &str, builtin: bool, scope: DataScope) {
         catalog
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -249,6 +386,7 @@ mod user_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec![menu_id],
@@ -267,13 +405,7 @@ mod user_route_tests {
 
     async fn assign(catalog: &MemoryCatalog, user_id: &str, role_ids: &[&str]) {
         catalog
-            .set_user_extra(
-                user_id.into(),
-                UserProfileExtra {
-                    role_ids: role_ids.iter().map(|r| (*r).to_string()).collect(),
-                    dept_id: None,
-                },
-            )
+            .save_membership(crate::catalog::active_membership(user_id, forge_kernel::core::SINGLE_TENANT_ID, role_ids.iter().map(|r| (*r).to_string()).collect(), None))
             .await
             .unwrap();
     }
@@ -288,7 +420,41 @@ mod user_route_tests {
             allowed_entries: None,
             attrs: None,
             locale: None,
+            tenant_id: None,
+            is_platform_admin: None,
         }
+    }
+
+    async fn seed_membership(catalog: &dyn crate::catalog::CatalogStore, user_id: &str, tenant_id: &str) {
+        use crate::catalog::{MembershipStatus, UserTenantMembership};
+        catalog
+            .save_membership(UserTenantMembership {
+                user_id: user_id.into(),
+                tenant_id: tenant_id.into(),
+                role_ids: vec![],
+                dept_id: None,
+                permissions: vec![],
+                status: MembershipStatus::Active,
+                created_at_unix_ms: 0,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn seed_tenant(catalog: &dyn crate::catalog::CatalogStore, id: &str) {
+        use crate::catalog::{TenantRecord, TenantStatus};
+        let now = forge_auth::unix_now();
+        catalog
+            .save_tenant(TenantRecord {
+                id: id.into(),
+                name: id.into(),
+                status: TenantStatus::Active,
+                description: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+            .unwrap();
     }
 
     /// `MessagePublisher` double: the welcome notice is fire-and-forget.
@@ -555,6 +721,7 @@ mod user_route_tests {
             .unwrap();
         memory
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r-dept".into(),
                 name: "dept".into(),
                 menu_ids: vec!["orders".into()],
@@ -600,6 +767,7 @@ mod user_route_tests {
         let memory = MemoryCatalog::new();
         memory
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r-custom".into(),
                 name: "custom".into(),
                 data_scope: DataScope::Custom,
@@ -659,13 +827,7 @@ mod user_route_tests {
         bob.attrs.insert("nickname", "old");
         add_user(&*users, bob).await;
         memory
-            .set_user_extra(
-                "bob".into(),
-                UserProfileExtra {
-                    role_ids: vec![],
-                    dept_id: Some("d1".into()),
-                },
-            )
+            .save_membership(crate::catalog::active_membership("bob", forge_kernel::core::SINGLE_TENANT_ID, vec![], Some("d1".into())))
             .await
             .unwrap();
 
@@ -674,6 +836,7 @@ mod user_route_tests {
             "nickname".to_string(),
             "new".to_string(),
         )]));
+        // Multi + platform All: bob is addressable without a default membership.
         let out = update_user(
             actor("root", &["*"]),
             Path("bob".into()),
@@ -682,7 +845,7 @@ mod user_route_tests {
             State(Arc::new(memory) as SharedCatalog),
             State(inv()),
             State(audit()),
-            State(off()),
+            State(on()),
             Json(input),
         )
         .await
@@ -789,6 +952,7 @@ mod user_route_tests {
     #[tokio::test]
     async fn create_user_materializes_authz_in_one_save() {
         let memory = MemoryCatalog::new();
+        seed_tenant(&memory, "default").await;
         add_role_with_menu(&memory, "r-dept", "orders.access", DataScope::Dept, &[]).await;
         let directory = CountingUsers::default();
         let users: SharedUsers = Arc::new(directory.clone());
@@ -824,6 +988,7 @@ mod user_route_tests {
     #[tokio::test]
     async fn create_user_rejects_a_scope_beyond_the_actor() {
         let memory = MemoryCatalog::new();
+        seed_tenant(&memory, "default").await;
         add_role_with_menu(&memory, "r-all", "orders.access", DataScope::All, &[]).await;
         let catalog: SharedCatalog = Arc::new(memory);
         let users = users();
@@ -1031,11 +1196,11 @@ mod user_route_tests {
     }
 
     fn on() -> crate::tenant::SharedTenantScope {
-        Arc::new(crate::tenant::TenantScope { required: true })
+        Arc::new(crate::tenant::TenantScope::Multi)
     }
 
     fn off() -> crate::tenant::SharedTenantScope {
-        Arc::new(crate::tenant::TenantScope { required: false })
+        Arc::new(crate::tenant::TenantScope::Single)
     }
 
     fn params(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -1069,6 +1234,7 @@ mod user_route_tests {
             ("b2", "b"),
         ] {
             add_user(&*users, tenant_user(id, &[], tenant)).await;
+            seed_membership(catalog.as_ref(), id, tenant).await;
         }
         let out = list_users(
             tenant_actor("a1", &["system.user.access"], "a"),
@@ -1093,7 +1259,9 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("alice", &[], "a")).await;
+        seed_membership(catalog.as_ref(), "alice", "a").await;
         add_user(&*users, tenant_user("bob", &[], "b")).await;
+        seed_membership(catalog.as_ref(), "bob", "b").await;
         let out = list_users(
             tenant_actor("alice", &["system.user.access"], "a"),
             State(users.clone()),
@@ -1108,11 +1276,13 @@ mod user_route_tests {
     }
 
     #[tokio::test]
-    async fn off_mode_lists_every_tenant() {
+    async fn single_mode_lists_only_default_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("a1", &[], "a")).await;
-        add_user(&*users, tenant_user("b1", &[], "b")).await;
+        seed_membership(catalog.as_ref(), "a1", "a").await;
+        add_user(&*users, tenant_user("def1", &[], "default")).await;
+        seed_membership(catalog.as_ref(), "def1", "default").await;
         let out = list_users(
             actor("root", &["system.user.access"]),
             State(users.clone()),
@@ -1122,7 +1292,10 @@ mod user_route_tests {
         )
         .await
         .unwrap();
-        assert_eq!(out.0["total"], json!(2));
+        // Single mode filters to `default` only — foreign tenants stay invisible.
+        assert_eq!(out.0["total"], json!(1));
+        assert!(usernames(&out.0).contains(&"def1".to_string()));
+        assert!(!usernames(&out.0).contains(&"a1".to_string()));
     }
 
     /// Platform operators read across tenants; selecting a context scopes the list.
@@ -1131,9 +1304,11 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("a1", &[], "a")).await;
+        seed_membership(catalog.as_ref(), "a1", "a").await;
         add_user(&*users, tenant_user("b1", &[], "b")).await;
+        seed_membership(catalog.as_ref(), "b1", "b").await;
         let all = list_users(
-            actor("root", &["*"]),
+            platform_actor("root"),
             State(users.clone()),
             State(catalog.clone()),
             State(on()),
@@ -1143,7 +1318,7 @@ mod user_route_tests {
         .unwrap();
         assert_eq!(all.0["total"], json!(2));
 
-        let mut scoped = actor("root", &["*"]);
+        let mut scoped = platform_actor("root");
         scoped
             .user
             .attrs
@@ -1162,7 +1337,7 @@ mod user_route_tests {
         .await
         .unwrap();
         assert_eq!(only_b.0["total"], json!(1));
-        assert_eq!(only_b.0["data"][0]["tenant"], json!("b"));
+        assert_eq!(only_b.0["data"][0]["id"], json!("b1"));
     }
 
     /// An un-stamped actor cannot be isolated, so it must not act.
@@ -1170,9 +1345,11 @@ mod user_route_tests {
     async fn required_mode_actor_without_tenant_is_forbidden() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
-        add_user(&*users, account("root", &["system.user.access"])).await;
+        let mut bare = account("root", &["system.user.access"]);
+        bare.attrs.remove("tenant");
+        add_user(&*users, bare.clone()).await;
         let err = list_users(
-            actor("root", &["system.user.access"]),
+            actor_of(bare),
             State(users.clone()),
             State(catalog.clone()),
             State(on()),
@@ -1186,6 +1363,7 @@ mod user_route_tests {
     #[tokio::test]
     async fn required_mode_create_stamps_the_actor_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "a").await;
         let users = users();
         add_user(&*users, tenant_user("root", &[], "a")).await;
         let mut input = write("newbie");
@@ -1202,9 +1380,15 @@ mod user_route_tests {
         )
         .await
         .unwrap();
-        assert_eq!(out.0["data"]["attrs"]["tenant"], json!("a"));
         let stored = users.find_by_username("newbie").await.unwrap().unwrap();
-        assert_eq!(stored.attrs.get("tenant"), Some("a"));
+        assert!(!stored.is_platform_admin);
+        let membership = catalog
+            .get_membership(stored.id.clone(), "a".into())
+            .await
+            .unwrap()
+            .expect("membership");
+        assert_eq!(membership.tenant_id, "a");
+        assert_eq!(out.0["data"]["id"], json!(stored.id));
     }
 
     /// The tenant is server-owned: a client may not place the new account (or
@@ -1239,7 +1423,9 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("admin", &["*"], "b")).await;
+        seed_membership(catalog.as_ref(), "admin", "b").await;
         add_user(&*users, tenant_user("alice", &[], "a")).await;
+        seed_membership(catalog.as_ref(), "alice", "a").await;
         let err = update_user(
             tenant_actor("root", &["system.user.update"], "a"),
             Path("admin".into()),
@@ -1302,14 +1488,14 @@ mod user_route_tests {
         let catalog: SharedCatalog = Arc::new(memory);
         let users = users();
         add_user(&*users, tenant_user("alice", &[], "a")).await;
+        seed_membership(catalog.as_ref(), "alice", "a").await;
         catalog
-            .set_user_extra(
-                "alice".into(),
-                UserProfileExtra {
-                    role_ids: vec![],
-                    dept_id: Some("d-stored".into()),
-                },
-            )
+            .save_membership(crate::catalog::active_membership(
+                "alice",
+                "a",
+                vec![],
+                Some("d-stored".into()),
+            ))
             .await
             .unwrap();
 
@@ -1368,7 +1554,11 @@ mod user_route_tests {
         .await
         .unwrap_err();
         assert!(format!("{err:?}").contains("NotFound"), "{err:?}");
-        let extra = catalog.get_user_extra("alice".into()).await.unwrap();
+        let extra = catalog
+            .get_membership("alice".into(), "a".into())
+            .await
+            .unwrap()
+            .expect("membership");
         assert_eq!(extra.dept_id.as_deref(), Some("d-stored"));
     }
 
@@ -1395,12 +1585,15 @@ mod user_route_tests {
     /// A password reset is a user write: it must not reach another tenant.
     #[tokio::test]
     async fn required_mode_reset_password_cross_tenant_is_not_found() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("bob", &[], "b")).await;
+        seed_membership(catalog.as_ref(), "bob", "b").await;
         let err = reset_password(
             tenant_actor("root", &["system.user.update"], "a"),
             Path("bob".into()),
             State(users.clone()),
+            State(catalog.clone()),
             State(hasher()),
             State(inv()),
             State(publisher()),
@@ -1426,7 +1619,9 @@ mod user_route_tests {
         add_role(&memory, "role-admin", true, DataScope::All).await;
         let users = users();
         add_user(&*users, tenant_user("ops_a", &["*"], "a")).await;
+        seed_membership(&memory, "ops_a", "a").await;
         add_user(&*users, tenant_user("ops_b", &["*"], "b")).await;
+        seed_membership(&memory, "ops_b", "b").await;
         assign(&memory, "ops_a", &["role-admin"]).await;
         assign(&memory, "ops_b", &["role-admin"]).await;
 
@@ -1454,6 +1649,7 @@ mod user_route_tests {
     #[tokio::test]
     async fn required_mode_rejects_a_foreign_department() {
         let memory = MemoryCatalog::new();
+        seed_tenant(&memory, "a").await;
         memory
             .save_dept(crate::catalog::DeptRecord {
                 id: "d-b".into(),

@@ -631,6 +631,8 @@ async fn redrive_notification(
         .and_then(Value::as_str)
         .ok_or_else(|| WebError::Conflict("notification has no application identity".into()))?;
     let envelope = JobEnvelope::new(
+        crate::tenant_scope(&attempt.tenant_id)
+            .map_err(|error| WebError::Internal(error.to_string()))?,
         crate::JOB_PAYMENT_SETTLED,
         json!({
             "tenant_id": &attempt.tenant_id,
@@ -1014,13 +1016,17 @@ mod tests {
                 attrs,
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            },
+            
+                is_platform_admin: false,},
             identity: Identity {
                 user_id: Some("u1".into()),
                 entry: None,
                 attrs: AttrMap::new(),
                 perm_version: 1,
             },
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 

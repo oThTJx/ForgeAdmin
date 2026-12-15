@@ -16,7 +16,6 @@ forge-admin-runtime = { workspace = true, features = ["web"] }
 forge-jobs = { workspace = true }
 forge-run = { workspace = true }
 forge-analytics = { workspace = true }
-forge-module-distribution-api = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

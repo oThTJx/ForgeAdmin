@@ -495,13 +495,13 @@ impl ToolSource for DocsToolSource {
 #[cfg(feature = "postgres")]
 pub const PG_KB_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_kb_docs (
-  tenant_id TEXT NOT NULL DEFAULT '',
+  tenant_id TEXT,
   path TEXT NOT NULL,
   version TEXT NOT NULL,
   audience TEXT NOT NULL CHECK (audience IN ('public','customer','operator')),
   body TEXT NOT NULL,
   tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', body)) STORED,
-  PRIMARY KEY (tenant_id, path)
+  CONSTRAINT forge_kb_docs_scope_uniq UNIQUE NULLS NOT DISTINCT (tenant_id, path)
 );
 CREATE INDEX IF NOT EXISTS forge_kb_docs_tsv_idx ON forge_kb_docs USING GIN (tsv);
 CREATE INDEX IF NOT EXISTS forge_kb_docs_tenant_idx ON forge_kb_docs (tenant_id);
@@ -542,26 +542,30 @@ impl PgDocsToolSource {
         let path = path.into();
         let body = body.into();
         let version = content_version(&body);
-        self.db
-            .execute(Statement::new(
+        // Deployment KB indexing is platform work; tenant rows stay
+        // unrepresentable until a tenant-scoped index API exists.
+        forge_kernel::core::with_tenant(
+            forge_kernel::core::TenantContext::Global,
+            self.db.execute(Statement::new(
                 r#"
                 INSERT INTO forge_kb_docs (tenant_id, path, version, audience, body)
                 VALUES ($1, $2, $3, $4, $5)
-                ON CONFLICT (tenant_id, path) DO UPDATE
+                ON CONFLICT ON CONSTRAINT forge_kb_docs_scope_uniq DO UPDATE
                 SET version = EXCLUDED.version,
                     audience = EXCLUDED.audience,
                     body = EXCLUDED.body
                 "#,
                 vec![
-                    DataValue::String(String::new()),
+                    DataValue::Null,
                     DataValue::String(path.clone()),
                     DataValue::String(version.clone()),
                     DataValue::String(audience_str(audience).into()),
                     DataValue::String(body.clone()),
                 ],
-            ))
-            .await
-            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+            )),
+        )
+        .await
+        .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
         Ok(IndexedDoc {
             path,
             version,
@@ -572,22 +576,26 @@ impl PgDocsToolSource {
     }
 
     pub async fn clear(&self) -> Result<(), ToolSourceError> {
-        self.db
-            .execute(Statement::new("DELETE FROM forge_kb_docs", Vec::new()))
-            .await
-            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        forge_kernel::core::with_tenant(
+            forge_kernel::core::TenantContext::Global,
+            self.db
+                .execute(Statement::new("DELETE FROM forge_kb_docs", Vec::new())),
+        )
+        .await
+        .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
         Ok(())
     }
 
     pub async fn doc_count(&self) -> Result<usize, ToolSourceError> {
-        let rows = self
-            .db
-            .fetch_all(Statement::new(
+        let rows = forge_kernel::core::with_tenant(
+            forge_kernel::core::TenantContext::Global,
+            self.db.fetch_all(Statement::new(
                 "SELECT COUNT(*)::bigint AS n FROM forge_kb_docs",
                 Vec::new(),
-            ))
-            .await
-            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+            )),
+        )
+        .await
+        .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
         let n = rows
             .first()
             .and_then(|row| row.get("n"))
@@ -631,7 +639,7 @@ impl PgDocsToolSource {
                        left(body, 180) AS snippet
                 FROM forge_kb_docs
                 WHERE {audience_filter}
-                  AND tenant_id = $2
+                  AND tenant_id IS NOT DISTINCT FROM NULLIF($2, '')
                 ORDER BY path ASC
                 LIMIT $1
                 "#
@@ -654,7 +662,7 @@ impl PgDocsToolSource {
                          'MaxFragments=1,MaxWords=30,MinWords=5') AS snippet
                 FROM forge_kb_docs
                 WHERE {audience_filter}
-                  AND tenant_id = $3
+                  AND tenant_id IS NOT DISTINCT FROM NULLIF($3, '')
                   AND tsv @@ plainto_tsquery('simple', $1)
                 ORDER BY ts_rank(tsv, plainto_tsquery('simple', $1)) DESC, path ASC
                 LIMIT $2

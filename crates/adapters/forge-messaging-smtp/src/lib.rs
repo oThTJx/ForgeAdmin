@@ -297,7 +297,13 @@ impl SmtpEmailTransport {
         };
         let rendered = self
             .templates
-            .render("verification.code", Channel::Email, locale, &vars)
+            .render(
+                "verification.code",
+                Channel::Email,
+                locale,
+                &request.tenant_id,
+                &vars,
+            )
             .await
             .map_err(|e| e.to_string())?;
         let message = EmailMessage {
@@ -452,6 +458,7 @@ mod tests {
         let transport = SmtpEmailTransport::try_new(&config, templates).unwrap();
         let request = forge_module_messaging_api::VerificationRequest {
             channel: forge_module_messaging_api::VerificationChannel::Email,
+            tenant_id: "default".into(),
             challenge_key: "challenge-1".into(),
             destination: "member@example.com".into(),
             code: "123456".into(),

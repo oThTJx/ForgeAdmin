@@ -8,7 +8,13 @@ impl MessagePublisher for MessagingService {
         req: NotifyRequest,
     ) -> MsgFuture<'a, String> {
         let converted = RecipientNotifyRequest {
-            recipient: Recipient::operator(&req.user_id),
+            recipient: Recipient::operator_in(
+                ctx.tenant
+                    .as_ref()
+                    .map(|tenant| tenant.as_str().to_string())
+                    .unwrap_or_else(|| forge_kernel::core::SINGLE_TENANT_ID.to_string()),
+                &req.user_id,
+            ),
             title: req.title,
             body: req.body,
             level: req.level,
@@ -78,7 +84,9 @@ impl MessagePublisher for MessagingService {
                     req.channels.clone()
                 };
                 let intent = req.category.unwrap_or(MessageCategory::Announce).intent();
-                self.validate_campaign_sms(&req, &channels, intent).await?;
+                let tenant = Self::context_tenant(ctx)?;
+                self.validate_campaign_sms(&req, &channels, intent, &tenant)
+                    .await?;
                 self.validate_campaign_email(&channels, intent).await?;
                 if let Some(policy) = &self.policy {
                     policy
@@ -95,13 +103,12 @@ impl MessagePublisher for MessagingService {
                     }
                 }
 
-                let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
                 // Sync path still resolves up-front so empty audiences fail closed
                 // before a durable campaign row is created.
                 if !async_path {
                     let ids = self
                         .audience
-                        .resolve_user_ids(&req.audience, tenant)
+                        .resolve_user_ids(&req.audience, Some(tenant.as_str()))
                         .await?;
                     if ids.is_empty() {
                         return Err(ApiError::Invalid("audience resolved to zero users".into()));
@@ -124,11 +131,15 @@ impl MessagePublisher for MessagingService {
                             draft_id, draft.status
                         )));
                     }
+                    if draft.tenant_id != tenant {
+                        return Err(ApiError::Forbidden);
+                    }
                     let updated = Self::build_record(
                         draft.id.clone(),
+                        tenant.clone(),
                         &req,
                         RecipientKind::Operator,
-                        Self::audience_parts(&req.audience, tenant),
+                        Self::audience_parts(&req.audience),
                         initial_status,
                         draft.created_by.clone(),
                         draft.created_at_unix,
@@ -143,9 +154,10 @@ impl MessagePublisher for MessagingService {
                     let id = new_campaign_id();
                     let row = Self::build_record(
                         id.clone(),
+                        tenant.clone(),
                         &req,
                         RecipientKind::Operator,
-                        Self::audience_parts(&req.audience, tenant),
+                        Self::audience_parts(&req.audience),
                         initial_status,
                         created_by,
                         now,
@@ -193,10 +205,10 @@ impl MessagePublisher for MessagingService {
             if let Some(link) = req.link.as_deref() {
                 validate_in_app_link(link).map_err(ApiError::Invalid)?;
             }
-            let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
+            let tenant = Self::context_tenant(ctx)?;
             let user_ids = self
                 .audience
-                .resolve_user_ids(&req.audience, tenant)
+                .resolve_user_ids(&req.audience, Some(tenant.as_str()))
                 .await?;
             let sample = user_ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
             Ok(CampaignPreview {
@@ -234,8 +246,11 @@ impl MessagePublisher for MessagingService {
                 } else {
                     req.channels.clone()
                 };
-                let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
-                let (kind, audience_json) = Self::audience_parts(&req.audience, tenant);
+                let tenant = Self::context_tenant(ctx)?;
+                if draft.tenant_id != tenant {
+                    return Err(ApiError::Forbidden);
+                }
+                let (kind, audience_json) = Self::audience_parts(&req.audience);
                 draft.title = req.title.clone();
                 draft.body = req.body.clone();
                 draft.level = req.level.clone();
@@ -255,13 +270,14 @@ impl MessagePublisher for MessagingService {
                     .map_err(ApiError::Internal)?;
                 return Ok(draft_id.to_string());
             }
-            let tenant = ctx.tenant.as_ref().map(|t| t.as_str());
+            let tenant = Self::context_tenant(ctx)?;
             let id = new_campaign_id();
             let row = Self::build_record(
                 id.clone(),
+                tenant,
                 &req,
                 RecipientKind::Operator,
-                Self::audience_parts(&req.audience, tenant),
+                Self::audience_parts(&req.audience),
                 "draft",
                 ctx.identity.user_id.clone(),
                 now,
@@ -275,7 +291,7 @@ impl MessagePublisher for MessagingService {
         })
     }
 
-    fn cancel_campaign<'a>(&'a self, _ctx: &'a ModuleContext, id: &'a str) -> MsgFuture<'a, ()> {
+    fn cancel_campaign<'a>(&'a self, ctx: &'a ModuleContext, id: &'a str) -> MsgFuture<'a, ()> {
         Box::pin(async move {
             let mut camp = self
                 .campaigns
@@ -283,6 +299,9 @@ impl MessagePublisher for MessagingService {
                 .await
                 .map_err(ApiError::Internal)?
                 .ok_or(ApiError::NotFound)?;
+            if camp.tenant_id != Self::context_tenant(ctx)? {
+                return Err(ApiError::Forbidden);
+            }
             match camp.status.as_str() {
                 "draft" | "queued" | "sending" => {}
                 other => {
@@ -302,10 +321,11 @@ impl MessagePublisher for MessagingService {
 
     fn retry_deliveries<'a>(
         &'a self,
-        _ctx: &'a ModuleContext,
+        ctx: &'a ModuleContext,
         ids: &'a [String],
     ) -> MsgFuture<'a, RetryOutcome> {
         Box::pin(async move {
+            let tenant = Self::context_tenant(ctx)?;
             let mut outcome = RetryOutcome::default();
             for id in ids {
                 let Some(row) = self
@@ -317,6 +337,10 @@ impl MessagePublisher for MessagingService {
                     outcome.skipped += 1;
                     continue;
                 };
+                if row.tenant_id != tenant {
+                    outcome.skipped += 1;
+                    continue;
+                }
                 if !matches!(row.status.as_str(), "failed" | "uncertain")
                     || !matches!(row.channel.as_str(), "email" | "sms")
                     || (row.channel == "sms" && !self.sms.sender().configured)
@@ -342,6 +366,7 @@ impl MessagePublisher for MessagingService {
                     None => match self
                         .resolve_address(
                             channel,
+                            &row.tenant_id,
                             RecipientKind::parse(&row.recipient_kind),
                             &row.user_id,
                         )
@@ -358,7 +383,7 @@ impl MessagePublisher for MessagingService {
                 // consent before re-sending, including newly resolved addresses.
                 if self
                     .suppressions
-                    .is_suppressed(channel.as_str(), &address)
+                    .is_suppressed(&row.tenant_id, channel.as_str(), &address)
                     .await
                     .map_err(ApiError::Internal)?
                 {
@@ -397,7 +422,16 @@ impl MessagePublisher for MessagingService {
                     continue;
                 }
                 if let Some(queue) = &self.queue {
+                    let _campaign = match row.campaign_id.as_deref() {
+                        Some(id) => self
+                            .campaigns
+                            .get_campaign(id)
+                            .await
+                            .map_err(ApiError::Internal)?,
+                        None => None,
+                    };
                     let mut envelope = JobEnvelope::new(
+                        job_tenant(&row.tenant_id)?,
                         crate::jobs::JOB_DELIVER,
                         json!({
                             "delivery_id": id,
@@ -435,7 +469,7 @@ impl MessagePublisher for MessagingService {
 
     fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
         Box::pin(async move {
-            let templates = self.template_store.list().await.unwrap_or_default();
+            let templates = self.template_store.list(forge_kernel::core::SINGLE_TENANT_ID).await.unwrap_or_default();
             let email_sender = self.email.sender();
             let sms_sender = self.sms.sender();
             let has_signer = self

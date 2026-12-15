@@ -93,21 +93,26 @@ and security status. See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
 
 ### Tenant-scoped deployments
 
-When the host runs with `FORGE_TENANT_MODE=required`, the shell learns the mode
-from `GET /auth/me` (`tenant_mode`) and identity administration is partitioned
-by the `tenant` attribute bound to your session:
+The host runs in `FORGE_TENANT_MODE=single` (default) or `multi` (ADR-031).
+`single` behaves like a normal single-org install and pins the reserved
+`default` tenant; the shell hides every tenant control. In `multi`:
 
-- **Users** — the list shows only your tenant (search and `total` included), new
-  accounts are stamped with your tenant, and a user of another tenant answers
-  `404`, exactly like an unknown id (update, delete, and password reset).
-- **Departments** — same rules: only your tenant's departments are listed or
-  editable, and new ones inherit your tenant; a parent must name one of your own
-  tenant's departments (`400 dept.parent.invalid` otherwise). Deleting a
-  department also removes it from every role's custom scope and re-materializes
-  those roles' holders.
-- **Roles and menus** — shared configuration, visible to every tenant. Writing
-  them requires the platform administrator wildcard (`*`); a tenant-scoped
-  operator gets `403 platform_admin_required`.
+- **Login** selects a tenant from your memberships (`forge_user_tenants`), then
+  an application from your grants. One membership and one app enter directly;
+  several show pickers. Platform administrators (`is_platform_admin`) log in to
+  `Global` and may switch tenants.
+- **Users** — membership is the authority. New accounts are stamped with the
+  selected tenant; a user of another tenant answers `404`, exactly like an
+  unknown id (update, delete, password reset), and login refuses accounts with
+  no active membership.
+- **Departments and roles** — departments belong to the tenant. Platform role
+  blueprints are cloned into tenant-owned roles on tenant creation; tenants
+  customize their copies. Shared menus stay read-only for tenant operators.
+- **Data** — tenant-owned tables are filtered in application SQL **and**
+  protected by Postgres row-level security; a missing filter cannot leak rows.
+  Tenant admins never see the tenant switcher and stay inside their tenant.
+- **Settings** — deployment-scoped settings are shared reads owned by platform
+  administrators; tenant-scoped settings are per-tenant overrides.
 - The `tenant` attribute itself is required only by the **user and department**
   handlers: a session without it is refused there (`403 tenant_required`). Role
   and menu writes check only `*`, so a platform administrator without a tenant

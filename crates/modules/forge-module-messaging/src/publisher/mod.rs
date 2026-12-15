@@ -17,7 +17,7 @@ use crate::templates::{
     sms_delivery_params, TemplateService, TemplateStore,
 };
 use crate::unsubscribe::{Decision, MessagingPolicy};
-use forge_jobs::{JobEnvelope, JobQueue};
+use forge_jobs::{JobEnvelope, JobQueue, TenantScope};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::TemplateCatalog;
 use forge_module_messaging_api::{
@@ -104,6 +104,14 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Envelope tenant for a queued messaging job (ADR-031 §7). Always a concrete
+/// tenant taken from the owning row; a messaging job is never platform-global.
+fn job_tenant(tenant_id: &str) -> Result<TenantScope, ApiError> {
+    forge_kernel::core::TenantId::new(tenant_id.to_string())
+        .map(TenantScope::Tenant)
+        .map_err(|error| ApiError::Internal(error.to_string()))
+}
+
 struct DeliveryOutcome {
     address: Option<String>,
     status: &'static str,
@@ -112,8 +120,10 @@ struct DeliveryOutcome {
     error_class: Option<&'static str>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn delivery_record(
     id: String,
+    tenant_id: String,
     campaign_id: Option<String>,
     notification_id: Option<String>,
     user_id: &str,
@@ -133,6 +143,7 @@ fn delivery_record(
     } = outcome;
     DeliveryRecord {
         id,
+        tenant_id,
         campaign_id,
         notification_id,
         user_id: user_id.into(),

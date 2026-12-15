@@ -8,7 +8,11 @@ pub(super) async fn list_suppressions(
     require_perm(&user, "messaging.suppression.manage")
         .or_else(|_| require_perm(&user, "messaging.campaign.read"))?;
     let (start, limit) = parse_page(&params)?;
-    let (rows, total) = store.list(start, limit).await.map_err(WebError::Internal)?;
+    let tenant = recipient_tenant(&user)?;
+    let (rows, total) = store
+        .list(&tenant, start, limit)
+        .await
+        .map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows, "total": total })))
 }
 
@@ -30,6 +34,7 @@ pub(super) async fn add_suppression(
     let id = new_suppression_id();
     let row = SuppressionRecord {
         id: id.clone(),
+        tenant_id: recipient_tenant(&user)?,
         channel: channel.clone(),
         address: address.clone(),
         reason: input.reason,
@@ -62,7 +67,10 @@ pub(super) async fn remove_suppression(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.suppression.manage")?;
-    let removed = store.remove(&id).await.map_err(WebError::Internal)?;
+    let removed = store
+        .remove(&recipient_tenant(&user)?, &id)
+        .await
+        .map_err(WebError::Internal)?;
     if !removed {
         return Err(WebError::NotFound);
     }
@@ -95,7 +103,12 @@ pub(super) async fn revoke_optout(
         }
     };
     let removed = optouts
-        .revoke(RecipientKind::Operator, &user_id, channel)
+        .revoke(
+            &recipient_tenant(&user)?,
+            RecipientKind::Operator,
+            &user_id,
+            channel,
+        )
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "ok": true, "removed": removed })))

@@ -195,7 +195,7 @@ pub(super) async fn get_campaign(
         return Err(WebError::NotFound);
     }
     let stats = store
-        .delivery_stats(Some(&id))
+        .delivery_stats(actor_tenant(&user).as_deref(), Some(&id))
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({

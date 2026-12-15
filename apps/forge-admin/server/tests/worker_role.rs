@@ -175,20 +175,26 @@ fn worker_consumes_postgres_job_after_repository_free_boot() {
         .block_on(PgDatabase::connect(&database_url))
         .expect("connect");
     let queue = PgJobQueue::new(db.clone());
-    let job = JobEnvelope::new("demo.echo", serde_json::json!({"value": 7}));
+    let job = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo.echo", serde_json::json!({"value": 7}));
     let job_id = job.id.clone();
     runtime
-        .block_on(queue.enqueue(job))
+        .block_on(forge_kernel::core::with_tenant(
+            forge_kernel::core::TenantContext::Global,
+            queue.enqueue(job),
+        ))
         .expect("enqueue postgres job");
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut status = String::new();
     while Instant::now() < deadline {
         let row = runtime
-            .block_on(db.fetch_one(Statement::new(
-                "SELECT status FROM forge_jobs WHERE id = $1",
-                vec![DataValue::String(job_id.clone())],
-            )))
+            .block_on(forge_kernel::core::with_tenant(
+                forge_kernel::core::TenantContext::Global,
+                db.fetch_one(Statement::new(
+                    "SELECT status FROM forge_jobs WHERE id = $1",
+                    vec![DataValue::String(job_id.clone())],
+                )),
+            ))
             .expect("query status");
         status = row
             .and_then(|row| match row.get("status") {
@@ -198,10 +204,13 @@ fn worker_consumes_postgres_job_after_repository_free_boot() {
             .unwrap_or_default();
         if status.is_empty() {
             let dead = runtime
-                .block_on(db.fetch_one(Statement::new(
-                    "SELECT id FROM forge_jobs_dead WHERE id = $1",
-                    vec![DataValue::String(job_id.clone())],
-                )))
+                .block_on(forge_kernel::core::with_tenant(
+                    forge_kernel::core::TenantContext::Global,
+                    db.fetch_one(Statement::new(
+                        "SELECT id FROM forge_jobs_dead WHERE id = $1",
+                        vec![DataValue::String(job_id.clone())],
+                    )),
+                ))
                 .expect("query dead");
             if dead.is_some() {
                 status = "dead_letter".into();

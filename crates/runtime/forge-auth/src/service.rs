@@ -183,6 +183,8 @@ where
             entry_id: entry_id.map(str::to_string),
             created_at_unix: now,
             expires_at_unix: expiry_from_ttl(self.session_ttl, now),
+            tenant: crate::session::TenantBinding::single_default(),
+            app_key: None,
         };
         self.sessions.create(session.clone()).await?;
         Ok(session)

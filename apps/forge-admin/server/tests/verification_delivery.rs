@@ -59,6 +59,7 @@ impl VerificationDelivery for RecordingDelivery {
 fn request(destination: &str) -> VerificationRequest {
     VerificationRequest {
         channel: VerificationChannel::Email,
+        tenant_id: "default".into(),
         challenge_key: "challenge-1".into(),
         destination: destination.into(),
         code: "123456".into(),

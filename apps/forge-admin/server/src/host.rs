@@ -9,6 +9,7 @@ use forge_auth::{
 };
 use forge_compose::ResolvedProfile;
 use forge_data_postgres::PgDatabase;
+use forge_kernel::core::{with_tenant, TenantContext, TenantId};
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
@@ -17,14 +18,39 @@ use forge_module_messaging::{
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
-    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgSavedViewStore, RedisCaptchaStore,
-    SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
+    AppAccessPolicy, AppCatalog, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
+    PgSavedViewStore, RedisCaptchaStore, SharedAppAccessPolicy, SharedCatalog, SharedHasher,
+    SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_module_system_api::LoginMfaDeps;
 use forge_storage::ObjectStoreRegistry;
 use std::sync::Arc;
 
 type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
+
+/// Host adapter over the single settings surface for `ui.multi_app.enabled`.
+#[derive(Clone)]
+struct HostAppPolicy(Arc<forge_module_settings::SettingsService>);
+
+impl AppAccessPolicy for HostAppPolicy {
+    fn multi_app_enabled<'a>(
+        &'a self,
+        tenant: Option<&'a str>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            let tenant = tenant
+                .map(forge_kernel::core::TenantId::new)
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            self.0
+                .bool("ui.multi_app.enabled", tenant.as_ref())
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+}
 
 /// Inputs for assembling the product host without serving HTTP.
 pub struct HostBuildInput {
@@ -56,6 +82,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
+    // One settings service for Admin HTTP + host consumers; its typed key
+    // registry is hydrated from Module contributions during assemble.
+    let settings_service = Arc::new(forge_module_settings::SettingsService::new(
+        forge_module_settings::ExecutorSettingsStore::shared(Arc::new(db.clone())),
+        audit.clone(),
+    ));
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
     let catalog: SharedCatalog = Arc::new(PgCatalog::new(db.clone()));
@@ -462,18 +494,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             let mut resolver_impls: Vec<
                 Arc<dyn forge_module_payment_api::PayableResolver>,
             > = Vec::new();
-            #[cfg(feature = "orders")]
-            if resolved
-                .modules
-                .iter()
-                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID)
-            {
-                resolver_impls.push(Arc::new(
-                    forge_module_orders::payment_bridge::OrdersPayableResolver::new(Arc::new(
-                        db.clone(),
-                    )),
-                ));
-            }
             #[cfg(feature = "module-mall")]
             if resolved
                 .modules
@@ -494,39 +514,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             let mut sink_impls: Vec<
                 Arc<dyn forge_module_payment_api::PaymentSettlementSink>,
             > = Vec::new();
-            #[cfg(feature = "orders")]
-            if resolved
-                .modules
-                .iter()
-                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID)
-            {
-                sink_impls.push(Arc::new(
-                    forge_module_orders::payment_bridge::OrdersSettlementSink::new(Arc::new(
-                        db.clone(),
-                    )),
-                ));
-            }
             #[cfg(feature = "module-mall")]
             if resolved
                 .modules
                 .iter()
                 .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID)
             {
-                #[allow(unused_mut)]
-                let mut sink = forge_module_mall::payment_bridge::MallSettlementSink::new(
+                let sink = forge_module_mall::payment_bridge::MallSettlementSink::new(
                     forge_module_mall::PgCommerceStore::shared(db.clone()),
                 );
-                #[cfg(feature = "module-distribution")]
-                {
-                    if resolved.modules.iter().any(|row| {
-                        row.enable
-                            && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
-                    }) {
-                        sink = sink.with_distribution(
-                            forge_module_distribution::PgMemberDistribution::shared(db.clone()),
-                        );
-                    }
-                }
                 sink_impls.push(Arc::new(sink));
             }
             let sinks = Arc::new(
@@ -589,7 +585,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     payer_link,
                     sinks,
                     audit: audit.clone(),
-                    tenant_scoped: tenant_mode == TenantMode::Required,
+                    tenant_scoped: tenant_mode == TenantMode::Multi,
                 },
             })
         } else {
@@ -644,7 +640,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     forge_module_distribution::PgMemberDistribution::shared(db.clone()),
                 ),
                 audit: audit.clone(),
-                tenant_scoped: config.tenant_mode == TenantMode::Required,
+                tenant_scoped: config.tenant_mode == TenantMode::Multi,
                 member_enabled,
             })
         } else {
@@ -660,7 +656,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         Some(wiring::modules::CmsAssembleSlots {
             store: forge_module_cms::PgContentStore::shared(db.clone()),
             audit: audit.clone(),
-            tenant_scoped: config.tenant_mode == TenantMode::Required,
+            tenant_scoped: config.tenant_mode == TenantMode::Multi,
             member_enabled,
         })
     } else {
@@ -690,16 +686,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             },
             default_merchant: config.mall_default_merchant.clone(),
             audit: audit.clone(),
-            tenant_scoped: config.tenant_mode == TenantMode::Required,
+            tenant_scoped: config.tenant_mode == TenantMode::Multi,
             member_enabled,
             refund_gateway: mall_refund_gateway,
             notifier: mall_notifier,
-            #[cfg(feature = "module-distribution")]
-            distribution: distribution_network
-                .as_ref()
-                .map(|slots| slots.service.0.clone()),
-            #[cfg(not(feature = "module-distribution"))]
-            distribution: None,
         })
     } else {
         None
@@ -716,6 +706,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         mall: mall_slots,
         #[cfg(feature = "module-cms")]
         cms: cms_slots,
+        settings: Some(forge_module_settings::SettingsServiceSlot(
+            settings_service.clone(),
+        )),
         #[cfg(feature = "module-distribution")]
         distribution_network,
     };
@@ -766,7 +759,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             plane: Arc::clone(&rt.plane),
             store: Some(rt.store.clone()),
             credential_pool: Arc::clone(&rt.credential_pool),
-            tenant_scoped: tenant_mode == TenantMode::Required,
+            tenant_scoped: tenant_mode == TenantMode::Multi,
         });
 
     #[cfg(feature = "module-assistant")]
@@ -837,31 +830,42 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         capability_ids = ?capability_ids,
         "module migration contribution"
     );
-    // Side effects only after capability preflight succeeded.
-    crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
-    crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
-        .await?;
+    // Side effects only after capability preflight succeeded. Schema work runs
+    // on the audited platform pool: migrations and the RLS installer touch
+    // every tenant, so they must not execute under a tenant GUC.
+    with_tenant(TenantContext::Global, async {
+        crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
+        crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
+            .await?;
+        crate::database::rls::apply(&db).await
+    })
+    .await?;
     if let Some(runtime) = &integrations_runtime {
-        runtime
-            .boot_apply_all()
+        // Boot applies deployment-level provider defaults (including settings
+        // rows with tenant_id NULL), which tenant pools cannot write.
+        with_tenant(TenantContext::Global, runtime.boot_apply_all())
             .await
             .map_err(|error| format!("apply storage/integrations providers: {error}"))?;
     }
     #[cfg(feature = "module-payment")]
     if let Some((store, runtime, loader)) = payment_runtime_bootstrap {
-        for tenant_id in store
-            .list_tenant_ids()
+        let tenants = with_tenant(TenantContext::Global, store.list_tenant_ids())
             .await
-            .map_err(|error| format!("payment tenant discovery: {error}"))?
-        {
-            loader.reload(&runtime, &tenant_id).await.map_err(|error| {
-                format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
-            })?;
+            .map_err(|error| format!("payment tenant discovery: {error}"))?;
+        for tenant_id in tenants {
+            let context = TenantId::new(tenant_id.clone())
+                .map(TenantContext::Tenant)
+                .map_err(|error| format!("payment tenant `{tenant_id}`: {error}"))?;
+            with_tenant(context, loader.reload(&runtime, &tenant_id))
+                .await
+                .map_err(|error| {
+                    format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
+                })?;
         }
     }
     #[cfg(feature = "module-ai")]
     if let Some(rt) = &ai_runtime {
-        rt.publish_after_migrate().await?;
+        with_tenant(TenantContext::Global, rt.publish_after_migrate()).await?;
     }
     #[cfg(feature = "module-assistant")]
     if let Some(slot) = &assistant_slot {
@@ -903,12 +907,21 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     )
     .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
+    #[cfg(feature = "module-distribution")]
+    let commerce_jobs_enabled = resolved.modules.iter().any(|row| {
+        row.enable && row.module == forge_module_mall::MODULE_ID
+    }) && resolved.modules.iter().any(|row| {
+        row.enable && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
+    });
+    #[cfg(not(feature = "module-distribution"))]
+    let commerce_jobs_enabled = false;
     let outbox = wiring::outbox::build(
         &db,
         &role_plan,
         config.event_relay_batch,
         &mut jobs.role_runtime,
         shared_job_queue.clone(),
+        commerce_jobs_enabled,
     );
     #[cfg(feature = "module-assistant")]
     if let Some(slot) = &assistant_slot {
@@ -927,22 +940,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         tenant_mode,
         &config.tenant_unscoped_allow,
     )?;
-    let admin_rt = {
-        #[allow(unused_mut)]
-        let mut admin_rt = admin_rt;
-        #[cfg(feature = "orders")]
-        {
-            let orders_on = resolved
-                .modules
-                .iter()
-                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID);
-            if orders_on {
-                let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
-                forge_module_orders::register_lifecycle_actions(&mut admin_rt, exec);
-            }
-        }
-        admin_rt
-    };
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let sessions_dyn: SharedSessions = sessions;
@@ -962,6 +959,24 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "agent-run")]
     crate::wiring::runs_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     let menus = modules.menus.clone();
+    let app_descriptors: Vec<_> = modules
+        .module_ids
+        .iter()
+        .filter_map(|id| crate::catalog::describe(id.as_str()))
+        .collect();
+    let app_catalog = Arc::new(
+        AppCatalog::build(&app_descriptors, &menus)
+            .map_err(|e| format!("app catalog: {e}"))?,
+    );
+    // Read-only catalog (ADR-030 §4): compiled registry descriptors + profile
+    // enablement + menu seed titles. No second module table.
+    let app_catalog_view = Arc::new(crate::catalog::app_catalog_view(
+        app_catalog.as_ref(),
+        &crate::catalog::compiled_descriptors(),
+        &crate::catalog::enabled_module_ids(&resolved),
+        &menus,
+    ));
+    let app_policy: SharedAppAccessPolicy = Arc::new(HostAppPolicy(settings_service.clone()));
     let active_owner_ids = wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
@@ -987,10 +1002,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 optouts: messaging_runtime.optouts.clone(),
                 test_send_limiter: Arc::new(forge_module_messaging::TestSendLimiter::new()),
                 test_send_allow: Arc::from(config.messaging_test_send_allow.clone()),
-                tenant_scoped: config.tenant_mode == TenantMode::Required,
+                tenant_scoped: config.tenant_mode == TenantMode::Multi,
             }
         });
-    let integration_tenant_scoped = config.tenant_mode == TenantMode::Required;
+    let integration_tenant_scoped = config.tenant_mode == TenantMode::Multi;
     let integrations_http =
         integrations_route_parts
             .as_ref()
@@ -1033,7 +1048,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 Some(forge_module_member::MemberProtectedState {
                     members: members.clone(),
                     audit: audit.clone(),
-                    tenant_scoped: config.tenant_mode == TenantMode::Required,
+                    tenant_scoped: config.tenant_mode == TenantMode::Multi,
                 }),
                 Some(forge_auth::MemberAuthState {
                     resolver: forge_module_member::MemberModule::resolver(members),
@@ -1070,6 +1085,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.member_routes,
         modules.member_catalog,
         wiring::route_mount::RouteMountInput {
+            app_catalog: app_catalog.clone(),
+            app_policy: app_policy.clone(),
+            app_catalog_view: app_catalog_view.clone(),
             auth: auth.clone(),
             users: users_dyn.clone(),
             sessions: sessions_dyn,
@@ -1088,7 +1106,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             webauthn: enterprise.webauthn,
             webauthn_creds: enterprise.webauthn_creds,
             api_keys: enterprise.api_keys,
-            tenant_scoped: config.tenant_mode == TenantMode::Required,
+            tenant_mode: config.tenant_mode,
             cookie_secure: config.cookie_secure,
             trust_forwarded: config.trust_forwarded,
             saved_views,
@@ -1157,19 +1175,24 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .map_err(|e| format!("seal module app: {e}"))?;
 
     if run_seeds {
-        wiring::seeds::run(wiring::seeds::SeedRunInput {
-            db: &db,
-            admin_password,
-            seed_force,
-            seed_samples,
-            catalog,
-            users: users_dyn,
-            hasher: hasher_bind,
-            invalidation: invalidation.clone(),
-            inbox: seed_inbox,
-            menus,
-            active_owner_ids,
-        })
+        // Seeds provision blueprints, tenants, memberships and deployment
+        // defaults across every tenant; run them on the platform pool.
+        with_tenant(
+            TenantContext::Global,
+            wiring::seeds::run(wiring::seeds::SeedRunInput {
+                db: &db,
+                admin_password,
+                seed_force,
+                seed_samples,
+                catalog,
+                users: users_dyn,
+                hasher: hasher_bind,
+                invalidation: invalidation.clone(),
+                inbox: seed_inbox,
+                menus,
+                active_owner_ids,
+            }),
+        )
         .await?;
     }
 

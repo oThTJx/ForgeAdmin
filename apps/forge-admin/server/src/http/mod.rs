@@ -1,5 +1,6 @@
 //! Host HTTP surface (non-CRUD handlers).
 
+pub mod app_catalog;
 pub mod egress;
 pub mod handlers;
 #[cfg(feature = "mcp-http")]

@@ -57,7 +57,7 @@ pub use password::{
 pub use service::{AuthService, DEFAULT_SESSION_TTL};
 pub use session::{
     expiry_from_ttl, hash_session_token, new_session_id, unix_now, MemorySessionStore,
-    SessionRecord, SessionStore,
+    SessionRecord, SessionStore, TenantBinding,
 };
 pub use totp::{
     AesGcmSecretCipher, SecretCipher, TotpAccount, TotpEnrollment, TotpError, TotpSecret,
@@ -86,7 +86,7 @@ pub use member::{
 #[cfg(feature = "web")]
 pub use middleware::{
     auth_session_optional, auth_session_required, session_credential_from_headers, AuthSession,
-    AuthSessionOptionalLayer, AuthSessionRequiredLayer, ADMIN_TENANT_HEADER,
+    AuthSessionOptionalLayer, AuthSessionRequiredLayer,
 };
 
 #[cfg(feature = "postgres")]

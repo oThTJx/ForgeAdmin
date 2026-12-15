@@ -39,6 +39,7 @@ pub(super) async fn unsubscribe_post(
     state
         .optouts
         .put(
+            &claims.tenant_id,
             RecipientKind::Operator,
             &claims.user_id,
             claims.channel,

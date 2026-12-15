@@ -232,20 +232,15 @@ impl ControlPlaneStore {
         .map_err(map_db)?;
         for row in route_rows {
             let route_key: String = row.get("route_key");
-            let tenant_id: String = row.get("tenant_id");
-            let tenant_opt = if tenant_id.is_empty() {
-                None
-            } else {
-                Some(tenant_id.clone())
-            };
+            let tenant_opt: Option<String> = row.get("tenant_id");
             let targets = sqlx::query(
                 r#"SELECT deployment_id, enabled, param_overrides
                    FROM forge_ai_route_target
-                   WHERE route_key=$1 AND tenant_id=$2
+                   WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2
                    ORDER BY position"#,
             )
             .bind(&route_key)
-            .bind(&tenant_id)
+            .bind(tenant_opt.as_deref())
             .fetch_all(self.db.pool())
             .await
             .map_err(map_db)?;

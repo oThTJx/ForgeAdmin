@@ -34,7 +34,7 @@ if ($hostCargo -notmatch '(?m)^module-mall\s*=\s*\[[^\]]*forge-module-mall/postg
 }
 # The Admin product ships commerce by default (bundles/commerce.bundle.toml);
 # base strip is proven with --no-default-features in the matrix below.
-foreach ($feature in @("module-distribution", "module-mall", "module-cms", "module-affiliate")) {
+foreach ($feature in @("module-distribution", "module-mall", "module-cms")) {
     if ($hostCargo -notmatch "(?ms)^default\s*=\s*\[[^\]]*`"$feature`"") {
         throw "host Cargo.toml: default features must enable $feature (Admin commerce product)"
     }
@@ -107,6 +107,6 @@ Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures
 # mall: commerce store + routes (independent of distribution)
 Invoke-CargoStripTest -Label "mall" -ExtraFeatures @("module-mall")
 # full: mall + affiliate
-Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms", "module-affiliate")
+Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms")
 
 Write-Host "check-strip-matrix OK (base-strip + mall + full)." -ForegroundColor Green

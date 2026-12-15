@@ -47,7 +47,7 @@ export default function MembersPage() {
   const { message } = App.useApp();
   const { data: identity } = useIdentity();
   const tenantPolicy = useTenantUiPolicy();
-  const showTenant = tenantPolicy.mode === "required";
+  const showTenant = tenantPolicy.mode === "multi";
   const canUpdate = hasPermission(identity?.permissions ?? [], "member", "update");
   const actionRef = useRef<ActionType>(null);
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);

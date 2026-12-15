@@ -3,6 +3,57 @@
 Forge now upgrades through explicit breaking baselines. It does not replay
 historical migrations and it does not dual-read retired formats.
 
+## 2026-12-14: `FORGE_TENANT_MODE=single|multi` (MT1)
+
+`FORGE_TENANT_MODE` no longer accepts `off|required` (or aliases such as
+`0|1|true|false|on|none`). Valid values are:
+
+- `single` (default when unset) — always stamps/filters the reserved tenant
+  `default`; no tenant picker.
+- `multi` — resolve an effective tenant from trusted request context; missing
+  tenant fails closed with `tenant_required`.
+
+There is no compatibility alias. Both modes enforce tenant row scope (there is
+no “off”). Update deployment env and **recreate development databases**: the
+host baseline adds `forge_user_tenants`, session `binding_kind`/`tenant_id`/
+`app_key`, `forge_users.is_platform_admin`, and login-log tenant columns.
+
+## 2026-12-14: RLS + tenanted envelopes in the same baseline (MT3)
+
+The baseline now folds in Postgres row-level security and the remaining tenant
+columns. Recreate any pre-baseline database (there is no `ALTER` replay):
+
+- `forge_outbox` and `forge_jobs` / `forge_jobs_dead` store
+  `tenant_scope` + `tenant_id` (CHECK rejects empty-string sentinels).
+- AI routes/targets and assistant KB documents use nullable `tenant_id`
+  (`NULL` = deployment row, real id = tenant override) with
+  `UNIQUE NULLS NOT DISTINCT`; the legacy empty-string sentinel is gone.
+- `forge_saved_views` carries `tenant_id`; saved views are per tenant.
+- `forge_audit` and `forge_notifications` are tenant-filtered on write and read.
+- Storage object keys are `tenant/{tenant_id}/uploads/...`.
+- Boot installs `FORCE ROW LEVEL SECURITY` policies on every tenant-owned table
+  and fails closed when a new table is unclassified. Exemptions are documented
+  in `docs/ops/MULTI-TENANCY.md`.
+- Serve the app with a role that is **not** superuser and does **not** have
+  `BYPASSRLS`; use a privileged role only for migrations, then a limited request
+  role. The host logs a warning when the request role bypasses RLS.
+
+## 2026-12-14: application menu roots (W1c)
+
+Admin menus now hang under `forge.app.*` roots (`platform` / `mall` / `cms` /
+`crm`). The legacy `business` directory is gone. Menu sync deletes seed rows
+whose ids leave the active seed set; if an old `business` row was
+`admin_edited`, delete it once in Menu management (or recreate the development
+database). Frontend menu cache namespace bumped to `forge_menu_tree:v3`.
+
+## 2026-12-14: remove orders + affiliate modules (W1b)
+
+Deleted `forge.module.orders` and `forge.module.affiliate` (crates, host
+features, Admin routes/permissions/menus, sample seeds). Payment settlement
+now has a single product sink (mall). The `distribution_hooks` contribution
+slot is gone; operators with stale role menu grants for removed nodes should
+re-save roles. Recreate development databases if those module ledgers remain.
+
 ## 2026-12-14: commerce phase 2 + CMS
 
 Mall gains cart, coupons, returns, reviews, invoices, logistics events,

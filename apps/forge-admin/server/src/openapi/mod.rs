@@ -16,7 +16,7 @@ pub use ops::document_member_routes;
 pub use ops::{
     document_ai_admin_routes, document_cms_routes, document_distribution_routes, document_host_ops,
     document_integrations_routes, document_mall_routes, document_messaging_routes,
-    document_storage_routes, document_task_routes,
+    document_settings_routes, document_storage_routes, document_task_routes,
 };
 
 #[cfg(test)]
@@ -27,11 +27,7 @@ mod tests {
     fn is_harvested_crud_owner(owner_id: &str) -> bool {
         matches!(
             owner_id,
-            "forge.module.orders"
-                | "forge.module.crm"
-                | "forge.module.mall"
-                | "forge.module.distribution"
-                | "forge.module.affiliate"
+            "forge.module.crm" | "forge.module.mall" | "forge.module.distribution"
         )
     }
 
@@ -63,6 +59,7 @@ mod tests {
         docs = document_mall_routes(docs);
         docs = document_cms_routes(docs);
         docs = document_distribution_routes(docs);
+        docs = document_settings_routes(docs);
         docs
     }
 

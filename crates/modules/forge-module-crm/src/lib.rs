@@ -266,8 +266,37 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     let owner = MODULE_ID;
     let mut menus = vec![
         MenuSeed {
+            id: "forge.app.crm".into(),
+            parent_id: None,
+            title: "客户".into(),
+            title_i18n: i18n_map("客户", "CRM"),
+            path: None,
+            component_key: None,
+            permission: None,
+            menu_type: "dir".into(),
+            redirect: Some("/biz/crm/workbench".into()),
+            sort: 30,
+            owner_id: owner.into(),
+            icon: Some("ri:contacts-line".into()),
+            ..MenuSeed::default()
+        },
+        MenuSeed {
+            id: "biz.crm.workbench".into(),
+            parent_id: Some("forge.app.crm".into()),
+            title: "工作台".into(),
+            title_i18n: i18n_map("工作台", "Workbench"),
+            path: Some("/biz/crm/workbench".into()),
+            component_key: Some("biz.crm.workbench".into()),
+            permission: Some("customers.access".into()),
+            menu_type: "menu".into(),
+            sort: 0,
+            owner_id: owner.into(),
+            icon: Some("ri:dashboard-line".into()),
+            ..MenuSeed::default()
+        },
+        MenuSeed {
             id: "biz.crm".into(),
-            parent_id: Some("business".into()),
+            parent_id: Some("forge.app.crm".into()),
             title: "CRM".into(),
             title_i18n: i18n_map("客户关系", "CRM"),
             path: None,
@@ -695,7 +724,7 @@ pub fn migration_contribution() -> MigrationContribution {
 impl CrmModule {
     /// Catalog / preflight descriptor (no live providers required).
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
+        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("biz.crm")

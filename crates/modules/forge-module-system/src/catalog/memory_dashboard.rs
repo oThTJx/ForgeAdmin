@@ -27,14 +27,17 @@ impl DashboardStore for MemoryCatalog {
                 .count();
             let login_logs_total = g.login_logs.iter().filter(|l| log_visible(l)).count();
             let mut role_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
-            for (user_id, extra) in &g.user_extras {
+            for membership in g.memberships.values() {
                 if let Some(set) = &tenant_set {
-                    if !set.contains(user_id) {
+                    if !set.contains(&membership.user_id) {
                         continue;
                     }
                 }
-                for role_id in &extra.role_ids {
+                for role_id in &membership.role_ids {
                     if let Some(role) = g.roles.get(role_id) {
+                        if role.tenant_id != membership.tenant_id {
+                            continue;
+                        }
                         role_counts
                             .entry(role_id.clone())
                             .or_insert_with(|| (role.name.clone(), 0))

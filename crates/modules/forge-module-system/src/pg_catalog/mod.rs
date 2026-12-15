@@ -4,7 +4,9 @@
 //! comes from the Module `schema-baseline` migration.
 #![cfg(feature = "postgres")]
 
-use crate::catalog::{CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord};
+use crate::catalog::{
+    CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord, RoleTemplateRecord,
+};
 use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
@@ -14,19 +16,35 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 mod pg_roles;
+mod pg_role_templates;
 mod pg_menus;
 mod pg_depts;
 mod pg_tenants;
 mod pg_dicts;
 mod pg_config;
-mod pg_profiles;
 mod pg_login_logs;
 mod pg_dashboard;
+mod pg_memberships;
+mod pg_app_grants;
 
 
 pub const SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_role_templates (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    data_scope TEXT NOT NULL DEFAULT 'self',
+    dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    builtin BOOLEAN NOT NULL DEFAULT FALSE,
+    sort INT NOT NULL DEFAULT 0,
+    remark TEXT,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    source_template_id TEXT,
     name TEXT NOT NULL,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     remark TEXT,
@@ -36,8 +54,11 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     builtin BOOLEAN NOT NULL DEFAULT FALSE,
     created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_roles_tenant_nonempty CHECK (tenant_id <> ''),
+    UNIQUE (tenant_id, name)
 );
+CREATE INDEX IF NOT EXISTS forge_roles_tenant_idx ON forge_roles(tenant_id);
 CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
 CREATE TABLE IF NOT EXISTS forge_menus (
     id TEXT PRIMARY KEY,
@@ -77,7 +98,8 @@ CREATE TABLE IF NOT EXISTS forge_depts (
     name TEXT NOT NULL,
     sort INT NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active',
-    tenant_id TEXT
+    tenant_id TEXT NOT NULL,
+    CONSTRAINT forge_depts_tenant_nonempty CHECK (tenant_id <> '')
 );
 CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_tenants (
@@ -103,12 +125,6 @@ CREATE TABLE IF NOT EXISTS forge_dict_items (
     sort INT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS forge_dict_items_type_idx ON forge_dict_items(type_code);
-CREATE TABLE IF NOT EXISTS forge_params (
-    id TEXT PRIMARY KEY,
-    param_key TEXT NOT NULL,
-    param_value TEXT NOT NULL,
-    remark TEXT
-);
 CREATE TABLE IF NOT EXISTS forge_login_logs (
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
@@ -120,13 +136,38 @@ CREATE TABLE IF NOT EXISTS forge_login_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS forge_login_logs_created_idx ON forge_login_logs(created_at DESC);
-CREATE TABLE IF NOT EXISTS forge_user_extras (
-    user_id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS forge_user_tenants (
+    user_id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
     role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    dept_id TEXT
+    dept_id TEXT,
+    permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at_unix_ms BIGINT NOT NULL,
+    PRIMARY KEY (user_id, tenant_id),
+    CONSTRAINT forge_user_tenants_status_check CHECK (status IN ('active', 'disabled')),
+    CONSTRAINT forge_user_tenants_tenant_nonempty CHECK (tenant_id <> '')
 );
+CREATE INDEX IF NOT EXISTS forge_user_tenants_tenant_idx ON forge_user_tenants(tenant_id);
+CREATE TABLE IF NOT EXISTS forge_user_apps (
+    user_id TEXT NOT NULL,
+    app_key TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    tenant_id TEXT,
+    created_at_unix_ms BIGINT NOT NULL,
+    CONSTRAINT forge_user_apps_scope_check CHECK (scope IN ('deployment', 'tenant')),
+    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
+        (scope = 'deployment' AND tenant_id IS NULL)
+        OR (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+    ),
+    CONSTRAINT forge_user_apps_grant_uniq
+        UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key)
+);
+CREATE INDEX IF NOT EXISTS forge_user_apps_user_idx ON forge_user_apps(user_id);
+CREATE INDEX IF NOT EXISTS forge_user_apps_tenant_idx ON forge_user_apps(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_saved_views (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
     resource_id TEXT NOT NULL,
     name TEXT NOT NULL,
     owner_user_id TEXT NOT NULL,
@@ -139,7 +180,7 @@ CREATE TABLE IF NOT EXISTS forge_saved_views (
     updated_at_unix BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
-    ON forge_saved_views(resource_id, name);
+    ON forge_saved_views(tenant_id, resource_id, name);
 "#;
 
 #[derive(Clone)]
@@ -174,8 +215,11 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";
 
-const ROLE_COLUMNS: &str = "id, name, menu_ids, remark, status, sort, data_scope, dept_ids,
-    builtin, created_at, updated_at";
+const ROLE_COLUMNS: &str = "id, tenant_id, source_template_id, name, menu_ids, remark, status,
+    sort, data_scope, dept_ids, builtin, created_at, updated_at";
+
+const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, builtin, sort,
+    remark, created_at, updated_at";
 
 fn catalog_db(err: sqlx::Error) -> String {
     err.to_string()
@@ -189,6 +233,8 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
     let scope_raw: String = row.try_get("data_scope").map_err(map)?;
     Ok(RoleRecord {
         id: row.try_get("id").map_err(map)?,
+        tenant_id: row.try_get("tenant_id").map_err(map)?,
+        source_template_id: row.try_get("source_template_id").map_err(map)?,
         name: row.try_get("name").map_err(map)?,
         menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
         remark: row.try_get("remark").map_err(map)?,
@@ -199,6 +245,25 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         status: RoleStatus::parse_or_disabled(&status_raw),
         sort: row.try_get("sort").map_err(map)?,
         builtin: row.try_get("builtin").map_err(map)?,
+        created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
+        updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
+    })
+}
+
+fn role_template_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleTemplateRecord> {
+    use sqlx::Row;
+    let menu_ids: JsonValue = row.try_get("menu_ids").map_err(map)?;
+    let dept_ids: JsonValue = row.try_get("dept_ids").map_err(map)?;
+    let scope_raw: String = row.try_get("data_scope").map_err(map)?;
+    Ok(RoleTemplateRecord {
+        id: row.try_get("id").map_err(map)?,
+        name: row.try_get("name").map_err(map)?,
+        menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
+        data_scope: DataScope::parse_or_self(&scope_raw),
+        dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
+        builtin: row.try_get("builtin").map_err(map)?,
+        sort: row.try_get("sort").map_err(map)?,
+        remark: row.try_get("remark").map_err(map)?,
         created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
         updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
     })

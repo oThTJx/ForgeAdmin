@@ -28,6 +28,7 @@ async fn permissions_derive_from_menu_nodes() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into(), "orders.create".into()],
@@ -37,7 +38,7 @@ async fn permissions_derive_from_menu_nodes() {
         .unwrap();
     assert_eq!(
         catalog
-            .permissions_for_roles(vec!["r1".into()])
+            .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["r1".into()])
             .await
             .unwrap(),
         vec!["orders.access".to_string(), "orders.create".to_string()]
@@ -53,6 +54,7 @@ async fn disabled_role_contributes_nothing() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -62,7 +64,7 @@ async fn disabled_role_contributes_nothing() {
         .await
         .unwrap();
     assert!(catalog
-        .permissions_for_roles(vec!["r1".into()])
+        .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["r1".into()])
         .await
         .unwrap()
         .is_empty());
@@ -77,6 +79,7 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "admin".into(),
             name: "Administrator".into(),
             builtin: true,
@@ -86,6 +89,7 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -96,13 +100,13 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         .unwrap();
     assert_eq!(
         catalog
-            .permissions_for_roles(vec!["admin".into()])
+            .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["admin".into()])
             .await
             .unwrap(),
         vec!["*".to_string()]
     );
     assert_eq!(
-        catalog.roles_for_menu("orders".into()).await.unwrap(),
+        catalog.roles_for_menu(forge_kernel::core::SINGLE_TENANT_ID.into(), "orders".into()).await.unwrap(),
         vec!["r1".to_string()]
     );
 }
@@ -112,6 +116,7 @@ async fn remove_dept_from_roles_updates_custom_scopes() {
     let catalog = MemoryCatalog::new();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             data_scope: DataScope::Custom,
@@ -124,7 +129,7 @@ async fn remove_dept_from_roles_updates_custom_scopes() {
         catalog.remove_dept_from_roles("d1".into()).await.unwrap(),
         vec!["r1".to_string()]
     );
-    let role = catalog.get_role("r1".into()).await.unwrap().unwrap();
+    let role = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into()).await.unwrap().unwrap();
     assert_eq!(role.dept_ids, vec!["d2".to_string()]);
 }
 

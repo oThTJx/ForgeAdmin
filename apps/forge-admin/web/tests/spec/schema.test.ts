@@ -45,17 +45,17 @@ describe("admin spec", () => {
 
   it("generated resource constants expose typed IDs, fields, actions, and component keys", () => {
     expect(RESOURCE_IDS.length).toBeGreaterThan(0);
-    expect(RESOURCE_IDS).toContain("orders");
-    expect(RESOURCES.orders.id).toBe("orders");
-    expect(RESOURCES.orders.fields).toContain("title");
-    expect(RESOURCES.orders.actions).toContain("create");
-    expect(Array.isArray(RESOURCES.orders.componentKeys)).toBe(true);
+    expect(RESOURCE_IDS).toContain("customers");
+    expect(RESOURCES.customers.id).toBe("customers");
+    expect(RESOURCES.customers.fields).toContain("name");
+    expect(RESOURCES.customers.actions).toContain("create");
+    expect(Array.isArray(RESOURCES.customers.componentKeys)).toBe(true);
 
-    const ordersId: ResourceId = "orders";
-    type OrdersFields = ResourceTypeMap["orders"]["fields"];
-    const title: OrdersFields = "title";
-    expect(title).toBe("title");
-    expect(ordersId).toBe("orders");
+    const customersId: ResourceId = "customers";
+    type CustomersFields = ResourceTypeMap["customers"]["fields"];
+    const name: CustomersFields = "name";
+    expect(name).toBe("name");
+    expect(customersId).toBe("customers");
   });
 
   it("decodeAdminSchema accepts the committed artifact", () => {

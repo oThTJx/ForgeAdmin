@@ -3,7 +3,7 @@ import { createAccessProvider } from "@/core/access/access";
 import { createAuthApi } from "@/core/auth/auth-api";
 import { createAdminApiClient } from "@/core/http/client";
 import { dictionaries } from "@/core/platform/i18n";
-import { crudResources, filterableColumns, tableColumns, usersResource, rolesResource, ordersResource, crmCustomersResource } from "@/core/resources/resource-registry";
+import { crudResources, filterableColumns, tableColumns, usersResource, rolesResource, crmCustomersResource } from "@/core/resources/resource-registry";
 import { createAdminResourceRuntime } from "@/core/resources/runtime";
 
 function lookup(dict: unknown, key: string): unknown {
@@ -34,8 +34,8 @@ describe("admin resource presentation metadata", () => {
   });
 
   it("keeps schema identity separate from menu aliases", () => {
-    expect(ordersResource.key).toBe("biz.orders");
-    expect(ordersResource.schemaId).toBe("orders");
+    expect(crmCustomersResource.key).toBe("biz.crm.customers");
+    expect(crmCustomersResource.schemaId).toBe("customers");
     expect(crudResources["biz.crm.customers"].schemaId).toBe("customers");
   });
 
@@ -48,7 +48,7 @@ describe("admin resource presentation metadata", () => {
   });
 
   it("does not expose internal storage fields as table or filter columns", () => {
-    for (const resource of [usersResource, rolesResource, ordersResource, crmCustomersResource]) {
+    for (const resource of [usersResource, rolesResource, crmCustomersResource]) {
       const tableKeys = tableColumns(resource).map((column) => column.key);
       const filterKeys = filterableColumns(resource).map((column) => column.key);
       expect(tableKeys).not.toContain("id");

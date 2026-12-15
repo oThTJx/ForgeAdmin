@@ -17,14 +17,13 @@ core_modules=(
   forge-module-ai
   forge-module-ai-api
 )
-sample_modules=(forge-module-orders forge-module-crm forge-module-member)
+sample_modules=(forge-module-crm forge-module-member)
 profile_modules=(forge-module-health forge-module-worker)
 ecosystem_modules=(
   forge-module-distribution
   forge-module-distribution-api
   forge-module-mall
   forge-module-cms
-  forge-module-affiliate
   forge-module-case-analysis
 )
 
@@ -32,7 +31,7 @@ for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-ai|forge-module-ai-api|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-cms|forge-module-affiliate|forge-module-case-analysis) ;;
+    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-ai|forge-module-ai-api|forge-module-member|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-cms|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -59,7 +58,6 @@ for p in \
   crates/modules/forge-module-messaging-api \
   crates/modules/forge-module-integrations \
   crates/modules/forge-module-member \
-  crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \
   crates/modules/forge-module-worker \
@@ -86,7 +84,6 @@ for needle in \
   crates/modules/forge-module-messaging-api \
   crates/modules/forge-module-integrations \
   crates/modules/forge-module-member \
-  crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \
   crates/modules/forge-module-worker \
@@ -115,7 +112,7 @@ done
 
 for cap in "${core_modules[@]}"; do
   toml="crates/modules/$cap/Cargo.toml"
-  if [ -f "$toml" ] && grep -Eq 'forge-module-orders|forge-module-crm' "$toml"; then
+  if [ -f "$toml" ] && grep -Eq 'forge-module-crm' "$toml"; then
     add "$cap must not depend on sample business modules"
   fi
 done
@@ -124,7 +121,7 @@ registry="apps/forge-admin/web/src/runtime/registry.ts"
 if ! tracked "$registry"; then
   add "missing tracked frontend registry: $registry"
 else
-  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample module contract)"
+  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (sample module contract)"
   grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM module contract)"
 fi
 for p in \

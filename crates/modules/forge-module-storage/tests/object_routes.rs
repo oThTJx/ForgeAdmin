@@ -184,7 +184,8 @@ async fn fixture() -> Fixture {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-            })
+            
+                is_platform_admin: false,})
             .await
             .unwrap();
     }
@@ -284,7 +285,8 @@ async fn tenant_fixture() -> Fixture {
             attrs: alice_attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     users
@@ -299,7 +301,8 @@ async fn tenant_fixture() -> Fixture {
             attrs: bob_attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(service);
@@ -770,7 +773,8 @@ async fn memory_download_fixture() -> (Router, String, Arc<MemoryFileStore>) {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(service);
@@ -894,7 +898,8 @@ async fn tenant_scoped_without_tenant_attr_is_forbidden() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(service);
@@ -954,7 +959,8 @@ async fn star_permission_can_list_across_tenants() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(service);

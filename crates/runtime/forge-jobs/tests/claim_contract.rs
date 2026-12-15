@@ -52,7 +52,7 @@ fn claim_and_claimed_job_are_send_and_clone() {
         lease_token: "token-1".into(),
     };
     let claimed = ClaimedJob {
-        envelope: JobEnvelope::new("demo.echo", json!({})),
+        envelope: JobEnvelope::new(forge_jobs::TenantScope::Global, "demo.echo", json!({})),
         claim: claim.clone(),
         deliveries: 1,
     };

@@ -170,12 +170,31 @@ impl PgScheduleStore {
     }
 }
 
+/// Tenant that owns a schedule, derived from its saved enqueuing principal
+/// (`enqueued_by.attrs.tenant`, ADR-031 §7). The scheduler itself runs wide.
+fn schedule_tenant(spec: &ScheduleSpec) -> Option<String> {
+    spec.enqueued_by
+        .as_ref()
+        .and_then(|actor| actor.attrs.get(forge_kernel::core::TENANT_ATTR))
+        .cloned()
+}
+
+/// Current tenant filter for admin-facing schedule access. `Global` (platform)
+/// and context-free boot/test paths see every schedule.
+fn tenant_filter() -> Option<String> {
+    forge_kernel::core::current_tenant_id().map(|tenant| tenant.as_str().to_string())
+}
+
 impl ScheduleStore for PgScheduleStore {
     fn list(&self) -> ScheduleFuture<'_, Vec<ScheduleSpec>> {
         Box::pin(async move {
+            let tenant = tenant_filter();
             let rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
-                "SELECT {SELECT_COLUMNS} FROM forge_job_schedules ORDER BY id"
+                "SELECT {SELECT_COLUMNS} FROM forge_job_schedules
+                 WHERE ($1::text IS NULL OR enqueued_by->'attrs'->>'tenant' = $1)
+                 ORDER BY id"
             )))
+            .bind(tenant)
             .fetch_all(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -185,10 +204,14 @@ impl ScheduleStore for PgScheduleStore {
 
     fn get(&self, id: String) -> ScheduleFuture<'_, Option<ScheduleSpec>> {
         Box::pin(async move {
+            let tenant = tenant_filter();
             let row = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
-                "SELECT {SELECT_COLUMNS} FROM forge_job_schedules WHERE id = $1"
+                "SELECT {SELECT_COLUMNS} FROM forge_job_schedules
+                 WHERE id = $1
+                   AND ($2::text IS NULL OR enqueued_by->'attrs'->>'tenant' = $2)"
             )))
             .bind(&id)
+            .bind(tenant)
             .fetch_optional(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -202,16 +225,32 @@ impl ScheduleStore for PgScheduleStore {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let existing = sqlx::query_as::<_, (String, String, bool)>(
-                "SELECT cron, timezone, enabled FROM forge_job_schedules WHERE id = $1",
+            // Tenant admins may only save schedules that fire in their own
+            // tenant; platform `Global` (and context-free boot paths) may save
+            // any principal.
+            if let Some(current) = tenant_filter() {
+                if schedule_tenant(&spec).as_deref() != Some(current.as_str()) {
+                    return Err("schedule tenant must match the caller tenant".to_string());
+                }
+            }
+            let existing = sqlx::query_as::<_, (String, String, bool, Option<String>)>(
+                "SELECT cron, timezone, enabled, enqueued_by->'attrs'->>'tenant'
+                 FROM forge_job_schedules WHERE id = $1",
             )
             .bind(&spec.id)
             .fetch_optional(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
+            if let (Some(current), Some((_, _, _, Some(stored)))) =
+                (tenant_filter(), existing.as_ref())
+            {
+                if stored != &current {
+                    return Err("schedule belongs to another tenant".to_string());
+                }
+            }
             let changed = existing
                 .as_ref()
-                .map(|(cron, timezone, enabled)| {
+                .map(|(cron, timezone, enabled, _)| {
                     *cron != spec.cron || *timezone != spec.timezone || *enabled != spec.enabled
                 })
                 .unwrap_or(true);
@@ -274,11 +313,17 @@ impl ScheduleStore for PgScheduleStore {
 
     fn delete(&self, id: String) -> ScheduleFuture<'_, ()> {
         Box::pin(async move {
-            sqlx::query("DELETE FROM forge_job_schedules WHERE id = $1")
-                .bind(&id)
-                .execute(self.db.pool())
-                .await
-                .map_err(|e| e.to_string())?;
+            let tenant = tenant_filter();
+            sqlx::query(
+                "DELETE FROM forge_job_schedules
+                 WHERE id = $1
+                   AND ($2::text IS NULL OR enqueued_by->'attrs'->>'tenant' = $2)",
+            )
+            .bind(&id)
+            .bind(tenant)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
             Ok(())
         })
     }

@@ -580,53 +580,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/params",
-            protected(
-                "listParams",
-                "List system params",
-                "system",
-                "system.param.access",
-            )
-            .list_query()
-            .json_response("200", "ListEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/params",
-            protected(
-                "createParam",
-                "Create system param",
-                "system",
-                "system.param.update",
-            )
-            .json_request("RecordEnvelope")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::PUT,
-            "/admin/params/{id}",
-            protected(
-                "updateParam",
-                "Update system param",
-                "system",
-                "system.param.update",
-            )
-            .json_request("RecordEnvelope")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::DELETE,
-            "/admin/params/{id}",
-            protected(
-                "deleteParam",
-                "Delete system param",
-                "system",
-                "system.param.delete",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/admin/login-logs",
             protected(
                 "listLoginLogs",
@@ -656,6 +609,86 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "Kick session",
                 "system",
                 "system.session.kick",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/session/tenant",
+            protected(
+                "bindSessionTenant",
+                "Rebind the session to a tenant or Global (rotates the session token)",
+                "system",
+                "session",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/apps",
+            protected(
+                "listGrantedApps",
+                "Applications granted to the current session for the effective tenant (ADR-030)",
+                "system",
+                "session",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/app-catalog",
+            protected(
+                "getAppCatalog",
+                "Read-only applications and host-bound plugins of this deployment (ADR-030)",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/session/app",
+            protected(
+                "bindSessionApp",
+                "Bind a granted application to the session (rotates the session token)",
+                "system",
+                "session",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/users/{id}/apps",
+            protected(
+                "listUserApps",
+                "Application grants of one user for the effective tenant (ADR-030)",
+                "system",
+                "system.user.access",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/users/{id}/apps",
+            protected(
+                "assignUserApp",
+                "Grant a catalog application to a user (invalidates their sessions)",
+                "system",
+                "system.user.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/users/{id}/apps/{app_key}",
+            protected(
+                "removeUserApp",
+                "Remove an application grant (invalidates the user's sessions)",
+                "system",
+                "system.user.update",
             )
             .json_response("200", "OkEnvelope"),
         )

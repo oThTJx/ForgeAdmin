@@ -1,10 +1,68 @@
 use crate::error::AuthResult;
+use forge_kernel::core::SINGLE_TENANT_ID;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+
+/// Session-bound tenant authority (ADR-031). Never encoded as empty `tenant_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "redis", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "redis", serde(tag = "kind", rename_all = "snake_case"))]
+pub enum TenantBinding {
+    /// Bound to a concrete tenant id (non-empty).
+    Tenant { tenant_id: String },
+    /// Platform-admin Global context (`multi` only); no business tenant.
+    Global,
+}
+
+impl TenantBinding {
+    pub fn tenant(tenant_id: impl Into<String>) -> Self {
+        Self::Tenant {
+            tenant_id: tenant_id.into(),
+        }
+    }
+
+    /// Reserved `default` tenant used by `FORGE_TENANT_MODE=single`.
+    pub fn single_default() -> Self {
+        Self::tenant(SINGLE_TENANT_ID)
+    }
+
+    pub fn as_tenant_id(&self) -> Option<&str> {
+        match self {
+            Self::Tenant { tenant_id } => Some(tenant_id.as_str()),
+            Self::Global => None,
+        }
+    }
+
+    pub fn binding_kind(&self) -> &'static str {
+        match self {
+            Self::Tenant { .. } => "tenant",
+            Self::Global => "global",
+        }
+    }
+
+    pub fn from_parts(kind: &str, tenant_id: Option<&str>) -> Result<Self, String> {
+        match kind {
+            "global" => {
+                if tenant_id.is_some() {
+                    return Err("global binding must not carry tenant_id".into());
+                }
+                Ok(Self::Global)
+            }
+            "tenant" => {
+                let id = tenant_id
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "tenant binding requires tenant_id".to_string())?;
+                Ok(Self::tenant(id))
+            }
+            other => Err(format!("unknown session binding_kind `{other}`")),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "redis", derive(serde::Serialize, serde::Deserialize))]
@@ -19,6 +77,10 @@ pub struct SessionRecord {
     pub created_at_unix: u64,
     /// When `Some` and now >= value, session is dead.
     pub expires_at_unix: Option<u64>,
+    /// Effective tenant for this session (ADR-031).
+    pub tenant: TenantBinding,
+    /// Bound application key (`forge.app.*`); cleared on Global / tenant switch.
+    pub app_key: Option<String>,
 }
 
 impl SessionRecord {

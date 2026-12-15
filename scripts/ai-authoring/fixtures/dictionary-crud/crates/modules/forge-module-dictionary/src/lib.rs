@@ -1,7 +1,6 @@
 //! Fixture shape: simple dictionary CRUD Module (not compiled into the workspace).
 //!
-//! Live product references: `forge-module-orders` (single resource) and
-//! `forge-module-crm` (multi-resource + migrations).
+//! Live product reference: `forge-module-crm` (multi-resource + migrations).
 
 use forge_admin_runtime::{
     i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, MenuContribution,

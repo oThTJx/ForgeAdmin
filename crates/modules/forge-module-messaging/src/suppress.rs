@@ -11,6 +11,9 @@ pub type SuppressFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SuppressionRecord {
     pub id: String,
+    /// Owning tenant (ADR-031 §1); suppression lists never span tenants.
+    #[serde(default = "single_tenant")]
+    pub tenant_id: String,
     pub channel: String,
     pub address: String,
     pub reason: Option<String>,
@@ -25,15 +28,25 @@ fn default_suppression_source() -> String {
     "admin".into()
 }
 
+fn single_tenant() -> String {
+    forge_kernel::core::SINGLE_TENANT_ID.to_string()
+}
+
 pub trait SuppressionStore: Send + Sync {
     fn list<'a>(
         &'a self,
+        tenant_id: &'a str,
         offset: u64,
         limit: u64,
     ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)>;
     fn add<'a>(&'a self, row: SuppressionRecord) -> SuppressFuture<'a, ()>;
-    fn remove<'a>(&'a self, id: &'a str) -> SuppressFuture<'a, bool>;
-    fn is_suppressed<'a>(&'a self, channel: &'a str, address: &'a str) -> SuppressFuture<'a, bool>;
+    fn remove<'a>(&'a self, tenant_id: &'a str, id: &'a str) -> SuppressFuture<'a, bool>;
+    fn is_suppressed<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        channel: &'a str,
+        address: &'a str,
+    ) -> SuppressFuture<'a, bool>;
 }
 
 #[derive(Default)]
@@ -50,10 +63,18 @@ impl MemorySuppressionStore {
 impl SuppressionStore for MemorySuppressionStore {
     fn list<'a>(
         &'a self,
+        tenant_id: &'a str,
         offset: u64,
         limit: u64,
     ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)> {
-        let mut rows = self.inner.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut rows: Vec<SuppressionRecord> = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|row| row.tenant_id == tenant_id)
+            .cloned()
+            .collect();
         rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         let total = rows.len() as u64;
         let items = rows
@@ -68,7 +89,8 @@ impl SuppressionStore for MemorySuppressionStore {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let address = normalize_suppression_address(&row.channel, &row.address);
         if let Some(existing) = g.iter_mut().find(|r| {
-            r.channel == row.channel
+            r.tenant_id == row.tenant_id
+                && r.channel == row.channel
                 && normalize_suppression_address(&r.channel, &r.address)
                     .eq_ignore_ascii_case(&address)
         }) {
@@ -79,15 +101,20 @@ impl SuppressionStore for MemorySuppressionStore {
         Box::pin(async { Ok(()) })
     }
 
-    fn remove<'a>(&'a self, id: &'a str) -> SuppressFuture<'a, bool> {
+    fn remove<'a>(&'a self, tenant_id: &'a str, id: &'a str) -> SuppressFuture<'a, bool> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let before = g.len();
-        g.retain(|r| r.id != id);
+        g.retain(|r| !(r.id == id && r.tenant_id == tenant_id));
         let removed = g.len() != before;
         Box::pin(async move { Ok(removed) })
     }
 
-    fn is_suppressed<'a>(&'a self, channel: &'a str, address: &'a str) -> SuppressFuture<'a, bool> {
+    fn is_suppressed<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        channel: &'a str,
+        address: &'a str,
+    ) -> SuppressFuture<'a, bool> {
         let address = normalize_suppression_address(channel, address);
         let found = self
             .inner
@@ -95,7 +122,8 @@ impl SuppressionStore for MemorySuppressionStore {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .any(|r| {
-                r.channel == channel
+                r.tenant_id == tenant_id
+                    && r.channel == channel
                     && normalize_suppression_address(&r.channel, &r.address)
                         .eq_ignore_ascii_case(&address)
             });
@@ -147,12 +175,14 @@ mod pg {
     impl SuppressionStore for PgSuppressionStore {
         fn list<'a>(
             &'a self,
+            tenant_id: &'a str,
             offset: u64,
             limit: u64,
         ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)> {
             Box::pin(async move {
                 let (total,): (i64,) =
-                    sqlx::query_as("SELECT COUNT(*) FROM messaging_suppressions")
+                    sqlx::query_as("SELECT COUNT(*) FROM messaging_suppressions WHERE tenant_id = $1")
+                        .bind(tenant_id)
                         .fetch_one(self.db.pool())
                         .await
                         .map_err(map_sqlx)?;
@@ -162,17 +192,20 @@ mod pg {
                         String,
                         String,
                         String,
+                        String,
                         Option<String>,
                         Option<String>,
                         i64,
                         String,
                     ),
                 >(
-                    "SELECT id, channel, address, reason, created_by, created_at, source
+                    "SELECT id, tenant_id, channel, address, reason, created_by, created_at, source
                      FROM messaging_suppressions
+                     WHERE tenant_id = $1
                      ORDER BY created_at DESC
-                     LIMIT $1 OFFSET $2",
+                     LIMIT $2 OFFSET $3",
                 )
+                .bind(tenant_id)
                 .bind(limit as i64)
                 .bind(offset as i64)
                 .fetch_all(self.db.pool())
@@ -182,12 +215,13 @@ mod pg {
                     rows.into_iter()
                         .map(|r| SuppressionRecord {
                             id: r.0,
-                            channel: r.1,
-                            address: r.2,
-                            reason: r.3,
-                            created_by: r.4,
-                            created_at_unix: r.5.max(0) as u64,
-                            source: r.6,
+                            tenant_id: r.1,
+                            channel: r.2,
+                            address: r.3,
+                            reason: r.4,
+                            created_by: r.5,
+                            created_at_unix: r.6.max(0) as u64,
+                            source: r.7,
                         })
                         .collect(),
                     total.max(0) as u64,
@@ -200,19 +234,21 @@ mod pg {
                 let address = super::normalize_suppression_address(&row.channel, &row.address);
                 sqlx::query(
                     "DELETE FROM messaging_suppressions
-                     WHERE channel = $1 AND lower(address) = lower($2)",
+                     WHERE tenant_id = $3 AND channel = $1 AND lower(address) = lower($2)",
                 )
                 .bind(&row.channel)
                 .bind(&address)
+                .bind(&row.tenant_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
                 sqlx::query(
                     "INSERT INTO messaging_suppressions
-                       (id, channel, address, reason, created_by, created_at, source)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7)",
+                       (id, tenant_id, channel, address, reason, created_by, created_at, source)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
                 )
                 .bind(&row.id)
+                .bind(&row.tenant_id)
                 .bind(&row.channel)
                 .bind(&address)
                 .bind(&row.reason)
@@ -226,10 +262,13 @@ mod pg {
             })
         }
 
-        fn remove<'a>(&'a self, id: &'a str) -> SuppressFuture<'a, bool> {
+        fn remove<'a>(&'a self, tenant_id: &'a str, id: &'a str) -> SuppressFuture<'a, bool> {
             Box::pin(async move {
-                let result = sqlx::query("DELETE FROM messaging_suppressions WHERE id = $1")
-                    .bind(id)
+                let result = sqlx::query(
+                    "DELETE FROM messaging_suppressions WHERE id = $1 AND tenant_id = $2",
+                )
+                .bind(id)
+                .bind(tenant_id)
                     .execute(self.db.pool())
                     .await
                     .map_err(map_sqlx)?;
@@ -239,6 +278,7 @@ mod pg {
 
         fn is_suppressed<'a>(
             &'a self,
+            tenant_id: &'a str,
             channel: &'a str,
             address: &'a str,
         ) -> SuppressFuture<'a, bool> {
@@ -246,10 +286,11 @@ mod pg {
                 let address = super::normalize_suppression_address(channel, address);
                 let (n,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FROM messaging_suppressions
-                     WHERE channel = $1 AND lower(address) = lower($2)",
+                     WHERE tenant_id = $3 AND channel = $1 AND lower(address) = lower($2)",
                 )
                 .bind(channel)
                 .bind(address)
+                .bind(tenant_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

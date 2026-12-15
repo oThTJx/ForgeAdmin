@@ -8,7 +8,7 @@ use std::sync::Arc;
 #[test]
 fn token_roundtrip_and_forgery() {
     let s = UnsubscribeSigner::new([7u8; 32], "https://app.test".into());
-    let t = s.sign("u1", Channel::Email);
+    let t = s.sign("default", "u1", Channel::Email);
     assert_eq!(s.verify(&t).unwrap().user_id, "u1");
     let mut forged = t.clone();
     forged.pop();
@@ -40,6 +40,7 @@ impl Harness {
         self.policy
             .optouts
             .put(
+                "default",
                 RecipientKind::Operator,
                 user_id,
                 channel,
@@ -59,6 +60,7 @@ impl Harness {
         self.policy
             .policy_check(
                 channel,
+                "default",
                 RecipientKind::Operator,
                 user_id,
                 "addr@example.com",

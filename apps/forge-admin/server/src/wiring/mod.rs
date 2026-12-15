@@ -17,6 +17,7 @@ pub mod integrations_runtime;
 pub mod jobs;
 #[cfg(feature = "mcp-http")]
 pub mod mcp_contrib;
+pub mod menu_app_validate;
 pub mod menu_owners;
 pub mod menu_seeds_fixture;
 pub mod messaging_runtime;

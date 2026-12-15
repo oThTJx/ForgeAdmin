@@ -1,39 +1,77 @@
 //! Trusted tenant scope for Capability / assistant invocation.
 
-use forge_kernel::core::{identity_tenant, Identity, TenantId};
+use forge_kernel::core::{identity_tenant, Identity, TenantId, SINGLE_TENANT_ID};
 use serde::{Deserialize, Serialize};
+
+/// Host tenant enforcement mode for capability / assistant paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TenantMode {
+    /// Always resolve to the reserved `default` tenant.
+    Single,
+    /// Require a trusted tenant claim; missing → error (never invent default).
+    Multi,
+}
 
 /// Host-resolved tenant boundary. Never taken from model tool arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TenantScope {
+    /// Legacy single-tenant key retained for stored run/history compatibility.
     SingleTenant,
     Tenant(TenantId),
+    /// Explicit platform/global context. Business rows never use this.
+    Global,
 }
 
 impl TenantScope {
+    /// Resolve an optional raw tenant id: `Some(id)` → tenant (validated),
+    /// `None` → explicit platform `Global`.
+    pub fn from_raw(raw: Option<&str>) -> Result<Self, String> {
+        match raw {
+            Some(id) => TenantId::new(id).map(Self::Tenant).map_err(|e| e.to_string()),
+            None => Ok(Self::Global),
+        }
+    }
+
     pub fn scope_key(&self) -> String {
         match self {
             Self::SingleTenant => "single-tenant".into(),
             Self::Tenant(id) => format!("tenant:{}", id.as_str()),
+            Self::Global => "global".into(),
         }
     }
 
     pub fn as_tenant_id(&self) -> Option<&TenantId> {
         match self {
-            Self::SingleTenant => None,
+            Self::SingleTenant | Self::Global => None,
             Self::Tenant(id) => Some(id),
         }
     }
 }
 
+fn default_tenant_scope() -> Result<TenantScope, String> {
+    TenantId::new(SINGLE_TENANT_ID)
+        .map(TenantScope::Tenant)
+        .map_err(|e| e.to_string())
+}
+
 /// Read tenant from the canonical identity attribute [`TENANT_ATTR`].
-pub fn read_tenant_scope_from_identity(identity: &Identity) -> Result<TenantScope, String> {
-    match identity_tenant(identity) {
-        None => Ok(TenantScope::SingleTenant),
-        Some(raw) => TenantId::new(raw)
-            .map(TenantScope::Tenant)
-            .map_err(|e| e.to_string()),
+///
+/// - **single** → always `Tenant(default)` (ignores a missing claim).
+/// - **multi** → require claim; error if missing (never invent default).
+pub fn read_tenant_scope_from_identity(
+    identity: &Identity,
+    mode: TenantMode,
+) -> Result<TenantScope, String> {
+    match mode {
+        TenantMode::Single => default_tenant_scope(),
+        TenantMode::Multi => match identity_tenant(identity) {
+            None => Err("tenant_required".into()),
+            Some(raw) => TenantId::new(raw)
+                .map(TenantScope::Tenant)
+                .map_err(|e| e.to_string()),
+        },
     }
 }
 
@@ -43,19 +81,32 @@ mod tests {
     use forge_kernel::core::{AttrMap, TENANT_ATTR};
 
     #[test]
-    fn reads_canonical_tenant_attr() {
+    fn reads_canonical_tenant_attr_in_multi() {
         let mut identity = Identity::default();
         identity.attrs = AttrMap::new().set(TENANT_ATTR, "acme");
-        let scope = read_tenant_scope_from_identity(&identity).unwrap();
+        let scope = read_tenant_scope_from_identity(&identity, TenantMode::Multi).unwrap();
         assert_eq!(scope.as_tenant_id().unwrap().as_str(), "acme");
     }
 
     #[test]
-    fn missing_attr_is_single_tenant() {
+    fn multi_missing_attr_fails_closed() {
         let identity = Identity::default();
-        assert!(matches!(
-            read_tenant_scope_from_identity(&identity).unwrap(),
-            TenantScope::SingleTenant
-        ));
+        let err = read_tenant_scope_from_identity(&identity, TenantMode::Multi).unwrap_err();
+        assert_eq!(err, "tenant_required");
+    }
+
+    #[test]
+    fn single_stamps_default_even_without_attr() {
+        let identity = Identity::default();
+        let scope = read_tenant_scope_from_identity(&identity, TenantMode::Single).unwrap();
+        assert_eq!(scope.as_tenant_id().unwrap().as_str(), SINGLE_TENANT_ID);
+    }
+
+    #[test]
+    fn single_ignores_foreign_attr() {
+        let mut identity = Identity::default();
+        identity.attrs = AttrMap::new().set(TENANT_ATTR, "acme");
+        let scope = read_tenant_scope_from_identity(&identity, TenantMode::Single).unwrap();
+        assert_eq!(scope.as_tenant_id().unwrap().as_str(), SINGLE_TENANT_ID);
     }
 }

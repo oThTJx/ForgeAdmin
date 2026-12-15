@@ -1,5 +1,61 @@
 # Forge Platform Design And Plans
 
+## Foundation Program (2026-12-14) — Multi-tenancy as a mandatory dimension
+
+The [design](specs/2026-12-14-multi-tenancy-foundation-design.md) and
+[ADR-031](../ADR/031-foundational-multi-tenancy.md) make tenant a mandatory
+dimension: `single|multi`, membership authority, hybrid template→clone RBAC,
+scoped settings/grants (no empty-string global), and tenant propagation through
+jobs/outbox/audit/notifications/messaging/storage/AI. `single` pins `default`.
+Cutover hardening (not deferred debt): `Global` allowlist, session rotation,
+settings write ACL + DB revision + audit, scoped API keys, tenant-bound
+realtime, **Postgres RLS in MT3**, store APIs take concrete `TenantId`.
+Engineering posture: best practice over shortcuts; no intentional foundation
+debt.
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| MT1 | Identity, membership, session, API keys | same design | [plan](plans/2026-12-14-multi-tenancy-mt1-identity-membership.md) | **Planned** |
+| MT2 | Template→clone RBAC, menus, scoped settings | same design | [plan](plans/2026-12-14-multi-tenancy-mt2-rbac-settings.md) | **Planned** |
+| MT3 | Data plane, envelopes, realtime, **Postgres RLS** | same design | [plan](plans/2026-12-14-multi-tenancy-mt3-data-plane.md) | **Planned** |
+| MT4 | Gates, seeds, frontend, closeout | same design | [plan](plans/2026-12-14-multi-tenancy-mt4-gates-seeds-frontend.md) | **Planned** |
+
+MT1 is first; MT2 and MT3 run after MT1; MT4 closes the program. The ADR-030
+application-access wave (W3) depends on MT1/MT2 for membership, session tenant
+binding and tenant roles.
+
+### Program order and schema cutover
+
+```
+W1a -> (W1b, W1c, MT1) -> (MT2, MT3) -> (W2, W3) -> (W4, MT4)
+```
+
+Schema-breaking waves: MT1/MT2/MT3 and W3 (grants, settings). W1b removes
+modules and regenerates artifacts. Ship the schema-breaking waves in one cutover
+release (recreate the database once), or explicitly recreate per release; no
+ALTER migrations. W2 is blocked until MT3 supplies the tenant envelope; W3 is
+blocked until MT1/MT2 land. The tenant schema gate lands with MT1 and extends
+with MT3; MT4 only finalizes the allowlist and runs the closeout.
+
+## Current Program (2026-12-14) — Module kind, host-bound plugins, app scope
+
+The [design](specs/2026-12-14-module-kind-app-scope-design.md) and
+[ADR-030](../ADR/030-module-kind-and-app-scope.md) give every Module a product
+kind and make an application an authorization scope, not runtime module
+loading. W1a lands metadata and preflight only; order/affiliate deletion is
+W1b, the mall/distribution flip is W2, menu roots are W1c, and multi-app access
+is W3.
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| W0 | Decision and docs | [design](specs/2026-12-14-module-kind-app-scope-design.md) | [ADR-030](../ADR/030-module-kind-and-app-scope.md) | **Accepted** |
+| W1a | Module kind + preflight | same ADR | [plan](plans/2026-12-14-module-kind-w1a.md) | **Implemented** |
+| W1b | Delete orders / affiliate / hook slot | same ADR §6 | [plan](plans/2026-12-14-module-kind-w1b-deletions.md) | **Implemented** |
+| W1c | Application menu roots | same ADR §4 | [plan](plans/2026-12-14-app-menu-roots-w1c.md) | **Implemented** |
+| W2 | Mall ↔ distribution outbox flip | same ADR §2 | [plan](plans/2026-12-14-mall-distribution-w2.md) | **Planned** |
+| W3 | Application access scope (reads MT2 settings) | same ADR §4–§5 | [plan](plans/2026-12-14-app-access-scope-w3.md) | **Planned** |
+| W4 | Application catalog + e2e closeout | same ADR §4, §7 | [plan](plans/2026-12-14-app-catalog-w4.md) | **Planned** |
+
 ## Current Program (2026-12-10, parallel track A) — Jobs reliability
 
 Execution safety lands before run history and transactional enqueue. Plan A

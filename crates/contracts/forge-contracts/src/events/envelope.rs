@@ -1,5 +1,6 @@
 //! Versioned domain event envelope.
 
+use crate::capability::TenantScope;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -12,6 +13,9 @@ pub struct EventEnvelope {
     pub name: String,
     pub version: u32,
     pub occurred_at_ms: u64,
+    /// Tenant boundary of the event (ADR-031 §7). Required: business events
+    /// carry `Tenant`, only platform events may use `Global`.
+    pub tenant: TenantScope,
     #[serde(default)]
     pub actor: Option<String>,
     #[serde(default)]
@@ -23,12 +27,13 @@ pub struct EventEnvelope {
 }
 
 impl EventEnvelope {
-    pub fn new(name: impl Into<String>, payload: Value) -> Self {
+    pub fn new(tenant: TenantScope, name: impl Into<String>, payload: Value) -> Self {
         Self {
             id: event_id(),
             name: name.into(),
             version: 1,
             occurred_at_ms: now_ms(),
+            tenant,
             actor: None,
             trace_context: BTreeMap::new(),
             payload,
@@ -62,6 +67,7 @@ impl EventEnvelope {
             "name": self.name,
             "version": self.version,
             "occurred_at_ms": self.occurred_at_ms,
+            "tenant": self.tenant,
             "actor": self.actor,
             "trace_context": self.trace_context,
             "payload": self.payload,

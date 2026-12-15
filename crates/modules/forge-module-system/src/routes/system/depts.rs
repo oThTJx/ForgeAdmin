@@ -52,36 +52,31 @@ pub(crate) async fn save_dept(
         .filter(|value| !value.is_empty())
         .map(str::to_string)
         .or_else(|| before.as_ref().and_then(|row| row.tenant_id.clone()));
-    let target_tenant = if scope.required {
-        resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
-    } else {
-        before.as_ref().and_then(|row| row.tenant_id.clone())
-    };
-    if let (Some(existing), Some(target)) = (
-        before.as_ref().and_then(|row| row.tenant_id.as_deref()),
-        target_tenant.as_deref(),
-    ) {
-        if existing != target {
+    // A department is tenant-owned in **both** modes: single mode stamps the
+    // reserved `default`, multi mode resolves the session tenant (or the tenant a
+    // platform operator selected). There is no tenant-less department.
+    let target_tenant = resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
+        .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
+    if let Some(existing) = before.as_ref().and_then(|row| row.tenant_id.as_deref()) {
+        if existing != target_tenant {
             return Err(WebError::BadRequest("dept.tenant_immutable".into()));
         }
     }
-    if let Some(tenant) = &target_tenant {
-        match catalog
-            .get_tenant(tenant.clone())
-            .await
-            .map_err(WebError::Internal)?
-        {
-            Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
-                return Err(WebError::Forbidden("tenant_disabled".into()));
-            }
-            Some(_) => {}
-            None => catalog
-                .ensure_tenant(tenant.clone())
-                .await
-                .map_err(WebError::Internal)?,
+    match catalog
+        .get_tenant(target_tenant.clone())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+            return Err(WebError::Forbidden("tenant_disabled".into()));
         }
+        Some(_) => {}
+        None => catalog
+            .ensure_tenant(target_tenant.clone())
+            .await
+            .map_err(WebError::Internal)?,
     }
-    dept.tenant_id = target_tenant;
+    dept.tenant_id = Some(target_tenant);
     // Only a *changed* parent link is validated — the same rule as a user's
     // `dept_id`: a form re-sends the stored value on every edit, so a stored
     // parent (a row predating required mode) would otherwise freeze
@@ -175,10 +170,14 @@ pub(crate) async fn delete_dept(
         .delete_dept(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    for role_id in &affected {
-        resync_role_holders(&*catalog, &*users, &*inv, role_id)
-            .await
-            .map_err(WebError::Internal)?;
+    // `dept_ids` may only name departments of the role's own tenant, so the
+    // affected roles all belong to the department's tenant.
+    if let Some(tenant) = before.tenant_id.as_deref() {
+        for role_id in &affected {
+            resync_role_holders(&*catalog, &*users, &*inv, tenant, role_id)
+                .await
+                .map_err(WebError::Internal)?;
+        }
     }
     refresh_dept_scopes(&*catalog, &*users).await?;
     append_audit(
@@ -208,7 +207,7 @@ pub(crate) async fn validate_dept_parent(
         .await
         .map_err(WebError::Internal)?;
     match parent {
-        Some(parent) if !scope.required || parent.tenant_id.as_deref() == tenant => Ok(()),
+        Some(parent) if !scope.is_multi() || parent.tenant_id.as_deref() == tenant => Ok(()),
         _ => Err(WebError::BadRequest(DEPT_PARENT_INVALID.into())),
     }
 }
@@ -219,12 +218,13 @@ pub(crate) async fn refresh_dept_scopes(
 ) -> Result<(), WebError> {
     use crate::dept_scope::{encode, subtree_ids, DEPT_SCOPE_ATTR};
     let depts = catalog.list_depts().await.map_err(WebError::Internal)?;
-    let extras = catalog
-        .list_user_extras()
+    let memberships = catalog
+        .list_all_memberships()
         .await
         .map_err(WebError::Internal)?;
-    for (user_id, extra) in extras {
-        let scope = extra
+    for membership in memberships {
+        let user_id = membership.user_id;
+        let scope = membership
             .dept_id
             .as_deref()
             .map(|dept| encode(&subtree_ids(&depts, dept)))

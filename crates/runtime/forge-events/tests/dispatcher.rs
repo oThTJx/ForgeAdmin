@@ -1,3 +1,4 @@
+use forge_contracts::capability::TenantScope;
 use forge_contracts::events::EventEnvelope;
 use forge_data::{MemoryDatabase, Transaction};
 use forge_events::{
@@ -41,14 +42,14 @@ async fn exact_topic_fanout_and_no_listener_ok() {
     );
 
     dispatcher
-        .publish(&EventEnvelope::new("orders.created", json!({})))
+        .publish(&EventEnvelope::new(TenantScope::Global, "orders.created", json!({})))
         .await
         .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     // Wrong topic / no listeners is success (at-least-once relay can mark published).
     dispatcher
-        .publish(&EventEnvelope::new("orders.updated", json!({})))
+        .publish(&EventEnvelope::new(TenantScope::Global, "orders.updated", json!({})))
         .await
         .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
@@ -65,7 +66,7 @@ async fn duplicate_subscription_receives_twice() {
     dispatcher.subscribe("demo.x", handler.clone());
     dispatcher.subscribe("demo.x", handler);
     dispatcher
-        .publish(&EventEnvelope::new("demo.x", json!({})))
+        .publish(&EventEnvelope::new(TenantScope::Global, "demo.x", json!({})))
         .await
         .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 2);
@@ -92,7 +93,7 @@ async fn handler_failure_propagates_after_all_attempted() {
     );
 
     let err = dispatcher
-        .publish(&EventEnvelope::new("demo.fail", json!({})))
+        .publish(&EventEnvelope::new(TenantScope::Global, "demo.fail", json!({})))
         .await
         .expect_err("must fail");
     assert!(err.to_string().contains("handler boom"), "{err}");
@@ -138,7 +139,7 @@ async fn relay_retries_after_dispatcher_failure() {
     store
         .append_in(
             &tx,
-            EventEnvelope::new("demo.retry", json!({})).with_id("e-retry"),
+            EventEnvelope::new(TenantScope::Global, "demo.retry", json!({})).with_id("e-retry"),
         )
         .await
         .unwrap();

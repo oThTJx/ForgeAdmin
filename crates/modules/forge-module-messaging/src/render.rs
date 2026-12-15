@@ -115,6 +115,7 @@ mod tests {
 
     fn sample(subject: &str, html: &str) -> MessageTemplate {
         MessageTemplate {
+            tenant_id: "default".into(),
             id: "t1".into(),
             template_key: "notification.generic".into(),
             channel: Channel::Email,

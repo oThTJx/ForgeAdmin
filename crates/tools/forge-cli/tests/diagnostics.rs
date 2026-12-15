@@ -13,8 +13,8 @@ fn authoring_codes_are_stable_and_actionable() {
             "compose",
         ),
         (
-            "duplicate capability id orders.create ownership conflict",
-            "crates/modules/forge-module-orders",
+            "duplicate capability id mall.create ownership conflict",
+            "crates/modules/forge-module-mall",
             codes::OWNERSHIP_CONFLICT,
             "module",
         ),
@@ -31,7 +31,7 @@ fn authoring_codes_are_stable_and_actionable() {
             "compose",
         ),
         (
-            "profile enables forge.module.orders but cargo feature omission",
+            "profile enables forge.module.mall but cargo feature omission",
             "apps/forge-admin/profile.toml",
             codes::FEATURE_MISSING,
             "profile",

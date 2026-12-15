@@ -17,6 +17,7 @@ fn alice(perm_version: u64, status: UserStatus) -> UserAccount {
         attrs: AttrMap::new(),
         allowed_entries: vec![],
         locale: "zh-CN".into(),
+        is_platform_admin: false,
     }
 }
 

@@ -1,18 +1,20 @@
-//! Permission/scope materialization and propagation.
+//! Permission/scope materialization and propagation (ADR-031 §5, ADR-028 D6).
 //!
 //! Role grants live on menu nodes (RBAC v2), so a user's effective authorization
-//! has to be **materialized** onto the account (permission codes + `data_scope`
-//! attrs) whenever a role, menu or user-role assignment changes. Every helper
-//! here writes the account exactly once, bumps `perm_version` once and then
-//! revokes the user's sessions — that combination is the atomic unit session
-//! validation depends on.
+//! has to be **materialized** whenever a role, menu or membership changes:
 //!
-//! Propagation reads the assignment table **once** (`list_user_extras`) and
-//! skips accounts that are `deleted` or not [`UserStatus::Active`]: a disabled
-//! account must not be materialized, and re-enabling it re-resolves through the
-//! user-update path.
+//! - onto the **membership** (`forge_user_tenants.permissions`): the codes the
+//!   membership's own tenant roles grant. This is the authoritative cache;
+//!   `forge_user_tenants.role_ids` never carries a template id.
+//! - onto the **account** (`forge_users.permissions` + data-scope attrs): the
+//!   framework reads it on every authenticated request, so it mirrors the union
+//!   over the account's active memberships. Platform operators
+//!   (`is_platform_admin`) hold no membership and keep their flag authority.
+//!
+//! Every write bumps `perm_version` once and then revokes the user's sessions —
+//! that combination is the atomic unit session validation depends on.
 
-use crate::catalog::{CatalogStore, UserProfileExtra};
+use crate::catalog::{CatalogStore, MembershipStatus, UserTenantMembership};
 use crate::role_model::{effective_scope, DataScope, RoleStatus, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
 use forge_auth::{UserDirectory, UserStatus};
 use forge_kernel::core::SessionInvalidation;
@@ -26,16 +28,32 @@ pub struct ScopeAttrs {
     pub dept_ids: Vec<String>,
 }
 
-/// Resolve the authorization a set of roles grants: node-derived permission
-/// codes and the effective data scope.
+impl Default for ScopeAttrs {
+    fn default() -> Self {
+        Self {
+            data_scope: DataScope::SelfOnly,
+            dept_ids: Vec::new(),
+        }
+    }
+}
+
+/// Resolve the authorization a set of roles of **one tenant** grants:
+/// node-derived permission codes and the effective data scope. Role ids that do
+/// not exist in `tenant_id` (template ids, foreign ids) are ignored.
 pub async fn resolve_user_authz(
     catalog: &dyn CatalogStore,
+    tenant_id: &str,
     role_ids: &[String],
 ) -> Result<(Vec<String>, ScopeAttrs), String> {
-    let permissions = catalog.permissions_for_roles(role_ids.to_vec()).await?;
+    let permissions = catalog
+        .permissions_for_roles(tenant_id.to_string(), role_ids.to_vec())
+        .await?;
     let mut roles = Vec::new();
     for id in role_ids {
-        if let Some(role) = catalog.get_role(id.clone()).await? {
+        if let Some(role) = catalog
+            .get_role(tenant_id.to_string(), id.clone())
+            .await?
+        {
             roles.push(role);
         }
     }
@@ -94,116 +112,134 @@ pub async fn apply_user_authz(
     Ok(true)
 }
 
-/// Ids of every role marked `builtin` — **no status filter**: the caller decides
-/// whether a disabled builtin role still counts (super-admin checks require an
-/// active one).
-pub async fn builtin_role_ids(catalog: &dyn CatalogStore) -> Result<BTreeSet<String>, String> {
-    Ok(catalog
-        .list_roles()
-        .await?
-        .into_iter()
-        .filter(|r| r.builtin)
-        .map(|r| r.id)
-        .collect())
-}
-
-/// Ids of accounts eligible for materialization: not deleted and active.
-async fn active_user_ids(users: &dyn UserDirectory) -> Result<BTreeSet<String>, String> {
-    Ok(users
-        .list()
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|u| !u.deleted && u.status == UserStatus::Active)
-        .map(|u| u.id)
-        .collect())
-}
-
-/// Assignment rows of eligible accounts, read with a single `list_user_extras`.
-async fn active_extras(
+/// Re-derive one membership's materialized `permissions` from its role ids
+/// (tenant-scoped) and write it back when it differs.
+///
+/// Role ids that no longer exist in the tenant are dropped from the assignment
+/// (a deleted role must not linger in `role_ids`).
+pub async fn refresh_membership(
     catalog: &dyn CatalogStore,
-    active: &BTreeSet<String>,
-) -> Result<Vec<(String, UserProfileExtra)>, String> {
-    Ok(catalog
-        .list_user_extras()
-        .await?
-        .into_iter()
-        .filter(|(user_id, _)| active.contains(user_id))
-        .collect())
+    membership: &UserTenantMembership,
+) -> Result<UserTenantMembership, String> {
+    let mut next = membership.clone();
+    if next.status != MembershipStatus::Active {
+        next.permissions = Vec::new();
+        catalog.save_membership(next.clone()).await?;
+        return Ok(next);
+    }
+    next.role_ids = crate::tenant::live_membership_role_ids(
+        catalog,
+        &membership.tenant_id,
+        &membership.role_ids,
+    )
+    .await?;
+    let (permissions, _) = resolve_user_authz(catalog, &membership.tenant_id, &next.role_ids).await?;
+    next.permissions = permissions;
+    if next.permissions != membership.permissions || next.role_ids != membership.role_ids {
+        catalog.save_membership(next.clone()).await?;
+    }
+    Ok(next)
 }
 
-/// Invert [`active_extras`] into `role_id -> row indices`.
-fn holders_by_role(extras: &[(String, UserProfileExtra)]) -> BTreeMap<&str, Vec<usize>> {
-    let mut out: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (idx, (_, extra)) in extras.iter().enumerate() {
-        for role_id in &extra.role_ids {
-            out.entry(role_id.as_str()).or_default().push(idx);
+/// Re-materialize the account cache from the account's active memberships.
+///
+/// A platform operator keeps its flag authority and is skipped: it holds no
+/// membership, and writing membership-derived codes over its row would erase
+/// the `*` seed and lock the deployment console out.
+pub async fn refresh_account_authz(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    user_id: &str,
+) -> Result<bool, String> {
+    let Some(account) = users.find_by_id(user_id).await.map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    if account.is_platform_admin {
+        return Ok(false);
+    }
+    let memberships = catalog
+        .list_active_memberships_for_user(user_id.to_string())
+        .await?;
+    let mut permissions: BTreeSet<String> = BTreeSet::new();
+    let mut roles = Vec::new();
+    for membership in &memberships {
+        permissions.extend(membership.permissions.iter().cloned());
+        for role_id in &membership.role_ids {
+            if let Some(role) = catalog
+                .get_role(membership.tenant_id.clone(), role_id.clone())
+                .await?
+            {
+                roles.push(role);
+            }
         }
     }
-    out
+    let (data_scope, dept_ids) = effective_scope(&roles);
+    apply_user_authz(
+        users,
+        inv,
+        user_id,
+        permissions.into_iter().collect(),
+        ScopeAttrs {
+            data_scope,
+            dept_ids,
+        },
+    )
+    .await
 }
 
-/// Re-materialize every **active, non-deleted** holder of `role_id`; returns how
-/// many accounts changed.
-///
-/// The assignment table is scanned once (`list_user_extras`) and inverted into
-/// `role_id -> users`, so the cost is one pass over the extras rather than one
-/// full user scan per role.
+/// Re-materialize every active membership of `tenant_id` that holds `role_id`,
+/// then refresh those accounts.
 pub async fn resync_role_holders(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
     inv: &dyn SessionInvalidation,
+    tenant_id: &str,
     role_id: &str,
 ) -> Result<usize, String> {
-    let active = active_user_ids(users).await?;
-    let extras = active_extras(catalog, &active).await?;
-    let holders = holders_by_role(&extras);
-    let Some(indices) = holders.get(role_id) else {
-        return Ok(0);
-    };
+    let memberships = catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await?;
     let mut changed = 0;
-    for &idx in indices {
-        let (user_id, extra) = &extras[idx];
-        let (perms, scope) = resolve_user_authz(catalog, &extra.role_ids).await?;
-        if apply_user_authz(users, inv, user_id, perms, scope).await? {
+    for membership in memberships
+        .iter()
+        .filter(|m| m.role_ids.iter().any(|id| id == role_id))
+    {
+        refresh_membership(catalog, membership).await?;
+        if refresh_account_authz(catalog, users, inv, &membership.user_id).await? {
             changed += 1;
         }
     }
     Ok(changed)
 }
 
-/// Re-materialize every **active, non-deleted** holder of the roles that carry
-/// `menu_id`; returns how many accounts changed (a user holding two affected
-/// roles counts once).
-///
-/// One `list_user_extras` pass feeds the whole role set, so the scan is not
-/// repeated per role.
+/// Re-materialize every membership holding a role that carries `menu_id`
+/// (menu definitions are global, so every tenant is affected).
 pub async fn resync_menu_holders(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
     inv: &dyn SessionInvalidation,
     menu_id: &str,
 ) -> Result<usize, String> {
-    let role_ids = catalog.roles_for_menu(menu_id.to_string()).await?;
-    if role_ids.is_empty() {
-        return Ok(0);
-    }
-    let active = active_user_ids(users).await?;
-    let extras = active_extras(catalog, &active).await?;
-    let holders = holders_by_role(&extras);
-    let mut handled: BTreeSet<usize> = BTreeSet::new();
+    let mut handled: BTreeSet<(String, String)> = BTreeSet::new();
     let mut changed = 0;
-    for role_id in &role_ids {
-        let Some(indices) = holders.get(role_id.as_str()) else {
-            continue;
-        };
-        for &idx in indices {
-            if !handled.insert(idx) {
+    for role in catalog
+        .list_all_roles()
+        .await?
+        .into_iter()
+        .filter(|role| role.menu_ids.iter().any(|id| id == menu_id))
+    {
+        for membership in catalog
+            .list_memberships_for_tenant(role.tenant_id.clone())
+            .await?
+            .into_iter()
+            .filter(|m| m.role_ids.iter().any(|id| id == &role.id))
+        {
+            if !handled.insert((membership.user_id.clone(), membership.tenant_id.clone())) {
                 continue;
             }
-            let (user_id, extra) = &extras[idx];
-            let (perms, scope) = resolve_user_authz(catalog, &extra.role_ids).await?;
-            if apply_user_authz(users, inv, user_id, perms, scope).await? {
+            refresh_membership(catalog, &membership).await?;
+            if refresh_account_authz(catalog, users, inv, &membership.user_id).await? {
                 changed += 1;
             }
         }
@@ -211,107 +247,159 @@ pub async fn resync_menu_holders(
     Ok(changed)
 }
 
-/// Re-materialize every active account (deleted / disabled users are skipped in
-/// the same way as the holder resyncs: their authorization is not in use and
-/// must not be revived; re-enabling an account re-resolves through the
-/// user-update path); returns how many accounts changed.
-///
-/// **Accounts without roles keep their direct grants.** Such an account can
-/// carry permission codes directly on the account (`permissions`) without any
-/// role assignment. Deriving from an empty role set would silently strip them on
-/// the next authorization pass, so such an account is left untouched (permissions
-/// and scope stay as stored) and reported with a warning. Those grants are
-/// preserved but not menu-visible until an operator assigns a role, at which
-/// point this pass derives the authorization from the roles.
+/// Re-materialize every membership, then every active account (deleted /
+/// disabled users are skipped: their authorization is not in use and must not be
+/// revived; re-enabling an account re-resolves through the user-update path).
 pub async fn resync_all_users(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
     inv: &dyn SessionInvalidation,
 ) -> Result<usize, String> {
-    let mut active: BTreeSet<String> = BTreeSet::new();
-    let mut direct_grants: BTreeSet<String> = BTreeSet::new();
-    for account in users.list().await.map_err(|e| e.to_string())? {
-        if account.deleted || account.status != UserStatus::Active {
-            continue;
-        }
-        if !account.permissions.is_empty() {
-            direct_grants.insert(account.id.clone());
-        }
-        active.insert(account.id);
-    }
-    let extras: BTreeMap<String, Vec<String>> = catalog
-        .list_user_extras()
-        .await?
+    let active: BTreeSet<String> = users
+        .list()
+        .await
+        .map_err(|e| e.to_string())?
         .into_iter()
-        .map(|(user_id, extra)| (user_id, extra.role_ids))
+        .filter(|u| !u.deleted && u.status == UserStatus::Active)
+        .map(|u| u.id)
         .collect();
-    let no_roles: Vec<String> = Vec::new();
+    let mut memberships_by_user: BTreeMap<String, Vec<UserTenantMembership>> = BTreeMap::new();
+    for membership in catalog.list_all_memberships().await? {
+        memberships_by_user
+            .entry(membership.user_id.clone())
+            .or_default()
+            .push(membership);
+    }
     let mut changed = 0;
-    let mut preserved_direct = 0usize;
-    for user_id in active {
-        let role_ids = extras.get(&user_id).unwrap_or(&no_roles);
-        if role_ids.is_empty() && direct_grants.contains(&user_id) {
-            preserved_direct += 1;
-            tracing::warn!(
-                user_id = %user_id,
-                "authorization backfill: account has direct permission grants and no \
-                 role; keeping them untouched (not menu-visible until a role is assigned)"
-            );
+    for (user_id, memberships) in &memberships_by_user {
+        for membership in memberships {
+            refresh_membership(catalog, membership).await?;
+        }
+        if !active.contains(user_id) {
             continue;
         }
-        let (perms, scope) = resolve_user_authz(catalog, role_ids).await?;
-        if apply_user_authz(users, inv, &user_id, perms, scope).await? {
+        if refresh_account_authz(catalog, users, inv, user_id).await? {
             changed += 1;
         }
     }
-    if preserved_direct > 0 {
-        tracing::warn!(
-            count = preserved_direct,
-            "authorization backfill preserved direct permission grants on role-less accounts; \
-             assign a role to make them menu-visible"
-        );
+    // Active accounts without any membership: their account cache must not keep
+    // codes derived from a membership that was removed.
+    for user_id in &active {
+        if memberships_by_user.contains_key(user_id) {
+            continue;
+        }
+        if refresh_account_authz(catalog, users, inv, user_id).await? {
+            changed += 1;
+        }
     }
     Ok(changed)
 }
 
-/// Ids of active users holding an **active builtin** role (super administrators).
+/// Ids of every builtin role, deployment-wide (tenant copies included).
+pub async fn builtin_role_ids(catalog: &dyn CatalogStore) -> Result<BTreeSet<String>, String> {
+    Ok(catalog
+        .list_all_roles()
+        .await?
+        .into_iter()
+        .filter(|r| r.builtin)
+        .map(|r| r.id)
+        .collect())
+}
+
+/// Ids of active users that are super administrators: the platform flag, or a
+/// membership holding an **active builtin tenant role** (that tenant's admin).
 ///
-/// One `list_user_extras` pass supplies the role assignments (mirroring
-/// [`resync_role_holders`]) instead of a per-user `get_user_extra` round trip.
-/// The answer is **deployment-wide** by ruling R12: tenants share one
-/// super-administrator pool, so removing a tenant's last super is only refused
-/// when it is also the deployment's last one.
+/// The answer is deployment-wide by ruling R12: removing a tenant's last super
+/// is only refused when it is also the deployment's last one.
 pub async fn super_admin_ids(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
 ) -> Result<Vec<String>, String> {
     let builtin: BTreeSet<String> = catalog
-        .list_roles()
+        .list_all_roles()
         .await?
         .into_iter()
         .filter(|r| r.builtin && r.status == RoleStatus::Active)
         .map(|r| r.id)
         .collect();
-    if builtin.is_empty() {
-        return Ok(Vec::new());
+    let mut holders: BTreeSet<String> = BTreeSet::new();
+    for membership in catalog.list_all_memberships().await? {
+        if membership.status != MembershipStatus::Active {
+            continue;
+        }
+        if membership
+            .role_ids
+            .iter()
+            .any(|id| builtin.contains(id))
+        {
+            holders.insert(membership.user_id);
+        }
     }
-    let roles_by_user: BTreeMap<String, Vec<String>> = catalog
-        .list_user_extras()
-        .await?
-        .into_iter()
-        .map(|(user_id, extra)| (user_id, extra.role_ids))
-        .collect();
     let mut out = Vec::new();
     for account in users.list().await.map_err(|e| e.to_string())? {
         if account.deleted || account.status != UserStatus::Active {
             continue;
         }
-        if roles_by_user
-            .get(&account.id)
-            .is_some_and(|role_ids| role_ids.iter().any(|r| builtin.contains(r)))
-        {
+        if account.is_platform_admin || holders.contains(&account.id) {
             out.push(account.id);
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
+
+    fn role(id: &str, tenant: &str, builtin: bool) -> RoleRecord {
+        RoleRecord {
+            id: id.into(),
+            tenant_id: tenant.into(),
+            builtin,
+            ..RoleRecord::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn effective_scope_of_membership_roles() {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_role(RoleRecord {
+                data_scope: DataScope::Dept,
+                ..role("r1", "t1", false)
+            })
+            .await
+            .unwrap();
+        let (codes, scope) = resolve_user_authz(&catalog, "t1", &["r1".into()])
+            .await
+            .unwrap();
+        assert!(codes.is_empty());
+        assert_eq!(scope.data_scope, DataScope::Dept);
+        assert!(scope.dept_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn other_tenant_role_ids_are_ignored() {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_role(RoleRecord {
+                data_scope: DataScope::All,
+                builtin: true,
+                ..role("r1", "t1", true)
+            })
+            .await
+            .unwrap();
+        // Same id, different tenant: nothing resolves.
+        let (codes, scope) = resolve_user_authz(&catalog, "t2", &["r1".into()])
+            .await
+            .unwrap();
+        assert!(codes.is_empty());
+        assert_eq!(scope.data_scope, DataScope::SelfOnly);
+        // In its own tenant the builtin role is the tenant wildcard.
+        let (codes, _) = resolve_user_authz(&catalog, "t1", &["r1".into()])
+            .await
+            .unwrap();
+        assert_eq!(codes, vec!["*".to_string()]);
+    }
 }

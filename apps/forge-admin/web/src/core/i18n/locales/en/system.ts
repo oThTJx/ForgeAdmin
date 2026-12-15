@@ -177,6 +177,22 @@ const system = {
     labelEn: "Label (EN)",
   },
   params: { title: "Parameters", key: "Key", value: "Value", remark: "Remark" },
+  apps: {
+    title: "Applications",
+    hint: "Applications and host-bound plugins this deployment contains. Applications are grantable; plugins follow their host.",
+    appsColumn: "Applications",
+    pluginsColumn: "Plugins",
+    enabled: "Enabled",
+    disabled: "Not enabled",
+    notCompiled: "Not compiled",
+    platform: "Platform",
+    home: "Home",
+    requires: "Requires: {{hosts}}",
+    hostDisabled: "Host disabled",
+    readOnly: "Read-only facts. Enabling is decided by the Profile / Bundle / Cargo features; this page has no toggle.",
+    emptyApps: "No applications in this deployment",
+    emptyPlugins: "No plugins in this deployment",
+  },
 };
 
 export default system;

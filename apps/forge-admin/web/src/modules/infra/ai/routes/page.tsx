@@ -431,7 +431,7 @@ export default function RoutesPage() {
                     meta={
                       <>
                         <AiOperationTag operation={row.operation} />
-                        {tenantUi.mode === "required" && row.tenant_id ? (
+                        {tenantUi.mode === "multi" && row.tenant_id ? (
                           <Tag>{row.tenant_id}</Tag>
                         ) : null}
                       </>
@@ -483,7 +483,7 @@ export default function RoutesPage() {
                 onCell: responsiveTableCell(t("common.operations")),
                 render: (_: unknown, row: AiRouteDefinition) => {
                   const readOnlyGlobal =
-                    tenantUi.mode === "required" &&
+                    tenantUi.mode === "multi" &&
                     !tenantUi.isPlatformAdmin &&
                     !row.tenant_id;
                   return (

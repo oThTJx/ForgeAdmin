@@ -21,7 +21,7 @@ impl JobHandler for Noop {
 async fn dead_letters_reachable_via_trait_object() {
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
     queue
-        .enqueue(JobEnvelope::new("demo", json!({})))
+        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({})))
         .await
         .expect("enqueue");
     let claimed = queue.dequeue().await.expect("dequeue").expect("job");
@@ -66,7 +66,7 @@ async fn run_forever_processes_then_cancels() {
     });
 
     queue
-        .enqueue(JobEnvelope::new("count", json!({})))
+        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "count", json!({})))
         .await
         .expect("enqueue");
     for _ in 0..100 {

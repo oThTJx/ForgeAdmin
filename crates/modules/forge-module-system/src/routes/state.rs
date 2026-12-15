@@ -4,6 +4,7 @@ use super::{
     SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions,
     SharedTotpVerifier, SharedUsers, SharedWebAuthn,
 };
+use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::enterprise_auth::{
     SharedApiKeys, SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds,
 };
@@ -41,6 +42,10 @@ pub struct SystemState {
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
     pub tenant_scope: SharedTenantScope,
+    /// Boot-derived application catalog (ADR-030): login, grants, menus.
+    pub app_catalog: SharedAppCatalog,
+    /// `ui.multi_app.enabled` read through the MT2 settings service.
+    pub app_policy: SharedAppAccessPolicy,
     pub cookie_secure: bool,
     pub trust_forwarded: bool,
 }
@@ -82,6 +87,8 @@ from_ref_field!(webauthn, SharedWebAuthn);
 from_ref_field!(webauthn_creds, SharedWebAuthnCreds);
 from_ref_field!(api_keys, SharedApiKeys);
 from_ref_field!(tenant_scope, SharedTenantScope);
+from_ref_field!(app_catalog, SharedAppCatalog);
+from_ref_field!(app_policy, SharedAppAccessPolicy);
 
 impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
     fn from_ref(state: &SystemState) -> Self {

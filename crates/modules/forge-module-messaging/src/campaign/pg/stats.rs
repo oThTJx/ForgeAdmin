@@ -3,6 +3,7 @@ use super::*;
 impl CampaignDeliveryStats for PgCampaignStore {
         fn delivery_stats<'a>(
             &'a self,
+            tenant_id: Option<&'a str>,
             campaign_id: Option<&'a str>,
         ) -> CampaignFuture<'a, DeliveryStats> {
             Box::pin(async move {
@@ -23,9 +24,11 @@ impl CampaignDeliveryStats for PgCampaignStore {
                                 COUNT(*) FILTER (WHERE status = 'skipped'),
                                 COUNT(*) FILTER (WHERE status = 'uncertain')
                          FROM messaging_deliveries
-                         WHERE ($1::text IS NULL OR campaign_id = $1)",
+                         WHERE ($1::text IS NULL OR campaign_id = $1)
+                           AND ($2::text IS NULL OR tenant_id = $2)",
                 )
                 .bind(campaign_id)
+                .bind(tenant_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

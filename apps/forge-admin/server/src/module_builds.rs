@@ -13,6 +13,21 @@ pub fn forge_module_task(_host: &HostServices) -> ModuleResult<Arc<dyn Contribut
     forge_module_task::build()
 }
 
+pub fn forge_module_settings(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let service = match host.extra.settings.clone() {
+        Some(slot) => slot.0,
+        None => {
+            let store = match host.executor.clone() {
+                Some(exec) => forge_module_settings::ExecutorSettingsStore::shared(exec.0),
+                None => forge_module_settings::MemorySettingsStore::shared(),
+            };
+            let audit: forge_admin_runtime::SharedAudit =
+                Arc::new(forge_admin_runtime::MemoryAuditLog::default());
+            Arc::new(forge_module_settings::SettingsService::new(store, audit))
+        }
+    };
+    forge_module_settings::build(service)
+}
 pub fn forge_module_storage(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
     forge_module_storage::build()
 }
@@ -47,12 +62,6 @@ pub fn forge_module_member(host: &HostServices) -> ModuleResult<Arc<dyn Contribu
         slots.wechat.clone(),
         slots.verification.clone(),
     )
-}
-
-#[cfg(feature = "orders")]
-pub fn forge_module_orders(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = host.require_executor()?;
-    forge_module_orders::build(exec)
 }
 
 #[cfg(feature = "crm")]
@@ -92,7 +101,6 @@ pub fn forge_module_mall(host: &HostServices) -> ModuleResult<Arc<dyn Contribute
         slots.member_enabled,
         slots.refund_gateway.clone(),
         slots.notifier.clone(),
-        slots.distribution.clone(),
     )))
 }
 
@@ -105,12 +113,6 @@ pub fn forge_module_cms(host: &HostServices) -> ModuleResult<Arc<dyn Contributed
         slots.tenant_scoped,
         slots.member_enabled,
     )))
-}
-
-#[cfg(feature = "module-affiliate")]
-pub fn forge_module_affiliate(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = host.require_executor()?;
-    forge_module_affiliate::build(exec)
 }
 
 #[cfg(feature = "module-case-analysis")]

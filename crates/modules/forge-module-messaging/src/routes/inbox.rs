@@ -6,7 +6,7 @@ pub(super) async fn list_inbox(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
-    let recipient = Recipient::operator(&user.user.id);
+    let recipient = operator_recipient(&user)?;
     if let Some(after_raw) = params.get("after_seq") {
         let after_seq: i64 = after_raw
             .parse()
@@ -70,7 +70,7 @@ pub(super) async fn delete_inbox(
         return Err(WebError::BadRequest("ids required".into()));
     }
     let deleted = store
-        .delete(&Recipient::operator(&user.user.id), &input.ids)
+        .delete(&operator_recipient(&user)?, &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -82,7 +82,7 @@ pub(super) async fn clear_read_inbox(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.manage")?;
     let deleted = store
-        .clear_read(&Recipient::operator(&user.user.id))
+        .clear_read(&operator_recipient(&user)?)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "deleted": deleted })))
@@ -95,7 +95,7 @@ pub(super) async fn mark_read(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_read(&Recipient::operator(&user.user.id), &input.ids, unix_now())
+        .mark_read(&operator_recipient(&user)?, &input.ids, unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -108,7 +108,7 @@ pub(super) async fn mark_unread(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_unread(&Recipient::operator(&user.user.id), &input.ids)
+        .mark_unread(&operator_recipient(&user)?, &input.ids)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))
@@ -128,9 +128,9 @@ pub(super) async fn assign_inbox(
     }
     let updated = store
         .assign(
-            &Recipient::operator(&user.user.id),
+            &operator_recipient(&user)?,
             &input.ids,
-            &Recipient::operator(input.user_id.trim()),
+            &Recipient::operator_in(recipient_tenant(&user)?, input.user_id.trim()),
         )
         .await
         .map_err(WebError::Internal)?;
@@ -143,7 +143,7 @@ pub(super) async fn read_all(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
-        .mark_all_read(&Recipient::operator(&user.user.id), unix_now())
+        .mark_all_read(&operator_recipient(&user)?, unix_now())
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))

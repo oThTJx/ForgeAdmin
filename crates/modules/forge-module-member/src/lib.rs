@@ -68,7 +68,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "member".into(),
-            parent_id: Some("business".into()),
+            parent_id: Some("forge.app.platform".into()),
             title: "会员".into(),
             title_i18n: i18n_map("会员", "Members"),
             path: None,
@@ -111,7 +111,7 @@ pub struct MemberModule;
 
 impl MemberModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
+        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("member.auth")

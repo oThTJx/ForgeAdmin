@@ -8,7 +8,8 @@ use forge_auth::{
     UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_kernel::core::AttrMap;
-use forge_module_messaging::RealtimeHub;
+use forge_module_messaging::{RealtimeHub, RealtimeKey};
+use forge_auth::TenantBinding;
 use forge_web_axum::{serve_with_shutdown, OriginPolicy};
 use futures_util::StreamExt;
 use http::{HeaderValue, Request, StatusCode};
@@ -54,6 +55,8 @@ async fn authed() -> (forge_auth::SharedAuth, String, Arc<RealtimeHub>) {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
+
+            is_platform_admin: false,
         })
         .await
         .unwrap();
@@ -215,7 +218,10 @@ async fn lagged_subscriber_receives_gap_frame_with_last_seq() {
     };
     assert!(hello_body.contains("realtime.hello"), "{hello_body}");
 
-    hub.publish_notification("u1", json!({ "id": "n0", "title": "first", "seq": 42 }));
+    hub.publish_notification(
+        &RealtimeKey::new("u1", TenantBinding::single_default()),
+        json!({ "id": "n0", "title": "first", "seq": 42 }),
+    );
     let first = ws.next().await.unwrap().unwrap();
     let Message::Text(first_body) = first else {
         panic!("expected first notification text, got {first:?}");
@@ -228,7 +234,7 @@ async fn lagged_subscriber_receives_gap_frame_with_last_seq() {
     // Capacity is 64; flood past the buffer so the subscriber lags.
     for i in 1..=65 {
         hub.publish_notification(
-            "u1",
+            &RealtimeKey::new("u1", TenantBinding::single_default()),
             json!({ "id": format!("n{i}"), "title": "flood", "seq": 42 + i }),
         );
     }

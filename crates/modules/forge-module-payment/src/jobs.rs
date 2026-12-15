@@ -1,3 +1,4 @@
+use forge_contracts::capability::TenantScope;
 use forge_events::EventEnvelope;
 use forge_jobs::{
     enqueue_requested_event, JobDefinition, JobEnqueueRequest, JobError, JobFuture, JobHandler,
@@ -17,7 +18,18 @@ pub const JOB_PAYMENT_RECOVER: &str = "payment.recover";
 
 /// Build the transactional enqueue companion for a `payment.settled` domain event.
 pub fn settlement_job_enqueue_event(settlement: &EventEnvelope) -> Result<EventEnvelope, String> {
+    // The settlement payload names the tenant the settlement belongs to; the
+    // resulting job must stay inside it (ADR-031 §7).
+    let raw_tenant = settlement
+        .payload
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let tenant = TenantScope::from_raw(raw_tenant)
+        .map_err(|error| format!("payment.settled invalid tenant: {error}"))?;
     enqueue_requested_event(JobEnqueueRequest {
+        tenant,
         name: JOB_PAYMENT_SETTLED.into(),
         payload: settlement.payload.clone(),
         unique_key: format!("payment.settled:{}", settlement.id),
@@ -321,6 +333,7 @@ mod tests {
                 job: &jc,
                 principal: &principal,
                 payload: payload(),
+                tenant: forge_contracts::capability::TenantScope::Global,
             })
             .await
             .unwrap();

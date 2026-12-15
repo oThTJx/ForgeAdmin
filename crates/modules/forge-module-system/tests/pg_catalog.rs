@@ -5,8 +5,8 @@
 
 use forge_data_postgres::PgDatabase;
 use forge_module_system::{
-    DataScope, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord,
-    MenuRecord, ParamRecord, PgCatalog, RoleRecord, RoleStatus, UserProfileExtra,
+    DataScope, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord, MenuRecord, PgCatalog,
+    RoleRecord, RoleStatus,
 };
 
 fn menu() -> MenuRecord {
@@ -59,14 +59,14 @@ async fn pg_catalog_roundtrip() {
     cat.ensure_schema().await.expect("schema");
 
     // Best-effort clean slate (previous crashed run).
-    let _ = cat.delete_role("t-role".into()).await;
+    let _ = cat.delete_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "t-role".into()).await;
     let _ = cat.delete_menu("t-menu".into()).await;
     let _ = cat.delete_dept("t-dept".into()).await;
     let _ = cat.delete_dict_type("t-dtype".into()).await;
     let _ = cat.delete_dict_item("t-ditem".into()).await;
-    let _ = cat.delete_param("t-param".into()).await;
 
     cat.save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
         id: "t-role".into(),
         name: "T role".into(),
         menu_ids: vec!["t-menu".into()],
@@ -75,7 +75,7 @@ async fn pg_catalog_roundtrip() {
     })
     .await
     .expect("save role");
-    assert!(cat.get_role("t-role".into()).await.unwrap().is_some());
+    assert!(cat.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "t-role".into()).await.unwrap().is_some());
 
     // Seeds refresh a non-edited row of the same owner (`admin_edited = false`),
     // which is how menu seeds evolve schema-side copy between releases.
@@ -87,7 +87,7 @@ async fn pg_catalog_roundtrip() {
     .expect("seed refresh");
     // v2: permissions derive from the role's menu nodes.
     assert_eq!(
-        cat.permissions_for_roles(vec!["t-role".into()])
+        cat.permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["t-role".into()])
             .await
             .unwrap(),
         vec!["t.access".to_string()]
@@ -163,27 +163,15 @@ async fn pg_catalog_roundtrip() {
         .expect("list items");
     assert_eq!(items.len(), 1);
 
-    cat.save_param(ParamRecord {
-        id: "t-param".into(),
-        key: "t.key".into(),
-        value: "v".into(),
-        remark: None,
-    })
-    .await
-    .expect("param");
-    assert_eq!(cat.list_params().await.unwrap().len(), 1);
-
-    cat.set_user_extra(
-        "t-user".into(),
-        UserProfileExtra {
-            role_ids: vec!["t-role".into()],
-            dept_id: Some("t-dept".into()),
-        },
-    )
+    cat.save_membership(forge_module_system::active_membership("t-user", forge_kernel::core::SINGLE_TENANT_ID, vec!["t-role".into()], Some("t-dept".into())))
     .await
     .expect("extra");
     assert_eq!(
-        cat.get_user_extra("t-user".into()).await.unwrap().role_ids,
+        cat.get_membership("t-user".into(), forge_kernel::core::SINGLE_TENANT_ID.into())
+            .await
+            .unwrap()
+            .unwrap()
+            .role_ids,
         vec!["t-role".to_string()]
     );
 
@@ -211,12 +199,11 @@ async fn pg_catalog_roundtrip() {
     assert_eq!(stats["sessions"], 2);
 
     // Cleanup (login logs are append-only; left as audit trail).
-    cat.delete_role("t-role".into()).await.unwrap();
+    cat.delete_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "t-role".into()).await.unwrap();
     cat.delete_menu("t-menu".into()).await.unwrap();
     cat.delete_dept("t-dept".into()).await.unwrap();
     cat.delete_dict_type("t-dtype".into()).await.unwrap();
     cat.delete_dict_item("t-ditem".into()).await.unwrap();
-    cat.delete_param("t-param".into()).await.unwrap();
 }
 
 #[tokio::test]
@@ -240,7 +227,7 @@ async fn unknown_role_status_and_scope_fail_closed_on_read() {
     .await
     .expect("seed bad role");
 
-    let role = cat.get_role("bad-status".into()).await.unwrap().unwrap();
+    let role = cat.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "bad-status".into()).await.unwrap().unwrap();
     assert_eq!(
         role.status,
         RoleStatus::Disabled,
@@ -253,7 +240,7 @@ async fn unknown_role_status_and_scope_fail_closed_on_read() {
     );
     // A disabled role contributes nothing, so the bad status cannot leak grants.
     assert!(cat
-        .permissions_for_roles(vec!["bad-status".into()])
+        .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["bad-status".into()])
         .await
         .unwrap()
         .is_empty());
@@ -285,14 +272,14 @@ async fn remove_dept_from_roles_preserves_option_order_and_clears_every_scope() 
             "only-role".to_string()
         ]
     );
-    let custom = cat.get_role("custom-role".into()).await.unwrap().unwrap();
+    let custom = cat.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "custom-role".into()).await.unwrap().unwrap();
     assert_eq!(
         custom.dept_ids,
         vec!["d1".to_string(), "d3".to_string(), "d4".to_string()],
         "surviving dept ids must keep their stored order"
     );
     // The id is stripped for every scope, not only `custom` (other ids survive).
-    let dept = cat.get_role("dept-role".into()).await.unwrap().unwrap();
+    let dept = cat.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "dept-role".into()).await.unwrap().unwrap();
     assert_eq!(
         dept.dept_ids,
         vec!["d9".to_string()],
@@ -300,7 +287,7 @@ async fn remove_dept_from_roles_preserves_option_order_and_clears_every_scope() 
     );
     assert_eq!(dept.data_scope, DataScope::Dept);
     // Emptied custom scope is deny-all: the scope itself is not rewritten.
-    let only = cat.get_role("only-role".into()).await.unwrap().unwrap();
+    let only = cat.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "only-role".into()).await.unwrap().unwrap();
     assert!(only.dept_ids.is_empty());
     assert_eq!(only.data_scope, DataScope::Custom);
 

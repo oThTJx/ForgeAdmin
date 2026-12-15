@@ -10,6 +10,11 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
         build: ModuleBuild::Host(crate::module_builds::forge_module_system),
     },
     ModuleEntry {
+        id: "forge.module.settings",
+        descriptor: forge_module_settings::catalog_descriptor,
+        build: ModuleBuild::Host(crate::module_builds::forge_module_settings),
+    },
+    ModuleEntry {
         id: "forge.module.task",
         descriptor: forge_module_task::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_task),
@@ -53,12 +58,6 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
         descriptor: forge_module_member::MemberModule::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_member),
     },
-    #[cfg(feature = "orders")]
-    ModuleEntry {
-        id: "forge.module.orders",
-        descriptor: forge_module_orders::OrdersModule::catalog_descriptor,
-        build: ModuleBuild::Host(crate::module_builds::forge_module_orders),
-    },
     #[cfg(feature = "crm")]
     ModuleEntry {
         id: "forge.module.crm",
@@ -82,12 +81,6 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
         id: "forge.module.cms",
         descriptor: forge_module_cms::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_cms),
-    },
-    #[cfg(feature = "module-affiliate")]
-    ModuleEntry {
-        id: "forge.module.affiliate",
-        descriptor: forge_module_affiliate::AffiliateModule::catalog_descriptor,
-        build: ModuleBuild::Host(crate::module_builds::forge_module_affiliate),
     },
     #[cfg(feature = "profile-health")]
     ModuleEntry {

@@ -42,7 +42,7 @@ pub use events::{
 pub use forge_agent::{IdempotencySupport, ToolDefinition};
 pub use forge_contracts::agent::ModelAttemptStore;
 pub use forge_contracts::capability::EffectClass;
-pub use forge_contracts::capability::{read_tenant_scope_from_identity, TenantScope};
+pub use forge_contracts::capability::{read_tenant_scope_from_identity, TenantMode, TenantScope};
 pub use history::{build_history, HistoryPolicy, DEFAULT_HISTORY};
 #[cfg(feature = "postgres")]
 pub use pg_agent_store::PgAssistantAgentStore;

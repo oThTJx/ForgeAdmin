@@ -30,10 +30,11 @@ impl DashboardStore for PgCatalog {
                 .await
                 .map_err(map)?;
             let role_rows = sqlx::query_as::<_, (String, String, i64)>(
-                "SELECT r.id, r.name, COUNT(ue.user_id)::BIGINT AS value
+                "SELECT r.id, r.name, COUNT(m.user_id)::BIGINT AS value
                  FROM forge_roles r
-                 JOIN forge_user_extras ue ON ue.role_ids ? r.id
-                 WHERE NOT $1 OR ue.user_id = ANY($2)
+                 JOIN forge_user_tenants m
+                   ON m.tenant_id = r.tenant_id AND m.role_ids ? r.id
+                 WHERE NOT $1 OR m.user_id = ANY($2)
                  GROUP BY r.id, r.name
                  ORDER BY value DESC, r.name ASC",
             )

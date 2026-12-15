@@ -526,7 +526,7 @@ export default function BudgetsPage() {
                 onCell: responsiveTableCell(t("common.operations")),
                 render: (_: unknown, row: AiBudgetPolicy) => {
                   const readOnlyGlobal =
-                    tenantUi.mode === "required" &&
+                    tenantUi.mode === "multi" &&
                     !tenantUi.isPlatformAdmin &&
                     !row.tenant_id;
                   return (

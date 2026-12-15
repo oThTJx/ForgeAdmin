@@ -108,7 +108,6 @@ pub(super) async fn pay_order(
         json!({ "amount": order.order.paid_cents }),
     )
     .await?;
-    distribute_paid(&state, &order).await;
     notify_order(&state, &order, "Order paid", &order.order.order_no).await;
     Ok(Json(json!({ "data": order })))
 }

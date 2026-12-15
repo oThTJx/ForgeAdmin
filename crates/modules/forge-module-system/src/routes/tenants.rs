@@ -2,17 +2,19 @@
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
 use crate::catalog::{TenantRecord, TenantStatus};
+use crate::tenant_provision::provision_new_tenant;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_kernel::core::{permissions_grant, validate_tenant_id, SINGLE_TENANT_ID};
+use forge_kernel::core::{validate_tenant_id, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
+    if crate::tenant::is_platform_admin_actor(user) {
         Ok(())
     } else {
         Err(WebError::Forbidden("platform_admin_required".into()))
@@ -43,7 +45,7 @@ fn now_unix() -> u64 {
 pub(super) async fn list_tenants(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    State(users): State<SharedUsers>,
+    State(_users): State<SharedUsers>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.access")?;
@@ -64,9 +66,14 @@ pub(super) async fn list_tenants(
         });
     }
     let mut user_counts: HashMap<String, u64> = HashMap::new();
-    for account in users.list().await.map_err(WebError::from)? {
-        if let Some(tenant) = account.attrs.get("tenant") {
-            *user_counts.entry(tenant.to_string()).or_default() += 1;
+    for tenant in &tenants {
+        let n = catalog
+            .list_memberships_for_tenant(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .len() as u64;
+        if n > 0 {
+            user_counts.insert(tenant.id.clone(), n);
         }
     }
     let mut dept_counts: HashMap<String, u64> = HashMap::new();
@@ -106,14 +113,48 @@ pub(super) async fn list_tenants(
     ))
 }
 
+/// Create body: the tenant row plus an optional first tenant administrator.
+///
+/// Platform operators hold no membership (ADR-031), so the first administrator
+/// of a new tenant is named explicitly and receives the cloned admin role ids.
+#[derive(Deserialize)]
+pub(super) struct CreateTenantBody {
+    #[serde(flatten)]
+    tenant: TenantRecord,
+    #[serde(default)]
+    admin_user_id: Option<String>,
+}
+
 pub(super) async fn create_tenant(
     user: CurrentUser,
+    State(users): State<SharedUsers>,
     State(catalog): State<SharedCatalog>,
     State(audit): State<SharedAudit>,
-    Json(mut tenant): Json<TenantRecord>,
+    Json(body): Json<CreateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.create")?;
     require_console_admin(&user)?;
+    let mut tenant = body.tenant;
+    let bootstrap_user = body
+        .admin_user_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if let Some(admin_id) = bootstrap_user.as_deref() {
+        let Some(account) = users
+            .find_by_id(admin_id)
+            .await
+            .map_err(WebError::from)?
+        else {
+            return Err(WebError::NotFound);
+        };
+        if crate::tenant::is_platform_admin(&account) {
+            return Err(WebError::BadRequest(
+                "platform_admin_membership_exclusive".into(),
+            ));
+        }
+    }
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
@@ -148,10 +189,13 @@ pub(super) async fn create_tenant(
     let now = now_unix();
     tenant.created_at = now;
     tenant.updated_at = now;
-    catalog
-        .save_tenant(tenant.clone())
+    // No tenant without cloned defaults: roles are cloned from the platform
+    // templates in the same transaction. A named bootstrap user also receives the
+    // first tenant-administrator membership on those cloned role ids.
+    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, bootstrap_user)
         .await
         .map_err(WebError::Internal)?;
+    let tenant = provisioned.tenant;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -197,11 +241,19 @@ pub(super) async fn update_tenant(
         .await
         .map_err(WebError::Internal)?;
     if before.status != TenantStatus::Disabled && tenant.status == TenantStatus::Disabled {
-        for account in users.list().await.map_err(WebError::from)? {
-            if account.attrs.get("tenant") == Some(tenant.id.as_str())
-                && !permissions_grant(account.permissions.iter().map(String::as_str), "*")
+        let members = catalog
+            .list_memberships_for_tenant(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        for membership in members {
+            if let Some(account) = users
+                .find_by_id(&membership.user_id)
+                .await
+                .map_err(WebError::from)?
             {
-                let _ = inv.revoke_user_sessions(&account.id).await;
+                if !crate::tenant::is_platform_admin(&account) {
+                    let _ = inv.revoke_user_sessions(&account.id).await;
+                }
             }
         }
     }
@@ -222,7 +274,7 @@ pub(super) async fn delete_tenant(
     user: CurrentUser,
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
-    State(users): State<SharedUsers>,
+    State(_users): State<SharedUsers>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.delete")?;
@@ -237,24 +289,54 @@ pub(super) async fn delete_tenant(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if users
-        .list()
+    if !catalog
+        .list_memberships_for_tenant(id.clone())
         .await
-        .map_err(WebError::from)?
-        .iter()
-        .any(|account| account.attrs.get("tenant") == Some(id.as_str()))
+        .map_err(WebError::Internal)?
+        .is_empty()
     {
         return Err(WebError::Conflict("tenant has users".into()));
     }
+    // The provisioned root department (and the cloned role set) belong to the
+    // tenant itself, so they never block deletion — a tenant is created with
+    // them. Any other department is business data.
+    let root_dept_id = crate::tenant_provision::provisioned_root_dept_id(&id);
     if catalog
         .list_depts()
         .await
         .map_err(WebError::Internal)?
         .iter()
-        .any(|dept| dept.tenant_id.as_deref() == Some(id.as_str()))
+        .any(|dept| dept.tenant_id.as_deref() == Some(id.as_str()) && dept.id != root_dept_id)
     {
         return Err(WebError::Conflict("tenant has departments".into()));
     }
+    for role in catalog
+        .list_roles(id.clone())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        catalog
+            .delete_role(id.clone(), role.id)
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    if catalog
+        .get_dept(root_dept_id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .is_some()
+    {
+        catalog
+            .delete_dept(root_dept_id)
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    // ADR-030: grants never outlive a tenant — cascade its tenant-scoped rows
+    // (deployment grants are unrelated to the tenant and stay).
+    catalog
+        .delete_app_grants_for_tenant(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
     catalog
         .delete_tenant(id.clone())
         .await
@@ -318,6 +400,8 @@ mod tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
+
+                is_platform_admin: true,
             },
             identity: Identity {
                 user_id: Some("root".into()),
@@ -325,6 +409,9 @@ mod tests {
                 attrs,
                 perm_version: 1,
             },
+        
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: None,
         }
     }
 
@@ -348,9 +435,13 @@ mod tests {
 
         let created = create_tenant(
             admin(),
+            State(users.clone()),
             State(catalog.clone()),
             State(audit.clone()),
-            Json(tenant("tenant-c")),
+            Json(CreateTenantBody {
+                tenant: tenant("tenant-c"),
+                admin_user_id: None,
+            }),
         )
         .await
         .unwrap();
@@ -368,15 +459,19 @@ mod tests {
 
         let created_auto = create_tenant(
             admin(),
+            State(users.clone()),
             State(catalog.clone()),
             State(audit.clone()),
-            Json(TenantRecord {
-                id: String::new(),
-                name: "Auto Tenant".into(),
-                status: TenantStatus::Active,
-                description: None,
-                created_at: 0,
-                updated_at: 0,
+            Json(CreateTenantBody {
+                tenant: TenantRecord {
+                    id: String::new(),
+                    name: "Auto Tenant".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                admin_user_id: None,
             }),
         )
         .await
@@ -423,7 +518,17 @@ mod tests {
                 attrs: AttrMap::new().set("tenant", "tenant-c"),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            })
+            
+                is_platform_admin: false,})
+            .await
+            .unwrap();
+        catalog
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                "tenant-c",
+                Vec::new(),
+                None,
+            ))
             .await
             .unwrap();
         let err = delete_tenant(
@@ -439,9 +544,13 @@ mod tests {
 
         let _ = create_tenant(
             admin(),
+            State(users.clone()),
             State(catalog.clone()),
             State(audit.clone()),
-            Json(tenant("tenant-d")),
+            Json(CreateTenantBody {
+                tenant: tenant("tenant-d"),
+                admin_user_id: None,
+            }),
         )
         .await
         .unwrap();
@@ -457,9 +566,13 @@ mod tests {
 
         assert!(create_tenant(
             admin(),
+            State(users.clone()),
             State(catalog.clone()),
             State(audit.clone()),
-            Json(tenant("Bad/Tenant")),
+            Json(CreateTenantBody {
+                tenant: tenant("Bad/Tenant"),
+                admin_user_id: None,
+            }),
         )
         .await
         .is_err());

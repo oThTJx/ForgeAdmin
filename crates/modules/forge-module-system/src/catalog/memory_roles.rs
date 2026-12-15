@@ -1,16 +1,39 @@
 use super::*;
 
 impl RoleStore for MemoryCatalog {
-    fn list_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>> {
+    fn list_roles(&self, tenant_id: String) -> CatalogFuture<'_, Vec<RoleRecord>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
-            let mut v: Vec<_> = g.roles.values().cloned().collect();
+            let mut v: Vec<_> = g
+                .roles
+                .values()
+                .filter(|r| r.tenant_id == tenant_id)
+                .cloned()
+                .collect();
             v.sort_by(|a, b| a.name.cmp(&b.name));
             Ok(v)
         })
     }
-    fn get_role(&self, id: String) -> CatalogFuture<'_, Option<RoleRecord>> {
-        Box::pin(async move { Ok(self.inner.lock().expect("poison").roles.get(&id).cloned()) })
+    fn list_all_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut v: Vec<_> = g.roles.values().cloned().collect();
+            v.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            Ok(v)
+        })
+    }
+    fn get_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, Option<RoleRecord>> {
+        Box::pin(async move {
+            Ok(self
+                .inner
+                .lock()
+                .expect("poison")
+                .roles
+                .get(&id)
+                // A role of another tenant is simply not addressable.
+                .filter(|role| role.tenant_id == tenant_id)
+                .cloned())
+        })
     }
     fn save_role(&self, role: RoleRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
@@ -22,9 +45,15 @@ impl RoleStore for MemoryCatalog {
             Ok(())
         })
     }
-    fn delete_role(&self, id: String) -> CatalogFuture<'_, ()> {
+    fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").roles.remove(&id);
+            let mut g = self.inner.lock().expect("poison");
+            if g.roles
+                .get(&id)
+                .is_some_and(|role| role.tenant_id == tenant_id)
+            {
+                g.roles.remove(&id);
+            }
             Ok(())
         })
     }
@@ -50,23 +79,29 @@ impl RoleStore for MemoryCatalog {
             Ok(touched)
         })
     }
-    fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>> {
+    fn permissions_for_roles(
+        &self,
+        tenant_id: String,
+        role_ids: Vec<String>,
+    ) -> CatalogFuture<'_, Vec<String>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
             let roles: Vec<RoleRecord> = role_ids
                 .iter()
                 .filter_map(|id| g.roles.get(id).cloned())
+                .filter(|role| role.tenant_id == tenant_id)
                 .collect();
             let menus: Vec<MenuRecord> = g.menus.values().cloned().collect();
             Ok(crate::role_model::permissions_from_roles(&roles, &menus))
         })
     }
-    fn roles_for_menu(&self, menu_id: String) -> CatalogFuture<'_, Vec<String>> {
+    fn roles_for_menu(&self, tenant_id: String, menu_id: String) -> CatalogFuture<'_, Vec<String>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
             let mut ids: Vec<String> = g
                 .roles
                 .values()
+                .filter(|r| r.tenant_id == tenant_id)
                 .filter(|r| r.menu_ids.iter().any(|m| m == &menu_id))
                 .map(|r| r.id.clone())
                 .collect();

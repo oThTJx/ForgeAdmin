@@ -13,7 +13,7 @@ pub async fn run_job_conformance(
 
     let first = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 1})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 1})),
             EnqueueOptions::new().unique_key("forge-conformance:unique"),
         )
         .await;
@@ -23,7 +23,7 @@ pub async fn run_job_conformance(
 
     let second = queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"n": 2})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"n": 2})),
             EnqueueOptions::new().unique_key("forge-conformance:unique"),
         )
         .await;
@@ -41,13 +41,13 @@ pub async fn run_job_conformance(
 
     let _ = queue
         .enqueue_with(
-            JobEnvelope::new("low", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "low", json!({})),
             EnqueueOptions::new().priority(1),
         )
         .await;
     let _ = queue
         .enqueue_with(
-            JobEnvelope::new("high", json!({})),
+            JobEnvelope::new(forge_jobs::TenantScope::Global, "high", json!({})),
             EnqueueOptions::new().priority(10),
         )
         .await;

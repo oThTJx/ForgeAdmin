@@ -2,16 +2,15 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: bfd7ee1e2d2190df96c2079f2d1543f3c587efeeb685fc13b9e893218717b6e7
+ * SHA-256: 98698519e961eb26572a3997111f4774df53636ae3b65ccc647ddf87c57edc0b
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "fb36acde3435e652" as const;
-export const ADMIN_SCHEMA_SHA256 = "bfd7ee1e2d2190df96c2079f2d1543f3c587efeeb685fc13b9e893218717b6e7" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "33bd77ad6cc00715" as const;
+export const ADMIN_SCHEMA_SHA256 = "98698519e961eb26572a3997111f4774df53636ae3b65ccc647ddf87c57edc0b" as const;
 
 export const RESOURCE_IDS = [
   "activities",
-  "affiliate.settlement",
   "ai_budget_policy",
   "ai_connection",
   "ai_invocation",
@@ -30,7 +29,6 @@ export const RESOURCE_IDS = [
   "messaging.inbox",
   "messaging.templates",
   "opportunities",
-  "orders",
   "products",
   "storage.files",
   "system.audit",
@@ -40,7 +38,6 @@ export const RESOURCE_IDS = [
   "system.login_logs",
   "system.menus",
   "system.monitor",
-  "system.params",
   "system.roles",
   "system.sessions",
   "system.tenants",
@@ -49,7 +46,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "affiliate.settlement" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "cms.content" | "contacts" | "customers" | "distribution.plan" | "mall.order" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "cms.content" | "contacts" | "customers" | "distribution.plan" | "mall.order" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -72,23 +69,6 @@ export type ActivitiesInput = {
     owner_id?: string;
     subject: string;
     version?: number;
-};
-
-export type AffiliateSettlementRow = {
-    commission_bps: number;
-    created_at?: string;
-    id: string;
-    order_id: string;
-    rule_code: string;
-    tenant_id?: string;
-    total_cents: number;
-};
-
-export type AffiliateSettlementInput = {
-    commission_bps: number;
-    order_id: string;
-    rule_code: string;
-    total_cents: number;
 };
 
 export type AiBudgetPolicyRow = {
@@ -363,32 +343,6 @@ export type OpportunitiesInput = {
     version?: number;
 };
 
-export type OrdersRow = {
-    amount_minor: number;
-    currency: string;
-    deleted?: boolean;
-    dept_id?: string;
-    id: string;
-    owner_id?: string;
-    qty?: number;
-    site?: string;
-    status: string;
-    tenant_id?: string;
-    title: string;
-    version?: number;
-};
-
-export type OrdersInput = {
-    amount_minor: number;
-    currency: string;
-    dept_id?: string;
-    owner_id?: string;
-    qty?: number;
-    site?: string;
-    title: string;
-    version?: number;
-};
-
 export type ProductsRow = {
     deleted?: boolean;
     dept_id?: string;
@@ -578,19 +532,6 @@ export type SystemMonitorInput = {
     // no writable fields
 };
 
-export type SystemParamsRow = {
-    id: string;
-    key: string;
-    remark?: string;
-    value?: string;
-};
-
-export type SystemParamsInput = {
-    key: string;
-    remark?: string;
-    value?: string;
-};
-
 export type SystemRolesRow = {
     builtin?: boolean;
     data_scope?: string;
@@ -705,14 +646,6 @@ export type ResourceTypeMap = {
     fields: "customer_id" | "deleted" | "due_at" | "id" | "kind" | "opportunity_id" | "owner_id" | "subject" | "tenant_id" | "version";
     actions: "create" | "delete" | "update";
     componentKeys: never;
-  };
-  "affiliate.settlement": {
-    id: "affiliate.settlement";
-    row: AffiliateSettlementRow;
-    input: AffiliateSettlementInput;
-    fields: "commission_bps" | "created_at" | "id" | "order_id" | "rule_code" | "tenant_id" | "total_cents";
-    actions: "create" | "delete";
-    componentKeys: "biz.affiliate";
   };
   "ai_budget_policy": {
     id: "ai_budget_policy";
@@ -858,14 +791,6 @@ export type ResourceTypeMap = {
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
-  "orders": {
-    id: "orders";
-    row: OrdersRow;
-    input: OrdersInput;
-    fields: "amount_minor" | "currency" | "deleted" | "dept_id" | "id" | "owner_id" | "qty" | "site" | "status" | "tenant_id" | "title" | "version";
-    actions: "cancel" | "create" | "delete" | "mark_paid" | "update";
-    componentKeys: never;
-  };
   "products": {
     id: "products";
     row: ProductsRow;
@@ -938,14 +863,6 @@ export type ResourceTypeMap = {
     actions: never;
     componentKeys: never;
   };
-  "system.params": {
-    id: "system.params";
-    row: SystemParamsRow;
-    input: SystemParamsInput;
-    fields: "id" | "key" | "remark" | "value";
-    actions: "create" | "delete" | "update";
-    componentKeys: never;
-  };
   "system.roles": {
     id: "system.roles";
     row: SystemRolesRow;
@@ -998,7 +915,6 @@ export type ResourceTypeMap = {
 
 export const RESOURCES = {
   "activities": {"id":"activities","accessPermission":"activities.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","due_at","id","kind","opportunity_id","owner_id","subject","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "affiliate.settlement": {"id":"affiliate.settlement","accessPermission":"affiliate.settlement.access","ownerId":"forge.module.affiliate","fields":["commission_bps","created_at","id","order_id","rule_code","tenant_id","total_cents"],"actions":["create","delete"],"componentKeys":["biz.affiliate"]} as const,
   "ai_budget_policy": {"id":"ai_budget_policy","accessPermission":"ai.budget.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","update"],"componentKeys":[]} as const,
   "ai_connection": {"id":"ai_connection","accessPermission":"ai.connection.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","test","update"],"componentKeys":[]} as const,
   "ai_invocation": {"id":"ai_invocation","accessPermission":"ai.invocation.read","ownerId":"forge.module.ai","fields":[],"actions":["list","read"],"componentKeys":[]} as const,
@@ -1017,7 +933,6 @@ export const RESOURCES = {
   "messaging.inbox": {"id":"messaging.inbox","accessPermission":"messaging.inbox.read","ownerId":"forge.module.messaging","fields":["body","category","id","level","title"],"actions":[],"componentKeys":[]} as const,
   "messaging.templates": {"id":"messaging.templates","accessPermission":"messaging.template.read","ownerId":"forge.module.messaging","fields":["category","channel","created_at","enabled","html_body","id","intent","locale","sms_mapping","subject","template_key","text_body","updated_at","updated_by","variables","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","tenant_id","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["amount_minor","currency","deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
   "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","tenant_id","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","format","id","image_height","image_pixels","image_width","name","policy_key","policy_revision","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
   "system.audit": {"id":"system.audit","accessPermission":"audit.read","ownerId":"forge.module.system","fields":["action","actor_user_id","after","at_unix","before","id","record_id","resource_id"],"actions":[],"componentKeys":[]} as const,
@@ -1027,7 +942,6 @@ export const RESOURCES = {
   "system.login_logs": {"id":"system.login_logs","accessPermission":"system.login_log.access","ownerId":"forge.module.system","fields":["at_unix","entry","id","message","success","user_id","username"],"actions":[],"componentKeys":[]} as const,
   "system.menus": {"id":"system.menus","accessPermission":"system.menu.access","ownerId":"forge.module.system","fields":["active_path","always_show","badge_dot","badge_text","component_key","description","enabled","fixed_tab","hide_tab","icon","id","iframe","keep_alive","link_url","menu_type","owner_id","parent_id","path","permission","query_params","redirect","sort","title","title_i18n","visible"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.monitor": {"id":"system.monitor","accessPermission":"system.monitor.access","ownerId":"forge.module.system","fields":["collected_at_unix","id","metrics"],"actions":[],"componentKeys":[]} as const,
-  "system.params": {"id":"system.params","accessPermission":"system.param.access","ownerId":"forge.module.system","fields":["id","key","remark","value"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.roles": {"id":"system.roles","accessPermission":"system.role.access","ownerId":"forge.module.system","fields":["builtin","data_scope","dept_ids","id","menu_ids","name","remark","sort","status"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.sessions": {"id":"system.sessions","accessPermission":"system.session.access","ownerId":"forge.module.system","fields":["created_at_unix","entry_id","expires_at_unix","id","perm_version","user_id"],"actions":["delete"],"componentKeys":[]} as const,
   "system.tenants": {"id":"system.tenants","accessPermission":"system.tenant.access","ownerId":"forge.module.system","fields":["created_at","dept_count","description","id","name","status","updated_at","user_count"],"actions":["create","delete","update"],"componentKeys":[]} as const,

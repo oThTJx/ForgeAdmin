@@ -5,7 +5,7 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Form, Input, Modal, Typography } from "antd";
+import { Alert, Button, Form, Input, List, Modal, Radio, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -19,6 +19,7 @@ import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
 } from "@/core/auth/webauthn-browser";
+import type { LoginTenantOption } from "@/core/platform/types";
 import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
 
@@ -55,8 +56,13 @@ export function LoginPage() {
   const [mfaCode, setMfaCode] = useState("");
   const [mfaMode, setMfaMode] = useState<MfaMode>("totp");
   const [mfaBusy, setMfaBusy] = useState(false);
+  const [tenantOptions, setTenantOptions] = useState<LoginTenantOption[] | null>(
+    null,
+  );
+  const [selectedTenant, setSelectedTenant] = useState<string | null>(null);
   const [form] = Form.useForm<FormValues>();
   const pendingRef = useRef<FormValues | null>(null);
+  const credentialsRef = useRef<FormValues | null>(null);
   const loggingIn = useRef(false);
 
   const hasWebauthn = mfaFactors.includes("webauthn");
@@ -117,11 +123,16 @@ export function LoginPage() {
   }, [navigate]);
 
   const submitLogin = useCallback(
-    async (values: FormValues, ticket?: string | null) => {
+    async (
+      values: FormValues,
+      ticket?: string | null,
+      tenantId?: string | null,
+    ) => {
       if (loggingIn.current) return;
       loggingIn.current = true;
       setIsPending(true);
       setError(null);
+      credentialsRef.current = values;
       try {
         await login({
           username: String(values.username),
@@ -129,12 +140,16 @@ export function LoginPage() {
           entry: values.entry ? String(values.entry) : "admin",
           captcha_id: ticket ?? undefined,
           captcha_code: ticket ? "PASS" : undefined,
+          tenant_id: tenantId ?? undefined,
         });
+        setTenantOptions(null);
+        setSelectedTenant(null);
       } catch (err) {
         const failure = err as Error & {
           code?: string;
           pending_token?: string;
           factors?: string[];
+          tenants?: LoginTenantOption[];
         };
         if (failure.code === "mfa_required" && failure.pending_token) {
           const factors = Array.isArray(failure.factors) ? failure.factors : [];
@@ -143,6 +158,12 @@ export function LoginPage() {
           setMfaCode("");
           setMfaMode(defaultMfaMode(factors));
           setMfaOpen(true);
+          return;
+        }
+        if (failure.code === "tenant_selection_required") {
+          const options = Array.isArray(failure.tenants) ? failure.tenants : [];
+          setTenantOptions(options);
+          setSelectedTenant(options[0]?.id ?? null);
           return;
         }
         setError(
@@ -158,6 +179,12 @@ export function LoginPage() {
     },
     [captchaRequired, login, t],
   );
+
+  const submitTenantPick = useCallback(() => {
+    const values = credentialsRef.current;
+    if (!values || !selectedTenant) return;
+    void submitLogin(values, null, selectedTenant);
+  }, [selectedTenant, submitLogin]);
 
   const submitMfaPasskey = useCallback(async () => {
     if (!mfaPending) return;
@@ -264,10 +291,14 @@ export function LoginPage() {
             <p>{t("auth.brandTagline")}</p>
           </div>
           <Typography.Title level={2} style={{ marginBottom: 4 }}>
-            {t("auth.signInTitle")}
+            {tenantOptions
+              ? t("auth.selectTenantTitle")
+              : t("auth.signInTitle")}
           </Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 24 }}>
-            {t("auth.signInSubtitle")}
+            {tenantOptions
+              ? t("auth.selectTenantSubtitle")
+              : t("auth.signInSubtitle")}
           </Typography.Paragraph>
 
           {error ? (
@@ -281,63 +312,110 @@ export function LoginPage() {
             />
           ) : null}
 
-          <Form
-            form={form}
-            layout="vertical"
-            requiredMark="optional"
-            onFinish={(values) => {
-              if (captchaRequired) {
-                openCaptchaModal(values);
-                return;
-              }
-              void submitLogin(values);
-            }}
-          >
-            <Form.Item
-              name="username"
-              label={t("auth.username")}
-              rules={[{ required: true, message: t("auth.usernameRequired") }]}
-            >
-              <Input
+          {tenantOptions ? (
+            <div>
+              <Radio.Group
+                value={selectedTenant ?? undefined}
+                onChange={(e) => setSelectedTenant(String(e.target.value))}
+                style={{ width: "100%", marginBottom: 16 }}
+              >
+                <List
+                  dataSource={tenantOptions}
+                  renderItem={(item) => (
+                    <List.Item style={{ paddingInline: 0 }}>
+                      <Radio value={item.id} style={{ width: "100%" }}>
+                        <strong>{item.name}</strong>
+                        <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                          {item.id}
+                        </Typography.Text>
+                      </Radio>
+                    </List.Item>
+                  )}
+                />
+              </Radio.Group>
+              <Button
+                type="primary"
                 size="large"
-                prefix={<UserOutlined />}
-                autoComplete="username"
-                autoFocus
-              />
-            </Form.Item>
-            <Form.Item
-              name="password"
-              label={t("auth.password")}
-              rules={[{ required: true, message: t("auth.passwordRequired") }]}
-            >
-              <Input.Password
+                block
+                loading={isPending}
+                disabled={!selectedTenant}
+                onClick={submitTenantPick}
+              >
+                {t("auth.selectTenantContinue")}
+              </Button>
+              <Button
                 size="large"
-                prefix={<LockOutlined />}
-                autoComplete="current-password"
-              />
-            </Form.Item>
-            <button
-              type="button"
-              className="fa-login-advanced"
-              onClick={() => setAdvanced((value) => !value)}
+                block
+                style={{ marginTop: 8 }}
+                disabled={isPending}
+                onClick={() => {
+                  setTenantOptions(null);
+                  setSelectedTenant(null);
+                  credentialsRef.current = null;
+                }}
+              >
+                {t("auth.selectTenantBack")}
+              </Button>
+            </div>
+          ) : (
+            <Form
+              form={form}
+              layout="vertical"
+              requiredMark="optional"
+              onFinish={(values) => {
+                if (captchaRequired) {
+                  openCaptchaModal(values);
+                  return;
+                }
+                void submitLogin(values);
+              }}
             >
-              {advanced ? t("auth.entryHide") : t("auth.entryShow")}
-            </button>
-            {advanced ? (
-              <Form.Item name="entry" label={t("auth.entry")} extra={t("auth.entryHint")}>
-                <Input size="large" placeholder="admin" />
+              <Form.Item
+                name="username"
+                label={t("auth.username")}
+                rules={[{ required: true, message: t("auth.usernameRequired") }]}
+              >
+                <Input
+                  size="large"
+                  prefix={<UserOutlined />}
+                  autoComplete="username"
+                  autoFocus
+                />
               </Form.Item>
-            ) : null}
-            <Button
-              type="primary"
-              size="large"
-              block
-              htmlType="submit"
-              loading={isPending || modalOpen}
-            >
-              {t("auth.login")}
-            </Button>
-          </Form>
+              <Form.Item
+                name="password"
+                label={t("auth.password")}
+                rules={[{ required: true, message: t("auth.passwordRequired") }]}
+              >
+                <Input.Password
+                  size="large"
+                  prefix={<LockOutlined />}
+                  autoComplete="current-password"
+                />
+              </Form.Item>
+              <button
+                type="button"
+                className="fa-login-advanced"
+                onClick={() => setAdvanced((value) => !value)}
+              >
+                {advanced ? t("auth.entryHide") : t("auth.entryShow")}
+              </button>
+              {advanced ? (
+                <Form.Item name="entry" label={t("auth.entry")} extra={t("auth.entryHint")}>
+                  <Input size="large" placeholder="admin" />
+                </Form.Item>
+              ) : null}
+              <Button
+                type="primary"
+                size="large"
+                block
+                htmlType="submit"
+                loading={isPending || modalOpen}
+              >
+                {t("auth.login")}
+              </Button>
+            </Form>
+          )}
 
           <div className="fa-login-foot">
             <SafetyCertificateOutlined /> {t("auth.secure")}

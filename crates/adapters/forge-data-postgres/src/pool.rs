@@ -1,14 +1,17 @@
 use crate::convert::{bind_statement, map_sqlx, row_from_pg};
+use forge_contracts::kernel::core as kernel_core;
 use forge_data::{
     run_in_transaction, DataError, DataResult, ExecutionResult, Executor, Row, Statement,
     Transaction, UnitOfWork, UowFuture,
 };
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, Transaction as SqlxTransaction};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -76,7 +79,48 @@ impl PgPoolConfig {
 
 #[derive(Clone)]
 pub struct PgDatabase {
-    pool: PgPool,
+    default_pool: PgPool,
+    connect: Option<PgConnectOptions>,
+    cfg: PgPoolConfig,
+    /// Leaked per-tenant / platform pools (process-lifetime; tenants are long-lived).
+    tenant_pools: Arc<StdMutex<HashMap<String, &'static PgPool>>>,
+}
+
+const PLATFORM_POOL_KEY: &str = "__platform__";
+const NO_TENANT_POOL_KEY: &str = "__no_tenant__";
+
+fn tenant_pool_options(
+    cfg: &PgPoolConfig,
+    connect: &PgConnectOptions,
+    tenant_id: String,
+    platform: bool,
+) -> PgPoolOptions {
+    let mut opts = PgPoolOptions::new()
+        .max_connections(cfg.max_connections)
+        .min_connections(cfg.min_connections)
+        .acquire_timeout(cfg.acquire_timeout);
+    if let Some(idle) = cfg.idle_timeout {
+        opts = opts.idle_timeout(idle);
+    }
+    if let Some(life) = cfg.max_lifetime {
+        opts = opts.max_lifetime(life);
+    }
+    let _ = connect;
+    opts.after_connect(move |conn, _meta| {
+        let tenant_id = tenant_id.clone();
+        let platform = if platform { "on" } else { "off" };
+        Box::pin(async move {
+            sqlx::query(
+                "SELECT set_config('app.tenant_id', $1, false),
+                        set_config('app.platform', $2, false)",
+            )
+            .bind(tenant_id)
+            .bind(platform)
+            .execute(&mut *conn)
+            .await?;
+            Ok(())
+        })
+    })
 }
 
 impl PgDatabase {
@@ -85,30 +129,69 @@ impl PgDatabase {
     }
 
     pub async fn connect_with(database_url: &str, cfg: &PgPoolConfig) -> DataResult<Self> {
-        let mut opts = PgPoolOptions::new()
-            .max_connections(cfg.max_connections)
-            .min_connections(cfg.min_connections)
-            .acquire_timeout(cfg.acquire_timeout);
-        if let Some(idle) = cfg.idle_timeout {
-            opts = opts.idle_timeout(idle);
-        }
-        if let Some(life) = cfg.max_lifetime {
-            opts = opts.max_lifetime(life);
-        }
-        let pool = opts.connect(database_url).await.map_err(map_sqlx)?;
-        Ok(Self { pool })
+        let connect = database_url
+            .parse::<PgConnectOptions>()
+            .map_err(|e| DataError::Message(e.to_string()))?;
+        let default_pool = tenant_pool_options(
+            cfg,
+            &connect,
+            kernel_core::SINGLE_TENANT_ID.to_string(),
+            false,
+        )
+        .connect_lazy_with(connect.clone());
+        Ok(Self {
+            default_pool,
+            connect: Some(connect),
+            cfg: cfg.clone(),
+            tenant_pools: Arc::new(StdMutex::new(HashMap::new())),
+        })
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            default_pool: pool,
+            connect: None,
+            cfg: PgPoolConfig::default(),
+            tenant_pools: Arc::new(StdMutex::new(HashMap::new())),
+        }
     }
 
+    /// Pool for the current task-local tenant. RLS policies read the per-pool
+    /// `app.tenant_id` / `app.platform` session settings set on connect.
     pub fn pool(&self) -> &PgPool {
-        &self.pool
+        let Some(connect) = self.connect.as_ref() else {
+            return &self.default_pool;
+        };
+        let (key, tenant_id, platform) = match kernel_core::current_tenant() {
+            Some(kernel_core::TenantContext::Tenant(id)) => {
+                (format!("tenant:{}", id.as_str()), id.as_str().to_string(), false)
+            }
+            Some(kernel_core::TenantContext::Global) => {
+                (PLATFORM_POOL_KEY.to_string(), String::new(), true)
+            }
+            None => (NO_TENANT_POOL_KEY.to_string(), "__no_tenant__".into(), false),
+        };
+        if let Some(pool) = self
+            .tenant_pools
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .copied()
+        {
+            return pool;
+        }
+        let pool = tenant_pool_options(&self.cfg, connect, tenant_id, platform)
+            .connect_lazy_with(connect.clone());
+        let leaked: &'static PgPool = Box::leak(Box::new(pool));
+        self.tenant_pools
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, leaked);
+        leaked
     }
 
     pub async fn begin(&self) -> DataResult<PgTransaction> {
-        let tx = self.pool.begin().await.map_err(map_sqlx)?;
+        let tx = self.pool().begin().await.map_err(map_sqlx)?;
         Ok(PgTransaction {
             inner: Mutex::new(Some(tx)),
             open: AtomicBool::new(true),
@@ -127,7 +210,7 @@ impl PgDatabase {
     /// Cheap liveness probe against the pool (`SELECT 1`).
     pub async fn ping(&self) -> DataResult<()> {
         sqlx::query("SELECT 1")
-            .execute(&self.pool)
+            .execute(self.pool())
             .await
             .map(|_| ())
             .map_err(map_sqlx)
@@ -141,7 +224,7 @@ impl Executor for PgDatabase {
     ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>> {
         Box::pin(async move {
             let query = bind_statement(&statement.sql, &statement.parameters)?;
-            let result = query.execute(&self.pool).await.map_err(map_sqlx)?;
+            let result = query.execute(self.pool()).await.map_err(map_sqlx)?;
             Ok(ExecutionResult {
                 rows_affected: result.rows_affected(),
             })
@@ -154,7 +237,7 @@ impl Executor for PgDatabase {
     ) -> Pin<Box<dyn Future<Output = DataResult<Option<Row>>> + Send + 'a>> {
         Box::pin(async move {
             let query = bind_statement(&statement.sql, &statement.parameters)?;
-            let row: Option<PgRow> = query.fetch_optional(&self.pool).await.map_err(map_sqlx)?;
+            let row: Option<PgRow> = query.fetch_optional(self.pool()).await.map_err(map_sqlx)?;
             row.map(|r| row_from_pg(&r)).transpose()
         })
     }
@@ -165,7 +248,7 @@ impl Executor for PgDatabase {
     ) -> Pin<Box<dyn Future<Output = DataResult<Vec<Row>>> + Send + 'a>> {
         Box::pin(async move {
             let query = bind_statement(&statement.sql, &statement.parameters)?;
-            let rows: Vec<PgRow> = query.fetch_all(&self.pool).await.map_err(map_sqlx)?;
+            let rows: Vec<PgRow> = query.fetch_all(self.pool()).await.map_err(map_sqlx)?;
             rows.iter().map(row_from_pg).collect()
         })
     }

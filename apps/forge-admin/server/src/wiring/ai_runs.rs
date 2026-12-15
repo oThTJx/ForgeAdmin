@@ -71,7 +71,6 @@ pub async fn build_agent_runs(
         use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
         if supported_kinds.iter().any(|kind| kind == RUN_KIND) {
             Some(Arc::new(CaseAnalysisTracer::with_components(
-                "host",
                 store.clone() as Arc<dyn RunStore>,
                 Arc::new(forge_run::RunArtifactStore::with_registry(object_store)),
             )))

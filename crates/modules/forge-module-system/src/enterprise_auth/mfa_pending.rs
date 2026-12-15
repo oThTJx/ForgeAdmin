@@ -86,10 +86,62 @@ mod pg {
         }
     }
 
+    /// Persist factors + optional login binding in the JSONB column (pre-1.0
+    /// envelope; bare arrays remain readable as factors-only).
+    fn factors_envelope(ticket: &MfaPendingTicket) -> Value {
+        serde_json::json!({
+            "factors": ticket.factors,
+            "binding_kind": ticket.binding_kind,
+            "tenant_id": ticket.tenant_id,
+        })
+    }
+
+    fn ticket_from_row(
+        token: String,
+        user_id: String,
+        client_ip: Option<String>,
+        factors_raw: Value,
+        expires_at_unix: u64,
+    ) -> MfaPendingTicket {
+        let (factors, binding_kind, tenant_id) = match factors_raw {
+            Value::Array(_) => (
+                serde_json::from_value(factors_raw).unwrap_or_default(),
+                None,
+                None,
+            ),
+            Value::Object(map) => {
+                let factors = map
+                    .get("factors")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let binding_kind = map
+                    .get("binding_kind")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let tenant_id = map
+                    .get("tenant_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                (factors, binding_kind, tenant_id)
+            }
+            _ => (Vec::new(), None, None),
+        };
+        MfaPendingTicket {
+            token,
+            user_id,
+            client_ip,
+            factors,
+            expires_at_unix,
+            binding_kind,
+            tenant_id,
+        }
+    }
+
     impl MfaPendingStore for PgMfaPendingStore {
         fn save<'a>(&'a self, ticket: MfaPendingTicket) -> MfaPendingFuture<'a, ()> {
             Box::pin(async move {
-                let factors = serde_json::to_value(&ticket.factors).unwrap_or(Value::Array(vec![]));
+                let factors = factors_envelope(&ticket);
                 sqlx::query(
                     "INSERT INTO forge_mfa_pending (token, user_id, client_ip, factors, expires_at_unix)
                      VALUES ($1,$2,$3,$4,$5)
@@ -131,13 +183,7 @@ mod pg {
                 let Some((tok, user_id, stored_ip, factors, exp)) = row else {
                     return Ok(None);
                 };
-                let ticket = MfaPendingTicket {
-                    token: tok,
-                    user_id,
-                    client_ip: stored_ip,
-                    factors: serde_json::from_value(factors).unwrap_or_default(),
-                    expires_at_unix: exp as u64,
-                };
+                let ticket = ticket_from_row(tok, user_id, stored_ip, factors, exp as u64);
                 if !ticket_usable(&ticket, now, client_ip) {
                     return Ok(None);
                 }
@@ -165,13 +211,7 @@ mod pg {
                 let Some((tok, user_id, stored_ip, factors, exp)) = row else {
                     return Ok(None);
                 };
-                let ticket = MfaPendingTicket {
-                    token: tok,
-                    user_id,
-                    client_ip: stored_ip,
-                    factors: serde_json::from_value(factors).unwrap_or_default(),
-                    expires_at_unix: exp as u64,
-                };
+                let ticket = ticket_from_row(tok, user_id, stored_ip, factors, exp as u64);
                 if !ticket_usable(&ticket, now, client_ip) {
                     return Ok(None);
                 }
@@ -201,6 +241,8 @@ mod tests {
                 client_ip: None,
                 factors: vec!["webauthn".into()],
                 expires_at_unix: now + MFA_PENDING_TTL_SECS,
+                binding_kind: None,
+                tenant_id: None,
             })
             .await
             .unwrap();

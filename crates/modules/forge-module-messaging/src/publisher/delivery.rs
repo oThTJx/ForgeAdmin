@@ -1,4 +1,5 @@
 use super::*;
+use crate::hub::RealtimeKey;
 
 impl MessagingService {
     const DELIVERY_LEASE_SECS: u64 = 120;
@@ -75,7 +76,10 @@ impl MessagingService {
                     .map_err(ApiError::Internal)?;
                 if let Some(seq) = inserted_seq {
                     self.hub.publish_notification(
-                        &recipient.id,
+                        &RealtimeKey::new(
+                            &recipient.id,
+                            forge_auth::TenantBinding::tenant(recipient.tenant_id.clone()),
+                        ),
                         json!({
                             "id": row.id,
                             "title": row.title,
@@ -89,6 +93,7 @@ impl MessagingService {
             for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
                 self.deliver_channel(
                     ch,
+                    &recipient.tenant_id,
                     recipient.kind,
                     &recipient.id,
                     &req.title,
@@ -120,12 +125,14 @@ impl MessagingService {
     pub(super) async fn resolve_address(
         &self,
         ch: Channel,
+        tenant: &str,
         kind: RecipientKind,
         user_id: &str,
     ) -> Result<Option<String>, ApiError> {
         let recipient = Recipient {
             kind,
             id: user_id.to_string(),
+            tenant_id: tenant.to_string(),
         };
         let contact = self
             .recipients
@@ -146,9 +153,11 @@ impl MessagingService {
     }
 
     /// Deliver one channel attempt. Missing address / disabled SMS — `failed`, never `sent`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn deliver_channel(
         &self,
         ch: Channel,
+        tenant: &str,
         kind: RecipientKind,
         user_id: &str,
         title: &str,
@@ -165,6 +174,7 @@ impl MessagingService {
             self.campaigns
                 .save_delivery(delivery_record(
                     delivery_id,
+                    tenant.to_string(),
                     campaign_id,
                     notification_id,
                     user_id,
@@ -186,11 +196,12 @@ impl MessagingService {
             return Ok(());
         }
 
-        let address = self.resolve_address(ch, kind, user_id).await?;
+        let address = self.resolve_address(ch, tenant, kind, user_id).await?;
         let Some(address) = address else {
             self.campaigns
                 .save_delivery(delivery_record(
                     delivery_id,
+                    tenant.to_string(),
                     campaign_id,
                     notification_id,
                     user_id,
@@ -221,13 +232,14 @@ impl MessagingService {
 
         if self
             .suppressions
-            .is_suppressed(ch.as_str(), &address)
+            .is_suppressed(tenant, ch.as_str(), &address)
             .await
             .map_err(ApiError::Internal)?
         {
             self.campaigns
                 .save_delivery(delivery_record(
                     delivery_id,
+                    tenant.to_string(),
                     campaign_id,
                     notification_id,
                     user_id,
@@ -249,9 +261,11 @@ impl MessagingService {
             return Ok(());
         }
 
+        let campaign_id_owned = campaign_id.clone();
         self.campaigns
             .save_delivery(delivery_record(
                 delivery_id.clone(),
+                tenant.to_string(),
                 campaign_id,
                 notification_id,
                 user_id,
@@ -272,7 +286,17 @@ impl MessagingService {
             .map_err(ApiError::Internal)?;
 
         if let Some(queue) = &self.queue {
+            let campaign = match campaign_id_owned.as_deref() {
+                Some(id) => self
+                    .campaigns
+                    .get_campaign(id)
+                    .await
+                    .map_err(ApiError::Internal)?,
+                None => None,
+            };
+            let _ = campaign;
             let envelope = JobEnvelope::new(
+                job_tenant(tenant)?,
                 "messaging.deliver",
                 json!({
                     "delivery_id": delivery_id,
@@ -493,7 +517,7 @@ impl MessagingService {
 
         if self
             .suppressions
-            .is_suppressed(channel.as_str(), address)
+            .is_suppressed(&row.tenant_id, channel.as_str(), address)
             .await
             .map_err(ApiError::Internal)?
         {
@@ -553,6 +577,7 @@ impl MessagingService {
             match policy
                 .policy_check(
                     channel,
+                    &row.tenant_id,
                     RecipientKind::parse(&row.recipient_kind),
                     &row.user_id,
                     address,
@@ -799,6 +824,7 @@ impl MessagingService {
         if let Some(queue) = &self.queue {
             for row in &due {
                 let mut envelope = JobEnvelope::new(
+                    job_tenant(&row.tenant_id)?,
                     crate::jobs::JOB_DELIVER,
                     json!({
                         "delivery_id": row.id,

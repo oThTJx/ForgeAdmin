@@ -10,6 +10,7 @@ pub type PreferenceFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreferenceRecord {
+    pub tenant_id: String,
     pub recipient_kind: String,
     pub recipient_id: String,
     pub category: String,
@@ -69,7 +70,7 @@ pub trait PreferenceStore: Send + Sync {
     }
 }
 
-type PrefKey = (String, String, String, String);
+type PrefKey = (String, String, String, String, String);
 
 #[derive(Default)]
 pub struct MemoryPreferenceStore {
@@ -90,6 +91,7 @@ impl PreferenceStore for MemoryPreferenceStore {
         channel: Channel,
     ) -> PreferenceFuture<'a, Option<PreferenceState>> {
         let key = (
+            recipient.tenant_id.clone(),
             recipient.kind.as_str().to_string(),
             recipient.id.clone(),
             category.as_str().to_string(),
@@ -115,6 +117,7 @@ impl PreferenceStore for MemoryPreferenceStore {
         Box::pin(async move {
             validate_preference_set(category, state)?;
             let key = (
+                recipient.tenant_id.clone(),
                 recipient.kind.as_str().to_string(),
                 recipient.id.clone(),
                 category.as_str().to_string(),
@@ -129,6 +132,7 @@ impl PreferenceStore for MemoryPreferenceStore {
     }
 
     fn list<'a>(&'a self, recipient: &'a Recipient) -> PreferenceFuture<'a, Vec<PreferenceRecord>> {
+        let tenant = recipient.tenant_id.clone();
         let kind = recipient.kind.as_str().to_string();
         let id = recipient.id.clone();
         let rows: Vec<PreferenceRecord> = self
@@ -136,9 +140,10 @@ impl PreferenceStore for MemoryPreferenceStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .filter(|((k, uid, _, _), _)| *k == kind && *uid == id)
+            .filter(|((t, k, uid, _, _), _)| *t == tenant && *k == kind && *uid == id)
             .map(
-                |((k, uid, cat, ch), (state, updated_at))| PreferenceRecord {
+                |((t, k, uid, cat, ch), (state, updated_at))| PreferenceRecord {
+                    tenant_id: t.clone(),
                     recipient_kind: k.clone(),
                     recipient_id: uid.clone(),
                     category: cat.clone(),
@@ -184,13 +189,14 @@ mod pg {
             Box::pin(async move {
                 let row: Option<(String,)> = sqlx::query_as(
                     "SELECT state FROM messaging_preferences
-                     WHERE recipient_kind = $1 AND recipient_id = $2
+                     WHERE tenant_id = $5 AND recipient_kind = $1 AND recipient_id = $2
                        AND category = $3 AND channel = $4",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
                 .bind(category.as_str())
                 .bind(channel.as_str())
+                .bind(&recipient.tenant_id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -210,9 +216,11 @@ mod pg {
                 validate_preference_set(category, state)?;
                 sqlx::query(
                     "INSERT INTO messaging_preferences
-                       (recipient_kind, recipient_id, category, channel, state, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6)
-                     ON CONFLICT (recipient_kind, recipient_id, category, channel) DO UPDATE
+                       (tenant_id, recipient_kind, recipient_id, category, channel, state,
+                        updated_at)
+                     VALUES ($7,$1,$2,$3,$4,$5,$6)
+                     ON CONFLICT (tenant_id, recipient_kind, recipient_id, category, channel)
+                     DO UPDATE
                      SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at",
                 )
                 .bind(recipient.kind.as_str())
@@ -221,6 +229,7 @@ mod pg {
                 .bind(channel.as_str())
                 .bind(state.as_str())
                 .bind(now as i64)
+                .bind(&recipient.tenant_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -233,21 +242,25 @@ mod pg {
             recipient: &'a Recipient,
         ) -> PreferenceFuture<'a, Vec<PreferenceRecord>> {
             Box::pin(async move {
-                let rows: Vec<(String, String, String, String, String, i64)> = sqlx::query_as(
-                    "SELECT recipient_kind, recipient_id, category, channel, state, updated_at
+                let rows: Vec<(String, String, String, String, String, i64, String)> =
+                    sqlx::query_as(
+                    "SELECT recipient_kind, recipient_id, category, channel, state, updated_at,
+                            tenant_id
                      FROM messaging_preferences
-                     WHERE recipient_kind = $1 AND recipient_id = $2
+                     WHERE tenant_id = $3 AND recipient_kind = $1 AND recipient_id = $2
                      ORDER BY category, channel",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(&recipient.tenant_id)
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
                 Ok(rows
                     .into_iter()
-                    .filter_map(|(k, id, cat, ch, state, updated)| {
+                    .filter_map(|(k, id, cat, ch, state, updated, tenant)| {
                         PreferenceState::parse(&state).map(|state| PreferenceRecord {
+                            tenant_id: tenant,
                             recipient_kind: k,
                             recipient_id: id,
                             category: cat,

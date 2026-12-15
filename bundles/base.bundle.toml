@@ -6,6 +6,11 @@ module = "forge.module.system"
 enable = true
 
 [[modules]]
+id = "settings"
+module = "forge.module.settings"
+enable = true
+
+[[modules]]
 id = "task"
 module = "forge.module.task"
 enable = true

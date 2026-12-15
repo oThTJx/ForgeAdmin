@@ -3,10 +3,24 @@ use super::*;
 pub(crate) async fn list_roles(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(scope): State<SharedTenantScope>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.access")?;
-    let mut roles = catalog.list_roles().await.map_err(WebError::Internal)?;
+    let access = actor_access(&user, &scope)?;
+    // Tenant actors only ever see their own roles; a platform operator with a
+    // selected tenant context sees that tenant, and only an unscoped platform
+    // operator (Global) sees the deployment-wide listing.
+    let mut roles = match access_filter(access.as_ref()) {
+        Some(tenant) => catalog
+            .list_roles(tenant.to_string())
+            .await
+            .map_err(WebError::Internal)?,
+        None => catalog
+            .list_all_roles()
+            .await
+            .map_err(WebError::Internal)?,
+    };
     // Stable operator-defined order: display sort, then age, then id.
     roles.sort_by(|a, b| {
         a.sort
@@ -18,8 +32,25 @@ pub(crate) async fn list_roles(
     Ok(Json(json!({ "data": data, "total": total })))
 }
 
+/// Role the actor is addressing: the requested tenant (platform operator) or
+/// the actor's own tenant. A tenant actor may never address another tenant.
+fn role_tenant(
+    user: &CurrentUser,
+    scope: &crate::tenant::TenantScope,
+) -> Result<String, WebError> {
+    let access = actor_access(user, scope)?;
+    access_filter(access.as_ref())
+        .map(str::to_string)
+        // Global platform operator without a tenant context: role writes still
+        // need a concrete tenant, so the request must name one.
+        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))
+}
+
+/// Departments a custom role scope may name: only real departments of the role's
+/// own tenant (ADR-031 §4.1).
 pub(crate) async fn validate_role_scope(
     user: &CurrentUser,
+    tenant_id: &str,
     role: &RoleRecord,
     catalog: &dyn crate::catalog::CatalogStore,
 ) -> Result<(), WebError> {
@@ -29,6 +60,7 @@ pub(crate) async fn validate_role_scope(
             .await
             .map_err(WebError::Internal)?
             .into_iter()
+            .filter(|dept| dept.tenant_id.as_deref() == Some(tenant_id))
             .map(|d| d.id)
             .collect();
         for id in &role.dept_ids {
@@ -48,6 +80,25 @@ pub(crate) async fn validate_role_scope(
     .map_err(WebError::Forbidden)
 }
 
+/// A tenant role name is unique inside its tenant.
+async fn assert_role_name_free(
+    catalog: &dyn crate::catalog::CatalogStore,
+    tenant_id: &str,
+    name: &str,
+    except_id: Option<&str>,
+) -> Result<(), WebError> {
+    let taken = catalog
+        .list_roles(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .any(|role| role.name == name && Some(role.id.as_str()) != except_id);
+    if taken {
+        return Err(WebError::Conflict("role.name.duplicate".into()));
+    }
+    Ok(())
+}
+
 pub(crate) async fn save_role(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
@@ -57,15 +108,20 @@ pub(crate) async fn save_role(
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
-    require_platform_admin(&user, &scope)?;
+    let tenant_id = role_tenant(&user, &scope)?;
     if !role.id.is_empty() {
         return Err(WebError::BadRequest("client_id_forbidden".into()));
     }
     role.id = Uuid::new_v4().to_string();
+    // Tenant / provenance are server-owned: a new role is always owned by the
+    // addressed tenant and is never a live template binding.
+    role.tenant_id = tenant_id.clone();
+    role.source_template_id = None;
     role.builtin = false;
     role.created_at = forge_auth::unix_now();
     role.updated_at = role.created_at;
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
+    assert_role_name_free(&*catalog, &tenant_id, &role.name, None).await?;
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     validate_role_grants(
         &user.user.permissions,
@@ -74,7 +130,7 @@ pub(crate) async fn save_role(
         &role.menu_ids,
     )
     .map_err(WebError::Forbidden)?;
-    validate_role_scope(&user, &role, &*catalog).await?;
+    validate_role_scope(&user, &tenant_id, &role, &*catalog).await?;
     catalog
         .save_role(role.clone())
         .await
@@ -104,11 +160,11 @@ pub(crate) async fn save_role_put(
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
-    require_platform_admin(&user, &scope)?;
+    let tenant_id = role_tenant(&user, &scope)?;
     // PUT only updates: authorization runs first, so an unauthorized caller
     // cannot probe which ids exist.
     let before = catalog
-        .get_role(id.clone())
+        .get_role(tenant_id.clone(), id.clone())
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
@@ -116,10 +172,14 @@ pub(crate) async fn save_role_put(
         return Err(WebError::Forbidden("builtin_role_immutable".into()));
     }
     role.id = id;
+    role.tenant_id = tenant_id.clone();
+    // Provenance survives the edit; a role is never re-bound to a template.
+    role.source_template_id = before.source_template_id.clone();
     role.builtin = false;
     role.created_at = before.created_at;
     role.updated_at = forge_auth::unix_now();
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
+    assert_role_name_free(&*catalog, &tenant_id, &role.name, Some(&before.id)).await?;
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     validate_role_grants(
         &user.user.permissions,
@@ -128,7 +188,7 @@ pub(crate) async fn save_role_put(
         &role.menu_ids,
     )
     .map_err(WebError::Forbidden)?;
-    validate_role_scope(&user, &role, &*catalog).await?;
+    validate_role_scope(&user, &tenant_id, &role, &*catalog).await?;
     catalog
         .save_role(role.clone())
         .await
@@ -139,7 +199,7 @@ pub(crate) async fn save_role_put(
         || before.data_scope != role.data_scope
         || before.dept_ids != role.dept_ids
     {
-        resync_role_holders(&*catalog, &*users, &*inv, &role.id)
+        resync_role_holders(&*catalog, &*users, &*inv, &tenant_id, &role.id)
             .await
             .map_err(WebError::Internal)?;
     }
@@ -166,45 +226,223 @@ pub(crate) async fn delete_role(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.delete")?;
-    require_platform_admin(&user, &scope)?;
+    let tenant_id = role_tenant(&user, &scope)?;
     let before = catalog
-        .get_role(id.clone())
+        .get_role(tenant_id.clone(), id.clone())
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
     if before.builtin {
         return Err(WebError::Forbidden("builtin_role_immutable".into()));
     }
-    // Strip the role from holders and re-materialize their authorization before
-    // deleting the row, so no session keeps permissions of a deleted role.
-    for account in users.list().await.map_err(WebError::from)? {
-        let mut extra = catalog
-            .get_user_extra(account.id.clone())
-            .await
-            .map_err(WebError::Internal)?;
-        if !extra.role_ids.iter().any(|r| r == &id) {
-            continue;
-        }
-        extra.role_ids.retain(|r| r != &id);
-        catalog
-            .set_user_extra(account.id.clone(), extra.clone())
-            .await
-            .map_err(WebError::Internal)?;
-        let (permissions, scope_attrs) = resolve_user_authz(&*catalog, &extra.role_ids)
-            .await
-            .map_err(WebError::Internal)?;
-        apply_user_authz(&*users, &*inv, &account.id, permissions, scope_attrs)
-            .await
-            .map_err(WebError::Internal)?;
-    }
+    // Strip the role from memberships and re-materialize their authorization
+    // before deleting the row, so no session keeps permissions of a deleted role.
+    resync_role_holders_after_removal(&*catalog, &*users, &*inv, &tenant_id, &id).await?;
     catalog
-        .delete_role(id.clone())
+        .delete_role(tenant_id.clone(), id.clone())
         .await
         .map_err(WebError::Internal)?;
     append_audit(
         &*audit,
         Some(&user.user.id),
         "system.roles",
+        Some(&id),
+        "delete",
+        serde_json::to_value(&before).ok(),
+        None,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Drop `role_id` from every membership of `tenant_id` and re-materialize.
+async fn resync_role_holders_after_removal(
+    catalog: &dyn crate::catalog::CatalogStore,
+    users: &dyn forge_auth::UserDirectory,
+    inv: &dyn forge_kernel::core::SessionInvalidation,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), WebError> {
+    for mut membership in catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        if !membership.role_ids.iter().any(|id| id == role_id) {
+            continue;
+        }
+        membership.role_ids.retain(|id| id != role_id);
+        catalog
+            .save_membership(membership.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        crate::authz_sync::refresh_membership(catalog, &membership)
+            .await
+            .map_err(WebError::Internal)?;
+        crate::authz_sync::refresh_account_authz(catalog, users, inv, &membership.user_id)
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    Ok(())
+}
+
+//    role templates (platform blueprints)
+
+pub(crate) async fn list_role_templates(
+    user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
+    State(scope): State<SharedTenantScope>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.role.access")?;
+    require_platform_admin(&user, &scope)?;
+    let mut templates = catalog
+        .list_role_templates()
+        .await
+        .map_err(WebError::Internal)?;
+    templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
+    let total = templates.len();
+    Ok(Json(json!({ "data": templates, "total": total })))
+}
+
+/// Template shape: like a role, but with no tenant and no status.
+fn validate_template_shape(template: &RoleTemplateRecord) -> Result<(), String> {
+    if template.name.trim().is_empty() {
+        return Err("template.name.required".into());
+    }
+    if template.name.chars().count() > 64 {
+        return Err("template.name.too_long".into());
+    }
+    if template.sort < 0 {
+        return Err("template.sort.invalid".into());
+    }
+    if template.data_scope == DataScope::Custom && template.dept_ids.is_empty() {
+        return Err("template.scope_depts.required".into());
+    }
+    if template.data_scope != DataScope::Custom && !template.dept_ids.is_empty() {
+        return Err("template.scope_depts.unexpected".into());
+    }
+    Ok(())
+}
+
+pub(crate) async fn save_role_template(
+    user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
+    State(published): State<SharedPermissionCodes>,
+    State(scope): State<SharedTenantScope>,
+    State(audit): State<SharedAudit>,
+    Json(mut template): Json<RoleTemplateRecord>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.role.update")?;
+    require_platform_admin(&user, &scope)?;
+    if !template.id.is_empty() {
+        return Err(WebError::BadRequest("client_id_forbidden".into()));
+    }
+    template.id = Uuid::new_v4().to_string();
+    template.builtin = false;
+    template.created_at = forge_auth::unix_now();
+    template.updated_at = template.created_at;
+    validate_template_shape(&template).map_err(WebError::BadRequest)?;
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    validate_role_grants(
+        &user.user.permissions,
+        published.as_slice(),
+        &menus,
+        &template.menu_ids,
+    )
+    .map_err(WebError::Forbidden)?;
+    catalog
+        .save_role_template(template.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "system.role_templates",
+        Some(&template.id),
+        "create",
+        None,
+        serde_json::to_value(&template).ok(),
+    )
+    .await?;
+    Ok(Json(json!({ "data": template })))
+}
+
+pub(crate) async fn save_role_template_put(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(catalog): State<SharedCatalog>,
+    State(published): State<SharedPermissionCodes>,
+    State(scope): State<SharedTenantScope>,
+    State(audit): State<SharedAudit>,
+    Json(mut template): Json<RoleTemplateRecord>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.role.update")?;
+    require_platform_admin(&user, &scope)?;
+    let before = catalog
+        .get_role_template(id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    if before.builtin {
+        return Err(WebError::Forbidden("builtin_template_immutable".into()));
+    }
+    template.id = id;
+    template.builtin = false;
+    template.created_at = before.created_at;
+    template.updated_at = forge_auth::unix_now();
+    validate_template_shape(&template).map_err(WebError::BadRequest)?;
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    validate_role_grants(
+        &user.user.permissions,
+        published.as_slice(),
+        &menus,
+        &template.menu_ids,
+    )
+    .map_err(WebError::Forbidden)?;
+    catalog
+        .save_role_template(template.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    // Deliberately no holder resync: a blueprint edit never rewrites an existing
+    // tenant's cloned roles (ADR-031 §4.1).
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "system.role_templates",
+        Some(&template.id),
+        "update",
+        serde_json::to_value(&before).ok(),
+        serde_json::to_value(&template).ok(),
+    )
+    .await?;
+    Ok(Json(json!({ "data": template })))
+}
+
+pub(crate) async fn delete_role_template(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(catalog): State<SharedCatalog>,
+    State(scope): State<SharedTenantScope>,
+    State(audit): State<SharedAudit>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.role.delete")?;
+    require_platform_admin(&user, &scope)?;
+    let before = catalog
+        .get_role_template(id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    if before.builtin {
+        return Err(WebError::Forbidden("builtin_template_immutable".into()));
+    }
+    catalog
+        .delete_role_template(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "system.role_templates",
         Some(&id),
         "delete",
         serde_json::to_value(&before).ok(),

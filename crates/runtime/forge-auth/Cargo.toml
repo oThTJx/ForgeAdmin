@@ -18,6 +18,7 @@ redis = ["dep:redis", "dep:serde"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-web-axum = { workspace = true, optional = true }
 forge-jobs = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }

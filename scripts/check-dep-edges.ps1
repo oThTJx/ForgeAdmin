@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
-$SampleModules = @("forge-module-orders", "forge-module-crm")
+$SampleModules = @("forge-module-crm")
 $FixtureRoot = Join-Path $PSScriptRoot "fixtures/architecture-layers"
 $ExpectedPath = Join-Path $FixtureRoot "expected.json"
 
@@ -107,11 +107,11 @@ function Get-PackageRuleViolations {
         "forge-module-system", "forge-module-task", "forge-module-storage",
         "forge-module-messaging", "forge-module-messaging-api",
         "forge-module-integrations", "forge-module-member",
-        "forge-module-orders", "forge-module-crm", "forge-admin-server"
+        "forge-module-crm", "forge-admin-server"
     )
     $profileModules = @("forge-module-health", "forge-module-worker")
     $apps = @(
-        "forge-admin-server", "forge-module-orders", "forge-module-crm",
+        "forge-admin-server", "forge-module-crm",
         "forge-module-health", "forge-module-worker",
         "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
     )
@@ -137,17 +137,16 @@ function Get-PackageRuleViolations {
         "forge-obs"            = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
         "forge-auth"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
         "forge-admin-runtime"  = $adminModules + $extensionDead
-        "forge-module-system"  = @("forge-module-orders", "forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-task"    = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-storage" = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-task", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-messaging" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-messaging-api" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-integrations" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-member" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-orders"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-admin-server") + $extensionDead
-        "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
-        "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
+        "forge-module-system"  = @("forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-task"    = @("forge-module-crm", "forge-module-system", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-storage" = @("forge-module-crm", "forge-module-system", "forge-module-task", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-messaging" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-messaging-api" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-integrations" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-member" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
+        "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
         "agent-cli"            = @("forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
         "jobs-cli"             = @("forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
         "minimal-kernel"       = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
@@ -214,6 +213,85 @@ function Get-McpSourceViolations {
     return $violations
 }
 
+function Get-ModulesTomlCrates {
+    $path = Join-Path (Get-Location) "modules.toml"
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "missing modules.toml at $path"
+    }
+    $raw = Get-Content -Raw -LiteralPath $path
+    $rows = @{}
+    foreach ($m in [regex]::Matches($raw, '(?ms)^\[\[module\]\]\s*(.*?)(?=^\[\[|\z)')) {
+        $body = $m.Groups[1].Value
+        $id = $null
+        $crate = $null
+        $api = $null
+        if ($body -match '(?m)^id\s*=\s*"([^"]+)"') { $id = $Matches[1] }
+        if ($body -match '(?m)^crate\s*=\s*"([^"]+)"') { $crate = $Matches[1] }
+        if ($body -match '(?m)^api\s*=\s*"([^"]*)"') { $api = $Matches[1] }
+        if ($id -and $crate) {
+            $rows[$id] = @{ Crate = $crate; Api = $api }
+        }
+    }
+    return $rows
+}
+
+function Get-ExportedModuleCatalog {
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("forge-module-catalog-{0}.json" -f [guid]::NewGuid().ToString("n"))
+    try {
+        # cargo may write warnings to stderr; do not let them become terminating errors.
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & cargo run -q -p forge-admin-server --bin export-module-catalog --all-features -- $tmp 1>$null 2>$null
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $prev
+        if ($code -ne 0) {
+            throw "export-module-catalog failed with exit code $code"
+        }
+        if (-not (Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -eq 0) {
+            throw "export-module-catalog wrote no output at $tmp"
+        }
+        return (Get-Content -Raw -LiteralPath $tmp | ConvertFrom-Json)
+    } finally {
+        Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-PlatformKindEdgeViolations {
+    param(
+        [Parameter(Mandatory = $true)]$AllDeps
+    )
+
+    $violations = New-Object System.Collections.Generic.List[string]
+    $toml = Get-ModulesTomlCrates
+    $catalog = Get-ExportedModuleCatalog
+
+    $kindByCrate = @{}
+    $appPluginTargets = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($row in $catalog) {
+        $id = [string]$row.id
+        $kind = [string]$row.module_kind
+        if (-not $toml.ContainsKey($id)) { continue }
+        $crate = $toml[$id].Crate
+        $api = $toml[$id].Api
+        $kindByCrate[$crate] = $kind
+        if ($kind -eq 'app' -or $kind -eq 'plugin') {
+            [void]$appPluginTargets.Add($crate)
+            if ($api) { [void]$appPluginTargets.Add($api) }
+        }
+    }
+
+    foreach ($pkg in $kindByCrate.Keys) {
+        if ($kindByCrate[$pkg] -ne 'platform') { continue }
+        if (-not $AllDeps.ContainsKey($pkg)) { continue }
+        foreach ($dep in @($AllDeps[$pkg])) {
+            if ($appPluginTargets.Contains($dep)) {
+                $violations.Add("ILLEGAL_EDGE:platform->app|plugin: $pkg -> $dep") | Out-Null
+            }
+        }
+    }
+    return $violations
+}
+
 function Get-RepoPackageGraph {
     $metaJson = cargo metadata --format-version 1 --no-deps 2>&1
     if ($LASTEXITCODE -ne 0) {
@@ -222,6 +300,7 @@ function Get-RepoPackageGraph {
     $meta = $metaJson | ConvertFrom-Json
     $root = (Get-Location).Path
     $pkgs = @{}
+    $allDeps = @{}
     $manifests = @{}
     foreach ($p in $meta.packages) {
         if ($p.source) { continue }
@@ -234,14 +313,23 @@ function Get-RepoPackageGraph {
                 } |
                 ForEach-Object { $_.name }
         )
+        # ADR-030 R5: Platform must not depend on App/Plugin in any dependency section
+        # (includes optional + dev; excludes build-only tools).
+        $depsAll = @(
+            $p.dependencies |
+                Where-Object { $_.kind -ne 'build' } |
+                ForEach-Object { $_.name } |
+                Select-Object -Unique
+        )
         $pkgs[$p.name] = $deps
+        $allDeps[$p.name] = $depsAll
         $manifestRel = $p.manifest_path
         if ($manifestRel.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
             $manifestRel = $manifestRel.Substring($root.Length).TrimStart('\', '/')
         }
         $manifests[$p.name] = ($manifestRel -replace '\\', '/')
     }
-    return @{ Packages = $pkgs; Manifests = $manifests }
+    return @{ Packages = $pkgs; AllDeps = $allDeps; Manifests = $manifests }
 }
 
 function Invoke-FixtureSelfTest {
@@ -324,6 +412,9 @@ if (-not $FixturesOnly) {
         $violations.Add($v) | Out-Null
     }
     foreach ($v in @(Get-McpSourceViolations)) {
+        $violations.Add($v) | Out-Null
+    }
+    foreach ($v in @(Get-PlatformKindEdgeViolations -AllDeps $graph.AllDeps)) {
         $violations.Add($v) | Out-Null
     }
 

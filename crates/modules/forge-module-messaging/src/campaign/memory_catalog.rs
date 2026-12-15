@@ -59,9 +59,10 @@ impl CampaignCatalogStore for MemoryCampaignStore {
                 })
             })
             .filter(|c| {
-                filter.tenant_id.as_deref().is_none_or(|tenant| {
-                    c.audience_json.get("_tenant").and_then(Value::as_str) == Some(tenant)
-                })
+                filter
+                    .tenant_id
+                    .as_deref()
+                    .is_none_or(|tenant| c.tenant_id == tenant)
             })
             .cloned()
             .collect();

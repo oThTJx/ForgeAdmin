@@ -6,6 +6,7 @@ use serde_json::json;
 #[test]
 fn encode_requires_unique_key() {
     let err = enqueue_requested_event(JobEnqueueRequest {
+        tenant: forge_jobs::TenantScope::Global,
         name: "payment.reconcile".into(),
         payload: json!({}),
         unique_key: "  ".into(),
@@ -23,6 +24,7 @@ fn encode_requires_unique_key() {
 #[test]
 fn encode_requires_name() {
     let err = enqueue_requested_event(JobEnqueueRequest {
+        tenant: forge_jobs::TenantScope::Global,
         name: "".into(),
         payload: json!({}),
         unique_key: "k1".into(),
@@ -40,6 +42,9 @@ fn encode_requires_name() {
 #[test]
 fn round_trip_preserves_fields() {
     let event = enqueue_requested_event(JobEnqueueRequest {
+        tenant: forge_jobs::TenantScope::Tenant(
+            forge_kernel::core::TenantId::new("acme").expect("tenant"),
+        ),
         name: "payment.settled".into(),
         payload: json!({"attempt_id": "a1"}),
         unique_key: "payment.settled:e1".into(),
@@ -62,11 +67,18 @@ fn round_trip_preserves_fields() {
     assert_eq!(options.available_at_ms, Some(1_700_000_000_000));
     assert_eq!(envelope.schedule_id.as_deref(), Some("sched-1"));
     assert_eq!(envelope.enqueue_id.as_deref(), Some("enq-1"));
+    // The event envelope is the tenant authority; the request carries it into
+    // the queued job unchanged.
+    assert_eq!(
+        envelope.tenant,
+        forge_jobs::TenantScope::Tenant(forge_kernel::core::TenantId::new("acme").unwrap())
+    );
 }
 
 #[test]
 fn parse_rejects_wrong_topic() {
     let mut event = enqueue_requested_event(JobEnqueueRequest {
+        tenant: forge_jobs::TenantScope::Global,
         name: "demo.echo".into(),
         payload: json!({}),
         unique_key: "demo:1".into(),

@@ -107,7 +107,7 @@ fn missing_required_capability_blocks_side_effects() {
     let err = run_pre_side_effect_gate(
         &modules,
         observations,
-        &["orders.approve"],
+        &["fixture.approve"],
         &mut markers,
         |m| m.migration = true,
         |m| m.listener = true,

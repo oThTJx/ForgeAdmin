@@ -7,8 +7,8 @@ use forge_module_system::authz_sync::{
     resync_role_holders, super_admin_ids, ScopeAttrs,
 };
 use forge_module_system::{
-    DataScope, MemoryCatalog, MenuRecord, RoleRecord, RoleStatus, UserProfileExtra,
-    SCOPE_ATTR, SCOPE_DEPTS_ATTR,
+    DataScope, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord,
+    RoleStatus, RoleStore, SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -28,6 +28,7 @@ fn user(id: &str, status: UserStatus) -> UserAccount {
         attrs: AttrMap::new(),
         allowed_entries: vec![],
         locale: "zh-CN".into(),
+        is_platform_admin: false,
     }
 }
 
@@ -172,6 +173,7 @@ async fn resolve_uses_role_nodes_and_scope() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -181,7 +183,7 @@ async fn resolve_uses_role_nodes_and_scope() {
         })
         .await
         .unwrap();
-    let (perms, scope) = resolve_user_authz(catalog.as_ref(), &["r1".into()])
+    let (perms, scope) = resolve_user_authz(catalog.as_ref(), forge_kernel::core::SINGLE_TENANT_ID, &["r1".into()])
         .await
         .unwrap();
     assert_eq!(perms, vec!["orders.access".to_string()]);
@@ -200,6 +202,7 @@ async fn role_resync_materializes_holders_once() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -209,19 +212,19 @@ async fn role_resync_materializes_holders_once() {
         .unwrap();
     users.upsert(user("u1", UserStatus::Active)).await.unwrap();
     catalog
-        .set_user_extra(
-            "u1".into(),
-            UserProfileExtra {
-                role_ids: vec!["r1".into()],
-                dept_id: None,
-            },
-        )
+        .save_membership(forge_module_system::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
         .await
         .unwrap();
     users.upsert(user("u2", UserStatus::Active)).await.unwrap();
 
     assert_eq!(
-        resync_role_holders(catalog.as_ref(), users.as_ref(), &inv, "r1")
+        resync_role_holders(
+            catalog.as_ref(),
+            users.as_ref(),
+            &inv,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            "r1",
+        )
             .await
             .unwrap(),
         1
@@ -238,7 +241,13 @@ async fn role_resync_materializes_holders_once() {
         .is_empty());
     // Idempotent: nothing changed the second time.
     assert_eq!(
-        resync_role_holders(catalog.as_ref(), users.as_ref(), &inv, "r1")
+        resync_role_holders(
+            catalog.as_ref(),
+            users.as_ref(),
+            &inv,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            "r1",
+        )
             .await
             .unwrap(),
         0
@@ -256,6 +265,7 @@ async fn menu_resync_reaches_role_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -265,13 +275,7 @@ async fn menu_resync_reaches_role_holders() {
         .unwrap();
     users.upsert(user("u1", UserStatus::Active)).await.unwrap();
     catalog
-        .set_user_extra(
-            "u1".into(),
-            UserProfileExtra {
-                role_ids: vec!["r1".into()],
-                dept_id: None,
-            },
-        )
+        .save_membership(forge_module_system::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
         .await
         .unwrap();
 
@@ -298,6 +302,7 @@ async fn full_resync_skips_inactive_users() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -311,13 +316,7 @@ async fn full_resync_skips_inactive_users() {
     ] {
         users.upsert(user(id, status)).await.unwrap();
         catalog
-            .set_user_extra(
-                id.into(),
-                UserProfileExtra {
-                    role_ids: vec!["r1".into()],
-                    dept_id: None,
-                },
-            )
+            .save_membership(forge_module_system::active_membership(id, forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
             .await
             .unwrap();
     }
@@ -353,6 +352,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -371,13 +371,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         .await
         .unwrap();
     catalog
-        .set_user_extra(
-            "holder".into(),
-            UserProfileExtra {
-                role_ids: vec!["r1".into()],
-                dept_id: None,
-            },
-        )
+        .save_membership(forge_module_system::active_membership("holder", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
         .await
         .unwrap();
 
@@ -421,6 +415,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
     let users = Arc::new(MemoryUserDirectory::new());
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "admin".into(),
             name: "admin".into(),
             builtin: true,
@@ -430,6 +425,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "retired-admin".into(),
             name: "retired".into(),
             builtin: true,
@@ -443,13 +439,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
     }
     for (user_id, role_id) in [("root", "admin"), ("retired-holder", "retired-admin")] {
         catalog
-            .set_user_extra(
-                user_id.into(),
-                UserProfileExtra {
-                    role_ids: vec![role_id.into()],
-                    dept_id: None,
-                },
-            )
+            .save_membership(forge_module_system::active_membership(user_id, forge_kernel::core::SINGLE_TENANT_ID, vec![role_id.into()], None))
             .await
             .unwrap();
     }
@@ -642,6 +632,7 @@ async fn builtin_role_ids_returns_every_builtin_role() {
     ] {
         catalog
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -670,6 +661,7 @@ async fn menu_resync_counts_user_with_two_roles_once() {
     for role_id in ["r1", "r2"] {
         catalog
             .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec!["orders".into()],
@@ -680,13 +672,7 @@ async fn menu_resync_counts_user_with_two_roles_once() {
     }
     users.upsert(user("u1", UserStatus::Active)).await.unwrap();
     catalog
-        .set_user_extra(
-            "u1".into(),
-            UserProfileExtra {
-                role_ids: vec!["r1".into(), "r2".into()],
-                dept_id: None,
-            },
-        )
+        .save_membership(forge_module_system::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into(), "r2".into()], None))
         .await
         .unwrap();
 
@@ -712,6 +698,7 @@ async fn role_resync_skips_disabled_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
+            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -725,19 +712,19 @@ async fn role_resync_skips_disabled_holders() {
     ] {
         users.upsert(user(id, status)).await.unwrap();
         catalog
-            .set_user_extra(
-                id.into(),
-                UserProfileExtra {
-                    role_ids: vec!["r1".into()],
-                    dept_id: None,
-                },
-            )
+            .save_membership(forge_module_system::active_membership(id, forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
             .await
             .unwrap();
     }
 
     assert_eq!(
-        resync_role_holders(catalog.as_ref(), users.as_ref(), &inv, "r1")
+        resync_role_holders(
+            catalog.as_ref(),
+            users.as_ref(),
+            &inv,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            "r1",
+        )
             .await
             .unwrap(),
         1
@@ -746,5 +733,3 @@ async fn role_resync_skips_disabled_holders() {
     assert!(disabled.permissions.is_empty());
     assert_eq!(disabled.perm_version, 1);
 }
-
-use forge_module_system::*;

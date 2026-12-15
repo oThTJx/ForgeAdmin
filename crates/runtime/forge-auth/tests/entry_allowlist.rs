@@ -21,7 +21,8 @@ async fn login_rejects_entry_not_on_allowlist() {
             attrs: AttrMap::new(),
             allowed_entries: vec!["console".into()],
             locale: "zh-CN".into(),
-        })
+        
+            is_platform_admin: false,})
         .await
         .unwrap();
 

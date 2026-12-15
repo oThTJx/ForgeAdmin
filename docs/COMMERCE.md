@@ -116,8 +116,14 @@ pending_payment --pay--> paid --ship--> shipped --deliver--> completed
   the sink amounts/currency must match and is idempotent.
 - **Notifications**: paid/shipped/delivered/cancelled/refund events publish an
   in-app member message through the messaging module when it is enabled.
-- **Distribution**: paid and refunded orders call the member distribution engine
-  (`source_module = "mall"`); see [`DISTRIBUTION.md`](DISTRIBUTION.md).
+- **Distribution**: `mark_paid` and an approved refund stage
+  `commerce.order.settled` / `commerce.order.refunded` in the same Postgres
+  transaction as the order write. The outbox relay publishes them; the host
+  listener (only when mall + distribution are both enabled) enqueues
+  `distribution.accrue_order` / `distribution.reverse_order`. The job carries
+  the tenant in its envelope; business payloads carry no tenant field. A
+  distribution failure stays in its job/ledger and never fails the settlement.
+  This path requires a worker/relay process; see [`DISTRIBUTION.md`](DISTRIBUTION.md).
 
 ## Settlement
 
