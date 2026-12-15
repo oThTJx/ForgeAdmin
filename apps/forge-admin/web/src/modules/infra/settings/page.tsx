@@ -1,5 +1,6 @@
 import { client } from "@/runtime/forge-client";
-import { Card, Spin, Switch, Typography, message } from "antd";
+import { AdminState } from "@/ui/AdminState";
+import { Card, Switch, Typography, message } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
 type SettingsEntry = {
@@ -54,7 +55,7 @@ export default function SettingsPage() {
         运营期产品开关。部署参数、密钥与 Cargo feature 不在此处。
       </Typography.Paragraph>
       {entries === null ? (
-        <Spin />
+        <AdminState title="加载中…" />
       ) : (
         <div className="fa-settings-grid">
           {entries.map((entry) => (

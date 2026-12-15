@@ -9,6 +9,7 @@ import { defaultProTableOptions } from "@/core/platform/table-ux";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useProTableCache } from "@/core/query/pro-table";
 import { useListViews } from "@/runtime/list-views";
+import { AdminState } from "@/ui/AdminState";
 import { ListViewBar } from "@/ui/list-views-bar";
 import { client } from "@/runtime/forge-client";
 import {
@@ -336,9 +337,9 @@ export default function TenantsPage() {
         }}
         locale={{
           emptyText: loadError ? (
-            <Typography.Text type="danger">{loadError}</Typography.Text>
+            <AdminState tone="error" title={loadError} />
           ) : (
-            <Typography.Text type="secondary">{t("states.noRecordsTitle")}</Typography.Text>
+            <AdminState title={t("states.noRecordsTitle")} />
           ),
         }}
       />

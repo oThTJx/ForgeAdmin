@@ -52,11 +52,11 @@ const GATES: {
     ],
   },
   {
-    id: "orders",
-    path: "modules/biz/orders/page.tsx",
+    id: "distribution",
+    path: "modules/biz/distribution/page.tsx",
     needles: [
-      'hasPermission(permissions, "orders", "mark_paid")',
-      'hasPermission(permissions, "orders", "cancel")',
+      'can(permissions, "distribution.manage")',
+      "canManage",
     ],
   },
 ];
