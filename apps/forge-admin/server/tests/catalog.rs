@@ -1,4 +1,4 @@
-use forge_admin_runtime::{i18n_map, MenuSeed};
+use forge_admin_runtime::{i18n_map, ApplicationSurface, MenuSeed};
 use forge_admin_server::catalog::{self, app_catalog_view};
 use forge_compose::{resolve_embedded, EmbeddedProfile};
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
@@ -72,48 +72,53 @@ fn descriptors() -> Vec<ModuleDescriptor> {
     ]
 }
 
-fn root(id: &str, owner: &str, redirect: &str, sort: i32) -> MenuSeed {
-    MenuSeed {
-        id: id.into(),
-        parent_id: None,
-        title: id.into(),
-        title_i18n: i18n_map(id, id),
-        menu_type: "dir".into(),
-        redirect: Some(redirect.into()),
+fn surface(title: &str, home: &str, sort: i32) -> ApplicationSurface {
+    ApplicationSurface {
+        title: title.into(),
+        title_i18n: i18n_map(title, title),
+        icon: None,
         sort,
-        owner_id: owner.into(),
-        ..MenuSeed::default()
+        home_path: home.into(),
     }
 }
 
-fn seeds() -> Vec<MenuSeed> {
+fn surfaces() -> Vec<(String, ApplicationSurface)> {
     vec![
-        MenuSeed {
-            title: "平台管理".into(),
-            ..root("forge.app.platform", "forge.module.system", "/dashboard", 900)
-        },
-        MenuSeed {
-            title: "商城".into(),
-            ..root("forge.app.mall", "forge.module.mall", "/biz/mall", 10)
-        },
-        MenuSeed {
-            id: "biz.distribution".into(),
-            parent_id: Some("forge.app.mall".into()),
-            title: "分销".into(),
-            title_i18n: i18n_map("分销", "Distribution"),
-            menu_type: "menu".into(),
-            path: Some("/biz/distribution".into()),
-            sort: 45,
-            owner_id: "forge.module.distribution".into(),
-            ..MenuSeed::default()
-        },
+        (
+            "forge.module.system".into(),
+            ApplicationSurface {
+                title: "平台管理".into(),
+                ..surface("平台管理", "/dashboard", 900)
+            },
+        ),
+        (
+            "forge.module.mall".into(),
+            ApplicationSurface {
+                title: "商城".into(),
+                ..surface("商城", "/biz/mall", 10)
+            },
+        ),
     ]
+}
+
+fn seeds() -> Vec<MenuSeed> {
+    vec![MenuSeed {
+        id: "biz.distribution".into(),
+        parent_id: None,
+        title: "分销".into(),
+        title_i18n: i18n_map("分销", "Distribution"),
+        menu_type: "menu".into(),
+        path: Some("/biz/distribution".into()),
+        sort: 45,
+        owner_id: "forge.module.distribution".into(),
+        ..MenuSeed::default()
+    }]
 }
 
 fn view() -> catalog::AppCatalogView {
     let descriptors = descriptors();
     let seeds = seeds();
-    let apps = AppCatalog::build(&descriptors, &seeds).expect("app catalog");
+    let apps = AppCatalog::build(&descriptors, &surfaces()).expect("app catalog");
     let enabled: BTreeSet<String> = ["forge.module.system", "forge.module.mall"]
         .into_iter()
         .map(str::to_string)

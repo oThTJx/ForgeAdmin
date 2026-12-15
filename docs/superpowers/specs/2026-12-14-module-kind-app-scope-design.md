@@ -113,7 +113,7 @@ Plugin 激活顺序用 `optionally_depends_on(host)`：只排序，不自动拉�
 | 概念 | 定义 |
 |---|---|
 | `app_key` | `forge.app.*`。真实应用由模块 id 推导：`forge.module.mall` → `forge.app.mall`；内置平台应用固定 `forge.app.platform` |
-| 应用根 | 一个 `MenuSeed` 目录，`id = app_key`，`parent_id = None`，owner 为应用模块（平台根 owner 为 system） |
+| 应用根 | **Superseded** by flat nav ([2026-12-15-app-menu-flat-nav-design](./2026-12-15-app-menu-flat-nav-design.md)): no `forge.app.*` menu seeds; use `ApplicationSurface` + `resolve_menu_app_key` |
 | 授权 | `forge_user_apps`：`scope` + 可空 `tenant_id`；解析 = deployment ∪ 绑定租户；`is_platform_admin` 隐式拥有全部已启用应用 |
 | 会话绑定 | `SessionRecord.app_key`；登录时自动绑定或用户在应用选择页绑定；每次请求按有效租户重校验 |
 | 应用首页 | 应用根声明 `redirect` 或取首个可见叶子路径；登录、选择、切换都跳首页，不默认跳平台专属的 `/dashboard` |

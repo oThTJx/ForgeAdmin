@@ -47,7 +47,7 @@ fn contribution_declares_platform_module_and_carried_permissions() {
         .iter()
         .find(|seed| seed.menu_type == "menu")
         .expect("settings page menu");
-    assert_eq!(page.parent_id.as_deref(), Some("forge.app.platform"));
+    assert!(page.parent_id.is_none());
     assert_eq!(page.path.as_deref(), Some("/admin/settings"));
     assert_eq!(page.permission.as_deref(), Some("settings.access"));
 

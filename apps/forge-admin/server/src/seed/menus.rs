@@ -17,7 +17,8 @@ impl Seeder for MenusSeeder {
         // v10: AI overview path `/system/infra/ai/overview` (avoid ProLayout prefix clash).
         // v11: RBAC v2 menu button nodes (page/button grants per menu).
         // v12: commerce bundle menus (distribution / mall / CMS / affiliate).
-        12
+        // v13: flat app nav — drop forge.app.* roots.
+        13
     }
 
     fn order(&self) -> i32 {
@@ -25,7 +26,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v12-commerce-menus"
+        "v13-flat-app-menus"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

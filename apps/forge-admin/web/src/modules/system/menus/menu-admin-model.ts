@@ -31,7 +31,11 @@ export type MenuFieldCode =
   | "menu.button.permission_required"
   | "menu.button.route_forbidden"
   | "menu.parent.not_directory"
-  | "menu.parent.cycle";
+  | "menu.parent.cycle"
+  | "menu.parent.not_found"
+  | "menu.parent.app_key_retired"
+  | "menu.app.domain"
+  | "menu.app.unresolved";
 
 export type MenuDraft = Omit<MenuWrite, "query_params" | "title_i18n" | "sort"> & {
   id?: string;
@@ -509,6 +513,10 @@ export function menuFieldForCode(
       return "description";
     case "menu.parent.not_directory":
     case "menu.parent.cycle":
+    case "menu.parent.not_found":
+    case "menu.parent.app_key_retired":
+    case "menu.app.domain":
+    case "menu.app.unresolved":
       return "parent_id";
     default:
       return "title";

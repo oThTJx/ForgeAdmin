@@ -1,17 +1,16 @@
-//! Boot-time application catalog (ADR-030 §4).
+//! Boot-time application catalog (ADR-030 §4, flat nav).
 //!
-//! An application is **not** a table: each `ModuleKind::App` module contributes
-//! exactly one root menu whose id is its `app_key` (`forge.module.mall` →
-//! `forge.app.mall`), and every platform module contributes under the built-in
-//! `forge.app.platform` root. The catalog is derived from the enabled module
-//! descriptors plus the merged menu seeds, so descriptors and menu roots stay
-//! the only sources.
+//! An application is **not** a menu node: each enabled `ModuleKind::App` (plus
+//! the built-in platform application owned by `forge.module.system`) contributes
+//! an [`ApplicationSurface`]. Menu rows associate to an application through
+//! [`resolve_menu_app_key`] (owner → app_key, with ancestor fallback for
+//! admin-created rows that have no owner).
 //!
-//! `ModuleKind::Internal` modules (samples, tracers, process roles) never
-//! appear in the catalog and cannot be granted.
+//! `ModuleKind::Internal` modules never appear in the catalog and cannot be
+//! granted.
 
 use crate::catalog::MenuRecord;
-use forge_admin_runtime::MenuSeed;
+use forge_admin_runtime::ApplicationSurface;
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -22,12 +21,13 @@ pub const PLATFORM_APP_KEY: &str = "forge.app.platform";
 
 const PLATFORM_MODULE_ID: &str = "forge.module.system";
 const MODULE_PREFIX: &str = "forge.module.";
+const HOST_PREFIX: &str = "forge.host.";
 
 /// Derive an `app_key` from a module id (`forge.module.mall` → `forge.app.mall`).
 ///
 /// `forge.module.system` is the platform owner and maps to
 /// [`PLATFORM_APP_KEY`] (not `forge.app.system`). Host-owned ids
-/// (`forge.host.*`) derive nothing.
+/// (`forge.host.*`) derive nothing here — use [`app_key_for_owner`].
 pub fn app_key_for_module(module_id: &str) -> Option<String> {
     if module_id == PLATFORM_MODULE_ID {
         return Some(PLATFORM_APP_KEY.into());
@@ -45,11 +45,12 @@ pub fn app_key_for_module(module_id: &str) -> Option<String> {
 /// - `Platform` → [`PLATFORM_APP_KEY`]
 /// - `Internal` → the platform application (infrastructure surfaces; never
 ///   grantable on their own)
+/// - `forge.host.*` → [`PLATFORM_APP_KEY`]
 pub fn app_key_for_owner<F>(module_id: &str, mut describe: F) -> Result<Option<String>, String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
 {
-    if module_id.starts_with("forge.host.") {
+    if module_id.starts_with(HOST_PREFIX) {
         return Ok(Some(PLATFORM_APP_KEY.into()));
     }
     let Some(descriptor) = describe(module_id) else {
@@ -74,12 +75,6 @@ where
             ))
         }
     }
-}
-
-fn is_app_root_id(id: &str) -> bool {
-    id.starts_with(APP_KEY_PREFIX)
-        && id.len() > APP_KEY_PREFIX.len()
-        && !id[APP_KEY_PREFIX.len()..].contains('.')
 }
 
 /// One grantable application as the login / picker surface sees it.
@@ -116,126 +111,60 @@ impl AppEntry {
 pub struct AppCatalog {
     entries: Vec<AppEntry>,
     by_key: BTreeMap<String, usize>,
+    /// owner module / host id → app_key (includes `forge.host.*` via prefix).
+    owner_app_keys: BTreeMap<String, String>,
 }
 
 pub type SharedAppCatalog = std::sync::Arc<AppCatalog>;
 
-/// First visible leaf under `root_id` (menus only; dirs and buttons are not
-/// landing pages). Order is the seed order `(sort, id)`.
-fn first_visible_leaf(root_id: &str, seeds: &[MenuSeed]) -> Option<String> {
-    let mut children: HashMap<&str, Vec<&MenuSeed>> = HashMap::new();
-    for seed in seeds {
-        if let Some(parent) = seed.parent_id.as_deref() {
-            children.entry(parent).or_default().push(seed);
-        }
-    }
-    for rows in children.values_mut() {
-        rows.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
-    }
-    let mut stack: Vec<&MenuSeed> = Vec::new();
-    let mut seen = HashSet::new();
-    if let Some(rows) = children.get(root_id) {
-        stack.extend(rows.iter().rev().copied());
-    }
-    while let Some(seed) = stack.pop() {
-        if !seen.insert(seed.id.as_str()) {
-            continue;
-        }
-        if seed.enabled && seed.visible && seed.menu_type != "dir" && seed.menu_type != "button" {
-            if let Some(path) = seed
-                .path
-                .as_deref()
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-            {
-                return Some(path.to_string());
-            }
-        }
-        if let Some(rows) = children.get(seed.id.as_str()) {
-            stack.extend(rows.iter().rev().copied());
-        }
-    }
-    None
-}
-
 impl AppCatalog {
-    /// Derive the catalog from the **enabled** module descriptors and the merged
-    /// menu seeds.
-    ///
-    /// Fails (boot aborts) when two roots resolve to one key, a root has no
-    /// enabled owning module, an enabled `App` module has no root, or a root's id
-    /// differs from its owner's derived key.
-    pub fn build(descriptors: &[ModuleDescriptor], seeds: &[MenuSeed]) -> Result<Self, String> {
+    /// Derive the catalog from enabled descriptors and explicit surfaces.
+    pub fn build(
+        descriptors: &[ModuleDescriptor],
+        surfaces: &[(String, ApplicationSurface)],
+    ) -> Result<Self, String> {
         let enabled: HashMap<&str, &ModuleDescriptor> = descriptors
             .iter()
             .map(|descriptor| (descriptor.id.as_str(), descriptor))
             .collect();
+        let surface_by_owner: HashMap<&str, &ApplicationSurface> = surfaces
+            .iter()
+            .map(|(owner, surface)| (owner.as_str(), surface))
+            .collect();
 
         let mut entries: Vec<AppEntry> = Vec::new();
         let mut seen_keys: HashSet<String> = HashSet::new();
-        for seed in seeds.iter().filter(|seed| seed.parent_id.is_none()) {
-            if !is_app_root_id(&seed.id) {
-                return Err(format!(
-                    "menu root `{}` is not an application key (`forge.app.*`)",
-                    seed.id
-                ));
-            }
-            let Some(owner) = enabled.get(seed.owner_id.as_str()) else {
-                return Err(format!(
-                    "application root `{}` has no enabled owning module (`{}`)",
-                    seed.id, seed.owner_id
-                ));
-            };
-            let kind = owner.module_kind;
-            if matches!(kind, ModuleKind::Internal | ModuleKind::Hosted) {
-                return Err(format!(
-                    "application root `{}` is owned by a {:?} module (`{}`)",
-                    seed.id, kind, seed.owner_id
-                ));
-            }
-            let derived = app_key_for_module(seed.owner_id.as_str()).ok_or_else(|| {
-                format!(
-                    "application root `{}` owner `{}` derives no app key",
-                    seed.id, seed.owner_id
-                )
-            })?;
-            if derived != seed.id {
-                return Err(format!(
-                    "application root `{}` must be `{derived}` for owner `{}`",
-                    seed.id, seed.owner_id
-                ));
-            }
-            if !seen_keys.insert(seed.id.clone()) {
-                return Err(format!("duplicate application key `{}`", seed.id));
-            }
-            let home_path = seed
-                .redirect
-                .as_deref()
-                .map(str::trim)
-                .filter(|path| !path.is_empty())
-                .map(str::to_string)
-                .or_else(|| first_visible_leaf(&seed.id, seeds))
-                .ok_or_else(|| {
-                    format!(
-                        "application `{}` declares no home path (redirect or visible leaf)",
-                        seed.id
-                    )
-                })?;
-            entries.push(AppEntry {
-                app_key: seed.id.clone(),
-                title: seed.title.clone(),
-                title_i18n: seed.title_i18n.clone(),
-                icon: seed.icon.clone(),
-                sort: seed.sort,
-                home_path,
-                platform: seed.id == PLATFORM_APP_KEY,
-                owner_id: seed.owner_id.clone(),
-            });
-        }
-        entries.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.app_key.cmp(&b.app_key)));
 
-        // Every enabled App module owns exactly one root (already enforced above
-        // when present); a missing root is a composition bug.
+        let mut push_entry = |owner_id: &str, app_key: String, platform: bool| -> Result<(), String> {
+            let surface = surface_by_owner.get(owner_id).ok_or_else(|| {
+                format!("application owner `{owner_id}` has no ApplicationSurface")
+            })?;
+            let home_path = surface.home_path.trim();
+            if home_path.is_empty() {
+                return Err(format!(
+                    "application `{app_key}` declares an empty home_path"
+                ));
+            }
+            if !seen_keys.insert(app_key.clone()) {
+                return Err(format!("duplicate application key `{app_key}`"));
+            }
+            entries.push(AppEntry {
+                app_key,
+                title: surface.title.clone(),
+                title_i18n: surface.title_i18n.clone(),
+                icon: surface.icon.clone(),
+                sort: surface.sort,
+                home_path: home_path.to_string(),
+                platform,
+                owner_id: owner_id.to_string(),
+            });
+            Ok(())
+        };
+
+        if enabled.contains_key(PLATFORM_MODULE_ID) {
+            push_entry(PLATFORM_MODULE_ID, PLATFORM_APP_KEY.into(), true)?;
+        }
+
         for descriptor in descriptors {
             if descriptor.module_kind != ModuleKind::App {
                 continue;
@@ -246,11 +175,20 @@ impl AppCatalog {
                     descriptor.id
                 ));
             };
-            if !seen_keys.contains(&key) {
-                return Err(format!(
-                    "enabled app module `{}` has no `{key}` menu root",
-                    descriptor.id
-                ));
+            push_entry(descriptor.id.as_str(), key, false)?;
+        }
+
+        entries.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.app_key.cmp(&b.app_key)));
+
+        let mut owner_app_keys = BTreeMap::new();
+        let mut describe = |id: &str| enabled.get(id).map(|d| (*d).clone());
+        for descriptor in descriptors {
+            match app_key_for_owner(descriptor.id.as_str(), &mut describe) {
+                Ok(Some(key)) => {
+                    owner_app_keys.insert(descriptor.id.as_str().to_string(), key);
+                }
+                Ok(None) => {}
+                Err(err) => return Err(err),
             }
         }
 
@@ -259,7 +197,11 @@ impl AppCatalog {
             .enumerate()
             .map(|(index, entry)| (entry.app_key.clone(), index))
             .collect();
-        Ok(Self { entries, by_key })
+        Ok(Self {
+            entries,
+            by_key,
+            owner_app_keys,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -289,13 +231,81 @@ impl AppCatalog {
             .filter(|entry| keys.contains(&entry.app_key))
             .collect()
     }
+
+    /// Resolve an owning module / host id to an application key.
+    pub fn app_key_for_menu_owner(&self, owner_id: &str) -> Option<&str> {
+        if owner_id.starts_with(HOST_PREFIX) {
+            return Some(PLATFORM_APP_KEY);
+        }
+        self.owner_app_keys.get(owner_id).map(String::as_str)
+    }
+}
+
+/// Resolve which application a menu row belongs to.
+///
+/// Seed / module rows use `owner_id`. Admin-created rows (`owner_id = None`)
+/// inherit the nearest ancestor that has an owner. Unresolvable → `None`
+/// (fail closed).
+pub fn resolve_menu_app_key(
+    menu_id: &str,
+    owner_id: Option<&str>,
+    parent_id: Option<&str>,
+    by_id: &HashMap<String, MenuRecord>,
+    catalog: &AppCatalog,
+) -> Option<String> {
+    if let Some(owner) = owner_id.map(str::trim).filter(|s| !s.is_empty()) {
+        return catalog.app_key_for_menu_owner(owner).map(str::to_string);
+    }
+    let mut cursor = parent_id;
+    let mut seen = HashSet::new();
+    seen.insert(menu_id.to_string());
+    while let Some(parent) = cursor {
+        if !seen.insert(parent.to_string()) {
+            return None;
+        }
+        let Some(row) = by_id.get(parent) else {
+            return None;
+        };
+        if let Some(owner) = row
+            .owner_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return catalog.app_key_for_menu_owner(owner).map(str::to_string);
+        }
+        cursor = row.parent_id.as_deref();
+    }
+    None
+}
+
+/// Keep menus whose resolved application equals `app_key`.
+pub fn filter_menus_by_app(
+    menus: Vec<MenuRecord>,
+    app_key: &str,
+    catalog: &AppCatalog,
+) -> Vec<MenuRecord> {
+    let by_id: HashMap<String, MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
+    menus
+        .into_iter()
+        .filter(|menu| {
+            resolve_menu_app_key(
+                menu.id.as_str(),
+                menu.owner_id.as_deref(),
+                menu.parent_id.as_deref(),
+                &by_id,
+                catalog,
+            )
+            .as_deref()
+                == Some(app_key)
+        })
+        .collect()
 }
 
 /// Host-owned switch consumed by login / menus: `ui.multi_app.enabled`.
-///
-/// The value comes from the single MT2 settings surface
-/// (`SettingsService::bool`); the host wires that service behind this port so
-/// `forge-module-system` owns no second settings code and no settings dependency.
 pub trait AppAccessPolicy: Send + Sync {
     fn multi_app_enabled<'a>(
         &'a self,
@@ -334,41 +344,6 @@ impl AppAccessPolicy for MemoryAppAccessPolicy {
     }
 }
 
-/// Keep only the bound application's subtree (root included).
-/// Fail closed: a menu whose ancestor chain is broken, cyclic, or roots outside
-/// `app_key` is dropped. Structural ancestors are the root chain itself, so the
-/// bound root is retained even when RBAC granted nothing.
-pub fn filter_menus_by_app(menus: Vec<MenuRecord>, app_key: &str) -> Vec<MenuRecord> {
-    let by_id: HashMap<String, MenuRecord> = menus
-        .iter()
-        .map(|menu| (menu.id.clone(), menu.clone()))
-        .collect();
-
-    fn root_of<'a>(id: &'a str, by_id: &'a HashMap<String, MenuRecord>) -> Option<&'a str> {
-        let mut cursor = id;
-        let mut seen = HashSet::new();
-        loop {
-            if !seen.insert(cursor) {
-                return None;
-            }
-            let menu = by_id.get(cursor)?;
-            match menu.parent_id.as_deref() {
-                None => return Some(menu.id.as_str()),
-                Some(parent) => cursor = parent,
-            }
-        }
-    }
-
-    menus
-        .into_iter()
-        .filter(|menu| {
-            root_of(menu.id.as_str(), &by_id)
-                .map(|root| root == app_key)
-                .unwrap_or(false)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,18 +353,13 @@ mod tests {
         ModuleDescriptor::new(id).module_kind(kind)
     }
 
-    fn seed(id: &str, parent: Option<&str>, owner: &str) -> MenuSeed {
-        MenuSeed {
-            id: id.into(),
-            parent_id: parent.map(str::to_string),
-            title: id.into(),
-            title_i18n: i18n_map(id, id),
-            menu_type: if parent.is_none() { "dir" } else { "menu" }.into(),
-            path: parent.map(|_| format!("/{id}")),
-            sort: 1,
-            owner_id: owner.into(),
+    fn surface(title: &str, home: &str, sort: i32) -> ApplicationSurface {
+        ApplicationSurface {
+            title: title.into(),
+            title_i18n: i18n_map(title, title),
             icon: Some("ri:apps-line".into()),
-            ..MenuSeed::default()
+            sort,
+            home_path: home.into(),
         }
     }
 
@@ -400,100 +370,86 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn derives_catalog_from_roots_and_home_paths() {
-        let seeds = vec![
-            MenuSeed {
-                redirect: Some("/dashboard".into()),
-                ..seed("forge.app.platform", None, "forge.module.system")
-            },
-            seed(
-                "dashboard",
-                Some("forge.app.platform"),
-                "forge.module.system",
-            ),
-            MenuSeed {
-                redirect: Some("/biz/mall".into()),
-                ..seed("forge.app.mall", None, "forge.module.mall")
-            },
-            seed("biz.mall", Some("forge.app.mall"), "forge.module.mall"),
-        ];
-        let catalog = AppCatalog::build(&platform_and_mall(), &seeds).expect("catalog");
-        assert_eq!(catalog.entries().len(), 2);
-        let mall = catalog.get("forge.app.mall").expect("mall");
-        assert_eq!(mall.home_path, "/biz/mall");
-        assert!(!mall.platform);
-        let platform = catalog.get("forge.app.platform").expect("platform");
-        assert_eq!(platform.home_path, "/dashboard");
-        assert!(platform.platform);
+    fn menu(id: &str, parent: Option<&str>, owner: Option<&str>) -> MenuRecord {
+        MenuRecord {
+            id: id.into(),
+            parent_id: parent.map(str::to_string),
+            title: id.into(),
+            menu_type: "menu".into(),
+            owner_id: owner.map(str::to_string),
+            ..Default::default()
+        }
     }
 
     #[test]
-    fn home_path_falls_back_to_first_visible_leaf() {
-        let seeds = vec![
-            MenuSeed {
-                redirect: None,
-                ..seed("forge.app.mall", None, "forge.module.mall")
-            },
-            seed("biz.mall", Some("forge.app.mall"), "forge.module.mall"),
+    fn catalog_from_surfaces() {
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("平台管理", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("商城", "/biz/mall", 10)),
         ];
-        let catalog =
-            AppCatalog::build(&[descriptor("forge.module.mall", ModuleKind::App)], &seeds)
-                .expect("catalog");
+        let catalog = AppCatalog::build(&platform_and_mall(), &surfaces).expect("catalog");
+        assert_eq!(catalog.entries().len(), 2);
         assert_eq!(
             catalog.get("forge.app.mall").unwrap().home_path,
-            "/biz.mall"
+            "/biz/mall"
+        );
+        assert_eq!(catalog.get("forge.app.platform").unwrap().title, "平台管理");
+        assert_eq!(
+            catalog.app_key_for_menu_owner("forge.module.mall"),
+            Some("forge.app.mall")
+        );
+        assert_eq!(
+            catalog.app_key_for_menu_owner("forge.host.mcp"),
+            Some(PLATFORM_APP_KEY)
         );
     }
 
     #[test]
-    fn app_module_without_root_fails() {
-        let seeds = vec![MenuSeed {
-            redirect: Some("/dashboard".into()),
-            ..seed("forge.app.platform", None, "forge.module.system")
-        }];
-        let err = AppCatalog::build(&platform_and_mall(), &seeds).unwrap_err();
-        assert!(err.contains("forge.app.mall"), "{err}");
+    fn missing_app_surface_fails() {
+        let surfaces = vec![(
+            "forge.module.system".into(),
+            surface("平台管理", "/dashboard", 900),
+        )];
+        let err = AppCatalog::build(&platform_and_mall(), &surfaces).unwrap_err();
+        assert!(err.contains("forge.module.mall"), "{err}");
     }
 
     #[test]
-    fn root_without_enabled_owner_fails() {
-        let seeds = vec![MenuSeed {
-            redirect: Some("/dashboard".into()),
-            ..seed("forge.app.platform", None, "forge.module.system")
-        }];
-        let err = AppCatalog::build(&[descriptor("forge.module.mall", ModuleKind::App)], &seeds)
-            .unwrap_err();
-        assert!(err.contains("no enabled owning module"), "{err}");
-    }
-
-    #[test]
-    fn root_key_must_match_owner() {
-        let seeds = vec![
-            MenuSeed {
-                redirect: Some("/dashboard".into()),
-                ..seed("forge.app.platform", None, "forge.module.system")
-            },
-            MenuSeed {
-                redirect: Some("/biz/mall".into()),
-                ..seed("forge.app.cms", None, "forge.module.mall")
-            },
+    fn empty_home_path_fails() {
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("平台管理", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("商城", "  ", 10)),
         ];
-        let err = AppCatalog::build(&platform_and_mall(), &seeds).unwrap_err();
-        assert!(err.contains("must be `forge.app.mall`"), "{err}");
+        let err = AppCatalog::build(&platform_and_mall(), &surfaces).unwrap_err();
+        assert!(err.contains("empty home_path"), "{err}");
     }
 
     #[test]
-    fn internal_and_hosted_roots_fail() {
-        for kind in [ModuleKind::Internal, ModuleKind::Hosted] {
-            let seeds = vec![MenuSeed {
-                redirect: Some("/x".into()),
-                ..seed("forge.app.mall", None, "forge.module.mall")
-            }];
-            let err =
-                AppCatalog::build(&[descriptor("forge.module.mall", kind)], &seeds).unwrap_err();
-            assert!(err.contains("owned by a"), "{err}");
-        }
+    fn hosted_owner_maps_to_host_app() {
+        let descriptors = vec![
+            descriptor("forge.module.system", ModuleKind::Platform),
+            descriptor("forge.module.mall", ModuleKind::App),
+            descriptor("forge.module.distribution", ModuleKind::Hosted)
+                .hosted_by(["forge.module.mall"]),
+        ];
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("平台管理", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("商城", "/biz/mall", 10)),
+        ];
+        let catalog = AppCatalog::build(&descriptors, &surfaces).unwrap();
+        assert_eq!(
+            catalog.app_key_for_menu_owner("forge.module.distribution"),
+            Some("forge.app.mall")
+        );
     }
 
     #[test]
@@ -514,49 +470,46 @@ mod tests {
             Some("forge.app.mall")
         );
         assert_eq!(
-            app_key_for_owner("forge.module.system", &mut describe)
-                .unwrap()
-                .as_deref(),
-            Some(PLATFORM_APP_KEY)
-        );
-        assert_eq!(
             app_key_for_owner("forge.host.mcp", &mut describe)
                 .unwrap()
                 .as_deref(),
             Some(PLATFORM_APP_KEY)
         );
-        assert!(app_key_for_owner("forge.module.ghost", &mut describe)
-            .unwrap()
-            .is_none());
     }
 
     #[test]
-    fn menu_filter_keeps_only_the_bound_subtree() {
-        let menu = |id: &str, parent: Option<&str>| MenuRecord {
-            id: id.into(),
-            parent_id: parent.map(str::to_string),
-            title: id.into(),
-            menu_type: "menu".into(),
-            ..Default::default()
-        };
-        let rows = vec![
-            menu("forge.app.platform", None),
-            menu("dashboard", Some("forge.app.platform")),
-            menu("forge.app.mall", None),
-            menu("biz.mall", Some("forge.app.mall")),
-            menu("biz.distribution", Some("forge.app.mall")),
-            menu("orphan", Some("missing.root")),
+    fn filter_by_owner_and_ancestor_fallback() {
+        let descriptors = vec![
+            descriptor("forge.module.system", ModuleKind::Platform),
+            descriptor("forge.module.mall", ModuleKind::App),
+            descriptor("forge.module.distribution", ModuleKind::Hosted)
+                .hosted_by(["forge.module.mall"]),
         ];
-        let mall = filter_menus_by_app(rows.clone(), "forge.app.mall");
-        let ids: Vec<&str> = mall.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["forge.app.mall", "biz.mall", "biz.distribution"]);
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("平台管理", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("商城", "/biz/mall", 10)),
+        ];
+        let catalog = AppCatalog::build(&descriptors, &surfaces).unwrap();
+        let rows = vec![
+            menu("dashboard", None, Some("forge.module.system")),
+            menu("system", None, Some("forge.module.system")),
+            menu("hand", Some("system"), None),
+            menu("biz.mall", None, Some("forge.module.mall")),
+            menu("biz.distribution", None, Some("forge.module.distribution")),
+            menu("ops.mcp", None, Some("forge.host.mcp")),
+            menu("orphan", None, None),
+        ];
+        let mall = filter_menus_by_app(rows.clone(), "forge.app.mall", &catalog);
+        let mut ids: Vec<_> = mall.iter().map(|m| m.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, vec!["biz.distribution", "biz.mall"]);
 
-        let platform = filter_menus_by_app(rows, "forge.app.platform");
-        let ids: Vec<&str> = platform.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["forge.app.platform", "dashboard"]);
-        assert!(
-            !ids.contains(&"biz.mall"),
-            "no cross-app leakage into the platform tree"
-        );
+        let platform = filter_menus_by_app(rows, "forge.app.platform", &catalog);
+        let mut ids: Vec<_> = platform.iter().map(|m| m.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, vec!["dashboard", "hand", "ops.mcp", "system"]);
     }
 }

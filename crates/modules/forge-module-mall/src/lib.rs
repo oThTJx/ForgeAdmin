@@ -89,6 +89,17 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     MallModule::menu_seeds()
 }
 
+/// Mall application picker metadata (not a navigation menu).
+pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
+    forge_admin_runtime::ApplicationSurface {
+        title: "商城".into(),
+        title_i18n: i18n_map("商城", "Commerce"),
+        icon: Some("ri:store-2-line".into()),
+        sort: 10,
+        home_path: "/biz/mall".into(),
+    }
+}
+
 pub fn contributed_permission_codes() -> Vec<String> {
     MALL_PERMISSION_CODES
         .iter()
@@ -119,37 +130,20 @@ impl MallModule {
 
     fn menu_seeds() -> Vec<MenuSeed> {
         let owner = MODULE_ID;
-        let mut menus = vec![
-            MenuSeed {
-                id: "forge.app.mall".into(),
-                parent_id: None,
-                title: "商城".into(),
-                title_i18n: i18n_map("商城", "Commerce"),
-                path: None,
-                component_key: None,
-                permission: None,
-                menu_type: "dir".into(),
-                redirect: Some("/biz/mall".into()),
-                sort: 10,
-                owner_id: owner.into(),
-                icon: Some("ri:store-2-line".into()),
-                ..MenuSeed::default()
-            },
-            MenuSeed {
-                id: "biz.mall".into(),
-                parent_id: Some("forge.app.mall".into()),
-                title: "商城管理".into(),
-                title_i18n: i18n_map("商城管理", "Commerce admin"),
-                path: Some("/biz/mall".into()),
-                component_key: Some(COMPONENT_KEY.into()),
-                permission: Some("mall.access".into()),
-                menu_type: "menu".into(),
-                sort: 46,
-                owner_id: owner.into(),
-                icon: Some("ri:store-2-line".into()),
-                ..MenuSeed::default()
-            },
-        ];
+        let mut menus = vec![MenuSeed {
+            id: "biz.mall".into(),
+            parent_id: None,
+            title: "商城管理".into(),
+            title_i18n: i18n_map("商城管理", "Commerce admin"),
+            path: Some("/biz/mall".into()),
+            component_key: Some(COMPONENT_KEY.into()),
+            permission: Some("mall.access".into()),
+            menu_type: "menu".into(),
+            sort: 46,
+            owner_id: owner.into(),
+            icon: Some("ri:store-2-line".into()),
+            ..MenuSeed::default()
+        }];
         menus.push(button_seed(
             "biz.mall",
             "mall.merchant.manage",

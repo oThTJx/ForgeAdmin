@@ -10,7 +10,7 @@ use crate::catalog::{
     RoleTemplateRecord,
 };
 use crate::menu_tree::{authorized_menu_tree, build_menu_tree};
-use crate::menu_validate::{validate_menu, validate_menu_delete};
+use crate::menu_validate::{validate_menu, validate_menu_app_domain, validate_menu_delete};
 use crate::role_model::{validate_role_grants, DataScope, RoleStatus};
 use crate::tenant::{
     access_filter, access_visible, actor_access, require_platform_admin, resolve_write_tenant,
@@ -952,7 +952,6 @@ mod role_route_tests {
     #[tokio::test]
     async fn menus_tree_counts_only_active_roles() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog.save_menu(platform_root()).await.unwrap();
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
@@ -994,7 +993,6 @@ mod role_route_tests {
     #[tokio::test]
     async fn menus_tree_wildcard_requires_a_held_builtin_role() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog.save_menu(platform_root()).await.unwrap();
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
@@ -1044,15 +1042,14 @@ mod role_route_tests {
         .unwrap();
         let rows = holder.0["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["id"], "forge.app.platform");
-        assert_eq!(rows[0]["children"][0]["id"], "dashboard");
+        assert_eq!(rows[0]["id"], "dashboard");
     }
 
     /// An unbound session cannot read a navigation tree (ADR-030).
     #[tokio::test]
     async fn menus_tree_requires_a_bound_application() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog.save_menu(platform_root()).await.unwrap();
+        catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         let err = menus_tree(
             actor("u1", &[], None),
             State(catalog),
@@ -1073,22 +1070,13 @@ mod role_route_tests {
         crate::app_catalog::PLATFORM_APP_KEY
     }
 
-    fn platform_root() -> MenuRecord {
-        MenuRecord {
-            id: crate::app_catalog::PLATFORM_APP_KEY.into(),
-            title: "Platform".into(),
-            menu_type: "dir".into(),
-            sort: 0,
-            ..Default::default()
-        }
-    }
-
     fn platform_menu(id: &str) -> MenuRecord {
         MenuRecord {
             id: id.into(),
-            parent_id: Some(crate::app_catalog::PLATFORM_APP_KEY.into()),
+            parent_id: None,
             title: id.into(),
             menu_type: "menu".into(),
+            owner_id: Some(crate::MODULE_ID.into()),
             ..Default::default()
         }
     }
@@ -1099,16 +1087,10 @@ mod role_route_tests {
                 forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
                     .module_kind(forge_kernel::module::ModuleKind::Platform),
             ],
-            &[forge_admin_runtime::MenuSeed {
-                id: crate::app_catalog::PLATFORM_APP_KEY.into(),
-                parent_id: None,
-                title: "Platform".into(),
-                menu_type: "dir".into(),
-                redirect: Some("/dashboard".into()),
-                owner_id: crate::MODULE_ID.into(),
-                sort: 0,
-                ..Default::default()
-            }],
+            &[(
+                crate::MODULE_ID.into(),
+                crate::platform_application_surface(),
+            )],
         )
         .expect("app catalog");
         Arc::new(apps)
@@ -1207,6 +1189,7 @@ mod role_route_tests {
             admin(),
             Path("orders".into()),
             State(catalog.clone()),
+            State(platform_app_catalog()),
             State(users.clone()),
             State(inv()),
             State(published()),
@@ -1247,6 +1230,7 @@ mod role_route_tests {
                 save_menu(
                     admin(),
                     State(catalog.clone()),
+                    State(platform_app_catalog()),
                     State(published()),
                     State(scope()),
                     State(audit()),
@@ -1273,6 +1257,7 @@ mod role_route_tests {
         let out = save_menu(
             admin(),
             State(catalog.clone()),
+            State(platform_app_catalog()),
             State(published()),
             State(scope()),
             State(audit()),
@@ -1311,6 +1296,7 @@ mod role_route_tests {
                     admin(),
                     Path("orders".into()),
                     State(catalog.clone()),
+                    State(platform_app_catalog()),
                     State(users.clone()),
                     State(inv()),
                     State(published()),
@@ -1347,6 +1333,7 @@ mod role_route_tests {
             admin(),
             Path("orders".into()),
             State(catalog.clone()),
+            State(platform_app_catalog()),
             State(users),
             State(inv()),
             State(published()),
@@ -1374,6 +1361,7 @@ mod role_route_tests {
             save_menu(
                 admin(),
                 State(catalog),
+                State(platform_app_catalog()),
                 State(published()),
                 State(scope()),
                 State(audit()),
@@ -1856,6 +1844,7 @@ mod role_route_tests {
                 save_menu(
                     tenant_actor("ops", &["system.menu.update"], "a"),
                     State(catalog.clone()),
+                    State(platform_app_catalog()),
                     State(published()),
                     State(required_scope()),
                     State(audit()),
@@ -1869,6 +1858,7 @@ mod role_route_tests {
                     tenant_actor("ops", &["system.menu.update"], "a"),
                     Path("orders".into()),
                     State(catalog.clone()),
+                    State(platform_app_catalog()),
                     State(users.clone()),
                     State(inv()),
                     State(published()),
@@ -1944,6 +1934,7 @@ mod role_route_tests {
         let out = save_menu(
             platform_actor("root", "a", &["*"]),
             State(catalog.clone()),
+            State(platform_app_catalog()),
             State(published()),
             State(required_scope()),
             State(audit()),

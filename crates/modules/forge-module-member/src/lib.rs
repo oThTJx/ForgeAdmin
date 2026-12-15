@@ -68,7 +68,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "member".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "会员".into(),
             title_i18n: i18n_map("会员", "Members"),
             path: None,
@@ -76,7 +76,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             // Directories structure navigation only; codes ride on leaves/buttons.
             permission: None,
             menu_type: "dir".into(),
-            sort: 20,
+            sort: 22,
             owner_id: owner.into(),
             icon: Some("ri:group-line".into()),
             ..MenuSeed::default()

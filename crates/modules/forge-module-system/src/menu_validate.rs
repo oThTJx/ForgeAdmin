@@ -1,7 +1,8 @@
 //! Menu field validation with stable error codes.
 
+use crate::app_catalog::{resolve_menu_app_key, AppCatalog, APP_KEY_PREFIX};
 use crate::catalog::MenuRecord;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuValidationError {
@@ -345,6 +346,52 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
     Ok(())
 }
 
+/// Reject cross-application parent links and retired `forge.app.*` parents.
+///
+/// Top-level menus (`parent_id = None`) skip this check. When a parent is set,
+/// both the saved row and its parent must resolve to the same application via
+/// [`resolve_menu_app_key`] (owner or ancestor fallback).
+pub fn validate_menu_app_domain(
+    menu: &MenuRecord,
+    all: &[MenuRecord],
+    catalog: &AppCatalog,
+) -> Result<(), MenuValidationError> {
+    let Some(parent_id) = menu.parent_id.as_deref() else {
+        return Ok(());
+    };
+    if parent_id.starts_with(APP_KEY_PREFIX) {
+        return Err(MenuValidationError::new("menu.parent.app_key_retired"));
+    }
+    let mut by_id: HashMap<String, MenuRecord> = all
+        .iter()
+        .map(|row| (row.id.clone(), row.clone()))
+        .collect();
+    by_id.insert(menu.id.clone(), menu.clone());
+    let Some(parent) = by_id.get(parent_id).cloned() else {
+        return Err(MenuValidationError::new("menu.parent.not_found"));
+    };
+    let parent_key = resolve_menu_app_key(
+        parent.id.as_str(),
+        parent.owner_id.as_deref(),
+        parent.parent_id.as_deref(),
+        &by_id,
+        catalog,
+    )
+    .ok_or_else(|| MenuValidationError::new("menu.app.unresolved"))?;
+    let child_key = resolve_menu_app_key(
+        menu.id.as_str(),
+        menu.owner_id.as_deref(),
+        menu.parent_id.as_deref(),
+        &by_id,
+        catalog,
+    )
+    .ok_or_else(|| MenuValidationError::new("menu.app.unresolved"))?;
+    if child_key != parent_key {
+        return Err(MenuValidationError::new("menu.app.domain"));
+    }
+    Ok(())
+}
+
 pub fn validate_menu_delete(
     menu: &MenuRecord,
     all: &[MenuRecord],
@@ -546,6 +593,103 @@ mod tests {
                 .code(),
             "menu.parent.cycle"
         );
+    }
+
+    fn domain_catalog() -> AppCatalog {
+        use forge_admin_runtime::i18n_map;
+        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                forge_admin_runtime::ApplicationSurface {
+                    title: "Platform".into(),
+                    title_i18n: i18n_map("Platform", "Platform"),
+                    icon: None,
+                    sort: 900,
+                    home_path: "/dashboard".into(),
+                },
+            ),
+            (
+                "forge.module.mall".into(),
+                forge_admin_runtime::ApplicationSurface {
+                    title: "Mall".into(),
+                    title_i18n: i18n_map("Mall", "Mall"),
+                    icon: None,
+                    sort: 10,
+                    home_path: "/biz/mall".into(),
+                },
+            ),
+        ];
+        AppCatalog::build(
+            &[
+                ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+                ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ],
+            &surfaces,
+        )
+        .expect("catalog")
+    }
+
+    #[test]
+    fn rejects_retired_app_key_parent() {
+        let catalog = domain_catalog();
+        let orphan = MenuRecord {
+            id: "forge.app.mall".into(),
+            title: "Mall root".into(),
+            menu_type: "dir".into(),
+            ..MenuRecord::default()
+        };
+        let child = MenuRecord {
+            parent_id: Some("forge.app.mall".into()),
+            path: Some("/x".into()),
+            component_key: Some("x".into()),
+            ..menu("admin-x", "menu")
+        };
+        assert_eq!(
+            validate_menu_app_domain(&child, &[orphan, child.clone()], &catalog)
+                .unwrap_err()
+                .code(),
+            "menu.parent.app_key_retired"
+        );
+    }
+
+    #[test]
+    fn rejects_cross_application_parent() {
+        let catalog = domain_catalog();
+        let platform_dir = MenuRecord {
+            owner_id: Some("forge.module.system".into()),
+            ..menu("sys-dir", "dir")
+        };
+        let mall_menu = MenuRecord {
+            parent_id: Some("sys-dir".into()),
+            owner_id: Some("forge.module.mall".into()),
+            path: Some("/mall".into()),
+            component_key: Some("mall".into()),
+            ..menu("mall-item", "menu")
+        };
+        assert_eq!(
+            validate_menu_app_domain(&mall_menu, &[platform_dir, mall_menu.clone()], &catalog)
+                .unwrap_err()
+                .code(),
+            "menu.app.domain"
+        );
+    }
+
+    #[test]
+    fn accepts_same_application_parent() {
+        let catalog = domain_catalog();
+        let mall_dir = MenuRecord {
+            owner_id: Some("forge.module.mall".into()),
+            ..menu("mall-dir", "dir")
+        };
+        let child = MenuRecord {
+            parent_id: Some("mall-dir".into()),
+            owner_id: None,
+            path: Some("/mall/x".into()),
+            component_key: Some("mall.x".into()),
+            ..menu("admin-mall-x", "menu")
+        };
+        validate_menu_app_domain(&child, &[mall_dir, child.clone()], &catalog).unwrap();
     }
 
     #[test]

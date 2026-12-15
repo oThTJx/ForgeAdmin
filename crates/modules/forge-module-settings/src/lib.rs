@@ -93,7 +93,7 @@ impl SettingsModule {
     fn menu_seeds() -> Vec<MenuSeed> {
         let mut menus = vec![MenuSeed {
             id: "settings.general".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "系统设置".into(),
             title_i18n: i18n_map("系统设置", "Settings"),
             path: Some("/admin/settings".into()),

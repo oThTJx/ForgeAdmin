@@ -58,9 +58,9 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use app_catalog::{
-    app_key_for_module, app_key_for_owner, filter_menus_by_app, AppAccessPolicy, AppCatalog,
-    AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy, SharedAppCatalog, SingleAppPolicy,
-    APP_KEY_PREFIX, PLATFORM_APP_KEY,
+    app_key_for_module, app_key_for_owner, filter_menus_by_app, resolve_menu_app_key,
+    AppAccessPolicy, AppCatalog, AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy,
+    SharedAppCatalog, SingleAppPolicy, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use catalog::{
     active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
@@ -73,7 +73,8 @@ pub use catalog::{
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
-    canonicalize_menu_path, validate_menu, validate_menu_delete, MenuValidationError,
+    canonicalize_menu_path, validate_menu, validate_menu_app_domain, validate_menu_delete,
+    MenuValidationError,
 };
 pub use role_model::{
     effective_scope, permissions_from_roles, validate_role_grants, DataScope, RoleStatus,
@@ -149,26 +150,22 @@ pub fn system_permission_codes() -> Vec<&'static str> {
     ]
 }
 
+/// Platform application picker metadata (not a navigation menu).
+pub fn platform_application_surface() -> forge_admin_runtime::ApplicationSurface {
+    forge_admin_runtime::ApplicationSurface {
+        title: "平台管理".into(),
+        title_i18n: i18n_map("平台管理", "Platform"),
+        icon: Some("ri:settings-4-line".into()),
+        sort: 900,
+        home_path: "/dashboard".into(),
+    }
+}
+
 fn default_menu_seeds() -> Vec<MenuSeed> {
     let mut menus = vec![
         MenuSeed {
-            id: "forge.app.platform".into(),
-            parent_id: None,
-            title: "平台管理".into(),
-            title_i18n: i18n_map("平台管理", "Platform"),
-            path: None,
-            component_key: None,
-            permission: None,
-            menu_type: "dir".into(),
-            redirect: Some("/dashboard".into()),
-            sort: 900,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:settings-4-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
             id: "dashboard".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "工作台".into(),
             title_i18n: i18n_map("工作台", "Dashboard"),
             // Avoid path "/" which confuses client routers / active keys.
@@ -183,7 +180,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "身份与权限".into(),
             title_i18n: i18n_map("身份与权限", "Identity & access"),
             path: None,
@@ -281,7 +278,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "监控".into(),
             title_i18n: i18n_map("监控", "Monitoring"),
             path: None,
@@ -295,7 +292,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system.apps".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "应用管理".into(),
             title_i18n: i18n_map("应用管理", "Applications"),
             path: Some("/system/apps".into()),
@@ -310,7 +307,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
         MenuSeed {
             id: "ops".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "平台运维".into(),
             title_i18n: i18n_map("平台运维", "Platform operations"),
             path: None,
@@ -380,7 +377,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "profile".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "个人中心".into(),
             title_i18n: i18n_map("个人中心", "Profile"),
             path: Some("/profile".into()),
@@ -397,7 +394,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         // sharing) that have no page of their own.
         MenuSeed {
             id: "capabilities".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: None,
             title: "全局能力".into(),
             title_i18n: i18n_map("全局能力", "Global capabilities"),
             permission: None,
@@ -1064,7 +1061,11 @@ mod navigation_tests {
             .map(|menu| menu.id.as_str())
             .collect();
 
-        assert_eq!(top_level, vec!["forge.app.platform"]);
+        assert!(top_level.contains(&"dashboard"));
+        assert!(top_level.contains(&"system"));
+        assert!(top_level.contains(&"ops"));
+        assert!(top_level.iter().all(|id| !id.starts_with("forge.app.")));
+        assert!(seeds.iter().all(|menu| menu.id != "forge.app.platform"));
         let capabilities = seeds
             .iter()
             .find(|menu| menu.id == "capabilities")
@@ -1078,6 +1079,7 @@ mod navigation_tests {
         assert!(seeds.iter().all(|menu| menu.id != "business"));
         assert_eq!(system.title_i18n["zh-CN"], "身份与权限");
         assert_eq!(ops.title_i18n["zh-CN"], "平台运维");
+        assert_eq!(system.sort, 20);
     }
 }
 

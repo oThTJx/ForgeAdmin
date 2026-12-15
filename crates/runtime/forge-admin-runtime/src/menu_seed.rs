@@ -88,6 +88,17 @@ impl Default for MenuSeed {
     }
 }
 
+/// Picker / login metadata for one application (not a navigation menu node).
+#[derive(Debug, Clone)]
+pub struct ApplicationSurface {
+    pub title: String,
+    pub title_i18n: BTreeMap<String, String>,
+    pub icon: Option<String>,
+    pub sort: i32,
+    /// Landing path after login / pick / switch (must be non-empty).
+    pub home_path: String,
+}
+
 /// Build a per-locale title map (`zh-CN`, `en-US`).
 pub fn i18n_map(zh: impl Into<String>, en: impl Into<String>) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();

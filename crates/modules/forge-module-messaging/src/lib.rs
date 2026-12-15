@@ -221,7 +221,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "ops.messaging".into(),
-            parent_id: Some("forge.app.platform".into()),
+            parent_id: Some("ops".into()),
             title: "消息".into(),
             title_i18n: i18n_map("消息", "Messaging"),
             path: None,

@@ -731,16 +731,10 @@ mod webauthn_assert_tests {
                     forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
                         .module_kind(forge_kernel::module::ModuleKind::Platform),
                 ],
-                &[forge_admin_runtime::MenuSeed {
-                    id: crate::app_catalog::PLATFORM_APP_KEY.into(),
-                    parent_id: None,
-                    title: "Platform".into(),
-                    menu_type: "dir".into(),
-                    redirect: Some("/dashboard".into()),
-                    owner_id: crate::MODULE_ID.into(),
-                    sort: 1,
-                    ..Default::default()
-                }],
+                &[(
+                    crate::MODULE_ID.into(),
+                    crate::platform_application_surface(),
+                )],
             )
             .expect("app catalog"),
         );

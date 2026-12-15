@@ -117,6 +117,8 @@ describe("menu-admin-model", () => {
   it("maps validation codes to draft fields", () => {
     expect(menuFieldForCode("menu.menu.required_path")).toBe("path");
     expect(menuFieldForCode("menu.parent.cycle")).toBe("parent_id");
+    expect(menuFieldForCode("menu.parent.app_key_retired")).toBe("parent_id");
+    expect(menuFieldForCode("menu.app.domain")).toBe("parent_id");
     expect(menuFieldForCode("menu.tab.conflict")).toBe("fixed_tab");
     expect(menuFieldForCode("menu.menu.invalid_field")).toBe("path");
     expect(menuFieldForCode("menu.menu.target_required")).toBe("component_key");

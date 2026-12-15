@@ -548,27 +548,29 @@ mod tests {
         }
     }
 
+    fn surface(title: &str, home: &str, sort: i32) -> forge_admin_runtime::ApplicationSurface {
+        forge_admin_runtime::ApplicationSurface {
+            title: title.into(),
+            title_i18n: i18n_map(title, title),
+            icon: None,
+            sort,
+            home_path: home.into(),
+        }
+    }
+
     fn catalog() -> AppCatalog {
         let descriptors = vec![
             ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
             ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
         ];
-        let root = |id: &str, owner: &str, redirect: &str| forge_admin_runtime::MenuSeed {
-            id: id.into(),
-            parent_id: None,
-            title: id.into(),
-            title_i18n: i18n_map(id, id),
-            menu_type: "dir".into(),
-            redirect: Some(redirect.into()),
-            sort: 1,
-            owner_id: owner.into(),
-            ..Default::default()
-        };
-        let seeds = vec![
-            root("forge.app.platform", "forge.module.system", "/dashboard"),
-            root("forge.app.mall", "forge.module.mall", "/biz/mall"),
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
         ];
-        AppCatalog::build(&descriptors, &seeds).expect("catalog")
+        AppCatalog::build(&descriptors, &surfaces).expect("catalog")
     }
 
     async fn grant(catalog: &MemoryCatalog, user: &str, app: &str, tenant: Option<&str>) {
@@ -643,36 +645,15 @@ mod tests {
             ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
             ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
         ];
-        let seeds = vec![
-            forge_admin_runtime::MenuSeed {
-                id: "forge.app.platform".into(),
-                title: "platform".into(),
-                menu_type: "dir".into(),
-                redirect: Some("/dashboard".into()),
-                owner_id: "forge.module.system".into(),
-                sort: 1,
-                ..Default::default()
-            },
-            forge_admin_runtime::MenuSeed {
-                id: "forge.app.mall".into(),
-                title: "mall".into(),
-                menu_type: "dir".into(),
-                redirect: Some("/biz/mall".into()),
-                owner_id: "forge.module.mall".into(),
-                sort: 2,
-                ..Default::default()
-            },
-            forge_admin_runtime::MenuSeed {
-                id: "forge.app.cms".into(),
-                title: "cms".into(),
-                menu_type: "dir".into(),
-                redirect: Some("/content/cms".into()),
-                owner_id: "forge.module.cms".into(),
-                sort: 3,
-                ..Default::default()
-            },
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 1),
+            ),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
+            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
         ];
-        let apps = AppCatalog::build(&descriptors, &seeds).expect("catalog");
+        let apps = AppCatalog::build(&descriptors, &surfaces).expect("catalog");
         grant(&memory, "u1", "forge.app.mall", Some("default")).await;
         grant(&memory, "u1", "forge.app.cms", Some("default")).await;
         grant(&memory, "u1", "forge.app.platform", Some("default")).await;

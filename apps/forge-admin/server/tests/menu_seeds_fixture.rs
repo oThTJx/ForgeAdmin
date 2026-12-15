@@ -2,7 +2,7 @@
 
 use forge_admin_server::catalog;
 use forge_admin_server::wiring::menu_app_validate::{
-    validate_app_menu_roots, validate_hosted_menu_mounts,
+    validate_hosted_menu_mounts, validate_menu_app_domains, validate_menu_seed_ids,
 };
 use forge_admin_server::wiring::menu_seeds_fixture::active_menu_seed_fixture;
 use std::collections::BTreeSet;
@@ -33,25 +33,25 @@ fn host_aggregated_menu_seeds_have_unique_ids_and_icons() {
 }
 
 #[test]
-fn host_menu_seeds_use_app_roots_and_r8() {
+fn host_menu_seeds_are_flat_and_domain_valid() {
     let seeds = active_menu_seed_fixture();
     assert!(seeds.iter().all(|m| m.id != "business"));
+    assert!(seeds
+        .iter()
+        .all(|m| !m.id.starts_with("forge.app.")), "forge.app.* menu ids banned");
     let roots: BTreeSet<_> = seeds
         .iter()
         .filter(|m| m.parent_id.is_none())
         .map(|m| m.id.as_str())
         .collect();
-    for root in &roots {
-        assert!(root.starts_with("forge.app."), "non-app root: {root}");
-    }
-    assert!(roots.contains("forge.app.platform"));
+    assert!(roots.contains("dashboard"));
     #[cfg(feature = "module-mall")]
-    assert!(roots.contains("forge.app.mall"));
+    assert!(roots.contains("biz.mall"));
     #[cfg(feature = "module-cms")]
-    assert!(roots.contains("forge.app.cms"));
+    assert!(roots.contains("content.cms"));
     #[cfg(feature = "crm")]
     {
-        assert!(roots.contains("forge.app.crm"));
+        assert!(roots.contains("biz.crm.workbench") || roots.contains("biz.crm"));
         assert!(
             seeds.iter().any(|m| m.id == "biz.crm.workbench"),
             "CRM workbench seed missing"
@@ -63,8 +63,15 @@ fn host_menu_seeds_use_app_roots_and_r8() {
             .iter()
             .find(|m| m.id == "biz.distribution")
             .expect("distribution menu");
-        assert_eq!(dist.parent_id.as_deref(), Some("forge.app.mall"));
+        assert!(dist.parent_id.is_none());
     }
-    validate_app_menu_roots(&seeds).expect("app roots");
+    #[cfg(feature = "member")]
+    {
+        let member = seeds.iter().find(|m| m.id == "member").expect("member");
+        assert!(member.parent_id.is_none());
+        assert_eq!(member.sort, 22);
+    }
+    validate_menu_seed_ids(&seeds).expect("seed ids");
     validate_hosted_menu_mounts(&seeds, catalog::describe).expect("R8 mounts");
+    validate_menu_app_domains(&seeds, catalog::describe).expect("app domains");
 }

@@ -262,27 +262,23 @@ pub fn contributed_permission_codes() -> Vec<String> {
     permission_codes()
 }
 
+/// CRM application picker metadata (not a navigation menu).
+pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
+    forge_admin_runtime::ApplicationSurface {
+        title: "客户".into(),
+        title_i18n: i18n_map("客户", "CRM"),
+        icon: Some("ri:contacts-line".into()),
+        sort: 30,
+        home_path: "/biz/crm/workbench".into(),
+    }
+}
+
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     let owner = MODULE_ID;
     let mut menus = vec![
         MenuSeed {
-            id: "forge.app.crm".into(),
-            parent_id: None,
-            title: "客户".into(),
-            title_i18n: i18n_map("客户", "CRM"),
-            path: None,
-            component_key: None,
-            permission: None,
-            menu_type: "dir".into(),
-            redirect: Some("/biz/crm/workbench".into()),
-            sort: 30,
-            owner_id: owner.into(),
-            icon: Some("ri:contacts-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
             id: "biz.crm.workbench".into(),
-            parent_id: Some("forge.app.crm".into()),
+            parent_id: None,
             title: "工作台".into(),
             title_i18n: i18n_map("工作台", "Workbench"),
             path: Some("/biz/crm/workbench".into()),
@@ -296,7 +292,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "biz.crm".into(),
-            parent_id: Some("forge.app.crm".into()),
+            parent_id: None,
             title: "CRM".into(),
             title_i18n: i18n_map("客户关系", "CRM"),
             path: None,

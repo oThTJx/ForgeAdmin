@@ -104,7 +104,7 @@ impl DistributionModule {
         let owner = MODULE_ID;
         let mut menus = vec![MenuSeed {
             id: "biz.distribution".into(),
-            parent_id: Some("forge.app.mall".into()),
+            parent_id: None,
             title: "分销".into(),
             title_i18n: i18n_map("分销", "Distribution"),
             path: Some("/biz/distribution".into()),

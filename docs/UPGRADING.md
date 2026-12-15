@@ -53,13 +53,54 @@ columns. Recreate any pre-baseline database (there is no `ALTER` replay):
   `BYPASSRLS`; use a privileged role only for migrations, then a limited request
   role. The host logs a warning when the request role bypasses RLS.
 
+## 2026-12-15: flat application menus (no forge.app.* roots)
+
+Supersedes W1c application menu roots
+([spec](./superpowers/specs/2026-12-15-app-menu-flat-nav-design.md)).
+
+- MenusSeeder **v13** (`v13-flat-app-menus`) re-runs sync: deletes stale
+  `forge.app.*` seed rows and cleans those ids from role `menu_ids`.
+- Default Admin `run_seeds=true` picks this up on boot. If
+  `FORGE_RUN_SEEDS=false`, delete `forge.app.*` menu rows (and clean role
+  `menu_ids`) manually, or run seeds once.
+- **admin_edited orphans:** seeder sync skips rows with `admin_edited = true`,
+  so a previously customized `forge.app.*` root (or a child still parented under
+  one) can remain after v13. Inspect and reparent or delete before relying on
+  the flat tree:
+
+  ```sql
+  -- Find retired roots / children still hanging under them
+  SELECT id, parent_id, title, owner_id, admin_edited
+  FROM forge_menus
+  WHERE id LIKE 'forge.app.%'
+     OR parent_id LIKE 'forge.app.%';
+
+  -- Example: lift children to top-level, then drop the retired root
+  UPDATE forge_menus SET parent_id = NULL
+  WHERE parent_id = 'forge.app.mall';
+  DELETE FROM forge_menus WHERE id = 'forge.app.mall';
+  UPDATE forge_roles
+  SET menu_ids = COALESCE((
+    SELECT jsonb_agg(to_jsonb(elem))
+    FROM jsonb_array_elements_text(menu_ids) AS elem
+    WHERE elem <> 'forge.app.mall'
+  ), '[]'::jsonb);
+  ```
+
+  Menu create/update rejects `parent_id` under `forge.app.*`
+  (`menu.parent.app_key_retired`) and cross-application parents
+  (`menu.app.domain`).
+- Frontend menu cache namespace is `forge_menu_tree:v4` (stale v3 trees ignored).
+- Application picker title/icon/home come from `ApplicationSurface`, not menu
+  roots. Hosted menus (e.g. distribution) may be top-level directories scoped by
+  owner → host app_key.
+
 ## 2026-12-14: application menu roots (W1c)
 
-Admin menus now hang under `forge.app.*` roots (`platform` / `mall` / `cms` /
-`crm`). The legacy `business` directory is gone. Menu sync deletes seed rows
-whose ids leave the active seed set; if an old `business` row was
-`admin_edited`, delete it once in Menu management (or recreate the development
-database). Frontend menu cache namespace bumped to `forge_menu_tree:v3`.
+> **Superseded** by the 2026-12-15 flat application menus section above.
+
+Admin menus previously hung under `forge.app.*` roots. The legacy `business`
+directory remains retired. Older caches used `forge_menu_tree:v3`.
 
 ## 2026-12-15: ModuleKind Hosted + app-catalog wire
 

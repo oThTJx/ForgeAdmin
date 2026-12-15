@@ -1,89 +1,51 @@
-//! Application menu roots + ADR-030 R8 hosted-module mount checks (W1c).
+//! Flat-nav menu seed checks (ADR-030 R8 + app domain).
 
 use forge_admin_runtime::MenuSeed;
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+use forge_module_system::{app_key_for_module, app_key_for_owner, PLATFORM_APP_KEY};
 use std::collections::{HashMap, HashSet};
 
 const APP_KEY_PREFIX: &str = "forge.app.";
-const MODULE_PREFIX: &str = "forge.module.";
-const PLATFORM_MODULE: &str = "forge.module.system";
-const PLATFORM_APP_KEY: &str = "forge.app.platform";
 
-/// Derive `app_key` from a module id (`forge.module.mall` → `forge.app.mall`).
-/// Platform is fixed to `forge.app.platform` (not `forge.app.system`).
-pub fn app_key_for_module(module_id: &str) -> Option<String> {
-    if module_id == PLATFORM_MODULE {
-        return Some(PLATFORM_APP_KEY.into());
-    }
-    module_id
-        .strip_prefix(MODULE_PREFIX)
-        .filter(|name| !name.is_empty() && !name.contains('.'))
-        .map(|name| format!("{APP_KEY_PREFIX}{name}"))
-}
-
-fn is_app_root_id(id: &str) -> bool {
-    id.starts_with(APP_KEY_PREFIX)
-        && id.len() > APP_KEY_PREFIX.len()
-        && !id[APP_KEY_PREFIX.len()..].contains('.')
-}
-
-/// Every top-level seed must be an application root (`forge.app.*`).
-/// Legacy `business` and any other non-app root fail closed.
-pub fn validate_app_menu_roots(seeds: &[MenuSeed]) -> Result<(), String> {
+/// Reject retired `business` and any menu id in the `forge.app.*` key space.
+pub fn validate_menu_seed_ids(seeds: &[MenuSeed]) -> Result<(), String> {
     for seed in seeds {
-        if seed.parent_id.is_some() {
-            continue;
-        }
         if seed.id == "business" {
-            return Err("menu root `business` is retired; use forge.app.* roots".into());
+            return Err("menu id `business` is retired".into());
         }
-        if !is_app_root_id(&seed.id) {
+        if seed.id.starts_with(APP_KEY_PREFIX) {
             return Err(format!(
-                "menu root `{}` must be an application key (`forge.app.*`)",
+                "menu id `{}` must not use the application key prefix (`forge.app.*`)",
                 seed.id
-            ));
-        }
-        if seed.menu_type != "dir" {
-            return Err(format!(
-                "application root `{}` must be menu_type=dir (got {})",
-                seed.id, seed.menu_type
             ));
         }
     }
     Ok(())
 }
 
-fn walk_to_root<'a>(
-    by_id: &HashMap<&'a str, &'a MenuSeed>,
-    start: &'a str,
-) -> Result<&'a str, String> {
-    let mut cur = start;
-    let mut seen = HashSet::new();
-    loop {
-        if !seen.insert(cur) {
-            return Err(format!("menu parent cycle involving `{cur}`"));
-        }
-        let Some(seed) = by_id.get(cur) else {
-            return Err(format!("menu `{start}` parent chain missing `{cur}`"));
-        };
-        match seed.parent_id.as_deref() {
-            None => return Ok(seed.id.as_str()),
-            Some(parent) => cur = parent,
-        }
-    }
+fn allowed_host_app_keys(desc: &ModuleDescriptor) -> HashSet<String> {
+    desc.hosts
+        .iter()
+        .filter_map(|host| {
+            if host.as_str() == "forge.module.system" {
+                Some(PLATFORM_APP_KEY.to_string())
+            } else {
+                app_key_for_module(host.as_str())
+            }
+        })
+        .collect()
 }
 
-/// ADR-030 R8: every Hosted-owned seed must hang under a declared host app root.
+/// ADR-030 R8: Hosted owner's resolved app_key must be a declared host.
+/// Top-level Hosted menus are allowed.
 pub fn validate_hosted_menu_mounts<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
 {
-    let by_id: HashMap<&str, &MenuSeed> = seeds.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut hosted_allowed: HashMap<String, HashSet<String>> = HashMap::new();
 
     for seed in seeds {
         let Some(desc) = describe(&seed.owner_id) else {
-            // Host-owned seeds (`forge.host.*`) skip R8; unknown modules fail closed.
             if seed.owner_id.starts_with("forge.host.") {
                 continue;
             }
@@ -97,29 +59,69 @@ where
         }
         let allowed = hosted_allowed
             .entry(seed.owner_id.clone())
-            .or_insert_with(|| {
-                desc.hosts
-                    .iter()
-                    .filter_map(|host| app_key_for_module(host.as_str()))
-                    .collect()
-            });
+            .or_insert_with(|| allowed_host_app_keys(&desc));
         if allowed.is_empty() {
             return Err(format!(
                 "hosted module `{}` declares no resolvable host app_key (menu `{}`)",
                 seed.owner_id, seed.id
             ));
         }
-        let root = walk_to_root(&by_id, seed.id.as_str())?;
-        if seed.parent_id.is_none() {
+        let resolved = app_key_for_owner(&seed.owner_id, &mut describe)?;
+        let Some(app_key) = resolved else {
             return Err(format!(
-                "hosted menu `{}` (owner `{}`) must not be a root; mount under {:?}",
+                "hosted menu `{}` (owner `{}`) resolves to no application",
+                seed.id, seed.owner_id
+            ));
+        };
+        if !allowed.contains(&app_key) {
+            return Err(format!(
+                "hosted menu `{}` (owner `{}`) resolves to `{app_key}`; allowed host app keys: {:?}",
                 seed.id, seed.owner_id, allowed
             ));
         }
-        if !allowed.contains(root) {
+    }
+    Ok(())
+}
+
+fn seed_app_key<F>(seed: &MenuSeed, describe: &mut F) -> Result<Option<String>, String>
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    app_key_for_owner(&seed.owner_id, describe)
+}
+
+/// Every child seed must resolve to the same application as its parent.
+pub fn validate_menu_app_domains<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    let by_id: HashMap<&str, &MenuSeed> = seeds.iter().map(|s| (s.id.as_str(), s)).collect();
+    for seed in seeds {
+        let Some(parent_id) = seed.parent_id.as_deref() else {
+            continue;
+        };
+        let Some(parent) = by_id.get(parent_id) else {
             return Err(format!(
-                "hosted menu `{}` (owner `{}`) roots at `{root}`; allowed host app keys: {:?}",
-                seed.id, seed.owner_id, allowed
+                "menu `{}` parent `{parent_id}` is missing from the seed set",
+                seed.id
+            ));
+        };
+        let child_key = seed_app_key(seed, &mut describe)?.ok_or_else(|| {
+            format!(
+                "menu `{}` owner `{}` resolves to no application",
+                seed.id, seed.owner_id
+            )
+        })?;
+        let parent_key = seed_app_key(parent, &mut describe)?.ok_or_else(|| {
+            format!(
+                "menu `{}` parent `{}` owner `{}` resolves to no application",
+                seed.id, parent.id, parent.owner_id
+            )
+        })?;
+        if child_key != parent_key {
+            return Err(format!(
+                "menu `{}` app `{child_key}` disagrees with parent `{}` app `{parent_key}`",
+                seed.id, parent.id
             ));
         }
     }
@@ -146,36 +148,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn app_key_platform_and_apps() {
-        assert_eq!(
-            app_key_for_module("forge.module.system").as_deref(),
-            Some("forge.app.platform")
-        );
-        assert_eq!(
-            app_key_for_module("forge.module.mall").as_deref(),
-            Some("forge.app.mall")
-        );
-        assert!(app_key_for_module("forge.host.mcp").is_none());
-    }
-
-    #[test]
-    fn roots_must_be_forge_app() {
-        let ok = vec![seed("forge.app.mall", None, "forge.module.mall")];
-        assert!(validate_app_menu_roots(&ok).is_ok());
-        let bad = vec![seed("business", None, "forge.module.system")];
-        assert!(validate_app_menu_roots(&bad)
-            .unwrap_err()
-            .contains("business"));
-        let orphan = vec![seed("dashboard", None, "forge.module.system")];
-        assert!(validate_app_menu_roots(&orphan)
-            .unwrap_err()
-            .contains("forge.app.*"));
-    }
-
-    #[test]
-    fn hosted_must_mount_under_host_app() {
-        let describe = |id: &str| match id {
+    fn describe(id: &str) -> Option<ModuleDescriptor> {
+        match id {
             "forge.module.mall" => {
                 Some(ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App))
             }
@@ -187,33 +161,75 @@ mod tests {
             "forge.module.cms" => {
                 Some(ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App))
             }
+            "forge.module.system" => {
+                Some(ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform))
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn rejects_app_key_menu_ids_and_business() {
+        let bad = vec![seed("forge.app.mall", None, "forge.module.mall")];
+        assert!(validate_menu_seed_ids(&bad)
+            .unwrap_err()
+            .contains("forge.app."));
+        let nested = vec![seed("forge.app.mall.tools", None, "forge.module.mall")];
+        assert!(validate_menu_seed_ids(&nested)
+            .unwrap_err()
+            .contains("forge.app."));
+        let business = vec![seed("business", None, "forge.module.system")];
+        assert!(validate_menu_seed_ids(&business)
+            .unwrap_err()
+            .contains("business"));
+        let ok = vec![seed("dashboard", None, "forge.module.system")];
+        assert!(validate_menu_seed_ids(&ok).is_ok());
+    }
+
+    #[test]
+    fn hosted_top_level_ok_when_host_matches() {
+        let ok = vec![seed("biz.distribution", None, "forge.module.distribution")];
+        assert!(validate_hosted_menu_mounts(&ok, describe).is_ok());
+    }
+
+    #[test]
+    fn hosted_unresolvable_host_fails() {
+        let describe_broken = |id: &str| match id {
+            "forge.module.orphan" => Some(
+                ModuleDescriptor::new("forge.module.orphan")
+                    .module_kind(ModuleKind::Hosted)
+                    .hosted_by(["forge.module.missing"]),
+            ),
             _ => None,
         };
-        let ok = vec![
-            seed("forge.app.mall", None, "forge.module.mall"),
+        let bad = vec![seed("x", None, "forge.module.orphan")];
+        assert!(validate_hosted_menu_mounts(&bad, describe_broken).is_err());
+    }
+
+    #[test]
+    fn domain_rejects_cross_app_parent() {
+        let seeds = vec![
+            seed("content.cms", None, "forge.module.cms"),
             seed(
                 "biz.distribution",
-                Some("forge.app.mall"),
+                Some("content.cms"),
                 "forge.module.distribution",
             ),
         ];
-        assert!(validate_hosted_menu_mounts(&ok, describe).is_ok());
+        let err = validate_menu_app_domains(&seeds, describe).unwrap_err();
+        assert!(err.contains("disagrees"), "{err}");
+    }
 
-        let root_hosted = vec![seed("biz.distribution", None, "forge.module.distribution")];
-        assert!(validate_hosted_menu_mounts(&root_hosted, describe)
-            .unwrap_err()
-            .contains("must not be a root"));
-
-        let wrong_host = vec![
-            seed("forge.app.cms", None, "forge.module.cms"),
+    #[test]
+    fn domain_allows_same_app_nesting() {
+        let seeds = vec![
+            seed("biz.mall", None, "forge.module.mall"),
             seed(
                 "biz.distribution",
-                Some("forge.app.cms"),
+                Some("biz.mall"),
                 "forge.module.distribution",
             ),
         ];
-        assert!(validate_hosted_menu_mounts(&wrong_host, describe)
-            .unwrap_err()
-            .contains("allowed host"));
+        assert!(validate_menu_app_domains(&seeds, describe).is_ok());
     }
 }

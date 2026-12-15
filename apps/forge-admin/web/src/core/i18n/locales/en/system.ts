@@ -145,6 +145,11 @@ const system = {
       "menu.button.route_forbidden": "Buttons cannot carry route or display fields",
       "menu.parent.not_directory": "Parent must be a directory",
       "menu.parent.cycle": "Cannot nest under self or a descendant",
+      "menu.parent.not_found": "Parent menu was not found",
+      "menu.parent.app_key_retired":
+        "Cannot nest under a retired application root; pick a directory in the same app",
+      "menu.app.domain": "Parent must belong to the same application",
+      "menu.app.unresolved": "Could not resolve the application for this menu or its parent",
     },
   },
   depts: {

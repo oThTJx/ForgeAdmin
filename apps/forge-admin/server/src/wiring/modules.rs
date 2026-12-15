@@ -138,10 +138,12 @@ pub fn build_modules(
     // Admin host: Router / AdminResource / Migration / JobHandler must be present
     // (Empty batch is OK; Missing contribution fails closed).
     let menus = std::mem::take(&mut contributed.menus).seeds;
-    crate::wiring::menu_app_validate::validate_app_menu_roots(&menus)
-        .map_err(|e| format!("validate app menu roots: {e}"))?;
+    crate::wiring::menu_app_validate::validate_menu_seed_ids(&menus)
+        .map_err(|e| format!("validate menu seed ids: {e}"))?;
     crate::wiring::menu_app_validate::validate_hosted_menu_mounts(&menus, catalog::describe)
-        .map_err(|e| format!("validate plugin menu mounts: {e}"))?;
+        .map_err(|e| format!("validate hosted menu mounts: {e}"))?;
+    crate::wiring::menu_app_validate::validate_menu_app_domains(&menus, catalog::describe)
+        .map_err(|e| format!("validate menu app domains: {e}"))?;
     let permission_codes = std::mem::take(&mut contributed.permissions).codes;
     let public = std::mem::take(&mut contributed.public_routes);
     let providers = std::mem::take(&mut contributed.providers).providers;

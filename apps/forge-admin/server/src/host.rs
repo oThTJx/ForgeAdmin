@@ -986,8 +986,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .iter()
         .filter_map(|id| crate::catalog::describe(id.as_str()))
         .collect();
+    let surfaces = crate::wiring::app_surfaces::collected_application_surfaces();
     let app_catalog = Arc::new(
-        AppCatalog::build(&app_descriptors, &menus).map_err(|e| format!("app catalog: {e}"))?,
+        AppCatalog::build(&app_descriptors, &surfaces)
+            .map_err(|e| format!("app catalog: {e}"))?,
     );
     // Read-only catalog (ADR-030 §4): compiled registry descriptors + profile
     // enablement + menu seed titles. No second module table.

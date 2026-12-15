@@ -83,6 +83,7 @@ pub(crate) async fn menus_tree(
     let all = filter_menus_by_app(
         catalog.list_menus().await.map_err(WebError::Internal)?,
         &app_key,
+        app_catalog.as_ref(),
     );
     let tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
     Ok(Json(json!({ "data": tree, "app_key": app_key })))
@@ -150,6 +151,7 @@ pub(crate) async fn permission_tree(
 pub(crate) async fn save_menu(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(published): State<SharedPermissionCodes>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
@@ -163,6 +165,8 @@ pub(crate) async fn save_menu(
     let id = Uuid::new_v4().to_string();
     let menu = write.into_record(id, None, true);
     validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
+    validate_menu_app_domain(&menu, &all, app_catalog.as_ref())
+        .map_err(|e| WebError::BadRequest(e.code().into()))?;
     validate_menu_permission(&menu, published.as_slice())?;
     catalog
         .save_menu(menu.clone())
@@ -185,6 +189,7 @@ pub(crate) async fn save_menu_put(
     user: CurrentUser,
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
     State(published): State<SharedPermissionCodes>,
@@ -201,6 +206,8 @@ pub(crate) async fn save_menu_put(
     };
     let menu = write.into_record(id.clone(), existing.owner_id.clone(), true);
     validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
+    validate_menu_app_domain(&menu, &all, app_catalog.as_ref())
+        .map_err(|e| WebError::BadRequest(e.code().into()))?;
     validate_menu_permission(&menu, published.as_slice())?;
     // Permission codes hang off the node, and a `dir` never grants one: either
     // edit changes the derived set of every role carrying this node.

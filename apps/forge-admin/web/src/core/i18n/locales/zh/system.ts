@@ -144,6 +144,11 @@ const system = {
       "menu.button.route_forbidden": "按钮不应包含路由或显示字段",
       "menu.parent.not_directory": "父级必须是目录",
       "menu.parent.cycle": "不能挂到自身或后代下",
+      "menu.parent.not_found": "父级菜单不存在",
+      "menu.parent.app_key_retired":
+        "不能挂到已退役的应用根下，请选择同一应用内的目录",
+      "menu.app.domain": "父级必须属于同一应用",
+      "menu.app.unresolved": "无法解析该菜单或其父级所属应用",
     },
   },
   depts: {

@@ -60,7 +60,7 @@ Semantics:
 | Kind | Meaning |
 |------|---------|
 | Platform | Infrastructure and cross-cutting capability. Its Admin surfaces belong to the built-in platform application. Never depends on App or Hosted. |
-| App | Product subject. Independently enableable with its platform closure. Owns an application root menu, route scope and data. |
+| App | Product subject. Independently enableable with its platform closure. Owns application scope (menus via owner, routes, data) and an `ApplicationSurface` for picker metadata — not a navigation menu shell. |
 | Hosted | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a hosted-to-hosted chain must terminate at an enabled non-hosted module. |
 | Internal | Samples, tracers, process-role modules. Never in the application catalog and never grantable as an application; any profile may enable it explicitly (worker/health are process roles, case-analysis is an optional tracer). |
 
@@ -77,7 +77,7 @@ Rules, with the failure point in parentheses:
 | R5 | Platform must not depend on App or Hosted, in descriptors or Cargo edges. (static check) |
 | R6 | App to Platform and App to App required dependencies are allowed. Platform is never a required dependency target of App or Hosted. (descriptor check) |
 | R7 | Internal modules never appear in the application catalog and cannot be granted as applications; profile enablement is explicit. (catalog, app catalog; not a compose rejection) |
-| R8 | A Hosted menu must sit inside a host application's menu subtree. The merged menu tree is validated before the host serves it. (host assembly) |
+| R8 | A Hosted menu's resolved app_key (via owner → first resolvable host) must be one of its declared hosts. Top-level Hosted menus are allowed. Parent/child seeds must share the same resolved app_key. (host assembly) |
 
 Hosted activation order uses `optionally_depends_on(host)`: it orders activation
 without auto-enabling the host. Host absence is rejected by R2/R3, not silently
@@ -112,9 +112,13 @@ aggregate. No compatibility shim is kept.
   their module id (`forge.module.mall` to `forge.app.mall`); the built-in
   platform application is `forge.app.platform`. Keys are derived from the boot
   catalog; there is no application table.
-- Each application contributes a root menu whose id equals its `app_key`.
-  Platform module menus live under `forge.app.platform`. The legacy `business`
-  directory is retired.
+- Navigation menus are **not** application shells: menu ids must not use the
+  `forge.app.*` prefix. Each App (and platform via `forge.module.system`)
+  contributes an `ApplicationSurface` (title / icon / sort / `home_path`) for
+  the picker. Menu rows associate to an application through
+  `resolve_menu_app_key` (owner → app_key, with ancestor fallback for
+  admin-created rows that have no owner). `forge.host.*` owners map to the
+  platform application. The legacy `business` directory is retired.
 - Grants live in the system module as `forge_user_apps` with explicit `scope`
   (`deployment | tenant`) and nullable `tenant_id` (NULL iff deployment; never
   an empty-string sentinel), unique on `(scope, tenant_id, user_id, app_key)`.
@@ -133,18 +137,18 @@ aggregate. No compatibility shim is kept.
   resolve against the effective tenant with global rows as the fallback. This
   ADR does not restate the tenant model.
 - After login the client receives the granted applications and each
-  application's home path. If `ui.multi_app.enabled` is false, the session
-  binds the single business application grant; platform-only users bind the
-  platform application; more than one business grant fails login loudly. If it
-  is true, one grant binds directly and multiple grants show the picker. Zero
-  grants always reject login.
-- Each application root declares a home path (its `redirect` seed or first
-  visible leaf). Login, the picker and the switcher navigate there, never to
-  the platform-only `/dashboard` unless the platform application is bound.
-- Menu queries are filtered by the bound application. Admin route contributions
-  must carry their owning module; the host derives each route prefix's
-  application scope (App to itself, Hosted to its host App, Platform to the
-  platform application) and rejects requests whose bound application differs.
+  application's home path from `ApplicationSurface`. If `ui.multi_app.enabled`
+  is false, the session binds the single business application grant;
+  platform-only users bind the platform application; more than one business
+  grant fails login loudly. If it is true, one grant binds directly and
+  multiple grants show the picker. Zero grants always reject login.
+- Login, the picker and the switcher navigate to the surface `home_path`, never
+  to the platform-only `/dashboard` unless the platform application is bound.
+- Menu queries are filtered by the bound application via
+  `resolve_menu_app_key`. Admin route contributions must carry their owning
+  module; the host derives each route prefix's application scope (App to
+  itself, Hosted to its host App, Platform to the platform application) and
+  rejects requests whose bound application differs.
 - Permission codes stay global. The application is an outer gate, not a
   replacement for RBAC. Grant changes bump the existing permission version so
   stale sessions re-resolve.
