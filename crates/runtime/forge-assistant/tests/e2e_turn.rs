@@ -24,7 +24,7 @@ use serde_json::json;
 fn authority(tools: &[&str]) -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "u1".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["*".into()],
         allowed_tools: tools.iter().map(|t| (*t).to_string()).collect(),
@@ -199,7 +199,7 @@ async fn walking_skeleton_system_history_deltas_approval_resume() {
     let reqs = model.requests.lock().expect("poison").clone();
     assert_eq!(reqs[0].system.as_deref(), Some("SYSTEM_SKELETON"));
 
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let turn1_events = store
         .events_after("u1", &scope, &first.run_id, 0, 100)
         .await

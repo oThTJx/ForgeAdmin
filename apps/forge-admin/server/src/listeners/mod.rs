@@ -44,16 +44,12 @@ impl EventHandler for JobEnqueueRequestedHandler {
 
 struct CommerceOrderJobHandler {
     jobs: Arc<dyn JobQueue>,
-    enabled: bool,
     job: &'static str,
 }
 
 impl EventHandler for CommerceOrderJobHandler {
     fn handle<'a>(&'a self, event: &'a EventEnvelope) -> forge_events::EventFuture<'a, ()> {
         Box::pin(async move {
-            if !self.enabled {
-                return Ok(());
-            }
             let request = JobEnqueueRequest {
                 tenant: event.tenant.clone(),
                 name: self.job.to_string(),
@@ -87,21 +83,19 @@ pub fn register_default(
         Arc::new(JobEnqueueRequestedHandler { jobs: jobs.clone() }),
     );
     #[cfg(feature = "module-distribution")]
-    {
+    if commerce_jobs_enabled {
         dispatcher.subscribe(
-            "commerce.order.settled",
+            forge_module_mall_api::EVENT_ORDER_SETTLED_V1,
             Arc::new(CommerceOrderJobHandler {
                 jobs: jobs.clone(),
-                enabled: commerce_jobs_enabled,
-                job: "distribution.accrue_order",
+                job: forge_module_distribution::JOB_ACCRUE_ORDER,
             }),
         );
         dispatcher.subscribe(
-            "commerce.order.refunded",
+            forge_module_mall_api::EVENT_ORDER_REFUNDED_V1,
             Arc::new(CommerceOrderJobHandler {
                 jobs: jobs.clone(),
-                enabled: commerce_jobs_enabled,
-                job: "distribution.reverse_order",
+                job: forge_module_distribution::JOB_REVERSE_ORDER,
             }),
         );
     }
@@ -165,7 +159,7 @@ mod tests {
             json!({
                 "attempt_id": "pay_1",
                 "tenant_id": "acme",
-                "source": "orders",
+                "source": "mall",
                 "payable_id": "o1"
             }),
         );

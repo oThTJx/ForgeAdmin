@@ -4,17 +4,30 @@ use forge_jobs::{Claim, ClaimedJob, JobDefinition, JobEnvelope};
 use serde_json::json;
 
 #[test]
-fn deliveries_defaults_to_zero_when_deserializing_old_json() {
+fn deliveries_defaults_to_zero_when_tenant_present() {
     let envelope: JobEnvelope = serde_json::from_value(json!({
+        "id": "job-1",
+        "name": "demo.echo",
+        "payload": {},
+        "attempt": 1,
+        "tenant": "global"
+    }))
+    .expect("envelope");
+
+    assert_eq!(envelope.deliveries, 0);
+    assert_eq!(envelope.schedule_id, None);
+}
+
+#[test]
+fn envelope_without_tenant_fails_closed() {
+    let err = serde_json::from_value::<JobEnvelope>(json!({
         "id": "job-1",
         "name": "demo.echo",
         "payload": {},
         "attempt": 1
     }))
-    .expect("old envelope");
-
-    assert_eq!(envelope.deliveries, 0);
-    assert_eq!(envelope.schedule_id, None);
+    .expect_err("missing tenant");
+    assert!(err.to_string().contains("tenant"), "{err}");
 }
 
 #[test]

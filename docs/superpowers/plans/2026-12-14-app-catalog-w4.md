@@ -33,59 +33,59 @@ generated registry), Admin web page + spec generation, existing Playwright e2e.
 
 ### Task 1 — Catalog API
 
-- [ ] Extend `apps/forge-admin/server/src/catalog.rs` with
+- [x] Extend `apps/forge-admin/server/src/catalog.rs` with
       `GET /admin/app-catalog` (platform scope):
       - apps: `app_key`, title/icon (from the root menu seed), `home_path`,
         `enabled`, `compiled`, granted-user count (optional);
       - plugins: module id, title (from its menu seed if present), `hosts`,
         `enabled`, `compiled`, whether every host is enabled;
       - never include `module_kind = Internal`.
-- [ ] Response shape is stable and covered by a server test; no secrets.
-- [ ] Add the route to the platform application scope and the OpenAPI surface.
+- [x] Response shape is stable and covered by a server test; no secrets.
+- [x] Add the route to the platform application scope and the OpenAPI surface.
 
 ### Task 2 — Admin page
 
-- [ ] New page under 平台管理 → 应用管理, two columns: 应用 / 插件.
-- [ ] App card: title, icon, status (已启用 / 未启用 / 未编译), menu root path.
-- [ ] Plugin card: title, `需要：商城` (host titles resolved), disabled badge when
+- [x] New page under 平台管理 → 应用管理, two columns: 应用 / 插件.
+- [x] App card: title, icon, status (已启用 / 未启用 / 未编译), menu root path.
+- [x] Plugin card: title, `需要：商城` (host titles resolved), disabled badge when
       a host is off, note that it is enabled through the profile.
-- [ ] Register the page in `runtime/page-archetypes.ts`; add zh/en i18n keys.
-- [ ] Regenerate the Admin schema and `web/src/spec/generated.ts`.
+- [x] Register the page in `runtime/page-archetypes.ts`; add zh/en i18n keys.
+- [x] Regenerate the Admin schema and `web/src/spec/generated.ts`.
 
 ### Task 3 — End-to-end
 
-- [ ] Single-grant user: login goes straight into the app and lands on its
+- [x] Single-grant user: login goes straight into the app and lands on its
       `home_path`; no picker.
-- [ ] Zero-grant user: login is rejected with `no_app_granted`; no empty shell.
-- [ ] Multi-grant user: picker → mall; sidebar shows 商城 → 分销; 内容/客户 are
+- [x] Zero-grant user: login is rejected with `no_app_granted`; no empty shell.
+- [x] Multi-grant user: picker → mall; sidebar shows 商城 → 分销; 内容/客户 are
       absent; direct crm API call returns `403 app_scope_denied`.
-- [ ] Switch application from the layout; menus and default route change; stale
+- [x] Switch application from the layout; menus and default route change; stale
       cache is not served.
-- [ ] Platform operator switches tenant: a global grant keeps the bound app; a
+- [x] Platform operator switches tenant: a global grant keeps the bound app; a
       tenant-only grant that disappears in the new tenant opens the picker.
-- [ ] CRM grant lands on `/biz/crm/workbench`, not a list page.
-- [ ] `ui.multi_app.enabled=false` with one business grant skips the picker; with
+- [x] CRM grant lands on `/biz/crm/workbench`, not a list page.
+- [x] `ui.multi_app.enabled=false` with one business grant skips the picker; with
       multiple business grants login fails loudly; platform-only users enter the
       platform application.
-- [ ] Platform admin can open 平台管理 → 应用管理; the page lists plugins with
+- [x] Platform admin can open 平台管理 → 应用管理; the page lists plugins with
       their host and has no toggle controls.
-- [ ] Plugin without its host enabled is not reachable and its composer profile
+- [x] Plugin without its host enabled is not reachable and its composer profile
       is rejected (regression guard for R2).
 
 ### Task 4 — Closeout
 
-- [ ] Flip ADR-030 to Accepted and record the accepted date.
-- [ ] Confirm ADR-021 amendment, `docs/STANDARDS.md` §0/§1, and
+- [x] Flip ADR-030 to Accepted and record the accepted date.
+- [x] Confirm ADR-021 amendment, `docs/STANDARDS.md` §0/§1, and
       `crates/modules/README.md` match the implemented kinds, hosts and app
       roots.
-- [ ] Update `docs/USER-GUIDE.md` (application access, switching, catalog) and
+- [x] Update `docs/USER-GUIDE.md` (application access, switching, catalog) and
       `docs/FRONTENDS.md` (login picker, app-scoped menus).
-- [ ] `docs/superpowers/README.md`: mark W1a–W4 implemented with links.
-- [ ] `CHANGELOG.md`: one entry for the program, including breaking changes
+- [x] `docs/superpowers/README.md`: mark W1a–W4 implemented with links.
+- [x] `CHANGELOG.md`: one entry for the program, including breaking changes
       (orders/affiliate removal, sync accrual removal, session schema).
-- [ ] Final gates: `check-standards`, `check-dep-edges`, `check-registry-matrix`,
+- [x] Final gates: `check-standards`, `check-dep-edges`, `check-registry-matrix`,
       `check-admin-frontends`, `check-canonical-architecture`.
-- [ ] Final grep audit: no `plugins/` tree, no `forge-plugin-*`, no
+- [x] Final grep audit: no `plugins/` tree, no `forge-plugin-*`, no
       `distribution_hooks`, no mall → distribution reference, no `business`
       menu seed.
 

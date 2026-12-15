@@ -315,19 +315,8 @@ pub async fn assemble(
         cms,
         ..HostServices::default()
     };
-    // Seed one DistributionService instance for the distribution factory.
     #[cfg(feature = "module-distribution")]
     {
-        use forge_module_distribution::api::{
-            DistributionHooks, DistributionService, SharedDistributionService,
-        };
-        use forge_module_distribution::{DefaultCommissionHook, MemoryDistributionService};
-        let mem = Arc::new(MemoryDistributionService::new());
-        mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
-        host.distribution_shared = Some(SharedDistributionService(
-            Arc::clone(&mem) as Arc<dyn DistributionService>
-        ));
-        host.distribution_memory = Some(mem);
         host.distribution_network = distribution_network;
     }
     build_modules(resolved, &host)

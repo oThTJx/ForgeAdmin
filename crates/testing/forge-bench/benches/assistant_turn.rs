@@ -56,7 +56,7 @@ impl StreamingModelGateway for ScriptedModel {
 fn authority() -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "bench".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["*".into()],
         allowed_tools: vec![],

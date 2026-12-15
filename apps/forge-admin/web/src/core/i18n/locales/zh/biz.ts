@@ -376,23 +376,6 @@ const biz = {
       created_at_unix_ms: "创建时间",
     },
   },
-  affiliate: {
-    title: "分销联盟结算",
-    id: "ID",
-    orderId: "订单",
-    totalCents: "金额（分）",
-    commissionBps: "佣金（bps）",
-    ruleCode: "规则代码",
-    createdAt: "创建时间",
-    settlement: {
-      title: "分销联盟结算",
-      order_id: "订单号",
-      rule_code: "规则代码",
-      commission_bps: "佣金比例（bps）",
-      total_cents: "结算金额（分）",
-      created_at: "创建时间",
-    },
-  },
   crm: {
     tenant_id: "租户",
     customers: "客户",

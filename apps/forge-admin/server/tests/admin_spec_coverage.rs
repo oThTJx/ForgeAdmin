@@ -40,7 +40,6 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
     }
     #[cfg(feature = "module-distribution")]
     {
-        ids.insert("distribution.plan");
     }
     #[cfg(feature = "module-mall")]
     {
@@ -280,10 +279,6 @@ fn business_crud_openapi_is_spec_driven() {
     #[cfg(feature = "crm")]
     {
         business.extend(forge_module_crm::resource_definitions());
-    }
-    #[cfg(feature = "module-distribution")]
-    {
-        business.push(forge_module_distribution::DistributionModule::resource_definition());
     }
     #[cfg(feature = "module-mall")]
     {

@@ -148,10 +148,8 @@ aggregate. No compatibility shim is kept.
 
 ### 5. Settings surface
 
-`system` currently owns `forge_params`, its `ConfigStore` cache/revision and
-`/admin/params`. Keep one settings surface and one cache. Deliver
-`forge-module-settings` in MT2 (Platform, base bundle, always linked) and move
-the whole surface there in the schema cutover:
+`forge-module-settings` (Platform, base bundle) owns the only settings surface
+and cache (MT2 cutover). `system` no longer owns params:
 
 - one table `forge_settings` with `scope` (`deployment|tenant`), nullable
   `tenant_id` (NULL iff deployment), value jsonb, and CHECK/unique as in

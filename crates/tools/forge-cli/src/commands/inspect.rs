@@ -194,7 +194,7 @@ pub fn workspace_catalog_json() -> CliResult<String> {
         ModuleId::new("forge.module.task"),
         ModuleId::new("forge.module.storage"),
         ModuleId::new("forge.module.messaging"),
-        ModuleId::new("forge.module.orders"),
+        ModuleId::new("forge.module.sample"),
         ModuleId::new("forge.module.crm"),
         ModuleId::new(DISTRIBUTION_ID),
         ModuleId::new("forge.runtime.analytics"),

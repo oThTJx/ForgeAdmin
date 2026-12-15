@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     claim_expires_at TIMESTAMPTZ,
     CONSTRAINT forge_outbox_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
@@ -45,12 +45,10 @@ CREATE INDEX IF NOT EXISTS forge_outbox_tenant_idx
 
 /// Outbox `(tenant_scope, tenant_id)` columns for a tenant boundary.
 ///
-/// `Tenant(..)` stores a real non-empty id; `Global` / `SingleTenant` store
-/// `NULL` so the CHECK constraint can reject empty-string sentinels.
+/// `Tenant(..)` stores a real non-empty id; `Global` stores `NULL`.
 fn tenant_columns(scope: &TenantScope) -> (&'static str, Option<String>) {
     match scope {
         TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
-        TenantScope::SingleTenant => ("single_tenant", None),
         TenantScope::Global => ("global", None),
     }
 }
@@ -61,7 +59,6 @@ fn tenant_from_columns(scope: &str, tenant_id: Option<String>) -> DataResult<Ten
         ("tenant", Some(id)) => TenantScope::from_raw(Some(id.as_str()))
             .map_err(|e| DataError::Message(format!("invalid forge_outbox tenant_id: {e}"))),
         ("global", None) => Ok(TenantScope::Global),
-        ("single_tenant", None) => Ok(TenantScope::SingleTenant),
         (scope, tenant_id) => Err(DataError::Message(format!(
             "invalid forge_outbox tenant scope {scope} (tenant_id present: {})",
             tenant_id.is_some()
@@ -97,30 +94,7 @@ impl PgOutboxStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         event: &EventEnvelope,
     ) -> DataResult<()> {
-        let trace = serde_json::to_value(&event.trace_context)
-            .map_err(|e| DataError::Message(e.to_string()))?;
-        let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
-        sqlx::query(
-            "INSERT INTO forge_outbox
-                (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
-                 actor, trace_context, payload, attempt, status)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
-             ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(&event.id)
-        .bind(&event.name)
-        .bind(event.version as i32)
-        .bind(event.occurred_at_ms as i64)
-        .bind(tenant_scope)
-        .bind(tenant_id)
-        .bind(&event.actor)
-        .bind(trace)
-        .bind(&event.payload)
-        .bind(event.attempt as i32)
-        .execute(&mut **tx)
-        .await
-        .map_err(map_err)?;
-        Ok(())
+        append_event_sqlx(tx, event).await
     }
 
     /// Claim pending or expired-claim rows with `FOR UPDATE SKIP LOCKED`.
@@ -238,6 +212,40 @@ impl PgOutboxStore {
         .map_err(map_err)?;
         Ok(())
     }
+}
+
+/// Append an outbox row inside a raw sqlx Postgres connection / transaction.
+///
+/// Single SQL path for mall, payment, and host outbox writers. Always stamps
+/// `tenant_scope` / `tenant_id` (ADR-031). Idempotent via `ON CONFLICT DO NOTHING`.
+pub async fn append_event_sqlx(
+    conn: &mut sqlx::PgConnection,
+    event: &EventEnvelope,
+) -> DataResult<()> {
+    let trace = serde_json::to_value(&event.trace_context)
+        .map_err(|e| DataError::Message(e.to_string()))?;
+    let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
+    sqlx::query(
+        "INSERT INTO forge_outbox
+            (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
+             actor, trace_context, payload, attempt, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&event.id)
+    .bind(&event.name)
+    .bind(event.version as i32)
+    .bind(event.occurred_at_ms as i64)
+    .bind(tenant_scope)
+    .bind(tenant_id)
+    .bind(&event.actor)
+    .bind(trace)
+    .bind(&event.payload)
+    .bind(event.attempt as i32)
+    .execute(&mut *conn)
+    .await
+    .map_err(map_err)?;
+    Ok(())
 }
 
 /// Append an outbox row through a generic [`Transaction`] (same UoW as business writes).

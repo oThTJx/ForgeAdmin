@@ -129,7 +129,7 @@ impl ToolHandler for EchoHandler {
 fn authority() -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "u1".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["*".into()],
         allowed_tools: vec!["docs.search".into()],
@@ -322,12 +322,12 @@ async fn duplicate_terminal_is_counted_separately() {
 
     // Replaying terminal commit should count as duplicate, not another terminal.
     let mut thread = store
-        .load_thread("u1", "single-tenant", Audience::Operator, "c-dup")
+        .load_thread("u1", "tenant:default", Audience::Operator, "c-dup")
         .await
         .unwrap()
         .unwrap();
     let (_v, state) = store
-        .load_run_state("u1", "single-tenant", &accept.run_id)
+        .load_run_state("u1", "tenant:default", &accept.run_id)
         .await
         .unwrap()
         .unwrap();

@@ -18,10 +18,7 @@ pub struct JobEnvelope {
     pub id: String,
     /// Tenant boundary of this job (ADR-031 §7). Business modules must pass
     /// `Tenant`; only platform jobs may use `Global`. Never read from payload.
-    ///
-    /// Rows persisted before the tenant dimension deserialize as the retained
-    /// legacy [`TenantScope::SingleTenant`] scope instead of failing a reload.
-    #[serde(default = "legacy_tenant_scope")]
+    /// Missing on deserialize fails closed (no legacy default).
     pub tenant: TenantScope,
     pub name: String,
     pub payload: Value,
@@ -46,12 +43,6 @@ pub struct JobEnvelope {
     /// W3C trace context captured at enqueue time.
     #[serde(default)]
     pub trace_context: Option<TraceContext>,
-}
-
-/// Scope for rows persisted before jobs carried a tenant dimension. The retained
-/// `SingleTenant` variant exists for exactly this stored-data compatibility.
-pub(crate) fn legacy_tenant_scope() -> TenantScope {
-    TenantScope::SingleTenant
 }
 
 impl JobEnvelope {

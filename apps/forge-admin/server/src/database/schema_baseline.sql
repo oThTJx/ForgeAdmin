@@ -193,7 +193,7 @@ CREATE TABLE public.forge_jobs (
     trace_context jsonb,
     CONSTRAINT forge_jobs_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = ANY (ARRAY['global'::text, 'single_tenant'::text]) AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
     )
 );
 
@@ -212,7 +212,7 @@ CREATE TABLE public.forge_jobs_dead (
     enqueued_at timestamp with time zone,
     CONSTRAINT forge_jobs_dead_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = ANY (ARRAY['global'::text, 'single_tenant'::text]) AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
     )
 );
 
@@ -306,7 +306,7 @@ CREATE TABLE public.forge_outbox (
     claim_expires_at timestamp with time zone,
     CONSTRAINT forge_outbox_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = ANY (ARRAY['global'::text, 'single_tenant'::text]) AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
     )
 );
 

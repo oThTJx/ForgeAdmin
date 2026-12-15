@@ -77,7 +77,7 @@ impl ToolHandler for CountingHandler {
 fn authority() -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "u1".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["*".into()],
         allowed_tools: vec!["orders.refund".into()],
@@ -216,7 +216,7 @@ async fn recovery_resumes_after_owner_drop() {
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     let events = store
-        .events_after("u1", "single-tenant", &accept.run_id, 0, 200)
+        .events_after("u1", "tenant:default", &accept.run_id, 0, 200)
         .await
         .expect("events");
     let terminals: Vec<_> = events
@@ -241,7 +241,7 @@ async fn recovery_resumes_after_owner_drop() {
     ));
 
     let messages = store
-        .load_messages("u1", "single-tenant", "c-recovery", 0, 100)
+        .load_messages("u1", "tenant:default", "c-recovery", 0, 100)
         .await
         .expect("messages");
     let assistant_msgs: Vec<_> = messages

@@ -59,7 +59,7 @@ fn catalog(hits: Arc<AtomicUsize>) -> forge_compose::CapabilityCatalog {
         .build()
         .expect("descriptor");
     let binding = CapabilityBinding::new(descriptor, Arc::new(CountingInvoker { hits }));
-    let module = ModuleId::new("forge.module.orders");
+    let module = ModuleId::new("forge.module.sample");
     build_capability_catalog(
         std::slice::from_ref(&module),
         [CapabilityObservation {
@@ -77,7 +77,7 @@ fn context(permissions: &[&str]) -> ToolExecutionContext {
         .insert("assistant.permissions", json!(permissions).to_string());
     ToolExecutionContext {
         identity,
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         actor: ActorKind::Agent,
         run_id: "r1".into(),
         tool_call_key: ToolCallKey::new(0, "orders.read"),

@@ -63,7 +63,7 @@ fn catalog(last: Arc<Mutex<Option<CapabilityInvokeContext>>>) -> forge_compose::
         .build()
         .expect("descriptor");
     let binding = CapabilityBinding::new(descriptor, Arc::new(CapturingInvoker { last }));
-    let module = ModuleId::new("forge.module.orders");
+    let module = ModuleId::new("forge.module.sample");
     build_capability_catalog(
         std::slice::from_ref(&module),
         [CapabilityObservation {
@@ -152,8 +152,8 @@ async fn capability_invoker_receives_trusted_tenant_not_model_arg() {
 
 #[test]
 fn resume_authority_fails_closed_on_drift() {
-    let stored = AssistantRunMetadata::from_authority(&authority(TenantScope::SingleTenant), "c1");
-    let mut current = authority(TenantScope::SingleTenant);
+    let stored = AssistantRunMetadata::from_authority(&authority(TenantScope::default_tenant()), "c1");
+    let mut current = authority(TenantScope::default_tenant());
     current.actor_user_id = "other".into();
     let profile = forge_assistant::AssistantProfile {
         id: "operator".into(),
@@ -180,7 +180,7 @@ fn resume_authority_fails_closed_on_drift() {
         Err(ResumeAuthorityError::TenantMismatch)
     ));
 
-    let mut current = authority(TenantScope::SingleTenant);
+    let mut current = authority(TenantScope::default_tenant());
     current.permission_version = 99;
     assert!(matches!(
         assert_resume_authority(&stored, &current, &profile),
@@ -190,7 +190,7 @@ fn resume_authority_fails_closed_on_drift() {
     let mut customer_profile = profile.clone();
     customer_profile.id = "customer".into();
     customer_profile.audience = Audience::Customer;
-    let mut current = authority(TenantScope::SingleTenant);
+    let mut current = authority(TenantScope::default_tenant());
     current.profile_id = "customer".into();
     current.audience = Audience::Customer;
     assert!(matches!(
@@ -201,7 +201,7 @@ fn resume_authority_fails_closed_on_drift() {
 
 #[test]
 fn tool_authorization_checks_allowlist_permission_and_version() {
-    let auth = authority(TenantScope::SingleTenant);
+    let auth = authority(TenantScope::default_tenant());
     let frozen = forge_agent::ToolOrigin::Capability {
         id: "orders.read".into(),
         version: "1.0.0".parse().unwrap(),

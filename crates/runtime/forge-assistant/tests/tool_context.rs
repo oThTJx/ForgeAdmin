@@ -94,7 +94,7 @@ fn profile() -> forge_assistant::AssistantProfile {
 fn authority() -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "u1".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["fixture.read".into()],
         allowed_tools: vec!["fixture.read".into()],

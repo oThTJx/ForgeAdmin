@@ -1,4 +1,4 @@
-//! System catalog routes: roles, menus, departments, dictionaries, parameters.
+//! System catalog routes: roles, menus, departments, and dictionaries.
 
 use super::{
     page_records, require_any_perm, require_perm, SharedCatalog, SharedInvalidation,
@@ -116,23 +116,6 @@ pub(super) struct ReorderMenus {
 /// Off mode has no tenants to compare, so only existence is enforced there.
 
 /// Keep the denormalized `dept_scope` attr in sync after tree changes.
-
-//    dicts
-
-
-
-
-
-
-//    params
-
-
-
-//    PUT wrappers (path id overrides body id)
-
-
-
-
 
 #[cfg(test)]
 mod role_route_tests {

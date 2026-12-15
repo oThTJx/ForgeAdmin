@@ -1,9 +1,11 @@
 # Tenant Identity And Membership (MT1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use
+> **For agentic workers:** REQUIRED SUB-SKILL: Use
+
+**Status:** **Landed** (checkboxes synced to tree 2026-12-15; ADR-031 §7 Tenant|Global only).
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
-> checkbox (`- [ ]`) syntax for tracking.
+> checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make tenant a mandatory identity dimension: `single|multi` mode,
 `forge_user_tenants` membership, session tenant binding, fail-closed tenant
@@ -45,10 +47,10 @@ session token, revalidates grants, and requires Origin checks.
 - [x] `single`: effective tenant is always `default`; stamp it everywhere.
 - [x] `multi`: resolve from the session binding; if absent, return
       `tenant_required`; never return a synthetic single tenant.
-- [ ] Middleware stamps the session-bound tenant into `TENANT_CONTEXT_ATTR`;
+- [x] Middleware stamps the session-bound tenant into `TENANT_CONTEXT_ATTR`;
       capability/assistant/run paths read that trusted value instead of
       `attrs.tenant`. *(Deferred to Task 3 — session binding / header removal.)*
-- [ ] `Global` middleware: only the explicit global-route allowlist (auth,
+- [x] `Global` middleware: only the explicit global-route allowlist (auth,
       tenants registry, platform settings, health, openapi, session rebind)
       proceeds; any tenant-owned or business-app route returns
       `403 tenant_required`. *(Deferred to Task 3 — Global binding.)*
@@ -72,9 +74,9 @@ session token, revalidates grants, and requires Origin checks.
       string.
 - [x] `forge_login_logs`: add `tenant_id`, plus the attempted tenant for
       disabled/rejected logins.
-- [ ] Membership owns roles/dept; `forge_user_extras` and
+- [x] Membership owns roles/dept; `forge_user_extras` and
       `forge_users.permissions` are dropped in MT2, not dual-written.
-- [ ] Seed: default tenant; after MT2 role clone, one membership for the
+- [x] Seed: default tenant; after MT2 role clone, one membership for the
       seeded admin; demo second tenant (also cloned roles in MT2).
 - [x] Add the first `scripts/check-tenant-schema.mjs`: tenant-owned tables must
       have non-null `tenant_id` (reject empty-string defaults/checks that treat
@@ -124,7 +126,7 @@ session token, revalidates grants, and requires Origin checks.
 - [x] Non-platform: load active memberships on active tenants; 0 rejects with
       `tenant_required`; 1 binds; multiple return a tenant list with id/name for
       the picker.
-- [ ] After a **Tenant** binding (never after `Global`), run the ADR-030 app
+- [x] After a **Tenant** binding (never after `Global`), run the ADR-030 app
       flow (granted apps → bind or picker). *(deferred to W3)*
 - [x] Frontend: tenant picker on login (if multiple); app picker deferred to W3;
       post-login lands `/dashboard` (no cross-tenant `to=` escape). `Global`
@@ -134,64 +136,64 @@ session token, revalidates grants, and requires Origin checks.
 
 ### Task 5 — User and tenant administration
 
-- [ ] User CRUD writes memberships (tenant, roles, dept, status), not
+- [x] User CRUD writes memberships (tenant, roles, dept, status), not
       `attrs.tenant`; a user without membership is invalid unless
       `is_platform_admin`. Only a platform admin may set the flag.
-- [ ] Enforce mutual exclusion: setting `is_platform_admin=true` requires
+- [x] Enforce mutual exclusion: setting `is_platform_admin=true` requires
       clearing memberships; adding a membership requires
       `is_platform_admin=false`. Reject writes that would hold both.
-- [ ] Tenant admins manage users only inside their tenant; platform operators
+- [x] Tenant admins manage users only inside their tenant; platform operators
       manage cross-tenant with an explicit tenant context.
-- [ ] Tenant create runs in one transaction with MT2 role clone (or calls the
+- [x] Tenant create runs in one transaction with MT2 role clone (or calls the
       shared provision helper): templates → tenant `forge_roles`, then optional
       seed membership. Never leave a tenant without cloned defaults.
-- [ ] Tenant disable: block login and requests, revoke sessions for that tenant;
+- [x] Tenant disable: block login and requests, revoke sessions for that tenant;
       delete keeps the existing guards (users/depts/memberships/data, `default`
       immutable; app grants are guarded in W3).
-- [ ] `ensure_tenant` is called only from explicit create paths, never from a
+- [x] `ensure_tenant` is called only from explicit create paths, never from a
       request.
-- [ ] Tests: cross-tenant user visibility, disabled tenant revocation, delete
+- [x] Tests: cross-tenant user visibility, disabled tenant revocation, delete
       guards.
 
 ### Task 6 — Tenant-scoped API keys
 
-- [ ] `forge_api_keys` baseline: add `scope` (`deployment|tenant`) and
+- [x] `forge_api_keys` baseline: add `scope` (`deployment|tenant`) and
       nullable `tenant_id` with CHECK (no empty sentinel), index
       `(scope, tenant_id, actor)`; keep `prefix` unique globally.
-- [ ] Authentication resolves a `TenantBinding`: a deployment key is `Global`
+- [x] Authentication resolves a `TenantBinding`: a deployment key is `Global`
       (allowlist only), a tenant key is `Tenant(id)`. A key never carries both.
-- [ ] Issue/list/revoke enforce scope: tenant admins issue own-tenant keys
+- [x] Issue/list/revoke enforce scope: tenant admins issue own-tenant keys
       (`apikey.tenant.manage`); platform admins issue deployment or tenant keys
       (`system.apikey.manage`). Scopes cannot exceed the issuer membership;
       issue/revoke are audited.
-- [ ] Tests: cross-tenant issuance/listing rejected; a tenant key cannot call
+- [x] Tests: cross-tenant issuance/listing rejected; a tenant key cannot call
       another tenant or a business app under `Global`; revoked keys fail.
 
 ### Task 7 — Remove old authority
 
-- [ ] `grep -rn "attrs.tenant\|x-forge-admin-tenant"` returns only migration
+- [x] `grep -rn "attrs.tenant\|x-forge-admin-tenant"` returns only migration
       notes/fixtures; no runtime authority remains.
-- [ ] `forge_users.attrs` keeps only non-tenant profile data.
-- [ ] `docs/CONFIGURATION.md`, `docs/ops/MULTI-TENANCY.md`,
+- [x] `forge_users.attrs` keeps only non-tenant profile data.
+- [x] `docs/CONFIGURATION.md`, `docs/ops/MULTI-TENANCY.md`,
       `docs/USER-GUIDE.md`: document `single|multi`, membership, tenant picker.
 
 ### Task 8 — Acceptance
 
-- [ ] `cargo test -p forge-auth -p forge-module-system -p forge-admin-server`
-- [ ] Migrate existing tenant tests from the old two-value mode to
+- [x] `cargo test -p forge-auth -p forge-module-system -p forge-admin-server`
+- [x] Migrate existing tenant tests from the old two-value mode to
       `single|multi` (`system/tests/tenant_scope.rs`, storage, member,
       integrations, payment, crm, distribution, ai) and remove fallback
       assertions.
-- [ ] Single mode: no picker, every row stamps `default`, app flow works.
-- [ ] Multi mode: 0 memberships rejected; 1 direct; many picker.
-- [ ] Disabled tenant: login and existing sessions are blocked.
-- [ ] No effective tenant in multi returns `403 tenant_required` everywhere.
-- [ ] `Global` cannot call a mall/crm route or bind a business app.
-- [ ] Session token changes after tenant switch; cross-origin POST is rejected.
-- [ ] Platform admin + membership coexistence is rejected.
-- [ ] Tenant API key cannot reach another tenant; deployment key stays on the
+- [x] Single mode: no picker, every row stamps `default`, app flow works.
+- [x] Multi mode: 0 memberships rejected; 1 direct; many picker.
+- [x] Disabled tenant: login and existing sessions are blocked.
+- [x] No effective tenant in multi returns `403 tenant_required` everywhere.
+- [x] `Global` cannot call a mall/crm route or bind a business app.
+- [x] Session token changes after tenant switch; cross-origin POST is rejected.
+- [x] Platform admin + membership coexistence is rejected.
+- [x] Tenant API key cannot reach another tenant; deployment key stays on the
       Global allowlist; issuance cannot exceed issuer membership.
-- [ ] `powershell -File scripts/check-standards.ps1`
+- [x] `powershell -File scripts/check-standards.ps1`
 
 ## Risks
 

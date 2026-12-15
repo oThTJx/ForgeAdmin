@@ -214,9 +214,6 @@ impl AuthGateway for CompositeAuth {
                     forge_contracts::capability::TenantScope::Global => {
                         forge_auth::TenantBinding::Global
                     }
-                    forge_contracts::capability::TenantScope::SingleTenant => {
-                        forge_auth::TenantBinding::single_default()
-                    }
                 };
                 let session = SessionRecord {
                     session_id: format!("apikey:{}", meta.id),

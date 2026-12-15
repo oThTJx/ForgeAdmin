@@ -70,7 +70,7 @@ fn profile_loads_repo_bundles() {
     assert!(resolved
         .modules
         .iter()
-        .any(|m| m.module == "forge.module.orders"));
+        .any(|m| m.module == "forge.module.crm"));
     assert!(dump_profile(&resolved).contains("forge.module.system"));
 }
 

@@ -5,9 +5,7 @@ use crate::queue::{Claim, ClaimedJob, JobEnvelope, JobOutcome, JobQueue};
 use crate::run::{run_id, JobRun, JobRunStatus, JobRunStore};
 use forge_contracts::capability::TenantScope;
 use forge_kernel::context::{ExecutionContext, JobContext};
-use forge_kernel::core::{
-    identity_tenant, with_tenant, Cancellation, TenantContext, TenantId, SINGLE_TENANT_ID,
-};
+use forge_kernel::core::{identity_tenant, with_tenant, Cancellation, TenantContext};
 use futures_util::future::FutureExt;
 use serde_json::Value;
 use std::future::Future;
@@ -21,9 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 fn scope_context(scope: &TenantScope) -> TenantContext {
     match scope {
         TenantScope::Tenant(id) => TenantContext::Tenant(id.clone()),
-        TenantScope::SingleTenant => TenantContext::Tenant(
-            TenantId::new(SINGLE_TENANT_ID).expect("reserved tenant id"),
-        ),
         TenantScope::Global => TenantContext::Global,
     }
 }

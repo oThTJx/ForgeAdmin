@@ -17,8 +17,8 @@ fn thread(actor: &str, conversation: &str) -> AssistantThread {
     AssistantThread {
         conversation_id: conversation.into(),
         actor_user_id: actor.into(),
-        tenant: TenantScope::SingleTenant,
-        scope_key: TenantScope::SingleTenant.scope_key(),
+        tenant: TenantScope::default_tenant(),
+        scope_key: TenantScope::default_tenant().scope_key(),
         audience: Audience::Operator,
         summary: String::new(),
         active_run_id: None,
@@ -60,7 +60,7 @@ async fn messages_survive_reload_and_finish_clears_active_run() {
     let reloaded = store
         .load_thread(
             "u1",
-            &TenantScope::SingleTenant.scope_key(),
+            &TenantScope::default_tenant().scope_key(),
             Audience::Operator,
             "c1",
         )
@@ -69,7 +69,7 @@ async fn messages_survive_reload_and_finish_clears_active_run() {
         .expect("thread");
     assert!(reloaded.active_run_id.is_none());
     let msgs = store
-        .load_messages("u1", &TenantScope::SingleTenant.scope_key(), "c1", 0, 10)
+        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 10)
         .await
         .unwrap();
     assert_eq!(msgs.len(), 2);
@@ -93,8 +93,8 @@ async fn only_one_active_run_can_own_conversation() {
 fn ev_kind(kind: AssistantRunEventKind) -> AssistantRunEvent {
     AssistantRunEvent {
         run_id: "r1".into(),
-        tenant: TenantScope::SingleTenant,
-        scope_key: TenantScope::SingleTenant.scope_key(),
+        tenant: TenantScope::default_tenant(),
+        scope_key: TenantScope::default_tenant().scope_key(),
         actor_user_id: "u1".into(),
         conversation_id: "c1".into(),
         seq: 0,
@@ -115,8 +115,8 @@ async fn terminal_commit_is_idempotent() {
             &state,
             AssistantRunEvent {
                 run_id: "r1".into(),
-                tenant: TenantScope::SingleTenant,
-                scope_key: TenantScope::SingleTenant.scope_key(),
+                tenant: TenantScope::default_tenant(),
+                scope_key: TenantScope::default_tenant().scope_key(),
                 actor_user_id: "u1".into(),
                 conversation_id: "c1".into(),
                 seq: 1,
@@ -141,7 +141,7 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(first);
     let msgs_after = store
-        .load_messages("u1", &TenantScope::SingleTenant.scope_key(), "c1", 0, 20)
+        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 20)
         .await
         .unwrap()
         .len();
@@ -151,13 +151,13 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(!second);
     let msgs_again = store
-        .load_messages("u1", &TenantScope::SingleTenant.scope_key(), "c1", 0, 20)
+        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 20)
         .await
         .unwrap()
         .len();
     assert_eq!(msgs_after, msgs_again);
     let terminals: Vec<_> = store
-        .events_after("u1", &TenantScope::SingleTenant.scope_key(), "r1", 0, 100)
+        .events_after("u1", &TenantScope::default_tenant().scope_key(), "r1", 0, 100)
         .await
         .unwrap()
         .into_iter()
@@ -178,8 +178,8 @@ async fn append_event_allocates_contiguous_seq() {
             &state,
             AssistantRunEvent {
                 run_id: "r1".into(),
-                tenant: TenantScope::SingleTenant,
-                scope_key: TenantScope::SingleTenant.scope_key(),
+                tenant: TenantScope::default_tenant(),
+                scope_key: TenantScope::default_tenant().scope_key(),
                 actor_user_id: "u1".into(),
                 conversation_id: "c1".into(),
                 seq: 1,
@@ -201,7 +201,7 @@ async fn append_event_allocates_contiguous_seq() {
 #[tokio::test]
 async fn event_sequence_contiguous_and_idempotent_conflict() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
     let state = AgentRunState::new("r1", "c1", "hi", vec![]);
     store
@@ -211,7 +211,7 @@ async fn event_sequence_contiguous_and_idempotent_conflict() {
             &state,
             AssistantRunEvent {
                 run_id: "r1".into(),
-                tenant: TenantScope::SingleTenant,
+                tenant: TenantScope::default_tenant(),
                 scope_key: scope.clone(),
                 actor_user_id: "u1".into(),
                 conversation_id: "c1".into(),
@@ -244,7 +244,7 @@ async fn concurrent_version_claim_has_one_winner() {
     let mut t2 = store
         .load_thread(
             "u1",
-            &TenantScope::SingleTenant.scope_key(),
+            &TenantScope::default_tenant().scope_key(),
             Audience::Operator,
             "c1",
         )
@@ -262,17 +262,17 @@ async fn concurrent_version_claim_has_one_winner() {
 #[tokio::test]
 async fn forced_event_failure_does_not_advance_run_when_rolled_back_by_caller() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let state = AgentRunState::new("r1", "c1", "hi", vec![]);
     let ver = store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap();
     store.set_fail_event_insert(true);
     let err = store
         .append_event(AssistantRunEvent {
             run_id: "r1".into(),
-            tenant: TenantScope::SingleTenant,
+            tenant: TenantScope::default_tenant(),
             scope_key: scope.clone(),
             actor_user_id: "u1".into(),
             conversation_id: "c1".into(),
@@ -295,11 +295,11 @@ async fn forced_event_failure_does_not_advance_run_when_rolled_back_by_caller() 
 #[tokio::test]
 async fn forced_run_update_failure_writes_no_event() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     store.set_fail_run_update(true);
     let state = AgentRunState::new("r1", "c1", "hi", vec![]);
     let err = store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::Storage(_)));
@@ -313,10 +313,10 @@ async fn forced_run_update_failure_writes_no_event() {
 #[tokio::test]
 async fn atomic_commit_keeps_state_events_and_effects_together() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let state = AgentRunState::new("r-atomic", "c1", "hi", vec![]);
     let version = store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap();
 
@@ -325,7 +325,7 @@ async fn atomic_commit_keeps_state_events_and_effects_together() {
         .commit_transition_state(
             &scope,
             "u1",
-            &TenantScope::SingleTenant,
+            &TenantScope::default_tenant(),
             &state,
             version,
             vec![AssistantRunEventKind::RunFinished],
@@ -354,7 +354,7 @@ async fn atomic_commit_keeps_state_events_and_effects_together() {
         .commit_transition_state(
             &scope,
             "u1",
-            &TenantScope::SingleTenant,
+            &TenantScope::default_tenant(),
             &state,
             version,
             vec![AssistantRunEventKind::RunFinished],
@@ -375,13 +375,13 @@ async fn atomic_commit_keeps_state_events_and_effects_together() {
 async fn pending_effect_survives_and_duplicate_effect_id_rejected() {
     let store = MemoryAssistantAgentStore::new();
     let lease = store
-        .acquire_lease(&TenantScope::SingleTenant.scope_key(), "r1", "owner-a", 30)
+        .acquire_lease(&TenantScope::default_tenant().scope_key(), "r1", "owner-a", 30)
         .await
         .unwrap();
     let effect = PendingEffect {
         effect_id: "e1".into(),
         run_id: "r1".into(),
-        scope_key: TenantScope::SingleTenant.scope_key(),
+        scope_key: TenantScope::default_tenant().scope_key(),
         transition_version: 1,
         sequence: 1,
         effect: AgentEffect::CallModel(forge_contracts::agent::ModelRequest {
@@ -410,7 +410,7 @@ async fn pending_effect_survives_and_duplicate_effect_id_rejected() {
 #[tokio::test]
 async fn lease_acquisition_is_exclusive_and_fencing_monotonic() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let a = store
         .acquire_lease(&scope, "r1", "owner-a", 60)
         .await
@@ -434,7 +434,7 @@ async fn lease_acquisition_is_exclusive_and_fencing_monotonic() {
 #[tokio::test]
 async fn stale_owner_cannot_execute_tool_effect() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let a = store
         .acquire_lease(&scope, "r1", "owner-a", 60)
         .await
@@ -466,7 +466,7 @@ async fn stale_owner_cannot_execute_tool_effect() {
 #[tokio::test]
 async fn cross_user_thread_and_run_load_denied() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     store.upsert_thread(thread("u1", "c1")).await.unwrap();
     assert!(store
         .load_thread("u2", &scope, Audience::Operator, "c1")
@@ -475,7 +475,7 @@ async fn cross_user_thread_and_run_load_denied() {
         .is_none());
     let state = AgentRunState::new("r1", "c1", "hi", vec![]);
     store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap();
     let err = store.load_run_state("u2", &scope, "r1").await.unwrap_err();
@@ -485,7 +485,7 @@ async fn cross_user_thread_and_run_load_denied() {
 #[tokio::test]
 async fn retention_clears_content_keeps_audit_refs() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
     store.claim_active_run(&mut t, "r1", 1).await.unwrap();
     let mut state = AgentRunState::new("r1", "c1", "hi", vec![]);
@@ -497,7 +497,7 @@ async fn retention_clears_content_keeps_audit_refs() {
         tool_calls: vec![],
     });
     store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap();
     store
@@ -529,13 +529,13 @@ async fn retention_clears_content_keeps_audit_refs() {
 #[tokio::test]
 async fn restore_skips_tombstoned_runs() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let mut t = store.upsert_thread(thread("u1", "c-tomb")).await.unwrap();
     store.claim_active_run(&mut t, "r-tomb", 1).await.unwrap();
     let mut state = AgentRunState::new("r-tomb", "c-tomb", "hi", vec![]);
     state.status = AgentRunStatus::Done;
     store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &state, None)
         .await
         .unwrap();
     store
@@ -557,7 +557,7 @@ async fn restore_skips_tombstoned_runs() {
         tool_calls: vec![],
     });
     let err = store
-        .save_run_state(&scope, "u1", &TenantScope::SingleTenant, &replay, None)
+        .save_run_state(&scope, "u1", &TenantScope::default_tenant(), &replay, None)
         .await
         .expect_err("tombstone must block restore insert");
     assert!(
@@ -570,7 +570,7 @@ async fn restore_skips_tombstoned_runs() {
 #[tokio::test]
 async fn append_message_requires_contiguous_seq() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     store.upsert_thread(thread("u1", "c1")).await.unwrap();
     let msg = |seq| AssistantMessage {
         conversation_id: "c1".into(),
@@ -590,7 +590,7 @@ async fn append_message_requires_contiguous_seq() {
 #[tokio::test]
 async fn wait_cancel_requested_stays_pending_when_idle() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
     store.claim_active_run(&mut t, "r-idle", 1).await.unwrap();
     let fut = store.wait_cancel_requested("r-idle");
@@ -608,7 +608,7 @@ async fn wait_cancel_requested_stays_pending_when_idle() {
 #[tokio::test]
 async fn recovery_releases_expired_leases() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let mut lease = store
         .acquire_lease(&scope, "r1", "owner-a", 60)
         .await
@@ -627,7 +627,7 @@ async fn recovery_releases_expired_leases() {
 #[tokio::test]
 async fn conversation_list_rename_delete_scopes_and_paginates() {
     let store = MemoryAssistantAgentStore::new();
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let audience = Audience::Operator;
 
     for (cid, at) in [("c-old", 100u64), ("c-mid", 200), ("c-new", 300)] {

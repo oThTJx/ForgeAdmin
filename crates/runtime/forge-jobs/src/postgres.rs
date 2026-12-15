@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     trace_context JSONB,
     CONSTRAINT forge_jobs_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_jobs_claim_priority_idx
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs_dead (
     enqueued_at TIMESTAMPTZ,
     CONSTRAINT forge_jobs_dead_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope IN ('global', 'single_tenant') AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_jobs_dead_tenant_idx
@@ -115,7 +115,6 @@ fn map_sqlx(err: sqlx::Error) -> JobError {
 fn tenant_columns(tenant: &TenantScope) -> (&'static str, Option<String>) {
     match tenant {
         TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
-        TenantScope::SingleTenant => ("single_tenant", None),
         TenantScope::Global => ("global", None),
     }
 }
@@ -128,7 +127,6 @@ fn tenant_from_columns(scope: &str, tenant_id: Option<String>) -> JobResult<Tena
                 .ok_or_else(|| JobError::Message("job row has tenant scope without id".into()))?;
             TenantScope::from_raw(Some(raw.as_str())).map_err(JobError::Message)
         }
-        "single_tenant" => Ok(TenantScope::SingleTenant),
         "global" => Ok(TenantScope::Global),
         other => Err(JobError::Message(format!(
             "unknown job tenant scope: {other}"

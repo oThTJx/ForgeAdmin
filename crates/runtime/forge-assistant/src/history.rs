@@ -50,7 +50,7 @@ mod tests {
         let content = content.into();
         AssistantMessage {
             conversation_id: "c1".into(),
-            scope_key: TenantScope::SingleTenant.scope_key(),
+            scope_key: TenantScope::default_tenant().scope_key(),
             actor_user_id: "u1".into(),
             message_seq: seq,
             role: AgentRole::User,

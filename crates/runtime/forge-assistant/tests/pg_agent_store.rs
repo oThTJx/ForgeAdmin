@@ -64,14 +64,14 @@ async fn pg_thread_run_event_round_trip() {
     };
     ensure_schema(&db).await;
     let store = PgAssistantAgentStore::new(&db);
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let conversation = format!("pg-conv-{}", uuid::Uuid::new_v4());
 
     let mut thread = store
         .upsert_thread(AssistantThread {
             conversation_id: conversation.clone(),
             actor_user_id: "u-pg".into(),
-            tenant: TenantScope::SingleTenant,
+            tenant: TenantScope::default_tenant(),
             scope_key: scope.clone(),
             audience: Audience::Operator,
             summary: String::new(),
@@ -92,7 +92,7 @@ async fn pg_thread_run_event_round_trip() {
 
     let state = AgentRunState::new(run_id.clone(), conversation.clone(), "hi", vec![]);
     let ver = store
-        .save_run_state(&scope, "u-pg", &TenantScope::SingleTenant, &state, None)
+        .save_run_state(&scope, "u-pg", &TenantScope::default_tenant(), &state, None)
         .await
         .expect("save");
     assert_eq!(ver, 1);
@@ -100,7 +100,7 @@ async fn pg_thread_run_event_round_trip() {
     store
         .append_event(AssistantRunEvent {
             run_id: run_id.clone(),
-            tenant: TenantScope::SingleTenant,
+            tenant: TenantScope::default_tenant(),
             scope_key: scope.clone(),
             actor_user_id: "u-pg".into(),
             conversation_id: conversation.clone(),
@@ -139,7 +139,7 @@ async fn pg_model_attempt_round_trip() {
     };
     ensure_schema(&db).await;
     let store = PgAssistantAgentStore::new(&db);
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let run_id = format!("pg-attempt-run-{}", uuid::Uuid::new_v4());
     let state = AgentRunState::new(
         run_id.clone(),
@@ -151,7 +151,7 @@ async fn pg_model_attempt_round_trip() {
         .save_run_state(
             &scope,
             "u-pg-attempt",
-            &TenantScope::SingleTenant,
+            &TenantScope::default_tenant(),
             &state,
             None,
         )
@@ -261,7 +261,7 @@ async fn conversation_list_rename_delete() {
     };
     ensure_schema(&db).await;
     let store = PgAssistantAgentStore::new(&db);
-    let scope = TenantScope::SingleTenant.scope_key();
+    let scope = TenantScope::default_tenant().scope_key();
     let actor = format!("u-list-{}", uuid::Uuid::new_v4());
     let audience = Audience::Operator;
     let suffix = uuid::Uuid::new_v4();
@@ -274,7 +274,7 @@ async fn conversation_list_rename_delete() {
             .upsert_thread(AssistantThread {
                 conversation_id: (*cid).clone(),
                 actor_user_id: actor.clone(),
-                tenant: TenantScope::SingleTenant,
+                tenant: TenantScope::default_tenant(),
                 scope_key: scope.clone(),
                 audience,
                 summary: String::new(),

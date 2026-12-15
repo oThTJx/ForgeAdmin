@@ -5,11 +5,6 @@
 use forge_data::SharedExecutor;
 use forge_kernel::module::{ModuleError, ModuleResult};
 
-#[cfg(feature = "module-distribution")]
-use forge_module_distribution::api::SharedDistributionService;
-#[cfg(feature = "module-distribution")]
-use forge_module_distribution::MemoryDistributionService;
-
 use crate::wiring::modules::{ExtraAssembleSlots, MessagingAssembleSlots};
 
 /// Immutable bag of host-provided services used while constructing Modules.
@@ -18,10 +13,6 @@ pub struct HostServices {
     pub executor: Option<SharedExecutor>,
     pub messaging: Option<MessagingAssembleSlots>,
     pub extra: ExtraAssembleSlots,
-    #[cfg(feature = "module-distribution")]
-    pub distribution_memory: Option<std::sync::Arc<MemoryDistributionService>>,
-    #[cfg(feature = "module-distribution")]
-    pub distribution_shared: Option<SharedDistributionService>,
     #[cfg(feature = "module-distribution")]
     pub distribution_network: Option<crate::wiring::modules::DistributionNetworkSlots>,
     /// AI Module assemble slots (feature `module-ai`).

@@ -69,10 +69,10 @@ fn obs(module: &'static str, id: &str, version: &str) -> CapabilityObservation {
 
 #[test]
 fn capability_conflict_blocks_migration_and_listener_markers() {
-    let modules = [ModuleId::new("forge.module.orders")];
+    let modules = [ModuleId::new("forge.module.sample")];
     let observations = vec![
-        obs("forge.module.orders", "orders.create", "1.0.0"),
-        obs("forge.module.orders", "orders.create", "1.0.0"),
+        obs("forge.module.sample", "orders.create", "1.0.0"),
+        obs("forge.module.sample", "orders.create", "1.0.0"),
     ];
     let mut markers = SideEffectMarkers::default();
     let err = run_pre_side_effect_gate(
@@ -101,8 +101,8 @@ fn capability_conflict_blocks_migration_and_listener_markers() {
 
 #[test]
 fn missing_required_capability_blocks_side_effects() {
-    let modules = [ModuleId::new("forge.module.orders")];
-    let observations = vec![obs("forge.module.orders", "orders.create", "1.0.0")];
+    let modules = [ModuleId::new("forge.module.sample")];
+    let observations = vec![obs("forge.module.sample", "orders.create", "1.0.0")];
     let mut markers = SideEffectMarkers::default();
     let err = run_pre_side_effect_gate(
         &modules,
@@ -124,8 +124,8 @@ fn missing_required_capability_blocks_side_effects() {
 
 #[test]
 fn successful_preflight_allows_ordered_side_effects() {
-    let modules = [ModuleId::new("forge.module.orders")];
-    let observations = vec![obs("forge.module.orders", "orders.create", "1.0.0")];
+    let modules = [ModuleId::new("forge.module.sample")];
+    let observations = vec![obs("forge.module.sample", "orders.create", "1.0.0")];
     let mut markers = SideEffectMarkers::default();
     let catalog = run_pre_side_effect_gate(
         &modules,

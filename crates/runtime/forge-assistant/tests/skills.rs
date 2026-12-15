@@ -16,7 +16,7 @@ fn base_tools() -> Vec<String> {
 fn authority(profile: &forge_assistant::AssistantProfile) -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: "u1".into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 0,
         permissions: vec![],
         allowed_tools: profile.tools.clone(),
@@ -28,7 +28,7 @@ fn authority(profile: &forge_assistant::AssistantProfile) -> AssistantAuthority 
 fn exec_ctx(profile: &forge_assistant::AssistantProfile) -> ToolExecutionContext {
     ToolExecutionContext {
         identity: Identity::default(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         actor: ActorKind::Agent,
         run_id: "r1".into(),
         tool_call_key: ToolCallKey::new(0, "c1"),

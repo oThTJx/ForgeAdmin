@@ -67,8 +67,6 @@ Mall integration (transactional outbox + jobs, no synchronous call):
 
 `distribution_rule`, `distribution_member`, `distribution_account`,
 `distribution_commission`, `distribution_ledger`, `distribution_withdrawal`.
-The old `distribution_accrual` capability remains for CPS/affiliate plans and is
-separate from the member network.
 
 ## UI
 

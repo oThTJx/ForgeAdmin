@@ -17,7 +17,6 @@ pub struct JobEnqueueRequest {
     /// Tenant boundary for the queued job (ADR-031 §7). On emit it is stamped
     /// onto the `job.enqueue_requested` envelope; on parse the envelope's
     /// tenant is the authority (the payload copy is ignored).
-    #[serde(default = "crate::queue::legacy_tenant_scope")]
     pub tenant: TenantScope,
     pub name: String,
     pub payload: Value,

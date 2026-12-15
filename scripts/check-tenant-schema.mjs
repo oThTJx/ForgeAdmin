@@ -38,7 +38,6 @@ const GLOBAL_TABLE_ALLOWLIST = new Set([
   "forge_mfa_pending",
   "forge_notifications",
   "forge_outbox",
-  "forge_params",
   "forge_role_templates",
   "forge_roles",
   "forge_saved_views",

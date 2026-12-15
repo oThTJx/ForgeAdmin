@@ -11,11 +11,19 @@
 - `forge.module.affiliate` / `forge-module-affiliate` and its Admin surface.
 - Framework `ModuleContributions.distribution_hooks` slot; distribution installs
   `DefaultCommissionHook` in its own module lifecycle.
+- CPS-era `distribution.plan` AdminResource / Capability
+  (`distribution.plan_for`, `distribution.accrue`) and the `distribution_accrual`
+  table. Mall commission uses outbox jobs + the member-network ledger only.
+- `TenantScope::SingleTenant` and the jobs/outbox `single_tenant` column value.
+  `FORGE_TENANT_MODE=single` stamps `Tenant(default)`; envelopes are
+  `Tenant | Global` only (ADR-031 §7). Job JSON without `tenant` fails closed.
 
 ### Changed
 
 - `FORGE_TENANT_MODE` is now `single|multi` (ADR-031 / MT1). Old `off|required`
   values fail closed at startup. Both modes enforce tenant row scope.
+- Assistant `scope_key` uses `tenant:<id>` (e.g. `tenant:default`); the
+  legacy `single-tenant` bucket string is gone.
 - Admin menus hang under application roots `forge.app.{platform,mall,cms,crm}`;
   the legacy `business` directory is retired (W1c / ADR-030 R8). Plugin menus
   (distribution) mount under the host app root; seed sync rejects orphan

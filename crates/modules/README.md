@@ -15,7 +15,9 @@ First-class Forge modules (`forge.module.*`). Hosts assemble them via Profile â†
 | `forge-module-ai` | `crates/modules/forge-module-ai` | `forge.module.ai` | Platform | Model gateway |
 | `forge-module-assistant` | `crates/modules/forge-module-assistant` | `forge.module.assistant` | Platform | Operator/customer assistant |
 | `forge-module-member` | `crates/modules/forge-module-member` | `forge.module.member` | Platform | C-end member identity |
+| `forge-module-settings` | `crates/modules/forge-module-settings` | `forge.module.settings` | Platform | Typed settings |
 | `forge-module-mall` | `crates/modules/forge-module-mall` | `forge.module.mall` | App | Commerce |
+| `forge-module-mall-api` | `crates/modules/forge-module-mall-api` | (contract) | â€” | Mall event payloads / seams |
 | `forge-module-cms` | `crates/modules/forge-module-cms` | `forge.module.cms` | App | Content |
 | `forge-module-crm` | `crates/modules/forge-module-crm` | `forge.module.crm` | App | CRM |
 | `forge-module-distribution` | `crates/modules/forge-module-distribution` | `forge.module.distribution` | Plugin | Host: `forge.module.mall` |

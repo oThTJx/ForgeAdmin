@@ -49,7 +49,7 @@ roles) for every tenant-aware statement in this plan.
 
 ### Task 1 — Application catalog
 
-- [ ] Add an `AppCatalog` built at boot from merged contributions:
+- [x] Add an `AppCatalog` built at boot from merged contributions:
       - roots = menu seeds with `parent_id = None` and an id in `forge.app.*`;
       - each root resolves to an owning enabled module;
       - expose `app_key`, title, title_i18n, icon, sort, `home_path` (root
@@ -57,18 +57,18 @@ roles) for every tenant-aware statement in this plan.
         application;
       - exclude `ModuleKind::Internal` modules from the catalog entirely; they
         are never listed or grantable.
-- [ ] Add `app_key_for_module(descriptor, app_of_host)`:
+- [x] Add `app_key_for_module(descriptor, app_of_host)`:
       App → `forge.app.<name>`, Plugin → its host application, Platform →
       `forge.app.platform`.
-- [ ] Fail boot if two roots resolve to the same `app_key`, or a root has no
+- [x] Fail boot if two roots resolve to the same `app_key`, or a root has no
       enabled owning module.
-- [ ] Fail boot if an enabled `ModuleKind::App` module has no
+- [x] Fail boot if an enabled `ModuleKind::App` module has no
       `forge.app.<name>` root, or the root id differs from the derived key.
-- [ ] Unit tests for derivation and duplicate detection.
+- [x] Unit tests for derivation and duplicate detection.
 
 ### Task 2 — Grants table and default policy
 
-- [ ] `forge-module-system` baseline (schema cutover release): `forge_user_apps
+- [x] `forge-module-system` baseline (schema cutover release): `forge_user_apps
       (user_id, app_key, scope text not null, tenant_id text,
       created_at_unix_ms)` with CHECK
       `(scope='deployment' AND tenant_id IS NULL) OR
@@ -76,131 +76,131 @@ roles) for every tenant-aware statement in this plan.
       and unique `(scope, tenant_id, user_id, app_key)` (nulls not distinct or
       partial uniques). Deployment grants are global; tenant grants bind to the
       MT1 membership tenant. No empty-string sentinel.
-- [ ] Seed default: existing users receive a `scope=deployment`
+- [x] Seed default: existing users receive a `scope=deployment`
       `forge.app.platform` grant. Platform admins (`is_platform_admin`) need no
       rows; they resolve to all enabled apps in every tenant.
-- [ ] Grant APIs on the user surface: list/assign/remove applications for the
+- [x] Grant APIs on the user surface: list/assign/remove applications for the
       effective tenant (platform operators may target a tenant or global);
       validate every `app_key` against `AppCatalog`; reject unknown or
       uncompiled apps.
-- [ ] Grant change revokes the user's sessions or bumps `perm_version` through
+- [x] Grant change revokes the user's sessions or bumps `perm_version` through
       the existing invalidation path.
-- [ ] Tenant disable keeps grant rows but blocks access through tenant status;
+- [x] Tenant disable keeps grant rows but blocks access through tenant status;
       tenant delete requires no grant rows (or cascades them) so grants never
       outlive a tenant.
 
 ### Task 3 — Session binding
 
-- [ ] `forge-auth` `SessionRecord`: add `app_key: Option<String>`; update the
+- [x] `forge-auth` `SessionRecord`: add `app_key: Option<String>`; update the
       Postgres and Redis session stores and `ensure_schema`.
-- [ ] `auth.login` response: add
+- [x] `auth.login` response: add
       `applications: [{app_key, title, icon, home_path}]` from `AppCatalog` ∩
       grants for the effective tenant. Keep the existing token/expires shape.
       Zero grants reject login with `no_app_granted`. Skip the business app
       flow entirely when the session is `TenantBinding::Global` (platform
       console only; ADR-031).
-- [ ] If `ui.multi_app.enabled` is false, bind by business grants: exactly one
+- [x] If `ui.multi_app.enabled` is false, bind by business grants: exactly one
       business grant binds it; zero business grants binds the platform
       application only when it is granted; more than one business grant fails
       login with an explicit configuration error. Platform grants do not count
       as business grants.
-- [ ] If the switch is true, one grant binds directly and multiple grants go to
+- [x] If the switch is true, one grant binds directly and multiple grants go to
       the picker.
-- [ ] New endpoints outside application scope: `GET /admin/apps` (granted
+- [x] New endpoints outside application scope: `GET /admin/apps` (granted
       applications), `POST /admin/session/app` (validate grant, **rotate
       session token**, Origin/Referer check, bind). Reject bind when the
       session is `Global` or the app is not granted for the effective tenant.
-- [ ] `/auth/me` includes the bound `app_key`.
-- [ ] Resolve the effective tenant from the MT1 session binding before grants;
+- [x] `/auth/me` includes the bound `app_key`.
+- [x] Resolve the effective tenant from the MT1 session binding before grants;
       no request header is an authority. In `single` mode the tenant is
       `default`; in `multi` a missing binding is an error.
-- [ ] Application-scope middleware revalidates the bound `app_key` against the
+- [x] Application-scope middleware revalidates the bound `app_key` against the
       effective tenant on every request; a tenant switch that drops the grant
       returns `app_selection_required`.
-- [ ] Session tests: bind, reject un-granted key, switch rotates session,
+- [x] Session tests: bind, reject un-granted key, switch rotates session,
       Origin rejection, `Global` cannot bind business app, revoked grant
       invalid, tenant switch drops the binding.
 
 ### Task 4 — Menu filtering
 
-- [ ] `routes/system/menus.rs`: after RBAC filtering, keep only menus under the
+- [x] `routes/system/menus.rs`: after RBAC filtering, keep only menus under the
       bound application root; retain structural ancestors. `is_platform_admin`
       may request another granted application explicitly.
-- [ ] Unbound session: `menus/tree` returns `403 app_selection_required`.
-- [ ] `MenuRecord.owner_id` becomes meaningful for app resolution (root id is
+- [x] Unbound session: `menus/tree` returns `403 app_selection_required`.
+- [x] `MenuRecord.owner_id` becomes meaningful for app resolution (root id is
       the app key); do not add a second ownership column.
-- [ ] Tests: mall-bound tree contains 商城 and 分销 only; platform-bound tree
+- [x] Tests: mall-bound tree contains 商城 and 分销 only; platform-bound tree
       contains platform modules; no cross-app leakage.
 
 ### Task 5 — Route scope
 
-- [ ] `RouteCatalog` (not the OpenAPI `RouteDoc`) gains a
+- [x] `RouteCatalog` (not the OpenAPI `RouteDoc`) gains a
       `METHOD path → owner ModuleId` map. Every module sets the owner when
       contributing admin routes; boot validation rejects an admin route without
       an owner.
-- [ ] Resource-backed routes inherit the owner from `AdminResourceSpec.owner`;
+- [x] Resource-backed routes inherit the owner from `AdminResourceSpec.owner`;
       boot asserts the route-map owner equals it. Custom routes declare the
       owner explicitly. There is one owner source, not two.
-- [ ] Host builds a prefix → application map from route catalog owners and
+- [x] Host builds a prefix → application map from route catalog owners and
       descriptors (App → itself, Plugin → host, Platform → platform).
-- [ ] Mount an app-scope layer in `wiring/route_mount.rs`: a request whose bound
+- [x] Mount an app-scope layer in `wiring/route_mount.rs`: a request whose bound
       application differs from the prefix application returns
       `403 app_scope_denied`. Global endpoints (auth, apps, session app, menus,
       openapi, health) are exempt by explicit allowlist.
-- [ ] Tests: a mall-bound session calling a crm route is rejected; a platform
+- [x] Tests: a mall-bound session calling a crm route is rejected; a platform
       admin endpoint stays reachable; a plugin route inherits the mall scope.
 
 ### Task 6 — Settings consumption
 
-- [ ] MT2 ships `forge-module-settings` and the single `forge_settings` surface;
+- [x] MT2 ships `forge-module-settings` and the single `forge_settings` surface;
       this wave does not create a settings module, table, route or cache.
-- [ ] Register `ui.multi_app.enabled` (bool, deployment scope, default false)
+- [x] Register `ui.multi_app.enabled` (bool, deployment scope, default false)
       in the MT2 key registry; W3 only reads it.
-- [ ] Login and menus read through `SettingsService::bool(key,
+- [x] Login and menus read through `SettingsService::bool(key,
       effective_tenant)`; no direct SQL or cache access.
-- [ ] Tests: toggle off/on changes login behavior; an unregistered key is
+- [x] Tests: toggle off/on changes login behavior; an unregistered key is
       rejected by MT2; `/admin/params` and `system.param.*` are gone.
-- [ ] Docs point at `/admin/settings`, never `/admin/params`.
+- [x] Docs point at `/admin/settings`, never `/admin/params`.
 
 ### Task 7 — Frontend
 
-- [ ] Login (`app/routes/login.tsx`, `finishAfterSession`): if
+- [x] Login (`app/routes/login.tsx`, `finishAfterSession`): if
       `applications.length > 1`, navigate to `/select-app`; otherwise finish.
-- [ ] New `/select-app` route (authenticated, outside application scope): list
+- [x] New `/select-app` route (authenticated, outside application scope): list
       granted applications with title/icon; pick calls
       `POST /admin/session/app`, then navigate to that application's
       `home_path`.
-- [ ] `POST /admin/session/app` and grant mutations validate same-origin
+- [x] `POST /admin/session/app` and grant mutations validate same-origin
       (`Origin`/`Referer` against the admin origin) in addition to the session
       cookie; reject cross-site requests. Rebind rotates the session token.
-- [ ] App switcher in the layout (copy the `TenantSwitcher` pattern): lists
+- [x] App switcher in the layout (copy the `TenantSwitcher` pattern): lists
       granted apps, rebinds the session, clears the menu cache and refetches.
       Hidden when the session is `Global`.
-- [ ] When the tenant context changes, revalidate the bound application; if it
+- [x] When the tenant context changes, revalidate the bound application; if it
       is not granted in the new tenant, show the app picker for that tenant.
       Menu cache keys include both `tenant` and `app_key`.
-- [ ] Menu cache key includes `app_key`; `403 app_selection_required` from any
+- [x] Menu cache key includes `app_key`; `403 app_selection_required` from any
       API redirects to `/select-app`.
-- [ ] Deep links: `?app=<key>` is honoured when granted; a bound-session
+- [x] Deep links: `?app=<key>` is honoured when granted; a bound-session
       mismatch redirects to the picker instead of silently switching.
-- [ ] User management page: application assignment checkboxes with "需要：宿主"
+- [x] User management page: application assignment checkboxes with "需要：宿主"
       disabled state for apps whose host is not enabled (plugins are not apps).
-- [ ] Register the new pages in `runtime/page-archetypes.ts`.
+- [x] Register the new pages in `runtime/page-archetypes.ts`.
 
 ### Task 8 — Acceptance
 
-- [ ] Single granted app: login goes straight in; no picker.
-- [ ] Multiple grants: picker appears; each choice shows only its menus.
-- [ ] Cross-app API call returns `403 app_scope_denied`.
-- [ ] Removing a grant invalidates the session and returns the user to the
+- [x] Single granted app: login goes straight in; no picker.
+- [x] Multiple grants: picker appears; each choice shows only its menus.
+- [x] Cross-app API call returns `403 app_scope_denied`.
+- [x] Removing a grant invalidates the session and returns the user to the
       picker.
-- [ ] `ui.multi_app.enabled=false` with multiple grants fails login loudly.
-- [ ] `is_platform_admin` sees every enabled application.
-- [ ] Platform operator switches tenant; an app without a grant in the new
+- [x] `ui.multi_app.enabled=false` with multiple grants fails login loudly.
+- [x] `is_platform_admin` sees every enabled application.
+- [x] Platform operator switches tenant; an app without a grant in the new
       tenant triggers the picker; a global grant keeps the binding.
-- [ ] `cargo test -p forge-module-system -p forge-auth -p forge-admin-server`
-- [ ] `powershell -File scripts/check-standards.ps1`
-- [ ] `node scripts/check-admin-frontends.mjs`
+- [x] `cargo test -p forge-module-system -p forge-auth -p forge-admin-server`
+- [x] `powershell -File scripts/check-standards.ps1`
+- [x] `node scripts/check-admin-frontends.mjs`
 
 ## Risks
 

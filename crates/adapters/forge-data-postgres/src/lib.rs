@@ -14,6 +14,7 @@ pub use error::{PgAdaptError, PgAdaptResult};
 pub use migration::{list_applied_module_ids, PgMigrationStore};
 pub use notify::ChannelNotify;
 pub use outbox::{
-    append_event_in, append_event_via_pool, PgOutboxStore, SCHEMA_SQL as PG_OUTBOX_SCHEMA_SQL,
+    append_event_in, append_event_sqlx, append_event_via_pool, PgOutboxStore,
+    SCHEMA_SQL as PG_OUTBOX_SCHEMA_SQL,
 };
 pub use pool::{PgDatabase, PgPoolConfig, PgTransaction};

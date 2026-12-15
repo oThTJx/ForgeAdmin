@@ -155,7 +155,7 @@ fn unknown_capability_tool_is_rejected() {
             &tool,
             CapabilityInvokeContext {
                 identity: Identity::default(),
-                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                tenant: forge_contracts::capability::TenantScope::default_tenant(),
                 trace_id: None,
                 idempotency_key: None,
                 run_id: None,
@@ -387,7 +387,7 @@ fn mutating_without_approval_rejected_before_handler() {
             &tool,
             CapabilityInvokeContext {
                 identity: Identity::default(),
-                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                tenant: forge_contracts::capability::TenantScope::default_tenant(),
                 trace_id: None,
                 idempotency_key: None,
                 run_id: None,
@@ -427,7 +427,7 @@ fn destructive_without_required_idempotency_rejected() {
             &tool,
             CapabilityInvokeContext {
                 identity: Identity::default(),
-                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                tenant: forge_contracts::capability::TenantScope::default_tenant(),
                 trace_id: None,
                 idempotency_key: Some("k1".into()),
                 run_id: None,
@@ -466,7 +466,7 @@ fn denied_permission_never_invokes_handler() {
             &tool,
             CapabilityInvokeContext {
                 identity: Identity::default(),
-                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                tenant: forge_contracts::capability::TenantScope::default_tenant(),
                 trace_id: None,
                 idempotency_key: None,
                 run_id: None,
@@ -530,7 +530,7 @@ async fn invalid_output_hits_once_and_rejects() {
         &tool,
         CapabilityInvokeContext {
             identity: Identity::default(),
-            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            tenant: forge_contracts::capability::TenantScope::default_tenant(),
             trace_id: None,
             idempotency_key: None,
             run_id: None,
@@ -626,7 +626,7 @@ async fn allowed_tool_invokes_catalog_binding_once() {
         &tool,
         CapabilityInvokeContext {
             identity: Identity::default(),
-            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            tenant: forge_contracts::capability::TenantScope::default_tenant(),
             trace_id: Some("t1".into()),
             idempotency_key: None,
             run_id: None,

@@ -1585,6 +1585,7 @@ dependencies = [
  "forge-module-integrations",
  "forge-module-integrations-api",
  "forge-module-mall",
+ "forge-module-mall-api",
  "forge-module-member",
  "forge-module-messaging",
  "forge-module-messaging-api",

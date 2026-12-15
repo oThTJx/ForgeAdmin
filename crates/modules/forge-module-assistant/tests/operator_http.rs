@@ -349,13 +349,13 @@ async fn conversation_routes_list_rename_delete_and_run_summary() {
         .unwrap();
     assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
 
-    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let scope = forge_contracts::capability::TenantScope::default_tenant().scope_key();
     for (cid, at) in [("c-a", 100u64), ("c-b", 200)] {
         store
             .upsert_thread(forge_assistant::AssistantThread {
                 conversation_id: cid.into(),
                 actor_user_id: "u1".into(),
-                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                tenant: forge_contracts::capability::TenantScope::default_tenant(),
                 scope_key: scope.clone(),
                 audience: Audience::Operator,
                 summary: format!("sum-{cid}"),
@@ -432,7 +432,7 @@ async fn conversation_routes_list_rename_delete_and_run_summary() {
         .save_run_state(
             &scope,
             "u1",
-            &forge_contracts::capability::TenantScope::SingleTenant,
+            &forge_contracts::capability::TenantScope::default_tenant(),
             &state,
             None,
         )
@@ -521,12 +521,12 @@ async fn regenerate_reuses_last_user_without_duplicate_and_conflicts_when_active
     assert_ne!(first_run, second_run);
 
     // Seed a conversation with an active run to prove regenerate returns 409.
-    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let scope = forge_contracts::capability::TenantScope::default_tenant().scope_key();
     let mut active = store
         .upsert_thread(forge_assistant::AssistantThread {
             conversation_id: "c-active".into(),
             actor_user_id: "u1".into(),
-            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            tenant: forge_contracts::capability::TenantScope::default_tenant(),
             scope_key: scope.clone(),
             audience: Audience::Operator,
             summary: String::new(),
@@ -690,7 +690,7 @@ async fn feedback_upserts_per_run_actor_and_exports_without_secrets() {
     assert_eq!(mine["rating"], -1);
 
     let export = store
-        .list_feedback_eval_rows("single-tenant", 10)
+        .list_feedback_eval_rows("tenant:default", 10)
         .await
         .unwrap();
     assert_eq!(export.len(), 1);

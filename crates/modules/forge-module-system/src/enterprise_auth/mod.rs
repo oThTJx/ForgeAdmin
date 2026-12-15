@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS forge_api_keys (
     created_at_unix BIGINT NOT NULL,
     CONSTRAINT forge_api_keys_tenant_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope IN ('global','single_tenant') AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_api_keys_actor_idx ON forge_api_keys(actor);

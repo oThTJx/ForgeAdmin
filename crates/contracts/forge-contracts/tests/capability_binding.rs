@@ -90,7 +90,7 @@ fn paired_binding_is_accepted() {
 fn contribution_rejects_duplicate_capability_ids() {
     let a = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let b = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
-    let err = CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
+    let err = CapabilityContribution::try_new(ModuleId::new("forge.module.sample"), vec![a, b])
         .expect_err("duplicate id");
     assert_eq!(err.code, CapabilityErrorCode::Duplicate);
     assert_eq!(err.code.as_code(), "CAPABILITY_DUPLICATE");
@@ -100,12 +100,12 @@ fn contribution_rejects_duplicate_capability_ids() {
 fn contribution_accepts_unique_bindings() {
     let a = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let b = CapabilityBinding::try_new(descriptor("orders.list"), Some(invoker())).unwrap();
-    let contrib = CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
+    let contrib = CapabilityContribution::try_new(ModuleId::new("forge.module.sample"), vec![a, b])
         .expect("unique");
     assert_eq!(contrib.entries().len(), 2);
     assert_eq!(
         contrib.entries()[0].module_id,
-        ModuleId::new("forge.module.orders")
+        ModuleId::new("forge.module.sample")
     );
 }
 
@@ -114,7 +114,7 @@ async fn invoker_can_be_called_through_binding() {
     let binding = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let ctx = CapabilityInvokeContext {
         identity: Identity::default(),
-        tenant: forge_contracts::capability::TenantScope::SingleTenant,
+        tenant: forge_contracts::capability::TenantScope::default_tenant(),
         trace_id: Some("trace-1".into()),
         idempotency_key: None,
         run_id: None,

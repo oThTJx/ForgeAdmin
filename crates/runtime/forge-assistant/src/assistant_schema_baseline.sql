@@ -117,7 +117,7 @@ CREATE TABLE public.forge_agent_runs (
     status text NOT NULL,
     envelope jsonb NOT NULL,
     tenant_id text,
-    scope_key text DEFAULT 'single-tenant'::text NOT NULL,
+    scope_key text DEFAULT 'tenant:default'::text NOT NULL,
     actor_user_id text DEFAULT ''::text NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );

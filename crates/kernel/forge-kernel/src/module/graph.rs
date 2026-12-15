@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn seam_requires_orders_after_provider() {
         let descs = vec![
-            ModuleDescriptor::new("forge.module.orders")
+            ModuleDescriptor::new("forge.module.sample")
                 .provides("biz.orders")
                 .requires("admin.system"),
             ModuleDescriptor::new("forge.module.system").provides("admin.system"),
@@ -144,14 +144,14 @@ mod tests {
             order,
             vec![
                 ModuleId::new("forge.module.system"),
-                ModuleId::new("forge.module.orders"),
+                ModuleId::new("forge.module.sample"),
             ]
         );
     }
 
     #[test]
     fn missing_seam_fails() {
-        let descs = vec![ModuleDescriptor::new("forge.module.orders").requires("admin.system")];
+        let descs = vec![ModuleDescriptor::new("forge.module.sample").requires("admin.system")];
         let err = topological_order(&descs).expect_err("missing");
         assert!(matches!(err, ModuleError::MissingSeam { .. }));
     }

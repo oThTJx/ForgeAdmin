@@ -64,14 +64,11 @@ fn parse_tenant(
     scope_key: &str,
 ) -> Result<TenantScope, AssistantStoreError> {
     match raw {
-        None | Some(DataValue::Null) if scope_key == "single-tenant" => {
-            Ok(TenantScope::SingleTenant)
-        }
         None | Some(DataValue::Null) => scope_key
             .strip_prefix("tenant:")
             .ok_or_else(|| {
                 AssistantStoreError::Storage(format!(
-                    "tenant_id missing for non-single scope `{scope_key}`"
+                    "tenant_id missing for scope `{scope_key}`"
                 ))
             })
             .and_then(|rest| {
@@ -172,7 +169,7 @@ mod tests {
             Ok(TenantScope::Tenant(id)) if id.as_str() == "acme"
         ));
         assert!(parse_tenant(None, "unexpected-scope").is_err());
-        assert!(parse_tenant(Some(&DataValue::String(String::new())), "single-tenant").is_err());
+        assert!(parse_tenant(Some(&DataValue::String(String::new())), "tenant:default").is_err());
     }
 }
 

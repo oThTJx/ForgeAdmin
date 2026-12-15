@@ -279,7 +279,7 @@ impl AssistantRuntimeSlot {
 
             let bootstrap = AssistantAuthority {
                 actor_user_id: "system".into(),
-                tenant: TenantScope::SingleTenant,
+                tenant: TenantScope::default_tenant(),
                 permission_version: 0,
                 permissions: vec!["*".into()],
                 allowed_tools: base.clone(),

@@ -33,9 +33,9 @@ fn idempotency_key_enforces_length_bound() {
 
 #[test]
 fn system_actors_are_distinguishable() {
-    let ctx = ModuleContext::system(ModuleId::new("forge.module.orders"), "trace-1");
+    let ctx = ModuleContext::system(ModuleId::new("forge.module.sample"), "trace-1");
     match &ctx.actor {
-        ActorKind::System { module } => assert_eq!(module.as_str(), "forge.module.orders"),
+        ActorKind::System { module } => assert_eq!(module.as_str(), "forge.module.sample"),
         other => panic!("expected system actor, got {other:?}"),
     }
     assert_eq!(ctx.trace_id, "trace-1");
@@ -43,7 +43,7 @@ fn system_actors_are_distinguishable() {
 
 #[test]
 fn require_user_rejects_system_actor() {
-    let ctx = ModuleContext::system(ModuleId::new("forge.module.orders"), "t");
+    let ctx = ModuleContext::system(ModuleId::new("forge.module.sample"), "t");
     match ctx.require_user() {
         Err(CoreError::Message(msg)) => assert!(msg.contains("system") || msg.contains("user")),
         other => panic!("expected require_user failure, got {other:?}"),

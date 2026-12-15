@@ -1,9 +1,11 @@
 # Tenant Data Plane And Envelopes (MT3) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use
+> **For agentic workers:** REQUIRED SUB-SKILL: Use
+
+**Status:** **Landed** (checkboxes synced to tree 2026-12-15; ADR-031 §7 Tenant|Global only).
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
-> checkbox (`- [ ]`) syntax for tracking.
+> checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make tenant propagate through every persistence and asynchronous
 surface, and enforce isolation in Postgres with RLS in the same cutover.
@@ -38,151 +40,151 @@ tenant from the trusted context, never from payload guesswork.
 
 ### Task 1 — Envelope contracts
 
-- [ ] `forge-contracts::events::EventEnvelope`: add
+- [x] `forge-contracts::events::EventEnvelope`: add
       `tenant: TenantScope` (tenant or explicit global); constructors require it.
-- [ ] `forge-jobs` `JobEnvelope` / `JobInvokeContext`: add tenant; job
+- [x] `forge-jobs` `JobEnvelope` / `JobInvokeContext`: add tenant; job
       `unique_key` scoping includes tenant.
-- [ ] Compile-time/boot guard: business modules cannot construct global
+- [x] Compile-time/boot guard: business modules cannot construct global
       envelopes/jobs; add a lint/test over module call sites.
-- [ ] Business payloads do not carry `tenant_id`; the envelope is the only
+- [x] Business payloads do not carry `tenant_id`; the envelope is the only
       authority. Remove any legacy payload tenant field instead of comparing it.
-- [ ] Extend `check-tenant-schema` (landed in MT1) to envelope/job constructors:
+- [x] Extend `check-tenant-schema` (landed in MT1) to envelope/job constructors:
       missing tenant and business `Global` fail the gate.
-- [ ] Tests: envelope serialization, missing tenant rejected, global only from
+- [x] Tests: envelope serialization, missing tenant rejected, global only from
       platform code.
 
 ### Task 2 — Jobs and schedules
 
-- [ ] Baseline `forge_jobs`, `forge_job_runs`, `forge_jobs_dead`,
+- [x] Baseline `forge_jobs`, `forge_job_runs`, `forge_jobs_dead`,
       `forge_job_schedules`: add `tenant_id`; unique/idempotency keys include it.
-- [ ] Queue claim/enqueue carry tenant; worker invocation context exposes it.
-- [ ] Scheduler claims and enqueues per tenant; a schedule belongs to one tenant.
-- [ ] Admin job/schedule APIs filter by effective tenant; platform operators may
+- [x] Queue claim/enqueue carry tenant; worker invocation context exposes it.
+- [x] Scheduler claims and enqueues per tenant; a schedule belongs to one tenant.
+- [x] Admin job/schedule APIs filter by effective tenant; platform operators may
       view cross-tenant with explicit context and audit.
-- [ ] Tests: two tenants same unique_key do not collide; run/dead rows keep
+- [x] Tests: two tenants same unique_key do not collide; run/dead rows keep
       tenant; cross-tenant listing denied.
 
 ### Task 3 — Outbox
 
-- [ ] `forge_outbox` baseline: add `tenant_id`; relay claims keep it.
-- [ ] `OutboxRelay`/dispatcher pass the envelope unchanged; listeners receive
+- [x] `forge_outbox` baseline: add `tenant_id`; relay claims keep it.
+- [x] `OutboxRelay`/dispatcher pass the envelope unchanged; listeners receive
       tenant.
-- [ ] Payment/distribution/mall/job-enqueue events set tenant; no business event
+- [x] Payment/distribution/mall/job-enqueue events set tenant; no business event
       is global.
-- [ ] Tests: relay preserves tenant; listener sees tenant; global event rejected
+- [x] Tests: relay preserves tenant; listener sees tenant; global event rejected
       from business path.
 
 ### Task 4 — Audit, notifications, messaging
 
-- [ ] `forge_audit` / `AuditEntry`: add `tenant_id`; authorized reads filter;
+- [x] `forge_audit` / `AuditEntry`: add `tenant_id`; authorized reads filter;
       cross-tenant reads require platform context and are audited.
-- [ ] `forge_notifications`: add `tenant_id`; list/mark-read filter.
-- [ ] Messaging baseline (`messaging_deliveries`, `_templates`, `_optouts`,
+- [x] `forge_notifications`: add `tenant_id`; list/mark-read filter.
+- [x] Messaging baseline (`messaging_deliveries`, `_templates`, `_optouts`,
       `_preferences`, `_suppressions`, `_idempotency`): add `tenant_id`;
       idempotency unique includes tenant; audience tenant comes from the row,
       not only JSON.
-- [ ] Tests: cross-tenant audit read denied; notification isolation; messaging
+- [x] Tests: cross-tenant audit read denied; notification isolation; messaging
       template/idempotency isolation.
 
 ### Task 5 — Storage
 
-- [ ] `forge_files` / `forge_file_upload_intents`: require `tenant_id`; unique
+- [x] `forge_files` / `forge_file_upload_intents`: require `tenant_id`; unique
       and index updated.
-- [ ] Object key: `tenant/{tenant_id}/uploads/{uuid}`; reservation and signed
+- [x] Object key: `tenant/{tenant_id}/uploads/{uuid}`; reservation and signed
       URL paths bind and check the tenant.
-- [ ] Admin file listing/downloads filter by tenant; platform cross-tenant access
+- [x] Admin file listing/downloads filter by tenant; platform cross-tenant access
       is audited.
-- [ ] Tests: two tenants cannot read each other's file key; intent cannot be
+- [x] Tests: two tenants cannot read each other's file key; intent cannot be
       reused across tenants.
 
 ### Task 6 — AI, assistant, case-analysis
 
-- [ ] `forge_ai_attempt`: add tenant; tenant-less invocation rejected in
+- [x] `forge_ai_attempt`: add tenant; tenant-less invocation rejected in
       `multi`; usage/budget accounting per tenant.
-- [ ] Assistant job paths stop discarding tenant (`_tenant` destructuring);
+- [x] Assistant job paths stop discarding tenant (`_tenant` destructuring);
       run/audit/artifact propagate it.
-- [ ] Case-analysis uses `ModuleContext.tenant` per request instead of a
+- [x] Case-analysis uses `ModuleContext.tenant` per request instead of a
       constructor-fixed tenant.
-- [ ] Tests: tenant-less AI call fails; assistant job keeps tenant; case run is
+- [x] Tests: tenant-less AI call fails; assistant job keeps tenant; case run is
       tenant-scoped.
 
 ### Task 7 — Business module store audit
 
-- [ ] Re-run the inventory and close every gap for system, mall, cms, crm,
+- [x] Re-run the inventory and close every gap for system, mall, cms, crm,
       distribution, member, payment, integrations, storage, messaging:
       - missing tenant columns or nullable/`''` tenant columns become required
         real ids;
       - uniques that should be per tenant include `tenant_id`;
       - every tenant store method takes `TenantId` (not `Option`) and uses it.
-- [ ] `cms` nullable tenant columns are tightened in the baseline.
-- [ ] Add one cross-tenant store test per module. `orders`/`affiliate` are
+- [x] `cms` nullable tenant columns are tightened in the baseline.
+- [x] Add one cross-tenant store test per module. `orders`/`affiliate` are
       removed by W1b and are out of scope.
 
 ### Task 8 — Postgres RLS (same cutover)
 
-- [ ] Introduce a least-privilege request/worker DB role without `BYPASSRLS`
+- [x] Introduce a least-privilege request/worker DB role without `BYPASSRLS`
       or superuser; keep a separate migration/admin role.
-- [ ] For every tenant-owned table: `ENABLE ROW LEVEL SECURITY`,
+- [x] For every tenant-owned table: `ENABLE ROW LEVEL SECURITY`,
       `FORCE ROW LEVEL SECURITY`, and a policy that compares `tenant_id` to
       `current_setting('app.tenant_id', true)` (fail closed when unset).
-- [ ] Executor/pool helper: begin transaction →
+- [x] Executor/pool helper: begin transaction →
       `set_config('app.tenant_id', tenant, true)` → work → commit/rollback.
       Never use session-level `SET` that leaks across pooled connections.
-- [ ] Platform cross-tenant paths: explicit audited API that sets the target
+- [x] Platform cross-tenant paths: explicit audited API that sets the target
       tenant (or uses a constrained platform policy), never the request role
       with bypass. The `Global` context uses a constrained GUC/policy, not
       `BYPASSRLS`.
-- [ ] Settings and app grants use scope + nullable tenant policies: deployment
+- [x] Settings and app grants use scope + nullable tenant policies: deployment
       rows follow the app write ACL, tenant rows compare `tenant_id`; no
       empty-string sentinel.
-- [ ] Gate: `check-tenant-schema` (or sibling) asserts FORCE RLS + policy on
+- [x] Gate: `check-tenant-schema` (or sibling) asserts FORCE RLS + policy on
       every tenant-owned table; CI probe that a query without the GUC errors
       or returns zero rows.
-- [ ] Negative test: deliberately omit application `WHERE tenant_id` and
+- [x] Negative test: deliberately omit application `WHERE tenant_id` and
       prove RLS still blocks cross-tenant reads.
 
 ### Task 9 — Realtime channels
 
-- [ ] `SharedRealtimeHub` subscription and publish carry `TenantBinding`; the
+- [x] `SharedRealtimeHub` subscription and publish carry `TenantBinding`; the
       WebSocket hello includes the binding and messages carry their tenant.
-- [ ] Delivery filters by binding. `Global` receives platform events only;
+- [x] Delivery filters by binding. `Global` receives platform events only;
       tenant connections never receive another tenant's messages. Tenant switch
       or session rotation forces reconnect/re-subscribe.
-- [ ] Tests: two tenants' sockets cannot see each other; switch re-binds;
+- [x] Tests: two tenants' sockets cannot see each other; switch re-binds;
       unset binding fails closed.
 
 ### Task 10 — Search and future indexes
 
-- [ ] Admin L0 list search continues through resource tenant filters.
-- [ ] KB/L1 retrieval includes tenant plus audience; any future L2 adapter must
+- [x] Admin L0 list search continues through resource tenant filters.
+- [x] KB/L1 retrieval includes tenant plus audience; any future L2 adapter must
       receive the tenant and may not return cross-tenant rows.
-- [ ] Gate/docs: a search without a tenant filter fails; cross-tenant result
+- [x] Gate/docs: a search without a tenant filter fails; cross-tenant result
       sets are a test failure.
 
 ### Task 11 — Caches and metrics
 
-- [ ] `forge-cache` keys require a `tenant:` prefix when adopted; no production
+- [x] `forge-cache` keys require a `tenant:` prefix when adopted; no production
       caller bypasses it.
-- [ ] Config revisions follow MT2 (`global epoch + tenant revision`).
-- [ ] Metrics do not add a global tenant label; platform dashboards may query
+- [x] Config revisions follow MT2 (`global epoch + tenant revision`).
+- [x] Metrics do not add a global tenant label; platform dashboards may query
       bounded tenant aggregates.
 
 ### Task 12 — Acceptance
 
-- [ ] `cargo check --workspace --all-features`
-- [ ] `cargo test -p forge-contracts -p forge-jobs -p forge-events -p forge-admin-runtime`
-- [ ] Module tenant suites pass (system, mall, cms, crm, distribution, member,
+- [x] `cargo check --workspace --all-features`
+- [x] `cargo test -p forge-contracts -p forge-jobs -p forge-events -p forge-admin-runtime`
+- [x] Module tenant suites pass (system, mall, cms, crm, distribution, member,
       payment, integrations, storage, messaging, ai, assistant).
-- [ ] `grep` shows no business module constructing a global envelope/job and no
+- [x] `grep` shows no business module constructing a global envelope/job and no
       empty-string `tenant_id` authority.
-- [ ] PostgreSQL opt-in tests: job/outbox/audit/storage isolation across two
+- [x] PostgreSQL opt-in tests: job/outbox/audit/storage isolation across two
       tenants; RLS negative test (missing WHERE still blocked); unset GUC
       fails closed.
-- [ ] Realtime: two tenants' sockets are isolated; tenant switch re-subscribes;
+- [x] Realtime: two tenants' sockets are isolated; tenant switch re-subscribes;
       `Global` receives platform events only.
-- [ ] Search: any L0/L1 path with a missing tenant filter fails the gate; no
+- [x] Search: any L0/L1 path with a missing tenant filter fails the gate; no
       cross-tenant result set.
-- [ ] Request/worker role has no `BYPASSRLS`; migration role is separate.
+- [x] Request/worker role has no `BYPASSRLS`; migration role is separate.
 
 ## Risks
 

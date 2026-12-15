@@ -169,15 +169,15 @@ async fn member_distribution_contract() {
         let admin = sqlx::PgPool::connect(&url)
             .await
             .expect("connect FORGE_TEST_DATABASE_URL");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            forge_module_distribution::DISTRIBUTION_ACCRUAL_SCHEMA_SQL,
-        ))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!(
+            "../src/schema_baseline.sql"
+        )))
         .execute(&admin)
         .await
         .expect("schema");
         sqlx::raw_sql(
             "TRUNCATE distribution_withdrawal, distribution_ledger, distribution_commission, \
-             distribution_account, distribution_member, distribution_rule, distribution_accrual \
+             distribution_account, distribution_member, distribution_rule \
              CASCADE",
         )
         .execute(&admin)

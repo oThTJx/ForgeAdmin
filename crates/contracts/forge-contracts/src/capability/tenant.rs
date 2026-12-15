@@ -14,17 +14,23 @@ pub enum TenantMode {
 }
 
 /// Host-resolved tenant boundary. Never taken from model tool arguments.
+///
+/// ADR-031 §7: envelopes carry `Tenant` or explicit platform `Global` only.
+/// `FORGE_TENANT_MODE=single` stamps `Tenant(default)`, not a third variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TenantScope {
-    /// Legacy single-tenant key retained for stored run/history compatibility.
-    SingleTenant,
     Tenant(TenantId),
     /// Explicit platform/global context. Business rows never use this.
     Global,
 }
 
 impl TenantScope {
+    /// Reserved deployment-local tenant (`default`) used by `TenantMode::Single`.
+    pub fn default_tenant() -> Self {
+        Self::Tenant(TenantId::new(SINGLE_TENANT_ID).expect("reserved tenant id"))
+    }
+
     /// Resolve an optional raw tenant id: `Some(id)` → tenant (validated),
     /// `None` → explicit platform `Global`.
     pub fn from_raw(raw: Option<&str>) -> Result<Self, String> {
@@ -36,7 +42,6 @@ impl TenantScope {
 
     pub fn scope_key(&self) -> String {
         match self {
-            Self::SingleTenant => "single-tenant".into(),
             Self::Tenant(id) => format!("tenant:{}", id.as_str()),
             Self::Global => "global".into(),
         }
@@ -44,16 +49,14 @@ impl TenantScope {
 
     pub fn as_tenant_id(&self) -> Option<&TenantId> {
         match self {
-            Self::SingleTenant | Self::Global => None,
+            Self::Global => None,
             Self::Tenant(id) => Some(id),
         }
     }
 }
 
 fn default_tenant_scope() -> Result<TenantScope, String> {
-    TenantId::new(SINGLE_TENANT_ID)
-        .map(TenantScope::Tenant)
-        .map_err(|e| e.to_string())
+    Ok(TenantScope::default_tenant())
 }
 
 /// Read tenant from the canonical identity attribute [`TENANT_ATTR`].

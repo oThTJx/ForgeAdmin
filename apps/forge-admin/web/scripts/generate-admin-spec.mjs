@@ -190,7 +190,6 @@ const RESOURCE_COMPONENT_MAP = {
   products: "biz.crm.products",
   "mall.order": "biz.mall",
   "cms.content": "content.cms",
-  "distribution.plan": "biz.distribution",
   "storage.files": "ops.files",
   "system.audit": "monitor.audit",
   "system.depts": "system.depts",
@@ -236,6 +235,7 @@ const SHELL_KEYS = [
   "system.infra.ai.usage",
 
   "biz.crm.workbench",
+  "biz.distribution",
   "member.users",
   "monitor.sessions",
   "monitor.login_logs",

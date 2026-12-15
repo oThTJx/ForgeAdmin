@@ -5,15 +5,8 @@
 //! resolution, audited writes, the DB-backed revision counter and the Admin
 //! `/admin/settings` route.
 //!
-//! TODO(MT2-cutover, blocked): the legacy `forge_params` surface is still
-//! present because it is owned by `forge-module-system` + host seed/schema
-//! files (forbidden in this change). Remaining to delete in the cutover:
-//! `forge_params` table (host `database/schema_baseline.sql`), system
-//! `ConfigStore::{list_params,save_param,delete_param}` + `ParamRecord`,
-//! `/admin/params` routes and `system.param.*` codes/menu, the OpenAPI shard in
-//! `apps/forge-admin/server/src/openapi/auth.rs`, seed rows in `seed.rs`, and
-//! the web `system.params` page. `forge.module-settings` is now the single
-//! settings surface for new keys.
+//! `forge_params` / `/admin/params` were removed in the MT2 cutover; this module
+//! is the only settings surface.
 
 pub mod service;
 pub mod store;

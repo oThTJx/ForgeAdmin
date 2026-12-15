@@ -72,21 +72,13 @@ pub fn forge_module_crm(host: &HostServices) -> ModuleResult<Arc<dyn Contributed
 
 #[cfg(feature = "module-distribution")]
 pub fn forge_module_distribution(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = host.require_executor()?;
     let slots = host.require_distribution_network()?;
-    let service = host.distribution_memory.clone().ok_or(
-        forge_kernel::module::ModuleError::MissingService("MemoryDistributionService"),
-    )?;
-    Ok(Arc::new(
-        forge_module_distribution::DistributionModule::from_service(service)
-            .with_db(Arc::clone(&exec.0))
-            .with_network(
-                slots.service.clone(),
-                slots.audit.clone(),
-                slots.tenant_scoped,
-                slots.member_enabled,
-            ),
-    ))
+    forge_module_distribution::build(
+        slots.service.clone(),
+        slots.audit.clone(),
+        slots.tenant_scoped,
+        slots.member_enabled,
+    )
 }
 
 #[cfg(feature = "module-mall")]

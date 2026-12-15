@@ -17,9 +17,9 @@ Tenancy exists in Forge but is opt-in and uneven:
   and the messaging delivery/template/opt-out tables carry no tenant.
   `EventEnvelope` and `JobEnvelope` have no tenant. Storage object keys are
   `uploads/{uuid}` with no tenant segment.
-- `read_tenant_scope_from_identity` turns a missing tenant claim into
-  `SingleTenant` instead of failing closed; several modules fall back to
-  `"default"` under the old two-value mode.
+- `read_tenant_scope_from_identity` historically invented a `SingleTenant`
+  scope on a missing claim; that variant is removed — envelopes are
+  `Tenant | Global` only, and `multi` fails closed.
 - ADR-030 already assumes tenant-aware app grants and settings, but no
   membership or tenant-aware settings schema exists.
 
@@ -96,7 +96,7 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
    `{owner}.{area}.{name}`, type, scope, default, group, `title_i18n`, …).
    Write ACL: `settings.deployment.write` vs `settings.tenant.write`. Writes
    audit. Revision authority is DB-backed for multi-replica hosts.
-   `forge_params` is deleted in the cutover.
+   `forge_params` was deleted in the cutover.
 7. **Cross-cutting envelopes carry tenant.** `EventEnvelope` / `JobEnvelope`
    require `TenantScope::Tenant` or an explicit platform `Global`. Business
    modules cannot construct `Global`. Jobs, schedules, outbox, audit,

@@ -377,23 +377,6 @@ const biz = {
       created_at_unix_ms: "Created",
     },
   },
-  affiliate: {
-    title: "Affiliate settlements",
-    id: "ID",
-    orderId: "Order",
-    totalCents: "Total (cents)",
-    commissionBps: "Commission (bps)",
-    ruleCode: "Rule code",
-    createdAt: "Created",
-    settlement: {
-      title: "Affiliate settlement",
-      order_id: "Order",
-      rule_code: "Rule code",
-      commission_bps: "Commission (bps)",
-      total_cents: "Total (cents)",
-      created_at: "Created",
-    },
-  },
   crm: {
     tenant_id: "Tenant",
     customers: "Customers",

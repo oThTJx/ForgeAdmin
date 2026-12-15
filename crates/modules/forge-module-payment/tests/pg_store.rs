@@ -39,22 +39,15 @@ CREATE TABLE IF NOT EXISTS integration_applications (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS integration_merchant_credentials (id TEXT PRIMARY KEY);
 INSERT INTO integration_applications (id) VALUES ('app-1') ON CONFLICT DO NOTHING;
 INSERT INTO integration_merchant_credentials (id) VALUES ('merchant-1') ON CONFLICT DO NOTHING;
-CREATE TABLE IF NOT EXISTS forge_outbox (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    version INT NOT NULL DEFAULT 1,
-    occurred_at_ms BIGINT NOT NULL,
-    actor TEXT,
-    trace_context JSONB,
-    payload JSONB NOT NULL,
-    attempt INT NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'pending'
-);
 "#,
     )
     .execute(db.pool())
     .await
     .expect("bootstrap parents");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(forge_data_postgres::PG_OUTBOX_SCHEMA_SQL))
+        .execute(db.pool())
+        .await
+        .expect("bootstrap outbox");
     for fragment in payment_migration_fragments() {
         sqlx::raw_sql(sqlx::AssertSqlSafe(fragment.up_sql))
             .execute(db.pool())

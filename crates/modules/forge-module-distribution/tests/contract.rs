@@ -1,112 +1,104 @@
-//! Distribution provider contract (Plan 2 Task 4).
+//! Distribution module contribution contract (member network + mall jobs).
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_assembly::ContributedModule;
-use forge_compose::{build_capability_catalog, CapabilityObservation};
-use forge_kernel::core::{IdempotencyKey, ModuleId};
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_distribution::api::{DistributionService, DistributionSurface, DEFAULT_BASE_BPS};
+use forge_module_distribution::api::SharedMemberDistribution;
 use forge_module_distribution::{
-    test_user_ctx, DistributionModule, DistributionModuleSurface, MemoryDistributionService,
+    DistributionModule, MemoryMemberDistribution, COMPONENT_KEY, JOB_ACCRUE_ORDER,
+    JOB_REVERSE_ORDER,
 };
+use forge_kernel::module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleKind, ModuleResult, ModuleShutdownContext,
+};
+use std::future::Future;
+use std::pin::Pin;
 
 #[test]
-fn plan_for_returns_default_1000_bps() {
-    let svc = MemoryDistributionService::new();
-    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(
-        Arc::new(forge_module_distribution::DefaultCommissionHook),
-    ));
-    let ctx = test_user_ctx();
-    let plan = svc.plan_for(&ctx, "buyer-1", 10_000).expect("plan");
-    assert_eq!(plan.commission_bps, DEFAULT_BASE_BPS);
-    assert_eq!(plan.commission_bps, 1000);
-    assert_eq!(plan.total_cents, 10_000);
-}
-
-#[test]
-fn accrue_is_idempotent_by_key() {
-    let svc = MemoryDistributionService::new();
-    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(
-        Arc::new(forge_module_distribution::DefaultCommissionHook),
-    ));
-    let ctx = test_user_ctx();
-    let key = IdempotencyKey::new("order:o-1").expect("key");
-    let a = svc.accrue(&ctx, &key, "o-1", 10_000).expect("first");
-    let b = svc.accrue(&ctx, &key, "o-1", 10_000).expect("retry");
-    assert_eq!(a, b);
-    assert_eq!(svc.accrual_count(), 1);
-    let events = svc.outbox_events();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].order_id, "o-1");
-    assert_eq!(events[0].bps, 1000);
-}
-
-#[test]
-fn surface_capability_ids_each_have_a_binding() {
-    let ids = DistributionModuleSurface::capability_ids();
-    assert_eq!(ids, &["distribution.plan_for", "distribution.accrue"]);
-
-    let module = DistributionModule::memory();
+fn contributes_network_surface_without_cps_resource() {
+    let network = SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new()));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let module = DistributionModule::new(network, audit, false, true);
     let contrib = module.contribute().expect("contributions");
-    let contrib = contrib
-        .capabilities
-        .first()
-        .expect("CapabilityContribution");
 
-    let bound: BTreeSet<&str> = contrib
-        .entries()
+    assert!(contrib.resources.resources.is_empty());
+    assert!(contrib.providers.providers.is_empty());
+    assert!(contrib.capabilities.is_empty());
+    assert!(contrib
+        .menus
+        .seeds
         .iter()
-        .map(|e| e.binding.descriptor().id.as_str())
-        .collect();
-    for id in ids {
-        assert!(
-            bound.contains(id),
-            "public surface id `{id}` lacks CapabilityBinding"
-        );
-    }
+        .any(|m| m.component_key.as_deref() == Some(COMPONENT_KEY)));
+    assert!(contrib
+        .permissions
+        .codes
+        .iter()
+        .any(|c| c == "distribution.access"));
+    assert!(contrib
+        .permissions
+        .codes
+        .iter()
+        .any(|c| c == "distribution.manage"));
+    assert!(!contrib
+        .permissions
+        .codes
+        .iter()
+        .any(|c| c.starts_with("distribution.plan.")));
 
-    let observations: Vec<CapabilityObservation> = contrib
-        .entries()
+    let job_names: Vec<_> = contrib
+        .jobs
+        .entries
         .iter()
-        .map(|e| CapabilityObservation {
-            module_id: e.module_id.clone(),
-            binding: e.binding.clone(),
-        })
+        .map(|j| j.definition.name.as_str())
         .collect();
-    let catalog = build_capability_catalog(
-        &[ModuleId::new(forge_module_distribution_api::MODULE_ID)],
-        observations,
-    )
-    .expect("catalog");
-    for id in ids {
-        assert!(
-            catalog.get(id).is_some(),
-            "catalog missing capability `{id}`"
-        );
-    }
+    assert!(job_names.contains(&JOB_ACCRUE_ORDER));
+    assert!(job_names.contains(&JOB_REVERSE_ORDER));
 }
 
 #[test]
-fn typed_build_wires_memory_distribution_service() {
-    use forge_data::{Executor, SharedExecutor};
-    use forge_module_distribution::api::SharedDistributionService;
+fn typed_build_wires_with_mall_seams() {
+    struct CommerceHostStub;
 
-    let mem = Arc::new(MemoryDistributionService::new());
-    mem.set_hooks(forge_module_distribution_api::DistributionHooks::new(
-        Arc::new(forge_module_distribution::DefaultCommissionHook),
-    ));
-    let shared = SharedDistributionService(Arc::clone(&mem) as Arc<dyn DistributionService>);
-    let exec = SharedExecutor(Arc::new(forge_data::MemoryDatabase::new()) as Arc<dyn Executor>);
-    let module = forge_module_distribution::build(exec, Some(mem.clone()), Some(shared))
-        .expect("typed build");
+    impl Module for CommerceHostStub {
+        fn descriptor(&self) -> ModuleDescriptor {
+            ModuleDescriptor::new("forge.module.mall")
+                .module_kind(ModuleKind::App)
+                .provides("commerce.order_settled")
+                .provides("commerce.order_refunded")
+        }
+
+        fn initialize<'a>(
+            &'a self,
+            _ctx: &'a ModuleInitContext,
+        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn shutdown<'a>(
+            &'a self,
+            _ctx: &'a ModuleShutdownContext,
+        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let network = SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new()));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let module =
+        forge_module_distribution::build(network, audit, false, false).expect("typed build");
     let _ = ModuleAppBuilder::new()
+        .module(CommerceHostStub)
         .module_arc(module)
         .build()
         .expect("lifecycle build");
-    let plan = mem
-        .plan_for(&test_user_ctx(), "b1", 500)
-        .expect("plan via typed service");
-    assert_eq!(plan.commission_bps, 1000);
+}
+
+#[test]
+fn catalog_module_id_stable() {
+    assert_eq!(
+        DistributionModule::catalog_descriptor().id.as_str(),
+        "forge.module.distribution"
+    );
 }

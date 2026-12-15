@@ -130,7 +130,7 @@ export function createConformanceBackend() {
         resources: [
           {
             id: "orders",
-            owner_id: "forge.module.orders",
+            owner_id: "forge.module.sample",
             access_permission: "orders.access",
             fields: [
               {

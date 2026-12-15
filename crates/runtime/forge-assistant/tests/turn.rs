@@ -41,7 +41,7 @@ fn test_authority_with_tools(
 ) -> AssistantAuthority {
     AssistantAuthority {
         actor_user_id: actor.into(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         permission_version: 1,
         permissions: vec!["*".into()],
         allowed_tools: tools.iter().map(|tool| (*tool).to_string()).collect(),
@@ -225,7 +225,7 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
     let thread = store
         .load_thread(
             "u1",
-            &forge_contracts::capability::TenantScope::SingleTenant.scope_key(),
+            &forge_contracts::capability::TenantScope::default_tenant().scope_key(),
             Audience::Operator,
             "conv-1",
         )
@@ -236,7 +236,7 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
     let msgs = store
         .load_messages(
             "u1",
-            &forge_contracts::capability::TenantScope::SingleTenant.scope_key(),
+            &forge_contracts::capability::TenantScope::default_tenant().scope_key(),
             "conv-1",
             0,
             20,
@@ -277,7 +277,7 @@ async fn accepted_turn_is_atomic_when_initial_event_fails() {
     let thread = store
         .load_thread(
             "u1",
-            &TenantScope::SingleTenant.scope_key(),
+            &TenantScope::default_tenant().scope_key(),
             Audience::Operator,
             "atomic-conv",
         )
@@ -537,7 +537,7 @@ async fn matrix_case_cancel_mid_run() {
         .expect("resume after cancel");
     assert!(matches!(outcome, forge_agent::DriverOutcome::Cancelled));
     assert_eq!(hits.load(Ordering::SeqCst), 0);
-    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let scope = forge_contracts::capability::TenantScope::default_tenant().scope_key();
     let (_, state) = store
         .load_run_state("u1", &scope, &accept.run_id)
         .await
@@ -812,7 +812,7 @@ async fn run_durable_events_case() {
         .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let scope = forge_contracts::capability::TenantScope::default_tenant().scope_key();
     let events = store
         .events_after("u1", &scope, &accept.run_id, 0, 100)
         .await
@@ -1174,7 +1174,7 @@ async fn resumable_query_excludes_terminal_and_live_lease() {
     );
 
     let lease = store
-        .acquire_lease("single-tenant", &paused.run_id, "live-owner", 60)
+        .acquire_lease("tenant:default", &paused.run_id, "live-owner", 60)
         .await
         .expect("acquire live lease");
     let with_lease = store
@@ -1479,7 +1479,7 @@ async fn outcome_unknown_commits_terminal_and_clears_active() {
         .expect("turn");
     assert_eq!(accept.status, AgentRunStatus::OutcomeUnknown);
 
-    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let scope = forge_contracts::capability::TenantScope::default_tenant().scope_key();
     let thread = store
         .load_thread("u1", &scope, Audience::Operator, &accept.conversation_id)
         .await

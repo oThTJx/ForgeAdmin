@@ -46,6 +46,23 @@ whose ids leave the active seed set; if an old `business` row was
 `admin_edited`, delete it once in Menu management (or recreate the development
 database). Frontend menu cache namespace bumped to `forge_menu_tree:v3`.
 
+## 2026-12-15: remove distribution CPS accrual surface
+
+Deleted the parallel `distribution.plan` Admin CRUD / Capability path and the
+`distribution_accrual` table. Member-network commissions
+(`distribution_commission` + `distribution.accrue_order` jobs) are the only
+product path. Drop stale `distribution.plan.*` role grants and recreate
+development databases so the removed table is gone.
+
+## 2026-12-15: TenantScope is Tenant | Global only (ADR-031 §7)
+
+`TenantScope::SingleTenant` and the jobs/outbox `single_tenant` column value
+are gone. `FORGE_TENANT_MODE=single` stamps `Tenant(default)`; envelopes and
+persisted rows use `tenant`/`global` only. Job JSON without an explicit
+`tenant` field fails closed (no serde legacy default). Assistant `scope_key`
+is `tenant:<id>` (e.g. `tenant:default`), not `single-tenant`. Recreate
+development databases.
+
 ## 2026-12-14: remove orders + affiliate modules (W1b)
 
 Deleted `forge.module.orders` and `forge.module.affiliate` (crates, host

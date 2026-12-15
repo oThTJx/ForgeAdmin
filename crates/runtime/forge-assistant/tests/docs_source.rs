@@ -44,7 +44,7 @@ tools = ["docs.search", "payment.refund"]
 fn exec_ctx(audience: Audience) -> ToolExecutionContext {
     ToolExecutionContext {
         identity: Identity::default(),
-        tenant: TenantScope::SingleTenant,
+        tenant: TenantScope::default_tenant(),
         actor: ActorKind::Agent,
         run_id: "r1".into(),
         tool_call_key: ToolCallKey::new(0, "docs.search"),
@@ -308,7 +308,7 @@ fn docs_search_schema_is_strict_and_audience_free() {
             &operator_profile(),
             &forge_assistant::AssistantAuthority {
                 actor_user_id: "u1".into(),
-                tenant: TenantScope::SingleTenant,
+                tenant: TenantScope::default_tenant(),
                 permission_version: 1,
                 permissions: vec![],
                 allowed_tools: vec!["docs.search".into()],

@@ -12,7 +12,7 @@ CREATE TABLE public.forge_api_keys (
     created_at_unix bigint NOT NULL,
     CONSTRAINT forge_api_keys_tenant_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = ANY (ARRAY['global'::text, 'single_tenant'::text]) AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
     )
 );
 

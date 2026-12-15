@@ -45,25 +45,9 @@ async fn insert_outbox_event(
     tx: &mut sqlx::PgConnection,
     event: &EventEnvelope,
 ) -> Result<(), String> {
-    sqlx::query(
-        r#"INSERT INTO forge_outbox
-             (id, name, version, occurred_at_ms, actor, trace_context,
-              payload, attempt, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-           ON CONFLICT (id) DO NOTHING"#,
-    )
-    .bind(&event.id)
-    .bind(&event.name)
-    .bind(event.version as i32)
-    .bind(event.occurred_at_ms as i64)
-    .bind(&event.actor)
-    .bind(serde_json::to_value(&event.trace_context).map_err(|error| error.to_string())?)
-    .bind(&event.payload)
-    .bind(event.attempt as i32)
-    .execute(&mut *tx)
-    .await
-    .map_err(map_error)?;
-    Ok(())
+    forge_data_postgres::append_event_sqlx(tx, event)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn attempt_from_row(row: PgRow) -> Result<PaymentAttemptRecord, String> {

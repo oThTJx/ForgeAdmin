@@ -86,7 +86,7 @@ fn from_invoke_carries_identity_and_trace() {
     };
     let ctx = CapabilityInvokeContext {
         identity: identity.clone(),
-        tenant: forge_contracts::capability::TenantScope::SingleTenant,
+        tenant: forge_contracts::capability::TenantScope::default_tenant(),
         trace_id: Some("trace-xyz".into()),
         idempotency_key: Some("key-1".into()),
         run_id: None,
@@ -128,7 +128,7 @@ async fn typed_api_and_binding_reach_same_recorded_call() {
             user_id: Some("u1".into()),
             ..Identity::default()
         },
-        TenantScope::SingleTenant,
+        TenantScope::default_tenant(),
     );
     invoke_ctx.trace_id = Some("same-trace".into());
     let value = binding

@@ -47,7 +47,7 @@ fn rejects_unsafe_field_keys() {
 #[test]
 fn valid_spec_passes() {
     let spec = AdminResourceSpec::new("orders", "orders.access")
-        .owner("forge.module.orders")
+        .owner("forge.module.sample")
         .field(FieldSpec::text("id").required())
         .field(FieldSpec::text("title"))
         .action(ActionSpec::record("refund").permission("orders.refund"))
@@ -59,11 +59,11 @@ fn valid_spec_passes() {
 
 #[test]
 fn rejects_invalid_admin_route_prefix() {
-    let spec = AdminResourceSpec::new("affiliate.settlement", "affiliate.settlement.access")
-        .route_prefix("/admin/affiliate/");
+    let spec = AdminResourceSpec::new("sample.settlement", "sample.settlement.access")
+        .route_prefix("/admin/sample/");
     assert_eq!(
         spec.validate().unwrap_err(),
-        AdminSpecError::InvalidRoutePrefix("/admin/affiliate/".into())
+        AdminSpecError::InvalidRoutePrefix("/admin/sample/".into())
     );
 }
 

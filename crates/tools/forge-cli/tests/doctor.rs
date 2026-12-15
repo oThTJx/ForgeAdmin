@@ -12,7 +12,7 @@ fn frozen_codes_cover_contract_feature_startup_runtime() {
             "contracts",
         ),
         (
-            "profile enables forge.module.orders but Cargo feature missing",
+            "profile enables forge.module.sample but Cargo feature missing",
             "apps/forge-admin/profile.toml",
             codes::FEATURE_MISSING,
             "profile",

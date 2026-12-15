@@ -115,10 +115,10 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
         ),
         metric(
             "distribution.commission",
-            "distribution_accrual",
-            "accrued_at",
-            "distribution.plan.access",
-            MetricAgg::sum("commission_cents"),
+            "distribution_commission",
+            "created_at_unix_ms",
+            "distribution.access",
+            MetricAgg::sum("amount_cents"),
             MetricUnit::Money,
         ),
     ];
@@ -150,7 +150,7 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
 
     let invoke_ctx = CapabilityInvokeContext {
         identity: allowed.identity.clone(),
-        tenant: forge_contracts::capability::TenantScope::SingleTenant,
+        tenant: forge_contracts::capability::TenantScope::default_tenant(),
         trace_id: Some("snap".into()),
         idempotency_key: None,
         run_id: None,

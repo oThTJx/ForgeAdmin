@@ -312,8 +312,13 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     }
     #[cfg(feature = "module-distribution")]
     {
+        let audit: forge_admin_runtime::SharedAudit =
+            Arc::new(forge_admin_runtime::MemoryAuditLog::new());
+        let network = forge_module_distribution::api::SharedMemberDistribution(Arc::new(
+            forge_module_distribution::MemoryMemberDistribution::new(),
+        ));
         merge(
-            forge_module_distribution::DistributionModule::memory()
+            forge_module_distribution::DistributionModule::new(network, audit, false, false)
                 .contribute()
                 .expect("distribution contributions"),
         );

@@ -10,19 +10,19 @@ use std::sync::Arc;
 
 pub type ApiKeyFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
+#[cfg(feature = "postgres")]
 fn tenant_columns(tenant: &TenantScope) -> (&'static str, Option<String>) {
     match tenant {
         TenantScope::Tenant(id) => ("tenant", Some(id.as_str().to_string())),
         TenantScope::Global => ("global", None),
-        TenantScope::SingleTenant => ("single_tenant", None),
     }
 }
 
+#[cfg(feature = "postgres")]
 fn tenant_from_columns(scope: String, tenant_id: Option<String>) -> Result<TenantScope, String> {
     match scope.as_str() {
         "tenant" => TenantScope::from_raw(tenant_id.as_deref()),
         "global" => Ok(TenantScope::Global),
-        "single_tenant" => Ok(TenantScope::SingleTenant),
         other => Err(format!("invalid api key tenant scope: {other}")),
     }
 }

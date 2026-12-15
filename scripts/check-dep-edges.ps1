@@ -292,6 +292,43 @@ function Get-PlatformKindEdgeViolations {
     return $violations
 }
 
+function Get-AppPluginKindEdgeViolations {
+    param(
+        [Parameter(Mandatory = $true)]$AllDeps
+    )
+
+    # ADR-030 R4: App crates must not compile against Plugin crates or Plugin -api crates.
+    $violations = New-Object System.Collections.Generic.List[string]
+    $toml = Get-ModulesTomlCrates
+    $catalog = Get-ExportedModuleCatalog
+
+    $kindByCrate = @{}
+    $pluginTargets = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($row in $catalog) {
+        $id = [string]$row.id
+        $kind = [string]$row.module_kind
+        if (-not $toml.ContainsKey($id)) { continue }
+        $crate = $toml[$id].Crate
+        $api = $toml[$id].Api
+        $kindByCrate[$crate] = $kind
+        if ($kind -eq 'plugin') {
+            [void]$pluginTargets.Add($crate)
+            if ($api) { [void]$pluginTargets.Add($api) }
+        }
+    }
+
+    foreach ($pkg in $kindByCrate.Keys) {
+        if ($kindByCrate[$pkg] -ne 'app') { continue }
+        if (-not $AllDeps.ContainsKey($pkg)) { continue }
+        foreach ($dep in @($AllDeps[$pkg])) {
+            if ($pluginTargets.Contains($dep)) {
+                $violations.Add("ILLEGAL_EDGE:app->plugin: $pkg -> $dep") | Out-Null
+            }
+        }
+    }
+    return $violations
+}
+
 function Get-RepoPackageGraph {
     $metaJson = cargo metadata --format-version 1 --no-deps 2>&1
     if ($LASTEXITCODE -ne 0) {
@@ -415,6 +452,9 @@ if (-not $FixturesOnly) {
         $violations.Add($v) | Out-Null
     }
     foreach ($v in @(Get-PlatformKindEdgeViolations -AllDeps $graph.AllDeps)) {
+        $violations.Add($v) | Out-Null
+    }
+    foreach ($v in @(Get-AppPluginKindEdgeViolations -AllDeps $graph.AllDeps)) {
         $violations.Add($v) | Out-Null
     }
 

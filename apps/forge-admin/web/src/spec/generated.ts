@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 98698519e961eb26572a3997111f4774df53636ae3b65ccc647ddf87c57edc0b
+ * SHA-256: 21e0ed081150cd0221e4a6e26a3863232995cfbe530dfac827e0e234cbf4dd71
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "33bd77ad6cc00715" as const;
-export const ADMIN_SCHEMA_SHA256 = "98698519e961eb26572a3997111f4774df53636ae3b65ccc647ddf87c57edc0b" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "2896ff63c6dfb934" as const;
+export const ADMIN_SCHEMA_SHA256 = "21e0ed081150cd0221e4a6e26a3863232995cfbe530dfac827e0e234cbf4dd71" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -22,7 +22,6 @@ export const RESOURCE_IDS = [
   "cms.content",
   "contacts",
   "customers",
-  "distribution.plan",
   "mall.order",
   "messaging.campaigns",
   "messaging.deliveries",
@@ -46,7 +45,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "cms.content" | "contacts" | "customers" | "distribution.plan" | "mall.order" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "cms.content" | "contacts" | "customers" | "mall.order" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "messaging.templates" | "opportunities" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.roles" | "system.sessions" | "system.tenants" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -203,25 +202,6 @@ export type CustomersInput = {
     owner_id?: string;
     status?: string;
     version?: number;
-};
-
-export type DistributionPlanRow = {
-    buyer_id?: string;
-    commission_bps?: number;
-    created_at?: string;
-    id: string;
-    idempotency_key: string;
-    order_id: string;
-    tenant_id?: string;
-    total_cents: number;
-};
-
-export type DistributionPlanInput = {
-    buyer_id?: string;
-    commission_bps?: number;
-    idempotency_key: string;
-    order_id: string;
-    total_cents: number;
 };
 
 export type MallOrderRow = {
@@ -735,14 +715,6 @@ export type ResourceTypeMap = {
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
-  "distribution.plan": {
-    id: "distribution.plan";
-    row: DistributionPlanRow;
-    input: DistributionPlanInput;
-    fields: "buyer_id" | "commission_bps" | "created_at" | "id" | "idempotency_key" | "order_id" | "tenant_id" | "total_cents";
-    actions: "create" | "delete";
-    componentKeys: "biz.distribution";
-  };
   "mall.order": {
     id: "mall.order";
     row: MallOrderRow;
@@ -926,7 +898,6 @@ export const RESOURCES = {
   "cms.content": {"id":"cms.content","accessPermission":"cms.access","ownerId":"forge.module.cms","fields":["body","created_at_unix_ms","id","image_url","kind","link_url","slug","sort","status","tenant_id","title","updated_at_unix_ms","version"],"actions":["create","delete","update"],"componentKeys":["content.cms"]} as const,
   "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","tenant_id","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "distribution.plan": {"id":"distribution.plan","accessPermission":"distribution.plan.access","ownerId":"forge.module.distribution","fields":["buyer_id","commission_bps","created_at","id","idempotency_key","order_id","tenant_id","total_cents"],"actions":["create","delete"],"componentKeys":["biz.distribution"]} as const,
   "mall.order": {"id":"mall.order","accessPermission":"mall.access","ownerId":"forge.module.mall","fields":["buyer_id","checkout_no","created_at_unix_ms","fulfillment_status","id","merchant_id","order_no","paid_cents","payable_cents","payment_status","refunded_cents","status","tenant_id","total_cents","version"],"actions":["cancel","deliver","pay","refund","ship"],"componentKeys":["biz.mall"]} as const,
   "messaging.campaigns": {"id":"messaging.campaigns","accessPermission":"messaging.campaign.read","ownerId":"forge.module.messaging","fields":["id","status","title"],"actions":[],"componentKeys":[]} as const,
   "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["address","attempts","campaign_id","channel","error","id","status","user_id"],"actions":[],"componentKeys":[]} as const,

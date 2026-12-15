@@ -45,11 +45,8 @@ foreach ($feature in @("module-distribution", "module-mall", "module-cms")) {
 $genSpec = Get-Content -Raw "apps/forge-admin/web/scripts/generate-admin-spec.mjs"
 foreach ($needle in @(
         '"mall.order"',
-        '"distribution.plan"',
-        '"affiliate.settlement"',
         '"biz.mall"',
-        '"biz.distribution"',
-        '"biz.affiliate"'
+        '"biz.distribution"'
     )) {
     if ($genSpec -notlike "*$needle*") {
         throw "generate-admin-spec.mjs missing strip wiring: $needle"
@@ -58,10 +55,11 @@ foreach ($needle in @(
 
 $mallUi = "apps/forge-admin/web/src/modules/biz/mall/page.tsx"
 $distUi = "apps/forge-admin/web/src/modules/biz/distribution/page.tsx"
-$affUi = "apps/forge-admin/web/src/modules/biz/affiliate/page.tsx"
 if (-not (Test-Path $mallUi)) { throw "missing mall module UI: $mallUi" }
 if (-not (Test-Path $distUi)) { throw "missing distribution module UI: $distUi" }
-if (-not (Test-Path $affUi)) { throw "missing affiliate module UI: $affUi" }
+if (Test-Path "apps/forge-admin/web/src/modules/biz/affiliate") {
+    throw "affiliate UI must stay deleted"
+}
 
 # Active committed schema is the Admin commerce artifact — it must activate the
 # commerce surfaces (drift guard against an accidental base-strip export).
@@ -70,12 +68,15 @@ $activeKeysPath = "apps/forge-admin/web/src/spec/active-keys.ts"
 $schema = Get-Content -Raw $schemaPath | ConvertFrom-Json
 $resourceIds = @($schema.resources | ForEach-Object { $_.id })
 $activeKeys = Get-Content -Raw $activeKeysPath
-foreach ($resourceId in @("cms.content", "mall.order", "distribution.plan", "affiliate.settlement")) {
+foreach ($resourceId in @("cms.content", "mall.order")) {
     if ($resourceIds -notcontains $resourceId) {
         throw "committed admin-schema.json missing $resourceId (Admin commerce product)"
     }
 }
-foreach ($key in @("content.cms", "biz.mall", "biz.distribution", "biz.affiliate")) {
+if ($resourceIds -contains "distribution.plan") {
+    throw "distribution.plan AdminResource was removed; schema must not revive it"
+}
+foreach ($key in @("content.cms", "biz.mall", "biz.distribution")) {
     if ($activeKeys -notmatch [regex]::Escape("`"$key`"")) {
         throw "active-keys.ts must activate $key for the Admin commerce product"
     }
@@ -106,7 +107,7 @@ foreach ($needle in @('/admin/mall', '/mall/orders', '/admin/mall/products')) {
 Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures
 # mall: commerce store + routes (independent of distribution)
 Invoke-CargoStripTest -Label "mall" -ExtraFeatures @("module-mall")
-# full: mall + affiliate
-Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms")
+# full: mall + cms (+ distribution remains feature-gated in the commerce bundle)
+Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms", "module-distribution")
 
 Write-Host "check-strip-matrix OK (base-strip + mall + full)." -ForegroundColor Green

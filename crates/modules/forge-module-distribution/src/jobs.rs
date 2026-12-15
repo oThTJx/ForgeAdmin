@@ -22,7 +22,7 @@ pub const JOB_REVERSE_ORDER: &str = "distribution.reverse_order";
 fn tenant_of(ctx: &JobInvokeContext<'_>) -> Result<String, JobError> {
     match &ctx.tenant {
         TenantScope::Tenant(id) => Ok(id.as_str().to_string()),
-        TenantScope::Global | TenantScope::SingleTenant => {
+        TenantScope::Global => {
             Err(JobError::Message("distribution job requires a tenant".into()))
         }
     }

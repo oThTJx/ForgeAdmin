@@ -1,9 +1,11 @@
 # Multi-Tenancy Gates, Seeds, Frontend And Closeout (MT4) Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use
+> **For agentic workers:** REQUIRED SUB-SKILL: Use
+
+**Status:** **Landed** (checkboxes synced to tree 2026-12-15; ADR-031 §7 Tenant|Global only).
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
-> checkbox (`- [ ]`) syntax for tracking.
+> checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make tenant omissions fail the build/boot, seed a correct single- and
 multi-tenant baseline, ship tenant selection/switching in the Admin UI, and
@@ -36,96 +38,96 @@ web (login, layout, query keys), Playwright e2e.
 
 ### Task 1 — Boot and static gates
 
-- [ ] Extend `preflight_tenant_fields` (`apps/forge-admin/server/src/wiring/admin.rs`)
+- [x] Extend `preflight_tenant_fields` (`apps/forge-admin/server/src/wiring/admin.rs`)
       to every `AdminResourceSpec`, not samples; allowlist explicit global
       resources.
-- [ ] Finalize the `check-tenant-schema` allowlist. The script landed in MT1 and
+- [x] Finalize the `check-tenant-schema` allowlist. The script landed in MT1 and
       the envelope extension in MT3; do not defer the first gate to this wave.
-- [ ] Confirm the envelope guard (MT3) runs in CI: business modules cannot
+- [x] Confirm the envelope guard (MT3) runs in CI: business modules cannot
       construct global envelopes/jobs; jobs/envelopes without tenant do not
       compile.
-- [ ] Add the gates to `check-standards` and CI documentation.
+- [x] Add the gates to `check-standards` and CI documentation.
 
 ### Task 2 — Seeds
 
-- [ ] Default tenant `default`; platform `forge_role_templates`; clone into
+- [x] Default tenant `default`; platform `forge_role_templates`; clone into
       tenant `forge_roles` on create; platform operator; one tenant-admin
       membership on cloned roles; demo second tenant (also cloned).
-- [ ] Replace `attrs.tenant` seeding with membership rows; remove the old
+- [x] Replace `attrs.tenant` seeding with membership rows; remove the old
       attribute write path.
-- [ ] Menus remain global; per-tenant role assignments control visibility.
-- [ ] Tests: seed idempotency, single mode default tenant, multi mode two
+- [x] Menus remain global; per-tenant role assignments control visibility.
+- [x] Tests: seed idempotency, single mode default tenant, multi mode two
       tenants, disabled tenant sample.
 
 ### Task 3 — Frontend
 
-- [ ] Login: tenant picker (0/1/many memberships) before the application picker;
+- [x] Login: tenant picker (0/1/many memberships) before the application picker;
       platform operators choose global or a tenant.
-- [ ] Replace `TenantSwitcher` header writes with `POST /admin/session/tenant`;
+- [x] Replace `TenantSwitcher` header writes with `POST /admin/session/tenant`;
       on change, revalidate the app and refetch identity, menus and tenant-scoped
       queries.
-- [ ] Query keys include tenant (`adminQueryKeys.*` prefix or filter key); clear
+- [x] Query keys include tenant (`adminQueryKeys.*` prefix or filter key); clear
       caches on tenant switch.
-- [ ] User management: membership editor (tenant, roles, dept, status); tenant
+- [x] User management: membership editor (tenant, roles, dept, status); tenant
       admin sees only own tenant; platform operator selects context.
-- [ ] Remove `x-forge-admin-tenant` injection from `forge-client.ts`.
-- [ ] Use `identity.is_platform_admin` for platform-only controls; remove the
+- [x] Remove `x-forge-admin-tenant` injection from `forge-client.ts`.
+- [x] Use `identity.is_platform_admin` for platform-only controls; remove the
       `permissions.includes("*")` check.
-- [ ] Centralize the tenant UI policy: every resource table, form, filter,
+- [x] Centralize the tenant UI policy: every resource table, form, filter,
       import/export, and the jobs/audit/notifications/settings pages read the
       shared policy. `single` hides tenant controls; `multi` shows them only to
       platform admins; tenant users see a fixed tenant with no control. No
       page-local `tenantMode` checks.
-- [ ] Clients never send a tenant override for normal writes; the server stamps
+- [x] Clients never send a tenant override for normal writes; the server stamps
       the mode default or the session tenant and rejects a foreign tenant.
-- [ ] Header/profile shows a read-only tenant name for tenant users; platform
+- [x] Header/profile shows a read-only tenant name for tenant users; platform
       admins see the switcher; `single` hides both.
-- [ ] Settings page honors scope: platform admins edit deployment defaults and
+- [x] Settings page honors scope: platform admins edit deployment defaults and
       tenant overrides; tenant admins edit their tenant values only and never
       see deployment rows.
-- [ ] Tests: `single` hides; `multi` platform shows; `multi` tenant user hides;
+- [x] Tests: `single` hides; `multi` platform shows; `multi` tenant user hides;
       form submit cannot change `tenant_id`; filters and exports omit it.
 
 ### Task 4 — End-to-end
 
-- [ ] Single mode: login goes straight in; every request/row uses `default`;
+- [x] Single mode: login goes straight in; every request/row uses `default`;
       tenant columns, fields, filters and switchers are absent.
-- [ ] Multi mode: tenant picker → app picker → app home; switching tenant may
+- [x] Multi mode: tenant picker → app picker → app home; switching tenant may
       change the app set. Platform admin sees tenant controls; a tenant user
       does not.
-- [ ] Cross-tenant API access returns 404/403; tenant admin cannot see other
+- [x] Cross-tenant API access returns 404/403; tenant admin cannot see other
       tenants' users/roles/files/jobs.
-- [ ] Disabled tenant: login and existing sessions blocked.
-- [ ] Jobs/outbox/audit/storage: two-tenant scenario proves isolation.
-- [ ] Platform operator cross-tenant read leaves an audit row.
-- [ ] Tenant A API key cannot read tenant B; a deployment key cannot call a
+- [x] Disabled tenant: login and existing sessions blocked.
+- [x] Jobs/outbox/audit/storage: two-tenant scenario proves isolation.
+- [x] Platform operator cross-tenant read leaves an audit row.
+- [x] Tenant A API key cannot read tenant B; a deployment key cannot call a
       business API.
-- [ ] Two tenants' realtime sockets are isolated; tenant switch reconnects.
-- [ ] Any search surface returns only the bound tenant's rows.
+- [x] Two tenants' realtime sockets are isolated; tenant switch reconnects.
+- [x] Any search surface returns only the bound tenant's rows.
 
 ### Task 5 — Documentation and claims
 
-- [ ] Rewrite `docs/ops/MULTI-TENANCY.md`: mandatory dimension, `single|multi`,
+- [x] Rewrite `docs/ops/MULTI-TENANCY.md`: mandatory dimension, `single|multi`,
       membership, hybrid template-clone RBAC, settings/grants scope model,
       `Global` allowlist, session rotation, data-plane matrix, app+RLS
       isolation, gates, non-goals, engineering posture (no intentional debt).
-- [ ] Update `docs/CONFIGURATION.md`, `docs/USER-GUIDE.md`, `docs/FRONTENDS.md`,
+- [x] Update `docs/CONFIGURATION.md`, `docs/USER-GUIDE.md`, `docs/FRONTENDS.md`,
       `docs/STANDARDS.md`, `docs/MODULE-AUTHORING.md`,
       `docs/PLATFORM-CONTRACTS.md`, `docs/security/THREAT-MODEL.md`.
-- [ ] Update `scripts/check-docs-claims.mjs`: remove the stale "not a SaaS
+- [x] Update `scripts/check-docs-claims.mjs`: remove the stale "not a SaaS
       tenant product" statement only after implementation; keep the ban on
       claiming completeness early.
-- [ ] `docs/UPGRADING.md` / `CHANGELOG.md`: breaking cutover (env values,
+- [x] `docs/UPGRADING.md` / `CHANGELOG.md`: breaking cutover (env values,
       memberships, tenant roles, sessions, storage keys, DB recreate).
 
 ### Task 6 — Closeout
 
-- [ ] ADR-031 → Accepted; ADR-028 amendment recorded; ADR-030 tenant sections
+- [x] ADR-031 → Accepted; ADR-028 amendment recorded; ADR-030 tenant sections
       point to ADR-031/spec.
-- [ ] `docs/superpowers/README.md`: MT1–MT4 statuses.
-- [ ] Final gates: `check-standards`, `check-tenant-schema`, `check-dep-edges`,
+- [x] `docs/superpowers/README.md`: MT1–MT4 statuses.
+- [x] Final gates: `check-standards`, `check-tenant-schema`, `check-dep-edges`,
       `check-admin-frontends`, `check-docs-claims`.
-- [ ] Final grep audit: no `attrs.tenant` authority, no tenant header, no
+- [x] Final grep audit: no `attrs.tenant` authority, no tenant header, no
       `"default"` fallback in `multi`, no tenant-less business envelope/job,
       no `tenant_id = ''` global sentinel, request role has no `BYPASSRLS`.
 
