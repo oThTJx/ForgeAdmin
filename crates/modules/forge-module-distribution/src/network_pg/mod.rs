@@ -5,8 +5,9 @@
 use async_trait::async_trait;
 use forge_data_postgres::PgDatabase;
 use forge_module_distribution_api::{
-    ApiError, CommissionFilter, CommissionRecord, DistributionAccount, DistributionHooks,
-    DistributionLedgerEntry, DistributionOverview, DistributionRule, Distributor,
+    ApiError, CommissionFilter, CommissionKind, CommissionMode, CommissionRecord,
+    DistributionAccount, DistributionCatalogRule, DistributionHooks, DistributionLedgerEntry,
+    DistributionLevel, DistributionOverview, DistributionRule, Distributor,
     DistributorAdminView, DistributorFilter, MemberDistributionService, Withdrawal,
     WithdrawalFilter,
 };
@@ -14,17 +15,22 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::sync::Mutex;
 use uuid::Uuid;
 
-use forge_module_distribution_api::{CommissionAccrual, CommissionLedger, DistributionRules, DistributorService, ReferralNetwork, WithdrawalService};
+use forge_module_distribution_api::{
+    CommissionAccrual, CommissionLedger, DistributionRules, DistributorService, LevelRules,
+    ReferralNetwork, WithdrawalService,
+};
 
-mod pg_rules;
-mod pg_distributors;
-mod pg_network;
 mod pg_accrual;
+mod pg_catalog;
+mod pg_distributors;
+mod pg_levels;
+mod pg_regions;
 mod pg_ledger;
+mod pg_network;
+mod pg_rules;
 mod pg_withdrawals;
 
 impl MemberDistributionService for PgMemberDistribution {}
-
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -45,8 +51,18 @@ fn rule_from(row: &sqlx::postgres::PgRow) -> DistributionRule {
     DistributionRule {
         tenant_id: row.get("tenant_id"),
         enabled: row.get("enabled"),
+        commission_mode: CommissionMode::parse(row.get::<String, _>("commission_mode").as_str())
+            .unwrap_or_default(),
         first_bps: row.get("first_bps"),
         second_bps: row.get("second_bps"),
+        first_cents: row.get("first_cents"),
+        second_cents: row.get("second_cents"),
+        self_purchase_enabled: row.get("self_purchase_enabled"),
+        self_bps: row.get("self_bps"),
+        self_cents: row.get("self_cents"),
+        invite_reward_cents: row.get("invite_reward_cents"),
+        region_bps: row.get("region_bps"),
+        region_cents: row.get("region_cents"),
         max_depth: row.get("max_depth"),
         frozen_days: row.get("frozen_days"),
         min_withdraw_cents: row.get("min_withdraw_cents"),
@@ -63,7 +79,33 @@ fn distributor_from(row: &sqlx::postgres::PgRow) -> Distributor {
         inviter_id: row.get("inviter_id"),
         depth: row.get("depth"),
         status: row.get("status"),
+        level_id: row.get("level_id"),
+        level_manual: row.get("level_manual"),
+        level_changed_at_unix_ms: row.get::<i64, _>("level_changed_at_unix_ms") as u64,
         joined_at_unix_ms: row.get::<i64, _>("joined_at_unix_ms") as u64,
+    }
+}
+
+fn level_from(row: &sqlx::postgres::PgRow) -> DistributionLevel {
+    DistributionLevel {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        name: row.get("name"),
+        rank: row.get("rank"),
+        enabled: row.get("enabled"),
+        is_default: row.get("is_default"),
+        first_bps: row.get("first_bps"),
+        second_bps: row.get("second_bps"),
+        first_cents: row.get("first_cents"),
+        second_cents: row.get("second_cents"),
+        self_bps: row.get("self_bps"),
+        self_cents: row.get("self_cents"),
+        invite_reward_cents: row.get("invite_reward_cents"),
+        min_commission_cents: row.get("min_commission_cents"),
+        min_team_sales_cents: row.get("min_team_sales_cents"),
+        min_direct_invites: row.get("min_direct_invites"),
+        min_team_size: row.get("min_team_size"),
+        updated_at_unix_ms: row.get::<i64, _>("updated_at_unix_ms") as u64,
     }
 }
 
@@ -87,14 +129,45 @@ fn commission_from(row: &sqlx::postgres::PgRow) -> CommissionRecord {
         source_id: row.get("source_id"),
         buyer_id: row.get("buyer_id"),
         receiver_id: row.get("receiver_id"),
+        kind: CommissionKind::parse(row.get::<String, _>("kind").as_str())
+            .unwrap_or(CommissionKind::Order),
         tier: row.get("tier"),
+        level_id: row.get("level_id"),
+        commission_mode: row
+            .get::<Option<String>, _>("commission_mode")
+            .and_then(|raw| CommissionMode::parse(&raw).ok()),
+        region_level: row.get("region_level"),
+        quantity: row.get("quantity"),
         base_cents: row.get("base_cents"),
         bps: row.get("bps"),
         amount_cents: row.get("amount_cents"),
         reversed_cents: row.get("reversed_cents"),
         status: row.get("status"),
+        product_id: row.get("product_id"),
+        sku_id: row.get("sku_id"),
         available_at_unix_ms: row.get::<i64, _>("available_at_unix_ms") as u64,
         created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
+        updated_at_unix_ms: row.get::<i64, _>("updated_at_unix_ms") as u64,
+    }
+}
+
+fn catalog_from(row: &sqlx::postgres::PgRow) -> DistributionCatalogRule {
+    use forge_module_distribution_api::{CatalogRuleMode, CatalogSubjectKind};
+    let kind_raw: String = row.get("subject_kind");
+    let mode_raw: String = row.get("mode");
+    DistributionCatalogRule {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        source_module: row.get("source_module"),
+        subject_kind: CatalogSubjectKind::parse(&kind_raw).unwrap_or(CatalogSubjectKind::Product),
+        subject_id: row.get("subject_id"),
+        level_id: row.get("level_id"),
+        enabled: row.get("enabled"),
+        mode: CatalogRuleMode::parse(&mode_raw).unwrap_or_default(),
+        first_bps: row.get("first_bps"),
+        second_bps: row.get("second_bps"),
+        first_cents: row.get("first_cents"),
+        second_cents: row.get("second_cents"),
         updated_at_unix_ms: row.get::<i64, _>("updated_at_unix_ms") as u64,
     }
 }
@@ -143,25 +216,6 @@ async fn load_rule(pool: &PgPool, tenant_id: &str) -> Result<DistributionRule, A
     )
     .bind(tenant_id)
     .fetch_optional(pool)
-    .await
-    .map_err(map_err)?;
-    Ok(row
-        .as_ref()
-        .map(rule_from)
-        .unwrap_or_else(|| DistributionRule::default_for(Some(tenant_id.to_string()))))
-}
-
-async fn load_rule_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    tenant_id: &str,
-) -> Result<DistributionRule, ApiError> {
-    let row = sqlx::query(
-        "SELECT * FROM distribution_rule
-         WHERE tenant_id=$1 OR tenant_id IS NULL
-         ORDER BY (tenant_id IS NOT NULL) DESC LIMIT 1",
-    )
-    .bind(tenant_id)
-    .fetch_optional(&mut **tx)
     .await
     .map_err(map_err)?;
     Ok(row

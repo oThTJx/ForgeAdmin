@@ -778,7 +778,8 @@ impl OrderingStore for PgCommerceStore {
             paid.amount_cents,
             order.currency.clone(),
             lines,
-        );
+        )
+        .with_region(super::order_region(&order.address));
         let event = forge_contracts::events::EventEnvelope::new(
             tenant,
             forge_module_mall_api::EVENT_ORDER_SETTLED_V1,

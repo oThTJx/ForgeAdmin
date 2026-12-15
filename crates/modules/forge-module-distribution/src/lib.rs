@@ -7,6 +7,7 @@
 mod hooks;
 mod jobs;
 mod network;
+mod policy;
 #[cfg(feature = "postgres")]
 mod network_pg;
 mod network_routes;

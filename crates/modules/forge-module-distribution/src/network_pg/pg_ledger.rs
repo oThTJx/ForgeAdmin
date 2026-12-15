@@ -75,17 +75,27 @@ impl CommissionLedger for PgMemberDistribution {
         &self,
         filter: CommissionFilter,
     ) -> Result<Vec<CommissionRecord>, ApiError> {
+        let prefix = filter
+            .source_id_prefix
+            .as_ref()
+            .map(|value| format!("{value}%"));
         let rows = sqlx::query(
             "SELECT * FROM distribution_commission
              WHERE ($1::text IS NULL OR tenant_id=$1)
                AND ($2::text IS NULL OR receiver_id=$2)
                AND ($3::text IS NULL OR status=$3)
+               AND ($4::text IS NULL OR kind=$4)
+               AND ($5::text IS NULL OR source_module=$5)
+               AND ($6::text IS NULL OR source_id LIKE $6)
              ORDER BY created_at_unix_ms DESC
-             LIMIT $4 OFFSET $5",
+             LIMIT $7 OFFSET $8",
         )
         .bind(&filter.tenant_id)
         .bind(&filter.receiver_id)
         .bind(&filter.status)
+        .bind(filter.kind.map(|kind| kind.as_str()))
+        .bind(&filter.source_module)
+        .bind(&prefix)
         .bind(filter.limit.unwrap_or(50).max(1))
         .bind(filter.offset.unwrap_or(0).max(0))
         .fetch_all(self.pool())

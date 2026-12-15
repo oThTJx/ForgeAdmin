@@ -87,8 +87,10 @@ in distribution's ledger and retries there.
 
 Distribution product/order concepts are projections over mall data: mall owns
 products and orders; distribution owns rules and the commission ledger keyed by
-ids. Product-level commission configuration lives in distribution's own tables
-and its Admin surface is mounted under the mall application.
+ids. Product-level commission configuration lives in `distribution_catalog_rule`
+keyed by `(tenant_id, source_module, subject_kind, subject_id)`; settlement lines
+accrue per SKU with `sku → product → tenant` resolution, and its Admin surface
+(the catalog tab and order projections) is mounted under the mall application.
 
 ### 3. Framework neutrality
 

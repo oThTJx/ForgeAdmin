@@ -4,6 +4,41 @@
 
 ## [Unreleased]
 
+### Added
+
+- Invite rewards (one-time fixed amount on bind), self-purchase rebates and
+  regional agent commissions (district/city/province codes from the mall
+  address); level grading metrics (commission, team sales, invites, team size).
+- Automatic level up/down at accrual/bind trigger points plus an admin
+  re-evaluate action; manual level assignment locks automatic grading.
+- Distributor levels (`distribution_level`) with per-level direct/indirect
+  rates, self rebate, invite reward, default level and upgrade thresholds;
+  manual level assignment with lock/unlock.
+- Global commission mode (`percent | fixed`); fixed amounts are per item.
+  Tenant, level and catalog rules store both bps and cents pairs.
+- Per-level product/SKU catalog overrides (`level_id`, custom mode).
+- Commission kinds (`order | self | invite | region`) with snapshots
+  (level, mode, quantity, region) and kind-aware idempotency.
+- Distribution catalog rules (`distribution_catalog_rule`) keyed by
+  `(tenant_id, source_module, subject_kind, subject_id)` with per product / SKU
+  participation and bps overrides; unset values inherit `sku → product → tenant`.
+- Per-line commission accrual from `commerce.order.settled` lines
+  (`source_id = order_id#sku_id`, `product_id` / `sku_id` stored on the
+  commission) with whole-order fallback when lines are empty.
+- `commerce.order.refunded` carries optional line detail; distribution reverses
+  matching line commissions and falls back to every `order_id#` row.
+- Admin distribution catalog API (`GET|POST|DELETE /admin/distribution/catalog`)
+  and the “分销商品” tab; commission list shows product / SKU and supports
+  `source_module` / `source_id_prefix` filters.
+
+### Fixed
+
+- Multi-line refund fallback over-reversal: refunds now allocate across
+  distinct source bases.
+- Postgres withdrawals debit atomically (`available >= amount`); decide/pay are
+  tenant-scoped in the service contract.
+- Member overview no longer auto-creates a distributor; only explicit join does.
+
 ### Removed
 
 - Sample `forge.module.orders` / `forge-module-orders` (Admin CRUD, menus,

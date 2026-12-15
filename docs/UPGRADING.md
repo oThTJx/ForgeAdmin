@@ -63,6 +63,26 @@ persisted rows use `tenant`/`global` only. Job JSON without an explicit
 is `tenant:<id>` (e.g. `tenant:default`), not `single-tenant`. Recreate
 development databases.
 
+## 2026-12-15: distribution levels and commission modes
+
+New `distribution_level` and `distribution_region_agent` tables; the tenant rule
+gains `commission_mode`, self/invite/region defaults and cents pairs;
+`distribution_member` gains `level_id`,
+`level_manual` and `level_changed_at_unix_ms`; `distribution_catalog_rule` gains
+`level_id`, `mode` and cents columns and a level-aware unique key;
+`distribution_commission` gains `kind`, level/mode/region snapshots and
+`quantity` with a kind-aware unique key. Recreate development databases (no
+`ALTER` replay). Existing commissions keep their applied snapshot; the refund
+fallback now allocates by distinct source base.
+
+## 2026-12-15: distribution catalog + line accrual
+
+`distribution_catalog_rule` is new and `distribution_commission` gains
+`product_id` / `sku_id`. This changes the distribution Module baseline, so
+recreate development databases (there is no `ALTER` replay). New commissions
+from settled lines use `source_id = order_id#sku_id`; existing whole-order rows
+keep `source_id = order_id` and still reverse through the lines-empty fallback.
+
 ## 2026-12-14: remove orders + affiliate modules (W1b)
 
 Deleted `forge.module.orders` and `forge.module.affiliate` (crates, host

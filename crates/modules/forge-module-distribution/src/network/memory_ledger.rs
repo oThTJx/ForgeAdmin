@@ -75,6 +75,21 @@ impl CommissionLedger for MemoryMemberDistribution {
                     .map(|status| row.status == status)
                     .unwrap_or(true)
             })
+            .filter(|row| filter.kind.map(|kind| row.kind == kind).unwrap_or(true))
+            .filter(|row| {
+                filter
+                    .source_module
+                    .as_deref()
+                    .map(|source| row.source_module == source)
+                    .unwrap_or(true)
+            })
+            .filter(|row| {
+                filter
+                    .source_id_prefix
+                    .as_deref()
+                    .map(|prefix| row.source_id.starts_with(prefix))
+                    .unwrap_or(true)
+            })
             .cloned()
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));

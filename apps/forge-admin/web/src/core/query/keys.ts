@@ -135,6 +135,10 @@ export const adminQueryKeys = {
   distribution: {
     all: () => [admin, "distribution"] as const,
     rule: () => [admin, "distribution", "rule"] as const,
+    levels: () => [admin, "distribution", "levels"] as const,
+    regionAgents: () => [admin, "distribution", "region-agents"] as const,
+    catalog: (filter: Record<string, unknown> = {}) =>
+      [admin, "distribution", "catalog", filter] as const,
     distributors: (filter: Record<string, unknown> = {}) =>
       [admin, "distribution", "distributors", filter] as const,
     commissions: (filter: Record<string, unknown> = {}) =>

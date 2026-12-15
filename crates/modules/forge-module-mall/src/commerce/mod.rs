@@ -915,6 +915,31 @@ pub struct RefundDecision {
     pub note: Option<String>,
 }
 
+/// Extracts canonical region codes from the free-form shipping address JSON.
+pub(crate) fn order_region(
+    address: &serde_json::Value,
+) -> Option<forge_module_mall_api::OrderRegionV1> {
+    fn field(address: &serde_json::Value, key: &str) -> Option<String> {
+        address
+            .get(key)
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    }
+    let region = forge_module_mall_api::OrderRegionV1 {
+        province_code: field(address, "province_code"),
+        city_code: field(address, "city_code"),
+        district_code: field(address, "district_code"),
+    };
+    if region.province_code.is_none() && region.city_code.is_none() && region.district_code.is_none()
+    {
+        None
+    } else {
+        Some(region)
+    }
+}
+
 /// 商家与默认初始化。
 #[async_trait]
 pub trait MerchantStore: Send + Sync {

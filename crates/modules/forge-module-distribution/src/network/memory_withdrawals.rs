@@ -109,6 +109,7 @@ impl WithdrawalService for MemoryMemberDistribution {
 
     async fn decide_withdraw(
         &self,
+        tenant_id: &str,
         withdrawal_id: &str,
         approve: bool,
         operator: &str,
@@ -117,6 +118,7 @@ impl WithdrawalService for MemoryMemberDistribution {
         let mut withdrawals = self.withdrawals.lock().expect("withdrawals");
         let withdrawal = withdrawals
             .get_mut(withdrawal_id)
+            .filter(|row| row.tenant_id == tenant_id)
             .ok_or(ApiError::NotFound)?;
         if withdrawal.status != "pending" {
             return Err(ApiError::Conflict("withdrawal is already decided".into()));
@@ -151,6 +153,7 @@ impl WithdrawalService for MemoryMemberDistribution {
 
     async fn mark_withdraw_paid(
         &self,
+        tenant_id: &str,
         withdrawal_id: &str,
         operator: &str,
         external_ref: &str,
@@ -158,6 +161,7 @@ impl WithdrawalService for MemoryMemberDistribution {
         let mut withdrawals = self.withdrawals.lock().expect("withdrawals");
         let withdrawal = withdrawals
             .get_mut(withdrawal_id)
+            .filter(|row| row.tenant_id == tenant_id)
             .ok_or(ApiError::NotFound)?;
         if withdrawal.status != "approved" {
             return Err(ApiError::Conflict(

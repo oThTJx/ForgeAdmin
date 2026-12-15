@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use sqlx::Row;
 
 use super::*;
 
@@ -24,7 +25,9 @@ impl AftersaleStore for PgCommerceStore {
         if order.payment_status == "unpaid" {
             return Err(CommerceError::Conflict("order is unpaid".into()));
         }
-        if request.amount_cents > rules::remaining_refundable(order.paid_cents, order.refunded_cents) {
+        if request.amount_cents
+            > rules::remaining_refundable(order.paid_cents, order.refunded_cents)
+        {
             return Err(CommerceError::Invalid(
                 "refund exceeds remaining paid amount".into(),
             ));
@@ -145,7 +148,9 @@ impl AftersaleStore for PgCommerceStore {
             if order.payment_status == "unpaid" {
                 return Err(CommerceError::Conflict("order is unpaid".into()));
             }
-            if refund.amount_cents > rules::remaining_refundable(order.paid_cents, order.refunded_cents) {
+            if refund.amount_cents
+                > rules::remaining_refundable(order.paid_cents, order.refunded_cents)
+            {
                 return Err(CommerceError::Conflict(
                     "refund exceeds remaining paid amount".into(),
                 ));
@@ -292,8 +297,11 @@ impl AftersaleStore for PgCommerceStore {
             )
             .await?;
             let remaining_paid = order.paid_cents - order.refunded_cents;
-            let commission_back =
-                rules::commission_reversal(remaining_commission, refund.amount_cents, remaining_paid);
+            let commission_back = rules::commission_reversal(
+                remaining_commission,
+                refund.amount_cents,
+                remaining_paid,
+            );
             if commission_back > 0 {
                 insert_ledger(
                     &mut tx,
@@ -352,17 +360,33 @@ impl AftersaleStore for PgCommerceStore {
             )
             .await?;
             let tenant = crate::outbox::tenant_scope(order.tenant_id.as_deref())?;
+            let mut refund_lines = Vec::new();
+            if let Some(item_id) = refund.order_item_id.as_deref() {
+                if let Some(item_row) =
+                    sqlx::query("SELECT product_id, sku_id FROM mall_order_item WHERE id=$1")
+                        .bind(item_id)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(map_err)?
+                {
+                    refund_lines.push(forge_module_mall_api::OrderRefundLineV1 {
+                        product_id: item_row.get("product_id"),
+                        sku_id: item_row.get("sku_id"),
+                        refund_cents: refund.amount_cents,
+                    });
+                }
+            }
             let payload = forge_module_mall_api::OrderRefundedV1::new(
                 order.id.clone(),
                 order.buyer_id.clone(),
                 refund.amount_cents,
                 refund.currency.clone(),
+                refund_lines,
             );
             let event = forge_contracts::events::EventEnvelope::new(
                 tenant,
                 forge_module_mall_api::EVENT_ORDER_REFUNDED_V1,
-                serde_json::to_value(payload)
-                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+                serde_json::to_value(payload).map_err(|e| CommerceError::Storage(e.to_string()))?,
             )
             .version(1);
             crate::outbox::append_event(&mut tx, &event).await?;

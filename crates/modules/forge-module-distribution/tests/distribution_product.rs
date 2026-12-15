@@ -61,3 +61,13 @@ fn schema_baseline_has_member_network_only() {
     assert!(sql.contains("distribution_member"));
     assert!(!sql.contains("distribution_accrual"));
 }
+
+#[test]
+fn schema_has_levels_and_commission_kinds() {
+    let sql = include_str!("../src/schema_baseline.sql");
+    assert!(sql.contains("CREATE TABLE public.distribution_level"));
+    assert!(sql.contains("level_manual boolean"));
+    assert!(sql.contains("commission_mode text"));
+    assert!(sql.contains("kind text DEFAULT 'order'"));
+    assert!(sql.contains("NULLS NOT DISTINCT"));
+}

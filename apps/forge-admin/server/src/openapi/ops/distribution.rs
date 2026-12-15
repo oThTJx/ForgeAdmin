@@ -164,4 +164,136 @@ pub fn document_distribution_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "RecordEnvelope"),
         )
+        .operation(
+            Method::GET,
+            "/admin/distribution/catalog",
+            protected(
+                "listDistributionCatalog",
+                "List distribution catalog rules",
+                "distribution",
+                "distribution.access",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/catalog",
+            protected(
+                "upsertDistributionCatalog",
+                "Create or update a catalog rule",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/distribution/catalog",
+            protected(
+                "deleteDistributionCatalog",
+                "Delete a catalog rule",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/distribution/levels",
+            protected(
+                "listDistributionLevels",
+                "List distributor levels",
+                "distribution",
+                "distribution.access",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/levels",
+            protected(
+                "upsertDistributionLevel",
+                "Create or update a distributor level",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/distribution/levels/{id}",
+            protected(
+                "deleteDistributionLevel",
+                "Delete a distributor level",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level",
+            protected(
+                "setDistributorLevel",
+                "Set a distributor level manually",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level/auto",
+            protected(
+                "clearDistributorLevelLock",
+                "Return a distributor to the default level",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level/reevaluate",
+            protected(
+                "reevaluateDistributorLevel",
+                "Re-evaluate a distributor level",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/distribution/region-agents",
+            protected(
+                "listRegionAgents",
+                "List regional agents",
+                "distribution",
+                "distribution.access",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/distribution/region-agents",
+            protected(
+                "upsertRegionAgent",
+                "Create or update a regional agent",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/distribution/region-agents",
+            protected(
+                "deleteRegionAgent",
+                "Delete a regional agent",
+                "distribution",
+                "distribution.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
 }

@@ -26,12 +26,7 @@ impl WithdrawalService for PgMemberDistribution {
             return Err(ApiError::Invalid("withdraw account required".into()));
         }
         let mut tx = self.pool().begin().await.map_err(map_err)?;
-        let account = ensure_account_tx(&mut tx, tenant_id, member_id).await?;
-        if account.available_cents < amount_cents {
-            return Err(ApiError::Conflict(
-                "insufficient available commission".into(),
-            ));
-        }
+        ensure_account_tx(&mut tx, tenant_id, member_id).await?;
         let fee = amount_cents.saturating_mul(rule.withdraw_fee_bps as i64) / 10_000;
         let withdrawal = Withdrawal {
             id: id("wd"),
@@ -50,10 +45,10 @@ impl WithdrawalService for PgMemberDistribution {
             created_at_unix_ms: now_ms() as u64,
             decided_at_unix_ms: None,
         };
-        sqlx::query(
+        let debited = sqlx::query(
             "UPDATE distribution_account
              SET available_cents=available_cents-$3, version=version+1, updated_at_unix_ms=$4
-             WHERE tenant_id=$1 AND member_id=$2",
+             WHERE tenant_id=$1 AND member_id=$2 AND available_cents >= $3",
         )
         .bind(tenant_id)
         .bind(member_id)
@@ -62,6 +57,11 @@ impl WithdrawalService for PgMemberDistribution {
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
+        if debited.rows_affected() != 1 {
+            return Err(ApiError::Conflict(
+                "insufficient available commission".into(),
+            ));
+        }
         sqlx::query(
             "INSERT INTO distribution_withdrawal
              (id,tenant_id,member_id,amount_cents,fee_cents,net_cents,status,channel,account_name,account_no,created_at_unix_ms)
@@ -121,14 +121,18 @@ impl WithdrawalService for PgMemberDistribution {
 
     async fn decide_withdraw(
         &self,
+        tenant_id: &str,
         withdrawal_id: &str,
         approve: bool,
         operator: &str,
         note: Option<&str>,
     ) -> Result<Withdrawal, ApiError> {
         let mut tx = self.pool().begin().await.map_err(map_err)?;
-        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1 FOR UPDATE")
+        let row = sqlx::query(
+            "SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
+        )
             .bind(withdrawal_id)
+            .bind(tenant_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_err)?
@@ -181,8 +185,9 @@ impl WithdrawalService for PgMemberDistribution {
             .map_err(map_err)?;
         }
         tx.commit().await.map_err(map_err)?;
-        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1")
+        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2")
             .bind(withdrawal_id)
+            .bind(tenant_id)
             .fetch_one(self.pool())
             .await
             .map_err(map_err)?;
@@ -191,13 +196,17 @@ impl WithdrawalService for PgMemberDistribution {
 
     async fn mark_withdraw_paid(
         &self,
+        tenant_id: &str,
         withdrawal_id: &str,
         operator: &str,
         external_ref: &str,
     ) -> Result<Withdrawal, ApiError> {
         let mut tx = self.pool().begin().await.map_err(map_err)?;
-        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1 FOR UPDATE")
+        let row = sqlx::query(
+            "SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
+        )
             .bind(withdrawal_id)
+            .bind(tenant_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_err)?
@@ -232,8 +241,9 @@ impl WithdrawalService for PgMemberDistribution {
         .await
         .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
-        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1")
+        let row = sqlx::query("SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2")
             .bind(withdrawal_id)
+            .bind(tenant_id)
             .fetch_one(self.pool())
             .await
             .map_err(map_err)?;

@@ -5,24 +5,29 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use forge_module_distribution_api::{
-    ApiError, CommissionFilter, CommissionRecord, DistributionAccount, DistributionHooks,
-    DistributionLedgerEntry, DistributionOverview, DistributionRule, Distributor,
-    DistributorAdminView, DistributorFilter, MemberDistributionService, Withdrawal,
-    WithdrawalFilter,
+    ApiError, CommissionFilter, CommissionRecord, DistributionAccount, DistributionCatalogRule,
+    DistributionHooks, DistributionLedgerEntry, DistributionLevel, DistributionOverview,
+    DistributionRule, Distributor, DistributorAdminView, DistributorFilter,
+    MemberDistributionService, Withdrawal, WithdrawalFilter,
 };
 use uuid::Uuid;
 
-use forge_module_distribution_api::{CommissionAccrual, CommissionLedger, DistributionRules, DistributorService, ReferralNetwork, WithdrawalService};
+use forge_module_distribution_api::{
+    CommissionAccrual, CommissionLedger, DistributionRules, DistributorService, ReferralNetwork,
+    WithdrawalService,
+};
 
-mod memory_rules;
-mod memory_distributors;
-mod memory_network;
 mod memory_accrual;
+mod memory_catalog;
+mod memory_levels;
+mod memory_distributors;
 mod memory_ledger;
+mod memory_regions;
+mod memory_network;
+mod memory_rules;
 mod memory_withdrawals;
 
 impl MemberDistributionService for MemoryMemberDistribution {}
-
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -67,6 +72,9 @@ pub struct MemoryMemberDistribution {
     members: Mutex<BTreeMap<(String, String), Distributor>>,
     accounts: Mutex<BTreeMap<(String, String), DistributionAccount>>,
     commissions: Mutex<Vec<CommissionRecord>>,
+    catalog: Mutex<Vec<DistributionCatalogRule>>,
+    levels: Mutex<Vec<DistributionLevel>>,
+    region_agents: Mutex<Vec<forge_module_distribution_api::RegionAgent>>,
     ledger: Mutex<Vec<DistributionLedgerEntry>>,
     withdrawals: Mutex<BTreeMap<String, Withdrawal>>,
     hooks: Mutex<DistributionHooks>,
@@ -93,29 +101,34 @@ impl MemoryMemberDistribution {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_module_distribution_api::{CommissionFilter, DistributionRule, WithdrawalFilter};
+    use forge_module_distribution_api::{
+        AccrualLine, CommissionFilter, DistributionRule, SettledOrder, WithdrawalFilter,
+    };
 
     async fn enabled_store() -> MemoryMemberDistribution {
         let store = MemoryMemberDistribution::new();
         store
             .upsert_rule(DistributionRule {
-                tenant_id: Some("t1".into()),
                 enabled: true,
-                first_bps: 1000,
-                second_bps: 500,
-                max_depth: 3,
-                frozen_days: 7,
                 min_withdraw_cents: 0,
-                withdraw_fee_bps: 0,
-                updated_at_unix_ms: 0,
+                ..DistributionRule::default_for(Some("t1".into()))
             })
             .await
             .unwrap();
         store
+    }
+
+    fn order<'a>(order_id: &'a str, buyer: &'a str, lines: &'a [AccrualLine]) -> SettledOrder<'a> {
+        SettledOrder {
+            buyer_id: buyer,
+            order_id,
+            paid_cents: 10_000,
+            lines,
+            region: None,
+        }
     }
 
     #[tokio::test]
@@ -128,8 +141,14 @@ mod tests {
         assert!(store.bind("t1", "D", &c.invite_code).await.is_err());
         assert!(store.bind("t1", "A", &c.invite_code).await.is_err());
 
+        let lines = [AccrualLine {
+            product_id: "p1".into(),
+            sku_id: "s1".into(),
+            quantity: 1,
+            line_paid_cents: 10_000,
+        }];
         let commissions = store
-            .on_paid("t1", "C", "mall", "ord-1", 10_000)
+            .accrue_settled("t1", "mall", &order("ord-1", "C", &lines))
             .await
             .unwrap();
         assert_eq!(commissions.len(), 2);
@@ -152,18 +171,15 @@ mod tests {
                 .frozen_cents,
             1000
         );
-        assert_eq!(
-            store
-                .on_paid("t1", "C", "mall", "ord-1", 10_000)
-                .await
-                .unwrap()
-                .len(),
-            0
-        );
+        assert!(store
+            .accrue_settled("t1", "mall", &order("ord-1", "C", &lines))
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
-    async fn contribution_hook_scales_both_commission_tiers() {
+    async fn contribution_hook_applies_per_tier() {
         use forge_module_distribution_api::DistributionHook;
         use std::sync::Arc;
 
@@ -186,8 +202,14 @@ mod tests {
         let a = store.ensure_distributor("t1", "A").await.unwrap();
         let b = store.bind("t1", "B", &a.invite_code).await.unwrap();
         store.bind("t1", "C", &b.invite_code).await.unwrap();
+        let lines = [AccrualLine {
+            product_id: "p1".into(),
+            sku_id: "s1".into(),
+            quantity: 1,
+            line_paid_cents: 10_000,
+        }];
         let commissions = store
-            .on_paid("t1", "C", "mall", "ord-hook", 10_000)
+            .accrue_settled("t1", "mall", &order("ord-hook", "C", &lines))
             .await
             .unwrap();
         let first = commissions
@@ -199,7 +221,54 @@ mod tests {
             .find(|row| row.receiver_id == "A")
             .unwrap();
         assert_eq!(first.bps, 1200);
-        assert_eq!(second.bps, 600);
+        assert_eq!(second.bps, 1200);
+    }
+
+    #[tokio::test]
+    async fn hooks_do_not_scale_fixed_amounts() {
+        use forge_module_distribution_api::DistributionHook;
+        use std::sync::Arc;
+
+        struct FlatTwelvePercent;
+        impl DistributionHook for FlatTwelvePercent {
+            fn code(&self) -> &'static str {
+                "flat-1200"
+            }
+            fn commission_bps(&self, _total_cents: i64, _base_bps: u32) -> u32 {
+                1200
+            }
+        }
+
+        let store = MemoryMemberDistribution::new();
+        let mut rule = DistributionRule::default_for(Some("t1".into()));
+        rule.enabled = true;
+        rule.commission_mode = forge_module_distribution_api::CommissionMode::Fixed;
+        rule.first_cents = 300;
+        rule.second_cents = 100;
+        store.upsert_rule(rule).await.unwrap();
+        store
+            .install_hooks(DistributionHooks {
+                items: vec![Arc::new(FlatTwelvePercent)],
+            })
+            .unwrap();
+        let a = store.ensure_distributor("t1", "A").await.unwrap();
+        let b = store.bind("t1", "B", &a.invite_code).await.unwrap();
+        store.bind("t1", "C", &b.invite_code).await.unwrap();
+        let lines = [AccrualLine {
+            product_id: "p1".into(),
+            sku_id: "s1".into(),
+            quantity: 2,
+            line_paid_cents: 10_000,
+        }];
+        let rows = store
+            .accrue_settled("t1", "mall", &order("ord-fixed", "C", &lines))
+            .await
+            .unwrap();
+        let first = rows.iter().find(|row| row.receiver_id == "B").unwrap();
+        let second = rows.iter().find(|row| row.receiver_id == "A").unwrap();
+        assert_eq!(first.amount_cents, 600);
+        assert_eq!(second.amount_cents, 200);
+        assert_eq!(first.bps, 0);
     }
 
     #[tokio::test]
@@ -207,8 +276,14 @@ mod tests {
         let store = enabled_store().await;
         let a = store.ensure_distributor("t1", "A").await.unwrap();
         let _b = store.bind("t1", "B", &a.invite_code).await.unwrap();
+        let lines = [AccrualLine {
+            product_id: "p1".into(),
+            sku_id: "s1".into(),
+            quantity: 1,
+            line_paid_cents: 10_000,
+        }];
         store
-            .on_paid("t1", "B", "mall", "ord-2", 10_000)
+            .accrue_settled("t1", "mall", &order("ord-2", "B", &lines))
             .await
             .unwrap();
         assert_eq!(store.release_due(u64::MAX).await.unwrap(), 1);
@@ -217,7 +292,10 @@ mod tests {
         assert_eq!(account.frozen_cents, 0);
 
         assert_eq!(
-            store.on_refund("t1", "mall", "ord-2", 5_000).await.unwrap(),
+            store
+                .reverse_order("t1", "mall", "ord-2", 5_000, &[])
+                .await
+                .unwrap(),
             1
         );
         let account = store.overview("t1", "A").await.unwrap().account;
@@ -227,6 +305,9 @@ mod tests {
                 tenant_id: Some("t1".into()),
                 receiver_id: Some("A".into()),
                 status: None,
+                kind: None,
+                source_module: None,
+                source_id_prefix: None,
                 limit: None,
                 offset: None,
             })
@@ -240,12 +321,12 @@ mod tests {
             .unwrap();
         assert_eq!(withdrawal.net_cents, 500);
         let approved = store
-            .decide_withdraw(&withdrawal.id, true, "ops", None)
+            .decide_withdraw("t1", &withdrawal.id, true, "ops", None)
             .await
             .unwrap();
         assert_eq!(approved.status, "approved");
         let paid = store
-            .mark_withdraw_paid(&withdrawal.id, "ops", "tx-1")
+            .mark_withdraw_paid("t1", &withdrawal.id, "ops", "tx-1")
             .await
             .unwrap();
         assert_eq!(paid.status, "paid");
@@ -263,5 +344,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(withdrawals.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn refund_fallback_allocates_across_rows() {
+        let store = enabled_store().await;
+        let a = store.ensure_distributor("t1", "A").await.unwrap();
+        let _b = store.bind("t1", "B", &a.invite_code).await.unwrap();
+        let lines = [
+            AccrualLine {
+                product_id: "p1".into(),
+                sku_id: "s1".into(),
+                quantity: 1,
+                line_paid_cents: 10_000,
+            },
+            AccrualLine {
+                product_id: "p2".into(),
+                sku_id: "s2".into(),
+                quantity: 1,
+                line_paid_cents: 10_000,
+            },
+        ];
+        let order = SettledOrder {
+            buyer_id: "B",
+            order_id: "ord-3",
+            paid_cents: 20_000,
+            lines: &lines,
+            region: None,
+        };
+        store.accrue_settled("t1", "mall", &order).await.unwrap();
+        let reversed = store
+            .reverse_order("t1", "mall", "ord-3", 10_000, &[])
+            .await
+            .unwrap();
+        assert_eq!(reversed, 2);
+        let rows = store
+            .commissions(CommissionFilter {
+                tenant_id: Some("t1".into()),
+                source_module: Some("mall".into()),
+                source_id_prefix: Some("ord-3#".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.reversed_cents == 500));
     }
 }

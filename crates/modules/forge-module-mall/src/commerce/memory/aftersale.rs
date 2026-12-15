@@ -21,7 +21,9 @@ impl AftersaleStore for MemoryCommerceStore {
         if order.order.payment_status == "unpaid" {
             return Err(CommerceError::Conflict("order is unpaid".into()));
         }
-        if request.amount_cents > rules::remaining_refundable(order.order.paid_cents, order.order.refunded_cents) {
+        if request.amount_cents
+            > rules::remaining_refundable(order.order.paid_cents, order.order.refunded_cents)
+        {
             return Err(CommerceError::Invalid(
                 "refund exceeds remaining paid amount".into(),
             ));
@@ -95,7 +97,9 @@ impl AftersaleStore for MemoryCommerceStore {
             if order.order.payment_status == "unpaid" {
                 return Err(CommerceError::Conflict("order is unpaid".into()));
             }
-            if refund.amount_cents > rules::remaining_refundable(order.order.paid_cents, order.order.refunded_cents) {
+            if refund.amount_cents
+                > rules::remaining_refundable(order.order.paid_cents, order.order.refunded_cents)
+            {
                 return Err(CommerceError::Conflict(
                     "refund exceeds remaining paid amount".into(),
                 ));
@@ -255,8 +259,11 @@ impl AftersaleStore for MemoryCommerceStore {
                 -refund.amount_cents,
             );
             let remaining_paid = paid - prev_refunded;
-            let commission_back =
-                rules::commission_reversal(remaining_commission, refund.amount_cents, remaining_paid);
+            let commission_back = rules::commission_reversal(
+                remaining_commission,
+                refund.amount_cents,
+                remaining_paid,
+            );
             if commission_back > 0 {
                 ledger_credit(
                     &mut state,
@@ -298,17 +305,32 @@ impl AftersaleStore for MemoryCommerceStore {
                 .cloned()
                 .ok_or(CommerceError::NotFound)?;
             let tenant = crate::outbox::tenant_scope(view.order.tenant_id.as_deref())?;
+            let refund_lines = refund
+                .order_item_id
+                .as_ref()
+                .and_then(|item_id| {
+                    view.items
+                        .iter()
+                        .find(|item| &item.id == item_id)
+                        .map(|item| forge_module_mall_api::OrderRefundLineV1 {
+                            product_id: item.product_id.clone(),
+                            sku_id: item.sku_id.clone(),
+                            refund_cents: refund.amount_cents,
+                        })
+                })
+                .into_iter()
+                .collect();
             let payload = forge_module_mall_api::OrderRefundedV1::new(
                 view.order.id.clone(),
                 view.order.buyer_id.clone(),
                 refund.amount_cents,
                 view.order.currency.clone(),
+                refund_lines,
             );
             let event = forge_contracts::events::EventEnvelope::new(
                 tenant,
                 forge_module_mall_api::EVENT_ORDER_REFUNDED_V1,
-                serde_json::to_value(payload)
-                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+                serde_json::to_value(payload).map_err(|e| CommerceError::Storage(e.to_string()))?,
             )
             .version(1);
             state.outbox.push(event);

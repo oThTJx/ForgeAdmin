@@ -1,7 +1,13 @@
 //! Distribution contract surface. Other modules may depend on this crate only.
 
+mod catalog;
+mod level;
 mod network;
+mod region;
+pub use catalog::*;
+pub use level::*;
 pub use network::*;
+pub use region::*;
 
 use forge_kernel::module::HookSet;
 use std::sync::Arc;
