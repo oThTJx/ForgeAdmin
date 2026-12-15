@@ -49,6 +49,7 @@
 
 - 「超管默认绑平台」是为了有稳定的 `home_path`（`/dashboard`）与会话字段非空；不是为了再用平台键过滤菜单。
 - 超管仍可调用 `POST /admin/session/app` 切换绑定（例如想以业务身份自测）；切换**不**重新打开「必须选择」门闸，侧栏在超管身份下始终全量。
+- 超管 `POST /admin/session/tenant` 切到具体租户时**重绑** `forge.app.platform`（`app_selection_required = false`）；切到 Global 仍清空 `app_key`。普通用户租户切换后仍清空应用并要求重选。
 
 ## 4. 行为细则
 

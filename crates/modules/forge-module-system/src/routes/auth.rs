@@ -616,6 +616,16 @@ pub(super) async fn bind_session_tenant(
     let now = unix_now();
     let new_id = new_session_id();
     let expires_at_unix = current.expires_at_unix;
+    // Ordinary users must re-pick an app after a tenant switch. Platform
+    // operators keep the ops-console binding (platform app) whenever the next
+    // binding is a concrete tenant; Global still clears business app_key.
+    let next_app_key = match &next_binding {
+        TenantBinding::Global => None,
+        TenantBinding::Tenant { .. } if platform => {
+            Some(crate::app_catalog::PLATFORM_APP_KEY.to_string())
+        }
+        TenantBinding::Tenant { .. } => None,
+    };
     let rotated = SessionRecord {
         session_id: new_id.clone(),
         user_id: current.user_id,
@@ -625,8 +635,7 @@ pub(super) async fn bind_session_tenant(
         created_at_unix: now,
         expires_at_unix,
         tenant: next_binding.clone(),
-        // Global and tenant switches clear business app binding (ADR-030/031).
-        app_key: None,
+        app_key: next_app_key.clone(),
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
     sessions
@@ -649,8 +658,9 @@ pub(super) async fn bind_session_tenant(
         "ok": true,
         "tenant_binding": session_binding_json(&next_binding),
         "tenant_name": tenant_name,
-        "app_key": Value::Null,
-        "app_selection_required": matches!(next_binding, TenantBinding::Tenant { .. }),
+        "app_key": next_app_key,
+        "app_selection_required": matches!(next_binding, TenantBinding::Tenant { .. })
+            && next_app_key.is_none(),
         "expires_at": expires_at_unix,
     });
     json_response_with_cookie(
@@ -916,6 +926,7 @@ mod bind_session_tenant_tests {
     use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
     use crate::routes::{SecureSessionCookie, SharedCatalog, SharedSessions};
     use crate::tenant::TenantScope;
+    use axum::body::to_bytes;
     use axum::extract::State;
     use axum::Json;
     use forge_auth::{
@@ -1092,6 +1103,38 @@ mod bind_session_tenant_tests {
         assert_eq!(list[0].tenant, TenantBinding::Global);
         assert!(list[0].app_key.is_none());
         assert_ne!(list[0].session_id, "s-old");
+    }
+
+    #[tokio::test]
+    async fn platform_admin_tenant_switch_rebinds_platform_app() {
+        let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+        let catalog = catalog_with_tenants().await;
+        seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
+        let resp = bind_session_tenant(
+            platform_user("s-old"),
+            headers_same_origin(),
+            State(sessions.clone()),
+            State(catalog),
+            State(Arc::new(TenantScope::Multi)),
+            State(SecureSessionCookie(false)),
+            Json(BindSessionTenantIn {
+                tenant_id: Some("default".into()),
+                global: false,
+            }),
+        )
+        .await
+        .expect("bind tenant");
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["app_key"], crate::app_catalog::PLATFORM_APP_KEY);
+        assert_eq!(json["app_selection_required"], false);
+        let list = sessions.list_sessions().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            list[0].app_key.as_deref(),
+            Some(crate::app_catalog::PLATFORM_APP_KEY)
+        );
     }
 
     #[tokio::test]

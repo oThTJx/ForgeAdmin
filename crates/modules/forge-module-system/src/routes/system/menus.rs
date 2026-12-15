@@ -109,6 +109,11 @@ async fn resolve_menu_app(
         user.app_key.as_deref(),
         requested.map(str::trim).filter(|s| !s.is_empty()),
     ) {
+        (None, _) if crate::tenant::is_platform_admin_actor(user) => {
+            // Ops console: unbound platform admins still resolve to the platform
+            // application (e.g. brief window after a tenant switch race).
+            crate::app_catalog::PLATFORM_APP_KEY.to_string()
+        }
         (None, _) => {
             return Err(WebError::Forbidden(
                 crate::routes::apps::APP_SELECTION_REQUIRED.into(),
