@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make WebAuthn a real Admin login MFA factor (scoped Stable) with host IT evidence, and ship a two-tenant `FORGE_TENANT_MODE=required` host sample proven on orders.
+**Goal:** Make WebAuthn a real Admin login MFA factor (scoped Stable) with host IT evidence, and ship a two-tenant `FORGE_TENANT_MODE=multi` host sample (this plan historically said `required`).
 
 **Architecture:** Reuse `forge-auth::webauthn` assertion APIs; extend system MFA routes + login factor detection; bind ceremonies to `pending_token`; update SPA login; flip STABILITY/claims; add tenant seed + host IT. Default CI uses `WebAuthnTestAuthenticator`, not Playwright.
 
@@ -357,7 +357,7 @@ EOF
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"] // or follow existing PG IT pattern
 async fn tenant_required_isolates_orders_across_two_tenants() {
-    // boot/policy with FORGE_TENANT_MODE=required
+    // boot/policy with FORGE_TENANT_MODE=multi
     // identity tenant=default lists only default orders
     // get other tenant order id -> not found / empty
 }

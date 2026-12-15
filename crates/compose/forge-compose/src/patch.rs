@@ -289,8 +289,8 @@ where
     Ok(())
 }
 
-/// Preflight ADR-030 R2/R3: every enabled Plugin needs an enabled host chain
-/// that terminates at a non-Plugin. A host omitted from `describe` fails closed.
+/// Preflight ADR-030 R2/R3: every enabled Hosted needs an enabled host chain
+/// that terminates at a non-Hosted. A host omitted from `describe` fails closed.
 pub fn preflight_module_kinds<F>(resolved: &ResolvedProfile, mut describe: F) -> ComposeResult<()>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
@@ -311,21 +311,21 @@ where
         };
         // Descriptor R1 must already hold for compiled modules; fail closed here too.
         desc.validate().map_err(|e| ComposeError::Message(e.to_string()))?;
-        if desc.module_kind != ModuleKind::Plugin {
+        if desc.module_kind != ModuleKind::Hosted {
             continue;
         }
-        let plugin_id = desc.id.0.to_string();
-        match find_plugin_host_terminus(&plugin_id, &desc.hosts, &enabled, &mut describe) {
+        let hosted_id = desc.id.0.to_string();
+        match find_hosted_host_terminus(&hosted_id, &desc.hosts, &enabled, &mut describe) {
             Ok(()) => {}
             Err(HostChainError::Disabled { hosts }) => {
-                return Err(ComposeError::PluginHostDisabled {
-                    plugin: plugin_id,
+                return Err(ComposeError::HostedHostMissing {
+                    module: hosted_id,
                     hosts,
                 });
             }
             Err(HostChainError::Broken { chain }) => {
-                return Err(ComposeError::PluginHostChainBroken {
-                    plugin: plugin_id,
+                return Err(ComposeError::HostedChainBroken {
+                    module: hosted_id,
                     chain,
                 });
             }
@@ -339,8 +339,8 @@ enum HostChainError {
     Broken { chain: String },
 }
 
-fn find_plugin_host_terminus<F>(
-    plugin: &str,
+fn find_hosted_host_terminus<F>(
+    hosted: &str,
     hosts: &[ModuleId],
     enabled: &BTreeSet<String>,
     describe: &mut F,
@@ -362,7 +362,7 @@ where
             continue;
         }
         saw_enabled_host = true;
-        match walk_host_chain(plugin, &host_id, enabled, describe) {
+        match walk_host_chain(hosted, &host_id, enabled, describe) {
             Ok(()) => return Ok(()),
             Err(chain) => last_chain = chain,
         }
@@ -379,7 +379,7 @@ where
 }
 
 fn walk_host_chain<F>(
-    plugin: &str,
+    hosted: &str,
     start_host: &str,
     enabled: &BTreeSet<String>,
     describe: &mut F,
@@ -387,8 +387,8 @@ fn walk_host_chain<F>(
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
 {
-    let mut chain = vec![plugin.to_string(), start_host.to_string()];
-    let mut seen: BTreeSet<String> = BTreeSet::from([plugin.to_string(), start_host.to_string()]);
+    let mut chain = vec![hosted.to_string(), start_host.to_string()];
+    let mut seen: BTreeSet<String> = BTreeSet::from([hosted.to_string(), start_host.to_string()]);
     let mut current = start_host.to_string();
 
     loop {
@@ -398,10 +398,10 @@ where
                 chain.join(" -> ")
             ));
         };
-        if desc.module_kind != ModuleKind::Plugin {
+        if desc.module_kind != ModuleKind::Hosted {
             return Ok(());
         }
-        // Nested plugin: need one of its hosts enabled and terminating.
+        // Nested Hosted: need one of its hosts enabled and terminating.
         let mut advanced = false;
         for next in &desc.hosts {
             let next_id = next.0.to_string();
@@ -424,7 +424,7 @@ where
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(format!(
-                "{} (no enabled non-plugin terminus; hosts: {hosts_fmt})",
+                "{} (no enabled non-Hosted terminus; hosts: {hosts_fmt})",
                 chain.join(" -> ")
             ));
         }

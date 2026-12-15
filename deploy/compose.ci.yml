@@ -1,0 +1,9 @@
+# CI/empty-database gate: no host port bindings (avoids dev machines and
+# parallel jobs); services are reached through the compose network.
+services:
+  postgres:
+    ports: !reset []
+  api:
+    # Reuse the already-built product image (CI builds it once).
+    image: base-admin-api
+    ports: !reset []

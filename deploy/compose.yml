@@ -71,7 +71,9 @@ services:
       FORGE_WEBAUTHN_RP_ID: ${FORGE_WEBAUTHN_RP_ID:-localhost}
       FORGE_WEBAUTHN_ORIGIN: ${FORGE_WEBAUTHN_ORIGIN:-http://127.0.0.1:5180}
       FORGE_PUBLIC_URL: ${FORGE_PUBLIC_URL:-http://127.0.0.1:5180}
-      FORGE_TENANT_MODE: ${FORGE_TENANT_MODE:-off}
+      FORGE_TENANT_MODE: ${FORGE_TENANT_MODE:-single}
+      # boot = apply migrations (dev/Job); verify = read-only pods (production).
+      FORGE_MIGRATION_MODE: ${FORGE_MIGRATION_MODE:-boot}
       FORGE_CAPTCHA: ${FORGE_CAPTCHA:-on}
       FORGE_SEED_FORCE: ${FORGE_SEED_FORCE:-0}
       FORGE_EXPOSE_DOCS: ${FORGE_EXPOSE_DOCS:-0}

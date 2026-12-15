@@ -747,7 +747,7 @@ async fn member_distribution_contract() {
             .await
             .expect("connect FORGE_TEST_DATABASE_URL");
         sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!(
-            "../src/schema_baseline.sql"
+            "../src/migrations/0001_baseline.sql"
         )))
         .execute(&admin)
         .await

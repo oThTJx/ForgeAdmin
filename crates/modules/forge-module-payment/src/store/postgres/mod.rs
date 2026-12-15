@@ -17,10 +17,12 @@ use serde_json::Value;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 
-use super::{PaymentAttempts, PaymentBindings, PaymentNotifications, PaymentRefunds, PaymentReporting};
+use super::{
+    PaymentAttempts, PaymentBindings, PaymentNotifications, PaymentRefunds, PaymentReporting,
+};
 
-mod bindings;
 mod attempts;
+mod bindings;
 mod notifications;
 mod refunds;
 mod reporting;

@@ -21,17 +21,17 @@ type CatalogApp = {
   compiled: boolean;
 };
 
-type CatalogPluginHost = {
+type CatalogHostedHost = {
   id: string;
   title: string;
   enabled: boolean;
 };
 
-type CatalogPlugin = {
+type CatalogHosted = {
   id: string;
   title: string;
   title_i18n?: Record<string, string> | null;
-  hosts: CatalogPluginHost[];
+  hosts: CatalogHostedHost[];
   enabled: boolean;
   compiled: boolean;
   all_hosts_enabled: boolean;
@@ -39,7 +39,7 @@ type CatalogPlugin = {
 
 type AppCatalogView = {
   apps: CatalogApp[];
-  plugins: CatalogPlugin[];
+  hosted: CatalogHosted[];
 };
 
 type AppCatalogResponse = { data: AppCatalogView };
@@ -48,7 +48,7 @@ async function fetchCatalog(): Promise<AppCatalogView> {
   const response = await client.get<AppCatalogResponse>("/admin/app-catalog");
   return {
     apps: response.data?.apps ?? [],
-    plugins: response.data?.plugins ?? [],
+    hosted: response.data?.hosted ?? [],
   };
 }
 
@@ -65,7 +65,7 @@ export default function AppCatalogPage() {
 
   const catalog = catalogQuery.data;
   const apps = catalog?.apps ?? [];
-  const plugins = catalog?.plugins ?? [];
+  const hosted = catalog?.hosted ?? [];
 
   return (
     <AdminPage
@@ -133,34 +133,34 @@ export default function AppCatalogPage() {
               )}
             </section>
 
-            <section className="fa-appcatalog-column" data-testid="app-catalog-plugins">
+            <section className="fa-appcatalog-column" data-testid="app-catalog-hosted">
               <header className="fa-appcatalog-column-head">
-                <h3>{t("system.apps.pluginsColumn")}</h3>
-                <span>{plugins.length}</span>
+                <h3>{t("system.apps.hostedColumn")}</h3>
+                <span>{hosted.length}</span>
               </header>
-              {plugins.length === 0 ? (
-                <Empty description={t("system.apps.emptyPlugins")} />
+              {hosted.length === 0 ? (
+                <Empty description={t("system.apps.emptyHosted")} />
               ) : (
                 <ul className="fa-appcatalog-list">
-                  {plugins.map((plugin) => {
-                    const title = resolveI18n(plugin.title_i18n, plugin.title, locale);
-                    const hostTitles = plugin.hosts
+                  {hosted.map((row) => {
+                    const title = resolveI18n(row.title_i18n, row.title, locale);
+                    const hostTitles = row.hosts
                       .map((host) => host.title)
                       .join(" / ");
-                    const status = !plugin.compiled
+                    const status = !row.compiled
                       ? { color: "default", label: t("system.apps.notCompiled") }
-                      : plugin.enabled
+                      : row.enabled
                         ? { color: "green", label: t("system.apps.enabled") }
                         : { color: "orange", label: t("system.apps.disabled") };
                     return (
-                      <li key={plugin.id} className="fa-appcatalog-card">
+                      <li key={row.id} className="fa-appcatalog-card">
                         <div className="fa-appcatalog-card-head">
                           <span className="fa-appcatalog-card-title">
                             <strong>{title}</strong>
-                            <code>{plugin.id}</code>
+                            <code>{row.id}</code>
                           </span>
                           <span className="fa-appcatalog-card-tags">
-                            {plugin.all_hosts_enabled ? null : (
+                            {row.all_hosts_enabled ? null : (
                               <Tag color="red">{t("system.apps.hostDisabled")}</Tag>
                             )}
                             <Tag color={status.color}>{status.label}</Tag>
@@ -170,7 +170,7 @@ export default function AppCatalogPage() {
                           <Typography.Text type="secondary">
                             {t("system.apps.requires", { hosts: hostTitles })}
                           </Typography.Text>
-                          <code>{plugin.hosts.map((host) => host.id).join(" + ")}</code>
+                          <code>{row.hosts.map((host) => host.id).join(" + ")}</code>
                         </div>
                       </li>
                     );

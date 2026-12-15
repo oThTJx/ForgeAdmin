@@ -178,9 +178,9 @@ const system = {
   params: { title: "系统参数", key: "键", value: "值", remark: "备注" },
   apps: {
     title: "应用管理",
-    hint: "本部署包含的应用与宿主插件：应用可授权，插件跟随宿主生效。",
+    hint: "本部署包含的应用与宿主模块：应用可授权，宿主模块跟随宿主生效。",
     appsColumn: "应用",
-    pluginsColumn: "插件",
+    hostedColumn: "宿主模块",
     enabled: "已启用",
     disabled: "未启用",
     notCompiled: "未编译",
@@ -190,7 +190,7 @@ const system = {
     hostDisabled: "宿主未启用",
     readOnly: "只读事实。启用与停用由 Profile / Bundle / Cargo feature 决定，此页面不提供开关。",
     emptyApps: "本部署没有应用",
-    emptyPlugins: "本部署没有插件",
+    emptyHosted: "本部署没有宿主模块",
   },
 };
 

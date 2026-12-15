@@ -9,10 +9,7 @@ impl RoleTemplateStore for MemoryCatalog {
             Ok(v)
         })
     }
-    fn get_role_template(
-        &self,
-        id: String,
-    ) -> CatalogFuture<'_, Option<RoleTemplateRecord>> {
+    fn get_role_template(&self, id: String) -> CatalogFuture<'_, Option<RoleTemplateRecord>> {
         Box::pin(async move {
             Ok(self
                 .inner
@@ -35,7 +32,11 @@ impl RoleTemplateStore for MemoryCatalog {
     }
     fn delete_role_template(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").role_templates.remove(&id);
+            self.inner
+                .lock()
+                .expect("poison")
+                .role_templates
+                .remove(&id);
             Ok(())
         })
     }

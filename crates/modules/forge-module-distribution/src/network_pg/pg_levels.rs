@@ -76,20 +76,15 @@ impl PgMemberDistribution {
 #[async_trait]
 impl LevelRules for PgMemberDistribution {
     async fn list_levels(&self, tenant_id: &str) -> Result<Vec<DistributionLevel>, ApiError> {
-        let rows = sqlx::query(
-            "SELECT * FROM distribution_level WHERE tenant_id=$1 ORDER BY rank",
-        )
-        .bind(tenant_id)
-        .fetch_all(self.pool())
-        .await
-        .map_err(map_err)?;
+        let rows = sqlx::query("SELECT * FROM distribution_level WHERE tenant_id=$1 ORDER BY rank")
+            .bind(tenant_id)
+            .fetch_all(self.pool())
+            .await
+            .map_err(map_err)?;
         Ok(rows.iter().map(level_from).collect())
     }
 
-    async fn upsert_level(
-        &self,
-        level: DistributionLevel,
-    ) -> Result<DistributionLevel, ApiError> {
+    async fn upsert_level(&self, level: DistributionLevel) -> Result<DistributionLevel, ApiError> {
         level.validate()?;
         let provided_id = if level.id.trim().is_empty() {
             None
@@ -283,16 +278,16 @@ impl LevelRules for PgMemberDistribution {
     ) -> Result<Distributor, ApiError> {
         let mut tx = self.pool().begin().await.map_err(map_err)?;
         let resolved = match level_id {
-            Some(level_id) => sqlx::query(
-                "SELECT id FROM distribution_level WHERE tenant_id=$1 AND id=$2",
-            )
-            .bind(tenant_id)
-            .bind(level_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_err)?
-            .map(|row| row.get::<String, _>("id"))
-            .ok_or(ApiError::NotFound)?,
+            Some(level_id) => {
+                sqlx::query("SELECT id FROM distribution_level WHERE tenant_id=$1 AND id=$2")
+                    .bind(tenant_id)
+                    .bind(level_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(map_err)?
+                    .map(|row| row.get::<String, _>("id"))
+                    .ok_or(ApiError::NotFound)?
+            }
             None => default_level_id(&mut tx, tenant_id)
                 .await?
                 .ok_or_else(|| ApiError::Conflict("no default level configured".into()))?,
@@ -348,20 +343,21 @@ impl LevelRules for PgMemberDistribution {
         member_id: &str,
     ) -> Result<Distributor, ApiError> {
         let rule = self.rule(tenant_id).await?;
-        let member = sqlx::query(
-            "SELECT * FROM distribution_member WHERE tenant_id=$1 AND member_id=$2",
-        )
-        .bind(tenant_id)
-        .bind(member_id)
-        .fetch_optional(self.pool())
-        .await
-        .map_err(map_err)?
-        .map(|row| distributor_from(&row))
-        .ok_or(ApiError::NotFound)?;
+        let member =
+            sqlx::query("SELECT * FROM distribution_member WHERE tenant_id=$1 AND member_id=$2")
+                .bind(tenant_id)
+                .bind(member_id)
+                .fetch_optional(self.pool())
+                .await
+                .map_err(map_err)?
+                .map(|row| distributor_from(&row))
+                .ok_or(ApiError::NotFound)?;
         if member.level_manual {
             return Ok(member);
         }
-        let metrics = self.level_metrics(tenant_id, member_id, rule.max_depth).await?;
+        let metrics = self
+            .level_metrics(tenant_id, member_id, rule.max_depth)
+            .await?;
         let levels = self.list_levels(tenant_id).await?;
         let Some(target) = crate::policy::target_level(&levels, &metrics) else {
             return Ok(member);

@@ -1,12 +1,16 @@
 # Mall / Distribution Contract Flip (W2) Implementation Plan
 
+> **Superseded naming / status:** Implemented. “distribution plugin” means
+> **Hosted** module `forge.module.distribution`
+> ([ADR-030](../../ADR/030-module-kind-and-app-scope.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove every compile-time and call-time dependency from the mall
-application to the distribution plugin. Mall publishes paid/refunded facts into
+application to the distribution Hosted module. Mall publishes paid/refunded facts into
 the transactional outbox; distribution consumes them in its own job. A
 distribution failure stays in distribution's ledger and never fails a
 settlement.

@@ -15,18 +15,17 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-mod pg_roles;
-mod pg_role_templates;
-mod pg_menus;
-mod pg_depts;
-mod pg_tenants;
-mod pg_dicts;
-mod pg_config;
-mod pg_login_logs;
-mod pg_dashboard;
-mod pg_memberships;
 mod pg_app_grants;
-
+mod pg_config;
+mod pg_dashboard;
+mod pg_depts;
+mod pg_dicts;
+mod pg_login_logs;
+mod pg_memberships;
+mod pg_menus;
+mod pg_role_templates;
+mod pg_roles;
+mod pg_tenants;
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_role_templates (

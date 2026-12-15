@@ -16,10 +16,7 @@ pub(crate) async fn list_roles(
             .list_roles(tenant.to_string())
             .await
             .map_err(WebError::Internal)?,
-        None => catalog
-            .list_all_roles()
-            .await
-            .map_err(WebError::Internal)?,
+        None => catalog.list_all_roles().await.map_err(WebError::Internal)?,
     };
     // Stable operator-defined order: display sort, then age, then id.
     roles.sort_by(|a, b| {
@@ -34,10 +31,7 @@ pub(crate) async fn list_roles(
 
 /// Role the actor is addressing: the requested tenant (platform operator) or
 /// the actor's own tenant. A tenant actor may never address another tenant.
-fn role_tenant(
-    user: &CurrentUser,
-    scope: &crate::tenant::TenantScope,
-) -> Result<String, WebError> {
+fn role_tenant(user: &CurrentUser, scope: &crate::tenant::TenantScope) -> Result<String, WebError> {
     let access = actor_access(user, scope)?;
     access_filter(access.as_ref())
         .map(str::to_string)

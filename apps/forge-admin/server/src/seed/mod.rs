@@ -6,15 +6,22 @@
 //! `data_scope`, tenant / department attrs) are filled in when absent, never
 //! overwritten. An operator edit therefore survives every restart, and a second
 //! run writes nothing.
+mod admin;
+mod menus;
+mod registry;
+mod samples;
+
+pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
+pub use menus::MenusSeeder;
+pub use registry::{product_seed_registry, ProductSeedInput};
+pub use samples::{CrmSampleSeeder, TenantHostSampleSeeder};
 
 use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
 use forge_kernel::core::AttrMap;
 use forge_module_messaging::{InboxFilter, InboxRecord, InboxStore};
 use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
-use forge_module_system::tenant_provision::{
-    ensure_tenant_role_clones, provision_new_tenant,
-};
+use forge_module_system::tenant_provision::{ensure_tenant_role_clones, provision_new_tenant};
 use forge_module_system::{
     CatalogStore, DataScope, DeptRecord, MembershipStatus, TenantRecord, TenantStatus,
     UserTenantMembership, SCOPE_ATTR,
@@ -210,7 +217,10 @@ async fn ensure_admin_user(
             }
             // A platform operator holds no membership (ADR-031): its authority
             // is the flag, so there is no assignment row to repair.
-            for membership in catalog.list_memberships_for_user(ADMIN_USER_ID.into()).await? {
+            for membership in catalog
+                .list_memberships_for_user(ADMIN_USER_ID.into())
+                .await?
+            {
                 catalog
                     .delete_membership(membership.user_id, membership.tenant_id)
                     .await?;
@@ -278,12 +288,8 @@ pub async fn seed_tenant_sample_user(
             created_at: now_unix(),
             updated_at: now_unix(),
         });
-    let provisioned = provision_new_tenant(
-        catalog,
-        tenant_row,
-        Some(TENANT_B_USER_ID.to_string()),
-    )
-    .await?;
+    let provisioned =
+        provision_new_tenant(catalog, tenant_row, Some(TENANT_B_USER_ID.to_string())).await?;
     let tenant_admin_roles: Vec<String> = provisioned
         .roles
         .iter()
@@ -377,7 +383,7 @@ pub async fn seed_tenant_sample_user(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::database::seeders::{product_seed_registry, ProductSeedInput};
+    use crate::seed::{product_seed_registry, ProductSeedInput};
     use forge_auth::{default_hasher, MemoryUserDirectory, PlaintextPasswordHasher};
     use forge_data::{Executor, MemoryDatabase};
     use forge_kernel::core::NoopSessionInvalidation;
@@ -423,7 +429,7 @@ mod tests {
         assert!(menus < admin, "menus ({menus}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 12);
         assert_eq!(ordered[menus].checksum(), "v12-commerce-menus");
-        assert_eq!(ordered[admin].version(), 3);
+        assert_eq!(ordered[admin].version(), 2);
     }
 
     #[tokio::test]
@@ -447,7 +453,10 @@ mod tests {
             .await
             .unwrap()
             .expect("default tenant admin clone");
-        assert!(admin_role.builtin, "clone of the admin blueprint is builtin");
+        assert!(
+            admin_role.builtin,
+            "clone of the admin blueprint is builtin"
+        );
         assert_eq!(
             admin_role.source_template_id.as_deref(),
             Some(TEMPLATE_ADMIN_ID)
@@ -467,7 +476,10 @@ mod tests {
         assert_eq!(root.tenant_id.as_deref(), Some(DEFAULT_TENANT));
 
         let admin = users.find_by_id(ADMIN_USER_ID).await.unwrap().unwrap();
-        assert!(admin.is_platform_admin, "seed operator authority is the flag");
+        assert!(
+            admin.is_platform_admin,
+            "seed operator authority is the flag"
+        );
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
         assert_eq!(admin.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(admin.attrs.get(DEPT_ATTR), Some(ROOT_DEPT_ID));

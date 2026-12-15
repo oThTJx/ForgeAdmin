@@ -31,10 +31,10 @@ pub enum ComposeError {
         required: String,
         found: String,
     },
-    #[error("plugin `{plugin}` has no enabled host (declared hosts: {hosts})")]
-    PluginHostDisabled { plugin: String, hosts: String },
-    #[error("plugin host chain broken for `{plugin}`: {chain}")]
-    PluginHostChainBroken { plugin: String, chain: String },
+    #[error("hosted module `{module}` has no enabled host (declared hosts: {hosts})")]
+    HostedHostMissing { module: String, hosts: String },
+    #[error("hosted host chain broken for `{module}`: {chain}")]
+    HostedChainBroken { module: String, chain: String },
     #[error("{0}")]
     Message(String),
 }

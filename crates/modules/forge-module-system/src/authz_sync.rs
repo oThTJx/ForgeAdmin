@@ -50,10 +50,7 @@ pub async fn resolve_user_authz(
         .await?;
     let mut roles = Vec::new();
     for id in role_ids {
-        if let Some(role) = catalog
-            .get_role(tenant_id.to_string(), id.clone())
-            .await?
-        {
+        if let Some(role) = catalog.get_role(tenant_id.to_string(), id.clone()).await? {
             roles.push(role);
         }
     }
@@ -133,7 +130,8 @@ pub async fn refresh_membership(
         &membership.role_ids,
     )
     .await?;
-    let (permissions, _) = resolve_user_authz(catalog, &membership.tenant_id, &next.role_ids).await?;
+    let (permissions, _) =
+        resolve_user_authz(catalog, &membership.tenant_id, &next.role_ids).await?;
     next.permissions = permissions;
     if next.permissions != membership.permissions || next.role_ids != membership.role_ids {
         catalog.save_membership(next.clone()).await?;
@@ -327,11 +325,7 @@ pub async fn super_admin_ids(
         if membership.status != MembershipStatus::Active {
             continue;
         }
-        if membership
-            .role_ids
-            .iter()
-            .any(|id| builtin.contains(id))
-        {
+        if membership.role_ids.iter().any(|id| builtin.contains(id)) {
             holders.insert(membership.user_id);
         }
     }

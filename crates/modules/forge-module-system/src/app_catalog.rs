@@ -41,7 +41,7 @@ pub fn app_key_for_module(module_id: &str) -> Option<String> {
 /// The application an owning module's Admin surfaces belong to.
 ///
 /// - `App` → itself
-/// - `Plugin` → its host application (the first resolvable host)
+/// - `Hosted` → its host application (the first resolvable host)
 /// - `Platform` → [`PLATFORM_APP_KEY`]
 /// - `Internal` → the platform application (infrastructure surfaces; never
 ///   grantable on their own)
@@ -58,19 +58,19 @@ where
     match descriptor.module_kind {
         ModuleKind::App => Ok(app_key_for_module(module_id)),
         ModuleKind::Platform | ModuleKind::Internal => Ok(Some(PLATFORM_APP_KEY.into())),
-        ModuleKind::Plugin => {
+        ModuleKind::Hosted => {
             for host in &descriptor.hosts {
                 match describe(host.as_str()) {
                     Some(host_descriptor) => match host_descriptor.module_kind {
                         ModuleKind::App => return Ok(app_key_for_module(host.as_str())),
                         ModuleKind::Platform => return Ok(Some(PLATFORM_APP_KEY.into())),
-                        ModuleKind::Plugin | ModuleKind::Internal => continue,
+                        ModuleKind::Hosted | ModuleKind::Internal => continue,
                     },
                     None => continue,
                 }
             }
             Err(format!(
-                "plugin `{module_id}` has no resolvable host application"
+                "hosted module `{module_id}` has no resolvable host application"
             ))
         }
     }
@@ -142,7 +142,12 @@ fn first_visible_leaf(root_id: &str, seeds: &[MenuSeed]) -> Option<String> {
             continue;
         }
         if seed.enabled && seed.visible && seed.menu_type != "dir" && seed.menu_type != "button" {
-            if let Some(path) = seed.path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            if let Some(path) = seed
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+            {
                 return Some(path.to_string());
             }
         }
@@ -182,7 +187,7 @@ impl AppCatalog {
                 ));
             };
             let kind = owner.module_kind;
-            if matches!(kind, ModuleKind::Internal | ModuleKind::Plugin) {
+            if matches!(kind, ModuleKind::Internal | ModuleKind::Hosted) {
                 return Err(format!(
                     "application root `{}` is owned by a {:?} module (`{}`)",
                     seed.id, kind, seed.owner_id
@@ -227,11 +232,7 @@ impl AppCatalog {
                 owner_id: seed.owner_id.clone(),
             });
         }
-        entries.sort_by(|a, b| {
-            a.sort
-                .cmp(&b.sort)
-                .then_with(|| a.app_key.cmp(&b.app_key))
-        });
+        entries.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.app_key.cmp(&b.app_key)));
 
         // Every enabled App module owns exactly one root (already enforced above
         // when present); a missing root is a composition bug.
@@ -266,9 +267,7 @@ impl AppCatalog {
     }
 
     pub fn get(&self, app_key: &str) -> Option<&AppEntry> {
-        self.by_key
-            .get(app_key)
-            .map(|index| &self.entries[*index])
+        self.by_key.get(app_key).map(|index| &self.entries[*index])
     }
 
     pub fn contains(&self, app_key: &str) -> bool {
@@ -340,13 +339,12 @@ impl AppAccessPolicy for MemoryAppAccessPolicy {
 /// `app_key` is dropped. Structural ancestors are the root chain itself, so the
 /// bound root is retained even when RBAC granted nothing.
 pub fn filter_menus_by_app(menus: Vec<MenuRecord>, app_key: &str) -> Vec<MenuRecord> {
-    let by_id: HashMap<String, MenuRecord> =
-        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
+    let by_id: HashMap<String, MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
 
-    fn root_of<'a>(
-        id: &'a str,
-        by_id: &'a HashMap<String, MenuRecord>,
-    ) -> Option<&'a str> {
+    fn root_of<'a>(id: &'a str, by_id: &'a HashMap<String, MenuRecord>) -> Option<&'a str> {
         let mut cursor = id;
         let mut seen = HashSet::new();
         loop {
@@ -409,7 +407,11 @@ mod tests {
                 redirect: Some("/dashboard".into()),
                 ..seed("forge.app.platform", None, "forge.module.system")
             },
-            seed("dashboard", Some("forge.app.platform"), "forge.module.system"),
+            seed(
+                "dashboard",
+                Some("forge.app.platform"),
+                "forge.module.system",
+            ),
             MenuSeed {
                 redirect: Some("/biz/mall".into()),
                 ..seed("forge.app.mall", None, "forge.module.mall")
@@ -438,17 +440,18 @@ mod tests {
         let catalog =
             AppCatalog::build(&[descriptor("forge.module.mall", ModuleKind::App)], &seeds)
                 .expect("catalog");
-        assert_eq!(catalog.get("forge.app.mall").unwrap().home_path, "/biz.mall");
+        assert_eq!(
+            catalog.get("forge.app.mall").unwrap().home_path,
+            "/biz.mall"
+        );
     }
 
     #[test]
     fn app_module_without_root_fails() {
-        let seeds = vec![
-            MenuSeed {
-                redirect: Some("/dashboard".into()),
-                ..seed("forge.app.platform", None, "forge.module.system")
-            },
-        ];
+        let seeds = vec![MenuSeed {
+            redirect: Some("/dashboard".into()),
+            ..seed("forge.app.platform", None, "forge.module.system")
+        }];
         let err = AppCatalog::build(&platform_and_mall(), &seeds).unwrap_err();
         assert!(err.contains("forge.app.mall"), "{err}");
     }
@@ -481,8 +484,8 @@ mod tests {
     }
 
     #[test]
-    fn internal_and_plugin_roots_fail() {
-        for kind in [ModuleKind::Internal, ModuleKind::Plugin] {
+    fn internal_and_hosted_roots_fail() {
+        for kind in [ModuleKind::Internal, ModuleKind::Hosted] {
             let seeds = vec![MenuSeed {
                 redirect: Some("/x".into()),
                 ..seed("forge.app.mall", None, "forge.module.mall")
@@ -494,11 +497,11 @@ mod tests {
     }
 
     #[test]
-    fn plugin_route_owner_resolves_to_host_app() {
+    fn hosted_route_owner_resolves_to_host_app() {
         let mut describe = |id: &str| match id {
             "forge.module.mall" => Some(descriptor("forge.module.mall", ModuleKind::App)),
             "forge.module.distribution" => Some(
-                descriptor("forge.module.distribution", ModuleKind::Plugin)
+                descriptor("forge.module.distribution", ModuleKind::Hosted)
                     .hosted_by(["forge.module.mall"]),
             ),
             "forge.module.system" => Some(descriptor("forge.module.system", ModuleKind::Platform)),

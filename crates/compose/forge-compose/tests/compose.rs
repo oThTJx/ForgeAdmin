@@ -247,7 +247,7 @@ fn preflight_ok_when_requires_satisfied() {
 }
 
 #[test]
-fn module_kinds_reject_plugin_without_enabled_host() {
+fn module_kinds_reject_hosted_without_enabled_host() {
     let resolved = ResolvedProfile {
         name: "x".into(),
         kind: HostKind::Admin,
@@ -258,15 +258,15 @@ fn module_kinds_reject_plugin_without_enabled_host() {
     let err = preflight_module_kinds(&resolved, |id| match id {
         "forge.module.distribution" => Some(
             ModuleDescriptor::new("forge.module.distribution")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mall"]),
         ),
         _ => None,
     })
-    .expect_err("plugin alone");
+    .expect_err("hosted alone");
     let msg = err.to_string();
     assert!(
-        msg.contains("PluginHostDisabled")
+        msg.contains("HostedHostMissing")
             || msg.contains("no enabled host")
             || msg.contains("distribution"),
         "{msg}"
@@ -291,16 +291,16 @@ fn module_kinds_ok_with_enabled_host() {
         }
         "forge.module.distribution" => Some(
             ModuleDescriptor::new("forge.module.distribution")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mall"]),
         ),
         _ => None,
     })
-    .expect("plugin + host");
+    .expect("hosted + host");
 }
 
 #[test]
-fn module_kinds_ok_plugin_to_plugin_to_app() {
+fn module_kinds_ok_hosted_to_hosted_to_app() {
     let resolved = ResolvedProfile {
         name: "x".into(),
         kind: HostKind::Admin,
@@ -318,17 +318,17 @@ fn module_kinds_ok_plugin_to_plugin_to_app() {
         }
         "forge.module.mid" => Some(
             ModuleDescriptor::new("forge.module.mid")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mall"]),
         ),
         "forge.module.leaf" => Some(
             ModuleDescriptor::new("forge.module.leaf")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mid"]),
         ),
         _ => None,
     })
-    .expect("plugin chain to app");
+    .expect("hosted chain to app");
 }
 
 #[test]
@@ -355,12 +355,12 @@ fn module_kinds_reject_chain_ending_at_disabled_host() {
         }
         "forge.module.mid" => Some(
             ModuleDescriptor::new("forge.module.mid")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mall"]),
         ),
         "forge.module.leaf" => Some(
             ModuleDescriptor::new("forge.module.leaf")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.mid"]),
         ),
         _ => None,
@@ -368,7 +368,7 @@ fn module_kinds_reject_chain_ending_at_disabled_host() {
     .expect_err("disabled terminus");
     let msg = err.to_string();
     assert!(
-        msg.contains("PluginHost") || msg.contains("host") || msg.contains("chain"),
+        msg.contains("HostedHost") || msg.contains("host") || msg.contains("chain"),
         "{msg}"
     );
 }
@@ -385,12 +385,12 @@ fn module_kinds_reject_cycle() {
     let err = preflight_module_kinds(&resolved, |id| match id {
         "forge.module.a" => Some(
             ModuleDescriptor::new("forge.module.a")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.b"]),
         ),
         "forge.module.b" => Some(
             ModuleDescriptor::new("forge.module.b")
-                .module_kind(ModuleKind::Plugin)
+                .module_kind(ModuleKind::Hosted)
                 .hosted_by(["forge.module.a"]),
         ),
         _ => None,
@@ -398,7 +398,7 @@ fn module_kinds_reject_cycle() {
     .expect_err("cycle");
     let msg = err.to_string();
     assert!(
-        msg.contains("cycle") || msg.contains("PluginHostChainBroken") || msg.contains("chain"),
+        msg.contains("cycle") || msg.contains("HostedChainBroken") || msg.contains("chain"),
         "{msg}"
     );
 }

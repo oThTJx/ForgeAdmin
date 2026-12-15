@@ -5,12 +5,8 @@
 //! every catalog application for `is_platform_admin`. The app is an outer gate;
 //! permission codes stay global.
 
-use super::{
-    require_perm, SharedCatalog, SharedInvalidation, SharedSessions, SharedUsers,
-};
-use crate::app_catalog::{
-    AppAccessPolicy, AppCatalog, AppEntry, SharedAppCatalog,
-};
+use super::{require_perm, SharedCatalog, SharedInvalidation, SharedSessions, SharedUsers};
+use crate::app_catalog::{AppAccessPolicy, AppCatalog, AppEntry, SharedAppCatalog};
 use crate::catalog::{effective_app_keys, AppGrantRecord, AppGrantScope};
 use crate::tenant::{
     access_filter, actor_access, is_platform_admin, is_platform_admin_actor, SharedTenantScope,
@@ -50,10 +46,7 @@ pub(super) async fn granted_app_keys(
     let keys = effective_app_keys(catalog, &user.id, tenant)
         .await
         .map_err(WebError::Internal)?;
-    Ok(keys
-        .into_iter()
-        .filter(|key| apps.contains(key))
-        .collect())
+    Ok(keys.into_iter().filter(|key| apps.contains(key)).collect())
 }
 
 /// Outcome of the login-time application resolution (ADR-030 §6.2).
@@ -112,12 +105,10 @@ pub(super) async fn resolve_login_app_binding(
         return Err(WebError::Forbidden(NO_APP_GRANTED.into()));
     }
     let entries = apps.granted_entries(&granted);
-    let multi_app = forge_kernel::core::with_tenant(
-        tenant_context,
-        policy.multi_app_enabled(Some(tenant)),
-    )
-    .await
-    .map_err(WebError::Internal)?;
+    let multi_app =
+        forge_kernel::core::with_tenant(tenant_context, policy.multi_app_enabled(Some(tenant)))
+            .await
+            .map_err(WebError::Internal)?;
 
     let business: Vec<&AppEntry> = entries
         .iter()
@@ -199,8 +190,13 @@ pub(super) async fn list_my_apps(
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
     let tenant = effective_grant_tenant(access.as_ref());
-    let granted = granted_app_keys(catalog.as_ref(), apps.as_ref(), &user.user, tenant.as_deref())
-        .await?;
+    let granted = granted_app_keys(
+        catalog.as_ref(),
+        apps.as_ref(),
+        &user.user,
+        tenant.as_deref(),
+    )
+    .await?;
     Ok(Json(json!({
         "data": app_summary(apps.as_ref(), &granted),
         "app_key": user.app_key,
@@ -344,7 +340,10 @@ fn resolve_grant_target(
     Ok((AppGrantScope::Tenant, Some(tenant)))
 }
 
-async fn require_known_user(users: &dyn forge_auth::UserDirectory, id: &str) -> Result<(), WebError> {
+async fn require_known_user(
+    users: &dyn forge_auth::UserDirectory,
+    id: &str,
+) -> Result<(), WebError> {
     let account = users.find_by_id(id).await.map_err(WebError::from)?;
     match account {
         Some(account) if !account.deleted => Ok(()),
@@ -396,13 +395,8 @@ pub(super) async fn list_user_apps(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
-    let effective = granted_app_keys(
-        catalog.as_ref(),
-        apps.as_ref(),
-        &target,
-        tenant.as_deref(),
-    )
-    .await?;
+    let effective =
+        granted_app_keys(catalog.as_ref(), apps.as_ref(), &target, tenant.as_deref()).await?;
     Ok(Json(json!({
         "user_id": id,
         "tenant_id": tenant,
@@ -531,9 +525,7 @@ mod tests {
     use super::*;
     use crate::app_catalog::{MemoryAppAccessPolicy, SingleAppPolicy};
     use crate::catalog::app_grants::AppGrantStore;
-    use crate::catalog::{
-        CatalogStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore,
-    };
+    use crate::catalog::{CatalogStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
     use forge_admin_runtime::i18n_map;
     use forge_auth::{MemorySessionStore, SessionStore, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;

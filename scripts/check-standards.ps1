@@ -316,6 +316,8 @@ if (Test-Path $authoring) {
     & $authoring -Scenario incomplete
     if ($LASTEXITCODE -eq 0) {
         Add-Violation "ai-authoring incomplete scenario must fail (negative harness)"
+    } else {
+        Write-Host "incomplete negative harness OK (failed as required)"
     }
 } else {
     Add-Violation "missing scripts/ai-authoring/check-scenario.ps1"

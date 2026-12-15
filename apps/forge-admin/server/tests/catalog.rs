@@ -61,11 +61,11 @@ fn descriptors() -> Vec<ModuleDescriptor> {
         ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
         ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
         ModuleDescriptor::new("forge.module.distribution")
-            .module_kind(ModuleKind::Plugin)
+            .module_kind(ModuleKind::Hosted)
             .hosted_by(["forge.module.mall"]),
         // Compiled plugin whose host is neither enabled nor compiled.
         ModuleDescriptor::new("forge.module.orphan")
-            .module_kind(ModuleKind::Plugin)
+            .module_kind(ModuleKind::Hosted)
             .hosted_by(["forge.module.crm"]),
         // Unannotated modules default to Internal and never appear.
         ModuleDescriptor::new("forge.module.case-analysis"),
@@ -135,12 +135,12 @@ fn catalog_lists_apps_with_home_paths_and_compiled_enabled_facts() {
 }
 
 #[test]
-fn catalog_lists_plugins_with_resolved_hosts_and_no_internal_rows() {
+fn catalog_lists_hosted_with_resolved_hosts_and_no_internal_rows() {
     let view = view();
-    let ids: Vec<&str> = view.plugins.iter().map(|row| row.id.as_str()).collect();
+    let ids: Vec<&str> = view.hosted.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, vec!["forge.module.distribution", "forge.module.orphan"]);
 
-    let distribution = &view.plugins[0];
+    let distribution = &view.hosted[0];
     assert_eq!(distribution.title, "分销");
     assert!(!distribution.enabled, "profile does not enable it here");
     assert!(distribution.compiled, "registry entry present");
@@ -150,12 +150,12 @@ fn catalog_lists_plugins_with_resolved_hosts_and_no_internal_rows() {
     assert!(distribution.hosts[0].enabled);
     assert!(distribution.all_hosts_enabled);
 
-    let orphan = &view.plugins[1];
+    let orphan = &view.hosted[1];
     assert_eq!(orphan.title, "Orphan", "falls back to the module id");
     assert!(!orphan.hosts[0].enabled);
     assert!(
         !orphan.all_hosts_enabled,
-        "a plugin with a disabled host is flagged"
+        "a hosted module with a disabled host is flagged"
     );
 
     assert!(
@@ -171,8 +171,8 @@ fn catalog_wire_shape_is_one_read_only_envelope() {
     assert_eq!(data["apps"][0]["app_key"], "forge.app.mall");
     assert_eq!(data["apps"][0]["enabled"], true);
     assert_eq!(data["apps"][0]["compiled"], true);
-    assert_eq!(data["plugins"][0]["hosts"][0]["id"], "forge.module.mall");
-    assert_eq!(data["plugins"][0]["all_hosts_enabled"], true);
+    assert_eq!(data["hosted"][0]["hosts"][0]["id"], "forge.module.mall");
+    assert_eq!(data["hosted"][0]["all_hosts_enabled"], true);
     // No toggle surface: the catalog is facts only.
     let text = wire.to_string();
     for forbidden in ["\"toggle\"", "\"install\"", "\"action\""] {

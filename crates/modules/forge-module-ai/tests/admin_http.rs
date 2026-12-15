@@ -412,7 +412,7 @@ fn route_body(key: &str, tenant_id: Option<&str>) -> Value {
 }
 
 #[tokio::test]
-async fn required_mode_clears_off_and_stamps_tenant_admin_writes() {
+async fn single_clears_client_tenant_multi_stamps_tenant_admin_writes() {
     let mut off = build_input();
     off.tenant_scoped = false;
     let off_module = build(off).unwrap();
@@ -475,7 +475,7 @@ async fn required_mode_clears_off_and_stamps_tenant_admin_writes() {
 }
 
 #[tokio::test]
-async fn required_mode_shared_config_writes_need_platform_admin() {
+async fn multi_mode_shared_config_writes_need_platform_admin() {
     let mut on = build_input();
     on.tenant_scoped = true;
     let module = build(on).unwrap();

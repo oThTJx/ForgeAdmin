@@ -1,7 +1,5 @@
 use super::*;
-use forge_module_distribution_api::{
-    RegionAgent, RegionAgentFilter, RegionAgents, RegionLevel,
-};
+use forge_module_distribution_api::{RegionAgent, RegionAgentFilter, RegionAgents, RegionLevel};
 
 pub(super) fn region_agent<'a>(
     agents: &'a [RegionAgent],

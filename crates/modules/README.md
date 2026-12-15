@@ -20,7 +20,7 @@ First-class Forge modules (`forge.module.*`). Hosts assemble them via Profile �
 | `forge-module-mall-api` | `crates/modules/forge-module-mall-api` | (contract) | — | Mall event payloads / seams |
 | `forge-module-cms` | `crates/modules/forge-module-cms` | `forge.module.cms` | App | Content |
 | `forge-module-crm` | `crates/modules/forge-module-crm` | `forge.module.crm` | App | CRM |
-| `forge-module-distribution` | `crates/modules/forge-module-distribution` | `forge.module.distribution` | Plugin | Host: `forge.module.mall` |
+| `forge-module-distribution` | `crates/modules/forge-module-distribution` | `forge.module.distribution` | Hosted | Host: `forge.module.mall` |
 | `forge-module-health` | `crates/modules/forge-module-health` | `forge.module.health` | Internal | Non-Admin profile |
 | `forge-module-worker` | `crates/modules/forge-module-worker` | `forge.module.worker` | Internal | Non-Admin profile |
 | `forge-module-case-analysis` | `crates/modules/forge-module-case-analysis` | `forge.module.case_analysis` | Internal | Optional proof tracer |
@@ -29,5 +29,6 @@ Contribute only via `Module::register` → Contribution slots. Do not export pub
 `menu_seeds` / `permission_codes` / `*routes` / `audit_resources` for host assembly.
 
 Do not put product-only UI here. Do not revive `Extension*` or `plugins/` /
-`forge-plugin-*`. A `Plugin` **kind** is still a first-class Module under
-`crates/modules/forge-module-*`.
+`forge-plugin-*`. A `Hosted` **kind** is still a first-class Module under
+`crates/modules/forge-module-*` (compile-time host requirement; not a package
+tree).

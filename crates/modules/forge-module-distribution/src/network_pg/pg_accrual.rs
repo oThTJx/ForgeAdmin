@@ -37,13 +37,12 @@ async fn load_member_tx(
     tenant_id: &str,
     member_id: &str,
 ) -> Result<Option<Distributor>, ApiError> {
-    let row =
-        sqlx::query("SELECT * FROM distribution_member WHERE tenant_id=$1 AND member_id=$2")
-            .bind(tenant_id)
-            .bind(member_id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(map_err)?;
+    let row = sqlx::query("SELECT * FROM distribution_member WHERE tenant_id=$1 AND member_id=$2")
+        .bind(tenant_id)
+        .bind(member_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_err)?;
     Ok(row.as_ref().map(distributor_from))
 }
 
@@ -314,9 +313,7 @@ impl CommissionAccrual for PgMemberDistribution {
             let raw = crate::policy::self_rate(&rule, level);
             for (line, base_cents, quantity, source_id) in &units {
                 let value = match rule.commission_mode {
-                    CommissionMode::Percent => {
-                        self.effective_bps(*base_cents, raw as i32) as i64
-                    }
+                    CommissionMode::Percent => self.effective_bps(*base_cents, raw as i32) as i64,
                     CommissionMode::Fixed => raw,
                 };
                 if let Some(row) = insert_commission_tx(
@@ -389,8 +386,10 @@ impl CommissionAccrual for PgMemberDistribution {
             }
         }
         tx.commit().await.map_err(map_err)?;
-        let mut evaluate: Vec<String> =
-            receivers.iter().map(|(_, row)| row.member_id.clone()).collect();
+        let mut evaluate: Vec<String> = receivers
+            .iter()
+            .map(|(_, row)| row.member_id.clone())
+            .collect();
         if rule.self_purchase_enabled {
             if let Some(buyer) = buyer.as_ref() {
                 evaluate.push(buyer.member_id.clone());

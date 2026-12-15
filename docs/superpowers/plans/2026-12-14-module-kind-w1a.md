@@ -1,12 +1,17 @@
 # Module Kind And Preflight (W1a) Implementation Plan
 
+> **Superseded naming:** `Plugin` kind / `PluginHost*` errors are now
+> **`Hosted`** / `HostedHostMissing` / `HostedChainBroken`
+> ([ADR-030](../../ADR/030-module-kind-and-app-scope.md)). Do not reintroduce
+> Plugin as a ModuleKind.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Give every Module an explicit product kind and host declaration, and
-make compose reject a Plugin that has no enabled host. W1a changes metadata and
+make compose reject a Hosted module that has no enabled host. W1a changes metadata and
 validation only; it does not delete modules, move menus, or flip the
 mall/distribution dependency.
 

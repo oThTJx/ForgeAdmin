@@ -7,10 +7,10 @@
 mod hooks;
 mod jobs;
 mod network;
-mod policy;
 #[cfg(feature = "postgres")]
 mod network_pg;
 mod network_routes;
+mod policy;
 
 pub use forge_module_distribution_api as api;
 pub use hooks::DefaultCommissionHook;
@@ -44,7 +44,7 @@ pub use forge_module_distribution_api::MODULE_ID as DISTRIBUTION_MODULE_ID;
 
 pub const COMPONENT_KEY: &str = "biz.distribution";
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 /// Host / CI fixture: menu seeds for this module.
 pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
@@ -90,7 +90,7 @@ impl DistributionModule {
 
     pub fn catalog_descriptor() -> ModuleDescriptor {
         ModuleDescriptor::new(MODULE_ID)
-            .module_kind(forge_kernel::module::ModuleKind::Plugin)
+            .module_kind(forge_kernel::module::ModuleKind::Hosted)
             .try_version("0.2.0")
             .expect("0.2.0 semver")
             .hosted_by(["forge.module.mall"])
@@ -130,12 +130,20 @@ impl DistributionModule {
     fn migration_contribution() -> MigrationContribution {
         MigrationContribution::from_fragments(
             MODULE_ID,
-            vec![MigrationFragment::new(1, "schema-baseline", SCHEMA_BASELINE)],
+            vec![MigrationFragment::new(
+                1,
+                "schema-baseline",
+                SCHEMA_BASELINE,
+            )],
         )
     }
 
     pub fn migration_fragments() -> Vec<MigrationFragment> {
-        vec![MigrationFragment::new(1, "schema-baseline", SCHEMA_BASELINE)]
+        vec![MigrationFragment::new(
+            1,
+            "schema-baseline",
+            SCHEMA_BASELINE,
+        )]
     }
 
     pub fn metric_descriptors() -> Vec<MetricDescriptor> {
@@ -232,4 +240,9 @@ impl ContributedModule for DistributionModule {
         }
         Ok(contributions)
     }
+}
+
+/// Module-level migration fragments (uniform registry entry point).
+pub fn migration_fragments() -> Vec<MigrationFragment> {
+    DistributionModule::migration_fragments()
 }

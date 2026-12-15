@@ -222,8 +222,9 @@ fn map_store_err(err: AssistantStoreError) -> WebError {
 fn customer_authority(
     principal: &CustomerPrincipal,
     profile: &forge_assistant::AssistantProfile,
+    tenant_scoped: bool,
 ) -> Result<AssistantAuthority, WebError> {
-    let mode = if forge_kernel::core::identity_tenant(&principal.identity).is_some() {
+    let mode = if tenant_scoped {
         forge_contracts::capability::TenantMode::Multi
     } else {
         forge_contracts::capability::TenantMode::Single
@@ -275,7 +276,7 @@ pub async fn start_turn(
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
     let _allow = customer_tool_allowlist(&customer.profile);
-    let auth = customer_authority(&principal, &customer.profile)?;
+    let auth = customer_authority(&principal, &customer.profile, slot.tenant_scoped())?;
     let turns = Arc::clone(&customer.turns);
     let accept: TurnAccept = turns
         .accept_turn(TurnInput {
@@ -316,7 +317,7 @@ pub async fn get_conversation(
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
-    let auth = customer_authority(&principal, &customer.profile)?;
+    let auth = customer_authority(&principal, &customer.profile, slot.tenant_scoped())?;
     let scope = auth.tenant.scope_key();
     let thread = customer
         .turns
@@ -353,7 +354,7 @@ pub async fn submit_approval(
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
-    let auth = customer_authority(&principal, &customer.profile)?;
+    let auth = customer_authority(&principal, &customer.profile, slot.tenant_scoped())?;
     let decision = match body.decision.as_str() {
         "approve" | "approved" => ApprovalDecision::Approved,
         "reject" | "denied" | "deny" => ApprovalDecision::Denied,
@@ -386,7 +387,7 @@ pub async fn cancel_run(
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
-    let auth = customer_authority(&principal, &customer.profile)?;
+    let auth = customer_authority(&principal, &customer.profile, slot.tenant_scoped())?;
     customer
         .turns
         .cancel(auth, &run_id)

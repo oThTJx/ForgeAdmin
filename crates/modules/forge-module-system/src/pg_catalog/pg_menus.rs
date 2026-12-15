@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl MenuStore for PgCatalog {
     fn list_menus(&self) -> CatalogFuture<'_, Vec<MenuRecord>> {

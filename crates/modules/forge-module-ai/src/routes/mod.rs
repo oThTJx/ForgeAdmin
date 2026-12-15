@@ -54,7 +54,7 @@ pub struct AiHttpState {
     pub gateway: SharedAiGateway,
     pub plane: SharedAdminPlane,
     pub audit: SharedAudit,
-    /// Host `FORGE_TENANT_MODE=required` closed at assemble time.
+    /// Host `FORGE_TENANT_MODE=multi` closed at assemble time.
     pub tenant_scoped: bool,
 }
 
@@ -70,7 +70,7 @@ pub struct AiModuleBuildInput {
     #[cfg(feature = "postgres")]
     pub store: Option<ControlPlaneStore>,
     pub credential_pool: Option<Arc<CredentialPool>>,
-    /// Mirror of host `FORGE_TENANT_MODE=required`.
+    /// Mirror of host `FORGE_TENANT_MODE=multi`.
     pub tenant_scoped: bool,
 }
 
@@ -87,7 +87,7 @@ ai_from_ref!(gateway, SharedAiGateway);
 ai_from_ref!(plane, SharedAdminPlane);
 ai_from_ref!(audit, SharedAudit);
 
-/// Extractable host tenancy flag (`FORGE_TENANT_MODE=required`).
+/// Extractable host tenancy flag (`FORGE_TENANT_MODE=multi` → true).
 #[derive(Clone, Copy, Debug)]
 pub struct AiTenantScoped(pub bool);
 

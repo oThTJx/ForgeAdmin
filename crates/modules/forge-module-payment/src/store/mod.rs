@@ -286,9 +286,6 @@ pub trait PaymentReporting: Send + Sync {
 /// Aggregate payment store facade over bindings / attempts / notifications /
 /// refunds / reporting.
 pub trait PaymentStore:
-    PaymentBindings
-    + PaymentAttempts
-    + PaymentNotifications
-    + PaymentRefunds
-    + PaymentReporting
-{}
+    PaymentBindings + PaymentAttempts + PaymentNotifications + PaymentRefunds + PaymentReporting
+{
+}

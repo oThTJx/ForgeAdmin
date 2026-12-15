@@ -64,13 +64,15 @@ impl JobHandler for AccrueOrderJob {
                     line_paid_cents: line.line_paid_cents,
                 })
                 .collect();
-            let region = event.region.as_ref().map(|region| {
-                forge_module_distribution_api::OrderRegion {
-                    province_code: region.province_code.clone(),
-                    city_code: region.city_code.clone(),
-                    district_code: region.district_code.clone(),
-                }
-            });
+            let region =
+                event
+                    .region
+                    .as_ref()
+                    .map(|region| forge_module_distribution_api::OrderRegion {
+                        province_code: region.province_code.clone(),
+                        city_code: region.city_code.clone(),
+                        district_code: region.district_code.clone(),
+                    });
             let order = SettledOrder {
                 buyer_id: &event.buyer_id,
                 order_id: &event.order_id,

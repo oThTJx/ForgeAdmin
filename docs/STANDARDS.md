@@ -32,9 +32,9 @@
 > Tool ∈ ProjectionKind。现有 Router/Job/Migration/AdminResource/Provider 槽在未挂
 > Capability 元数据时仍有效。一致性清单见 ADR-022。
 
-> **ModuleKind（ADR-030）**：`Platform` / `App` / `Plugin` / `Internal` 是
+> **ModuleKind（ADR-030）**：`Platform` / `App` / `Hosted` / `Internal` 是
 > `ModuleDescriptor` 上的**从属**产品身份元数据（同 ADR-022 对 Capability 的处理），
-> **不是**第六个顶层词。`Plugin` kind **不**复活根/`crates`/`apps` 的 `plugins/`
+> **不是**第六个顶层词。`Hosted` kind **不**复活根/`crates`/`apps` 的 `plugins/`
 > 树或 `forge-plugin-*` 包名；组合单位仍是 Module / Bundle / Profile。
 
 ---
@@ -66,7 +66,7 @@
 - 禁止 `forge-extension-*` / `ExtensionHost` / `Extension` trait / `forge-plugin-*` 回潮
 - 根目录不得存在 `packages/`；禁止多套 `web-*` 壳与 `@forge/admin-*` workspace 包
 - 核心 Module（system/task/storage）**不得**依赖样板业务 Module（crm）或生态 Module（distribution/mall/case-analysis）
-- **Platform ↛ App/Plugin**（Cargo 与 descriptor；门禁读 `export-module-catalog`，见 ADR-030 R5）
+- **Platform ↛ App/Hosted**（Cargo 与 descriptor；门禁读 `export-module-catalog`，见 ADR-030 R5）
 
 **租户维度（ADR-031）**：每个 App 在持久化边界用 `ModuleContext.tenant` /
 `RecordScope` 隔离数据。`single` 模式钉死 `default` 租户，**同一套** schema/代码路径；
@@ -81,14 +81,14 @@ GUC 判定）；新增含 `tenant_id` 的表必须被 RLS 安装器分类，否�
 
 | # | 规则 |
 |---|------|
-| R1 | Plugin 必须有 `hosts`；其它 kind 禁止 `hosts`；host 不得是自身 |
-| R2 | 启用的 Plugin 至少有一个启用的 host |
-| R3 | Plugin host 链终止于启用的非 Plugin；环失败 |
-| R4 | App→Plugin 仅可选（Cargo/`-api` 禁边在 W2 收紧） |
-| R5 | Platform 不得依赖 App/Plugin |
-| R6 | App→Platform / App→App 允许；Platform 不得作为 App/Plugin 的 required 依赖目标 |
+| R1 | Hosted 必须有 `hosts`；其它 kind 禁止 `hosts`；host 不得是自身 |
+| R2 | 启用的 Hosted 至少有一个启用的 host |
+| R3 | Hosted host 链终止于启用的非 Hosted；环失败 |
+| R4 | App↛Hosted（含 Hosted `-api`）：Cargo 禁边，由 `check-dep-edges.ps1` 强制 |
+| R5 | Platform 不得依赖 App/Hosted |
+| R6 | App→Platform / App→App 允许；Platform 不得作为 App/Hosted 的 required 依赖目标 |
 | R7 | Internal 不进应用目录、不可授予为应用 |
-| R8 | Plugin 菜单必须挂在 host 应用菜单子树下 |
+| R8 | Hosted 菜单必须挂在 host 应用菜单子树下 |
 
 权威细节：[ADR-030](ADR/030-module-kind-and-app-scope.md)。kind/`hosts` **只**在
 `Module::descriptor`；工具经 `export-module-catalog` 读取，禁止 `modules.toml` 镜像。
@@ -268,9 +268,33 @@ registries and downcast access are forbidden.
 
 ## 5. 数据与迁移
 
-- Host `migrations.rs` 版本 **1–N 冻结**：已发布版本禁止改 SQL 文本（checksum 不可变）。
-- 线性账本由 Profile 进程拥有；Module 经 `MigrationContribution` 登记片段（一种机制）。
-- 组装顺序：Contribution 取出 fragments → `run_with_fragments` → 再 `ModuleRegistration::start`；请求 DI 密封可在 start 之后。
+规范细读：[`MIGRATIONS.md`](MIGRATIONS.md)；决策：[ADR-033](ADR/033-versioned-migrations.md)。
+
+- **永不编辑已应用迁移**：checksum（name+SQL）不可变；发现错误就追加新版本修复。
+- **每个 owner 一个版本命名空间**：v1 基线为 `<owner>/src/migrations/0001_baseline.sql`；
+  后续 `NNNN_snake_name.sql` 追加注册，不重排、不复用版本号。
+- **`migrations/` 目录只放 SQL**：宿主编排代码在
+  `apps/forge-admin/server/src/database/{schema,runner}.rs`；引擎在
+  `forge-data` / `forge-data-postgres`。禁止把 Rust 模块文件放进 SQL 目录。
+- v1 基线由 `scripts/migrations.lock.json` 冻结；发布后只能追加版本
+  （`--update-lock` 仅在首次发布前使用）。
+- **expand-contract**：同一版本只允许 additive DDL；删除/改名/改类型/
+  加 NOT NULL 等破坏性变更放到下一版本；大表回填走幂等 Job，不放进启动迁移；
+  `CREATE INDEX CONCURRENTLY` 使用非事务片段并单独成片。
+- 执行：全局 advisory lock 覆盖 host+Modules；宿主先于 Modules；
+  事务片段 SQL 与账本同事务；失败即停止。无 down 迁移，回滚=上一版应用。
+- `FORGE_MIGRATION_MODE=boot|verify|off`：生产 Pod 用 `verify`，
+  发布 Job 用 `boot` 执行 `forge-admin migrate up`（同一锁定运行内应用
+  `forge.host.rls` 事后迁移）。
+- RLS 策略由版本化的事后 owner `forge.host.rls` 安装（不在启动时动态生成）；
+  新建租户表的迁移必须同时声明策略，或追加新的 rls 版本；启动只做校验。
+- 迁移片段注册表由 `modules.toml` 生成（禁止手写清单）；启动会断言“生成注册表 = 实际汇编的 Module contributions”，
+  不一致即 fail closed（CLI 与启动永远迁移同一集合）。
+- 线性账本由 Profile 进程拥有；Module 经 `MigrationContribution` 登记片段。
+- 组装顺序：Contribution 取出 fragments → `database::apply` → 再
+  `ModuleRegistration::start`；请求 DI 密封可在 start 之后。
+- Seed 是代码（密码哈希/幂等修复/租户 provision），位于 app 的 `src/seed/`；
+  不把程序化种子伪装成静态 SQL。
 - 菜单归属仅为 `owner_id`（`forge.module.*`）；无 `plugin_id` / extension 双写。
 - Postgres 是产品事实来源；Redis 仅会话/验证码/锁定（可选）。
 

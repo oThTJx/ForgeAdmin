@@ -142,7 +142,7 @@ function listBundleModuleIds() {
   return ids;
 }
 
-const MODULE_KINDS = new Set(["platform", "app", "plugin", "internal"]);
+const MODULE_KINDS = new Set(["platform", "app", "hosted", "internal"]);
 
 function listRegistryIds() {
   if (fixtureName) {
@@ -250,15 +250,15 @@ function validateModuleCatalog(tableIds) {
       fail(`${id}: hosts must be a string array`);
       continue;
     }
-    if (kind === "plugin") {
+    if (kind === "hosted") {
       if (hosts.length === 0) {
-        fail(`${id}: plugin must declare hosts`);
+        fail(`${id}: hosted module must declare hosts`);
       }
       if (hosts.includes(id)) {
-        fail(`${id}: plugin must not host itself`);
+        fail(`${id}: hosted module must not host itself`);
       }
     } else if (hosts.length > 0) {
-      fail(`${id}: non-plugin module_kind '${kind}' must have empty hosts`);
+      fail(`${id}: non-hosted module_kind '${kind}' must have empty hosts`);
     }
   }
 

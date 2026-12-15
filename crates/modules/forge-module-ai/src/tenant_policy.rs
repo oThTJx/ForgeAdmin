@@ -4,9 +4,11 @@
 //! time. Handlers must not trust client-supplied `tenant_id` as an isolation
 //! boundary:
 //!
-//! - **off** — client tenant is cleared; records are global.
-//! - **required** — non-platform actors are bound to `attrs.tenant`; only `*`
-//!   may write global (`tenant_id = None`) or address another tenant.
+//! - **single** (`tenant_scoped = false`) — client tenant is cleared; rows use
+//!   the reserved `default` tenant / shared platform configuration.
+//! - **multi** (`tenant_scoped = true`) — non-platform actors are bound to
+//!   `attrs.tenant`; only `*` may write global (`tenant_id = None`) or address
+//!   another tenant.
 
 use forge_auth::{has_permission, CurrentUser};
 use forge_kernel::core::{attrs_tenant, attrs_tenant_context};
@@ -19,7 +21,7 @@ pub fn is_platform_admin(user: &CurrentUser) -> bool {
 
 /// Shared configuration (connections, deployments, credentials, prompts,
 /// rate-limit policies) is visible to every tenant, so writes require the
-/// deployment-wide wildcard in required mode.
+/// deployment-wide wildcard in multi mode.
 pub fn require_platform_admin(user: &CurrentUser, tenant_scoped: bool) -> Result<(), WebError> {
     if !tenant_scoped || is_platform_admin(user) {
         return Ok(());
@@ -51,9 +53,9 @@ fn session_tenant(user: &CurrentUser) -> Result<String, WebError> {
 
 /// Effective `tenant_id` stamped on a control-plane write.
 ///
-/// - off → always `None`
-/// - required + `*` → requested value (including `None` for global)
-/// - required + tenant admin → must equal session tenant; `None` (global write)
+/// - single → always `None` (shared / default path)
+/// - multi + `*` → requested value (including `None` for global)
+/// - multi + tenant admin → must equal session tenant; `None` (global write)
 ///   is `platform_admin_required`
 pub fn resolve_write_tenant(
     user: &CurrentUser,
@@ -81,7 +83,7 @@ pub fn resolve_write_tenant(
 /// How list / resolve / invocation queries bind tenant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryTenant {
-    /// No tenant filter (off mode, or platform admin with no filter).
+    /// No tenant filter (single mode, or platform admin with no filter).
     Unscoped,
     /// Exact tenant only (platform admin filter, or forced session).
     Exact(String),
@@ -91,9 +93,9 @@ pub enum QueryTenant {
 
 /// Resolve a client-supplied query/resolve tenant.
 ///
-/// - off → [`QueryTenant::Unscoped`] (client filter ignored)
-/// - required + `*` → optional exact filter, else unscoped
-/// - required + tenant admin → session (or session+global for list); mismatch → 403
+/// - single → [`QueryTenant::Unscoped`] (client filter ignored)
+/// - multi + `*` → optional exact filter, else unscoped
+/// - multi + tenant admin → session (or session+global for list); mismatch → 403
 pub fn resolve_query_tenant(
     user: &CurrentUser,
     tenant_scoped: bool,
@@ -192,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn off_mode_clears_write_and_query() {
+    fn single_mode_clears_write_and_query() {
         let actor = user(&["ai.route.write"], Some("t1"));
         assert_eq!(
             resolve_write_tenant(&actor, false, Some("t1".into())).unwrap(),
@@ -205,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn required_tenant_admin_cannot_write_global_or_foreign() {
+    fn multi_tenant_admin_cannot_write_global_or_foreign() {
         let actor = user(&["ai.route.write"], Some("t1"));
         assert!(matches!(
             resolve_write_tenant(&actor, true, None).unwrap_err(),
@@ -222,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn required_platform_admin_may_write_global_or_any() {
+    fn multi_platform_admin_may_write_global_or_any() {
         let actor = user(&["*"], Some("default"));
         assert_eq!(resolve_write_tenant(&actor, true, None).unwrap(), None);
         assert_eq!(
@@ -262,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn required_missing_tenant_attr_fails_closed() {
+    fn multi_missing_tenant_attr_fails_closed() {
         let actor = user(&["ai.route.write"], None);
         assert!(matches!(
             resolve_write_tenant(&actor, true, Some("t1".into())).unwrap_err(),

@@ -67,7 +67,10 @@ pub(crate) async fn menus_tree(
                 || roles.iter().filter(held).any(|role| role.builtin);
             (granted, wildcard)
         }
-        None => (BTreeSet::new(), crate::tenant::is_platform_admin_actor(&user)),
+        None => (
+            BTreeSet::new(),
+            crate::tenant::is_platform_admin_actor(&user),
+        ),
     };
     let app_key = resolve_menu_app(
         &user,
@@ -98,7 +101,10 @@ async fn resolve_menu_app(
     access: Option<&TenantAccess>,
     requested: Option<&str>,
 ) -> Result<String, WebError> {
-    let bound = match (user.app_key.as_deref(), requested.map(str::trim).filter(|s| !s.is_empty())) {
+    let bound = match (
+        user.app_key.as_deref(),
+        requested.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
         (None, _) => {
             return Err(WebError::Forbidden(
                 crate::routes::apps::APP_SELECTION_REQUIRED.into(),

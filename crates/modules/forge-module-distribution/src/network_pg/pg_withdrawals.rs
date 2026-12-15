@@ -131,12 +131,12 @@ impl WithdrawalService for PgMemberDistribution {
         let row = sqlx::query(
             "SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
         )
-            .bind(withdrawal_id)
-            .bind(tenant_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_err)?
-            .ok_or(ApiError::NotFound)?;
+        .bind(withdrawal_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_err)?
+        .ok_or(ApiError::NotFound)?;
         let withdrawal = withdrawal_from(&row);
         if withdrawal.status != "pending" {
             return Err(ApiError::Conflict("withdrawal is already decided".into()));
@@ -205,12 +205,12 @@ impl WithdrawalService for PgMemberDistribution {
         let row = sqlx::query(
             "SELECT * FROM distribution_withdrawal WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
         )
-            .bind(withdrawal_id)
-            .bind(tenant_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_err)?
-            .ok_or(ApiError::NotFound)?;
+        .bind(withdrawal_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_err)?
+        .ok_or(ApiError::NotFound)?;
         let withdrawal = withdrawal_from(&row);
         if withdrawal.status != "approved" {
             return Err(ApiError::Conflict(

@@ -43,7 +43,7 @@ pub const TABLE_NAME: &str = "mall_order";
 pub const METRIC_ORDERS_COUNT: &str = "mall.orders.count";
 pub const METRIC_GMV: &str = "mall.gmv";
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 pub const MALL_PERMISSION_CODES: &[&str] = &[
     "mall.access",

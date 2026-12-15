@@ -19,8 +19,9 @@ codes (`{resource}.scope.all`, `{resource}.scope.dept`) that every module had to
 write and every operator had to discover. Builtin super administration had no
 protection: the seeded admin role and user could be deleted or demoted, locking a
 deployment out. API-key issue could delegate to another account without proving
-the issuer covers it. Under `FORGE_TENANT_MODE=required`, `/admin/users` and
-`/admin/depts` ignored the caller's tenant.
+the issuer covers it. Under the then-named `FORGE_TENANT_MODE=required`
+(now `multi`, ADR-031), `/admin/users` and `/admin/depts` ignored the
+caller's tenant.
 
 ## Decision
 
@@ -86,14 +87,13 @@ authority is `is_platform_admin` (not a shared global role assignment). D1–D4
 permission patterns) remain in force under the new tables. The text below is
 the historical decision.
 
-`FORGE_TENANT_MODE=required` filters `/admin/users` and `/admin/depts` by the
-caller's `tenant` attribute (filter before pagination, cross-tenant targets answer
+Historical wording used `FORGE_TENANT_MODE=required` (now `multi`). In multi
+mode the host filters `/admin/users` and `/admin/depts` by the caller's
+`tenant` attribute (filter before pagination, cross-tenant targets answer
 `404`), stamps the tenant on create, and refuses a session without the attribute
-(`403 tenant_required`) instead of inventing a default. Roles and menus stay
-platform-global templates; their **writes** require the platform wildcard
-(`403 platform_admin_required`), while tenant administrators may still assign
-existing global roles to their own users. The "last super administrator" guard
-counts the whole deployment, not one tenant.
+(`403 tenant_required`) instead of inventing a default. ADR-031 further moved
+roles to template→clone tenant ownership; see that ADR for the current tables.
+The text below is retained only as the D5 snapshot before ADR-031.
 
 ### D6 — Permission changes are one atomic write per holder
 

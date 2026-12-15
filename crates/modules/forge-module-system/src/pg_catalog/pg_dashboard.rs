@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl DashboardStore for PgCatalog {
     fn dashboard_stats(

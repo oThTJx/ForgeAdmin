@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl TenantStore for PgCatalog {
     fn list_tenants(&self) -> CatalogFuture<'_, Vec<TenantRecord>> {

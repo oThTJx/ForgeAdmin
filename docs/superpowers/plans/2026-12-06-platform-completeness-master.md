@@ -3,6 +3,9 @@
 > **Superseded (WebAuthn Q4):** Login-assertion deferral is revoked by
 > [`2026-12-07-enterprise-auth-tenancy-design.md`](../specs/2026-12-07-enterprise-auth-tenancy-design.md).
 > Treat Q4 Beta/no-assert acceptance as historical.
+>
+> **Superseded (tenancy):** `FORGE_TENANT_MODE=required|off` in this plan means
+> `multi|single` ([ADR-031](../../ADR/031-foundational-multi-tenancy.md)).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` for inline execution. Steps use checkbox (`- [ ]`) syntax for tracking.
 

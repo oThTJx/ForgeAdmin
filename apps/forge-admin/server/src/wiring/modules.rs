@@ -140,7 +140,7 @@ pub fn build_modules(
     let menus = std::mem::take(&mut contributed.menus).seeds;
     crate::wiring::menu_app_validate::validate_app_menu_roots(&menus)
         .map_err(|e| format!("validate app menu roots: {e}"))?;
-    crate::wiring::menu_app_validate::validate_plugin_menu_mounts(&menus, catalog::describe)
+    crate::wiring::menu_app_validate::validate_hosted_menu_mounts(&menus, catalog::describe)
         .map_err(|e| format!("validate plugin menu mounts: {e}"))?;
     let permission_codes = std::mem::take(&mut contributed.permissions).codes;
     let public = std::mem::take(&mut contributed.public_routes);

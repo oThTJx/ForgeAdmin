@@ -19,11 +19,11 @@ use forge_module_distribution_api::{
 
 mod memory_accrual;
 mod memory_catalog;
-mod memory_levels;
 mod memory_distributors;
 mod memory_ledger;
-mod memory_regions;
+mod memory_levels;
 mod memory_network;
+mod memory_regions;
 mod memory_rules;
 mod memory_withdrawals;
 

@@ -138,8 +138,7 @@ impl DistributorService for MemoryMemberDistribution {
         };
         let mut chain = chain;
         if newly_bound {
-            let inviter_level =
-                crate::policy::level_for_member(&levels, &inviter).cloned();
+            let inviter_level = crate::policy::level_for_member(&levels, &inviter).cloned();
             let reward = inviter_level
                 .as_ref()
                 .and_then(|row| row.invite_reward_cents)
@@ -206,9 +205,7 @@ impl DistributorService for MemoryMemberDistribution {
                 levels
                     .iter()
                     .filter(|row| {
-                        row.tenant_id == tenant_id
-                            && row.enabled
-                            && row.rank > current.rank
+                        row.tenant_id == tenant_id && row.enabled && row.rank > current.rank
                     })
                     .min_by_key(|row| row.rank)
                     .cloned()

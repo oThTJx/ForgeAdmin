@@ -4,7 +4,9 @@
 //! `tenant_id IS NULL`, `tenant` rows always name a real tenant (never `''`).
 
 use super::PgCatalog;
-use crate::catalog::app_grants::{validate_grant_shape, AppGrantRecord, AppGrantScope, AppGrantStore};
+use crate::catalog::app_grants::{
+    validate_grant_shape, AppGrantRecord, AppGrantScope, AppGrantStore,
+};
 use crate::catalog::CatalogFuture;
 use sqlx::Row;
 

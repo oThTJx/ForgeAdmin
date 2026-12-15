@@ -38,6 +38,9 @@ pub struct Migration {
     pub version: i64,
     pub name: String,
     pub up_sql: String,
+    /// False for statements that cannot run inside a transaction
+    /// (`CREATE INDEX CONCURRENTLY`, ...).
+    pub transactional: bool,
 }
 
 impl Migration {
@@ -46,6 +49,18 @@ impl Migration {
             version,
             name: name.into(),
             up_sql: up_sql.into(),
+            transactional: true,
+        }
+    }
+
+    pub fn non_transactional(
+        version: i64,
+        name: impl Into<String>,
+        up_sql: impl Into<String>,
+    ) -> Self {
+        Self {
+            transactional: false,
+            ..Self::new(version, name, up_sql)
         }
     }
 
@@ -182,14 +197,17 @@ pub trait MigrationStore: Send + Sync {
 
     /// Run `up_sql` then record version as one logical unit.
     /// Drivers that support transactions should make this atomic.
+    #[allow(clippy::too_many_arguments)]
     fn apply_migration<'a>(
         &'a self,
         version: i64,
         name: &'a str,
         up_sql: &'a str,
         checksum: MigrationChecksum,
+        transactional: bool,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
+            let _ = transactional;
             self.execute_sql(up_sql).await?;
             self.record_applied(version, name, checksum).await?;
             Ok(())
@@ -263,31 +281,89 @@ impl Migrator {
         Ok(())
     }
 
+    /// Plan versions not yet applied.
+    pub async fn pending(&self, store: &dyn MigrationStore) -> DataResult<Vec<i64>> {
+        store.ensure_table().await?;
+        let applied: HashSet<i64> = store.applied_versions().await?.into_iter().collect();
+        Ok(self
+            .migrations
+            .iter()
+            .filter(|m| !applied.contains(&m.version))
+            .map(|m| m.version)
+            .collect())
+    }
+
+    /// Non-failing inspection: applied registry, pending versions and drift
+    /// (applied rows whose checksum changed or whose version left the plan).
+    pub async fn status(&self, store: &dyn MigrationStore) -> DataResult<MigrationStatus> {
+        store.ensure_table().await?;
+        let applied = store.applied_registry().await?;
+        let by_version: HashMap<i64, &Migration> =
+            self.migrations.iter().map(|m| (m.version, m)).collect();
+        let applied_versions: HashSet<i64> = applied.iter().map(|row| row.version).collect();
+        let drift = applied
+            .iter()
+            .filter(|row| match by_version.get(&row.version) {
+                Some(m) => row.checksum != m.checksum(),
+                None => true,
+            })
+            .map(|row| row.version)
+            .collect();
+        let pending = self
+            .migrations
+            .iter()
+            .filter(|m| !applied_versions.contains(&m.version))
+            .map(|m| m.version)
+            .collect();
+        Ok(MigrationStatus {
+            applied,
+            pending,
+            drift,
+        })
+    }
+
+    /// Fail when checksums drifted or migrations are pending.
+    pub async fn verify(&self, store: &dyn MigrationStore) -> DataResult<()> {
+        let status = self.status(store).await?;
+        if let Some(version) = status.drift.first() {
+            return Err(DataError::ChecksumMismatch { version: *version });
+        }
+        if !status.pending.is_empty() {
+            return Err(DataError::PendingMigrations {
+                count: status.pending.len(),
+            });
+        }
+        Ok(())
+    }
+
     /// Apply pending migrations in version order. Idempotent.
     ///
     /// Runs [`Self::check`] first so changed applied SQL cannot proceed.
+    /// Callers own the migrate lock (see `acquire_global_migrate_lock`).
     pub async fn up(&self, store: &dyn MigrationStore) -> DataResult<Vec<i64>> {
         store.ensure_table().await?;
-        store.acquire_migrate_lock().await?;
-        let result = async {
-            self.check(store).await?;
-            let applied: HashSet<i64> = store.applied_versions().await?.into_iter().collect();
-            let mut newly = Vec::new();
-            for m in &self.migrations {
-                if applied.contains(&m.version) {
-                    continue;
-                }
-                store
-                    .apply_migration(m.version, &m.name, &m.up_sql, m.checksum())
-                    .await?;
-                newly.push(m.version);
+        self.check(store).await?;
+        let applied: HashSet<i64> = store.applied_versions().await?.into_iter().collect();
+        let mut newly = Vec::new();
+        for m in &self.migrations {
+            if applied.contains(&m.version) {
+                continue;
             }
-            Ok(newly)
+            store
+                .apply_migration(m.version, &m.name, &m.up_sql, m.checksum(), m.transactional)
+                .await?;
+            newly.push(m.version);
         }
-        .await;
-        let _ = store.release_migrate_lock().await;
-        result
+        Ok(newly)
     }
+}
+
+/// Inspection snapshot for `migrate status`.
+#[derive(Debug, Clone)]
+pub struct MigrationStatus {
+    pub applied: Vec<AppliedMigration>,
+    pub pending: Vec<i64>,
+    pub drift: Vec<i64>,
 }
 
 fn now_unix() -> u64 {

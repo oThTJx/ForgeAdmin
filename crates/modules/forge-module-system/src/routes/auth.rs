@@ -387,7 +387,10 @@ pub(super) async fn login(
             let mut bound = session.clone();
             bound.tenant = binding.clone();
             bound.app_key = app_binding.app_key.clone();
-            sessions.create(bound.clone()).await.map_err(WebError::from)?;
+            sessions
+                .create(bound.clone())
+                .await
+                .map_err(WebError::from)?;
 
             let _ = catalog
                 .append_login_log(LoginLogRecord {
@@ -814,8 +817,9 @@ mod login_mfa_gate_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            
-                is_platform_admin: false,})
+
+                is_platform_admin: false,
+            })
             .await
             .expect("save user");
 
@@ -1139,7 +1143,9 @@ mod login_binding_tests {
         UserTenantMembership,
     };
     use crate::enterprise_auth::{MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore};
-    use crate::routes::{SecureSessionCookie, SharedCaptchas, SharedCatalog, SharedSessions, TrustForwarded};
+    use crate::routes::{
+        SecureSessionCookie, SharedCaptchas, SharedCatalog, SharedSessions, TrustForwarded,
+    };
     use crate::tenant::TenantScope;
     use axum::body::to_bytes;
     use axum::extract::State;
@@ -1171,11 +1177,7 @@ mod login_binding_tests {
                 username: id.into(),
                 password: hasher.hash("secret").expect("hash"),
                 status: UserStatus::Active,
-                permissions: if platform {
-                    vec!["*".into()]
-                } else {
-                    vec![]
-                },
+                permissions: if platform { vec!["*".into()] } else { vec![] },
                 perm_version: 1,
                 deleted: false,
                 attrs: AttrMap::new(),
@@ -1243,7 +1245,10 @@ mod login_binding_tests {
         )
         .await
         .expect_err("zero");
-        assert!(matches!(err, WebError::Forbidden(ref m) if m == "tenant_required"), "{err:?}");
+        assert!(
+            matches!(err, WebError::Forbidden(ref m) if m == "tenant_required"),
+            "{err:?}"
+        );
     }
 
     #[tokio::test]

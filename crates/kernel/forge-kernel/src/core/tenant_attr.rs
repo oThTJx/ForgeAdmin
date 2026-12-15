@@ -18,10 +18,10 @@ pub const TENANT_ID_FIELD: &str = "tenant_id";
 /// reads/writes to the selected tenant without changing the actor's own tenant.
 pub const TENANT_CONTEXT_ATTR: &str = "tenant_context";
 
-/// Deployment-local tenant id when mode is off / host omits a binding.
+/// Reserved deployment-local tenant id (`FORGE_TENANT_MODE=single`).
 ///
-/// Used for C-end registration default, payment ledger in single-tenant mode,
-/// and seed fixtures — never as a silent substitute for a missing required attr.
+/// Used for C-end registration default, payment ledger in single mode,
+/// and seed fixtures — never as a silent substitute for a missing multi-mode attr.
 pub const SINGLE_TENANT_ID: &str = "default";
 
 /// Trusted tenant claim from an attr map, if present and non-empty.

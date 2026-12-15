@@ -138,7 +138,7 @@ async fn get_rule(
     State(state): State<DistributionHttpState>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.access")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?).unwrap_or_default();
+    let tenant = require_tenant(&user, state.tenant_scoped)?;
     let rule = state.service.rule(&tenant).await.map_err(map)?;
     Ok(Json(json!({ "data": rule })))
 }
@@ -149,11 +149,11 @@ async fn upsert_rule(
     Json(body): Json<RuleBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.manage")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?);
+    let tenant = require_tenant(&user, state.tenant_scoped)?;
     let rule = state
         .service
         .upsert_rule(DistributionRule {
-            tenant_id: tenant,
+            tenant_id: Some(tenant),
             enabled: body.enabled,
             commission_mode: body
                 .commission_mode
@@ -199,7 +199,7 @@ async fn list_distributors(
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.access")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?);
+    let tenant = Some(require_tenant(&user, state.tenant_scoped)?);
     let page = params
         .get("pagination[page]")
         .and_then(|value| value.parse::<i64>().ok())
@@ -241,7 +241,7 @@ async fn list_commissions(
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.access")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?);
+    let tenant = Some(require_tenant(&user, state.tenant_scoped)?);
     let page = params
         .get("pagination[page]")
         .and_then(|value| value.parse::<i64>().ok())
@@ -301,7 +301,7 @@ async fn list_catalog(
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.access")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?);
+    let tenant = Some(require_tenant(&user, state.tenant_scoped)?);
     let page = params
         .get("pagination[page]")
         .and_then(|value| value.parse::<i64>().ok())
@@ -340,8 +340,7 @@ async fn upsert_catalog(
     Json(body): Json<CatalogBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.manage")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?)
-        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
+    let tenant = require_tenant(&user, state.tenant_scoped)?;
     let kind = CatalogSubjectKind::parse(&body.subject_kind).map_err(map)?;
     let rule = state
         .service
@@ -394,8 +393,7 @@ async fn delete_catalog(
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.manage")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?)
-        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
+    let tenant = require_tenant(&user, state.tenant_scoped)?;
     let source_module = params
         .get("source_module")
         .cloned()
@@ -441,7 +439,7 @@ async fn list_withdrawals(
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "distribution.access")?;
-    let tenant = tenant_of(&access(&user, state.tenant_scoped)?);
+    let tenant = Some(require_tenant(&user, state.tenant_scoped)?);
     let page = params
         .get("pagination[page]")
         .and_then(|value| value.parse::<i64>().ok())
@@ -485,7 +483,13 @@ async fn decide_withdrawal(
     let tenant = require_withdrawal_visible(&user, &state, &id).await?;
     let withdrawal = state
         .service
-        .decide_withdraw(&tenant, &id, body.approve, &user.user.id, body.note.as_deref())
+        .decide_withdraw(
+            &tenant,
+            &id,
+            body.approve,
+            &user.user.id,
+            body.note.as_deref(),
+        )
         .await
         .map_err(map)?;
     append_audit(
@@ -521,7 +525,6 @@ async fn mark_withdrawal_paid(
         .map_err(map)?;
     Ok(Json(json!({ "data": withdrawal })))
 }
-
 
 #[derive(Debug, Deserialize)]
 struct LevelBody {
@@ -693,7 +696,6 @@ async fn clear_distributor_level(
     Ok(Json(json!({ "data": distributor })))
 }
 
-
 #[derive(Debug, Deserialize)]
 struct RegionAgentBody {
     #[serde(default)]
@@ -846,9 +848,18 @@ pub fn protected_routes(state: DistributionHttpState) -> RouterContribution {
         .route(Method::GET, "/admin/distribution/levels")
         .route(Method::POST, "/admin/distribution/levels")
         .route(Method::DELETE, "/admin/distribution/levels/{id}")
-        .route(Method::POST, "/admin/distribution/distributors/{member_id}/level")
-        .route(Method::POST, "/admin/distribution/distributors/{member_id}/level/auto")
-        .route(Method::POST, "/admin/distribution/distributors/{member_id}/level/reevaluate")
+        .route(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level",
+        )
+        .route(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level/auto",
+        )
+        .route(
+            Method::POST,
+            "/admin/distribution/distributors/{member_id}/level/reevaluate",
+        )
         .route(Method::GET, "/admin/distribution/region-agents")
         .route(Method::POST, "/admin/distribution/region-agents")
         .route(Method::DELETE, "/admin/distribution/region-agents")

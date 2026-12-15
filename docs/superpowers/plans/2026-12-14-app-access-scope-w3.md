@@ -1,5 +1,8 @@
 # Application Access Scope (W3) Implementation Plan
 
+> **Superseded naming / status:** Implemented. Wherever this plan says
+> **Plugin**, read **Hosted** ([ADR-030](../../ADR/030-module-kind-and-app-scope.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use

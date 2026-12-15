@@ -1,6 +1,12 @@
 # Forge 模块身份与应用作用域设计
 
-**Status:** Draft 2026-12-14 — awaiting review
+> **Superseded as live guidance.** Decision accepted in
+> [`ADR-030`](../../ADR/030-module-kind-and-app-scope.md); W1–W4 implemented.
+> Kind rename 2026-12-15: wherever this draft says **Plugin**, read **Hosted**
+> (serialized `"hosted"`). Do not implement from the Plugin / sync-hook /
+> “awaiting review” wording below.
+
+**Status:** Accepted via ADR-030 (draft text retained for history)
 **Date:** 2026-12-14
 **Owner:** Composition / Admin runtime
 **Depends on:** ADR-021, ADR-022, ADR-025, ADR-027, ADR-028, ADR-029

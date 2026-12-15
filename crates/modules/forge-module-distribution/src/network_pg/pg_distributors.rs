@@ -182,9 +182,7 @@ impl DistributorService for PgMemberDistribution {
                 }
                 None => default_level,
             };
-            let inviter_level_id = inviter_level
-                .as_ref()
-                .map(|row| row.get::<String, _>("id"));
+            let inviter_level_id = inviter_level.as_ref().map(|row| row.get::<String, _>("id"));
             let reward = inviter_level
                 .as_ref()
                 .and_then(|row| row.get::<Option<i64>, _>("invite_reward_cents"))
@@ -360,7 +358,9 @@ impl DistributorService for PgMemberDistribution {
         .map_err(map_err)?
         .get(0);
         let team_count = self.team(tenant_id, member_id, rule.max_depth).await?.len() as i64;
-        let progress = self.level_metrics(tenant_id, member_id, rule.max_depth).await?;
+        let progress = self
+            .level_metrics(tenant_id, member_id, rule.max_depth)
+            .await?;
         Ok(DistributionOverview {
             distributor,
             account: account.clone(),

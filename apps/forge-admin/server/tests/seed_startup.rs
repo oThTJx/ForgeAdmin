@@ -3,7 +3,7 @@
 mod support;
 
 use forge_admin_server::config::AppConfig;
-use forge_admin_server::database::migrations;
+use forge_admin_server::database;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use forge_seed::{PgSeedStore, SeedLedger};
@@ -16,7 +16,9 @@ async fn open_db() -> Option<(String, PgDatabase)> {
         return None;
     };
     let db = PgDatabase::connect(&url).await.expect("connect");
-    migrations::run(&db).await.expect("migrations");
+    database::apply(&db, database::all_module_fragments())
+        .await
+        .expect("migrations");
     Some((url, db))
 }
 

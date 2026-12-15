@@ -1,6 +1,12 @@
 # 多租户基础设计（Tenant As A Mandatory Dimension）
 
-**Status:** Draft 2026-12-14 — awaiting review
+> **Superseded as live guidance.** Decision accepted in
+> [`ADR-031`](../../ADR/031-foundational-multi-tenancy.md); MT1–MT4 implemented.
+> Live mode is `FORGE_TENANT_MODE=single|multi` only; `TenantScope` is
+> `Tenant | Global` (no `SingleTenant`). §1 “现状” paragraphs describe the
+> pre-ADR world — do not treat them as current constraints.
+
+**Status:** Accepted via ADR-031 (draft text retained for history)
 **Date:** 2026-12-14
 **Owner:** System / Platform data plane
 **Decision record:** `docs/ADR/031-foundational-multi-tenancy.md`

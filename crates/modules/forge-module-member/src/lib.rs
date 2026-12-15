@@ -44,9 +44,9 @@ pub const MODULE_ID: &str = "forge.module.member";
 #[derive(Clone)]
 pub struct MemberStoreSlot(pub Arc<dyn MemberStore>);
 
-pub const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+pub const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
-fn migration_fragments() -> Vec<MigrationFragment> {
+pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![MigrationFragment::new(
         1,
         "schema-baseline",
@@ -111,7 +111,8 @@ pub struct MemberModule;
 
 impl MemberModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
+        ModuleDescriptor::new(MODULE_ID)
+            .module_kind(forge_kernel::module::ModuleKind::Platform)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("member.auth")

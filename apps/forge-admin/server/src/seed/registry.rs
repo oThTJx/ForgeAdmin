@@ -1,20 +1,16 @@
 //! Product named seeders assembled for host startup.
 
-mod admin;
-mod menus;
-mod samples;
+use super::{
+    AdminSeeder, CrmSampleSeeder, MenusSeeder, TenantDefaultNameSeeder, TenantHostSampleSeeder,
+};
 
 use forge_admin_runtime::MenuSeed;
 use forge_auth::{PasswordHasher, UserDirectory};
 use forge_data::Executor;
 use forge_module_messaging::InboxStore;
-use forge_module_system::{CatalogStore, SharedCatalog};
+use forge_module_system::SharedCatalog;
 use forge_seed::{SeedError, SeedRegistry};
 use std::sync::Arc;
-
-pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
-pub use menus::MenusSeeder;
-pub use samples::{CrmSampleSeeder, TenantHostSampleSeeder};
 
 /// Inputs required to build the product seeder registry.
 pub struct ProductSeedInput {
@@ -70,5 +66,3 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
     Ok(registry)
 }
 
-/// Trait objects used by seeders (re-export convenience).
-pub type DynCatalog = dyn CatalogStore;

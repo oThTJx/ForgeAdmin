@@ -89,11 +89,11 @@ impl TenantStore for MemoryCatalog {
                     status: MembershipStatus::Active,
                     created_at_unix_ms: (now as i64).saturating_mul(1000),
                 };
-                g.memberships.insert(
-                    (row.user_id.clone(), row.tenant_id.clone()),
-                    row.clone(),
-                );
-                row
+                // Preserve an existing membership (operator dept/role edits win).
+                g.memberships
+                    .entry((row.user_id.clone(), row.tenant_id.clone()))
+                    .or_insert_with(|| row.clone())
+                    .clone()
             });
 
             Ok(ProvisionedTenant {

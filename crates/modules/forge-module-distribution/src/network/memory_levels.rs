@@ -1,8 +1,6 @@
 use super::*;
 use crate::policy::default_level_for;
-use forge_module_distribution_api::{
-    CommissionKind, DistributionLevel, LevelProgress, LevelRules,
-};
+use forge_module_distribution_api::{CommissionKind, DistributionLevel, LevelProgress, LevelRules};
 
 impl MemoryMemberDistribution {
     pub(super) fn level_metrics(
@@ -15,9 +13,10 @@ impl MemoryMemberDistribution {
             let commissions = self.commissions.lock().expect("commissions");
             let mut commission = 0i64;
             let mut team_sales = 0i64;
-            for row in commissions.iter().filter(|row| {
-                row.tenant_id == tenant_id && row.receiver_id == member_id
-            }) {
+            for row in commissions
+                .iter()
+                .filter(|row| row.tenant_id == tenant_id && row.receiver_id == member_id)
+            {
                 commission += row.amount_cents - row.reversed_cents;
                 if row.kind == CommissionKind::Order {
                     team_sales += row.base_cents.max(0);
@@ -40,8 +39,7 @@ impl MemoryMemberDistribution {
             let mut next = Vec::new();
             for parent in frontier.iter() {
                 for row in members.values().filter(|row| {
-                    row.tenant_id == tenant_id
-                        && row.inviter_id.as_deref() == Some(parent.as_str())
+                    row.tenant_id == tenant_id && row.inviter_id.as_deref() == Some(parent.as_str())
                 }) {
                     team_size += 1;
                     next.push(row.member_id.clone());
@@ -76,10 +74,7 @@ impl LevelRules for MemoryMemberDistribution {
         Ok(rows)
     }
 
-    async fn upsert_level(
-        &self,
-        level: DistributionLevel,
-    ) -> Result<DistributionLevel, ApiError> {
+    async fn upsert_level(&self, level: DistributionLevel) -> Result<DistributionLevel, ApiError> {
         level.validate()?;
         let mut levels = self.levels.lock().expect("levels");
         let now = now_ms();
@@ -93,12 +88,12 @@ impl LevelRules for MemoryMemberDistribution {
                 .iter()
                 .any(|row| row.id == provided && row.tenant_id != level.tenant_id)
             {
-                return Err(ApiError::Conflict("level id belongs to another tenant".into()));
+                return Err(ApiError::Conflict(
+                    "level id belongs to another tenant".into(),
+                ));
             }
         }
-        let target_id = provided_id
-            .clone()
-            .unwrap_or_else(|| id("dlv"));
+        let target_id = provided_id.clone().unwrap_or_else(|| id("dlv"));
         if levels.iter().any(|row| {
             row.tenant_id == level.tenant_id && row.rank == level.rank && row.id != target_id
         }) {

@@ -11,7 +11,9 @@ mod pool;
 
 pub use convert::map_sqlx;
 pub use error::{PgAdaptError, PgAdaptResult};
-pub use migration::{list_applied_module_ids, PgMigrationStore};
+pub use migration::{
+    acquire_global_migrate_lock, list_applied_module_ids, MigrateLockGuard, PgMigrationStore,
+};
 pub use notify::ChannelNotify;
 pub use outbox::{
     append_event_in, append_event_sqlx, append_event_via_pool, PgOutboxStore,

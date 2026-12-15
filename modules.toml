@@ -8,6 +8,7 @@
 
 [[module]]
 id = "forge.module.system"
+migrations = "migration_fragments"
 crate = "forge-module-system"
 api = "forge-module-system-api"
 descriptor = "catalog_descriptor"
@@ -16,6 +17,7 @@ feature = ""
 
 [[module]]
 id = "forge.module.settings"
+migrations = "migration_fragments"
 crate = "forge-module-settings"
 api = ""
 descriptor = "catalog_descriptor"
@@ -32,6 +34,7 @@ feature = ""
 
 [[module]]
 id = "forge.module.storage"
+migrations = "migration_fragments"
 crate = "forge-module-storage"
 api = ""
 descriptor = "catalog_descriptor"
@@ -40,6 +43,7 @@ feature = ""
 
 [[module]]
 id = "forge.module.messaging"
+migrations = "migration_fragments"
 crate = "forge-module-messaging"
 api = "forge-module-messaging-api"
 descriptor = "MessagingModule::catalog_descriptor"
@@ -48,6 +52,7 @@ feature = ""
 
 [[module]]
 id = "forge.module.integrations"
+migrations = "migration_fragments"
 crate = "forge-module-integrations"
 api = "forge-module-integrations-api"
 descriptor = "IntegrationsModule::catalog_descriptor"
@@ -56,6 +61,7 @@ feature = ""
 
 [[module]]
 id = "forge.module.payment"
+migrations = "migration_fragments"
 crate = "forge-module-payment"
 api = "forge-module-payment-api"
 descriptor = "PaymentModule::catalog_descriptor"
@@ -64,6 +70,7 @@ feature = "module-payment"
 
 [[module]]
 id = "forge.module.ai"
+migrations = "migration_fragments"
 crate = "forge-module-ai"
 api = "forge-module-ai-api"
 descriptor = "catalog_descriptor"
@@ -72,6 +79,7 @@ feature = "module-ai"
 
 [[module]]
 id = "forge.module.assistant"
+migrations = "migration_fragments"
 crate = "forge-module-assistant"
 api = ""
 descriptor = "catalog_descriptor"
@@ -80,6 +88,7 @@ feature = "module-assistant"
 
 [[module]]
 id = "forge.module.member"
+migrations = "migration_fragments"
 crate = "forge-module-member"
 api = ""
 descriptor = "MemberModule::catalog_descriptor"
@@ -89,6 +98,7 @@ feature = "member"
 
 [[module]]
 id = "forge.module.crm"
+migrations = "migration_fragments"
 crate = "forge-module-crm"
 api = ""
 descriptor = "CrmModule::catalog_descriptor"
@@ -97,6 +107,7 @@ feature = "crm"
 
 [[module]]
 id = "forge.module.distribution"
+migrations = "migration_fragments"
 crate = "forge-module-distribution"
 api = "forge-module-distribution-api"
 descriptor = "DistributionModule::catalog_descriptor"
@@ -105,6 +116,7 @@ feature = "module-distribution"
 
 [[module]]
 id = "forge.module.mall"
+migrations = "migration_fragments"
 crate = "forge-module-mall"
 api = "forge-module-mall-api"
 descriptor = "catalog_descriptor"
@@ -113,6 +125,7 @@ feature = "module-mall"
 
 [[module]]
 id = "forge.module.cms"
+migrations = "migration_fragments"
 crate = "forge-module-cms"
 api = ""
 descriptor = "catalog_descriptor"

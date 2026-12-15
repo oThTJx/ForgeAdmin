@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn required_mode_rejects_unscoped_business_resource() {
+    fn multi_mode_rejects_unscoped_business_resource() {
         let allow = default_tenant_unscoped_allow();
         let err =
             preflight_tenant_fields(&[spec("orders", false)], "tenant_id", &allow).unwrap_err();

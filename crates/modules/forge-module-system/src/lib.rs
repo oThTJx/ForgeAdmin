@@ -25,9 +25,7 @@ pub use authz_guard::{
     PROTECTED_ATTR_KEYS,
 };
 pub use config_validate::{validate_dict_item, validate_dict_type};
-pub use tenant::{
-    is_platform_admin, is_platform_admin_actor, SharedTenantScope, TenantScope,
-};
+pub use tenant::{is_platform_admin, is_platform_admin_actor, SharedTenantScope, TenantScope};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -59,20 +57,19 @@ pub use saved_views::{
 #[cfg(feature = "postgres")]
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
-pub use catalog::{
-    active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
-    AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
-    DashboardStore,
-    DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
-    LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
-    MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant,
-    RoleRecord, RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus,
-    TenantStore, UserTenantMembership,
-};
 pub use app_catalog::{
     app_key_for_module, app_key_for_owner, filter_menus_by_app, AppAccessPolicy, AppCatalog,
     AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy, SharedAppCatalog, SingleAppPolicy,
     APP_KEY_PREFIX, PLATFORM_APP_KEY,
+};
+pub use catalog::{
+    active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
+    AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
+    DashboardStore, DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore,
+    LoginLogRecord, LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog,
+    MemoryMembershipStore, MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant,
+    RoleRecord, RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus,
+    TenantStore, UserTenantMembership,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
@@ -582,7 +579,7 @@ pub fn menu_seed_to_record(seed: &MenuSeed) -> MenuRecord {
 /// Sync active menu seeds and prune stale owner rows (single catalog transaction).
 ///
 /// Fail closed when a seed references a `parent_id` that is not in the merged
-/// seed set (prevents orphan trees after app-root / plugin remounts).
+/// seed set (prevents orphan trees after app-root / hosted remounts).
 pub async fn apply_menu_seeds(
     catalog: &dyn CatalogStore,
     active_owner_ids: &[String],
@@ -974,8 +971,8 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.edit.enabled = false;
 
     vec![
-        tenants, users, roles, menus, depts, dict_types, dict_items, sessions, login_logs,
-        audit, monitor,
+        tenants, users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit,
+        monitor,
     ]
 }
 
@@ -984,7 +981,8 @@ pub struct SystemModule;
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
+    ModuleDescriptor::new(MODULE_ID)
+        .module_kind(forge_kernel::module::ModuleKind::Platform)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("admin.system")
@@ -1081,4 +1079,9 @@ mod navigation_tests {
         assert_eq!(system.title_i18n["zh-CN"], "身份与权限");
         assert_eq!(ops.title_i18n["zh-CN"], "平台运维");
     }
+}
+
+/// Module-level migration fragments (uniform registry entry point).
+pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
+    enterprise_auth::migration_fragments()
 }

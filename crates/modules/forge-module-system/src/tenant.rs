@@ -282,15 +282,16 @@ mod tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-            
-                is_platform_admin: false,},
+
+                is_platform_admin: false,
+            },
             identity: Identity {
                 user_id: Some("u1".into()),
                 entry: None,
                 attrs,
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }

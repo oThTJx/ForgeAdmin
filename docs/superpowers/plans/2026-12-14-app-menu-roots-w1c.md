@@ -1,12 +1,16 @@
 # Application Menu Roots (W1c) Implementation Plan
 
+> **Superseded naming:** `validate_plugin_menu_mounts` is now
+> `validate_hosted_menu_mounts`; “plugin menus” means **Hosted** module menus
+> ([ADR-030](../../ADR/030-module-kind-and-app-scope.md) R8).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make every Admin menu belong to exactly one application root, retire
-the `business` directory, and enforce that plugin menus sit inside a declared
+the `business` directory, and enforce that Hosted module menus sit inside a declared
 host application subtree (ADR-030 R8).
 
 **Architecture:** Application roots are ordinary `MenuSeed` directories whose id

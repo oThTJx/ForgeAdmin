@@ -1,7 +1,9 @@
-//! Row-level-security installer (ADR-031 §9).
+//! Row-level-security verification (ADR-031 §9, ADR-033).
 //!
-//! Applied once after every migration. Every `public` table that carries a
-//! `tenant_id` column is either:
+//! Policies are installed by the versioned post-migration owner
+//! `forge.host.rls` (`rls/migrations/0001_policies.sql`). Boot only verifies
+//! that every tenant-owned table is classified. Every `public` table that
+//! carries a `tenant_id` column is either:
 //!
 //! * enforced with `FORCE ROW LEVEL SECURITY` + four policies, or
 //! * listed in [`TENANT_RLS_EXEMPT`] with a boundary reason.
@@ -18,7 +20,7 @@ use sqlx::Row;
 /// request has a tenant context (login, member token, API key, public webhook
 /// binding), or they are cross-tenant infrastructure whose envelope already
 /// carries the tenant. Each entry states its reason; the list is exhaustive by
-/// construction because [`apply`] fails when an unclassified table appears.
+/// construction because [`verify`] fails when an unclassified table appears.
 pub const TENANT_RLS_EXEMPT: &[(&str, &str)] = &[
     (
         "forge_sessions",
@@ -98,108 +100,10 @@ pub const TENANT_RLS_EXEMPT: &[(&str, &str)] = &[
     ),
 ];
 
-const EXEMPT_SQL_ARRAY: &str = "ARRAY[\
-'forge_sessions','forge_login_logs','forge_user_tenants','forge_roles',\
-'forge_api_keys','forge_members','forge_member_sessions','forge_member_social_binds',\
-'forge_outbox','forge_file_upload_intents','forge_verification_challenges','forge_verification_policies',\
-'forge_verification_rate_limits','forge_verification_test_messages',\
-'forge_integration_connections','forge_integration_secrets',\
-'integration_applications','integration_merchant_credentials',\
-'integration_provider_trust_keys']::text[]";
-
-const INSTALL_SQL: &str = r#"
-DO $forge_rls$
-DECLARE
-    tbl record;
-    exempt text[] := EXEMPT_ARRAY;
-BEGIN
-    -- Serialize multi-replica boot so policy drop/create cannot interleave.
-    PERFORM pg_advisory_xact_lock(hashtext('forge_tenant_rls_install'));
-    FOR tbl IN
-        SELECT table_name
-        FROM information_schema.columns
-        WHERE table_schema = 'public' AND column_name = 'tenant_id'
-        ORDER BY table_name
-    LOOP
-        IF tbl.table_name = ANY(exempt) THEN
-            CONTINUE;
-        END IF;
-
-        -- Only tables with intentional deployment-scoped rows share their
-        -- tenant_id IS NULL rows with tenant and no-tenant readers. Platform
-        -- audit rows, for example, stay platform-only.
-        DECLARE
-            shared boolean := tbl.table_name = ANY(ARRAY[
-                'forge_settings', 'forge_user_apps', 'cms_content',
-                'forge_ai_route', 'forge_ai_route_target', 'forge_kb_docs'
-            ]::text[]);
-            -- Audit rows are written by public login/registration flows before a
-            -- tenant context exists; only that boundary may insert platform rows.
-            boundary_write boolean := tbl.table_name = 'forge_audit';
-        BEGIN
-        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl.table_name);
-        EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', tbl.table_name);
-
-        EXECUTE format('DROP POLICY IF EXISTS forge_tenant_select ON public.%I', tbl.table_name);
-        EXECUTE format('DROP POLICY IF EXISTS forge_tenant_insert ON public.%I', tbl.table_name);
-        EXECUTE format('DROP POLICY IF EXISTS forge_tenant_update ON public.%I', tbl.table_name);
-        EXECUTE format('DROP POLICY IF EXISTS forge_tenant_delete ON public.%I', tbl.table_name);
-
-        -- Platform callers see everything; tenant callers see their rows and,
-        -- for shared tables only, deployment rows (tenant_id IS NULL).
-        EXECUTE format(
-            'CREATE POLICY forge_tenant_select ON public.%I FOR SELECT USING (
-                current_setting(''app.platform'', true) = ''on''
-                OR tenant_id = current_setting(''app.tenant_id'', true)
-                OR (%s AND tenant_id IS NULL)
-            )', tbl.table_name, shared);
-
-        -- Writes never create deployment rows from a tenant pool; only the
-        -- unauthenticated audit boundary may write a NULL-tenant audit row.
-        EXECUTE format(
-            'CREATE POLICY forge_tenant_insert ON public.%I FOR INSERT WITH CHECK (
-                current_setting(''app.platform'', true) = ''on''
-                OR tenant_id = current_setting(''app.tenant_id'', true)
-                OR (%s AND tenant_id IS NULL
-                    AND current_setting(''app.tenant_id'', true) = ''__no_tenant__'')
-            )', tbl.table_name, boundary_write);
-
-        EXECUTE format(
-            'CREATE POLICY forge_tenant_update ON public.%I FOR UPDATE USING (
-                current_setting(''app.platform'', true) = ''on''
-                OR tenant_id = current_setting(''app.tenant_id'', true)
-                OR (%s AND tenant_id IS NULL)
-            ) WITH CHECK (
-                current_setting(''app.platform'', true) = ''on''
-                OR tenant_id = current_setting(''app.tenant_id'', true)
-            )', tbl.table_name, shared);
-
-        -- DELETE can never remove a shared deployment row from a tenant pool.
-        EXECUTE format(
-            'CREATE POLICY forge_tenant_delete ON public.%I FOR DELETE USING (
-                current_setting(''app.platform'', true) = ''on''
-                OR tenant_id = current_setting(''app.tenant_id'', true)
-            )', tbl.table_name);
-        END;
-    END LOOP;
-END
-$forge_rls$;
-"#;
-
-/// Install RLS policies and verify every tenant-owned table is classified.
-pub async fn apply(db: &PgDatabase) -> Result<(), String> {
-    let sql = INSTALL_SQL.replace("EXEMPT_ARRAY", EXEMPT_SQL_ARRAY);
-    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-        .execute(db.pool())
-        .await
-        .map_err(|error| format!("install tenant RLS policies: {error}"))?;
-    verify(db).await?;
-    warn_on_bypass_role(db).await;
-    Ok(())
-}
-
 /// Fail closed when a tenant-owned table lacks enforcement or policies.
 pub async fn verify(db: &PgDatabase) -> Result<(), String> {
+    warn_on_bypass_role(db).await;
+
     let rows = sqlx::query(
         r#"
         SELECT c.relname AS table_name,
@@ -284,11 +188,12 @@ mod tests {
     }
 
     #[test]
-    fn exempt_sql_array_matches_the_typed_list() {
+    fn policy_sql_exemptions_match_the_typed_list() {
+        let sql = include_str!("migrations/0001_policies.sql");
         for (name, _) in TENANT_RLS_EXEMPT {
             assert!(
-                super::EXEMPT_SQL_ARRAY.contains(&format!("'{name}'")),
-                "EXEMPT_SQL_ARRAY is missing `{name}`"
+                sql.contains(&format!("'{name}'")),
+                "policy SQL is missing `{name}`"
             );
         }
     }

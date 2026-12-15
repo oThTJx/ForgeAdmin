@@ -11,7 +11,7 @@ use crate::policy_store::{
 };
 use forge_data_postgres::PgDatabase;
 
-pub const SCHEMA_SQL: &str = include_str!("schema_baseline.sql");
+pub const SCHEMA_SQL: &str = include_str!("migrations/0001_baseline.sql");
 
 /// Idempotent built-in boundary + policies. Safe after an empty baseline was
 /// already applied (migration version 1 will not re-run changed SQL).

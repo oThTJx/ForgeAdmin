@@ -11,10 +11,10 @@ How to add a first-class Module under `crates/modules/forge-module-*`.
 1. **Descriptor** — `ModuleDescriptor` with `forge.module.*` id, semver
    `version`, Seam `provides`/`requires`, `depends_on` / contract ranges, and
    product `module_kind` / `hosts` (ADR-030). Default kind is `Internal`; set
-   `Platform` / `App` / `Plugin` explicitly. Plugins call `hosted_by([...])`.
+   `Platform` / `App` / `Hosted` explicitly. Hosteds call `hosted_by([...])`.
 2. **Contract crate** — cross-module surface lives in `forge-module-<name>-api`
    only. Consumers depend on `-api`, never the provider impl crate.
-   Platform crates must not depend on App/Plugin crates (or their `-api`).
+   Platform crates must not depend on App/Hosted crates (or their `-api`).
 
 ### Example: `forge-module-system-api`
 
@@ -37,10 +37,15 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
    projections when the Module exposes them (0.3+ analytics seam). AI I/O from
    other Modules uses `forge-module-ai-api::AiGateway` + RouteKey only (never
    depend on `forge-module-ai` impl or hard-code upstream models).
-7. **Migrations** — one `schema-baseline` fragment (local version 1) per Module
-   with namespaced `(module_id, local_version)`; keep the final schema in that
-   file instead of accumulating `schema_vN` increments. Never edit frozen host
-   ledger SQL.
+7. **Migrations** — SQL only, under `<module>/src/migrations/`:
+   `0001_baseline.sql` is frozen v1; later changes append `NNNN_snake_name.sql`
+   and register them with `MigrationFragment::new(version, name, include_str!(...))`
+   in `migration_fragments()`. Never edit an applied version; destructive DDL
+   ships one release later with a `-- contract:` note (expand-contract, ADR-033).
+   Add `migrations = "migration_fragments"` to the `modules.toml` row (uniform
+   module-root function name) and regenerate the registries with
+   `node scripts/generate-module-registry.mjs`. Run
+   `node scripts/check-migrations.mjs` and the empty-database gate.
 8. **Admin** — `AdminResourceContribution` + provider + permissions/menus;
    optional `UiSlotContribution` for cross-module UI mounts. Every published
    permission code needs a menu or button node (see *Menus, buttons, and
@@ -119,10 +124,24 @@ can scope by (`dept_id`, `owner_id`).
 - Do not revive `crates/capabilities/`, Extension*, or root `packages/` UI SDKs.
 - **Commerce** (`forge-module-mall`) is a product module with a Postgres store,
   Admin + member routes, permissions and a real page (see
-  [`COMMERCE.md`](COMMERCE.md)). **Ecosystem proofs** (`distribution` /
-  `affiliate`) demonstrate Capability + hooks + strip and may use in-memory
-  stores; do not treat them as default Admin CRUD product modules unless you
+  [`COMMERCE.md`](COMMERCE.md)). **Ecosystem proof** (`distribution`, a Hosted hosted by mall) demonstrates
+  Seams + contributions + strip; do not treat them as default Admin CRUD product modules unless you
   add PG providers, Bundle enablement, and schema/registry coverage.
+
+## Where project business goes
+
+- **Default: a first-class Module** under `crates/modules/forge-module-*`,
+  registered in `modules.toml`, enabled through a Bundle/Profile and compiled
+  by a host feature. Cross-module surface goes in the `-api` crate only.
+  Pick `ModuleKind`: `App` (sellable product subject with its own app root),
+  `Hosted` (needs a host App/Platform), `Internal` (project-only support).
+- **`apps/*` is assembly only**: profile host wiring, router mounting, DTO
+  adapters, web shell. Do not add domain tables, domain rules or module-style
+  business logic to the host baseline or `apps/` sources.
+- **Product-only UI/config** (no domain data of its own) may live in the host
+  web app and host wiring, but its data still belongs to a Module.
+- Host SQL baseline is reserved for platform concerns (identity, sessions,
+  RBAC, jobs/outbox ledger). Business schemas ship with their Module migration.
 
 ## Host wiring
 

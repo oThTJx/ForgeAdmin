@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl ConfigStore for PgCatalog {
     fn config_revision(&self) -> u64 {

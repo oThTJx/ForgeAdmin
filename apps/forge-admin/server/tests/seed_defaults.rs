@@ -1,6 +1,6 @@
 //! Sample seeders are opt-in (`FORGE_SEED_SAMPLES` default off).
 
-use forge_admin_server::database::seeders::{product_seed_registry, ProductSeedInput};
+use forge_admin_server::seed::{product_seed_registry, ProductSeedInput};
 use forge_auth::{default_hasher, MemoryUserDirectory};
 use forge_data::{Executor, MemoryDatabase};
 use forge_module_system::MemoryCatalog;
@@ -48,7 +48,7 @@ fn tenant_name_seeder_registered() {
 
 #[tokio::test]
 async fn tenant_name_seeder_repairs_placeholder_default_name() {
-    use forge_admin_server::database::seeders::TenantDefaultNameSeeder;
+    use forge_admin_server::seed::TenantDefaultNameSeeder;
     use forge_module_system::{TenantRecord, TenantStatus};
     use forge_seed::Seeder;
 

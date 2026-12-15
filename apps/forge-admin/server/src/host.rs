@@ -36,9 +36,8 @@ impl AppAccessPolicy for HostAppPolicy {
     fn multi_app_enabled<'a>(
         &'a self,
         tenant: Option<&'a str>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>>
+    {
         Box::pin(async move {
             let tenant = tenant
                 .map(forge_kernel::core::TenantId::new)
@@ -784,6 +783,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let slot = forge_module_assistant::AssistantRuntimeSlot::new(
             resolved.assistant.clone(),
             customer_signer,
+            tenant_mode == TenantMode::Multi,
         )
         .map_err(|e| format!("assistant runtime slot: {e}"))?;
         if slot.has_customer() && slot.customer_signer().is_none() {
@@ -834,10 +834,30 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     // on the audited platform pool: migrations and the RLS installer touch
     // every tenant, so they must not execute under a tenant GUC.
     with_tenant(TenantContext::Global, async {
-        crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
-        crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
-            .await?;
-        crate::database::rls::apply(&db).await
+        let expected = crate::database::enabled_module_fragments(&resolved);
+        crate::database::assert_registry_matches(&expected, &modules.migration_fragments)?;
+        match config.migration_mode {
+            crate::config::MigrationMode::Off => Ok(()),
+            crate::config::MigrationMode::Verify => {
+                // Read-only pods: refuse to serve against a drifted/pending schema.
+                crate::database::assert_removal_guard(&db, &modules.migration_owners).await?;
+                crate::database::verify(&db, modules.migration_fragments.clone()).await
+            }
+            crate::config::MigrationMode::Boot => {
+                // One global lock spans host + module migrations.
+                let guard = forge_data_postgres::acquire_global_migrate_lock(&db)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let result = async {
+                    crate::database::assert_removal_guard(&db, &modules.migration_owners).await?;
+                    crate::database::apply(&db, modules.migration_fragments.clone()).await?;
+                    crate::database::rls::verify(&db).await
+                }
+                .await;
+                let _ = guard.release().await;
+                result
+            }
+        }
     })
     .await?;
     if let Some(runtime) = &integrations_runtime {
@@ -908,11 +928,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
     #[cfg(feature = "module-distribution")]
-    let commerce_jobs_enabled = resolved.modules.iter().any(|row| {
-        row.enable && row.module == forge_module_mall::MODULE_ID
-    }) && resolved.modules.iter().any(|row| {
-        row.enable && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
-    });
+    let commerce_jobs_enabled = resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID)
+        && resolved.modules.iter().any(|row| {
+            row.enable && row.module == forge_module_distribution::DISTRIBUTION_MODULE_ID
+        });
     #[cfg(not(feature = "module-distribution"))]
     let commerce_jobs_enabled = false;
     let outbox = wiring::outbox::build(
@@ -965,8 +987,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .filter_map(|id| crate::catalog::describe(id.as_str()))
         .collect();
     let app_catalog = Arc::new(
-        AppCatalog::build(&app_descriptors, &menus)
-            .map_err(|e| format!("app catalog: {e}"))?,
+        AppCatalog::build(&app_descriptors, &menus).map_err(|e| format!("app catalog: {e}"))?,
     );
     // Read-only catalog (ADR-030 §4): compiled registry descriptors + profile
     // enablement + menu seed titles. No second module table.

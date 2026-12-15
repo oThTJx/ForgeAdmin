@@ -1,4 +1,4 @@
-//! Application menu roots + ADR-030 R8 plugin mount checks (W1c).
+//! Application menu roots + ADR-030 R8 hosted-module mount checks (W1c).
 
 use forge_admin_runtime::MenuSeed;
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
@@ -73,13 +73,13 @@ fn walk_to_root<'a>(
     }
 }
 
-/// ADR-030 R8: every Plugin-owned seed must hang under a declared host app root.
-pub fn validate_plugin_menu_mounts<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
+/// ADR-030 R8: every Hosted-owned seed must hang under a declared host app root.
+pub fn validate_hosted_menu_mounts<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
 {
     let by_id: HashMap<&str, &MenuSeed> = seeds.iter().map(|s| (s.id.as_str(), s)).collect();
-    let mut plugin_allowed: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut hosted_allowed: HashMap<String, HashSet<String>> = HashMap::new();
 
     for seed in seeds {
         let Some(desc) = describe(&seed.owner_id) else {
@@ -92,10 +92,10 @@ where
                 seed.id, seed.owner_id
             ));
         };
-        if desc.module_kind != ModuleKind::Plugin {
+        if desc.module_kind != ModuleKind::Hosted {
             continue;
         }
-        let allowed = plugin_allowed
+        let allowed = hosted_allowed
             .entry(seed.owner_id.clone())
             .or_insert_with(|| {
                 desc.hosts
@@ -105,20 +105,20 @@ where
             });
         if allowed.is_empty() {
             return Err(format!(
-                "plugin `{}` declares no resolvable host app_key (menu `{}`)",
+                "hosted module `{}` declares no resolvable host app_key (menu `{}`)",
                 seed.owner_id, seed.id
             ));
         }
         let root = walk_to_root(&by_id, seed.id.as_str())?;
         if seed.parent_id.is_none() {
             return Err(format!(
-                "plugin menu `{}` (owner `{}`) must not be a root; mount under {:?}",
+                "hosted menu `{}` (owner `{}`) must not be a root; mount under {:?}",
                 seed.id, seed.owner_id, allowed
             ));
         }
         if !allowed.contains(root) {
             return Err(format!(
-                "plugin menu `{}` (owner `{}`) roots at `{root}`; allowed host app keys: {:?}",
+                "hosted menu `{}` (owner `{}`) roots at `{root}`; allowed host app keys: {:?}",
                 seed.id, seed.owner_id, allowed
             ));
         }
@@ -174,14 +174,14 @@ mod tests {
     }
 
     #[test]
-    fn plugin_must_mount_under_host_app() {
+    fn hosted_must_mount_under_host_app() {
         let describe = |id: &str| match id {
             "forge.module.mall" => {
                 Some(ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App))
             }
             "forge.module.distribution" => Some(
                 ModuleDescriptor::new("forge.module.distribution")
-                    .module_kind(ModuleKind::Plugin)
+                    .module_kind(ModuleKind::Hosted)
                     .hosted_by(["forge.module.mall"]),
             ),
             "forge.module.cms" => {
@@ -197,10 +197,10 @@ mod tests {
                 "forge.module.distribution",
             ),
         ];
-        assert!(validate_plugin_menu_mounts(&ok, describe).is_ok());
+        assert!(validate_hosted_menu_mounts(&ok, describe).is_ok());
 
-        let root_plugin = vec![seed("biz.distribution", None, "forge.module.distribution")];
-        assert!(validate_plugin_menu_mounts(&root_plugin, describe)
+        let root_hosted = vec![seed("biz.distribution", None, "forge.module.distribution")];
+        assert!(validate_hosted_menu_mounts(&root_hosted, describe)
             .unwrap_err()
             .contains("must not be a root"));
 
@@ -212,7 +212,7 @@ mod tests {
                 "forge.module.distribution",
             ),
         ];
-        assert!(validate_plugin_menu_mounts(&wrong_host, describe)
+        assert!(validate_hosted_menu_mounts(&wrong_host, describe)
             .unwrap_err()
             .contains("allowed host"));
     }

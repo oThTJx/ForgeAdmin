@@ -117,8 +117,11 @@ impl PaymentWebhookService {
         raw: RawNotification,
     ) -> Result<(), PaymentError> {
         let context = self.webhook_tenant(provider, binding_public_id).await?;
-        forge_kernel::core::with_tenant(context, self.handle_bound(provider, binding_public_id, raw))
-            .await
+        forge_kernel::core::with_tenant(
+            context,
+            self.handle_bound(provider, binding_public_id, raw),
+        )
+        .await
     }
 
     async fn handle_bound(

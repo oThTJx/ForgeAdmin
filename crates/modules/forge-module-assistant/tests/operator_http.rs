@@ -201,6 +201,7 @@ handoff_queue = "ops"
             kb: None,
         },
         None,
+        false,
     );
 
     let users = Arc::new(MemoryUserDirectory::new());

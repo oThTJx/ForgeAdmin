@@ -3,6 +3,9 @@
 > **Superseded (WebAuthn Q4):** Login-assertion deferral is revoked by
 > [`2026-12-07-enterprise-auth-tenancy-design.md`](./2026-12-07-enterprise-auth-tenancy-design.md).
 > Treat Q4 Beta/no-assert acceptance as historical.
+>
+> **Superseded (tenancy):** § about `FORGE_TENANT_MODE=off|required` is obsolete;
+> live mode is `single|multi` ([ADR-031](../../ADR/031-foundational-multi-tenancy.md)).
 
 **Status:** Draft v2（2026-12-06，Q1–Q7 决策已写入第 9 节）
 **Owner:** Platform

@@ -263,7 +263,6 @@ mod monitor_tenant_tests {
         Arc::new(crate::tenant::TenantScope::Multi)
     }
 
-
     async fn seed_users(dir: &dyn UserDirectory) {
         dir.save(account("a1", Some("a"))).await.unwrap();
         dir.save(account("b1", Some("b"))).await.unwrap();
@@ -274,7 +273,7 @@ mod monitor_tenant_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_lists_only_same_tenant_sessions() {
+    async fn multi_mode_lists_only_same_tenant_sessions() {
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         seed_users(users.as_ref()).await;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
@@ -288,9 +287,8 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 1,
                 expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
             },
         )
         .await;
@@ -304,9 +302,8 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
             },
         )
         .await;
@@ -324,7 +321,7 @@ mod monitor_tenant_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_kick_cross_tenant_is_not_found() {
+    async fn multi_mode_kick_cross_tenant_is_not_found() {
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         seed_users(users.as_ref()).await;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
@@ -338,9 +335,8 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
             },
         )
         .await;
@@ -359,7 +355,7 @@ mod monitor_tenant_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_login_logs_hide_foreign_and_anonymous() {
+    async fn multi_mode_login_logs_hide_foreign_and_anonymous() {
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         seed_users(users.as_ref()).await;
         let catalog: SharedCatalog = MemoryCatalog::shared();
@@ -429,7 +425,7 @@ mod monitor_tenant_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_dashboard_counts_only_tenant_users() {
+    async fn multi_mode_dashboard_counts_only_tenant_users() {
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         seed_users(users.as_ref()).await;
         let catalog: SharedCatalog = MemoryCatalog::shared();
@@ -444,9 +440,8 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 1,
                 expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
             },
         )
         .await;
@@ -460,9 +455,8 @@ mod monitor_tenant_tests {
                 entry_id: None,
                 created_at_unix: 2,
                 expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
             },
         )
         .await;

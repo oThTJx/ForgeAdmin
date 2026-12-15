@@ -71,7 +71,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 
 | 项 | 状态 | 证据 |
 |----|------|------|
-| 多租户产品路径 | `FORGE_TENANT_MODE=required` host 样板 + CRM/mall 隔离 IT（Track B） | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| 多租户产品路径 | **已落地** — `FORGE_TENANT_MODE=single\|multi`（ADR-031）；host IT 样板用 `multi`；CRM/mall 隔离 | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [ADR-031](ADR/031-foundational-multi-tenancy.md) |
 | MFA / WebAuthn / API Key 可发现 | status API + Profile；WebAuthn **Stable (scoped)** 登录 MFA（ES256） | [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) · [auth plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
 | Host / system 瘦身 + `*-api` | **Partial** — OpenAPI shards + CRUD harvest + `forge-module-system-api` + recipients→messaging + ADR-024 LOC soft gate; `ai.rs`/`ops.rs` allowlisted; enterprise_auth host extract deferred until B lands on master | [thinning plan](superpowers/plans/2026-12-07-host-system-thinning.md) · [ADR-024](ADR/024-host-thinness-budget.md) |
 | Docs / DX 硬化 | **Track C** 阅读路径 + claims 硬化 | [docs-dx plan](superpowers/plans/2026-12-07-docs-dx-hardening.md) |

@@ -1,11 +1,16 @@
 # Application Catalog And End-To-End Closeout (W4) Implementation Plan
 
+> **Superseded naming / status:** Implemented. Wire field `plugins` → `hosted`;
+> UI “Plugin cards” are **Hosted** module cards
+> ([ADR-030](../../ADR/030-module-kind-and-app-scope.md)). Banned `plugins/`
+> package trees stay forbidden.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Show operators which applications and plugins this deployment contains,
+**Goal:** Show operators which applications and Hosted modules this deployment contains,
 with host requirements, without pretending they can be installed at runtime.
 Close the program with end-to-end coverage and documentation alignment.
 

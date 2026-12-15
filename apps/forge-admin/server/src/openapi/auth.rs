@@ -640,7 +640,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/app-catalog",
             protected(
                 "getAppCatalog",
-                "Read-only applications and host-bound plugins of this deployment (ADR-030)",
+                "Read-only applications and hosted modules of this deployment (ADR-030)",
                 "system",
                 "session",
             )

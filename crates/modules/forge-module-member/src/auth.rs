@@ -50,7 +50,7 @@ fn member_json(m: &Member) -> Value {
     })
 }
 
-/// Admin list/detail filter: `None` when tenant mode is off; actor tenant when required.
+/// Admin list/detail filter: `None` in `single`; actor tenant when `multi`.
 fn admin_tenant_filter(
     user: &forge_auth::CurrentUser,
     tenant_scoped: bool,
@@ -754,7 +754,7 @@ pub fn authenticated_routes(state: MemberAuthHttpState) -> MemberRouterContribut
 pub struct MemberProtectedState {
     pub members: SharedMembers,
     pub audit: SharedAudit,
-    /// When true (`FORGE_TENANT_MODE=required`), Admin APIs isolate by actor `tenant` attr.
+    /// When true (`FORGE_TENANT_MODE=multi`), Admin APIs isolate by actor `tenant` attr.
     pub tenant_scoped: bool,
 }
 

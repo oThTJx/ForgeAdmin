@@ -7,9 +7,8 @@ use forge_data_postgres::PgDatabase;
 use forge_module_distribution_api::{
     ApiError, CommissionFilter, CommissionKind, CommissionMode, CommissionRecord,
     DistributionAccount, DistributionCatalogRule, DistributionHooks, DistributionLedgerEntry,
-    DistributionLevel, DistributionOverview, DistributionRule, Distributor,
-    DistributorAdminView, DistributorFilter, MemberDistributionService, Withdrawal,
-    WithdrawalFilter,
+    DistributionLevel, DistributionOverview, DistributionRule, Distributor, DistributorAdminView,
+    DistributorFilter, MemberDistributionService, Withdrawal, WithdrawalFilter,
 };
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::sync::Mutex;
@@ -23,10 +22,10 @@ use forge_module_distribution_api::{
 mod pg_accrual;
 mod pg_catalog;
 mod pg_distributors;
-mod pg_levels;
-mod pg_regions;
 mod pg_ledger;
+mod pg_levels;
 mod pg_network;
+mod pg_regions;
 mod pg_rules;
 mod pg_withdrawals;
 

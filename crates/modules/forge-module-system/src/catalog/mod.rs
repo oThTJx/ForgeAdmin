@@ -12,17 +12,17 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-mod memory_roles;
-mod memory_role_templates;
-mod memory_menus;
-mod memory_depts;
-mod memory_tenants;
-mod memory_dicts;
-mod memory_config;
-mod memory_login_logs;
-mod memory_dashboard;
-mod membership;
 pub mod app_grants;
+mod membership;
+mod memory_config;
+mod memory_dashboard;
+mod memory_depts;
+mod memory_dicts;
+mod memory_login_logs;
+mod memory_menus;
+mod memory_role_templates;
+mod memory_roles;
+mod memory_tenants;
 
 pub use app_grants::{
     effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
@@ -665,7 +665,8 @@ pub trait LoginLogStore: Send + Sync {
     ///
     /// When `tenant_user_ids` is `Some`, only rows whose `user_id` is in that set
     /// are visible (rows without `user_id` stay hidden — fail closed for tenant
-    /// operators). Pass `None` for deployment-wide lists (`FORGE_TENANT_MODE=off`).
+    /// operators). Pass `None` for deployment-wide lists (`FORGE_TENANT_MODE=single`
+    /// with no tenant filter, or platform-wide queries).
     fn login_logs_page(
         &self,
         query: Option<String>,
@@ -738,7 +739,8 @@ pub trait CatalogStore:
     + DashboardStore
     + MembershipStore
     + AppGrantStore
-{}
+{
+}
 
 #[derive(Default)]
 struct Inner {

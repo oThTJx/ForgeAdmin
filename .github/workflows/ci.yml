@@ -110,5 +110,9 @@ jobs:
           cargo install cargo-machete --version 0.10.1 --locked
       - name: Security audit
         run: bash scripts/security-audit.sh
+      - name: Migration naming / destructive-DDL scan
+        run: node scripts/check-migrations.mjs
+      - name: Migration gates (empty DB, baseline parity, N-1 upgrade)
+        run: cargo test -p forge-admin-server --test migrations_gate -- --nocapture
       - name: Gates
         run: bash scripts/ci.sh

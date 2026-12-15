@@ -41,12 +41,12 @@ impl CommissionAccrual for MemoryMemberDistribution {
                 .get(&(tenant_id.to_string(), order.buyer_id.to_string()))
                 .cloned();
             let mut rows = Vec::new();
-            if let Some(first) = buyer
-                .as_ref()
-                .and_then(|buyer| buyer.inviter_id
-                .as_ref()
-                .and_then(|id| members.get(&(tenant_id.to_string(), id.clone()))))
-            {
+            if let Some(first) = buyer.as_ref().and_then(|buyer| {
+                buyer
+                    .inviter_id
+                    .as_ref()
+                    .and_then(|id| members.get(&(tenant_id.to_string(), id.clone())))
+            }) {
                 rows.push((1u8, first.clone()));
                 if let Some(second) = first
                     .inviter_id
@@ -65,12 +65,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
         };
         let catalog = self.catalog.lock().expect("catalog").clone();
         let units: Vec<(Option<AccrualLine>, i64, i64, String)> = if order.lines.is_empty() {
-            vec![(
-                None,
-                order.paid_cents,
-                1,
-                order.order_id.to_string(),
-            )]
+            vec![(None, order.paid_cents, 1, order.order_id.to_string())]
         } else {
             order
                 .lines
@@ -89,325 +84,331 @@ impl CommissionAccrual for MemoryMemberDistribution {
         let frozen = rule.frozen_days > 0;
         let available_at = now.saturating_add((rule.frozen_days.max(0) as u64) * 86_400_000);
         let (created, evaluate) = {
-        let mut commissions = self.commissions.lock().expect("commissions");
-        let mut accounts = self.accounts.lock().expect("accounts");
-        let mut ledger = self.ledger.lock().expect("ledger");
-        let mut created = Vec::new();
-        for (line, base_cents, quantity, source_id) in &units {
-            for (tier, receiver) in &receivers {
-                let level = crate::policy::level_for_member(&levels, receiver).cloned();
-                let level_id = level.as_ref().map(|row| row.id.as_str());
-                let layers: Vec<Option<&DistributionCatalogRule>> = match line {
-                    Some(line) => vec![
-                        find_catalog(
-                            &catalog,
-                            tenant_id,
-                            source_module,
-                            CatalogSubjectKind::Sku,
-                            &line.sku_id,
-                            level_id,
-                        ),
-                        find_catalog(
-                            &catalog,
-                            tenant_id,
-                            source_module,
-                            CatalogSubjectKind::Sku,
-                            &line.sku_id,
-                            None,
-                        ),
-                        find_catalog(
-                            &catalog,
-                            tenant_id,
-                            source_module,
-                            CatalogSubjectKind::Product,
-                            &line.product_id,
-                            level_id,
-                        ),
-                        find_catalog(
-                            &catalog,
-                            tenant_id,
-                            source_module,
-                            CatalogSubjectKind::Product,
-                            &line.product_id,
-                            None,
-                        ),
-                    ],
-                    None => vec![None, None, None, None],
-                };
-                let tenant_rate = rule_tier_value(&rule, *tier);
-                let resolved = resolve_tier_rate(
-                    rule.commission_mode,
-                    tenant_rate,
-                    level.as_ref(),
-                    *tier,
-                    &layers,
-                );
-                let (mode, raw_value) = match resolved {
-                    RateResolution::Skip => continue,
-                    RateResolution::Rate { mode, value } => (mode, value),
-                };
-                let value = match mode {
-                    CommissionMode::Percent => self.effective_bps(*base_cents, raw_value as i32) as i64,
-                    CommissionMode::Fixed => raw_value,
-                };
-                let amount = tier_amount(mode, value, *base_cents, *quantity);
-                if amount <= 0 {
-                    continue;
-                }
-                let duplicate = commissions.iter().any(|row| {
-                    row.tenant_id == tenant_id
-                        && row.source_module == source_module
-                        && row.source_id == *source_id
-                        && row.receiver_id == receiver.member_id
-                        && row.kind == CommissionKind::Order
-                        && row.tier == *tier as i32
-                        && row.region_level.is_none()
-                });
-                if duplicate {
-                    continue;
-                }
-                let commission = CommissionRecord {
-                    id: id("com"),
-                    tenant_id: tenant_id.to_string(),
-                    source_module: source_module.to_string(),
-                    source_id: source_id.clone(),
-                    buyer_id: order.buyer_id.to_string(),
-                    receiver_id: receiver.member_id.clone(),
-                    kind: CommissionKind::Order,
-                    tier: *tier as i32,
-                    level_id: level.as_ref().map(|row| row.id.clone()),
-                    commission_mode: Some(mode),
-                    region_level: None,
-                    quantity: *quantity,
-                    base_cents: *base_cents,
-                    bps: if mode == CommissionMode::Percent {
-                        value as i32
-                    } else {
-                        0
-                    },
-                    amount_cents: amount,
-                    reversed_cents: 0,
-                    status: if frozen { "frozen" } else { "available" }.into(),
-                    product_id: line.as_ref().map(|line| line.product_id.clone()),
-                    sku_id: line.as_ref().map(|line| line.sku_id.clone()),
-                    available_at_unix_ms: if frozen { available_at } else { now },
-                    created_at_unix_ms: now,
-                    updated_at_unix_ms: now,
-                };
-                let account = account_for(&mut accounts, tenant_id, &receiver.member_id);
-                if frozen {
-                    account.frozen_cents += amount;
-                } else {
-                    account.available_cents += amount;
-                }
-                account.version += 1;
-                account.updated_at_unix_ms = now;
-                ledger.push(DistributionLedgerEntry {
-                    id: id("dled"),
-                    tenant_id: tenant_id.to_string(),
-                    member_id: receiver.member_id.clone(),
-                    kind: if frozen {
-                        "commission_frozen".into()
-                    } else {
-                        "commission_available".into()
-                    },
-                    amount_cents: amount,
-                    commission_id: Some(commission.id.clone()),
-                    withdrawal_id: None,
-                    note: Some(format!("{source_module}:{source_id} tier {tier}")),
-                    created_at_unix_ms: now,
-                });
-                commissions.push(commission.clone());
-                created.push(commission);
-            }
-        }
-        if let Some(buyer) = buyer.as_ref().filter(|buyer| {
-            rule.self_purchase_enabled && buyer.status == "active"
-        }) {
-            let level = crate::policy::level_for_member(&levels, buyer).cloned();
-            let raw = crate::policy::self_rate(&rule, level.as_ref());
+            let mut commissions = self.commissions.lock().expect("commissions");
+            let mut accounts = self.accounts.lock().expect("accounts");
+            let mut ledger = self.ledger.lock().expect("ledger");
+            let mut created = Vec::new();
             for (line, base_cents, quantity, source_id) in &units {
-                let value = match rule.commission_mode {
-                    CommissionMode::Percent => {
-                        self.effective_bps(*base_cents, raw as i32) as i64
+                for (tier, receiver) in &receivers {
+                    let level = crate::policy::level_for_member(&levels, receiver).cloned();
+                    let level_id = level.as_ref().map(|row| row.id.as_str());
+                    let layers: Vec<Option<&DistributionCatalogRule>> = match line {
+                        Some(line) => vec![
+                            find_catalog(
+                                &catalog,
+                                tenant_id,
+                                source_module,
+                                CatalogSubjectKind::Sku,
+                                &line.sku_id,
+                                level_id,
+                            ),
+                            find_catalog(
+                                &catalog,
+                                tenant_id,
+                                source_module,
+                                CatalogSubjectKind::Sku,
+                                &line.sku_id,
+                                None,
+                            ),
+                            find_catalog(
+                                &catalog,
+                                tenant_id,
+                                source_module,
+                                CatalogSubjectKind::Product,
+                                &line.product_id,
+                                level_id,
+                            ),
+                            find_catalog(
+                                &catalog,
+                                tenant_id,
+                                source_module,
+                                CatalogSubjectKind::Product,
+                                &line.product_id,
+                                None,
+                            ),
+                        ],
+                        None => vec![None, None, None, None],
+                    };
+                    let tenant_rate = rule_tier_value(&rule, *tier);
+                    let resolved = resolve_tier_rate(
+                        rule.commission_mode,
+                        tenant_rate,
+                        level.as_ref(),
+                        *tier,
+                        &layers,
+                    );
+                    let (mode, raw_value) = match resolved {
+                        RateResolution::Skip => continue,
+                        RateResolution::Rate { mode, value } => (mode, value),
+                    };
+                    let value = match mode {
+                        CommissionMode::Percent => {
+                            self.effective_bps(*base_cents, raw_value as i32) as i64
+                        }
+                        CommissionMode::Fixed => raw_value,
+                    };
+                    let amount = tier_amount(mode, value, *base_cents, *quantity);
+                    if amount <= 0 {
+                        continue;
                     }
-                    CommissionMode::Fixed => raw,
-                };
-                let amount = tier_amount(rule.commission_mode, value, *base_cents, *quantity);
-                if amount <= 0 {
-                    continue;
-                }
-                let duplicate = commissions.iter().any(|row| {
-                    row.tenant_id == tenant_id
-                        && row.source_module == source_module
-                        && row.source_id == *source_id
-                        && row.receiver_id == order.buyer_id
-                        && row.kind == CommissionKind::SelfPurchase
-                        && row.region_level.is_none()
-                });
-                if duplicate {
-                    continue;
-                }
-                let commission = CommissionRecord {
-                    id: id("com"),
-                    tenant_id: tenant_id.to_string(),
-                    source_module: source_module.to_string(),
-                    source_id: source_id.clone(),
-                    buyer_id: order.buyer_id.to_string(),
-                    receiver_id: order.buyer_id.to_string(),
-                    kind: CommissionKind::SelfPurchase,
-                    tier: 0,
-                    level_id: level.as_ref().map(|row| row.id.clone()),
-                    commission_mode: Some(rule.commission_mode),
-                    region_level: None,
-                    quantity: *quantity,
-                    base_cents: *base_cents,
-                    bps: if rule.commission_mode == CommissionMode::Percent {
-                        value as i32
-                    } else {
-                        0
-                    },
-                    amount_cents: amount,
-                    reversed_cents: 0,
-                    status: if frozen { "frozen" } else { "available" }.into(),
-                    product_id: line.as_ref().map(|line| line.product_id.clone()),
-                    sku_id: line.as_ref().map(|line| line.sku_id.clone()),
-                    available_at_unix_ms: if frozen { available_at } else { now },
-                    created_at_unix_ms: now,
-                    updated_at_unix_ms: now,
-                };
-                let account = account_for(&mut accounts, tenant_id, order.buyer_id);
-                if frozen {
-                    account.frozen_cents += amount;
-                } else {
-                    account.available_cents += amount;
-                }
-                account.version += 1;
-                account.updated_at_unix_ms = now;
-                ledger.push(DistributionLedgerEntry {
-                    id: id("dled"),
-                    tenant_id: tenant_id.to_string(),
-                    member_id: order.buyer_id.to_string(),
-                    kind: if frozen {
-                        "commission_frozen".into()
-                    } else {
-                        "commission_available".into()
-                    },
-                    amount_cents: amount,
-                    commission_id: Some(commission.id.clone()),
-                    withdrawal_id: None,
-                    note: Some(format!("self {source_module}:{source_id}")),
-                    created_at_unix_ms: now,
-                });
-                commissions.push(commission.clone());
-                created.push(commission);
-            }
-        }
-
-        if let Some(region) = order.region {
-            let agents = self.region_agents.lock().expect("region agents");
-            for (region_level, code) in [
-                (RegionLevel::District, region.district_code.as_deref()),
-                (RegionLevel::City, region.city_code.as_deref()),
-                (RegionLevel::Province, region.province_code.as_deref()),
-            ] {
-                let Some(code) = code else { continue };
-                let Some(agent) = crate::network::memory_regions::region_agent(
-                    &agents,
-                    tenant_id,
-                    region_level,
-                    code,
-                ) else {
-                    continue;
-                };
-                let (mode, raw) = crate::policy::region_rate(&rule, agent);
-                let value = match mode {
-                    CommissionMode::Percent => {
-                        self.effective_bps(order.paid_cents, raw as i32) as i64
+                    let duplicate = commissions.iter().any(|row| {
+                        row.tenant_id == tenant_id
+                            && row.source_module == source_module
+                            && row.source_id == *source_id
+                            && row.receiver_id == receiver.member_id
+                            && row.kind == CommissionKind::Order
+                            && row.tier == *tier as i32
+                            && row.region_level.is_none()
+                    });
+                    if duplicate {
+                        continue;
                     }
-                    CommissionMode::Fixed => raw,
-                };
-                let amount = tier_amount(mode, value, order.paid_cents, 1);
-                if amount <= 0 {
-                    continue;
-                }
-                let region_label = region_level.as_str();
-                let duplicate = commissions.iter().any(|row| {
-                    row.tenant_id == tenant_id
-                        && row.source_module == source_module
-                        && row.source_id == order.order_id
-                        && row.receiver_id == agent.member_id
-                        && row.kind == CommissionKind::Region
-                        && row.region_level.as_deref() == Some(region_label)
-                });
-                if duplicate {
-                    continue;
-                }
-                let commission = CommissionRecord {
-                    id: id("com"),
-                    tenant_id: tenant_id.to_string(),
-                    source_module: source_module.to_string(),
-                    source_id: order.order_id.to_string(),
-                    buyer_id: order.buyer_id.to_string(),
-                    receiver_id: agent.member_id.clone(),
-                    kind: CommissionKind::Region,
-                    tier: 0,
-                    level_id: None,
-                    commission_mode: Some(mode),
-                    region_level: Some(region_label.to_string()),
-                    quantity: 1,
-                    base_cents: order.paid_cents,
-                    bps: if mode == CommissionMode::Percent {
-                        value as i32
+                    let commission = CommissionRecord {
+                        id: id("com"),
+                        tenant_id: tenant_id.to_string(),
+                        source_module: source_module.to_string(),
+                        source_id: source_id.clone(),
+                        buyer_id: order.buyer_id.to_string(),
+                        receiver_id: receiver.member_id.clone(),
+                        kind: CommissionKind::Order,
+                        tier: *tier as i32,
+                        level_id: level.as_ref().map(|row| row.id.clone()),
+                        commission_mode: Some(mode),
+                        region_level: None,
+                        quantity: *quantity,
+                        base_cents: *base_cents,
+                        bps: if mode == CommissionMode::Percent {
+                            value as i32
+                        } else {
+                            0
+                        },
+                        amount_cents: amount,
+                        reversed_cents: 0,
+                        status: if frozen { "frozen" } else { "available" }.into(),
+                        product_id: line.as_ref().map(|line| line.product_id.clone()),
+                        sku_id: line.as_ref().map(|line| line.sku_id.clone()),
+                        available_at_unix_ms: if frozen { available_at } else { now },
+                        created_at_unix_ms: now,
+                        updated_at_unix_ms: now,
+                    };
+                    let account = account_for(&mut accounts, tenant_id, &receiver.member_id);
+                    if frozen {
+                        account.frozen_cents += amount;
                     } else {
-                        0
-                    },
-                    amount_cents: amount,
-                    reversed_cents: 0,
-                    status: if frozen { "frozen" } else { "available" }.into(),
-                    product_id: None,
-                    sku_id: None,
-                    available_at_unix_ms: if frozen { available_at } else { now },
-                    created_at_unix_ms: now,
-                    updated_at_unix_ms: now,
-                };
-                let account = account_for(&mut accounts, tenant_id, &agent.member_id);
-                if frozen {
-                    account.frozen_cents += amount;
-                } else {
-                    account.available_cents += amount;
+                        account.available_cents += amount;
+                    }
+                    account.version += 1;
+                    account.updated_at_unix_ms = now;
+                    ledger.push(DistributionLedgerEntry {
+                        id: id("dled"),
+                        tenant_id: tenant_id.to_string(),
+                        member_id: receiver.member_id.clone(),
+                        kind: if frozen {
+                            "commission_frozen".into()
+                        } else {
+                            "commission_available".into()
+                        },
+                        amount_cents: amount,
+                        commission_id: Some(commission.id.clone()),
+                        withdrawal_id: None,
+                        note: Some(format!("{source_module}:{source_id} tier {tier}")),
+                        created_at_unix_ms: now,
+                    });
+                    commissions.push(commission.clone());
+                    created.push(commission);
                 }
-                account.version += 1;
-                account.updated_at_unix_ms = now;
-                ledger.push(DistributionLedgerEntry {
-                    id: id("dled"),
-                    tenant_id: tenant_id.to_string(),
-                    member_id: agent.member_id.clone(),
-                    kind: if frozen {
-                        "commission_frozen".into()
-                    } else {
-                        "commission_available".into()
-                    },
-                    amount_cents: amount,
-                    commission_id: Some(commission.id.clone()),
-                    withdrawal_id: None,
-                    note: Some(format!("region {region_label} {code}")),
-                    created_at_unix_ms: now,
-                });
-                commissions.push(commission.clone());
-                created.push(commission);
             }
-        }
+            if let Some(buyer) = buyer
+                .as_ref()
+                .filter(|buyer| rule.self_purchase_enabled && buyer.status == "active")
+            {
+                let level = crate::policy::level_for_member(&levels, buyer).cloned();
+                let raw = crate::policy::self_rate(&rule, level.as_ref());
+                for (line, base_cents, quantity, source_id) in &units {
+                    let value = match rule.commission_mode {
+                        CommissionMode::Percent => {
+                            self.effective_bps(*base_cents, raw as i32) as i64
+                        }
+                        CommissionMode::Fixed => raw,
+                    };
+                    let amount = tier_amount(rule.commission_mode, value, *base_cents, *quantity);
+                    if amount <= 0 {
+                        continue;
+                    }
+                    let duplicate = commissions.iter().any(|row| {
+                        row.tenant_id == tenant_id
+                            && row.source_module == source_module
+                            && row.source_id == *source_id
+                            && row.receiver_id == order.buyer_id
+                            && row.kind == CommissionKind::SelfPurchase
+                            && row.region_level.is_none()
+                    });
+                    if duplicate {
+                        continue;
+                    }
+                    let commission = CommissionRecord {
+                        id: id("com"),
+                        tenant_id: tenant_id.to_string(),
+                        source_module: source_module.to_string(),
+                        source_id: source_id.clone(),
+                        buyer_id: order.buyer_id.to_string(),
+                        receiver_id: order.buyer_id.to_string(),
+                        kind: CommissionKind::SelfPurchase,
+                        tier: 0,
+                        level_id: level.as_ref().map(|row| row.id.clone()),
+                        commission_mode: Some(rule.commission_mode),
+                        region_level: None,
+                        quantity: *quantity,
+                        base_cents: *base_cents,
+                        bps: if rule.commission_mode == CommissionMode::Percent {
+                            value as i32
+                        } else {
+                            0
+                        },
+                        amount_cents: amount,
+                        reversed_cents: 0,
+                        status: if frozen { "frozen" } else { "available" }.into(),
+                        product_id: line.as_ref().map(|line| line.product_id.clone()),
+                        sku_id: line.as_ref().map(|line| line.sku_id.clone()),
+                        available_at_unix_ms: if frozen { available_at } else { now },
+                        created_at_unix_ms: now,
+                        updated_at_unix_ms: now,
+                    };
+                    let account = account_for(&mut accounts, tenant_id, order.buyer_id);
+                    if frozen {
+                        account.frozen_cents += amount;
+                    } else {
+                        account.available_cents += amount;
+                    }
+                    account.version += 1;
+                    account.updated_at_unix_ms = now;
+                    ledger.push(DistributionLedgerEntry {
+                        id: id("dled"),
+                        tenant_id: tenant_id.to_string(),
+                        member_id: order.buyer_id.to_string(),
+                        kind: if frozen {
+                            "commission_frozen".into()
+                        } else {
+                            "commission_available".into()
+                        },
+                        amount_cents: amount,
+                        commission_id: Some(commission.id.clone()),
+                        withdrawal_id: None,
+                        note: Some(format!("self {source_module}:{source_id}")),
+                        created_at_unix_ms: now,
+                    });
+                    commissions.push(commission.clone());
+                    created.push(commission);
+                }
+            }
 
-        let mut evaluate: Vec<String> = receivers.iter().map(|(_, row)| row.member_id.clone()).collect();
-        if rule.self_purchase_enabled {
-            if let Some(buyer) = buyer.as_ref() {
-                evaluate.push(buyer.member_id.clone());
+            if let Some(region) = order.region {
+                let agents = self.region_agents.lock().expect("region agents");
+                for (region_level, code) in [
+                    (RegionLevel::District, region.district_code.as_deref()),
+                    (RegionLevel::City, region.city_code.as_deref()),
+                    (RegionLevel::Province, region.province_code.as_deref()),
+                ] {
+                    let Some(code) = code else { continue };
+                    let Some(agent) = crate::network::memory_regions::region_agent(
+                        &agents,
+                        tenant_id,
+                        region_level,
+                        code,
+                    ) else {
+                        continue;
+                    };
+                    let (mode, raw) = crate::policy::region_rate(&rule, agent);
+                    let value = match mode {
+                        CommissionMode::Percent => {
+                            self.effective_bps(order.paid_cents, raw as i32) as i64
+                        }
+                        CommissionMode::Fixed => raw,
+                    };
+                    let amount = tier_amount(mode, value, order.paid_cents, 1);
+                    if amount <= 0 {
+                        continue;
+                    }
+                    let region_label = region_level.as_str();
+                    let duplicate = commissions.iter().any(|row| {
+                        row.tenant_id == tenant_id
+                            && row.source_module == source_module
+                            && row.source_id == order.order_id
+                            && row.receiver_id == agent.member_id
+                            && row.kind == CommissionKind::Region
+                            && row.region_level.as_deref() == Some(region_label)
+                    });
+                    if duplicate {
+                        continue;
+                    }
+                    let commission = CommissionRecord {
+                        id: id("com"),
+                        tenant_id: tenant_id.to_string(),
+                        source_module: source_module.to_string(),
+                        source_id: order.order_id.to_string(),
+                        buyer_id: order.buyer_id.to_string(),
+                        receiver_id: agent.member_id.clone(),
+                        kind: CommissionKind::Region,
+                        tier: 0,
+                        level_id: None,
+                        commission_mode: Some(mode),
+                        region_level: Some(region_label.to_string()),
+                        quantity: 1,
+                        base_cents: order.paid_cents,
+                        bps: if mode == CommissionMode::Percent {
+                            value as i32
+                        } else {
+                            0
+                        },
+                        amount_cents: amount,
+                        reversed_cents: 0,
+                        status: if frozen { "frozen" } else { "available" }.into(),
+                        product_id: None,
+                        sku_id: None,
+                        available_at_unix_ms: if frozen { available_at } else { now },
+                        created_at_unix_ms: now,
+                        updated_at_unix_ms: now,
+                    };
+                    let account = account_for(&mut accounts, tenant_id, &agent.member_id);
+                    if frozen {
+                        account.frozen_cents += amount;
+                    } else {
+                        account.available_cents += amount;
+                    }
+                    account.version += 1;
+                    account.updated_at_unix_ms = now;
+                    ledger.push(DistributionLedgerEntry {
+                        id: id("dled"),
+                        tenant_id: tenant_id.to_string(),
+                        member_id: agent.member_id.clone(),
+                        kind: if frozen {
+                            "commission_frozen".into()
+                        } else {
+                            "commission_available".into()
+                        },
+                        amount_cents: amount,
+                        commission_id: Some(commission.id.clone()),
+                        withdrawal_id: None,
+                        note: Some(format!("region {region_label} {code}")),
+                        created_at_unix_ms: now,
+                    });
+                    commissions.push(commission.clone());
+                    created.push(commission);
+                }
             }
-        }
-        evaluate.sort();
-        evaluate.dedup();
-        (created, evaluate)
+
+            let mut evaluate: Vec<String> = receivers
+                .iter()
+                .map(|(_, row)| row.member_id.clone())
+                .collect();
+            if rule.self_purchase_enabled {
+                if let Some(buyer) = buyer.as_ref() {
+                    evaluate.push(buyer.member_id.clone());
+                }
+            }
+            evaluate.sort();
+            evaluate.dedup();
+            (created, evaluate)
         };
         for id in evaluate {
             match self.evaluate_member(tenant_id, &id).await {
@@ -472,8 +473,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
                 continue;
             }
             let reverse = if line_refunds.is_empty() {
-                (commission.amount_cents.saturating_mul(refund_cents) / total_base)
-                    .min(remaining)
+                (commission.amount_cents.saturating_mul(refund_cents) / total_base).min(remaining)
             } else {
                 let refund = if commission.kind == CommissionKind::Region {
                     refund_cents

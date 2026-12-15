@@ -60,6 +60,7 @@ handoff_queue = "ops"
             kb: None,
         },
         None,
+        false,
     );
 
     let users = Arc::new(MemoryUserDirectory::new());
@@ -151,7 +152,7 @@ async fn uninitialized_slot_returns_503() {
         [operator]
         instructions = "ops"
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None, false).unwrap();
     assert!(slot.get().is_none());
 
     let users = Arc::new(MemoryUserDirectory::new());

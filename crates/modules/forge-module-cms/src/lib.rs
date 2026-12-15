@@ -30,7 +30,7 @@ pub const COMPONENT_KEY: &str = "content.cms";
 pub const RESOURCE_ID: &str = "cms.content";
 pub const CMS_PERMISSION_CODES: &[&str] = &["cms.access", "cms.manage"];
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![MigrationFragment::new(

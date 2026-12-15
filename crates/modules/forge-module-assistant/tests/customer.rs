@@ -74,6 +74,7 @@ tools = []
             kb: None,
         },
         Some(signer),
+        false,
     );
 
     let mounted = customer_routes(slot);
@@ -185,7 +186,7 @@ async fn missing_customer_profile_causes_no_customer_contribution() {
         [operator]
         instructions = "ops"
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None, false).unwrap();
     assert!(!slot.has_customer());
     let module = forge_module_assistant::build(slot).unwrap();
     let contrib = module.contribute().unwrap();

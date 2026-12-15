@@ -33,7 +33,7 @@ use std::sync::Arc;
 pub struct RouteMountInput {
     pub app_catalog: forge_module_system::app_catalog::SharedAppCatalog,
     pub app_policy: forge_module_system::app_catalog::SharedAppAccessPolicy,
-    /// Read-only application / plugin catalog served at `/admin/app-catalog`.
+    /// Read-only application / hosted-module catalog served at `/admin/app-catalog`.
     pub app_catalog_view: std::sync::Arc<crate::catalog::AppCatalogView>,
     pub auth: SharedAuth,
     pub users: SharedUsers,

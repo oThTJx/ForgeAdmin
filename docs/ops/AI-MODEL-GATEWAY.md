@@ -39,11 +39,12 @@ policy JSON and never maps removed Purpose enums.
   `ControlPlaneStore` first, then memory, then republish the live snapshot.
 - Optional `bootstrap_seed` runs once after migrate when the plane is empty.
 - Each Invocation stores the exact `control_plane_version`.
-- In `FORGE_TENANT_MODE=required`, connections / credentials / deployments /
+- In `FORGE_TENANT_MODE=multi`, connections / credentials / deployments /
   prompts / rate-limit policies are shared platform configuration: only `*` writes
   them. Tenant admins see them plus their own route/budget rows; overview, routes,
   budgets, invocations and usage filter to the session tenant (plus global rows
   where the surface is shared). Tenant ids are canonicalized (`validate_tenant_id`).
+  In `single`, the same code path stamps the reserved `default` tenant.
 - One **Deployment** = one **Operation** (chat, embedding, …), one endpoint, one
   capability set, one BillingScheme.
 - Connection **Test** checks credential secret presence only in V1; live

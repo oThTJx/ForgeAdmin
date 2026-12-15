@@ -58,7 +58,7 @@ pub const MODULE_ID: &str = "forge.module.storage";
 
 pub struct StorageModule;
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![MigrationFragment::new(

@@ -93,7 +93,8 @@ const BANNED = [
   },
   {
     re: /full\s+SaaS\s+multi-?tenancy\s+is\s+(complete|production[- ]ready|default)/i,
-    reason: "Attribute tenant mode is optional; full SaaS tenancy is not the default product path",
+    reason:
+      "Tenant is a mandatory dimension (single|multi); do not claim full SaaS multi-tenancy is the default product path",
   },
   {
     re: /zero[- ]config\s+production\s+deployment/i,
@@ -222,53 +223,57 @@ function scanMetricClaims(root) {
 
 function runFixture(name) {
   const runRoot = join(FIXTURE_ROOT, ".run");
+  mkdirSync(FIXTURE_ROOT, { recursive: true });
   rmSync(runRoot, { recursive: true, force: true });
   mkdirSync(runRoot, { recursive: true });
-  mkdirSync(FIXTURE_ROOT, { recursive: true });
 
-  const write = (file, body) => {
-    // Ephemeral only — never leave overclaim junk in the tracked fixtures dir.
-    writeFileSync(join(runRoot, file), body);
-    return scan([file], runRoot);
-  };
+  try {
+    const write = (file, body) => {
+      // Ephemeral only — never leave overclaim junk in the tracked fixtures dir.
+      writeFileSync(join(runRoot, file), body);
+      return scan([file], runRoot);
+    };
 
-  if (name === "overclaim") {
-    return write(
-      "bad.md",
-      "WebAuthn MFA is production-ready for all tenants.\n",
-    );
+    if (name === "overclaim") {
+      return write(
+        "bad.md",
+        "WebAuthn MFA is production-ready for all tenants.\n",
+      );
+    }
+    if (name === "saas-tenant-overclaim") {
+      return write(
+        "saas-tenant-overclaim.md",
+        "# Bad\nFull SaaS multi-tenancy is production-ready.\n",
+      );
+    }
+    if (name === "always-seeded-overclaim") {
+      return write(
+        "always-seeded-overclaim.md",
+        "# Bad\nSample orders rows are always seeded.\n",
+      );
+    }
+    if (name === "valid") {
+      return write(
+        "ok.md",
+        "WebAuthn Admin login MFA is Stable (scoped): ES256, origin-bound; not unrestricted production MFA.\n",
+      );
+    }
+    if (name === "webauthn-l2-overclaim") {
+      return write(
+        "webauthn-l2-overclaim.md",
+        "# Bad\nFull WebAuthn L2 attestation is supported for every RP.\n",
+      );
+    }
+    if (name === "ok-tenant") {
+      return write(
+        "ok-tenant.md",
+        "Tenant is mandatory (ADR-031): FORGE_TENANT_MODE=single pins default; multi requires a session tenant. Host IT samples use multi.\n",
+      );
+    }
+    throw new Error(`unknown fixture: ${name}`);
+  } finally {
+    rmSync(runRoot, { recursive: true, force: true });
   }
-  if (name === "saas-tenant-overclaim") {
-    return write(
-      "saas-tenant-overclaim.md",
-      "# Bad\nFull SaaS multi-tenancy is production-ready.\n",
-    );
-  }
-  if (name === "always-seeded-overclaim") {
-    return write(
-      "always-seeded-overclaim.md",
-      "# Bad\nSample orders rows are always seeded.\n",
-    );
-  }
-  if (name === "valid") {
-    return write(
-      "ok.md",
-      "WebAuthn Admin login MFA is Stable (scoped): ES256, origin-bound; not unrestricted production MFA.\n",
-    );
-  }
-  if (name === "webauthn-l2-overclaim") {
-    return write(
-      "webauthn-l2-overclaim.md",
-      "# Bad\nFull WebAuthn L2 attestation is supported for every RP.\n",
-    );
-  }
-  if (name === "ok-tenant") {
-    return write(
-      "ok-tenant.md",
-      "Attribute tenant mode is optional; enable FORGE_TENANT_MODE=required for host samples.\n",
-    );
-  }
-  throw new Error(`unknown fixture: ${name}`);
 }
 
 function missingRequiredSeries(root) {

@@ -142,11 +142,7 @@ pub(super) async fn create_tenant(
         .filter(|value| !value.is_empty())
         .map(str::to_string);
     if let Some(admin_id) = bootstrap_user.as_deref() {
-        let Some(account) = users
-            .find_by_id(admin_id)
-            .await
-            .map_err(WebError::from)?
-        else {
+        let Some(account) = users.find_by_id(admin_id).await.map_err(WebError::from)? else {
             return Err(WebError::NotFound);
         };
         if crate::tenant::is_platform_admin(&account) {
@@ -409,7 +405,7 @@ mod tests {
                 attrs,
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }
@@ -518,8 +514,9 @@ mod tests {
                 attrs: AttrMap::new().set("tenant", "tenant-c"),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            
-                is_platform_admin: false,})
+
+                is_platform_admin: false,
+            })
             .await
             .unwrap();
         catalog

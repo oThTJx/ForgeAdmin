@@ -3,6 +3,21 @@
 Forge now upgrades through explicit breaking baselines. It does not replay
 historical migrations and it does not dual-read retired formats.
 
+## 2026-12-15: versioned migrations (ADR-033)
+
+Owners now upgrade forward-only through ordered migration versions instead of
+recreating databases. v1 baselines are frozen at the first production release;
+later changes append `src/migrations/NNNN_*.sql` fragments.
+
+- New `forge-admin migrate status|up|verify` commands and
+  `FORGE_MIGRATION_MODE=boot|verify|off`. Production pods should use `verify`;
+  run `migrate up` as a pre-deploy Job (it holds the global advisory lock and
+  installs RLS for new tables).
+- Same-release DDL must be additive; destructive changes ship one release
+  later (expand-contract). Destructive fragments need a `-- contract:` note.
+- Development databases are recreated once now; afterwards use `migrate up`.
+- See `docs/MIGRATIONS.md` for authoring, rollout and rollback.
+
 ## 2026-12-14: `FORGE_TENANT_MODE=single|multi` (MT1)
 
 `FORGE_TENANT_MODE` no longer accepts `off|required` (or aliases such as
@@ -45,6 +60,12 @@ Admin menus now hang under `forge.app.*` roots (`platform` / `mall` / `cms` /
 whose ids leave the active seed set; if an old `business` row was
 `admin_edited`, delete it once in Menu management (or recreate the development
 database). Frontend menu cache namespace bumped to `forge_menu_tree:v3`.
+
+## 2026-12-15: ModuleKind Hosted + app-catalog wire
+
+`ModuleKind::Plugin` is now `Hosted` (JSON `"hosted"`). `/admin/app-catalog`
+returns `data.hosted` instead of `data.plugins`. Update any external clients
+that read that field; the Admin UI already follows the new shape.
 
 ## 2026-12-15: remove distribution CPS accrual surface
 

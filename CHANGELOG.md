@@ -6,6 +6,32 @@
 
 ### Added
 
+- `ModuleKind::Plugin` renamed `Hosted` (serialized `"hosted"`) to make the
+  compile-time host requirement explicit; compose / descriptor errors renamed
+  (`HostedMissingHosts`, `HostsOnNonHosted`, `HostedSelfHost`,
+  `HostedHostMissing`, `HostedChainBroken`). App-catalog wire field
+  `plugins` → `hosted`; R8 helper `validate_hosted_menu_mounts`; UI/i18n use
+  “宿主模块 / Hosted”. `check-dep-edges` R4/R5 match `hosted`, fail closed on
+  an empty hosted target set, capture cargo stderr to a sidecar (no false exit
+  101), and default `CARGO_BUILD_JOBS=2` so `--all-features` catalog export
+  does not OOM on Windows.
+- Drift cleanup: live docs/comments no longer prescribe
+  `FORGE_TENANT_MODE=off|required` or invent assistant TenantMode from claim
+  presence; host injects `tenant_scoped` into `AssistantRuntimeSlot`; tool /
+  audit paths use `TenantScope::from_raw` (Global when attr absent) instead of
+  inventing `Single`. Program board marks MT1–MT4 / W2–W4 Implemented;
+  superseded design specs carry banners pointing at ADR-030/031;
+  `check-docs-claims` fixtures/reasons match `single|multi`.
+- The module migration registry is generated from `modules.toml` (uniform
+  `migration_fragments()` per module); boot asserts registry/assembly parity.
+- RLS policies are a checksummed post-migration owner (`forge.host.rls`) instead
+  of boot-time generated SQL; boot verifies classification only.
+- Boot fails closed when the configured migration registry and assembled Module
+  contributions drift (`migration registry drift`).
+- Versioned forward-only migrations per owner with a global advisory lock,
+  `forge-admin migrate status|up|verify`, `FORGE_MIGRATION_MODE=boot|verify|off`,
+  non-transactional fragments and an empty-database boot gate
+  (`scripts/check-empty-boot.ps1`).
 - Invite rewards (one-time fixed amount on bind), self-purchase rebates and
   regional agent commissions (district/city/province codes from the mall
   address); level grading metrics (commission, team sales, invites, team size).

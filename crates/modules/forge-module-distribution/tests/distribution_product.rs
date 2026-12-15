@@ -56,7 +56,7 @@ fn catalog_module_id_stable() {
 
 #[test]
 fn schema_baseline_has_member_network_only() {
-    let sql = include_str!("../src/schema_baseline.sql");
+    let sql = include_str!("../src/migrations/0001_baseline.sql");
     assert!(sql.contains("distribution_commission"));
     assert!(sql.contains("distribution_member"));
     assert!(!sql.contains("distribution_accrual"));
@@ -64,7 +64,7 @@ fn schema_baseline_has_member_network_only() {
 
 #[test]
 fn schema_has_levels_and_commission_kinds() {
-    let sql = include_str!("../src/schema_baseline.sql");
+    let sql = include_str!("../src/migrations/0001_baseline.sql");
     assert!(sql.contains("CREATE TABLE public.distribution_level"));
     assert!(sql.contains("level_manual boolean"));
     assert!(sql.contains("commission_mode text"));

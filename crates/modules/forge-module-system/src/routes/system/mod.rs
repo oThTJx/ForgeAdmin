@@ -26,16 +26,15 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-mod roles;
-mod menus;
 mod depts;
 mod dicts;
+mod menus;
+mod roles;
 
-pub(super) use roles::*;
-pub(super) use menus::*;
 pub(super) use depts::*;
 pub(super) use dicts::*;
-
+pub(super) use menus::*;
+pub(super) use roles::*;
 
 /// Machine-readable code for a department parent that does not exist or belongs
 /// to another tenant (surfaced as a 400).
@@ -68,10 +67,7 @@ fn validate_role_shape(role: &RoleRecord) -> Result<(), String> {
 /// POST creates only: the client may not choose the id (that would let it
 /// overwrite an existing role) and `builtin` / timestamps are server-owned.
 
-
-
 //    menus
-
 
 /// Full menu forest **including buttons**, for the role editor to grant nodes.
 
@@ -94,19 +90,13 @@ fn validate_menu_permission(menu: &MenuRecord, published: &[String]) -> Result<(
     Ok(())
 }
 
-
-
-
 #[derive(Deserialize, Serialize)]
 pub(super) struct ReorderMenus {
     pub parent_id: Option<String>,
     pub ordered_ids: Vec<String>,
 }
 
-
 //    depts
-
-
 
 /// A department may only hang under an **existing** parent of its own tenant:
 /// the parent link is what the subtree (and therefore every holder's data scope)
@@ -163,7 +153,7 @@ mod role_route_tests {
                 attrs,
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }
@@ -258,7 +248,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "client".into(),
                 name: "x".into(),
                 ..Default::default()
@@ -306,7 +296,11 @@ mod role_route_tests {
         .await
         .unwrap();
         let id = out.0["data"]["id"].as_str().unwrap().to_string();
-        let stored = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id).await.unwrap().expect("stored");
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .expect("stored");
         assert_eq!(stored.data_scope, DataScope::Custom);
         assert_eq!(stored.dept_ids, vec!["d1".to_string()]);
     }
@@ -347,7 +341,11 @@ mod role_route_tests {
         .await
         .unwrap();
         let id = out.0["data"]["id"].as_str().unwrap().to_string();
-        let stored = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id).await.unwrap().expect("stored");
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .expect("stored");
         assert_eq!(stored.name, "ops");
         assert_eq!(stored.status, RoleStatus::Disabled);
         assert_eq!(stored.sort, 7);
@@ -395,7 +393,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders.create".into()],
                 data_scope: DataScope::SelfOnly,
@@ -421,7 +419,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 name: "auditor".into(),
                 builtin: true,
                 ..Default::default()
@@ -430,7 +428,11 @@ mod role_route_tests {
         .await
         .unwrap();
         let id = out.0["data"]["id"].as_str().unwrap().to_string();
-        let stored = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id).await.unwrap().expect("stored");
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .expect("stored");
         assert!(!stored.builtin);
         assert!(stored.created_at > 0);
         assert_eq!(stored.created_at, stored.updated_at);
@@ -447,7 +449,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "all-seeing".into(),
                     data_scope: DataScope::All,
                     ..Default::default()
@@ -470,7 +472,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "custom".into(),
                     data_scope: DataScope::Custom,
                     ..Default::default()
@@ -493,7 +495,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "custom".into(),
                     data_scope: DataScope::Custom,
                     dept_ids: vec!["ghost".into()],
@@ -521,7 +523,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "ghost".into(),
                     ..Default::default()
                 }),
@@ -548,7 +550,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "ghost".into(),
                     ..Default::default()
                 }),
@@ -564,7 +566,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -583,7 +585,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     name: "hijacked".into(),
                     ..Default::default()
                 }),
@@ -593,7 +595,10 @@ mod role_route_tests {
         .await;
         assert!(err.contains("builtin_role_immutable"), "{err}");
         let stored = catalog
-            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "role-admin".into())
+            .get_role(
+                forge_kernel::core::SINGLE_TENANT_ID.into(),
+                "role-admin".into(),
+            )
             .await
             .unwrap()
             .unwrap();
@@ -607,7 +612,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 created_at: 111,
@@ -626,7 +631,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "other".into(),
                 name: "ops-renamed".into(),
                 builtin: true,
@@ -639,12 +644,20 @@ mod role_route_tests {
         .await
         .unwrap();
         assert_eq!(out.0["data"]["id"], "r1");
-        let stored = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into()).await.unwrap().unwrap();
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!stored.builtin);
         assert_eq!(stored.created_at, 111);
         assert_eq!(stored.name, "ops-renamed");
         assert!(stored.updated_at > 111);
-        assert!(catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "other".into()).await.unwrap().is_none());
+        assert!(catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "other".into())
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -652,7 +665,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -675,7 +688,10 @@ mod role_route_tests {
         .await;
         assert!(err.contains("builtin_role_immutable"), "{err}");
         assert!(catalog
-            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "role-admin".into())
+            .get_role(
+                forge_kernel::core::SINGLE_TENANT_ID.into(),
+                "role-admin".into()
+            )
             .await
             .unwrap()
             .is_some());
@@ -693,7 +709,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -703,7 +719,12 @@ mod role_route_tests {
             .unwrap();
         users.save(account("u1", &["orders.access"])).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
 
@@ -719,7 +740,11 @@ mod role_route_tests {
         .await
         .unwrap();
 
-        assert!(catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into()).await.unwrap().is_none());
+        assert!(catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+            .await
+            .unwrap()
+            .is_none());
         assert!(catalog
             .get_membership("u1".into(), forge_kernel::core::SINGLE_TENANT_ID.into())
             .await
@@ -770,7 +795,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -780,7 +805,12 @@ mod role_route_tests {
             .unwrap();
         users.save(account("u1", &["orders.access"])).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
 
@@ -794,7 +824,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into(), "orders.create".into()],
                 data_scope: DataScope::Dept,
@@ -827,7 +857,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -839,7 +869,12 @@ mod role_route_tests {
         holder.attrs.insert(crate::SCOPE_ATTR, "self");
         users.save(holder).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
 
@@ -853,7 +888,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 name: "ops-renamed".into(),
                 remark: Some("cosmetic".into()),
                 sort: 7,
@@ -870,7 +905,12 @@ mod role_route_tests {
         assert_eq!(saved.perm_version, 1);
         assert_eq!(inv.revokes(), 0);
         assert_eq!(
-            catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into()).await.unwrap().unwrap().name,
+            catalog
+                .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
             "ops-renamed"
         );
     }
@@ -882,7 +922,7 @@ mod role_route_tests {
         for (id, sort) in [("b", 2), ("c", 1), ("a", 1)] {
             catalog
                 .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                     id: id.into(),
                     name: id.into(),
                     sort,
@@ -912,14 +952,11 @@ mod role_route_tests {
     #[tokio::test]
     async fn menus_tree_counts_only_active_roles() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog
-            .save_menu(platform_root())
-            .await
-            .unwrap();
+        catalog.save_menu(platform_root()).await.unwrap();
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["dashboard".into()],
@@ -929,7 +966,12 @@ mod role_route_tests {
             .await
             .unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
         let mut actor = actor("u1", &[], None);
@@ -942,8 +984,8 @@ mod role_route_tests {
             State(platform_app_policy()),
             Query(BTreeMap::<String, String>::new()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         assert_eq!(out.0["data"].as_array().unwrap().len(), 0);
     }
 
@@ -956,7 +998,7 @@ mod role_route_tests {
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -975,12 +1017,17 @@ mod role_route_tests {
             State(platform_app_policy()),
             Query(BTreeMap::<String, String>::new()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         assert_eq!(outsider.0["data"].as_array().unwrap().len(), 0);
 
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["role-admin".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["role-admin".into()],
+                None,
+            ))
             .await
             .unwrap();
         let mut holder_actor = actor("u1", &[], None);
@@ -993,8 +1040,8 @@ mod role_route_tests {
             State(platform_app_policy()),
             Query(BTreeMap::<String, String>::new()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         let rows = holder.0["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["id"], "forge.app.platform");
@@ -1016,7 +1063,10 @@ mod role_route_tests {
         )
         .await
         .unwrap_err();
-        assert!(format!("{err:?}").contains("app_selection_required"), "{err:?}");
+        assert!(
+            format!("{err:?}").contains("app_selection_required"),
+            "{err:?}"
+        );
     }
 
     fn forge_module_system_platform_key() -> &'static str {
@@ -1045,8 +1095,10 @@ mod role_route_tests {
 
     fn platform_app_catalog() -> crate::app_catalog::SharedAppCatalog {
         let apps = crate::app_catalog::AppCatalog::build(
-            &[forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
-                .module_kind(forge_kernel::module::ModuleKind::Platform)],
+            &[
+                forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
+                    .module_kind(forge_kernel::module::ModuleKind::Platform),
+            ],
             &[forge_admin_runtime::MenuSeed {
                 id: crate::app_catalog::PLATFORM_APP_KEY.into(),
                 parent_id: None,
@@ -1132,7 +1184,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -1142,7 +1194,12 @@ mod role_route_tests {
             .unwrap();
         users.save(account("u1", &["orders.access"])).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
 
@@ -1344,7 +1401,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -1354,7 +1411,12 @@ mod role_route_tests {
             .unwrap();
         users.save(account("u1", &["orders.access"])).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r1".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r1".into()],
+                None,
+            ))
             .await
             .unwrap();
 
@@ -1370,7 +1432,11 @@ mod role_route_tests {
         .await
         .unwrap();
 
-        let role = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into()).await.unwrap().unwrap();
+        let role = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(role.menu_ids.is_empty());
         assert!(users
             .find_by_id("u1")
@@ -1398,7 +1464,7 @@ mod role_route_tests {
                 attrs,
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }
@@ -1427,7 +1493,7 @@ mod role_route_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_lists_only_the_actor_tenant_depts() {
+    async fn multi_mode_lists_only_the_actor_tenant_depts() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         for row in [
             dept("d-a", Some("a")),
@@ -1467,7 +1533,7 @@ mod role_route_tests {
     /// The tenant is server-owned: it is stamped from the actor, and a foreign
     /// payload tenant is an isolation attempt.
     #[tokio::test]
-    async fn required_mode_save_dept_stamps_or_rejects_the_tenant() {
+    async fn multi_mode_save_dept_stamps_or_rejects_the_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let out = save_dept(
             tenant_actor("ops", &["system.dept.update"], "a"),
@@ -1500,7 +1566,7 @@ mod role_route_tests {
     /// resolved from: a department may not be hung under a foreign or a missing
     /// parent.
     #[tokio::test]
-    async fn required_mode_rejects_a_foreign_or_missing_parent_dept() {
+    async fn multi_mode_rejects_a_foreign_or_missing_parent_dept() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_dept(dept("d-a", Some("a"))).await.unwrap();
         catalog.save_dept(dept("d-b", Some("b"))).await.unwrap();
@@ -1544,7 +1610,7 @@ mod role_route_tests {
     /// from before the required-mode flip) must not freeze its department, while
     /// re-pointing it at another tenant's department is still refused.
     #[tokio::test]
-    async fn required_mode_stored_parent_does_not_block_edits() {
+    async fn multi_mode_stored_parent_does_not_block_edits() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_dept(dept("d-stored", None)).await.unwrap();
         catalog.save_dept(dept("d-b", Some("b"))).await.unwrap();
@@ -1598,7 +1664,7 @@ mod role_route_tests {
     /// Off mode has no tenants to compare, but a dangling parent still detaches
     /// the department from the tree, so existence is enforced there too.
     #[tokio::test]
-    async fn off_mode_requires_an_existing_parent_dept() {
+    async fn single_mode_requires_an_existing_parent_dept() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let mut row = dept("d-new", None);
         row.parent_id = Some("d-ghost".into());
@@ -1620,7 +1686,7 @@ mod role_route_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_cannot_overwrite_a_foreign_dept() {
+    async fn multi_mode_cannot_overwrite_a_foreign_dept() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_dept(dept("d-b", Some("b"))).await.unwrap();
         let mut hijack = dept("d-b", Some("b"));
@@ -1643,7 +1709,7 @@ mod role_route_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_delete_dept_cross_tenant_is_not_found() {
+    async fn multi_mode_delete_dept_cross_tenant_is_not_found() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_dept(dept("d-b", Some("b"))).await.unwrap();
         let err = delete_dept(
@@ -1666,7 +1732,10 @@ mod role_route_tests {
     async fn single_mode_edit_stamps_default_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
-            .save_dept(dept("d-default", Some(forge_kernel::core::SINGLE_TENANT_ID)))
+            .save_dept(dept(
+                "d-default",
+                Some(forge_kernel::core::SINGLE_TENANT_ID),
+            ))
             .await
             .unwrap();
         let mut edit = dept("d-default", None);
@@ -1713,7 +1782,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r-custom".into(),
                 name: "custom".into(),
                 menu_ids: vec!["orders".into()],
@@ -1727,7 +1796,12 @@ mod role_route_tests {
         let users = users();
         users.save(account("u1", &["orders.access"])).await.unwrap();
         catalog
-            .save_membership(crate::catalog::active_membership("u1", forge_kernel::core::SINGLE_TENANT_ID, vec!["r-custom".into()], None))
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["r-custom".into()],
+                None,
+            ))
             .await
             .unwrap();
         let inv = Arc::new(CountingInv::default());
@@ -1744,7 +1818,14 @@ mod role_route_tests {
         .await
         .unwrap();
 
-        let role = catalog.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r-custom".into()).await.unwrap().unwrap();
+        let role = catalog
+            .get_role(
+                forge_kernel::core::SINGLE_TENANT_ID.into(),
+                "r-custom".into(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
         assert!(role.dept_ids.is_empty());
         let stored = users.find_by_id("u1").await.unwrap().unwrap();
         assert_eq!(stored.attrs.get(crate::SCOPE_ATTR), Some("custom"));
@@ -1755,7 +1836,7 @@ mod role_route_tests {
     /// Shared configuration (roles, menus) is visible to every tenant, so in
     /// required mode only a platform administrator may write it.
     #[tokio::test]
-    async fn required_mode_reserves_shared_writes_to_platform_admins() {
+    async fn multi_mode_reserves_shared_writes_to_platform_admins() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_menu(menu("orders", Some("orders.access")))
@@ -1853,7 +1934,11 @@ mod role_route_tests {
             .await
             .unwrap()
             .is_some());
-        assert!(catalog.get_role("b".into(), role_id).await.unwrap().is_none());
+        assert!(catalog
+            .get_role("b".into(), role_id)
+            .await
+            .unwrap()
+            .is_none());
         // The platform administrator (wildcard) may still write, and the write
         // lands in the shared catalog.
         let out = save_menu(

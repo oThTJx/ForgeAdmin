@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl RoleTemplateStore for PgCatalog {
     fn list_role_templates(&self) -> CatalogFuture<'_, Vec<RoleTemplateRecord>> {
@@ -13,10 +13,7 @@ impl RoleTemplateStore for PgCatalog {
             rows.iter().map(role_template_from_row).collect()
         })
     }
-    fn get_role_template(
-        &self,
-        id: String,
-    ) -> CatalogFuture<'_, Option<RoleTemplateRecord>> {
+    fn get_role_template(&self, id: String) -> CatalogFuture<'_, Option<RoleTemplateRecord>> {
         Box::pin(async move {
             let row = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {ROLE_TEMPLATE_COLUMNS} FROM forge_role_templates WHERE id = $1"

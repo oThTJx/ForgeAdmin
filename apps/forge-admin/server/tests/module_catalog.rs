@@ -26,7 +26,7 @@ fn compiled_module_catalog_shape_is_valid() {
             "duplicate registry id {id}"
         );
         match descriptor.module_kind {
-            ModuleKind::Plugin => {
+            ModuleKind::Hosted => {
                 assert!(
                     !descriptor.hosts.is_empty(),
                     "{id}: plugin hosts must be non-empty"
@@ -39,7 +39,7 @@ fn compiled_module_catalog_shape_is_valid() {
             ModuleKind::Platform | ModuleKind::App | ModuleKind::Internal => {
                 assert!(
                     descriptor.hosts.is_empty(),
-                    "{id}: non-plugin must have empty hosts"
+                    "{id}: non-Hosted must have empty hosts"
                 );
             }
         }
@@ -63,7 +63,7 @@ fn compiled_module_catalog_shape_is_valid() {
     {
         assert_eq!(
             seen.get("forge.module.distribution"),
-            Some(&ModuleKind::Plugin)
+            Some(&ModuleKind::Hosted)
         );
         let entry = module_registry::entry("forge.module.distribution").unwrap();
         let d = (entry.descriptor)();

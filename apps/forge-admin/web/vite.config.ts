@@ -26,7 +26,9 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: apiTarget,
-        changeOrigin: true,
+        // Keep the browser Host so the backend same-origin (Origin vs Host) check
+        // passes for session/app binding behind the dev proxy.
+        changeOrigin: false,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
       "/realtime": {

@@ -49,7 +49,7 @@ fn crm_resources_declare_tenant_id() {
     for spec in resource_definitions() {
         assert!(
             spec.fields.iter().any(|f| f.key == "tenant_id"),
-            "{} must declare tenant_id for FORGE_TENANT_MODE=required",
+            "{} must declare tenant_id for FORGE_TENANT_MODE=single|multi",
             spec.id
         );
         assert!(

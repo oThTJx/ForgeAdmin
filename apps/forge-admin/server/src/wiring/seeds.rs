@@ -1,6 +1,6 @@
 //! Product seed runner (ledger-backed).
 
-use crate::database::seeders::{product_seed_registry, ProductSeedInput};
+use crate::seed::{product_seed_registry, ProductSeedInput};
 use forge_admin_runtime::MenuSeed;
 use forge_data_postgres::PgDatabase;
 use forge_module_messaging::InboxStore;

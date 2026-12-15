@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl DictionaryStore for PgCatalog {
     fn list_dict_types(&self) -> CatalogFuture<'_, Vec<DictTypeRecord>> {

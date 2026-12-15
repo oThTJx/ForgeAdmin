@@ -77,6 +77,15 @@ else
   bash scripts/check-multi-instance.sh
 fi
 
+echo "== migrations =="
+node scripts/check-migrations.mjs
+if [ -n "${FORGE_DATABASE_URL:-}" ]; then
+  # Fresh database chain, baseline parity and N-1 upgrade, including RLS.
+  cargo test -p forge-admin-server --test migrations_gate -- --nocapture
+else
+  echo "skip: FORGE_DATABASE_URL is not set (PG migration gates)"
+fi
+
 echo "== data/auth conformance =="
 cargo test -p forge-data -p forge-auth -p forge-admin-runtime -p forge-auth-oidc -p forge-auth-saml
 cargo test -p forge-auth --test api_key --test totp --test webauthn --test invitation --test session_invalidation

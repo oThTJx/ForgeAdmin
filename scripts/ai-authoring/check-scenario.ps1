@@ -137,7 +137,10 @@ if (-not (Test-Path $scenarioPath)) {
 $meta = Parse-Scenario $scenarioPath
 $errs = Invoke-Check $meta
 if ($errs.Count -gt 0) {
-    $errs | ForEach-Object { Write-Host "FAIL: $_" }
+    # Negative harness (`incomplete`) is *supposed* to fail; use EXPECTED so
+    # operators do not mistake intentional failures for standards regressions.
+    $prefix = if ($Scenario -eq "incomplete") { "EXPECTED" } else { "FAIL" }
+    $errs | ForEach-Object { Write-Host "${prefix}: $_" }
     exit 1
 }
 Write-Host "PASS scenario=$Scenario"

@@ -55,9 +55,7 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
     fn tenant_scope() -> Result<String, forge_admin_runtime::AdminError> {
         forge_kernel::core::current_tenant_id()
             .map(|tenant| tenant.as_str().to_string())
-            .ok_or_else(|| {
-                forge_admin_runtime::AdminError::Message("tenant_required".to_string())
-            })
+            .ok_or_else(|| forge_admin_runtime::AdminError::Message("tenant_required".to_string()))
     }
 
     fn map_sqlx(e: sqlx::Error) -> forge_admin_runtime::AdminError {

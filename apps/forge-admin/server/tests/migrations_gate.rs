@@ -1,0 +1,209 @@
+//! Empty-database boot, baseline↔chain parity and N-1 upgrade gates (ADR-033).
+//!
+//! Runs when `FORGE_TEST_DATABASE_URL` (or `FORGE_DATABASE_URL`) points at a
+//! Postgres role allowed to `CREATE DATABASE`. Set `FORGE_REQUIRE_PG_TESTS=1`
+//! to make a missing URL a failure (CI).
+
+use forge_admin_server::database;
+use forge_data_postgres::PgDatabase;
+use sqlx::{PgPool, Row};
+
+fn base_url() -> Option<String> {
+    for key in ["FORGE_TEST_DATABASE_URL", "FORGE_DATABASE_URL"] {
+        if let Ok(url) = std::env::var(key) {
+            if !url.trim().is_empty() {
+                return Some(url);
+            }
+        }
+    }
+    assert!(
+        std::env::var("FORGE_REQUIRE_PG_TESTS").is_err(),
+        "FORGE_REQUIRE_PG_TESTS=1 but no FORGE_TEST_DATABASE_URL/FORGE_DATABASE_URL is set"
+    );
+    None
+}
+
+fn with_database(url: &str, database: &str) -> String {
+    match url.rfind('/') {
+        Some(index) => format!("{}/{}", &url[..index], database),
+        None => url.to_string(),
+    }
+}
+
+async fn reset_database(admin: &PgPool, database: &str) {
+    let drop = format!("DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+    let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(admin).await;
+    let create = format!("CREATE DATABASE \"{database}\"");
+    sqlx::query(sqlx::AssertSqlSafe(create))
+        .execute(admin)
+        .await
+        .expect("create database");
+}
+
+async fn schema_facts(db: &PgDatabase) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT fact FROM (
+            SELECT 'col:'||table_name||':'||ordinal_position::text||':'||column_name||':'||data_type
+                   ||':'||is_nullable||':'||COALESCE(column_default,'') AS fact
+              FROM information_schema.columns WHERE table_schema='public'
+            UNION ALL
+            SELECT 'con:'||c.conrelid::regclass::text||':'||c.conname||':'||pg_get_constraintdef(c.oid)
+              FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace
+             WHERE n.nspname='public'
+            UNION ALL
+            SELECT 'idx:'||tablename||':'||indexname||':'||indexdef
+              FROM pg_indexes WHERE schemaname='public'
+            UNION ALL
+            SELECT 'pol:'||tablename||':'||policyname||':'||cmd||':'||COALESCE(qual,'')||':'||COALESCE(with_check,'')
+              FROM pg_policies WHERE schemaname='public'
+            UNION ALL
+            SELECT 'rls:'||relname||':'||relrowsecurity::text||':'||relforcerowsecurity::text
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname='public' AND c.relkind='r'
+            UNION ALL
+            SELECT 'fn:'||proname||':'||pg_get_functiondef(p.oid)
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname='public'
+            UNION ALL
+            SELECT 'trg:'||tgname||':'||pg_get_triggerdef(t.oid)
+              FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname='public' AND NOT t.tgisinternal
+         ) facts
+         ORDER BY fact",
+    )
+    .fetch_all(db.pool())
+    .await
+    .expect("schema facts")
+}
+
+async fn ledger(db: &PgDatabase) -> Vec<(String, String, i64)> {
+    sqlx::query("SELECT owner_kind, owner_id, version FROM forge_schema_migrations ORDER BY 1,2,3")
+        .fetch_all(db.pool())
+        .await
+        .expect("ledger")
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<String, _>("owner_kind"),
+                row.get::<String, _>("owner_id"),
+                row.get::<i64, _>("version"),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn empty_database_baseline_parity_and_upgrade_gate() {
+    let Some(url) = base_url() else {
+        eprintln!("skipping: no test database url");
+        return;
+    };
+    let admin = PgPool::connect(&with_database(&url, "postgres"))
+        .await
+        .expect("connect admin database");
+    let suffix = format!("{}_{}", std::process::id(), time_nanos());
+    let fresh = format!("forge_gate_fresh_{suffix}");
+    let baseline = format!("forge_gate_base_{suffix}");
+    let previous = format!("forge_gate_prev_{suffix}");
+
+    reset_database(&admin, &fresh).await;
+    reset_database(&admin, &baseline).await;
+    reset_database(&admin, &previous).await;
+
+    let db_fresh = PgDatabase::connect(&with_database(&url, &fresh))
+        .await
+        .expect("connect fresh");
+    database::apply(&db_fresh, database::all_module_fragments())
+        .await
+        .expect("fresh chain");
+    database::rls::verify(&db_fresh).await.expect("fresh rls");
+
+    let db_base = PgDatabase::connect(&with_database(&url, &baseline))
+        .await
+        .expect("connect baseline");
+    database::apply(&db_base, database::baseline_only_fragments())
+        .await
+        .expect("baseline only");
+    database::rls::verify(&db_base).await.expect("baseline rls");
+
+    let db_prev = PgDatabase::connect(&with_database(&url, &previous))
+        .await
+        .expect("connect previous");
+    database::apply_at_host(
+        &db_prev,
+        previous_release_fragments(),
+        database::previous_host_version(),
+    )
+    .await
+    .expect("previous release");
+    database::rls::verify(&db_prev).await.expect("previous rls");
+    database::apply(&db_prev, database::all_module_fragments())
+        .await
+        .expect("upgrade to current");
+    database::rls::verify(&db_prev).await.expect("upgrade rls");
+
+    database::verify(&db_fresh, database::all_module_fragments())
+        .await
+        .expect("fresh verify");
+    database::verify(&db_prev, database::all_module_fragments())
+        .await
+        .expect("upgrade verify");
+
+    let facts_fresh = schema_facts(&db_fresh).await;
+    let facts_base = schema_facts(&db_base).await;
+    let facts_prev = schema_facts(&db_prev).await;
+    assert_eq!(
+        facts_base, facts_fresh,
+        "baseline shortcut drifted from the migration chain"
+    );
+    assert_eq!(
+        facts_prev, facts_fresh,
+        "upgrade from N-1 produced a different schema"
+    );
+    assert_eq!(
+        ledger(&db_prev).await,
+        ledger(&db_fresh).await,
+        "upgrade ledger differs from a fresh install"
+    );
+
+    for database in [&fresh, &baseline, &previous] {
+        let drop = format!("DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+        let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
+    }
+}
+
+/// N-1 module fragments: every owner keeps all but its newest version
+/// (v1-only owners keep v1).
+fn previous_release_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
+    let mut by_owner: std::collections::BTreeMap<
+        String,
+        Vec<forge_admin_runtime::MigrationFragment>,
+    > = std::collections::BTreeMap::new();
+    for fragment in database::all_module_fragments() {
+        by_owner
+            .entry(fragment.module_id.clone())
+            .or_default()
+            .push(fragment);
+    }
+    let mut out = Vec::new();
+    for (_, mut fragments) in by_owner {
+        let max = fragments
+            .iter()
+            .map(|fragment| fragment.local_version)
+            .max()
+            .unwrap_or(0);
+        if max > 1 {
+            fragments.retain(|fragment| fragment.local_version < max);
+        }
+        out.extend(fragments);
+    }
+    out
+}
+
+fn time_nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0)
+}

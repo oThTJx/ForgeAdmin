@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOST_BASELINE = join(
   ROOT,
-  "apps/forge-admin/server/src/database/schema_baseline.sql",
+  "apps/forge-admin/server/src/database/migrations/0001_baseline.sql",
 );
 
 /** Tables that may omit `tenant_id` (global / registry / ledger). */

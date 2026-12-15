@@ -1,7 +1,5 @@
 use super::{map, PgCatalog};
-use crate::catalog::{
-    CatalogFuture, MembershipStatus, MembershipStore, UserTenantMembership,
-};
+use crate::catalog::{CatalogFuture, MembershipStatus, MembershipStore, UserTenantMembership};
 use serde_json::{json, Value as JsonValue};
 use sqlx::Row;
 

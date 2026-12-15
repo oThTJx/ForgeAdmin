@@ -63,6 +63,7 @@ async fn boot(
     let sessions = Arc::new(MemorySessionStore::new());
     let svc = AuthService::new(users.clone(), sessions);
     let password = svc.hash_password("secret123").unwrap();
+    let platform = permissions.iter().any(|p| p == "kb.manage" || p == "*");
     users
         .upsert(UserAccount {
             id: "u1".into(),
@@ -75,8 +76,8 @@ async fn boot(
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_platform_admin: false,})
+            is_platform_admin: platform,
+        })
         .await
         .unwrap();
     let auth = shared_auth(svc);
@@ -106,6 +107,7 @@ tools = []
             kb: Some(gateway),
         },
         None,
+        false,
     );
 
     let mounted = kb_routes(slot);
@@ -200,7 +202,7 @@ async fn uninitialized_slot_returns_503() {
         [knowledge]
         enabled = true
     });
-    let slot = AssistantRuntimeSlot::new(Some(operator_value), None).unwrap();
+    let slot = AssistantRuntimeSlot::new(Some(operator_value), None, false).unwrap();
     assert!(slot.has_knowledge());
     assert!(slot.get().is_none());
 
@@ -220,8 +222,8 @@ async fn uninitialized_slot_returns_503() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_platform_admin: false,})
+            is_platform_admin: true,
+        })
         .await
         .unwrap();
     let auth = shared_auth(svc);

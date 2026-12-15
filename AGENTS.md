@@ -14,7 +14,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Assemble only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp` / `ModuleRegistration`.
 - Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
 - Profile enable without Cargo feature → **fail closed**. Feature only trims the binary.
-- Contributions only (Menu / Permission / Router / PublicRouter / MemberRouter / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules. Member routes use Bearer-only `MemberPrincipal` (ADR-029).
+- Contributions only (Menu / Permission / Router / PublicRouter / MemberRouter / AdminResource / ResourceProvider / Migration / JobHandler). Runtime assembly must go through `ModuleApp`/contributions; modules may expose **side-effect-free static metadata helpers** needed before service construction (`migration_fragments()`, `contributed_*`, resource/menu/route definitions used by codegen, OpenAPI export and tests). Such helpers must not build or mount a host runtime themselves. Member routes use Bearer-only `MemberPrincipal` (ADR-029).
 - Contributions merge through the fixed typed `forge_assembly::ModuleContributions` aggregate. Do not reintroduce `TypeId -> Box<dyn Any>` contribution bags.
 - Typed startup services: host `HostServices` + Axum `State`/`FromRef`. No `forge_kernel::di` / `Inject` / TypeId locator. ModuleApp is lifecycle-only (`register` → `start` → `finish`).
 - Axum owns production HTTP matching. Build a native Axum route tree from route metadata; do not reintroduce linear pattern scanning into the request path.
@@ -27,12 +27,14 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
 - Standards carry invariants and decision criteria only; mutable facts (widths, enum lists, field lists) live in code single sources; incident-only exceptions go to ADRs or regression tests.
 - Complex business modules split by change boundary, not by file size: each sub-domain owns its invariants, ports, adapters, routes, permissions and migration fragment; domain rules stay I/O-free; a port serves one role; multiple backends for one port require shared parameterized contract tests. See [`docs/DOMAIN-STRUCTURE.md`](docs/DOMAIN-STRUCTURE.md).
+- Schema changes are versioned migrations only: SQL under `<owner>/src/migrations/` (`0001_baseline.sql` frozen, later `NNNN_*.sql`), never edit applied versions; the host plan/runner lives in `apps/forge-admin/server/src/database/{schema,runner}.rs`. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) and ADR-033.
+- Business domains live in `crates/modules/forge-module-*` (Module/App); `apps/*` is thin assembly, never domain logic or business tables.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 
 ## Product
 
 - Host package: `forge-admin-server` (bin `forge-admin`); UI at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md)
-- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; Admin profile also enables `member` / `distribution` / `mall` / `cms` / `affiliate` (`base` + `admin` + `commerce` bundles); `case-analysis` stays optional — see `modules.toml`
+- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; sample business module `crm`; Admin profile also enables `member` / `payment` / `distribution` / `mall` / `cms` / `ai` / `settings` (`base` + `admin` + `commerce` bundles); `case-analysis` / `assistant` stay optional — see `modules.toml`
 - AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile flags alone do not compile them in
 
 ## Docs map
@@ -45,6 +47,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | `docs/CONFIGURATION.md` | Env vars, Profile/Bundle precedence, feature matrix |
 | `docs/AI-COLLABORATION.md` | AI session protocol, evidence, docs impact, handoff |
 | `docs/AI-PLATFORM.md` | Assistant, model gateway, KB, MCP, durable runs |
+| `docs/MIGRATIONS.md` | Versioned migrations, expand-contract, migrate modes/CI gates |
 | `docs/TESTING.md` | Focused tests, integration suites, release evidence |
 | `docs/TROUBLESHOOTING.md` | Boot, DB, frontend, AI, HTTP, realtime failures |
 | `docs/USER-GUIDE.md` | Operator-facing product workflows |

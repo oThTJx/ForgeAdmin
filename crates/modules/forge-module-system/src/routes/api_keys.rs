@@ -45,9 +45,7 @@ fn tenant_scope_for(
             }
             TenantScope::from_raw(Some(tenant_id.as_str())).map_err(WebError::BadRequest)
         }
-        forge_auth::TenantBinding::Global => {
-            Err(WebError::Forbidden("tenant_required".into()))
-        }
+        forge_auth::TenantBinding::Global => Err(WebError::Forbidden("tenant_required".into())),
     }
 }
 
@@ -139,7 +137,12 @@ pub(super) async fn issue_key(
         }
     }
     let issued = keys
-        .issue(&actor, scopes, input.expires_at, tenant_scope_for(&user, input.tenant_id.as_deref())?)
+        .issue(
+            &actor,
+            scopes,
+            input.expires_at,
+            tenant_scope_for(&user, input.tenant_id.as_deref())?,
+        )
         .await
         .map_err(WebError::Internal)?;
     let warning = if inherit {
@@ -213,7 +216,7 @@ mod tests {
                 perm_version: 1,
             },
             user,
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }

@@ -94,6 +94,8 @@ pub struct MigrationFragment {
     pub local_version: i64,
     pub name: String,
     pub up_sql: String,
+    /// False for statements that cannot run inside a transaction.
+    pub transactional: bool,
 }
 
 impl MigrationFragment {
@@ -104,11 +106,26 @@ impl MigrationFragment {
             local_version,
             name: name.into(),
             up_sql: up_sql.into(),
+            transactional: true,
+        }
+    }
+
+    /// Non-transactional fragment (`CREATE INDEX CONCURRENTLY`, ...).
+    pub fn non_transactional(
+        local_version: i64,
+        name: impl Into<String>,
+        up_sql: impl Into<String>,
+    ) -> Self {
+        Self {
+            transactional: false,
+            ..Self::new(local_version, name, up_sql)
         }
     }
 
     pub fn into_migration(self) -> forge_data::Migration {
-        forge_data::Migration::new(self.local_version, self.name, self.up_sql)
+        let mut migration = forge_data::Migration::new(self.local_version, self.name, self.up_sql);
+        migration.transactional = self.transactional;
+        migration
     }
 }
 

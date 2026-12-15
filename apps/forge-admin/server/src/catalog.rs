@@ -77,7 +77,7 @@ pub struct CatalogAppRow {
 
 /// One host requirement of a plugin row.
 #[derive(Debug, Clone, Serialize)]
-pub struct CatalogPluginHost {
+pub struct CatalogHostedHost {
     pub id: String,
     pub title: String,
     pub enabled: bool,
@@ -85,12 +85,12 @@ pub struct CatalogPluginHost {
 
 /// One plugin row: never an application, always annotated with its hosts.
 #[derive(Debug, Clone, Serialize)]
-pub struct CatalogPluginRow {
+pub struct CatalogHostedRow {
     pub id: String,
     pub title: String,
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
-    pub hosts: Vec<CatalogPluginHost>,
+    pub hosts: Vec<CatalogHostedHost>,
     pub enabled: bool,
     pub compiled: bool,
     /// False when any host is not enabled (the profile would be rejected).
@@ -101,7 +101,7 @@ pub struct CatalogPluginRow {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct AppCatalogView {
     pub apps: Vec<CatalogAppRow>,
-    pub plugins: Vec<CatalogPluginRow>,
+    pub hosted: Vec<CatalogHostedRow>,
 }
 
 impl AppCatalogView {
@@ -176,15 +176,15 @@ pub fn app_catalog_view(
         })
         .collect();
 
-    let mut plugins: Vec<CatalogPluginRow> = descriptors
+    let mut hosted: Vec<CatalogHostedRow> = descriptors
         .iter()
-        .filter(|row| row.module_kind == ModuleKind::Plugin)
+        .filter(|row| row.module_kind == ModuleKind::Hosted)
         .map(|row| {
             let id = row.id.as_str().to_string();
-            let hosts: Vec<CatalogPluginHost> = row
+            let hosts: Vec<CatalogHostedHost> = row
                 .hosts
                 .iter()
-                .map(|host| CatalogPluginHost {
+                .map(|host| CatalogHostedHost {
                     id: host.as_str().to_string(),
                     title: host_title(host.as_str(), apps, seeds),
                     enabled: enabled_modules.contains(host.as_str()),
@@ -194,7 +194,7 @@ pub fn app_catalog_view(
                 Some((title, title_i18n)) => (title, title_i18n),
                 None => (fallback_title(id.as_str()), BTreeMap::new()),
             };
-            CatalogPluginRow {
+            CatalogHostedRow {
                 enabled: enabled_modules.contains(id.as_str()),
                 compiled: compiled.contains(id.as_str()),
                 all_hosts_enabled: !hosts.is_empty() && hosts.iter().all(|host| host.enabled),
@@ -205,11 +205,11 @@ pub fn app_catalog_view(
             }
         })
         .collect();
-    plugins.sort_by(|a, b| a.id.cmp(&b.id));
+    hosted.sort_by(|a, b| a.id.cmp(&b.id));
 
     AppCatalogView {
         apps: app_rows,
-        plugins,
+        hosted,
     }
 }
 

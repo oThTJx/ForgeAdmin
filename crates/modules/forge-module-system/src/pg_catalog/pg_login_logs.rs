@@ -1,5 +1,5 @@
-use crate::catalog::*;
 use super::*;
+use crate::catalog::*;
 
 impl LoginLogStore for PgCatalog {
     fn append_login_log(&self, log: LoginLogRecord) -> CatalogFuture<'_, ()> {

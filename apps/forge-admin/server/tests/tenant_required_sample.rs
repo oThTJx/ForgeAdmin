@@ -1,11 +1,11 @@
-//! Track B Task 6 — two-tenant host sample under `FORGE_TENANT_MODE=required`.
+//! Track B Task 6 — two-tenant host sample under `FORGE_TENANT_MODE=multi`.
 //! Soft-skips without `FORGE_DATABASE_URL` (same pattern as `seed_startup`).
 
 mod support;
 
 use forge_admin_runtime::{parse_list_query, AdminPrincipal, RecordId};
 use forge_admin_server::config::{parse_tenant_unscoped_allow, TenantMode};
-use forge_admin_server::database::migrations;
+use forge_admin_server::database;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::{with_tenant, AttrMap, TenantContext, TenantId};
@@ -47,7 +47,9 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     };
 
     let db = PgDatabase::connect(&url).await.expect("connect");
-    migrations::run(&db).await.expect("migrations");
+    database::apply(&db, database::all_module_fragments())
+        .await
+        .expect("migrations");
 
     let mut cfg = support::test_config(&url);
     cfg.run_seeds = true;

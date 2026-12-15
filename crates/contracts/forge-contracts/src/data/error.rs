@@ -31,6 +31,9 @@ pub enum DataError {
     #[error("migration checksum mismatch for version {version}")]
     ChecksumMismatch { version: i64 },
 
+    #[error("pending migrations: {count}")]
+    PendingMigrations { count: usize },
+
     #[error("{0}")]
     Message(String),
 }

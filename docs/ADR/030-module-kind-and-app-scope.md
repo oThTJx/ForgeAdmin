@@ -1,24 +1,30 @@
-# ADR-030: Module kind, host-bound plugins, and application access scope
+# ADR-030: Module kind, host-bound modules, and application access scope
 
 Status: Accepted
 Date: 2026-12-14
 
+**Amended 2026-12-15:** the former `Plugin` kind is renamed **`Hosted`**
+(serialized `"hosted"`). Semantics are unchanged: it is a compile-time Module
+that requires an enabled host. It is **not** an installable plugin package and
+must not be confused with the banned `plugins/` packaging worldview.
+
 ## Context
 
-Forge composes one product host from a flat Module table. `Module` is the only
-composition unit, so the system cannot tell a sellable product subject from a
-capability that only makes sense inside one. The result is visible in code:
+**At decision time (pre-W1b/W2)** Forge composed one product host from a flat
+Module table. `Module` was the only composition unit, so the system could not
+tell a sellable product subject from a capability that only made sense inside
+one. The problems then visible in code (since repaired by this ADR's waves):
 
-- `forge-module-mall` compiles against `forge-module-distribution-api` and calls
-  distribution synchronously from payment settlement; a distribution failure is
+- `forge-module-mall` compiled against `forge-module-distribution-api` and called
+  distribution synchronously from payment settlement; a distribution failure was
   reported as a payment failure.
-- `forge-module-distribution` declares no `requires`, so a profile can enable it
-  without mall, while its menu is a top-level sibling of mall.
-- `forge_assembly::ModuleContributions` holds
-  `Vec<Arc<dyn DistributionHook>>`, so the framework aggregate knows a business
-  plugin type.
-- `orders` ships in the Admin product profile and registers a second payment
-  settlement sink, so "order paid" has two owners.
+- `forge-module-distribution` declared no `requires`, so a profile could enable it
+  without mall, while its menu was a top-level sibling of mall.
+- `forge_assembly::ModuleContributions` held
+  `Vec<Arc<dyn DistributionHook>>`, so the framework aggregate knew a business
+  hosted-module type.
+- `orders` shipped in the Admin product profile and registered a second payment
+  settlement sink, so "order paid" had two owners.
 
 Operators also need application-level access: one admin user may be granted one
 or more applications, log in, pick an application when more than one is
@@ -35,7 +41,7 @@ called `role`.
 Add to `ModuleDescriptor`:
 
 ```rust
-pub enum ModuleKind { Platform, App, Plugin, Internal }
+pub enum ModuleKind { Platform, App, Hosted, Internal }
 
 pub module_kind: ModuleKind,
 pub hosts: Vec<ModuleId>,
@@ -45,7 +51,7 @@ pub hosts: Vec<ModuleId>,
   ADR-022. It is not a sixth top-level noun.
 - `module_kind` (not `role`) avoids collision with `ProcessRole`
   (`crates/kernel/forge-kernel/src/runtime/role.rs`).
-- `hosts` is non-empty only for `Plugin`; every other kind leaves it empty.
+- `hosts` is non-empty only for `Hosted`; every other kind leaves it empty.
 - `ModuleDescriptor::new` defaults to `Internal`, so an unannotated module is
   never advertised as a product.
 
@@ -53,9 +59,9 @@ Semantics:
 
 | Kind | Meaning |
 |------|---------|
-| Platform | Infrastructure and cross-cutting capability. Its Admin surfaces belong to the built-in platform application. Never depends on App or Plugin. |
+| Platform | Infrastructure and cross-cutting capability. Its Admin surfaces belong to the built-in platform application. Never depends on App or Hosted. |
 | App | Product subject. Independently enableable with its platform closure. Owns an application root menu, route scope and data. |
-| Plugin | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a plugin-to-plugin chain must terminate at an enabled non-plugin. |
+| Hosted | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a hosted-to-hosted chain must terminate at an enabled non-hosted module. |
 | Internal | Samples, tracers, process-role modules. Never in the application catalog and never grantable as an application; any profile may enable it explicitly (worker/health are process roles, case-analysis is an optional tracer). |
 
 ### 2. Enablement, dependency direction, and contracts
@@ -64,21 +70,21 @@ Rules, with the failure point in parentheses:
 
 | Rule | Statement |
 |------|-----------|
-| R1 | Descriptor: a Plugin has hosts; every other kind has none; a host is not self. (`ModuleDescriptor::validate`) |
-| R2 | Compose: an enabled Plugin needs at least one enabled host. (`PluginHostDisabled`) |
-| R3 | Compose: a Plugin host chain must terminate at an enabled non-Plugin; cycles fail. (`PluginHostChainBroken`) |
-| R4 | App to Plugin is optional only. An App crate must not compile against a Plugin crate or its `-api` crate. (static check; lands in W2) |
-| R5 | Platform must not depend on App or Plugin, in descriptors or Cargo edges. (static check) |
-| R6 | App to Platform and App to App required dependencies are allowed. Platform is never a required dependency target of App or Plugin. (descriptor check) |
+| R1 | Descriptor: a Hosted has hosts; every other kind has none; a host is not self. (`ModuleDescriptor::validate`) |
+| R2 | Compose: an enabled Hosted needs at least one enabled host. (`HostedHostMissing`) |
+| R3 | Compose: a Hosted host chain must terminate at an enabled non-Hosted; cycles fail. (`HostedChainBroken`) |
+| R4 | App to Hosted is optional only. An App crate must not compile against a Hosted crate or its `-api` crate. (enforced by `scripts/check-dep-edges.ps1`) |
+| R5 | Platform must not depend on App or Hosted, in descriptors or Cargo edges. (static check) |
+| R6 | App to Platform and App to App required dependencies are allowed. Platform is never a required dependency target of App or Hosted. (descriptor check) |
 | R7 | Internal modules never appear in the application catalog and cannot be granted as applications; profile enablement is explicit. (catalog, app catalog; not a compose rejection) |
-| R8 | A Plugin menu must sit inside a host application's menu subtree. The merged menu tree is validated before the host serves it. (host assembly) |
+| R8 | A Hosted menu must sit inside a host application's menu subtree. The merged menu tree is validated before the host serves it. (host assembly) |
 
-Plugin activation order uses `optionally_depends_on(host)`: it orders activation
+Hosted activation order uses `optionally_depends_on(host)`: it orders activation
 without auto-enabling the host. Host absence is rejected by R2/R3, not silently
 repaired.
 
 Contracts for host interaction are owned by the application side or a neutral
-contract crate; plugins consume them. Mall provides extension-point seams
+contract crate; hosted modules consume them. Mall provides extension-point seams
 `commerce.order_settled` and `commerce.order_refunded` (replacing the unused
 module-level `commerce` seam) and publishes the corresponding outbox events.
 Distribution requires both seams and consumes the events in its own job.
@@ -95,7 +101,7 @@ accrue per SKU with `sku → product → tenant` resolution, and its Admin surfa
 ### 3. Framework neutrality
 
 `ModuleContributions::distribution_hooks` is deleted. Distribution installs its
-own default commission hook during register. If a third-party plugin later needs
+own default commission hook during register. If a third-party hosted module later needs
 to adjust commission, it registers through distribution's own host-wired
 registry (the payment resolver/sink pattern), never through the framework
 aggregate. No compatibility shim is kept.
@@ -137,7 +143,7 @@ aggregate. No compatibility shim is kept.
   the platform-only `/dashboard` unless the platform application is bound.
 - Menu queries are filtered by the bound application. Admin route contributions
   must carry their owning module; the host derives each route prefix's
-  application scope (App to itself, Plugin to its host App, Platform to the
+  application scope (App to itself, Hosted to its host App, Platform to the
   platform application) and rejects requests whose bound application differs.
 - Permission codes stay global. The application is an outer gate, not a
   replacement for RBAC. Grant changes bump the existing permission version so
@@ -182,7 +188,7 @@ and cache (MT2 cutover). `system` no longer owns params:
 - `forge-module-affiliate` is deleted in W1b. It has no described product and no
   users. Its runtime dependency was `distribution-api` only (
   `forge-module-distribution` was a dev-dependency); removal still clears the
-  plugin chain and the hook slot.
+  Hosted chain and the hook slot.
 - `distribution_hooks` slot is deleted (section 3).
 
 No compatibility shims are kept for any of these.
@@ -208,7 +214,7 @@ No compatibility shims are kept for any of these.
 
 ## Consequences
 
-- Product identity is explicit; compose rejects standalone plugins; the
+- Product identity is explicit; compose rejects standalone Hosted modules; the
   application picker is an authorization feature, not dynamic loading.
 - Mall no longer mentions distribution, and a distribution failure cannot fail a
   paid order.
@@ -223,7 +229,7 @@ No compatibility shims are kept for any of these.
   are unchanged for modules; `system.param.*` is removed with the old params
   surface.
 - STANDARDS wording must distinguish the banned `plugins/` packaging worldview
-  from the `Plugin` module kind. ADR-021 is amended.
+  from the `Hosted` module kind. ADR-021 is amended.
 - A single grant skips the picker; with the switch off each user must hold at
   most one business application grant.
 

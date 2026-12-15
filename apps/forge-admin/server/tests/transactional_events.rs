@@ -14,7 +14,7 @@ mod live {
         AdminUnitOfWork, PermissionPolicy, Record, RecordId, RecordingOutbox,
         TableResourceProvider,
     };
-    use forge_admin_server::database::migrations;
+    use forge_admin_server::database;
     use forge_contracts::capability::TenantScope;
     use forge_data::{Executor, Statement, Transaction, Value};
     use forge_data_postgres::PgDatabase;
@@ -58,7 +58,9 @@ mod live {
             return;
         };
         let db = PgDatabase::connect(&url).await.expect("connect");
-        migrations::run(&db).await.expect("migrate");
+        database::apply(&db, database::all_module_fragments())
+            .await
+            .expect("migrate");
         db.execute(Statement::new(
             "CREATE TABLE IF NOT EXISTS demo_tx_evt (
                 id text PRIMARY KEY,
@@ -126,7 +128,9 @@ mod live {
             return;
         };
         let db = PgDatabase::connect(&url).await.expect("connect");
-        migrations::run(&db).await.expect("migrate");
+        database::apply(&db, database::all_module_fragments())
+            .await
+            .expect("migrate");
 
         let store = PgOutboxStore::new(&db);
         let nanos = std::time::SystemTime::now()

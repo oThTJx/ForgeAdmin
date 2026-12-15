@@ -6,6 +6,7 @@ CREATE TABLE public.messaging_campaign_recipients (
 
 CREATE TABLE public.messaging_campaigns (
     id text NOT NULL,
+    tenant_id text NOT NULL,
     title text NOT NULL,
     body text NOT NULL,
     level text DEFAULT 'info'::text NOT NULL,
@@ -26,11 +27,13 @@ CREATE TABLE public.messaging_campaigns (
     fanout_updated_at bigint,
     sms_template_key text,
     sms_params_json jsonb DEFAULT '{}'::jsonb NOT NULL,
-    recipient_kind text DEFAULT 'operator'::text NOT NULL
+    recipient_kind text DEFAULT 'operator'::text NOT NULL,
+    CONSTRAINT messaging_campaigns_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_deliveries (
     id text NOT NULL,
+    tenant_id text NOT NULL,
     campaign_id text,
     notification_id text,
     user_id text NOT NULL,
@@ -48,7 +51,8 @@ CREATE TABLE public.messaging_deliveries (
     error_class text,
     next_attempt_at bigint,
     lease_until bigint,
-    recipient_kind text DEFAULT 'operator'::text NOT NULL
+    recipient_kind text DEFAULT 'operator'::text NOT NULL,
+    CONSTRAINT messaging_deliveries_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_idempotency (
@@ -79,16 +83,19 @@ CREATE TABLE public.messaging_preferences (
 
 CREATE TABLE public.messaging_suppressions (
     id text NOT NULL,
+    tenant_id text NOT NULL,
     channel text NOT NULL,
     address text NOT NULL,
     reason text,
     created_by text,
     created_at bigint NOT NULL,
-    source text DEFAULT 'admin'::text NOT NULL
+    source text DEFAULT 'admin'::text NOT NULL,
+    CONSTRAINT messaging_suppressions_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_templates (
     id text NOT NULL,
+    tenant_id text NOT NULL,
     template_key text NOT NULL,
     channel text NOT NULL,
     locale text NOT NULL,
@@ -106,7 +113,8 @@ CREATE TABLE public.messaging_templates (
     created_at bigint DEFAULT (EXTRACT(epoch FROM now()))::bigint NOT NULL,
     CONSTRAINT messaging_templates_channel_check CHECK ((channel = ANY (ARRAY['email'::text, 'sms'::text]))),
     CONSTRAINT messaging_templates_intent_check CHECK ((intent = ANY (ARRAY['transactional'::text, 'marketing'::text]))),
-    CONSTRAINT messaging_templates_locale_check CHECK ((locale = ANY (ARRAY['zh'::text, 'en'::text])))
+    CONSTRAINT messaging_templates_locale_check CHECK ((locale = ANY (ARRAY['zh'::text, 'en'::text]))),
+    CONSTRAINT messaging_templates_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 ALTER TABLE ONLY public.messaging_campaign_recipients
@@ -134,11 +142,11 @@ ALTER TABLE ONLY public.messaging_templates
     ADD CONSTRAINT messaging_templates_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.messaging_templates
-    ADD CONSTRAINT messaging_templates_template_key_channel_locale_key UNIQUE (template_key, channel, locale);
+    ADD CONSTRAINT messaging_templates_tenant_key_channel_locale_key UNIQUE (tenant_id, template_key, channel, locale);
 
 CREATE INDEX messaging_campaigns_created_idx ON public.messaging_campaigns USING btree (created_at DESC);
 
-CREATE UNIQUE INDEX messaging_campaigns_idem_idx ON public.messaging_campaigns USING btree (idempotency_key) WHERE (idempotency_key IS NOT NULL);
+CREATE UNIQUE INDEX messaging_campaigns_idem_idx ON public.messaging_campaigns USING btree (tenant_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
 
 CREATE INDEX messaging_campaigns_status_idx ON public.messaging_campaigns USING btree (status, created_at DESC);
 
@@ -154,4 +162,4 @@ CREATE UNIQUE INDEX messaging_deliveries_scope_idx ON public.messaging_deliverie
 
 CREATE INDEX messaging_deliveries_status_idx ON public.messaging_deliveries USING btree (status, updated_at);
 
-CREATE UNIQUE INDEX messaging_suppressions_addr_idx ON public.messaging_suppressions USING btree (channel, address);
+CREATE UNIQUE INDEX messaging_suppressions_addr_idx ON public.messaging_suppressions USING btree (tenant_id, channel, address);

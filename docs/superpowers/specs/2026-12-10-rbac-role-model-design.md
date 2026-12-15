@@ -1,6 +1,11 @@
 # RBAC 角色模型重构设计（菜单/按钮驱动 + 角色数据范围）
 
-- 状态：Draft（待评审）
+> **Superseded as live guidance.** Accepted via
+> [`ADR-028`](../../ADR/028-rbac-role-model.md); D5 tenancy later superseded by
+> [`ADR-031`](../../ADR/031-foundational-multi-tenancy.md). Wherever this draft
+> says `FORGE_TENANT_MODE=required|off`, read `multi|single`.
+
+- 状态：Accepted via ADR-028（草案正文保留作历史）
 - 日期：2026-12-10
 - 关联：ADR-002（授权四维与 Session 失效契约）、ADR-021（Module/Bundle/Profile）、ADR-025（运行时边界）
 - 影响范围：`forge-kernel`、`forge-auth`、`forge-admin-runtime`、`forge-module-system`、业务模块菜单种子、`apps/forge-admin`（server/web）

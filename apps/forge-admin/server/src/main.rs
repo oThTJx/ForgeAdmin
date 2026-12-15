@@ -1,7 +1,8 @@
 //! Forge Admin host binary — config/env failure reporting and process exit.
 
-use forge_admin_server::{app, config, profile};
+use forge_admin_server::{app, catalog, config, database, profile};
 use forge_compose::HostKind;
+use forge_data_postgres::PgDatabase;
 use forge_kernel::runtime::ProcessRole;
 use std::env;
 use std::path::PathBuf;
@@ -68,9 +69,142 @@ fn print_compiled_modules() {
     }
 }
 
+async fn run_migrate(action: &str) -> i32 {
+    let resolved = match profile::load_boot_profile(None, None) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            eprintln!("profile error: {error}");
+            return 2;
+        }
+    };
+    let role = match resolved.kind {
+        HostKind::Admin => ProcessRole::All,
+        HostKind::Minimal => ProcessRole::Api,
+    };
+    let cfg = match resolved.kind {
+        HostKind::Admin => config::AppConfig::from_env_for_role(role),
+        HostKind::Minimal => config::AppConfig::from_env_minimal(role),
+    };
+    let cfg = match cfg {
+        Ok(cfg) => cfg,
+        Err(error) => {
+            eprintln!("config error: {error}");
+            return 2;
+        }
+    };
+    let Some(database_url) = cfg
+        .database_url
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    else {
+        eprintln!("FORGE_DATABASE_URL is required for migrate");
+        return 2;
+    };
+    let db = match PgDatabase::connect(database_url).await {
+        Ok(db) => db,
+        Err(error) => {
+            eprintln!("connect Postgres failed: {error}");
+            return 2;
+        }
+    };
+    let fragments = database::enabled_module_fragments(&resolved);
+    match action {
+        "status" => match database::status(&db, fragments).await {
+            Ok(rows) => {
+                println!(
+                    "{:<40} {:>8} {:>18} {:>12}",
+                    "owner", "applied", "pending", "drift"
+                );
+                for row in rows {
+                    let pending = row
+                        .pending
+                        .iter()
+                        .map(i64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let drift = row
+                        .drift
+                        .iter()
+                        .map(i64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    println!(
+                        "{:<40} {:>8} {:>18} {:>12}",
+                        row.owner_id,
+                        row.applied,
+                        if pending.is_empty() {
+                            "-".into()
+                        } else {
+                            pending
+                        },
+                        if drift.is_empty() { "-".into() } else { drift }
+                    );
+                }
+                0
+            }
+            Err(error) => {
+                eprintln!("migrate status failed: {error}");
+                1
+            }
+        },
+        "verify" => match async {
+            database::verify(&db, fragments).await?;
+            database::rls::verify(&db).await
+        }
+        .await
+        {
+            Ok(()) => {
+                println!("migrations verified: no pending changes or drift");
+                0
+            }
+            Err(error) => {
+                eprintln!("migration verification failed: {error}");
+                1
+            }
+        },
+        "up" => {
+            let owners: Vec<String> = catalog::enabled_module_ids(&resolved).into_iter().collect();
+            let guard = match forge_data_postgres::acquire_global_migrate_lock(&db).await {
+                Ok(guard) => guard,
+                Err(error) => {
+                    eprintln!("acquire migrate lock failed: {error}");
+                    return 1;
+                }
+            };
+            let result = async {
+                database::assert_removal_guard(&db, &owners).await?;
+                database::apply(&db, fragments).await?;
+                database::rls::verify(&db).await
+            }
+            .await;
+            let _ = guard.release().await;
+            match result {
+                Ok(()) => {
+                    println!("migrations applied");
+                    0
+                }
+                Err(error) => {
+                    eprintln!("migrate up failed: {error}");
+                    1
+                }
+            }
+        }
+        other => {
+            eprintln!("usage: forge-admin migrate <status|up|verify> (got `{other}`)");
+            2
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("migrate") {
+        let action = args.get(2).map(String::as_str).unwrap_or("status");
+        let code = run_migrate(action).await;
+        process::exit(code);
+    }
+
     let flags = parse_boot_flags(&args).unwrap_or_else(|e| {
         eprintln!("cli error: {e}");
         process::exit(2);

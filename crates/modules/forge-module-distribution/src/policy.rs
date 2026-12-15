@@ -104,9 +104,7 @@ pub fn self_rate(rule: &DistributionRule, level: Option<&DistributionLevel>) -> 
 /// Region agent rate: the assignment override first, then the tenant default.
 pub fn region_rate(rule: &DistributionRule, agent: &RegionAgent) -> (CommissionMode, i64) {
     match (agent.mode, agent.bps, agent.cents) {
-        (Some(CommissionMode::Percent), Some(bps), _) => {
-            (CommissionMode::Percent, i64::from(bps))
-        }
+        (Some(CommissionMode::Percent), Some(bps), _) => (CommissionMode::Percent, i64::from(bps)),
         (Some(CommissionMode::Fixed), _, Some(cents)) => (CommissionMode::Fixed, cents),
         _ => match rule.commission_mode {
             CommissionMode::Percent => (CommissionMode::Percent, i64::from(rule.region_bps)),

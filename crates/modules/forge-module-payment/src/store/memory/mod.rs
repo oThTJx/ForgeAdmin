@@ -13,11 +13,13 @@ use forge_module_payment_api::{
 use std::collections::BTreeMap;
 use tokio::sync::Mutex;
 
-use super::{PaymentAttempts, PaymentBindings, PaymentNotifications, PaymentRefunds, PaymentReporting};
 use super::refund_reserves_capacity;
+use super::{
+    PaymentAttempts, PaymentBindings, PaymentNotifications, PaymentRefunds, PaymentReporting,
+};
 
-mod bindings;
 mod attempts;
+mod bindings;
 mod notifications;
 mod refunds;
 mod reporting;

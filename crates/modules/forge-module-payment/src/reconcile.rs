@@ -376,9 +376,7 @@ fn settlement_event(
     trade_state: &str,
 ) -> EventEnvelope {
     EventEnvelope::new(
-        TenantScope::Tenant(
-            TenantId::new(attempt.tenant_id.clone()).expect("validated tenant id"),
-        ),
+        TenantScope::Tenant(TenantId::new(attempt.tenant_id.clone()).expect("validated tenant id")),
         "payment.settled",
         json!({
             "tenant_id": &attempt.tenant_id,

@@ -237,15 +237,27 @@ function Get-ModulesTomlCrates {
 
 function Get-ExportedModuleCatalog {
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("forge-module-catalog-{0}.json" -f [guid]::NewGuid().ToString("n"))
+    $errLog = "$tmp.err"
     try {
-        # cargo may write warnings to stderr; do not let them become terminating errors.
+        # cargo may write linker/warnings to stderr. Do NOT redirect stderr to $null on
+        # Windows PowerShell — that can turn a successful run into exit 101 and empty
+        # the R4/R5 target set. Capture stderr to a sidecar log instead.
+        # Cap parallelism: --all-features compiling every module concurrently OOMs
+        # on typical Windows agents (mmap rmeta / STATUS_STACK_BUFFER_OVERRUN).
+        if (-not $env:CARGO_BUILD_JOBS) {
+            $env:CARGO_BUILD_JOBS = "2"
+        }
         $prev = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        & cargo run -q -p forge-admin-server --bin export-module-catalog --all-features -- $tmp 1>$null 2>$null
+        & cargo run -q -p forge-admin-server --bin export-module-catalog --all-features -- $tmp 1>$null 2>$errLog
         $code = $LASTEXITCODE
         $ErrorActionPreference = $prev
         if ($code -ne 0) {
-            throw "export-module-catalog failed with exit code $code"
+            $tail = ""
+            if (Test-Path -LiteralPath $errLog) {
+                $tail = (Get-Content -LiteralPath $errLog -ErrorAction SilentlyContinue | Select-Object -Last 20) -join "`n"
+            }
+            throw "export-module-catalog failed with exit code $code`n$tail"
         }
         if (-not (Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -eq 0) {
             throw "export-module-catalog wrote no output at $tmp"
@@ -253,6 +265,7 @@ function Get-ExportedModuleCatalog {
         return (Get-Content -Raw -LiteralPath $tmp | ConvertFrom-Json)
     } finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $errLog -ErrorAction SilentlyContinue
     }
 }
 
@@ -266,7 +279,8 @@ function Get-PlatformKindEdgeViolations {
     $catalog = Get-ExportedModuleCatalog
 
     $kindByCrate = @{}
-    $appPluginTargets = New-Object System.Collections.Generic.HashSet[string]
+    $appOrHostedTargets = New-Object System.Collections.Generic.HashSet[string]
+    $hostedInCatalog = 0
     foreach ($row in $catalog) {
         $id = [string]$row.id
         $kind = [string]$row.module_kind
@@ -274,36 +288,45 @@ function Get-PlatformKindEdgeViolations {
         $crate = $toml[$id].Crate
         $api = $toml[$id].Api
         $kindByCrate[$crate] = $kind
-        if ($kind -eq 'app' -or $kind -eq 'plugin') {
-            [void]$appPluginTargets.Add($crate)
-            if ($api) { [void]$appPluginTargets.Add($api) }
+        if ($kind -eq 'hosted') { $hostedInCatalog++ }
+        if ($kind -eq 'app' -or $kind -eq 'hosted') {
+            [void]$appOrHostedTargets.Add($crate)
+            if ($api) { [void]$appOrHostedTargets.Add($api) }
         }
+    }
+    # Fail closed: a vocabulary rename must not empty the R5 target set again.
+    if ($hostedInCatalog -eq 0) {
+        throw "export-module-catalog has zero module_kind=hosted rows; R5 target set would be silent"
+    }
+    if ($appOrHostedTargets.Count -eq 0) {
+        throw "R5 app|hosted target set is empty despite catalog rows; check kind string match"
     }
 
     foreach ($pkg in $kindByCrate.Keys) {
         if ($kindByCrate[$pkg] -ne 'platform') { continue }
         if (-not $AllDeps.ContainsKey($pkg)) { continue }
         foreach ($dep in @($AllDeps[$pkg])) {
-            if ($appPluginTargets.Contains($dep)) {
-                $violations.Add("ILLEGAL_EDGE:platform->app|plugin: $pkg -> $dep") | Out-Null
+            if ($appOrHostedTargets.Contains($dep)) {
+                $violations.Add("ILLEGAL_EDGE:platform->app|hosted: $pkg -> $dep") | Out-Null
             }
         }
     }
     return $violations
 }
 
-function Get-AppPluginKindEdgeViolations {
+function Get-AppHostedKindEdgeViolations {
     param(
         [Parameter(Mandatory = $true)]$AllDeps
     )
 
-    # ADR-030 R4: App crates must not compile against Plugin crates or Plugin -api crates.
+    # ADR-030 R4: App crates must not compile against Hosted crates or Hosted -api crates.
     $violations = New-Object System.Collections.Generic.List[string]
     $toml = Get-ModulesTomlCrates
     $catalog = Get-ExportedModuleCatalog
 
     $kindByCrate = @{}
-    $pluginTargets = New-Object System.Collections.Generic.HashSet[string]
+    $hostedTargets = New-Object System.Collections.Generic.HashSet[string]
+    $hostedInCatalog = 0
     foreach ($row in $catalog) {
         $id = [string]$row.id
         $kind = [string]$row.module_kind
@@ -311,18 +334,26 @@ function Get-AppPluginKindEdgeViolations {
         $crate = $toml[$id].Crate
         $api = $toml[$id].Api
         $kindByCrate[$crate] = $kind
-        if ($kind -eq 'plugin') {
-            [void]$pluginTargets.Add($crate)
-            if ($api) { [void]$pluginTargets.Add($api) }
+        if ($kind -eq 'hosted') {
+            $hostedInCatalog++
+            [void]$hostedTargets.Add($crate)
+            if ($api) { [void]$hostedTargets.Add($api) }
         }
+    }
+    # Fail closed on rename/drift: empty hosted set would make R4 always green.
+    if ($hostedInCatalog -eq 0) {
+        throw "export-module-catalog has zero module_kind=hosted rows; R4 would be a no-op"
+    }
+    if ($hostedTargets.Count -eq 0) {
+        throw "R4 hosted target set is empty despite hosted catalog rows; check kind string match"
     }
 
     foreach ($pkg in $kindByCrate.Keys) {
         if ($kindByCrate[$pkg] -ne 'app') { continue }
         if (-not $AllDeps.ContainsKey($pkg)) { continue }
         foreach ($dep in @($AllDeps[$pkg])) {
-            if ($pluginTargets.Contains($dep)) {
-                $violations.Add("ILLEGAL_EDGE:app->plugin: $pkg -> $dep") | Out-Null
+            if ($hostedTargets.Contains($dep)) {
+                $violations.Add("ILLEGAL_EDGE:app->hosted: $pkg -> $dep") | Out-Null
             }
         }
     }
@@ -350,7 +381,7 @@ function Get-RepoPackageGraph {
                 } |
                 ForEach-Object { $_.name }
         )
-        # ADR-030 R5: Platform must not depend on App/Plugin in any dependency section
+        # ADR-030 R5: Platform must not depend on App/Hosted in any dependency section
         # (includes optional + dev; excludes build-only tools).
         $depsAll = @(
             $p.dependencies |
@@ -454,7 +485,7 @@ if (-not $FixturesOnly) {
     foreach ($v in @(Get-PlatformKindEdgeViolations -AllDeps $graph.AllDeps)) {
         $violations.Add($v) | Out-Null
     }
-    foreach ($v in @(Get-AppPluginKindEdgeViolations -AllDeps $graph.AllDeps)) {
+    foreach ($v in @(Get-AppHostedKindEdgeViolations -AllDeps $graph.AllDeps)) {
         $violations.Add($v) | Out-Null
     }
 

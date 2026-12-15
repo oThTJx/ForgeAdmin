@@ -35,6 +35,28 @@ impl TenantMode {
     }
 }
 
+/// How a process treats pending schema migrations (`FORGE_MIGRATION_MODE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MigrationMode {
+    /// Apply pending migrations at startup, then verify (development default).
+    #[default]
+    Boot,
+    /// Never write schema; refuse to start on pending migrations or drift.
+    Verify,
+    /// Skip migration checks (tests / external tooling).
+    Off,
+}
+
+impl MigrationMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Boot => "boot",
+            Self::Verify => "verify",
+            Self::Off => "off",
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum EnvMode {
     Admin,
@@ -121,6 +143,8 @@ pub struct AppConfig {
     pub webauthn_origin: Option<String>,
     /// Tenant row filter mode (`FORGE_TENANT_MODE`).
     pub tenant_mode: TenantMode,
+    /// Schema migration policy (`FORGE_MIGRATION_MODE`).
+    pub migration_mode: MigrationMode,
     /// Resource ids / id-prefixes allowed without `tenant_id`
     /// (`FORGE_TENANT_UNSCOPED_ALLOW`, comma-separated). Merged with
     /// [`default_tenant_unscoped_allow`].
@@ -347,6 +371,8 @@ impl AppConfig {
                 .transpose()?,
         };
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
+        let migration_mode =
+            parse_migration_mode(std::env::var("FORGE_MIGRATION_MODE").ok().as_deref())?;
         let tenant_unscoped_allow = parse_tenant_unscoped_allow(
             std::env::var("FORGE_TENANT_UNSCOPED_ALLOW").ok().as_deref(),
         );
@@ -419,6 +445,7 @@ impl AppConfig {
             webauthn_rp_id,
             webauthn_origin,
             tenant_mode,
+            migration_mode,
             tenant_unscoped_allow,
             mall_single_merchant,
             mall_default_merchant,
@@ -474,6 +501,7 @@ impl AppConfig {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Single,
+            migration_mode: MigrationMode::Boot,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,
             mall_default_merchant: "default".into(),
@@ -720,6 +748,19 @@ fn optional_env_secret(name: &str) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+
+/// Parse `FORGE_MIGRATION_MODE` (`boot` default, `verify`, `off`).
+pub fn parse_migration_mode(raw: Option<&str>) -> Result<MigrationMode, String> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(MigrationMode::Boot),
+        Some("boot") => Ok(MigrationMode::Boot),
+        Some("verify") => Ok(MigrationMode::Verify),
+        Some("off") => Ok(MigrationMode::Off),
+        Some(other) => Err(format!(
+            "FORGE_MIGRATION_MODE must be boot|verify|off, got `{other}`"
+        )),
+    }
 }
 
 /// Parse `FORGE_TENANT_MODE` (`single` default, or `multi`).
@@ -1020,6 +1061,7 @@ mod tests {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Single,
+            migration_mode: MigrationMode::Boot,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,
             mall_default_merchant: "default".into(),

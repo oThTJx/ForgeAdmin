@@ -1,5 +1,8 @@
 # Spec: WebAuthn login MFA + tenant product sample
 
+> **Tenancy naming:** wherever this draft says `FORGE_TENANT_MODE=required|off`,
+> read `multi|single` ([ADR-031](../../ADR/031-foundational-multi-tenancy.md)).
+
 **Status:** Accepted design (2026-12-07; post-review fixes)  
 **Track:** B — Security & authz  
 **Owner:** Auth + Admin host  
@@ -11,7 +14,9 @@
 ## 1. Objective
 
 1. **WebAuthn** becomes a real Admin **login MFA factor** (scoped Stable), not enroll-only Beta theater.
-2. **Tenant mode** gains a **copyable host sample**: `FORGE_TENANT_MODE=required` with two tenants, proven by host IT on orders.
+2. **Tenant mode** gains a **copyable host sample**: `FORGE_TENANT_MODE=multi`
+   (historically named `required` in this draft) with two tenants, proven by
+   host IT.
 
 ## 2. Amendment (completeness Q4)
 
@@ -55,10 +60,12 @@ Completeness design/master files must gain a top **Superseded-by** pointer to th
 - Login MFA: TOTP/recovery only (`routes/auth.rs`, `LoginMfaDeps` without WebAuthn).
 - UI: `login.tsx` `mfaMode: "totp" | "recovery"` only; Profile enroll/revoke.
 
-**Tenant shipped**
+**Tenant shipped (historical naming)**
 
-- `FORGE_TENANT_MODE=off|required` + allowlist; `enforce_tenant("tenant_id")` preflight; seed admin `tenant=default`; orders `tenant_id` + module tests.
-- Missing: second-tenant seed user; host IT proving cross-tenant isolation under `required`.
+- Then: `FORGE_TENANT_MODE=off|required` + allowlist. Now: `single|multi` (ADR-031);
+  `enforce_tenant("tenant_id")` preflight; seed admin `tenant=default`.
+- Host IT for two-tenant isolation lives under `FORGE_TENANT_MODE=multi`
+  (`apps/forge-admin/server/tests/tenant_required_sample.rs`).
 
 ## 6. Target behavior
 
@@ -131,7 +138,7 @@ Omit absent factors.
 ### 6.4 Tenant sample
 
 - Seed (behind existing sample/seed flags as appropriate): user `tenant_b_admin` with attr `tenant=tenant-b`; orders rows for `default` and `tenant-b`.
-- Host IT: boot with `FORGE_TENANT_MODE=required`; as tenant A list orders → only A rows; get B id → empty/404; missing tenant attr → fail-closed scope.
+- Host IT: boot with `FORGE_TENANT_MODE=multi` (was `required` in this draft); as tenant A list orders → only A rows; get B id → empty/404; missing tenant attr → fail-closed scope.
 - Docs: `MULTI-TENANCY.md` gains “Host sample” section pointing at seed + IT.
 
 ### 6.5 Stability & claims

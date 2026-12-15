@@ -779,7 +779,7 @@ fn default_operator_tenant() -> String {
 
 /// Resolve campaign audiences without depending on system impl.
 ///
-/// `tenant` is the actor's session tenant when `FORGE_TENANT_MODE=required`.
+/// `tenant` is the actor's session tenant when `FORGE_TENANT_MODE=multi`.
 /// Resolvers must confine `Audience::All` / Roles / Depts to that tenant and
 /// must not expand cross-tenant `Audience::Users` ids. Pass `None` for
 /// deployment-wide resolution (`off` mode or platform-wide jobs).

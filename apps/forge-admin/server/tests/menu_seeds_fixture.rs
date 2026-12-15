@@ -2,7 +2,7 @@
 
 use forge_admin_server::catalog;
 use forge_admin_server::wiring::menu_app_validate::{
-    validate_app_menu_roots, validate_plugin_menu_mounts,
+    validate_app_menu_roots, validate_hosted_menu_mounts,
 };
 use forge_admin_server::wiring::menu_seeds_fixture::active_menu_seed_fixture;
 use std::collections::BTreeSet;
@@ -66,5 +66,5 @@ fn host_menu_seeds_use_app_roots_and_r8() {
         assert_eq!(dist.parent_id.as_deref(), Some("forge.app.mall"));
     }
     validate_app_menu_roots(&seeds).expect("app roots");
-    validate_plugin_menu_mounts(&seeds, catalog::describe).expect("R8 mounts");
+    validate_hosted_menu_mounts(&seeds, catalog::describe).expect("R8 mounts");
 }

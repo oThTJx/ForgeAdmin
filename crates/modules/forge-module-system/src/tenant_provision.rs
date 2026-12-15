@@ -106,9 +106,7 @@ pub async fn provision_new_tenant(
     // A tenant created before any blueprint existed still receives the defaults.
     ensure_role_templates(catalog).await?;
     let tenant_id = tenant.id.clone();
-    let provisioned = catalog
-        .provision_tenant(tenant, bootstrap_user)
-        .await?;
+    let provisioned = catalog.provision_tenant(tenant, bootstrap_user).await?;
     // Root department is created inside the transaction; make sure it exists for
     // backends that only clone roles.
     ensure_tenant_root_dept(catalog, &tenant_id).await?;
@@ -220,7 +218,9 @@ mod tests {
     #[tokio::test]
     async fn blueprint_edit_does_not_rewrite_existing_tenant_roles() {
         let catalog = MemoryCatalog::new();
-        provision_new_tenant(&catalog, tenant("t1"), None).await.unwrap();
+        provision_new_tenant(&catalog, tenant("t1"), None)
+            .await
+            .unwrap();
         let mut template = catalog
             .get_role_template(TEMPLATE_ADMIN_ID.into())
             .await
@@ -239,8 +239,12 @@ mod tests {
     #[tokio::test]
     async fn tenant_roles_are_isolated_from_each_other() {
         let catalog = MemoryCatalog::new();
-        provision_new_tenant(&catalog, tenant("t1"), None).await.unwrap();
-        provision_new_tenant(&catalog, tenant("t2"), None).await.unwrap();
+        provision_new_tenant(&catalog, tenant("t1"), None)
+            .await
+            .unwrap();
+        provision_new_tenant(&catalog, tenant("t2"), None)
+            .await
+            .unwrap();
         assert_eq!(catalog.list_roles("t1".into()).await.unwrap().len(), 2);
         assert_eq!(catalog.list_roles("t2".into()).await.unwrap().len(), 2);
         assert!(catalog

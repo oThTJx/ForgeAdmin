@@ -176,7 +176,11 @@ impl MembershipStore for super::MemoryCatalog {
         Box::pin(async move {
             let guard = self.inner.lock().expect("poison");
             let mut out: Vec<_> = guard.memberships.values().cloned().collect();
-            out.sort_by(|a, b| a.user_id.cmp(&b.user_id).then_with(|| a.tenant_id.cmp(&b.tenant_id)));
+            out.sort_by(|a, b| {
+                a.user_id
+                    .cmp(&b.user_id)
+                    .then_with(|| a.tenant_id.cmp(&b.tenant_id))
+            });
             Ok(out)
         })
     }
@@ -261,7 +265,11 @@ impl MembershipStore for MemoryMembershipStore {
         Box::pin(async move {
             let guard = self.inner.lock().expect("poison");
             let mut out: Vec<_> = guard.values().cloned().collect();
-            out.sort_by(|a, b| a.user_id.cmp(&b.user_id).then_with(|| a.tenant_id.cmp(&b.tenant_id)));
+            out.sort_by(|a, b| {
+                a.user_id
+                    .cmp(&b.user_id)
+                    .then_with(|| a.tenant_id.cmp(&b.tenant_id))
+            });
             Ok(out)
         })
     }

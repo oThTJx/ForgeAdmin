@@ -121,27 +121,24 @@ fn authority_for(
     profile_id: &str,
     audience: Audience,
     allowed_tools: &[String],
+    tenant_scoped: bool,
 ) -> Result<AssistantAuthority, WebError> {
+    let mode = if tenant_scoped {
+        forge_contracts::capability::TenantMode::Multi
+    } else {
+        forge_contracts::capability::TenantMode::Single
+    };
     let tenant = if has_permission(user, "*") {
         match forge_kernel::core::identity_tenant_context(&user.identity) {
             Some(raw) => TenantScope::Tenant(
                 forge_kernel::core::TenantId::new(raw)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
             ),
-            // Until Task 3 Global binding: platform without context stays on default.
-            None => read_tenant_scope_from_identity(
-                &user.identity,
-                forge_contracts::capability::TenantMode::Single,
-            )
-            .map_err(WebError::BadRequest)?,
+            // Platform operator with no selected tenant: Global in multi, default in single.
+            None if tenant_scoped => TenantScope::Global,
+            None => TenantScope::default_tenant(),
         }
     } else {
-        // Interim until host injects TenantMode: honor claim when present, else stamp default.
-        let mode = if forge_kernel::core::identity_tenant(&user.identity).is_some() {
-            forge_contracts::capability::TenantMode::Multi
-        } else {
-            forge_contracts::capability::TenantMode::Single
-        };
         read_tenant_scope_from_identity(&user.identity, mode).map_err(WebError::BadRequest)?
     };
     Ok(AssistantAuthority {
@@ -189,6 +186,7 @@ pub async fn start_turn(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let turns = Arc::clone(&state.operator.turns);
     let accept: TurnAccept = turns
@@ -231,6 +229,7 @@ pub async fn regenerate_conversation(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let turns = Arc::clone(&state.operator.turns);
     let accept: TurnAccept = turns
@@ -271,6 +270,7 @@ pub async fn list_conversations(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let before = params
@@ -321,6 +321,7 @@ pub async fn rename_conversation(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     state
@@ -353,6 +354,7 @@ pub async fn delete_conversation(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     state
@@ -397,6 +399,7 @@ pub async fn submit_feedback(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let (_version, run_state) = state
@@ -449,6 +452,7 @@ pub async fn get_feedback(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let feedback = state
@@ -484,6 +488,7 @@ pub async fn get_run_summary(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let (_version, run_state) = state
@@ -536,6 +541,7 @@ pub async fn get_conversation(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let thread = state
@@ -645,6 +651,7 @@ pub async fn list_events(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let scope = auth.tenant.scope_key();
     let actor = auth.actor_user_id.clone();
@@ -772,6 +779,7 @@ pub async fn submit_approval(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let decision = match body.decision.as_str() {
         "approve" | "approved" => ApprovalDecision::Approved,
@@ -807,6 +815,7 @@ pub async fn cancel_run(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     state
         .operator
@@ -832,6 +841,7 @@ pub async fn reconcile_run(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     let key = parse_tool_call_key(&body.tool_call_key)?;
     state
@@ -857,6 +867,7 @@ pub async fn abandon_run(
         &state.operator.profile.id,
         state.operator.profile.audience,
         &state.operator.profile.tools,
+        slot.tenant_scoped(),
     )?;
     state
         .operator

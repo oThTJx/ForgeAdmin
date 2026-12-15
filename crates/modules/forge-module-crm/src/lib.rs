@@ -3,10 +3,10 @@
 //! Host feature: `crm` (default on).
 
 use forge_admin_runtime::{
-    belongs_to_labeled, button_seed, has_many_writable, i18n_map, mount_resource_crud,
+    belongs_to_labeled, button_seed, has_many_writable, i18n_map,
     AdminActionSpec, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType,
     MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
-    PermissionPolicy, ResourceDataProvider, ResourceProviderContribution, SharedAdmin,
+    ResourceDataProvider, ResourceProviderContribution,
     TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.crm";
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 fn crm_views(list: &[&str], form: &[&str]) -> ResourceViews {
     ResourceViews {
@@ -66,7 +66,7 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("update").permission(format!("{id}.update")))
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
         .field(AdminFieldSpec::text("id").required().read_only())
-        // Nullable when tenant mode is off; stamped from principal when required.
+        // Always present under ADR-031; stamped `default` in single, actor tenant in multi.
         .field(AdminFieldSpec::text("tenant_id").read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
     // `optimistic_lock("version")` already inserts the int version field.
@@ -96,7 +96,7 @@ fn provider(
 }
 
 /// Build Postgres-backed providers for all CRM resources.
-pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
+fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
     CrmProviders {
         customers: provider(
             db.clone(),
@@ -208,7 +208,7 @@ impl CrmModule {
 /// Idempotent demo rows (run after host migrations).
 ///
 /// Includes a two-tenant host sample (`default` + `tenant-b`) for
-/// `FORGE_TENANT_MODE=required` isolation evidence.
+/// `FORGE_TENANT_MODE=multi` isolation evidence.
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     let stmts = [
         "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status, tenant_id)
@@ -501,27 +501,6 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         owner,
     ));
     menus
-}
-
-/// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
-pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
-    mount_resource_crud::<PermissionPolicy>("/admin/customers", "customers")
-        .merge(mount_resource_crud::<PermissionPolicy>(
-            "/admin/contacts",
-            "contacts",
-        ))
-        .merge(mount_resource_crud::<PermissionPolicy>(
-            "/admin/opportunities",
-            "opportunities",
-        ))
-        .merge(mount_resource_crud::<PermissionPolicy>(
-            "/admin/activities",
-            "activities",
-        ))
-        .merge(mount_resource_crud::<PermissionPolicy>(
-            "/admin/products",
-            "products",
-        ))
 }
 
 pub fn resource_definitions() -> Vec<AdminResourceSpec> {

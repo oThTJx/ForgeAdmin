@@ -1,5 +1,9 @@
 ﻿# Docs / DX Hardening Implementation Plan
 
+> **Tenancy naming (post ADR-031):** claim-ban reasons that said “attribute
+> tenant mode is optional” / `FORGE_TENANT_MODE=required` are obsolete; live
+> gate text is in `scripts/check-docs-claims.mjs` (`single|multi`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship a single Module-author reading path, scrub live Plan 4A/3B jargon, harden docs-claims (without WebAuthn status flips), and fix FRONTENDS Postgres path docs.
@@ -225,7 +229,8 @@ Add:
 ```js
   {
     re: /full\s+SaaS\s+multi-?tenancy\s+is\s+(complete|production[- ]ready|default)/i,
-    reason: "Attribute tenant mode is optional; full SaaS tenancy is not the default product path",
+    reason:
+      "Tenant is a mandatory dimension (single|multi); do not claim full SaaS multi-tenancy is the default product path",
   },
   {
     re: /zero[- ]config\s+production\s+deployment/i,

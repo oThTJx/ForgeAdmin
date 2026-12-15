@@ -9,47 +9,47 @@ fn default_kind_is_internal() {
 }
 
 #[test]
-fn valid_plugin_with_host() {
+fn valid_hosted_with_host() {
     let d = ModuleDescriptor::new("forge.module.distribution")
-        .module_kind(ModuleKind::Plugin)
+        .module_kind(ModuleKind::Hosted)
         .hosted_by(["forge.module.mall"]);
-    d.validate().expect("plugin with host");
+    d.validate().expect("hosted with host");
     assert_eq!(d.hosts.len(), 1);
 }
 
 #[test]
-fn plugin_without_host_fails() {
+fn hosted_without_host_fails() {
     let err = ModuleDescriptor::new("forge.module.distribution")
-        .module_kind(ModuleKind::Plugin)
+        .module_kind(ModuleKind::Hosted)
         .validate()
-        .expect_err("plugin needs hosts");
-    assert!(matches!(err, ModuleError::PluginMissingHosts { .. }));
+        .expect_err("hosted needs hosts");
+    assert!(matches!(err, ModuleError::HostedMissingHosts { .. }));
 }
 
 #[test]
-fn non_plugin_with_host_fails() {
+fn non_hosted_with_host_fails() {
     let err = ModuleDescriptor::new("forge.module.mall")
         .module_kind(ModuleKind::App)
         .hosted_by(["forge.module.cms"])
         .validate()
         .expect_err("app must not declare hosts");
-    assert!(matches!(err, ModuleError::HostsOnNonPlugin { .. }));
+    assert!(matches!(err, ModuleError::HostsOnNonHosted { .. }));
 }
 
 #[test]
-fn plugin_self_host_fails() {
+fn hosted_self_host_fails() {
     let err = ModuleDescriptor::new("forge.module.distribution")
-        .module_kind(ModuleKind::Plugin)
+        .module_kind(ModuleKind::Hosted)
         .hosted_by(["forge.module.distribution"])
         .validate()
         .expect_err("self-host forbidden");
-    assert!(matches!(err, ModuleError::PluginSelfHost { .. }));
+    assert!(matches!(err, ModuleError::HostedSelfHost { .. }));
 }
 
 #[test]
 fn module_kind_display() {
     assert_eq!(ModuleKind::Platform.to_string(), "platform");
     assert_eq!(ModuleKind::App.to_string(), "app");
-    assert_eq!(ModuleKind::Plugin.to_string(), "plugin");
+    assert_eq!(ModuleKind::Hosted.to_string(), "hosted");
     assert_eq!(ModuleKind::Internal.to_string(), "internal");
 }

@@ -52,10 +52,7 @@ pub struct AppGrantRecord {
 ///
 /// `deployment` ⇔ `tenant_id IS NULL`; `tenant` requires a non-empty id. An
 /// empty string is never a global marker.
-pub fn validate_grant_shape(
-    scope: AppGrantScope,
-    tenant_id: Option<&str>,
-) -> Result<(), String> {
+pub fn validate_grant_shape(scope: AppGrantScope, tenant_id: Option<&str>) -> Result<(), String> {
     match (scope, tenant_id) {
         (AppGrantScope::Deployment, None) => Ok(()),
         (AppGrantScope::Deployment, Some(_)) => {
@@ -108,7 +105,10 @@ pub trait AppGrantStore: Send + Sync {
     fn delete_app_grants_for_tenant(&self, tenant_id: String) -> CatalogFuture<'_, u64>;
 
     /// Tenant-scoped rows only (platform operators auditing a tenant).
-    fn list_app_grants_for_tenant(&self, tenant_id: String) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
+    fn list_app_grants_for_tenant(
+        &self,
+        tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
 }
 
 /// Granted application keys for `user_id` in `tenant_id`:
@@ -224,7 +224,11 @@ impl AppGrantStore for super::MemoryCatalog {
                 })
                 .cloned()
                 .collect();
-            out.sort_by(|a, b| a.app_key.cmp(&b.app_key).then_with(|| a.user_id.cmp(&b.user_id)));
+            out.sort_by(|a, b| {
+                a.app_key
+                    .cmp(&b.app_key)
+                    .then_with(|| a.user_id.cmp(&b.user_id))
+            });
             Ok(out)
         })
     }

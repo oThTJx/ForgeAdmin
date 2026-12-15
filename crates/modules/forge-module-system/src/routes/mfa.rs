@@ -272,7 +272,9 @@ pub(super) async fn issue_pending_for_login(
     Ok(ticket)
 }
 
-fn binding_from_pending(ticket: &crate::enterprise_auth::MfaPendingTicket) -> forge_auth::TenantBinding {
+fn binding_from_pending(
+    ticket: &crate::enterprise_auth::MfaPendingTicket,
+) -> forge_auth::TenantBinding {
     match ticket.binding_kind.as_deref() {
         Some("global") => forge_auth::TenantBinding::Global,
         Some("tenant") => ticket
@@ -653,8 +655,9 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            
-                is_platform_admin: false,},
+
+                is_platform_admin: false,
+            },
             session_id: "s1".into(),
             identity: Identity {
                 user_id: Some("u1".into()),
@@ -662,7 +665,7 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         };
@@ -698,8 +701,9 @@ mod webauthn_assert_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            
-                is_platform_admin: false,})
+
+                is_platform_admin: false,
+            })
             .await
             .expect("user");
         let users: SharedUsers = users_dir;
@@ -723,10 +727,10 @@ mod webauthn_assert_tests {
         .expect("save grant");
         let app_catalog: crate::app_catalog::SharedAppCatalog = Arc::new(
             crate::app_catalog::AppCatalog::build(
-                &[forge_kernel::module::ModuleDescriptor::new(
-                    crate::MODULE_ID,
-                )
-                .module_kind(forge_kernel::module::ModuleKind::Platform)],
+                &[
+                    forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
+                        .module_kind(forge_kernel::module::ModuleKind::Platform),
+                ],
                 &[forge_admin_runtime::MenuSeed {
                     id: crate::app_catalog::PLATFORM_APP_KEY.into(),
                     parent_id: None,

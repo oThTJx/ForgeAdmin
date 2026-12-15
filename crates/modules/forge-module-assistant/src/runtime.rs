@@ -68,6 +68,8 @@ struct SlotInner {
     has_customer: bool,
     has_knowledge: bool,
     customer_signer: Option<Arc<CustomerSessionSigner>>,
+    /// Host `FORGE_TENANT_MODE=multi` closed at assemble time.
+    tenant_scoped: bool,
     state: OnceLock<AssistantRuntimeState>,
 }
 
@@ -82,6 +84,7 @@ impl AssistantRuntimeSlot {
     pub fn new(
         assistant: Option<toml::Value>,
         customer_signer: Option<Arc<CustomerSessionSigner>>,
+        tenant_scoped: bool,
     ) -> Result<Self, AssistantStartupError> {
         let profiles = load_profiles_from_value(assistant.as_ref())?;
         if profiles.is_empty() {
@@ -98,6 +101,7 @@ impl AssistantRuntimeSlot {
                 has_customer,
                 has_knowledge,
                 customer_signer,
+                tenant_scoped,
                 state: OnceLock::new(),
             }),
         })
@@ -107,6 +111,7 @@ impl AssistantRuntimeSlot {
     pub fn from_ready(
         state: AssistantRuntimeState,
         customer_signer: Option<Arc<CustomerSessionSigner>>,
+        tenant_scoped: bool,
     ) -> Self {
         let has_customer = state.customer.is_some();
         let has_knowledge = state.kb.is_some();
@@ -126,6 +131,7 @@ impl AssistantRuntimeSlot {
                 has_customer,
                 has_knowledge,
                 customer_signer,
+                tenant_scoped,
                 state: slot,
             }),
         }
@@ -145,6 +151,11 @@ impl AssistantRuntimeSlot {
 
     pub fn customer_signer(&self) -> Option<Arc<CustomerSessionSigner>> {
         self.inner.customer_signer.clone()
+    }
+
+    /// Host `FORGE_TENANT_MODE=multi` closed at assemble time.
+    pub fn tenant_scoped(&self) -> bool {
+        self.inner.tenant_scoped
     }
 
     /// One recovery pass over expired leases / stale in-flight effects, then

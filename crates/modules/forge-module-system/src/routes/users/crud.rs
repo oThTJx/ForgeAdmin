@@ -61,12 +61,13 @@ pub(crate) async fn list_users(
             .map_err(WebError::from)?,
     };
     // One membership read for the whole page instead of a per-user lookup.
-    let by_user: BTreeMap<String, UserTenantMembership> = memberships
-        .into_iter()
-        .fold(BTreeMap::new(), |mut acc, row| {
-            acc.insert(row.user_id.clone(), row);
-            acc
-        });
+    let by_user: BTreeMap<String, UserTenantMembership> =
+        memberships
+            .into_iter()
+            .fold(BTreeMap::new(), |mut acc, row| {
+                acc.insert(row.user_id.clone(), row);
+                acc
+            });
     let mut data = Vec::with_capacity(list.len());
     for u in &list {
         data.push(public_user(u, by_user.get(&u.id)));
@@ -137,7 +138,9 @@ pub(crate) async fn create_user(
     // `users.save` below.
     let (permissions, scope) = crate::authz_sync::resolve_user_authz(
         &*catalog,
-        tenant.as_deref().unwrap_or(forge_kernel::core::SINGLE_TENANT_ID),
+        tenant
+            .as_deref()
+            .unwrap_or(forge_kernel::core::SINGLE_TENANT_ID),
         &role_ids,
     )
     .await

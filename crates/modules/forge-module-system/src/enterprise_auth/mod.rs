@@ -78,6 +78,6 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![MigrationFragment::new(
         1,
         "schema-baseline",
-        include_str!("../schema_baseline.sql"),
+        include_str!("../migrations/0001_baseline.sql"),
     )]
 }

@@ -111,6 +111,61 @@ async fn ensure_ledger(pool: &sqlx::PgPool) -> DataResult<()> {
     Ok(())
 }
 
+async fn record_failed_attempt(
+    pool: &sqlx::PgPool,
+    owner_kind: &str,
+    owner_id: &str,
+    version: i64,
+    started: OffsetDateTime,
+    err: &DataError,
+) {
+    let finished = OffsetDateTime::now_utc();
+    let _ = sqlx::query(
+        "INSERT INTO forge_schema_migration_attempts
+            (owner_kind, owner_id, version, started_at, finished_at, outcome, error_summary)
+         VALUES ($1, $2, $3, $4, $5, 'failure', $6)",
+    )
+    .bind(owner_kind)
+    .bind(owner_id)
+    .bind(version)
+    .bind(started)
+    .bind(finished)
+    .bind(err.to_string())
+    .execute(pool)
+    .await;
+}
+
+/// Serializes host + module migrations across processes.
+///
+/// The guard holds one pooled session with `pg_advisory_lock`; call
+/// [`MigrateLockGuard::release`] on every path.
+pub struct MigrateLockGuard {
+    conn: Option<PoolConnection<Postgres>>,
+}
+
+impl MigrateLockGuard {
+    pub async fn release(mut self) -> DataResult<()> {
+        if let Some(mut conn) = self.conn.take() {
+            sqlx::query("SELECT pg_advisory_unlock($1)")
+                .bind(MIGRATE_LOCK_KEY)
+                .execute(&mut *conn)
+                .await
+                .map_err(map_sqlx)?;
+        }
+        Ok(())
+    }
+}
+
+pub async fn acquire_global_migrate_lock(db: &PgDatabase) -> DataResult<MigrateLockGuard> {
+    let mut conn = db.pool().acquire().await.map_err(map_sqlx)?;
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(MIGRATE_LOCK_KEY)
+        .execute(&mut *conn)
+        .await
+        .map_err(map_sqlx)?;
+    Ok(MigrateLockGuard { conn: Some(conn) })
+}
+
 /// Postgres-backed migration store scoped to one [`MigrationOwner`].
 pub struct PgMigrationStore {
     db: PgDatabase,
@@ -254,12 +309,14 @@ impl MigrationStore for PgMigrationStore {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_migration<'a>(
         &'a self,
         version: i64,
         name: &'a str,
         up_sql: &'a str,
         checksum: MigrationChecksum,
+        transactional: bool,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         let pool = self.db.pool().clone();
         let owner_kind = self.owner.kind.as_str().to_string();
@@ -268,11 +325,72 @@ impl MigrationStore for PgMigrationStore {
         let up_sql = up_sql.to_string();
         Box::pin(async move {
             let started = OffsetDateTime::now_utc();
-            let mut tx = pool.begin().await.map_err(map_sqlx)?;
+            if transactional {
+                let mut tx = pool.begin().await.map_err(map_sqlx)?;
+                let apply = async {
+                    for stmt in split_sql_statements(&up_sql) {
+                        sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned()))
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(map_sqlx)?;
+                    }
+                    let finished = OffsetDateTime::now_utc();
+                    let duration_ms = (finished - started).whole_milliseconds().max(0) as i64;
+                    sqlx::query(
+                        "INSERT INTO forge_schema_migrations
+                            (owner_kind, owner_id, version, name, checksum, applied_at, duration_ms)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    )
+                    .bind(&owner_kind)
+                    .bind(&owner_id)
+                    .bind(version)
+                    .bind(&name)
+                    .bind(checksum.0.as_slice())
+                    .bind(finished)
+                    .bind(duration_ms)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_sqlx)?;
+                    sqlx::query(
+                        "INSERT INTO forge_schema_migration_attempts
+                            (owner_kind, owner_id, version, started_at, finished_at, outcome)
+                         VALUES ($1, $2, $3, $4, $5, 'success')",
+                    )
+                    .bind(&owner_kind)
+                    .bind(&owner_id)
+                    .bind(version)
+                    .bind(started)
+                    .bind(finished)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_sqlx)?;
+                    Ok::<(), DataError>(())
+                }
+                .await;
+                return match apply {
+                    Ok(()) => {
+                        tx.commit().await.map_err(map_sqlx)?;
+                        Ok(())
+                    }
+                    Err(err) => {
+                        let _ = tx.rollback().await;
+                        record_failed_attempt(
+                            &pool,
+                            &owner_kind,
+                            &owner_id,
+                            version,
+                            started,
+                            &err,
+                        )
+                        .await;
+                        Err(err)
+                    }
+                };
+            }
             let apply = async {
                 for stmt in split_sql_statements(&up_sql) {
                     sqlx::query(sqlx::AssertSqlSafe(stmt.to_owned()))
-                        .execute(&mut *tx)
+                        .execute(&pool)
                         .await
                         .map_err(map_sqlx)?;
                 }
@@ -290,7 +408,7 @@ impl MigrationStore for PgMigrationStore {
                 .bind(checksum.0.as_slice())
                 .bind(finished)
                 .bind(duration_ms)
-                .execute(&mut *tx)
+                .execute(&pool)
                 .await
                 .map_err(map_sqlx)?;
                 sqlx::query(
@@ -303,33 +421,17 @@ impl MigrationStore for PgMigrationStore {
                 .bind(version)
                 .bind(started)
                 .bind(finished)
-                .execute(&mut *tx)
+                .execute(&pool)
                 .await
                 .map_err(map_sqlx)?;
                 Ok::<(), DataError>(())
             }
             .await;
             match apply {
-                Ok(()) => {
-                    tx.commit().await.map_err(map_sqlx)?;
-                    Ok(())
-                }
+                Ok(()) => Ok(()),
                 Err(err) => {
-                    let _ = tx.rollback().await;
-                    let finished = OffsetDateTime::now_utc();
-                    let _ = sqlx::query(
-                        "INSERT INTO forge_schema_migration_attempts
-                            (owner_kind, owner_id, version, started_at, finished_at, outcome, error_summary)
-                         VALUES ($1, $2, $3, $4, $5, 'failure', $6)",
-                    )
-                    .bind(&owner_kind)
-                    .bind(&owner_id)
-                    .bind(version)
-                    .bind(started)
-                    .bind(finished)
-                    .bind(err.to_string())
-                    .execute(&pool)
-                    .await;
+                    record_failed_attempt(&pool, &owner_kind, &owner_id, version, started, &err)
+                        .await;
                     Err(err)
                 }
             }

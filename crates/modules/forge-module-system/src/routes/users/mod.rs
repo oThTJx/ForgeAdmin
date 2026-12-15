@@ -28,14 +28,12 @@ pub(super) use crud::*;
 pub(super) use guards::*;
 pub(super) use password::*;
 
-
 fn system_ctx() -> ModuleContext {
     ModuleContext::system(
         ModuleId::new("forge.module.system"),
         Uuid::new_v4().to_string(),
     )
 }
-
 
 #[derive(Deserialize)]
 pub(super) struct UserWrite {
@@ -222,7 +220,6 @@ fn scope_matches(
 /// widen the holder's row scope into another tenant. Unknown and foreign ids are
 /// both reported as missing in required mode.
 
-
 /// First-login welcome message, localized to the target account.
 fn welcome_notify(user_id: &str, locale: &str) -> NotifyRequest {
     if locale.starts_with("en") {
@@ -300,7 +297,7 @@ mod user_route_tests {
                 perm_version: user.perm_version,
             },
             user,
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
         }
@@ -352,7 +349,7 @@ mod user_route_tests {
     async fn add_role(catalog: &MemoryCatalog, id: &str, builtin: bool, scope: DataScope) {
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -386,7 +383,7 @@ mod user_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec![menu_id],
@@ -405,7 +402,12 @@ mod user_route_tests {
 
     async fn assign(catalog: &MemoryCatalog, user_id: &str, role_ids: &[&str]) {
         catalog
-            .save_membership(crate::catalog::active_membership(user_id, forge_kernel::core::SINGLE_TENANT_ID, role_ids.iter().map(|r| (*r).to_string()).collect(), None))
+            .save_membership(crate::catalog::active_membership(
+                user_id,
+                forge_kernel::core::SINGLE_TENANT_ID,
+                role_ids.iter().map(|r| (*r).to_string()).collect(),
+                None,
+            ))
             .await
             .unwrap();
     }
@@ -425,7 +427,11 @@ mod user_route_tests {
         }
     }
 
-    async fn seed_membership(catalog: &dyn crate::catalog::CatalogStore, user_id: &str, tenant_id: &str) {
+    async fn seed_membership(
+        catalog: &dyn crate::catalog::CatalogStore,
+        user_id: &str,
+        tenant_id: &str,
+    ) {
         use crate::catalog::{MembershipStatus, UserTenantMembership};
         catalog
             .save_membership(UserTenantMembership {
@@ -721,7 +727,7 @@ mod user_route_tests {
             .unwrap();
         memory
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r-dept".into(),
                 name: "dept".into(),
                 menu_ids: vec!["orders".into()],
@@ -767,7 +773,7 @@ mod user_route_tests {
         let memory = MemoryCatalog::new();
         memory
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
                 id: "r-custom".into(),
                 name: "custom".into(),
                 data_scope: DataScope::Custom,
@@ -827,7 +833,12 @@ mod user_route_tests {
         bob.attrs.insert("nickname", "old");
         add_user(&*users, bob).await;
         memory
-            .save_membership(crate::catalog::active_membership("bob", forge_kernel::core::SINGLE_TENANT_ID, vec![], Some("d1".into())))
+            .save_membership(crate::catalog::active_membership(
+                "bob",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec![],
+                Some("d1".into()),
+            ))
             .await
             .unwrap();
 
@@ -1223,7 +1234,7 @@ mod user_route_tests {
     /// the actor's tenant, otherwise page 2 of a two-tenant deployment would leak
     /// foreign rows and report a deployment-wide total.
     #[tokio::test]
-    async fn required_mode_lists_only_the_actor_tenant() {
+    async fn multi_mode_lists_only_the_actor_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         for (id, tenant) in [
@@ -1255,7 +1266,7 @@ mod user_route_tests {
     /// Search stays inside the tenant: a foreign name is not even a miss, it is
     /// invisible.
     #[tokio::test]
-    async fn required_mode_search_stays_inside_the_tenant() {
+    async fn multi_mode_search_stays_inside_the_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("alice", &[], "a")).await;
@@ -1342,7 +1353,7 @@ mod user_route_tests {
 
     /// An un-stamped actor cannot be isolated, so it must not act.
     #[tokio::test]
-    async fn required_mode_actor_without_tenant_is_forbidden() {
+    async fn multi_mode_actor_without_tenant_is_forbidden() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         let mut bare = account("root", &["system.user.access"]);
@@ -1361,7 +1372,7 @@ mod user_route_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_create_stamps_the_actor_tenant() {
+    async fn multi_mode_create_stamps_the_actor_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         seed_tenant(catalog.as_ref(), "a").await;
         let users = users();
@@ -1394,7 +1405,7 @@ mod user_route_tests {
     /// The tenant is server-owned: a client may not place the new account (or
     /// itself) in another tenant.
     #[tokio::test]
-    async fn required_mode_create_rejects_a_foreign_tenant() {
+    async fn multi_mode_create_rejects_a_foreign_tenant() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         let mut input = write("newbie");
@@ -1419,7 +1430,7 @@ mod user_route_tests {
     /// Cross-tenant probing returns 404 **before** the builtin/admin guards, so
     /// the caller cannot tell that the target exists (or is special).
     #[tokio::test]
-    async fn required_mode_update_cross_tenant_is_not_found() {
+    async fn multi_mode_update_cross_tenant_is_not_found() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("admin", &["*"], "b")).await;
@@ -1463,7 +1474,7 @@ mod user_route_tests {
     /// validated, so an ordinary edit — which re-sends the stored value — still
     /// succeeds, while moving the account to any other tenant's dept does not.
     #[tokio::test]
-    async fn required_mode_stored_department_does_not_block_updates() {
+    async fn multi_mode_stored_department_does_not_block_updates() {
         let memory = MemoryCatalog::new();
         for row in [
             crate::catalog::DeptRecord {
@@ -1563,7 +1574,7 @@ mod user_route_tests {
     }
 
     #[tokio::test]
-    async fn required_mode_delete_cross_tenant_is_not_found() {
+    async fn multi_mode_delete_cross_tenant_is_not_found() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("admin", &["*"], "b")).await;
@@ -1584,7 +1595,7 @@ mod user_route_tests {
 
     /// A password reset is a user write: it must not reach another tenant.
     #[tokio::test]
-    async fn required_mode_reset_password_cross_tenant_is_not_found() {
+    async fn multi_mode_reset_password_cross_tenant_is_not_found() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, tenant_user("bob", &[], "b")).await;
@@ -1647,7 +1658,7 @@ mod user_route_tests {
     /// subtree becomes the account's row scope, so a foreign id would widen it
     /// into another tenant.
     #[tokio::test]
-    async fn required_mode_rejects_a_foreign_department() {
+    async fn multi_mode_rejects_a_foreign_department() {
         let memory = MemoryCatalog::new();
         seed_tenant(&memory, "a").await;
         memory

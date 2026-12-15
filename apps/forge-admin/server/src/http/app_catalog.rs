@@ -1,4 +1,4 @@
-//! `GET /admin/app-catalog` — read-only application / plugin catalog (ADR-030 §4).
+//! `GET /admin/app-catalog` — read-only application / hosted-module catalog (ADR-030 §4).
 //!
 //! The rows are boot facts: the boot `AppCatalog` (enabled applications), the
 //! generated Module registry (compiled descriptors) and the resolved profile

@@ -90,13 +90,11 @@ impl AuditedHandler {
     fn base_row(&self, ctx: &ToolContext<'_>) -> Result<AssistantAuditRow, AgentError> {
         let attrs = &ctx.principal.identity.attrs;
         let attr = |key: &str| attrs.get(key).map(str::to_string).unwrap_or_default();
-        let mode = if forge_kernel::core::identity_tenant(&ctx.principal.identity).is_some() {
-            crate::TenantMode::Multi
-        } else {
-            crate::TenantMode::Single
-        };
-        let tenant = crate::read_tenant_scope_from_identity(&ctx.principal.identity, mode)
-            .map_err(AgentError::Message)?;
+        // Same as tool_source: authority/turn stamps TENANT_ATTR or leaves Global.
+        let tenant = crate::TenantScope::from_raw(forge_kernel::core::identity_tenant(
+            &ctx.principal.identity,
+        ))
+        .map_err(AgentError::Message)?;
         Ok(AssistantAuditRow {
             run_id: attr("assistant.run_id"),
             conversation_id: attr("assistant.conversation_id"),

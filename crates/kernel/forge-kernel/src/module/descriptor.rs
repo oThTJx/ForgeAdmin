@@ -14,7 +14,7 @@ pub enum DependencyKind {
 pub enum ModuleKind {
     Platform,
     App,
-    Plugin,
+    Hosted,
     #[default]
     Internal,
 }
@@ -24,7 +24,7 @@ impl ModuleKind {
         match self {
             Self::Platform => "platform",
             Self::App => "app",
-            Self::Plugin => "plugin",
+            Self::Hosted => "hosted",
             Self::Internal => "internal",
         }
     }
@@ -58,9 +58,9 @@ pub struct ModuleDescriptor {
     pub provides: Vec<SeamName>,
     /// Seams that must exist before this module can activate.
     pub requires: Vec<SeamName>,
-    /// Product kind (Platform / App / Plugin / Internal). Defaults to Internal.
+    /// Product kind (Platform / App / Hosted / Internal). Defaults to Internal.
     pub module_kind: ModuleKind,
-    /// Host module ids. Non-empty only for [`ModuleKind::Plugin`].
+    /// Host module ids. Non-empty only for [`ModuleKind::Hosted`].
     pub hosts: Vec<ModuleId>,
 }
 
@@ -82,7 +82,7 @@ impl ModuleDescriptor {
         self
     }
 
-    /// Declare one or more host modules (Plugin only). Cleared/replaced on each call.
+    /// Declare one or more host modules (Hosted only). Cleared/replaced on each call.
     pub fn hosted_by(mut self, hosts: impl IntoIterator<Item = impl Into<ModuleId>>) -> Self {
         self.hosts = hosts.into_iter().map(Into::into).collect();
         self
@@ -107,7 +107,7 @@ impl ModuleDescriptor {
 
     /// Kernel-generic validation (no Capability catalog / forge-contracts link).
     ///
-    /// Enforces ADR-030 R1: Plugin has hosts; every other kind has none; a host
+    /// Enforces ADR-030 R1: Hosted has hosts; every other kind has none; a host
     /// is not self.
     pub fn validate(&self) -> ModuleResult<()> {
         if self.id.as_str().trim().is_empty() {
@@ -116,21 +116,21 @@ impl ModuleDescriptor {
             ));
         }
         match self.module_kind {
-            ModuleKind::Plugin => {
+            ModuleKind::Hosted => {
                 if self.hosts.is_empty() {
-                    return Err(ModuleError::PluginMissingHosts {
+                    return Err(ModuleError::HostedMissingHosts {
                         module: self.id.clone(),
                     });
                 }
                 if self.hosts.iter().any(|h| h == &self.id) {
-                    return Err(ModuleError::PluginSelfHost {
+                    return Err(ModuleError::HostedSelfHost {
                         module: self.id.clone(),
                     });
                 }
             }
             ModuleKind::Platform | ModuleKind::App | ModuleKind::Internal => {
                 if !self.hosts.is_empty() {
-                    return Err(ModuleError::HostsOnNonPlugin {
+                    return Err(ModuleError::HostsOnNonHosted {
                         module: self.id.clone(),
                     });
                 }

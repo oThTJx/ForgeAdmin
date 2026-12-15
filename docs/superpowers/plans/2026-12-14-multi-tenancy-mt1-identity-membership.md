@@ -1,8 +1,9 @@
 # Tenant Identity And Membership (MT1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use
+> **Status:** **Implemented** (ADR-031). Live mode is `single|multi`;
+> `TenantScope` is `Tenant | Global` only (no `SingleTenant`).
 
-**Status:** **Landed** (checkboxes synced to tree 2026-12-15; ADR-031 §7 Tenant|Global only).
+> **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `superpowers:subagent-driven-development` or
 > `superpowers:executing-plans` to implement this plan task-by-task. Steps use
 > checkbox (`- [x]`) syntax for tracking.

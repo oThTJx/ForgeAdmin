@@ -117,9 +117,10 @@ Member (Bearer `MemberPrincipal`):
 Mall integration (transactional outbox + jobs, no synchronous call):
 
 - paid order → mall stages `commerce.order.settled` v1; host enqueues
-  `distribution.accrue_order`; with lines the job calls `on_paid_line` per line
-  (catalog resolution), otherwise `on_paid(tenant, buyer, "mall", order_id,
-  paid_cents)`.
+  `distribution.accrue_order`; the job calls
+  `accrue_settled(tenant, "mall", SettledOrder{ lines, region, … })` (catalog /
+  level / region resolution in one transaction; empty lines fall back to the
+  order total).
 - approved refund → mall stages `commerce.order.refunded` v1 (with optional
   line detail); host enqueues `distribution.reverse_order`; the job calls
   `on_order_refunded(tenant, "mall", order_id, refund_amount, lines)`.

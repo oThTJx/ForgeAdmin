@@ -184,7 +184,7 @@ pub struct TemplateStoreSlot(pub Arc<dyn TemplateStore>);
 #[derive(Clone)]
 pub struct JobQueueSlot(pub Option<Arc<dyn forge_jobs::JobQueue>>);
 
-const SCHEMA_BASELINE: &str = include_str!("schema_baseline.sql");
+const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
     let mut sql = SCHEMA_BASELINE.to_string();
@@ -461,7 +461,7 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
     ]
 }
 
-pub fn build_templates_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
+fn build_templates_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
     Arc::new(
         TableResourceProvider::new(
             db,
