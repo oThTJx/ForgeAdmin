@@ -88,6 +88,16 @@ impl DistributionModule {
         }
     }
 
+    /// Side-effect-free in-memory module for tooling / capability inspect.
+    pub fn memory() -> Self {
+        Self::new(
+            SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new())),
+            forge_admin_runtime::MemoryAuditLog::shared(),
+            false,
+            true,
+        )
+    }
+
     pub fn catalog_descriptor() -> ModuleDescriptor {
         ModuleDescriptor::new(MODULE_ID)
             .module_kind(forge_kernel::module::ModuleKind::Hosted)
@@ -233,6 +243,12 @@ impl ContributedModule for DistributionModule {
             metrics: Self::metric_contribution(),
             jobs,
             protected_routes: protected_routes(state.clone()),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/distribution".into()],
+                }],
+            },
             ..ModuleContributions::default()
         };
         if self.member_enabled {

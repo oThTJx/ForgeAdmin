@@ -603,6 +603,18 @@ impl ContributedModule for MessagingModule {
                 ));
                 jobs
             },
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec![
+                        "/admin/messaging".into(),
+                        "/admin/templates".into(),
+                        "/admin/messaging.inbox".into(),
+                        "/admin/messaging.campaigns".into(),
+                        "/admin/messaging.deliveries".into(),
+                    ],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }

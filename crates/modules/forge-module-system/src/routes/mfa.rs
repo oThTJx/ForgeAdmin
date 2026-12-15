@@ -175,6 +175,8 @@ pub(super) async fn mfa_challenge(
     State(catalog): State<SharedCatalog>,
     State(app_catalog): State<SharedAppCatalog>,
     State(app_policy): State<SharedAppAccessPolicy>,
+    State(products): State<crate::SharedProductCatalog>,
+    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -218,7 +220,9 @@ pub(super) async fn mfa_challenge(
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),
+        products.as_ref(),
         app_policy.as_ref(),
+        tenant_scope.as_ref(),
         &user,
         &tenant,
     )
@@ -516,6 +520,8 @@ pub(super) async fn webauthn_assert_finish(
     State(catalog): State<SharedCatalog>,
     State(app_catalog): State<SharedAppCatalog>,
     State(app_policy): State<SharedAppAccessPolicy>,
+    State(products): State<crate::SharedProductCatalog>,
+    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -575,7 +581,9 @@ pub(super) async fn webauthn_assert_finish(
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),
+        products.as_ref(),
         app_policy.as_ref(),
+        tenant_scope.as_ref(),
         &user,
         &tenant,
     )
@@ -811,9 +819,14 @@ mod webauthn_assert_tests {
             State(users),
             State(sessions),
             State(catalog_store),
-            State(app_catalog),
+            State(app_catalog.clone()),
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
+            State(Arc::new(
+                crate::product_catalog::ProductCatalog::build(vec![], app_catalog.as_ref())
+                    .expect("products"),
+            )),
+            State(Arc::new(crate::tenant::TenantScope::Single)),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
             PeerAddr(None),

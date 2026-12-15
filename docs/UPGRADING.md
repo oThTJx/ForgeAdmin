@@ -3,6 +3,34 @@
 Forge now upgrades through explicit breaking baselines. It does not replay
 historical migrations and it does not dual-read retired formats.
 
+## 2026-12-15: Tenant products and shell projection
+
+- Multi-tenant deployments now require `product_id` on tenant create; tenants
+  without one cannot bind a business application (`no_app_granted`).
+- System-owner migration `forge.module.system` v2 `tenant_product` adds
+  `forge_tenants.product_id` (not a host migration). The column is nullable
+  with **no automatic backfill** — after `migrate up`, assign every live
+  tenant before operators log in:
+
+```sql
+-- Example: pin all active tenants to the commerce suite (adjust id to match products.toml)
+UPDATE forge_tenants
+SET product_id = 'commerce.suite'
+WHERE product_id IS NULL AND status = 'active';
+
+-- Audit remaining gaps
+SELECT id, name, status FROM forge_tenants WHERE product_id IS NULL;
+```
+
+- Platform operators list entitlement products at `GET /admin/product-catalog`
+  (not `/admin/products`, which remains CRM-owned).
+- `products.toml` is validated against the boot `AppCatalog`: an Admin profile
+  that disables an app listed in any product fails closed at boot.
+- Application sidebars may contain synthetic `shell.embed.<pack>` directories
+  (identity / dictionaries / content). They are response DTOs, never DB rows.
+- `/admin/users|roles|depts|dict-*` and `/admin/cms/*` are now application-scoped;
+  a bound app only reaches them through its shell allowlist.
+
 ## 2026-12-15: versioned migrations (ADR-033)
 
 Owners now upgrade forward-only through ordered migration versions instead of

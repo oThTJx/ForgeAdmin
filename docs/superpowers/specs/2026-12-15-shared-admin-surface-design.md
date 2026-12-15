@@ -1,162 +1,383 @@
-# 产品壳装配（ProductShellSurface）
+# 管理产品 × 应用壳 × 插件（四轴模型）
 
-**Status:** Draft for review（经最佳实践审查修订）  
+**Status:** Approved for implementation（2026-12-15 评审 + review fixes applied）  
 **Date:** 2026-12-15  
 **Owner:** Composition / Admin runtime  
-**Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md) §4；  
-[platform-admin console nav](./2026-12-15-platform-admin-console-nav-design.md)  
-**Depends on:** ADR-021，平铺菜单，`ApplicationSurface`，`resolve_menu_app_key`，Hosted  
-**Renames:** 原工作名 `SharedAdminSurface` → 类型正式名 **`ProductShellSurface`**（一种机制；提供方可以是 platform 或任一 App 模块）。保留文件/历史链接可用旧名作别名一个发布周期。
+**Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md) §1 / §4；ADR-022 仅补一条命名澄清  
+**Does not amend:** ADR-021 五名词（Module / Bundle / Profile / Seam / Contribution）；不迁移 `forge.app.*`；不改 `ModuleKind`  
+**Supersedes:** 本文 v1 的两个判断——①「不做产品层」；②「`CapabilityPack` 命名 + host 手写 surface 表 + allowlist 仅扩展判定」  
+**Depends on:** 平铺菜单、`ApplicationSurface`、`resolve_menu_app_key`、Hosted、platform-admin console nav、ADR-031 租户模式  
+**文件名说明:** 文件名沿用历史名，以正文为准。
 
-**Non-goals:** 应用管理可配置勾选；任意整树互挂；静默切 `app_key`；W0 合并 Hosted 与 shell 为单一拓扑（记为后续）；每应用独立账号库。
+---
 
-## 0. 审查结论（为何改）
+## 0. 评审结论（v1 → v2）
 
-| 问题 | 裁决 |
-|---|---|
-| 「平台菜单进应用」vs「应用菜单进应用」 | **同一机制**；禁止在设计里装成两套路 |
-| 手写 `menu_ids` + `route_prefixes` 双清单 | **懒**；前缀须从路由/资源贡献 **推导或单点登记**，组装时校验覆盖，禁止长期漂移 |
-| 投影时把 `system` 目录原样塞进商城侧栏 | **差 UX**；投影树在响应中挂到壳内 **合成目录**（不写 DB） |
-| mall 写死 includes 而 cms 可能未编译 | 用 **required / optional** includes，optional 仅在 surface 存在时生效 |
-| 嵌入后 mall 会话可打 cms/platform API | **有意放大能力面**；前缀必须最小 + 权限码仍拦；写入安全节 |
-| Hosted vs Surface | W0 并存；不在本迭代强行合一 |
+v1 的机制方向成立，但在当前代码上不可直接实施：
 
-## 1. 问题
+| # | v1 问题 | 证据 | v2 处理 |
+|---|---|---|---|
+| P0-1 | allowlist 建在几乎为空的「路由→应用」表上；未命中路径直接放行 | 表仅来自 `AdminResourceSpec` 前缀（`/admin/{id}`），业务路由全是手写 `/admin/mall/*`、`/admin/cms/content`、`/admin/users` 等 | 新增 **Admin 路由作用域** 贡献 + **默认拒绝** 层 + 启动期完整性校验 |
+| P0-2 | 前缀推导结果错误；跨模块 `pack_route_overrides` 在 system 里写 cms 知识 | 菜单 path 是前端路径 `/system/users`，API 是 `/admin/users` | pack **声明必填** API 前缀；删除跨模块 override 表 |
+| P0-3 | `CapabilityPack` 与 ADR-022 `Capability` 词义冲突 | `CapabilityContribution` / `CapabilityDescriptor` 已占用该词 | 改名 **`ShellPack`** |
+| P1-1 | surface 走 host 手写表、pack 走 Contribution，双通道 | `wiring/app_surfaces.rs` vs `ModuleContributions` | `ApplicationSurface` 迁入 Contribution，删除 host 表 |
+| P1-2 | 仅校验 menu_id 存在 | v1 Task 2 | 增加 owner 归属、provider kind、prefix 归属、排序、命名空间校验 |
+| P2 | 「产品层」缺失 | 用户 2026-12-15 决策 | 新增 **Product（租户级 entitlement）** |
 
-需要同时支撑：
+**用户决策（2026-12-15）：**
 
-1. 控制面（平台）与多个产品壳（商城 / 内容 / CRM）。  
-2. 产品壳内嵌 **跨模块能力**（管人、字典、内容编辑…），且部分模块自身仍是独立产品。  
-3. 会话仍一绑一 `app_key`（超管控制台例外已另案）。
+1. 路由作用域地基本次一并重构。
+2. 命名以最佳实践为准（采用 `ShellPack`，避免与能力契约词冲突）。
+3. 产品层本次落地：产品是预定义清单，租户对应一个产品。
+4. `ApplicationSurface` 走最佳实践（迁入 Contribution）。
+5. 产品定义用声明式 `products.toml`。
+6. 单租户模式视为全量 entitlement。
+7. 产品与壳 includes 解耦：includes 保持编译期静态。
 
-正确抽象是 **壳装配（shell composition）**，不是「跨应用抄菜单」。
+---
 
-## 2. 原则
+## 1. 目标与非目标
 
-1. **一种** `ProductShellSurface` + 产品 **required/optional includes**。  
-2. 菜单仍有唯一 primary 归属；壳只决定 **谁看见 / 谁可调用**。  
-3. 提供方显式切面；消费方显式 opt-in——禁止隐式并集。  
-4. Hosted = 无独立产品壳的插件；可独立成产品的域 = App +（可选）Surface。  
-5. 代码声明装配；应用管理只读。  
-6. 超管控制台正交保留。
+### 1.1 目标
 
-## 3. 类型
+1. **产品轴**：预定义 Product（app 集合）+ 租户绑定；登录/授权是「用户授权 ∩ 租户产品」。
+2. **壳轴**：`ApplicationSurface` 升级为壳定义（含 `ShellIncludes`）；`ShellPack` 由 provider 导出、被壳 include。
+3. **安全地基**：所有受保护 `/admin/*` 路由有明确 owner；作用域层默认拒绝；allowlist 只放行显式前缀。
+4. **导航投影**：`menus_tree` = 主属菜单 ∪ 投影 packs（合成目录，不写 DB）。
+5. **插件轴不变**：Hosted 菜单继续归宿主 app。
+6. **单一收集路径**：surface / pack / route scope 全部走 Contribution；无 host 手写表。
+
+### 1.2 非目标
+
+- ADR-021 第六名词；`ModuleKind::App` → Domain；`forge.app.*` 服务键迁移。
+- 产品 CRUD 可视化；按产品开关 includes（`ProductShellOverride` 延期）。
+- 一个租户多个产品（add-on）。首期 **租户 ↔ 一个产品**；将来有证据再加关联表。
+- Hosted 与 Pack 合并。
+- 整树互挂、静默切换 app_key、每应用独立账号库、一模多壳。
+
+---
+
+## 2. 四轴模型
+
+```text
+部署轴   Bundle / Profile            编译并启用哪些 Module            （既有，不变）
+产品轴   Product（租户级）            租户买哪个产品 → 允许哪些 app_key  （新增）
+壳轴     app_key + ApplicationSurface 操作员壳：导航 + 路由 allowlist   （升级）
+插件轴   Hosted                       挂宿主，菜单归宿主 app_key         （既有，不变）
+```
+
+| 概念 | 层级 | 含义 |
+|---|---|---|
+| Bundle / Profile | 部署 | 决定模块是否编译/启用 |
+| `Product` | 租户授权 | 预定义商业产品，含一组 `app_key` |
+| `ModuleKind::App` | descriptor | 拥有一个 `forge.app.*` 壳 |
+| `ModuleKind::Hosted` | descriptor | 挂宿主；菜单归宿主；**不是 pack** |
+| `ApplicationSurface` | 壳定义 | picker 元数据 + `includes` |
+| `ShellPack` | Contribution | 可被壳 include 的菜单子集 + API 前缀 |
+| `app_key` | 会话/授权 | 操作员绑定的应用壳 |
+
+用户例子映射：
+
+```text
+商城产品 commerce.suite
+  = Product(commerce.suite) 授权 forge.app.mall
+  + mall 壳 includes: identity.staff(required), dict.shared(required), content.editorial(optional)
+  + distribution 作为 Hosted 插件（菜单/路由 owner 解析到 forge.app.mall）
+```
+
+CMS 仍可独立售卖（`content.suite` 授权 `forge.app.cms`）；同一 CMS 模块在商城产品里只以切片出现，**授权与投影解耦**。
+
+## 3. 类型与数据
+
+### 3.1 壳与 pack（`forge-admin-runtime`）
 
 ```rust
-pub struct ProductShellSurface {
-    pub id: String,                    // identity.staff | content.editorial | …
-    pub title: String,
-    pub title_i18n: BTreeMap<String, String>,
-    pub provider_id: String,           // forge.module.*
-    pub menu_ids: Vec<String>,         // provider-owned seed ids (explicit subset)
-    /// If empty at definition site, host MUST fill by deriving from route/resource
-    /// metadata for menu_ids / provider; build fails if still empty.
-    pub route_prefixes: Vec<String>,
-}
-
-pub struct ProductShellIncludes {
+pub struct ShellIncludes {
     pub required: &'static [&'static str],
     pub optional: &'static [&'static str],
 }
+impl Default for ShellIncludes { /* empty */ }
+
+pub struct ApplicationSurface {
+    pub title: String,
+    pub title_i18n: BTreeMap<String, String>,
+    pub icon: Option<String>,
+    pub sort: i32,
+    pub home_path: String,      // 非空
+    pub includes: ShellIncludes,
+}
+
+pub struct ShellPack {
+    pub id: String,             // identity.staff | content.editorial | …
+    pub title: String,
+    pub title_i18n: BTreeMap<String, String>,
+    pub provider_id: String,    // forge.module.*，必须是 Platform/App
+    pub menu_ids: Vec<String>,  // provider 自己拥有的 seed ids
+    pub route_prefixes: Vec<String>, // 声明处必填，API 前缀，如 /admin/users
+    pub sort: i32,              // 合成目录排序
+}
 ```
 
-`ProductShellIndex::build`：
+### 3.2 Contribution 槽（`forge-assembly`）
 
-1. Index surfaces by id（重复失败）。  
-2. 校验 `menu_ids` ∈ known seeds；`route_prefixes` 合法且非空（推导后）。  
-3. 对每个产品：required 必须全部存在；optional 有则并入、无则跳过。  
-4. 产出 `projected_menu_ids`、`allowed_route_prefixes`。
+```rust
+pub struct ApplicationSurfaceContribution { pub surfaces: Vec<(String, ApplicationSurface)> } // owner_id, surface
+pub struct ShellPackContribution        { pub packs: Vec<ShellPack> }
+pub struct AdminRouteScope {
+    pub owner_id: String,       // forge.module.* / forge.host.*
+    pub prefixes: Vec<String>,  // "/admin/mall", "/admin/users", …
+}
+pub struct AdminRouteScopeContribution  { pub scopes: Vec<AdminRouteScope> }
 
-### 3.1 前缀单一来源（反懒）
+// ModuleContributions 新增字段
+pub application_surfaces: ApplicationSurfaceContribution,
+pub shell_packs: ShellPackContribution,
+pub admin_route_scopes: AdminRouteScopeContribution,
+```
 
-定义 surface 时允许只写 `menu_ids`。Host 组装步骤：
+合并规则：surface owner 唯一；pack id 唯一；scope prefix 全局唯一（重复即失败）。
 
-1. 对每个 `menu_id` 解析种子的 `path` / `component_key` 与模块 Admin 路由表、`AdminResourceSpec::admin_route_prefix()`。  
-2. 并入手写 API 前缀表（仅 system 身份/字典等与菜单 path 不一致的历史路由）——**一张** `shell_route_overrides: menu_id | surface_id → prefixes[]`，放在 system/cms 模块旁，禁止在 `route_mount` 里散落魔法字符串。  
-3. 合并进 `route_prefixes`；仍空则 fail closed。
+### 3.3 索引（`forge-module-system`）
 
-计划与实现不得长期维护「菜单一份、前缀一份互不校验」的双列表。
+```rust
+pub struct ShellPackProjection {
+    pub pack_id: String,
+    pub title: String,
+    pub title_i18n: BTreeMap<String, String>,
+    pub sort: i32,
+    pub menu_ids: Vec<String>,
+    pub route_prefixes: Vec<String>, // copied from ShellPack; used when unioning allowlists
+}
 
-### 3.2 侧栏合成目录（反懒 UX）
+pub struct AppShellView {
+    pub app_key: String,
+    pub packs: Vec<ShellPackProjection>,      // sort 稳定排序
+    pub projected_menu_ids: Vec<String>,      // dedupe，保持 pack/menu 顺序
+    pub allowed_route_prefixes: Vec<String>,  // 自有前缀（own + hosted）∪ packs 前缀
+}
 
-投影进产品壳时：
+pub struct AppShellIndex { /* BTreeMap<app_key, AppShellView> */ }
 
-- **不要**把提供方的 `system` / 其它产品顶级 dir 原样露给商城用户当「系统管理」。  
-- `menus_tree` 对投影节点做 **响应期重挂**：置于壳合成 dir（例如 id `shell.embed.identity`，title「组织与权限」；`shell.embed.content` title「内容」），`parent_id` 仅存于树 DTO，不写 `forge_menus`。  
-- 合成 dir 的 sort 由壳约定（如 80+）。
+impl AppShellIndex {
+    pub fn build(
+        catalog: &AppCatalog,
+        descriptors: &[ModuleDescriptor],
+        surfaces: &[(String, ApplicationSurface)],
+        packs: &[ShellPack],
+        scopes: &[AdminRouteScope],
+        menu_seeds: &[MenuSeed],
+    ) -> Result<Self, String>;
+    pub fn get(&self, app_key: &str) -> Option<&AppShellView>;
+}
+```
 
-## 4. 首期目录
+**构建期硬校验（失败即 boot fail）：**
 
-| id | provider | menu_ids | 备注 |
-|---|---|---|---|
-| `identity.staff` | system | `system.users`, `system.roles`, `system.depts` | 同一身份平面；不是店员独立账号模型 |
-| `dict.shared` | system | `system.dicts` | |
-| `content.editorial` | cms | `content.cms` | CMS 双面：独立 App 全量主属；嵌入仅此入口（日后可再拆） |
+1. pack id 唯一；`provider_id` 已启用且 `ModuleKind ∈ {Platform, App}`。
+2. 每个 `menu_id` 存在且 `resolve_menu_app_key(menu) == app_key_for_owner(pack.provider_id)`（owner 链，含 Hosted）。
+3. `route_prefixes` 非空；每段以 `/` 开头、无 `{`、无尾 `/`；必须落在该 provider 应用已声明的 Admin 路由作用域内。
+4. surface.includes 的 required pack 必须存在；optional 缺失跳过。
+5. 应用自有前缀 = 归属该 app 的所有 scope（App 模块 + 其 Hosted 子模块）∪ pack 前缀；platform 应用包含 system 前缀。
+6. 合成目录 id 命名空间 `shell.embed.<pack_id>`，不得与真实 menu id 冲突。
 
-**Includes：**
+### 3.4 产品（`forge-module-system`）
 
-| 产品 | required | optional |
-|---|---|---|
-| mall | `identity.staff`, `dict.shared` | `content.editorial` |
-| cms | `identity.staff`, `dict.shared` | （无；内容靠主属） |
-| crm | `identity.staff`, `dict.shared` | （无） |
+```rust
+pub struct Product {
+    pub id: String,          // commerce.suite
+    pub title: String,
+    pub title_i18n: BTreeMap<String, String>,
+    pub apps: Vec<String>,   // 仅业务 App；不得含 platform
+}
+pub struct ProductCatalog { /* by_id；entries 稳定排序 */ }
 
-## 5. 运行时
+impl ProductCatalog {
+    pub fn build(products: Vec<Product>, apps: &AppCatalog) -> Result<Self, String>;
+    pub fn get(&self, id: &str) -> Option<&Product>;
+    pub fn entries(&self) -> &[Product];
+}
+```
 
-### 5.1 `menus_tree`
+**声明清单** `apps/forge-admin/products.toml`（路径解析与 `profile.toml` 同源）：
+
+```toml
+version = 1
+
+[[product]]
+id = "commerce.suite"
+title = "商城"
+title_i18n = { zh-CN = "商城", en-US = "Commerce" }
+apps = ["forge.app.mall"]
+
+[[product]]
+id = "content.suite"
+title = "内容"
+title_i18n = { zh-CN = "内容", en-US = "Content" }
+apps = ["forge.app.cms"]
+
+[[product]]
+id = "crm.suite"
+title = "客户"
+title_i18n = { zh-CN = "客户", en-US = "CRM" }
+apps = ["forge.app.crm"]
+```
+
+校验：product id 唯一；`apps` 非空；每个 app 存在于 AppCatalog 且不是 platform；`version == 1`；multi 模式下清单为空 → boot error。
+
+### 3.5 租户绑定（DB）
+
+`forge_tenants` 新增列 `product_id TEXT NULL`（系统模块迁移 `0002_tenant_product.sql`：`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`；同步 `SCHEMA_SQL` 供 bootstrap）。无外键（产品是静态清单）。单租户模式下该列不得使用。
+
+---
+
+## 4. 路由作用域（安全地基）
+
+### 4.1 覆盖与校验
+
+- 每个模块（含 host）贡献自己挂载的全部 `/admin/*` 前缀。示例：mall `/admin/mall`；cms `/admin/cms`；system `/admin/users`、`/admin/roles`、`/admin/depts`、`/admin/dict-types`、`/admin/dict-items`、`/admin/tenants`、`/admin/product-catalog`、`/admin/menus`、`/admin/sessions`、`/admin/login-logs`、`/admin/role-templates`、`/admin/permission-codes`、`/admin/permission-tree`；crm、distribution、messaging 同理。
+- **启动期完整性校验**：`protected_catalog` 中每个 `/admin/*` 路由必须被且仅被一个作用域前缀覆盖（最长前缀匹配），否则 boot fail。
+- `GLOBAL` 显式白名单（`/auth`、`/admin/apps`、`/admin/session/*`、`/admin/menus`、`/admin/meta`、`/admin/access`、`/openapi`、`/health`、`/realtime`）必须是 catalog 中的真实前缀；漂移测试。`/admin/app-catalog` **不在** GLOBAL：它暴露编译/profile 事实，必须继续归 platform 作用域（host `AdminRouteScope`）。
+- 非 `/admin/*` 的 protected 路由（如 runs/mcp）同样要求 owner 前缀或显式 GLOBAL；实现时逐条落表。
+
+### 4.2 判定（默认拒绝）
+
+```rust
+pub enum AppScopeDecision { Allow, SelectionRequired, Denied }
+
+pub fn evaluate_app_scope(
+    user: &CurrentUser,
+    path: &str,
+    allowed_prefixes: &[String], // AppShellIndex[bound]；未绑定传空
+) -> AppScopeDecision;
+
+// semantics
+// platform_admin                          -> Allow
+// app_key == None                         -> SelectionRequired
+// path 按段边界命中 allowed_prefixes       -> Allow
+// else                                    -> Denied
+```
+
+- 层内：GLOBAL → 放行；其余 `/admin/*` 一律 `evaluate_app_scope`，不再依赖请求期「路由→app」查表。
+- 段边界匹配：`path == prefix || path.starts_with(prefix + "/")`。
+- 安全性质：include 只扩大**已授权**应用的最小 API 前缀；不授予权限码；未 include 的 platform 前缀在业务壳下必须 deny（如 mall 不能打 `/admin/tenants`、`/admin/sessions`）。
+
+---
+
+## 5. 菜单投影
 
 ```text
-if platform_admin: all ∩ RBAC
+if platform_admin: 全部定义 ∩ RBAC（不投影，避免重复）
 else:
-  primary = filter_by_app(bound)
-  embedded = project(shell.projected_menu_ids) with synthetic dirs
-  tree = authorized(primary ∪ embedded)
+  primary  = filter_by_app(bound)（含 Hosted→host）
+  embedded = 已解析 pack 的 menu_ids，重挂到合成目录
+  tree     = authorized(primary ∪ embedded) ∩ RBAC
 ```
 
-### 5.2 `app_scope`
+- 合成目录：`MenuRecord { id: "shell.embed.<pack_id>", parent_id: None, title/title_i18n 取 pack, menu_type: dir, sort: pack.sort, visible/enabled/always_show: true }`。
+- included 菜单**重挂**到合成目录，保留原 sort/权限；不得挂到平台「身份与权限」dir 下。
+- RBAC 之后为空（或目录不可见）的合成目录丢弃；单子节点不提升（`always_show=true`）。
+- 不写 `forge_menus`；`/admin/menus` 管理列表与 `permission-tree` 不出现合成节点。
+- 前端 `buildMenuTree` / `toNavTree` 无需改逻辑；补契约测试（dir 无 component、空目录丢弃、active 路径仍由真实叶子决定）。
+
+---
+
+## 6. 产品层
+
+### 6.1 有效访问
 
 ```text
-platform_admin → Allow
-unbound → SelectionRequired
-bound == route_owner_app → Allow
-path ∈ shell.allowed_prefixes → Allow
-else Denied
+entitled(tenant) = single ? all AppCatalog apps
+                   : ProductCatalog[tenant.product_id].apps（缺失/未知 → 空）
+effective(user, tenant) = grants(user, tenant: deployment ∪ tenant rows) ∩ entitled(tenant)
+platform_admin → 全部（运维台豁免）
 ```
 
-W0：把今日未入表的 `/admin/users|roles|depts|dict-*` **登记为 platform 前缀**，再靠壳放行（堵未授权作用域漏洞）。`/admin/cms/content` 登记为 `forge.app.cms`。
+- 登录绑定、`GET /admin/apps`、picker、`POST /admin/session/app` 全部走 `effective`。
+- 租户授权写入（scope=tenant）：app 必须 ∈ `entitled(tenant)`，否则 `400 app_not_in_product`。
+- deployment 授权可含任意 app；运行时仍与租户 entitlement 求交（「可用」不等于「已购买」）。
+- API Key / 其它 principal 若携带租户上下文，必须走同一求交。**本迭代（Plan B）显式延期**：会话路径必须求交；API Key 旁路核对列为 Plan B「Deliberately deferred」债项，另开任务，不得静默当成已完成。
 
-### 5.3 安全
+### 6.2 租户与产品
 
-- 嵌入 = 扩大该产品会话的可达路由集合；只扩 surface 声明的最小前缀。  
-- 权限码不变；无码 403。  
-- opt-in 不自动授予其它 `app_key`。  
-- 审查回归：未 includes 的前缀必须 deny。
+- multi 模式：创建租户必须带 `product_id`（`400 product_required`）；`PUT /admin/tenants/{id}`（现有租户更新，`TenantRecord.product_id`）平台管理员可改。
+- single 模式：`product_id` 必须为空（`400 product_mode_single`），entitlement 全量；与「single 隐藏租户维度」一致。
+- `GET /admin/product-catalog`（平台管理员）：entitlement 产品目录只读（避免与 CRM `/admin/products` 冲突）；`GET /admin/tenants` 返回 `product_id`。
 
-## 6. Hosted
+### 6.3 撤销
 
-分销等保持 Hosted。W0 **不**把 Hosted 菜单改走 Surface。后续若统一「凡嵌入皆 Surface」，另开 ADR，不在本计划偷做。
+产品变更：
 
-## 7. 测试
+1. 租户行与「越界 tenant-scope 授权」的删除在**同一个 catalog 事务**内提交（内存/PG 各自原子实现）。
+2. 提交后对受影响用户（被删授权持有人 + 全体租户成员）bump `perm_version` 并撤销会话（`forge-auth` 比对 `perm_version`），确保仅有 deployment 授权的用户也不会留下陈旧绑定。
+3. 写审计。
 
-1. build：缺 required / 坏前缀 / 重复 id 失败；optional 缺失不失败。  
-2. 推导后 prefixes 覆盖 users 与 cms content。  
-3. 绑 mall：树含合成「组织与权限」下的 users；**不**出现平台「身份与权限」原 dir 文案作为顶级（合成 title）。  
-4. 绑 mall + cms：含合成「内容」→ `content.cms`；`/admin/cms/content` allow。  
-5. 无 cms：mall 无 content 投影。  
-6. 绑 cms：主属内容菜单在；不依赖 mall includes。  
-7. 超管 / platform 不回归。
+未知产品 id（清单被删）→ entitlement 为空，登录 fail closed（`no_app_granted`），并打 warn 日志。
 
-## 8. 分期
+## 7. Hosted / Pack / Product 对照
 
-| 期 | 内容 |
-|---|---|
-| W0 | 类型改名、Index、前缀推导+overrides、合成 dir 投影、scope、system+cms surfaces、includes |
-| W1 | ADR/UPGRADING/文案；菜单管理只读「嵌入于」可选 |
-| 后续 | 更细 surface；评估 Hosted 与 Surface 合一 |
+| | Hosted | ShellPack | Product |
+|---|---|---|---|
+| 解决 | 能否独立启用 / 归属 | 壳是否嵌入切面 | 租户能否进入某 app |
+| 菜单 | 归宿主 app_key | 归 provider；仅投影可见 | 不直接管菜单 |
+| 路由 | owner 解析到宿主 | 声明 API 前缀，随 include 放行 | 不直接管路由 |
+| 例 | distribution → mall | identity → mall 壳 | commerce.suite → mall |
 
-## 9. 决策记录
+本迭代不合并。**Hosted 模块不得作为 pack provider**；pack 只做投影，不转移菜品/路由 owner。
 
-- 机制一种；平台/应用提供方无别。  
-- 不整树互挂；要显式 surface。  
-- 不懒：前缀可追溯、侧栏合成目录、optional includes。  
-- 管人 = 嵌入同一身份平面 UI；店员独立模型另案。
+## 8. 首期目录
+
+| pack id | provider | menu_ids | route_prefixes |
+|---|---|---|---|
+| `identity.staff` | system | `system.users`, `system.roles`, `system.depts` | `/admin/users`, `/admin/roles`, `/admin/depts` |
+| `dict.shared` | system | `system.dicts` | `/admin/dict-types`, `/admin/dict-items` |
+| `content.editorial` | cms | `content.cms` | `/admin/cms` |
+
+| app_key | required | optional |
+|---|---|---|
+| `forge.app.platform` | — | — |
+| `forge.app.mall` | identity.staff, dict.shared | content.editorial |
+| `forge.app.cms` | identity.staff, dict.shared | — |
+| `forge.app.crm` | identity.staff, dict.shared | — |
+
+产品（`products.toml`）：`commerce.suite` → mall；`content.suite` → cms；`crm.suite` → crm。
+
+## 9. 关键流程
+
+**Boot**：贡献合并 → 校验 surface/pack/scope → AppCatalog → ProductCatalog → AppShellIndex → 路由完整性校验 → 挂载，全部 fail closed。
+
+**Login**：tenant binding → entitlement → grants ∩ entitlement → 单/多应用绑定或 picker；空集拒绝。
+
+**Request**：认证 → GLOBAL 放行 → `evaluate_app_scope(bound, path, allowed_prefixes)` → handler → 权限码校验（不变）。
+
+**menus_tree**：按 §5 组装；`pack.project` 只读索引，不查 DB 菜单定义以外的东西。
+
+**Grant write**：tenant scope 校验 entitlement；deployment scope 仅平台管理员。
+
+**Product change**：§6.3 事务 + 会话失效。
+
+## 10. 测试矩阵
+
+1. 路由覆盖：任一 `/admin/*` 路由无 owner → boot fail；GLOBAL 漂移 → fail。
+2. mall → `/admin/users|roles|depts` allow（identity include）；mall → `/admin/cms` 仅当 content pack 解析；mall → `/admin/tenants|sessions|login-logs` deny；cms-only → cms allow；platform admin 全放行；unbound → selection required。
+3. pack：required 缺失 boot fail；optional 缺失跳过；重复 id fail；provider Hosted fail；菜单归属不符 fail；空前缀 fail；空授权目录丢弃。
+4. 菜单：合成目录标题来自 pack；不出现平台「身份与权限」顶层；platform-admin 无重复节点；非 builtin 角色无授权时目录为空。
+5. 产品：multi 无产品 → login `no_app_granted`；`commerce.suite` → mall 可见、cms 不可独立见；租户授 cms → 400；deployment 授权 cms 被过滤；改产品撤销会话；single 全量；platform admin 豁免。
+6. 回归：无 includes 的 surface ≡ 今日行为；Hosted 菜单仍挂 host；`cargo check --workspace --all-targets`、前端 `tsc`/层检/`check-admin-frontends`、`scripts/check-standards.ps1`、`scripts/check-dep-edges.ps1`。
+
+## 11. 分期
+
+| Wave | 内容 | 计划 |
+|---|---|---|
+| W0 | 路由作用域贡献 + 默认拒绝 + 完整性校验 | Plan A |
+| W1 | `ShellPack`/includes + surface 收口 + 索引 + 投影 + allowlist | Plan A |
+| W2 | ProductCatalog + 租户 product_id + 求交/撤销 + 入口 | Plan B |
+| W3 | ADR-030 / ADR-022 / UPGRADING / README 收口 | Plan B |
+
+## 12. 决策记录
+
+- 2026-12-15：补机制而非换词表；App 仍叫 App；Product 是 ADR-030 的租户授权概念，不升格为 ADR-021 第六名词。
+- 2026-12-15：`CapabilityPack` → `ShellPack`（避免与 ADR-022 能力契约冲突）。
+- 2026-12-15：路由作用域默认拒绝；allowlist 只基于壳声明，不在请求期查路由 owner。
+- 2026-12-15：产品为声明式清单；租户对应一个产品；单租户全量；includes 编译期静态。
+- 2026-12-15：Hosted ≠ Pack ≠ Product；三条轴不合并。
+- **延期**：按产品开关 includes、多产品/add-on、产品 CRUD UI、一模多壳。

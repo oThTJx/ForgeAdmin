@@ -274,7 +274,8 @@ registries and downcast access are forbidden.
 - **每个 owner 一个版本命名空间**：v1 基线为 `<owner>/src/migrations/0001_baseline.sql`；
   后续 `NNNN_snake_name.sql` 追加注册，不重排、不复用版本号。
 - **`migrations/` 目录只放 SQL**：宿主编排代码在
-  `apps/forge-admin/server/src/database/{schema,runner}.rs`；引擎在
+  `apps/forge-admin/server/src/database/schema.rs` /
+  `apps/forge-admin/server/src/database/runner.rs`；引擎在
   `forge-data` / `forge-data-postgres`。禁止把 Rust 模块文件放进 SQL 目录。
 - v1 基线由 `scripts/migrations.lock.json` 冻结；发布后只能追加版本
   （`--update-lock` 仅在首次发布前使用）。

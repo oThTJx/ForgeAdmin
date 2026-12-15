@@ -270,6 +270,10 @@ pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
         icon: Some("ri:contacts-line".into()),
         sort: 30,
         home_path: "/biz/crm/workbench".into(),
+        includes: forge_admin_runtime::ShellIncludes {
+            required: &["identity.staff", "dict.shared"],
+            optional: &[],
+        },
     }
 }
 
@@ -752,6 +756,21 @@ impl ContributedModule for CrmModule {
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(defs),
+            application_surfaces: forge_admin_runtime::ApplicationSurfaceContribution {
+                surfaces: vec![(MODULE_ID.into(), application_surface())],
+            },
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec![
+                        "/admin/customers".into(),
+                        "/admin/contacts".into(),
+                        "/admin/opportunities".into(),
+                        "/admin/activities".into(),
+                        "/admin/products".into(),
+                    ],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }
@@ -762,6 +781,13 @@ mod tests {
     use super::*;
     use forge_admin_runtime::{secure_query, AdminPrincipal, PermissionPolicy, UserQuery};
     use forge_data::{MemoryDatabase, Value as DataValue};
+
+    #[test]
+    fn surface_includes_match_spec() {
+        let s = application_surface();
+        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
+        assert!(s.includes.optional.is_empty());
+    }
 
     #[test]
     fn soft_delete_filter_binds_boolean() {

@@ -87,7 +87,9 @@ for (const root of SCAN_ROOTS) walk(join(ROOT, root));
 const hashes = {};
 for (const path of baselines.sort()) {
   const key = path.slice(ROOT.length + 1).replaceAll("\\", "/");
-  hashes[key] = createHash("sha256").update(readFileSync(path)).digest("hex");
+  // Hash the normalized (LF) text so CRLF working-tree checkouts do not drift.
+  const text = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  hashes[key] = createHash("sha256").update(text).digest("hex");
 }
 if (UPDATE_LOCK) {
   writeFileSync(LOCK_PATH, `${JSON.stringify({ frozen_at: new Date().toISOString(), baselines: hashes }, null, 2)}

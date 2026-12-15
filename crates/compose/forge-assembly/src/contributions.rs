@@ -1,6 +1,7 @@
 use forge_admin_runtime::{
-    AdminResourceContribution, MenuContribution, MigrationContribution, PermissionContribution,
-    ResourceProviderContribution, UiSlotContribution,
+    AdminResourceContribution, AdminRouteScopeContribution, ApplicationSurfaceContribution,
+    MenuContribution, MigrationContribution, PermissionContribution, ResourceProviderContribution,
+    ShellPackContribution, UiSlotContribution,
 };
 use forge_analytics::MetricContribution;
 use forge_contracts::capability::CapabilityContribution;
@@ -33,6 +34,12 @@ pub struct ModuleContributions {
     /// Typed settings keys (ADR-031 §6); owned by `forge.module.settings`.
     pub settings: SettingsKeyContribution,
     pub capabilities: Vec<CapabilityContribution>,
+    /// Application picker / shell definitions (ADR-030 shell composition).
+    pub application_surfaces: ApplicationSurfaceContribution,
+    /// Embeddable shell packs (menus + Admin API prefixes).
+    pub shell_packs: ShellPackContribution,
+    /// Declared ownership of `/admin/*` prefixes (default-deny foundation).
+    pub admin_route_scopes: AdminRouteScopeContribution,
 }
 
 impl ModuleContributions {
@@ -67,6 +74,9 @@ impl ModuleContributions {
         self.ui_slots.merge(other.ui_slots);
         merge_settings(&mut self.settings, other.settings)?;
         merge_capabilities(&mut self.capabilities, other.capabilities)?;
+        merge_application_surfaces(&mut self.application_surfaces, other.application_surfaces)?;
+        merge_shell_packs(&mut self.shell_packs, other.shell_packs)?;
+        merge_admin_route_scopes(&mut self.admin_route_scopes, other.admin_route_scopes)?;
         Ok(())
     }
 
@@ -123,6 +133,15 @@ impl ModuleContributions {
             "member",
             &self.member_routes.catalog,
         )?;
+        for pack in &self.shell_packs.packs {
+            pack.validate()
+                .map_err(forge_kernel::module::ModuleError::Message)?;
+        }
+        for scope in &self.admin_route_scopes.scopes {
+            scope
+                .validate()
+                .map_err(forge_kernel::module::ModuleError::Message)?;
+        }
         Ok(())
     }
 }
@@ -281,6 +300,63 @@ fn merge_capabilities(
         }),
     )?;
     target.extend(source);
+    Ok(())
+}
+
+fn merge_application_surfaces(
+    target: &mut ApplicationSurfaceContribution,
+    source: ApplicationSurfaceContribution,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "application surface",
+        target
+            .surfaces
+            .iter()
+            .chain(source.surfaces.iter())
+            .map(|(owner, _)| owner.clone()),
+    )?;
+    target.surfaces.extend(source.surfaces);
+    Ok(())
+}
+
+fn merge_shell_packs(
+    target: &mut ShellPackContribution,
+    source: ShellPackContribution,
+) -> ModuleResult<()> {
+    for pack in &source.packs {
+        pack.validate()
+            .map_err(forge_kernel::module::ModuleError::Message)?;
+    }
+    ensure_unique(
+        "shell pack",
+        target
+            .packs
+            .iter()
+            .chain(source.packs.iter())
+            .map(|pack| pack.id.clone()),
+    )?;
+    target.packs.extend(source.packs);
+    Ok(())
+}
+
+fn merge_admin_route_scopes(
+    target: &mut AdminRouteScopeContribution,
+    source: AdminRouteScopeContribution,
+) -> ModuleResult<()> {
+    for scope in &source.scopes {
+        scope
+            .validate()
+            .map_err(forge_kernel::module::ModuleError::Message)?;
+    }
+    ensure_unique(
+        "admin route prefix",
+        target
+            .scopes
+            .iter()
+            .chain(source.scopes.iter())
+            .flat_map(|scope| scope.prefixes.iter().cloned()),
+    )?;
+    target.scopes.extend(source.scopes);
     Ok(())
 }
 

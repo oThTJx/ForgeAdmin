@@ -1,4 +1,4 @@
-use forge_admin_runtime::{i18n_map, ApplicationSurface, MenuSeed};
+use forge_admin_runtime::{i18n_map, ApplicationSurface, MenuSeed, ShellIncludes};
 use forge_admin_server::catalog::{self, app_catalog_view};
 use forge_compose::{resolve_embedded, EmbeddedProfile};
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
@@ -79,6 +79,7 @@ fn surface(title: &str, home: &str, sort: i32) -> ApplicationSurface {
         icon: None,
         sort,
         home_path: home.into(),
+        includes: ShellIncludes::default(),
     }
 }
 

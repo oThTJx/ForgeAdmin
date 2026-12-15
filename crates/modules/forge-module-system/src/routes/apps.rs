@@ -32,11 +32,13 @@ pub const APP_SCOPE_DENIED: &str = "app_scope_denied";
 /// Machine code: no grant at all — login fails closed.
 pub const NO_APP_GRANTED: &str = "no_app_granted";
 
-/// Granted application keys of `user` for `tenant`, restricted to the boot
-/// catalog (an uncompiled / disabled app is never grantable).
+/// Granted application keys of `user` for `tenant`, intersected with the
+/// tenant's product entitlement and restricted to the boot catalog.
 pub(super) async fn granted_app_keys(
     catalog: &dyn crate::catalog::CatalogStore,
     apps: &AppCatalog,
+    products: &crate::product_catalog::ProductCatalog,
+    scope: &crate::tenant::TenantScope,
     user: &UserAccount,
     tenant: Option<&str>,
 ) -> Result<BTreeSet<String>, WebError> {
@@ -46,7 +48,20 @@ pub(super) async fn granted_app_keys(
     let keys = effective_app_keys(catalog, &user.id, tenant)
         .await
         .map_err(WebError::Internal)?;
-    Ok(keys.into_iter().filter(|key| apps.contains(key)).collect())
+    let product_id = match tenant {
+        Some(tenant) => catalog
+            .get_tenant(tenant.to_string())
+            .await
+            .map_err(WebError::Internal)?
+            .and_then(|record| record.product_id),
+        None => None,
+    };
+    let entitled =
+        crate::entitlement::entitled_app_keys(products, scope, product_id.as_deref(), apps);
+    Ok(keys
+        .into_iter()
+        .filter(|key| apps.contains(key) && entitled.contains(key))
+        .collect())
 }
 
 /// Outcome of the login-time application resolution (ADR-030 §6.2).
@@ -76,7 +91,9 @@ fn summaries(entries: &[&AppEntry]) -> Vec<Value> {
 pub(super) async fn resolve_login_app_binding(
     catalog: &dyn crate::catalog::CatalogStore,
     apps: &AppCatalog,
+    products: &crate::product_catalog::ProductCatalog,
     policy: &dyn AppAccessPolicy,
+    scope: &crate::tenant::TenantScope,
     user: &UserAccount,
     binding: &TenantBinding,
 ) -> Result<AppBinding, WebError> {
@@ -98,7 +115,7 @@ pub(super) async fn resolve_login_app_binding(
         .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
     let granted = forge_kernel::core::with_tenant(
         tenant_context.clone(),
-        granted_app_keys(catalog, apps, user, Some(tenant)),
+        granted_app_keys(catalog, apps, products, scope, user, Some(tenant)),
     )
     .await?;
     if granted.is_empty() {
@@ -170,11 +187,14 @@ pub(super) fn effective_grant_tenant(access: Option<&TenantAccess>) -> Option<St
 pub(super) async fn bind_app_after_mfa(
     catalog: &dyn crate::catalog::CatalogStore,
     apps: &AppCatalog,
+    products: &crate::product_catalog::ProductCatalog,
     policy: &dyn AppAccessPolicy,
+    scope: &crate::tenant::TenantScope,
     user: &UserAccount,
     binding: &TenantBinding,
 ) -> Result<Option<String>, WebError> {
-    let outcome = resolve_login_app_binding(catalog, apps, policy, user, binding).await?;
+    let outcome =
+        resolve_login_app_binding(catalog, apps, products, policy, scope, user, binding).await?;
     Ok(outcome.app_key)
 }
 
@@ -201,6 +221,7 @@ pub(super) async fn list_my_apps(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductCatalog>,
     State(scope): State<SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
@@ -208,6 +229,8 @@ pub(super) async fn list_my_apps(
     let granted = granted_app_keys(
         catalog.as_ref(),
         apps.as_ref(),
+        products.as_ref(),
+        scope.as_ref(),
         &user.user,
         tenant.as_deref(),
     )
@@ -230,6 +253,8 @@ pub(super) async fn bind_session_app(
     headers: http::HeaderMap,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductCatalog>,
+    State(scope): State<SharedTenantScope>,
     State(sessions): State<SharedSessions>,
     State(cookie): State<super::SecureSessionCookie>,
     Json(input): Json<BindAppIn>,
@@ -248,6 +273,8 @@ pub(super) async fn bind_session_app(
     let granted = granted_app_keys(
         catalog.as_ref(),
         apps.as_ref(),
+        products.as_ref(),
+        scope.as_ref(),
         &user.user,
         Some(tenant.as_str()),
     )
@@ -393,6 +420,7 @@ pub(super) async fn list_user_apps(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductCatalog>,
     State(users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
@@ -410,15 +438,37 @@ pub(super) async fn list_user_apps(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
-    let effective =
-        granted_app_keys(catalog.as_ref(), apps.as_ref(), &target, tenant.as_deref()).await?;
+    let effective = granted_app_keys(
+        catalog.as_ref(),
+        apps.as_ref(),
+        products.as_ref(),
+        scope.as_ref(),
+        &target,
+        tenant.as_deref(),
+    )
+    .await?;
+    let product_id = match tenant.as_deref() {
+        Some(tenant) => catalog
+            .get_tenant(tenant.to_string())
+            .await
+            .map_err(WebError::Internal)?
+            .and_then(|record| record.product_id),
+        None => None,
+    };
+    let available = crate::entitlement::entitled_app_keys(
+        products.as_ref(),
+        scope.as_ref(),
+        product_id.as_deref(),
+        apps.as_ref(),
+    );
+    let available = app_summary(apps.as_ref(), &available);
     Ok(Json(json!({
         "user_id": id,
         "tenant_id": tenant,
         "grants": rows,
         "granted": effective.iter().cloned().collect::<Vec<_>>(),
         "apps": app_summary(apps.as_ref(), &effective),
-        "available": summaries(&apps.entries().iter().collect::<Vec<_>>()),
+        "available": available,
         "is_platform_admin": target.is_platform_admin,
     })))
 }
@@ -432,6 +482,7 @@ pub(super) async fn assign_user_app(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductCatalog>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
     State(scope): State<SharedTenantScope>,
@@ -458,6 +509,25 @@ pub(super) async fn assign_user_app(
             Ok(Some(_)) => return Err(WebError::Forbidden("tenant_disabled".into())),
             Ok(None) => return Err(WebError::NotFound),
             Err(error) => return Err(WebError::Internal(error)),
+        }
+    }
+    if grant_scope == AppGrantScope::Tenant {
+        let tenant_id = tenant_id
+            .clone()
+            .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
+        let record = catalog
+            .get_tenant(tenant_id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        let entitled = crate::entitlement::entitled_app_keys(
+            products.as_ref(),
+            scope.as_ref(),
+            record.product_id.as_deref(),
+            apps.as_ref(),
+        );
+        if !entitled.contains(&app_key) {
+            return Err(WebError::BadRequest("app_not_in_product".into()));
         }
     }
     let row = AppGrantRecord::new(
@@ -570,6 +640,7 @@ mod tests {
             icon: None,
             sort,
             home_path: home.into(),
+        includes: forge_admin_runtime::ShellIncludes::default(),
         }
     }
 
@@ -586,6 +657,14 @@ mod tests {
             ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
         ];
         AppCatalog::build(&descriptors, &surfaces).expect("catalog")
+    }
+
+    fn empty_products(apps: &AppCatalog) -> crate::product_catalog::ProductCatalog {
+        crate::product_catalog::ProductCatalog::build(vec![], apps).unwrap()
+    }
+
+    fn scope_single() -> crate::tenant::TenantScope {
+        crate::tenant::TenantScope::Single
     }
 
     async fn grant(catalog: &MemoryCatalog, user: &str, app: &str, tenant: Option<&str>) {
@@ -609,6 +688,7 @@ mod tests {
                 name: id.into(),
                 status: TenantStatus::Active,
                 description: None,
+                product_id: None,
                 created_at: 0,
                 updated_at: 0,
             })
@@ -623,7 +703,9 @@ mod tests {
         let err = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &SingleAppPolicy,
+            &scope_single(),
             &account("u1", false),
             &TenantBinding::tenant("default"),
         )
@@ -640,7 +722,9 @@ mod tests {
         let binding = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &SingleAppPolicy,
+            &scope_single(),
             &account("u1", false),
             &TenantBinding::tenant("default"),
         )
@@ -675,7 +759,9 @@ mod tests {
         let err = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &SingleAppPolicy,
+            &scope_single(),
             &account("u1", false),
             &TenantBinding::tenant("default"),
         )
@@ -696,7 +782,9 @@ mod tests {
         let binding = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &MemoryAppAccessPolicy(true),
+            &scope_single(),
             &account("u1", false),
             &TenantBinding::tenant("default"),
         )
@@ -715,7 +803,9 @@ mod tests {
         let binding = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &MemoryAppAccessPolicy(true),
+            &scope_single(),
             &account("admin", true),
             &TenantBinding::Global,
         )
@@ -729,7 +819,7 @@ mod tests {
     async fn platform_admin_implicitly_holds_every_app() {
         let memory = MemoryCatalog::new();
         let apps = catalog();
-        let keys = granted_app_keys(&memory, &apps, &account("admin", true), Some("default"))
+        let keys = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("admin", true), Some("default"))
             .await
             .unwrap();
         assert_eq!(keys.len(), 2);
@@ -742,7 +832,9 @@ mod tests {
         let binding = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &MemoryAppAccessPolicy(true),
+            &scope_single(),
             &account("admin", true),
             &TenantBinding::tenant("default"),
         )
@@ -780,7 +872,9 @@ mod tests {
         let binding = resolve_login_app_binding(
             &memory,
             &apps,
+            &empty_products(&apps),
             &SingleAppPolicy,
+            &scope_single(),
             &account("admin", true),
             &TenantBinding::tenant("default"),
         )
@@ -800,10 +894,10 @@ mod tests {
         seed_tenant(&memory, "b").await;
         let apps = catalog();
         grant(&memory, "u1", "forge.app.mall", Some("a")).await;
-        let in_a = granted_app_keys(&memory, &apps, &account("u1", false), Some("a"))
+        let in_a = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("u1", false), Some("a"))
             .await
             .unwrap();
-        let in_b = granted_app_keys(&memory, &apps, &account("u1", false), Some("b"))
+        let in_b = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("u1", false), Some("b"))
             .await
             .unwrap();
         assert!(in_a.contains("forge.app.mall"));
@@ -849,6 +943,8 @@ mod tests {
             headers.clone(),
             State(store.clone()),
             State(apps.clone() as SharedAppCatalog),
+            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
             Json(BindAppIn {
@@ -864,7 +960,9 @@ mod tests {
             actor,
             headers,
             State(store),
-            State(apps as SharedAppCatalog),
+            State(apps.clone() as SharedAppCatalog),
+            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
             Json(BindAppIn {
@@ -896,7 +994,9 @@ mod tests {
             actor,
             http::HeaderMap::new(),
             State(memory),
-            State(apps as SharedAppCatalog),
+            State(apps.clone() as SharedAppCatalog),
+            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
             Json(BindAppIn {
@@ -907,4 +1007,122 @@ mod tests {
         .expect_err("origin required");
         assert!(matches!(err, WebError::Forbidden(_)), "{err:?}");
     }
+
+    async fn entitlement_fixture() -> (
+        MemoryCatalog,
+        AppCatalog,
+        crate::product_catalog::ProductCatalog,
+    ) {
+        use crate::product_catalog::{Product, ProductCatalog};
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
+        ];
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 1),
+            ),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
+            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
+        ];
+        let apps = AppCatalog::build(&descriptors, &surfaces).unwrap();
+        let products = ProductCatalog::build(
+            vec![Product {
+                id: "commerce.suite".into(),
+                title: "商城".into(),
+                title_i18n: Default::default(),
+                apps: vec!["forge.app.mall".into()],
+            }],
+            &apps,
+        )
+        .unwrap();
+        let catalog = MemoryCatalog::default();
+        catalog
+            .save_tenant(TenantRecord {
+                id: "t1".into(),
+                name: "T1".into(),
+                status: TenantStatus::Active,
+                description: None,
+                product_id: Some("commerce.suite".into()),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .await
+            .unwrap();
+        (catalog, apps, products)
+    }
+
+    #[tokio::test]
+    async fn tenant_without_product_has_no_apps() {
+        let (catalog, apps, products) = entitlement_fixture().await;
+        catalog
+            .save_tenant(TenantRecord {
+                id: "t2".into(),
+                name: "T2".into(),
+                status: TenantStatus::Active,
+                description: None,
+                product_id: None,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .await
+            .unwrap();
+        let keys = granted_app_keys(
+            &catalog,
+            &apps,
+            &products,
+            &crate::tenant::TenantScope::Multi,
+            &account("u1", false),
+            Some("t2"),
+        )
+        .await
+        .unwrap();
+        assert!(keys.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deployment_grant_is_filtered_by_product() {
+        let (catalog, apps, products) = entitlement_fixture().await;
+        catalog
+            .save_app_grant(
+                AppGrantRecord::new(
+                    "u1",
+                    "forge.app.mall",
+                    AppGrantScope::Deployment,
+                    None,
+                    0,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        catalog
+            .save_app_grant(
+                AppGrantRecord::new(
+                    "u1",
+                    "forge.app.cms",
+                    AppGrantScope::Deployment,
+                    None,
+                    0,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let keys = granted_app_keys(
+            &catalog,
+            &apps,
+            &products,
+            &crate::tenant::TenantScope::Multi,
+            &account("u1", false),
+            Some("t1"),
+        )
+        .await
+        .unwrap();
+        assert!(keys.contains("forge.app.mall"));
+        assert!(!keys.contains("forge.app.cms"));
+    }
+
 }

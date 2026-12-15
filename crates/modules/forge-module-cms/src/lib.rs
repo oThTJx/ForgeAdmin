@@ -60,6 +60,20 @@ pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
         icon: Some("ri:file-text-line".into()),
         sort: 20,
         home_path: "/content/cms".into(),
+        includes: forge_admin_runtime::ShellIncludes {
+            required: &["identity.staff", "dict.shared"],
+            optional: &[],
+        },
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    #[test]
+    fn surface_includes_match_spec() {
+        let s = super::application_surface();
+        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
+        assert!(s.includes.optional.is_empty());
     }
 }
 
@@ -235,6 +249,26 @@ impl ContributedModule for CmsModule {
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             public_routes: public_routes(state.clone()),
             protected_routes: protected_routes(state.clone()),
+            application_surfaces: forge_admin_runtime::ApplicationSurfaceContribution {
+                surfaces: vec![(MODULE_ID.into(), application_surface())],
+            },
+            shell_packs: forge_admin_runtime::ShellPackContribution {
+                packs: vec![forge_admin_runtime::ShellPack {
+                    id: "content.editorial".into(),
+                    title: "内容".into(),
+                    title_i18n: i18n_map("内容", "Content"),
+                    provider_id: MODULE_ID.into(),
+                    menu_ids: vec!["content.cms".into()],
+                    route_prefixes: vec!["/admin/cms".into()],
+                    sort: 10,
+                }],
+            },
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/cms".into(), "/admin/cms.content".into()],
+                }],
+            },
             ..ModuleContributions::default()
         };
         if self.member_enabled {

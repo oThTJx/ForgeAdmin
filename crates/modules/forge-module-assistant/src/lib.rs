@@ -98,6 +98,12 @@ impl ContributedModule for AssistantModule {
                 JobDefinition::new(jobs::RETENTION_JOB_NAME).permission(PERMISSION_CHAT),
                 Arc::new(jobs::RetainTerminalJob::new(self.runtime.clone())),
             ),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/assistant".into(), "/admin/kb".into()],
+                }],
+            },
             ..ModuleContributions::default()
         };
         if self.runtime.has_customer() {

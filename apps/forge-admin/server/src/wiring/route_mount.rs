@@ -78,6 +78,12 @@ pub struct RouteMountInput {
     pub mcp: Option<crate::http::mcp::McpHttpState>,
     #[cfg(feature = "agent-run")]
     pub runs: Option<crate::http::RunsGateway>,
+    /// Declared `/admin/*` ownership scopes (module + host); validated at mount.
+    pub admin_route_scopes: Vec<forge_admin_runtime::AdminRouteScope>,
+    /// Per-app shell allowlists for the default-deny scope layer.
+    pub shell_index: std::sync::Arc<forge_module_system::AppShellIndex>,
+    /// Tenant product entitlement catalog (Plan B).
+    pub products: forge_module_system::SharedProductCatalog,
 }
 
 pub struct MountedRoutes {
@@ -138,6 +144,8 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     SystemState {
         app_catalog: input.app_catalog.clone(),
         app_policy: input.app_policy.clone(),
+        shell_index: input.shell_index.clone(),
+        products: input.products.clone(),
         auth: input.auth.clone(),
         users: input.users.clone(),
         sessions: input.sessions.clone(),
@@ -174,42 +182,39 @@ fn app_scope_denied() -> Response {
     (StatusCode::FORBIDDEN, axum::Json(json!({ "code": "app_scope_denied" }))).into_response()
 }
 
-/// Resource-prefix → application gate (ADR-030 route scope, resource routes).
+/// Default-deny Admin route scope gate (ADR-030): GLOBAL exempt; else allowlist.
+///
+/// Auth middleware attaches [`forge_auth::AuthSession`] (not `CurrentUser`);
+/// this layer mirrors the `CurrentUser` extractor so the gate sees the same
+/// principal handlers do.
 async fn app_scope_layer(
-    State(scope): State<Arc<Vec<(String, String)>>>,
+    State(index): State<Arc<forge_module_system::AppShellIndex>>,
     request: Request,
     next: Next,
 ) -> Response {
     let path = request.uri().path().to_string();
-    const GLOBAL: &[&str] = &[
-        "/auth",
-        "/admin/apps",
-        "/admin/session/app",
-        "/admin/session/tenant",
-        "/admin/menus",
-        "/admin/meta",
-        "/admin/access",
-        "/openapi",
-        "/health",
-        "/realtime",
-    ];
-    if GLOBAL
-        .iter()
-        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")))
-    {
+    if crate::wiring::admin_scope::is_global_admin_path(&path) || !path.starts_with("/admin/") {
         return next.run(request).await;
     }
-    let matched = scope
-        .iter()
-        .filter(|(prefix, _)| path == *prefix || path.starts_with(&format!("{prefix}/")))
-        .max_by_key(|(prefix, _)| prefix.len());
-    let Some((_, app_key)) = matched else {
-        return next.run(request).await;
-    };
-    let Some(user) = request.extensions().get::<forge_auth::CurrentUser>().cloned() else {
+    let Some(session) = request.extensions().get::<forge_auth::AuthSession>().cloned() else {
+        // No session extension: unauthenticated or a principal that never bound
+        // an Admin session (fail closed on app-scoped routes).
         return app_selection_required();
     };
-    match forge_auth::evaluate_app_scope(&user, app_key) {
+    let user = forge_auth::CurrentUser {
+        session_id: session.session.session_id.clone(),
+        user: session.user,
+        identity: session.identity,
+        tenant: session.session.tenant,
+        app_key: session.session.app_key,
+    };
+    let allowed: &[String] = user
+        .app_key
+        .as_deref()
+        .and_then(|key| index.get(key))
+        .map(|view| view.allowed_route_prefixes.as_slice())
+        .unwrap_or(&[]);
+    match forge_auth::evaluate_app_scope(&user, &path, allowed) {
         forge_auth::AppScopeDecision::Allow => next.run(request).await,
         forge_auth::AppScopeDecision::SelectionRequired => app_selection_required(),
         forge_auth::AppScopeDecision::Denied => app_scope_denied(),
@@ -217,14 +222,15 @@ async fn app_scope_layer(
 }
 
 /// Merge Module contribution routers with system + Admin CRUD/meta mounts.
-pub fn mount_product_routes(    mut public: axum::Router,
+pub fn mount_product_routes(
+    mut public: axum::Router,
     mut public_catalog: RouteCatalog,
     mut protected: axum::Router,
     mut protected_catalog: RouteCatalog,
     mut member: axum::Router,
     mut member_catalog: RouteCatalog,
     input: RouteMountInput,
-) -> MountedRoutes {
+) -> Result<MountedRoutes, String> {
     let system = build_system_state(&input);
     let pub_sys = public_routes(system.clone());
     public = public.merge(pub_sys.router);
@@ -244,23 +250,13 @@ pub fn mount_product_routes(    mut public: axum::Router,
     protected_catalog.merge(app_catalog_mounted.catalog);
 
     let admin: SharedAdmin<PermissionPolicy> = input.admin.clone();
-    let mut app_scope: Vec<(String, String)> = vec![(
-        "/admin/app-catalog".to_string(),
-        forge_module_system::app_catalog::PLATFORM_APP_KEY.to_string(),
-    )];
+    let shell_index = input.shell_index.clone();
     let mut crud = axum::Router::new()
         .merge(mount_admin_meta::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
 
     for spec in &input.resources {
         let prefix = spec.admin_route_prefix();
-        if let Ok(Some(app_key)) =
-            forge_module_system::app_catalog::app_key_for_owner(&spec.owner_id, |id| {
-                crate::catalog::describe(id)
-            })
-        {
-            app_scope.push((prefix.clone(), app_key));
-        }
         crud = crud.merge(mount_resource_crud::<PermissionPolicy>(
             prefix,
             spec.id.clone(),
@@ -389,15 +385,171 @@ pub fn mount_product_routes(    mut public: axum::Router,
         protected_catalog.merge(mounted.catalog);
     }
 
-    MountedRoutes {
+    crate::wiring::admin_scope::validate_admin_route_coverage(
+        &protected_catalog,
+        &input.admin_route_scopes,
+    )
+    .map_err(|e| {
+        tracing::error!(error = %e, "admin route coverage");
+        e
+    })?;
+
+    Ok(MountedRoutes {
         public,
         public_catalog,
         protected: protected.layer(middleware::from_fn_with_state(
-            Arc::new(app_scope),
+            shell_index,
             app_scope_layer,
         )),
         protected_catalog,
         member,
         member_catalog,
+    })
+}
+
+#[cfg(test)]
+mod scope_layer_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::middleware::Next as AxumNext;
+    use forge_auth::{AuthSession, SessionRecord, TenantBinding, UserAccount, UserStatus};
+    use forge_kernel::core::{AttrMap, Identity};
+    use forge_module_system::{AppShellIndex, AppShellView};
+    use tower::ServiceExt;
+
+    fn account(is_platform_admin: bool) -> UserAccount {
+        UserAccount {
+            id: "u1".into(),
+            username: "u1".into(),
+            password: String::new(),
+            status: UserStatus::Active,
+            permissions: vec![],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "en-US".into(),
+            is_platform_admin,
+        }
+    }
+
+    fn auth_session(app_key: Option<&str>, is_platform_admin: bool) -> AuthSession {
+        AuthSession {
+            session: SessionRecord {
+                session_id: "s1".into(),
+                user_id: "u1".into(),
+                permissions: vec![],
+                perm_version: 1,
+                entry_id: Some("admin".into()),
+                created_at_unix: 0,
+                expires_at_unix: None,
+                tenant: TenantBinding::tenant("default"),
+                app_key: app_key.map(str::to_string),
+            },
+            user: account(is_platform_admin),
+            identity: Identity::default(),
+        }
+    }
+
+    fn index_with_mall_users() -> Arc<AppShellIndex> {
+        Arc::new(AppShellIndex::from_views([AppShellView {
+            app_key: "forge.app.mall".into(),
+            packs: vec![],
+            projected_menu_ids: vec![],
+            allowed_route_prefixes: vec!["/admin/users".into()],
+        }]))
+    }
+
+    async fn call(
+        index: Arc<AppShellIndex>,
+        path: &str,
+        session: Option<AuthSession>,
+    ) -> Response {
+        async fn attach_session(
+            State(session): State<Option<AuthSession>>,
+            mut request: Request,
+            next: AxumNext,
+        ) -> Response {
+            if let Some(session) = session {
+                request.extensions_mut().insert(session);
+            }
+            next.run(request).await
+        }
+
+        let app = axum::Router::new()
+            .route(path, axum::routing::get(|| async { "ok" }))
+            .layer(middleware::from_fn_with_state(index, app_scope_layer))
+            .layer(middleware::from_fn_with_state(session, attach_session));
+        app.oneshot(
+            Request::builder()
+                .uri(path)
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response")
+    }
+
+    async fn body_code(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        value["code"].as_str().unwrap_or("").to_string()
+    }
+
+    /// No AuthSession extension at all (pre-auth / broken mount).
+    #[tokio::test]
+    async fn missing_auth_session_is_rejected() {
+        let response = call(Arc::new(AppShellIndex::default()), "/admin/users", None).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "app_selection_required");
+    }
+
+    /// Interim API Key / unbound session: AuthSession present, app_key None.
+    #[tokio::test]
+    async fn unbound_session_requires_app_selection() {
+        let response = call(
+            Arc::new(AppShellIndex::default()),
+            "/admin/users",
+            Some(auth_session(None, false)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "app_selection_required");
+    }
+
+    #[tokio::test]
+    async fn bound_app_allows_listed_prefix() {
+        let response = call(
+            index_with_mall_users(),
+            "/admin/users",
+            Some(auth_session(Some("forge.app.mall"), false)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn bound_app_denies_unlisted_prefix() {
+        let response = call(
+            index_with_mall_users(),
+            "/admin/roles",
+            Some(auth_session(Some("forge.app.mall"), false)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "app_scope_denied");
+    }
+
+    #[tokio::test]
+    async fn platform_admin_waives_allowlist() {
+        let response = call(
+            Arc::new(AppShellIndex::default()),
+            "/admin/users",
+            Some(auth_session(None, true)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
     }
 }

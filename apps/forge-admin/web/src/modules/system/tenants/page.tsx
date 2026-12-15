@@ -4,6 +4,7 @@ import {
   EditOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
+import { useTenantUiPolicy } from "@/core/auth/tenant-mode";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { defaultProTableOptions } from "@/core/platform/table-ux";
 import { adminQueryKeys } from "@/core/query/keys";
@@ -32,14 +33,16 @@ import {
 } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { buildTenantPayload } from "./payload";
 
 type TenantRow = {
   id: string;
   name: string;
   status: "active" | "disabled";
   description?: string | null;
+  product_id?: string | null;
   created_at: number;
   updated_at: number;
   user_count: number;
@@ -50,6 +53,14 @@ type TenantForm = {
   name: string;
   status: "active" | "disabled";
   description?: string;
+  product_id?: string;
+};
+
+type ProductRow = {
+  id: string;
+  title: string;
+  title_i18n?: Record<string, string>;
+  apps: string[];
 };
 
 type TenantListInput = {
@@ -72,8 +83,9 @@ function formatUnix(seconds: number): string {
 }
 
 export default function TenantsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { message } = App.useApp();
+  const policy = useTenantUiPolicy();
   const queryClient = useQueryClient();
   const actionRef = useRef<ActionType>(null);
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
@@ -81,6 +93,17 @@ export default function TenantsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TenantRow | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const { data: products = [] } = useQuery({
+    queryKey: ["admin", "product-catalog"],
+    queryFn: async () => {
+      const body = await client.get<{ data: ProductRow[] }>(
+        "/admin/product-catalog",
+      );
+      return body.data ?? [];
+    },
+    enabled: policy.mode === "multi",
+  });
 
   const selectTenantInput = useCallback((params: TenantTableParams): TenantListInput => {
     return {
@@ -113,11 +136,7 @@ export default function TenantsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: TenantForm) => {
-      const body = {
-        name: values.name.trim(),
-        status: values.status,
-        description: values.description?.trim() || null,
-      };
+      const body = buildTenantPayload(values, policy.mode);
       if (editing) {
         await client.put(`/admin/tenants/${encodeURIComponent(editing.id)}`, body);
       } else {
@@ -149,7 +168,12 @@ export default function TenantsPage() {
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ name: "", status: "active", description: "" });
+    form.setFieldsValue({
+      name: "",
+      status: "active",
+      description: "",
+      product_id: undefined,
+    });
     setOpen(true);
   };
 
@@ -159,6 +183,7 @@ export default function TenantsPage() {
       name: row.name,
       status: row.status,
       description: row.description ?? "",
+      product_id: row.product_id ?? undefined,
     });
     setOpen(true);
   };
@@ -190,6 +215,26 @@ export default function TenantsPage() {
           </Tag>
         ),
       },
+      ...(policy.mode === "multi"
+        ? ([
+            {
+              title: t("tenants.product", { defaultValue: "产品" }),
+              dataIndex: "product_id",
+              search: false,
+              width: 160,
+              ellipsis: true,
+              render: (_, row) => {
+                const product = products.find((item) => item.id === row.product_id);
+                if (!product) return row.product_id || "-";
+                return (
+                  product.title_i18n?.[i18n.language] ??
+                  product.title_i18n?.["zh-CN"] ??
+                  product.title
+                );
+              },
+            },
+          ] as ProColumns<TenantRow>[])
+        : []),
       {
         title: t("tenants.description"),
         dataIndex: "description",
@@ -261,7 +306,14 @@ export default function TenantsPage() {
     ];
     // openEdit/deleteMutation are stable enough for option rendering.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deleteMutation.isPending, deleteMutation.variables, t]);
+  }, [
+    deleteMutation.isPending,
+    deleteMutation.variables,
+    i18n.language,
+    policy.mode,
+    products,
+    t,
+  ]);
 
   const viewColumns = useMemo(
     () =>
@@ -387,6 +439,30 @@ export default function TenantsPage() {
                 ]}
               />
             </Form.Item>
+            {policy.mode === "multi" && (
+              <Form.Item
+                name="product_id"
+                label={t("tenants.product", { defaultValue: "产品" })}
+                rules={[
+                  {
+                    required: true,
+                    message: t("tenants.productRequired", {
+                      defaultValue: "请选择产品",
+                    }),
+                  },
+                ]}
+              >
+                <Select
+                  options={products.map((product) => ({
+                    value: product.id,
+                    label:
+                      product.title_i18n?.[i18n.language] ??
+                      product.title_i18n?.["zh-CN"] ??
+                      product.title,
+                  }))}
+                />
+              </Form.Item>
+            )}
             <Form.Item
               name="description"
               label={t("tenants.description")}

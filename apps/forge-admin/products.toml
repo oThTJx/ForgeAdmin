@@ -1,0 +1,19 @@
+version = 1
+
+[[product]]
+id = "commerce.suite"
+title = "商城"
+title_i18n = { zh-CN = "商城", en-US = "Commerce" }
+apps = ["forge.app.mall"]
+
+[[product]]
+id = "content.suite"
+title = "内容"
+title_i18n = { zh-CN = "内容", en-US = "Content" }
+apps = ["forge.app.cms"]
+
+[[product]]
+id = "crm.suite"
+title = "客户"
+title_i18n = { zh-CN = "客户", en-US = "CRM" }
+apps = ["forge.app.crm"]

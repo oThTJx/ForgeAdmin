@@ -188,7 +188,12 @@ impl AppCatalog {
                     owner_app_keys.insert(descriptor.id.as_str().to_string(), key);
                 }
                 Ok(None) => {}
-                Err(err) => return Err(err),
+                Err(_) => {
+                    // Hosted module whose host is neither compiled nor enabled: it
+                    // is not grantable and owns no menus. Boot preflight
+                    // (`preflight_module_kinds`) owns the fail-closed decision; the
+                    // read-only catalog still lists it with `all_hosts_enabled=false`.
+                }
             }
         }
 
@@ -347,7 +352,7 @@ impl AppAccessPolicy for MemoryAppAccessPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_admin_runtime::i18n_map;
+    use forge_admin_runtime::{i18n_map, ShellIncludes};
 
     fn descriptor(id: &'static str, kind: ModuleKind) -> ModuleDescriptor {
         ModuleDescriptor::new(id).module_kind(kind)
@@ -360,6 +365,7 @@ mod tests {
             icon: Some("ri:apps-line".into()),
             sort,
             home_path: home.into(),
+            includes: ShellIncludes::default(),
         }
     }
 

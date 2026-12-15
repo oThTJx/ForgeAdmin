@@ -432,6 +432,8 @@ pub struct TenantRecord {
     pub status: TenantStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<String>,
     #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
@@ -591,6 +593,15 @@ pub trait TenantStore: Send + Sync {
 
     fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()>;
 
+    /// Atomically save `tenant` and delete its tenant-scope app grants whose
+    /// `app_key` is outside `entitled_apps`. Returns the removed rows so the
+    /// caller can invalidate their holders' sessions after commit.
+    fn update_tenant_with_entitlement(
+        &self,
+        tenant: TenantRecord,
+        entitled_apps: Vec<String>,
+    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
+
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
     /// One transaction: tenant row + root department + a clone of **every**
@@ -620,6 +631,7 @@ pub trait TenantStore: Send + Sync {
                     name,
                     status: TenantStatus::Active,
                     description: None,
+                    product_id: None,
                     created_at: now,
                     updated_at: now,
                 })

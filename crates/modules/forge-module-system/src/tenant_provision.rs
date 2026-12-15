@@ -184,6 +184,7 @@ mod tests {
             name: id.into(),
             status: TenantStatus::Active,
             description: None,
+            product_id: None,
             created_at: 1,
             updated_at: 1,
         }

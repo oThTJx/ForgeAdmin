@@ -986,11 +986,35 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .iter()
         .filter_map(|id| crate::catalog::describe(id.as_str()))
         .collect();
-    let surfaces = crate::wiring::app_surfaces::collected_application_surfaces();
+    let surfaces = std::mem::take(&mut modules.application_surfaces).surfaces;
     let app_catalog = Arc::new(
         AppCatalog::build(&app_descriptors, &surfaces)
             .map_err(|e| format!("app catalog: {e}"))?,
     );
+    let shell_index = Arc::new(
+        forge_module_system::AppShellIndex::build(
+            app_catalog.as_ref(),
+            &app_descriptors,
+            &surfaces,
+            &modules.shell_packs.packs,
+            &modules.admin_route_scopes.scopes,
+            &menus,
+        )
+        .map_err(|e| format!("app shell index: {e}"))?,
+    );
+    let products_path = std::env::var("FORGE_PRODUCTS_FILE")
+        .ok()
+        .map(std::path::PathBuf::from);
+    let products = Arc::new(
+        forge_module_system::ProductCatalog::build(
+            crate::products::load_products(products_path.as_deref())?,
+            app_catalog.as_ref(),
+        )
+        .map_err(|e| format!("product catalog: {e}"))?,
+    );
+    if config.tenant_mode == TenantMode::Multi && products.entries().is_empty() {
+        return Err("product catalog is empty in multi-tenant mode".into());
+    }
     // Read-only catalog (ADR-030 §4): compiled registry descriptors + profile
     // enablement + menu seed titles. No second module table.
     let app_catalog_view = Arc::new(crate::catalog::app_catalog_view(
@@ -1163,8 +1187,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             }),
             #[cfg(feature = "agent-run")]
             runs: Some(runs_gateway),
+            admin_route_scopes: modules.admin_route_scopes.scopes.clone(),
+            shell_index: shell_index.clone(),
+            products: products.clone(),
         },
-    );
+    )?;
 
     let http = wiring::http::assemble(wiring::http::AssembleHttpInput {
         config: &config,

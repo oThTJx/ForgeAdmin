@@ -128,6 +128,22 @@ impl ContributedModule for AiModule {
             permissions: PermissionContribution::from_codes(catalog::permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
             protected_routes: protected_routes(self.http.clone()),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec![
+                        "/admin/ai".into(),
+                        "/admin/ai_connection".into(),
+                        "/admin/ai_model".into(),
+                        "/admin/ai_route".into(),
+                        "/admin/ai_rate_limit_policy".into(),
+                        "/admin/ai_budget_policy".into(),
+                        "/admin/ai_prompt".into(),
+                        "/admin/ai_invocation".into(),
+                        "/admin/ai_usage".into(),
+                    ],
+                }],
+            },
             ..ModuleContributions::default()
         };
         #[cfg(feature = "postgres")]

@@ -1,6 +1,10 @@
 //! System Module: auth + org + menus + dicts + sessions + audit.
 
 pub mod app_catalog;
+pub mod app_shell_index;
+pub mod entitlement;
+pub mod menu_projection;
+pub mod product_catalog;
 mod authz_guard;
 pub mod authz_sync;
 mod captcha;
@@ -62,6 +66,10 @@ pub use app_catalog::{
     AppAccessPolicy, AppCatalog, AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy,
     SharedAppCatalog, SingleAppPolicy, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
+pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
+pub use entitlement::entitled_app_keys;
+pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
+pub use product_catalog::{Product, ProductCatalog, SharedProductCatalog};
 pub use catalog::{
     active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
     AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
@@ -158,6 +166,7 @@ pub fn platform_application_surface() -> forge_admin_runtime::ApplicationSurface
         icon: Some("ri:settings-4-line".into()),
         sort: 900,
         home_path: "/dashboard".into(),
+    includes: forge_admin_runtime::ShellIncludes::default(),
     }
 }
 
@@ -1024,22 +1033,98 @@ impl Module for SystemModule {
     }
 }
 
+/// Root Admin prefixes owned by the system module (hand routes + CRUD mounts).
+pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
+    "/admin/dashboard",
+    "/admin/depts",
+    "/admin/dict-items",
+    "/admin/dict-types",
+    "/admin/login-logs",
+    "/admin/permission-codes",
+    "/admin/permission-tree",
+    "/admin/role-templates",
+    "/admin/roles",
+    "/admin/security",
+    "/admin/sessions",
+    "/admin/system/monitor",
+    "/admin/tenants",
+    "/admin/product-catalog",
+    "/admin/users",
+    // Host-mounted AdminResource CRUD prefixes (`/admin/{resource.id}`).
+    "/admin/system.tenants",
+    "/admin/system.users",
+    "/admin/system.roles",
+    "/admin/system.menus",
+    "/admin/system.depts",
+    "/admin/system.dict_types",
+    "/admin/system.dict_items",
+    "/admin/system.sessions",
+    "/admin/system.login_logs",
+    "/admin/system.audit",
+    "/admin/system.monitor",
+];
+
 impl ContributedModule for SystemModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         use forge_admin_runtime::{
-            AdminResourceContribution, MenuContribution, MigrationContribution,
-            PermissionContribution,
+            AdminResourceContribution, AdminRouteScope, AdminRouteScopeContribution,
+            MenuContribution, MigrationContribution, PermissionContribution,
         };
 
         // HTTP routers are mounted by the host after SystemState / SharedAdmin exist.
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(
                 MODULE_ID,
-                enterprise_auth::migration_fragments(),
+                crate::migration_fragments(),
             ),
             menus: MenuContribution::from_seeds(menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(system_audit_resources()),
+            application_surfaces: forge_admin_runtime::ApplicationSurfaceContribution {
+                surfaces: vec![(MODULE_ID.into(), platform_application_surface())],
+            },
+            shell_packs: forge_admin_runtime::ShellPackContribution {
+                packs: vec![
+                    forge_admin_runtime::ShellPack {
+                        id: "identity.staff".into(),
+                        title: "组织与权限".into(),
+                        title_i18n: i18n_map("组织与权限", "Organization & access"),
+                        provider_id: MODULE_ID.into(),
+                        menu_ids: vec![
+                            "system.users".into(),
+                            "system.roles".into(),
+                            "system.depts".into(),
+                        ],
+                        route_prefixes: vec![
+                            "/admin/users".into(),
+                            "/admin/roles".into(),
+                            "/admin/depts".into(),
+                        ],
+                        sort: 10,
+                    },
+                    forge_admin_runtime::ShellPack {
+                        id: "dict.shared".into(),
+                        title: "字典".into(),
+                        title_i18n: i18n_map("字典", "Dictionaries"),
+                        provider_id: MODULE_ID.into(),
+                        menu_ids: vec!["system.dicts".into()],
+                        route_prefixes: vec![
+                            "/admin/dict-types".into(),
+                            "/admin/dict-items".into(),
+                        ],
+                        sort: 20,
+                    },
+                ],
+            },
+            admin_route_scopes: AdminRouteScopeContribution {
+                scopes: vec![AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: ADMIN_ROUTE_PREFIXES
+                        .iter()
+                        .map(|prefix| (*prefix).to_string())
+                        .collect(),
+                }],
+            },
             ..ModuleContributions::default()
         })
     }
@@ -1085,5 +1170,11 @@ mod navigation_tests {
 
 /// Module-level migration fragments (uniform registry entry point).
 pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
-    enterprise_auth::migration_fragments()
+    let mut fragments = enterprise_auth::migration_fragments();
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        2,
+        "tenant_product",
+        include_str!("migrations/0002_tenant_product.sql"),
+    ));
+    fragments
 }

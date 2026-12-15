@@ -27,7 +27,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
 - Standards carry invariants and decision criteria only; mutable facts (widths, enum lists, field lists) live in code single sources; incident-only exceptions go to ADRs or regression tests.
 - Complex business modules split by change boundary, not by file size: each sub-domain owns its invariants, ports, adapters, routes, permissions and migration fragment; domain rules stay I/O-free; a port serves one role; multiple backends for one port require shared parameterized contract tests. See [`docs/DOMAIN-STRUCTURE.md`](docs/DOMAIN-STRUCTURE.md).
-- Schema changes are versioned migrations only: SQL under `<owner>/src/migrations/` (`0001_baseline.sql` frozen, later `NNNN_*.sql`), never edit applied versions; the host plan/runner lives in `apps/forge-admin/server/src/database/{schema,runner}.rs`. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) and ADR-033.
+- Schema changes are versioned migrations only: SQL under `<owner>/src/migrations/` (`0001_baseline.sql` frozen, later `NNNN_*.sql`), never edit applied versions; the host plan/runner lives in `apps/forge-admin/server/src/database/schema.rs` and `apps/forge-admin/server/src/database/runner.rs`. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) and ADR-033.
 - Business domains live in `crates/modules/forge-module-*` (Module/App); `apps/*` is thin assembly, never domain logic or business tables.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 

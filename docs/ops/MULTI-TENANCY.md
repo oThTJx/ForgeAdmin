@@ -17,6 +17,7 @@ and fail closed when it is missing. Decisions live in
 | Platform admin | `forge_users.is_platform_admin`; holds no membership in `multi` and may select a tenant context. |
 | Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) and optional `app_key`. Login in `single` binds `default`. |
 | Application scope | Grants live in `forge_user_apps` with the same `scope` + nullable `tenant_id` model. Login binds an app (single grant) or asks the picker. |
+| Product entitlement | In `multi`, each tenant must carry a `product_id` from `products.toml`. Effective apps are `user grants ∩ product apps`. Missing/unknown product → empty entitlement (`no_app_granted`). After migrate v2, backfill `forge_tenants.product_id` (see [UPGRADING](../UPGRADING.md)). |
 | RBAC | Platform blueprints in `forge_role_templates`; every live role is a tenant-owned clone in `forge_roles` (`source_template_id` for provenance). |
 | Settings | One `forge-settings` surface. `scope=deployment` rows carry no tenant; `scope=tenant` rows always name a real tenant. |
 
@@ -43,7 +44,7 @@ Two layers, both mandatory:
 
 1. **Application filters** in every store/AdminResource (`WHERE tenant_id = …`).
 2. **Postgres RLS** installed after migrations by
-   `apps/forge-admin/server/src/database/rls.rs`.
+   `apps/forge-admin/server/src/database/rls/mod.rs`.
 
 `PgDatabase` keeps one lazy pool per tenant (plus `__platform__` and
 `__no_tenant__`). `after_connect` sets `app.tenant_id` / `app.platform`; RLS

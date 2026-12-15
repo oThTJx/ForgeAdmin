@@ -34,6 +34,7 @@ pub(crate) async fn menus_tree(
     State(scope): State<SharedTenantScope>,
     State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(app_policy): State<crate::app_catalog::SharedAppAccessPolicy>,
+    State(shell_index): State<std::sync::Arc<crate::AppShellIndex>>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
@@ -86,9 +87,15 @@ pub(crate) async fn menus_tree(
     let all = if crate::tenant::is_platform_admin_actor(&user) {
         listed
     } else {
-        filter_menus_by_app(listed, &app_key, app_catalog.as_ref())
+        let primary = filter_menus_by_app(listed.clone(), &app_key, app_catalog.as_ref());
+        crate::menu_projection::project_shell_menus(
+            primary,
+            shell_index.get(&app_key),
+            &listed,
+        )
     };
-    let tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
+    let mut tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
+    crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);
     Ok(Json(json!({ "data": tree, "app_key": app_key })))
 }
 

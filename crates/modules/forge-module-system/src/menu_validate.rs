@@ -607,6 +607,7 @@ mod tests {
                     icon: None,
                     sort: 900,
                     home_path: "/dashboard".into(),
+                includes: forge_admin_runtime::ShellIncludes::default(),
                 },
             ),
             (
@@ -617,6 +618,7 @@ mod tests {
                     icon: None,
                     sort: 10,
                     home_path: "/biz/mall".into(),
+                includes: forge_admin_runtime::ShellIncludes::default(),
                 },
             ),
         ];

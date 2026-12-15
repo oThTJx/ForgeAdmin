@@ -266,6 +266,12 @@ impl ContributedModule for StorageModule {
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(audit_resources()),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/files".into(), "/admin/storage.files".into()],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }

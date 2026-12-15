@@ -8,7 +8,10 @@ use crate::host_services::HostServices;
 use crate::wiring::capability_preflight::{
     observations_from_contributions, run_capability_preflight,
 };
-use forge_admin_runtime::{AdminResourceSpec, MenuSeed, MigrationFragment, ResourceDataProvider};
+use forge_admin_runtime::{
+    AdminResourceSpec, AdminRouteScopeContribution, ApplicationSurfaceContribution, MenuSeed,
+    MigrationFragment, ResourceDataProvider, ShellPackContribution,
+};
 use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry};
 use forge_assembly::ModuleContributions;
 use forge_compose::{
@@ -50,6 +53,9 @@ pub struct ModuleAssembly {
     pub capability_catalog: CapabilityCatalog,
     /// Governed metrics registry (analytics.query / analytics.snapshot).
     pub analytics: Arc<AnalyticsCapabilitySet>,
+    pub application_surfaces: ApplicationSurfaceContribution,
+    pub shell_packs: ShellPackContribution,
+    pub admin_route_scopes: AdminRouteScopeContribution,
 }
 
 /// Build modules from the resolved profile using a factory context (no hard-coded sets).
@@ -159,6 +165,21 @@ pub fn build_modules(
     let job_handlers = std::mem::take(&mut contributed.jobs);
     #[cfg(feature = "agent-run")]
     let run_kinds = std::mem::take(&mut contributed.run_kinds).kinds;
+    let application_surfaces = std::mem::take(&mut contributed.application_surfaces);
+    let shell_packs = std::mem::take(&mut contributed.shell_packs);
+    let mut admin_route_scopes = std::mem::take(&mut contributed.admin_route_scopes);
+    // Host-owned Admin routes (platform scope — not GLOBAL).
+    admin_route_scopes
+        .scopes
+        .push(forge_admin_runtime::AdminRouteScope {
+            owner_id: "forge.host.admin".into(),
+            prefixes: vec![
+                "/admin/app-catalog".into(),
+                "/admin/mcp".into(),
+                "/admin/runs".into(),
+                "/admin/audit".into(),
+            ],
+        });
 
     Ok(ModuleAssembly {
         registration,
@@ -180,6 +201,9 @@ pub fn build_modules(
         run_kinds,
         capability_catalog,
         analytics,
+        application_surfaces,
+        shell_packs,
+        admin_route_scopes,
     })
 }
 

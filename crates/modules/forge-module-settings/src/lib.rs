@@ -155,6 +155,12 @@ impl ContributedModule for SettingsModule {
             ),
             protected_routes: protected_routes(self.http_state()),
             settings: SettingsKeyContribution::from_keys(settings_keys()),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/settings".into()],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }

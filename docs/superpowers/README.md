@@ -58,6 +58,19 @@ Kind rename (2026-12-15): `ModuleKind::Plugin` → `Hosted` (wire `"hosted"`,
 app-catalog `data.hosted`). Spec/plan prose that still says Plugin is historical;
 [ADR-030](../ADR/030-module-kind-and-app-scope.md) is authoritative.
 
+## Current Program (2026-12-15) — Application shell composition (four-axis)
+
+Approved design (v2): **deploy / Product (tenant) / App shell / Hosted plugin**. Keep
+mainstream **App** / `forge.app.*`. Add **AdminRouteScope** (default-deny),
+**ShellPack** + `ApplicationSurface.includes`, synthetic sidebars. Product is
+tenant entitlement (`products.toml`), not an ADR-021 noun. Supersedes
+SharedAdminSurface / CapabilityPack-only plans.
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| A (W0–W1) | Admin route scope + ShellPack projection | [design](specs/2026-12-15-shared-admin-surface-design.md) (Approved) | [Plan A](plans/2026-12-15-admin-route-scope-and-shell-packs.md) | **Implemented** |
+| B (W2–W3) | Tenant Product entitlement | same | [Plan B](plans/2026-12-15-tenant-product-entitlement.md) | **Implemented** |
+
 ## Current Program (2026-12-10, parallel track A) — Jobs reliability
 
 Execution safety lands before run history and transactional enqueue. Plan A

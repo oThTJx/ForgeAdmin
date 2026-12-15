@@ -97,6 +97,20 @@ pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
         icon: Some("ri:store-2-line".into()),
         sort: 10,
         home_path: "/biz/mall".into(),
+        includes: forge_admin_runtime::ShellIncludes {
+            required: &["identity.staff", "dict.shared"],
+            optional: &["content.editorial"],
+        },
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    #[test]
+    fn surface_includes_match_spec() {
+        let s = super::application_surface();
+        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
+        assert_eq!(s.includes.optional, &["content.editorial"]);
     }
 }
 
@@ -399,6 +413,15 @@ impl ContributedModule for MallModule {
             resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             metrics: Self::metric_contribution(),
             protected_routes: protected_routes(state.clone()),
+            application_surfaces: forge_admin_runtime::ApplicationSurfaceContribution {
+                surfaces: vec![(MODULE_ID.into(), application_surface())],
+            },
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/mall".into(), "/admin/mall.order".into()],
+                }],
+            },
             ..ModuleContributions::default()
         };
         if self.member_enabled {

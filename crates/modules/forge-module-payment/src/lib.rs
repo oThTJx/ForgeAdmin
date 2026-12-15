@@ -322,6 +322,20 @@ impl ContributedModule for PaymentModule {
                 clock: Arc::new(crate::SystemPaymentClock),
                 tenant_scoped: self.runtime.tenant_scoped,
             }),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec![
+                        "/admin/payment-attempts".into(),
+                        "/admin/payment-bindings".into(),
+                        "/admin/payment-health".into(),
+                        "/admin/payment-methods".into(),
+                        "/admin/payment-notifications".into(),
+                        "/admin/payment-refunds".into(),
+                        "/admin/payment-report".into(),
+                    ],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }

@@ -21,6 +21,7 @@ pub mod module_registry;
 pub mod obs;
 pub mod openapi;
 pub mod ops;
+pub mod products;
 pub mod profile;
 pub mod runtime;
 pub mod seed;

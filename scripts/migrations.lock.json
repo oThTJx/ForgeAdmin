@@ -1,18 +1,18 @@
 {
-  "frozen_at": "2026-12-15T06:40:00.072Z",
+  "frozen_at": "2026-12-15T14:40:53.971Z",
   "baselines": {
-    "apps/forge-admin/server/src/database/migrations/0001_baseline.sql": "b4827ce15bd46355ac7d89b30cc7aa3c8effdb9070d9b6b8261c53c723f037de",
-    "crates/modules/forge-module-ai/src/migrations/0001_baseline.sql": "3c387bf89998fcf24229c7d1784351be7330f18593a330932fc7ae4b7526a85b",
-    "crates/modules/forge-module-cms/src/migrations/0001_baseline.sql": "ea188312fcd3a5ea1baec6cfadd5d4c86e9e3e0877fa74f244cf6337e5701b91",
-    "crates/modules/forge-module-crm/src/migrations/0001_baseline.sql": "366016316643382d18fe436f0f43e3a29d872d735830143063d52a4bd4aba4b7",
+    "apps/forge-admin/server/src/database/migrations/0001_baseline.sql": "5d589564d78e2e334263cb1e57724d88f8508f2f5ccd525737d293005db43503",
+    "crates/modules/forge-module-ai/src/migrations/0001_baseline.sql": "3b2b29859b51d82f9d9c3f8192cae36016772728173af3a9434684b5ac6539ca",
+    "crates/modules/forge-module-cms/src/migrations/0001_baseline.sql": "eaf2d3f141e53ec59fed467202c8da999bd19613fc338ae77ee62826d9934c2b",
+    "crates/modules/forge-module-crm/src/migrations/0001_baseline.sql": "d845c96b5dd4871d2aca857407d9dedc04256aae1e437f33ac342f6090125a91",
     "crates/modules/forge-module-distribution/src/migrations/0001_baseline.sql": "c35adc83b060c287652642cfe171765e14a2135c70b3ad21dc4433f673a0ab12",
-    "crates/modules/forge-module-integrations/src/migrations/0001_baseline.sql": "c18e1bc4fe27202c57adbf89f1fbe4cb4503eec98f91a457da6e389deeecd802",
-    "crates/modules/forge-module-mall/src/migrations/0001_baseline.sql": "e6c84e399150bae7c1ee157c276175d263bb6837fa22e32c432f8add296017b7",
-    "crates/modules/forge-module-member/src/migrations/0001_baseline.sql": "6b2b96f95b16d1cebec992ad0bfb4db8f330e81a8386fa173a44e14bd3686aca",
+    "crates/modules/forge-module-integrations/src/migrations/0001_baseline.sql": "65da7a72b99c097e47bb2027c6415c4b82bee2abd773c9dc935ab5b929eee90f",
+    "crates/modules/forge-module-mall/src/migrations/0001_baseline.sql": "5e12844aaa3a5ec07e37b49fbca13e64051882d55da242a58160463af1a05c4b",
+    "crates/modules/forge-module-member/src/migrations/0001_baseline.sql": "548b031fc20ce24733614f518ba0005169a4b2e9d9b58e3e5e6e256e3ab5650d",
     "crates/modules/forge-module-messaging/src/migrations/0001_baseline.sql": "0dd350ccf471b3a58946b727d8bcd6f29a44222514ae1fd69ce14b90a26ff1a9",
-    "crates/modules/forge-module-payment/src/migrations/0001_baseline.sql": "b3bbaecf301fc3884851be5e3165340eacf48a1d809916fb2f98df8ea5b04fd7",
-    "crates/modules/forge-module-settings/src/migrations/0001_baseline.sql": "dd22a89972adf3ccb650c3f1bfc2c07c2f60419fc96ae50f78741b7a6a38b109",
-    "crates/modules/forge-module-storage/src/migrations/0001_baseline.sql": "9699bf2a3b7cbca5e91b8eddce687d88fbe8611d67551eb7bd18bd63b7abc7e7",
-    "crates/modules/forge-module-system/src/migrations/0001_baseline.sql": "b73d9b82b2b2cc205b343e5368910560badaeb86da7764357562c012ca5f2ce4"
+    "crates/modules/forge-module-payment/src/migrations/0001_baseline.sql": "08ff6e02a46c465971da4b37e98d984533095fafb850076a621134c3ef3a6e74",
+    "crates/modules/forge-module-settings/src/migrations/0001_baseline.sql": "7ae7d1bff2fbb7487a95bf45e05a9cfc36ec1de7f4011820ccc16eb2e8534696",
+    "crates/modules/forge-module-storage/src/migrations/0001_baseline.sql": "880ef8da6d9a322e8ea278348b4f0c22c62660ded590947f2d702c110738161e",
+    "crates/modules/forge-module-system/src/migrations/0001_baseline.sql": "65a21317d769d81a80dedbe52e1926702648558cd9d102ee2a59d788f72e3dc9"
   }
 }

@@ -46,6 +46,10 @@ pub struct SystemState {
     pub app_catalog: SharedAppCatalog,
     /// `ui.multi_app.enabled` read through the MT2 settings service.
     pub app_policy: SharedAppAccessPolicy,
+    /// Pack includes + Admin route allowlists per application.
+    pub shell_index: std::sync::Arc<crate::AppShellIndex>,
+    /// Declarative product catalog for tenant entitlement.
+    pub products: crate::SharedProductCatalog,
     pub cookie_secure: bool,
     pub trust_forwarded: bool,
 }
@@ -89,6 +93,8 @@ from_ref_field!(api_keys, SharedApiKeys);
 from_ref_field!(tenant_scope, SharedTenantScope);
 from_ref_field!(app_catalog, SharedAppCatalog);
 from_ref_field!(app_policy, SharedAppAccessPolicy);
+from_ref_field!(shell_index, std::sync::Arc<crate::AppShellIndex>);
+from_ref_field!(products, crate::SharedProductCatalog);
 
 impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
     fn from_ref(state: &SystemState) -> Self {

@@ -106,10 +106,12 @@ CREATE TABLE IF NOT EXISTS forge_tenants (
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     description TEXT,
+    product_id TEXT,
     created_at BIGINT NOT NULL DEFAULT 0,
     updated_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
 );
+ALTER TABLE forge_tenants ADD COLUMN IF NOT EXISTS product_id TEXT;
 CREATE TABLE IF NOT EXISTS forge_dict_types (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL,

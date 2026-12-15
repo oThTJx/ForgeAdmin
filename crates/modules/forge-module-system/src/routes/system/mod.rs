@@ -981,6 +981,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
+            State(empty_shell_index()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1013,6 +1014,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
+            State(empty_shell_index()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1036,6 +1038,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
+            State(empty_shell_index()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1056,6 +1059,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
+            State(empty_shell_index()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1130,6 +1134,7 @@ mod role_route_tests {
                     icon: None,
                     sort: 10,
                     home_path: "/biz/mall".into(),
+                includes: forge_admin_runtime::ShellIncludes::default(),
                 },
             ),
         ];
@@ -1147,6 +1152,7 @@ mod role_route_tests {
             State(scope()),
             State(app_catalog),
             State(platform_app_policy()),
+            State(empty_shell_index()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1159,6 +1165,157 @@ mod role_route_tests {
             .collect();
         assert!(ids.contains("dashboard"), "{ids:?}");
         assert!(ids.contains("biz.mall"), "{ids:?}");
+    }
+
+    #[tokio::test]
+    async fn menus_tree_projects_shell_packs_for_bound_app() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        for (id, parent, owner, permission) in [
+            ("biz.mall", None, "forge.module.mall", Some("mall.access")),
+            ("system", None, crate::MODULE_ID, None),
+            (
+                "system.users",
+                Some("system"),
+                crate::MODULE_ID,
+                Some("system.user.access"),
+            ),
+        ] {
+            catalog
+                .save_menu(MenuRecord {
+                    id: id.into(),
+                    parent_id: parent.map(str::to_string),
+                    title: id.into(),
+                    menu_type: if parent.is_none() && id == "system" {
+                        "dir".into()
+                    } else {
+                        "menu".into()
+                    },
+                    permission: permission.map(str::to_string),
+                    owner_id: Some(owner.into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                id: "role-admin".into(),
+                name: "Administrator".into(),
+                builtin: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["role-admin".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let descriptors = vec![
+            forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
+                .module_kind(forge_kernel::module::ModuleKind::Platform),
+            forge_kernel::module::ModuleDescriptor::new("forge.module.mall")
+                .module_kind(forge_kernel::module::ModuleKind::App),
+        ];
+        let surfaces = vec![
+            (
+                crate::MODULE_ID.into(),
+                crate::platform_application_surface(),
+            ),
+            (
+                "forge.module.mall".into(),
+                forge_admin_runtime::ApplicationSurface {
+                    title: "Mall".into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 10,
+                    home_path: "/biz/mall".into(),
+                    includes: forge_admin_runtime::ShellIncludes {
+                        required: &["identity.staff"],
+                        optional: &[],
+                    },
+                },
+            ),
+        ];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("catalog"),
+        );
+        let packs = vec![forge_admin_runtime::ShellPack {
+            id: "identity.staff".into(),
+            title: "组织与权限".into(),
+            title_i18n: Default::default(),
+            provider_id: crate::MODULE_ID.into(),
+            menu_ids: vec!["system.users".into()],
+            route_prefixes: vec!["/admin/users".into()],
+            sort: 10,
+        }];
+        let scopes = vec![
+            forge_admin_runtime::AdminRouteScope {
+                owner_id: crate::MODULE_ID.into(),
+                prefixes: vec!["/admin/users".into()],
+            },
+            forge_admin_runtime::AdminRouteScope {
+                owner_id: "forge.module.mall".into(),
+                prefixes: vec!["/admin/mall".into()],
+            },
+        ];
+        let seeds = vec![
+            forge_admin_runtime::MenuSeed {
+                id: "system.users".into(),
+                owner_id: crate::MODULE_ID.into(),
+                ..Default::default()
+            },
+            forge_admin_runtime::MenuSeed {
+                id: "biz.mall".into(),
+                owner_id: "forge.module.mall".into(),
+                ..Default::default()
+            },
+        ];
+        let shell_index = Arc::new(
+            crate::AppShellIndex::build(
+                app_catalog.as_ref(),
+                &descriptors,
+                &surfaces,
+                &packs,
+                &scopes,
+                &seeds,
+            )
+            .expect("shell index"),
+        );
+
+        let mut mall_actor = actor("u1", &["*"], None);
+        mall_actor.app_key = Some("forge.app.mall".into());
+        let out = menus_tree(
+            mall_actor,
+            State(catalog),
+            State(scope()),
+            State(app_catalog),
+            State(platform_app_policy()),
+            State(shell_index),
+            Query(BTreeMap::<String, String>::new()),
+        )
+        .await
+        .unwrap();
+        let roots = out.0["data"].as_array().unwrap();
+        let embed = roots
+            .iter()
+            .find(|n| n["id"] == "shell.embed.identity.staff")
+            .expect("synthetic dir");
+        let children = embed["children"].as_array().unwrap();
+        assert!(
+            children.iter().any(|c| c["id"] == "system.users"),
+            "{children:?}"
+        );
+        assert!(
+            !roots.iter().any(|n| n["id"] == "system"),
+            "provider root must not appear: {roots:?}"
+        );
     }
 
     fn forge_module_system_platform_key() -> &'static str {
@@ -1193,6 +1350,10 @@ mod role_route_tests {
 
     fn platform_app_policy() -> crate::app_catalog::SharedAppAccessPolicy {
         Arc::new(crate::app_catalog::SingleAppPolicy)
+    }
+
+    fn empty_shell_index() -> Arc<crate::AppShellIndex> {
+        Arc::new(crate::AppShellIndex::default())
     }
 
     /// The permission tree is the full menu forest, buttons included, so the

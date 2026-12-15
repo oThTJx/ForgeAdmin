@@ -47,21 +47,28 @@ pub enum AppScopeDecision {
     Denied,
 }
 
-/// Decide whether a principal may call a route owned by `route_app_key`.
+/// Decide whether a principal may call `path` given the bound app's allowlist.
 ///
-/// Platform administrators waive the bound-app check (ops console); ordinary
-/// users must be bound to the same application.
+/// Platform administrators waive the prefix check (ops console). Ordinary users
+/// must be bound to an application whose shell allowlist covers `path`.
 pub fn evaluate_app_scope(
     user: &CurrentUser,
-    route_app_key: &str,
+    path: &str,
+    allowed_prefixes: &[String],
 ) -> AppScopeDecision {
     if user.user.is_platform_admin {
         return AppScopeDecision::Allow;
     }
-    match user.app_key.as_deref() {
-        None => AppScopeDecision::SelectionRequired,
-        Some(bound) if bound == route_app_key => AppScopeDecision::Allow,
-        Some(_) => AppScopeDecision::Denied,
+    if user.app_key.is_none() {
+        return AppScopeDecision::SelectionRequired;
+    }
+    let allowed = allowed_prefixes
+        .iter()
+        .any(|prefix| path == prefix || path.starts_with(&format!("{prefix}/")));
+    if allowed {
+        AppScopeDecision::Allow
+    } else {
+        AppScopeDecision::Denied
     }
 }
 
@@ -139,41 +146,74 @@ mod tests {
                 attrs: AttrMap::new(),
                 allowed_entries: Vec::new(),
                 locale: "en-US".into(),
-            
-                is_platform_admin: false,},
+                is_platform_admin: false,
+            },
             identity: Identity::default(),
-        
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
         }
     }
 
+    fn user(bound: Option<&str>, admin: bool) -> CurrentUser {
+        let mut u = principal(&[]);
+        u.user.is_platform_admin = admin;
+        u.app_key = bound.map(str::to_string);
+        u
+    }
+
     #[test]
-    fn platform_admin_may_cross_app_scope() {
-        let mut admin = principal(&[]);
-        admin.user.is_platform_admin = true;
-        admin.app_key = Some("forge.app.platform".into());
+    fn platform_admin_allowed_without_prefixes() {
+        let u = user(Some("forge.app.platform"), true);
         assert_eq!(
-            evaluate_app_scope(&admin, "forge.app.mall"),
+            evaluate_app_scope(&u, "/admin/tenants", &[]),
             AppScopeDecision::Allow
         );
     }
 
     #[test]
-    fn normal_user_denied_cross_app_scope() {
-        let mut user = principal(&[]);
-        user.app_key = Some("forge.app.platform".into());
+    fn unbound_requires_selection() {
         assert_eq!(
-            evaluate_app_scope(&user, "forge.app.mall"),
+            evaluate_app_scope(&user(None, false), "/admin/users", &[]),
+            AppScopeDecision::SelectionRequired
+        );
+    }
+
+    #[test]
+    fn bound_prefix_is_allowed() {
+        let allowed = vec!["/admin/users".to_string()];
+        assert_eq!(
+            evaluate_app_scope(
+                &user(Some("forge.app.mall"), false),
+                "/admin/users/42",
+                &allowed
+            ),
+            AppScopeDecision::Allow
+        );
+    }
+
+    #[test]
+    fn segment_boundary_is_respected() {
+        let allowed = vec!["/admin/users".to_string()];
+        assert_eq!(
+            evaluate_app_scope(
+                &user(Some("forge.app.mall"), false),
+                "/admin/users-archive",
+                &allowed
+            ),
             AppScopeDecision::Denied
         );
     }
 
     #[test]
-    fn normal_user_unbound_requires_selection() {
+    fn missing_prefix_denied() {
+        let allowed = vec!["/admin/users".to_string()];
         assert_eq!(
-            evaluate_app_scope(&principal(&[]), "forge.app.mall"),
-            AppScopeDecision::SelectionRequired
+            evaluate_app_scope(
+                &user(Some("forge.app.mall"), false),
+                "/admin/tenants",
+                &allowed
+            ),
+            AppScopeDecision::Denied
         );
     }
 

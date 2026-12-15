@@ -162,6 +162,12 @@ impl ContributedModule for MemberModule {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
+            admin_route_scopes: forge_admin_runtime::AdminRouteScopeContribution {
+                scopes: vec![forge_admin_runtime::AdminRouteScope {
+                    owner_id: MODULE_ID.into(),
+                    prefixes: vec!["/admin/members".into()],
+                }],
+            },
             ..ModuleContributions::default()
         })
     }

@@ -1,7 +1,10 @@
 //! Tenant registry: platform-operator CRUD for deployment tenants.
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
+use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::{TenantRecord, TenantStatus};
+use crate::product_catalog::SharedProductCatalog;
+use crate::tenant::{SharedTenantScope, TenantScope};
 use crate::tenant_provision::provision_new_tenant;
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -11,9 +14,9 @@ use forge_kernel::core::{validate_tenant_id, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
+pub(super) fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
     if crate::tenant::is_platform_admin_actor(user) {
         Ok(())
     } else {
@@ -35,6 +38,75 @@ fn validate_shape(tenant: &TenantRecord) -> Result<(), WebError> {
     {
         return Err(WebError::BadRequest("tenant.description.too_long".into()));
     }
+    Ok(())
+}
+
+fn validate_tenant_product_with(
+    tenant: &TenantRecord,
+    scope: &TenantScope,
+    known: impl Fn(&str) -> bool,
+) -> Result<(), WebError> {
+    match scope {
+        TenantScope::Single => {
+            if tenant
+                .product_id
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|value| !value.is_empty())
+            {
+                return Err(WebError::BadRequest("product_mode_single".into()));
+            }
+        }
+        TenantScope::Multi => {
+            let product_id = tenant
+                .product_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| WebError::BadRequest("product_required".into()))?;
+            if !known(product_id) {
+                return Err(WebError::BadRequest("product_invalid".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_tenant_product(
+    tenant: &TenantRecord,
+    scope: &TenantScope,
+    products: &crate::product_catalog::ProductCatalog,
+) -> Result<(), WebError> {
+    validate_tenant_product_with(tenant, scope, |id| products.get(id).is_some())
+}
+
+fn normalize_product_id(tenant: &mut TenantRecord, scope: &TenantScope) {
+    match scope {
+        TenantScope::Single => {
+            tenant.product_id = None;
+        }
+        TenantScope::Multi => {
+            tenant.product_id = tenant
+                .product_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+        }
+    }
+}
+
+/// Validate the submitted product against the deploy scope, then normalize it.
+///
+/// Validation runs first so `single` mode rejects a submitted `product_id`
+/// (`product_mode_single`) instead of silently clearing it before the check.
+fn prepare_tenant_product(
+    tenant: &mut TenantRecord,
+    scope: &TenantScope,
+    products: &crate::product_catalog::ProductCatalog,
+) -> Result<(), WebError> {
+    validate_tenant_product(tenant, scope, products)?;
+    normalize_product_id(tenant, scope);
     Ok(())
 }
 
@@ -92,6 +164,7 @@ pub(super) async fn list_tenants(
                 "name": tenant.name,
                 "status": tenant.status.as_str(),
                 "description": tenant.description,
+                "product_id": tenant.product_id,
                 "created_at": tenant.created_at,
                 "updated_at": tenant.updated_at,
                 "user_count": users,
@@ -129,6 +202,8 @@ pub(super) async fn create_tenant(
     user: CurrentUser,
     State(users): State<SharedUsers>,
     State(catalog): State<SharedCatalog>,
+    State(products): State<SharedProductCatalog>,
+    State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
     Json(body): Json<CreateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
@@ -154,6 +229,7 @@ pub(super) async fn create_tenant(
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
+    prepare_tenant_product(&mut tenant, scope.as_ref(), products.as_ref())?;
     if tenant.id.trim().is_empty() {
         for _ in 0..5 {
             let candidate = format!("t-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
@@ -210,6 +286,9 @@ pub(super) async fn update_tenant(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(users): State<SharedUsers>,
+    State(products): State<SharedProductCatalog>,
+    State(apps): State<SharedAppCatalog>,
+    State(scope): State<SharedTenantScope>,
     State(inv): State<SharedInvalidation>,
     State(audit): State<SharedAudit>,
     Json(mut tenant): Json<TenantRecord>,
@@ -227,15 +306,54 @@ pub(super) async fn update_tenant(
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
+    prepare_tenant_product(&mut tenant, scope.as_ref(), products.as_ref())?;
     if tenant.status == TenantStatus::Disabled && tenant.id == SINGLE_TENANT_ID {
         return Err(WebError::BadRequest("tenant.default_immutable".into()));
     }
     tenant.created_at = before.created_at;
     tenant.updated_at = now_unix();
-    catalog
-        .save_tenant(tenant.clone())
-        .await
-        .map_err(WebError::Internal)?;
+    if before.product_id != tenant.product_id {
+        let entitled = crate::entitlement::entitled_app_keys(
+            products.as_ref(),
+            scope.as_ref(),
+            tenant.product_id.as_deref(),
+            apps.as_ref(),
+        );
+        // Tenant row + out-of-entitlement tenant grants commit together.
+        let removed = catalog
+            .update_tenant_with_entitlement(tenant.clone(), entitled.iter().cloned().collect())
+            .await
+            .map_err(WebError::Internal)?;
+        // A user may hold only a deployment grant for a removed app; no tenant
+        // grant row exists to prune them. Revoke every tenant member so stale
+        // bindings cannot outlive the product change.
+        let members = catalog
+            .list_memberships_for_tenant(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        let mut affected: BTreeSet<String> = removed
+            .into_iter()
+            .map(|grant| grant.user_id)
+            .collect();
+        affected.extend(members.into_iter().map(|membership| membership.user_id));
+        for user_id in affected {
+            if let Some(account) = users
+                .find_by_id(&user_id)
+                .await
+                .map_err(WebError::from)?
+            {
+                if !crate::tenant::is_platform_admin(&account) {
+                    let _ = inv.bump_perm_version(&account.id).await;
+                    let _ = inv.revoke_user_sessions(&account.id).await;
+                }
+            }
+        }
+    } else {
+        catalog
+            .save_tenant(tenant.clone())
+            .await
+            .map_err(WebError::Internal)?;
+    }
     if before.status != TenantStatus::Disabled && tenant.status == TenantStatus::Disabled {
         let members = catalog
             .list_memberships_for_tenant(tenant.id.clone())
@@ -362,21 +480,32 @@ mod tests {
     use std::sync::Arc;
 
     #[derive(Default)]
-    struct CountingInv;
+    struct CountingInv {
+        revoked: std::sync::Mutex<Vec<String>>,
+        bumped: std::sync::Mutex<Vec<String>>,
+    }
     impl forge_kernel::core::SessionInvalidation for CountingInv {
         fn revoke_user_sessions<'a>(
             &'a self,
-            _user_id: &'a str,
+            user_id: &'a str,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>
         {
+            self.revoked
+                .lock()
+                .expect("poison")
+                .push(user_id.to_string());
             Box::pin(async move { Ok(()) })
         }
 
         fn bump_perm_version<'a>(
             &'a self,
-            _user_id: &'a str,
+            user_id: &'a str,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, String>> + Send + 'a>>
         {
+            self.bumped
+                .lock()
+                .expect("poison")
+                .push(user_id.to_string());
             Box::pin(async move { Ok(1) })
         }
     }
@@ -417,22 +546,46 @@ mod tests {
             name: format!("Tenant {id}"),
             status: TenantStatus::Active,
             description: None,
+            product_id: None,
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    fn empty_products() -> SharedProductCatalog {
+        Arc::new(
+            crate::product_catalog::ProductCatalog::build(
+                vec![],
+                &crate::app_catalog::AppCatalog::default(),
+            )
+            .expect("products"),
+        )
+    }
+
+    fn scope_single() -> SharedTenantScope {
+        Arc::new(TenantScope::Single)
+    }
+
+    fn empty_apps() -> SharedAppCatalog {
+        Arc::new(crate::app_catalog::AppCatalog::default())
     }
 
     #[tokio::test]
     async fn tenant_registry_lifecycle_and_guards() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
-        let inv: SharedInvalidation = Arc::new(CountingInv);
+        let inv: SharedInvalidation = Arc::new(CountingInv::default());
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        let products = empty_products();
+        let scope = scope_single();
+        let apps = empty_apps();
 
         let created = create_tenant(
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(products.clone()),
+            State(scope.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
@@ -457,6 +610,8 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(products.clone()),
+            State(scope.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: TenantRecord {
@@ -464,6 +619,7 @@ mod tests {
                     name: "Auto Tenant".into(),
                     status: TenantStatus::Active,
                     description: None,
+                    product_id: None,
                     created_at: 0,
                     updated_at: 0,
                 },
@@ -494,6 +650,9 @@ mod tests {
             Path("tenant-c".into()),
             State(catalog.clone()),
             State(users.clone()),
+            State(products.clone()),
+            State(apps.clone()),
+            State(scope.clone()),
             State(inv.clone()),
             State(audit.clone()),
             Json(disabled),
@@ -543,6 +702,8 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(products.clone()),
+            State(scope.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
@@ -565,6 +726,8 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(products.clone()),
+            State(scope.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),
@@ -583,4 +746,284 @@ mod tests {
         .await
         .is_err());
     }
+}
+
+#[cfg(test)]
+mod product_tests {
+    use super::*;
+    use crate::catalog::{AppGrantRecord, AppGrantScope, TenantRecord, TenantStatus};
+
+    fn tenant(product_id: Option<&str>) -> TenantRecord {
+        TenantRecord {
+            id: "t1".into(),
+            name: "T1".into(),
+            status: TenantStatus::Active,
+            description: None,
+            product_id: product_id.map(str::to_string),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn multi_requires_product() {
+        let err = validate_tenant_product_with(&tenant(None), &TenantScope::Multi, |_| true)
+            .unwrap_err();
+        assert!(matches!(err, WebError::BadRequest(_)));
+    }
+
+    #[test]
+    fn multi_rejects_unknown_product() {
+        let err = validate_tenant_product_with(
+            &tenant(Some("gone")),
+            &TenantScope::Multi,
+            |id| id == "commerce.suite",
+        )
+        .unwrap_err();
+        assert!(matches!(err, WebError::BadRequest(_)));
+    }
+
+    #[test]
+    fn single_rejects_product() {
+        let err = validate_tenant_product_with(
+            &tenant(Some("commerce.suite")),
+            &TenantScope::Single,
+            |_| true,
+        )
+        .unwrap_err();
+        assert!(matches!(err, WebError::BadRequest(_)));
+    }
+
+    #[test]
+    fn single_mode_rejects_before_normalization() {
+        let mut tenant = tenant(Some("commerce.suite"));
+        let products = crate::product_catalog::ProductCatalog::default();
+        let err = prepare_tenant_product(&mut tenant, &TenantScope::Single, &products).unwrap_err();
+        assert!(matches!(err, WebError::BadRequest(_)));
+        assert_eq!(tenant.product_id.as_deref(), Some("commerce.suite"));
+    }
+
+    #[test]
+    fn multi_accepts_known_product() {
+        assert!(validate_tenant_product_with(
+            &tenant(Some("commerce.suite")),
+            &TenantScope::Multi,
+            |id| id == "commerce.suite"
+        )
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn product_change_revokes_all_tenant_member_sessions() {
+        use crate::app_catalog::AppCatalog;
+        use crate::catalog::MemoryCatalog;
+        use crate::product_catalog::{Product, ProductCatalog};
+        use crate::routes::{SharedCatalog, SharedUsers};
+        use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
+        use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
+        use forge_kernel::core::AttrMap;
+        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+        use std::sync::Arc;
+
+        #[derive(Default)]
+        struct Recorder {
+            revoked: std::sync::Mutex<Vec<String>>,
+            bumped: std::sync::Mutex<Vec<String>>,
+        }
+        impl forge_kernel::core::SessionInvalidation for Recorder {
+            fn revoke_user_sessions<'a>(
+                &'a self,
+                user_id: &'a str,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>
+            {
+                self.revoked
+                    .lock()
+                    .expect("poison")
+                    .push(user_id.to_string());
+                Box::pin(async move { Ok(()) })
+            }
+            fn bump_perm_version<'a>(
+                &'a self,
+                user_id: &'a str,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, String>> + Send + 'a>>
+            {
+                self.bumped
+                    .lock()
+                    .expect("poison")
+                    .push(user_id.to_string());
+                Box::pin(async move { Ok(1) })
+            }
+        }
+        fn platform_admin() -> CurrentUser {
+            CurrentUser {
+                session_id: "s1".into(),
+                user: UserAccount {
+                    id: "root".into(),
+                    username: "root".into(),
+                    password: String::new(),
+                    status: UserStatus::Active,
+                    permissions: vec!["*".into()],
+                    perm_version: 1,
+                    deleted: false,
+                    attrs: AttrMap::new().set("tenant", "default"),
+                    allowed_entries: vec![],
+                    locale: "en-US".into(),
+                    is_platform_admin: true,
+                },
+                identity: forge_kernel::core::Identity::default(),
+                tenant: forge_auth::TenantBinding::single_default(),
+                app_key: None,
+            }
+        }
+
+        let descriptor =
+            |id: &'static str, kind: ModuleKind| ModuleDescriptor::new(id).module_kind(kind);
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        let apps = Arc::new(
+            AppCatalog::build(
+                &[
+                    descriptor("forge.module.system", ModuleKind::Platform),
+                    descriptor("forge.module.mall", ModuleKind::App),
+                    descriptor("forge.module.cms", ModuleKind::App),
+                ],
+                &[
+                    surface("forge.module.system"),
+                    surface("forge.module.mall"),
+                    surface("forge.module.cms"),
+                ],
+            )
+            .expect("apps"),
+        );
+        let products = Arc::new(
+            ProductCatalog::build(
+                vec![
+                    Product {
+                        id: "commerce".into(),
+                        title: "C".into(),
+                        title_i18n: Default::default(),
+                        apps: vec!["forge.app.mall".into()],
+                    },
+                    Product {
+                        id: "content".into(),
+                        title: "T".into(),
+                        title_i18n: Default::default(),
+                        apps: vec!["forge.app.cms".into()],
+                    },
+                ],
+                &apps,
+            )
+            .expect("products"),
+        );
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        let inv = Arc::new(Recorder::default());
+        let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
+
+        let before = tenant(Some("commerce"));
+        catalog.save_tenant(before).await.unwrap();
+        users
+            .save(UserAccount {
+                id: "u1".into(),
+                username: "u1".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new().set("tenant", "t1"),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+                is_platform_admin: false,
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                "t1",
+                Vec::new(),
+                None,
+            ))
+            .await
+            .unwrap();
+        // Deployment grant survives; the tenant grant is pruned by the
+        // entitlement transaction.
+        catalog
+            .save_app_grant(
+                AppGrantRecord::new(
+                    "u1",
+                    "forge.app.mall",
+                    AppGrantScope::Deployment,
+                    None,
+                    0,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        catalog
+            .save_app_grant(
+                AppGrantRecord::new(
+                    "u1",
+                    "forge.app.mall",
+                    AppGrantScope::Tenant,
+                    Some("t1".into()),
+                    0,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let after = tenant(Some("content"));
+        let _ = update_tenant(
+            platform_admin(),
+            Path("t1".into()),
+            State(catalog.clone()),
+            State(users.clone()),
+            State(products),
+            State(apps),
+            State(scope),
+            State(inv.clone()),
+            State(audit),
+            Json(after),
+        )
+        .await
+        .unwrap();
+
+        assert!(inv
+            .revoked
+            .lock()
+            .expect("poison")
+            .iter()
+            .any(|id| id == "u1"));
+        assert!(inv
+            .bumped
+            .lock()
+            .expect("poison")
+            .iter()
+            .any(|id| id == "u1"));
+
+        let grants = catalog.list_app_grants("u1".to_string()).await.unwrap();
+        assert!(grants.iter().all(|grant| {
+            !(grant.scope == AppGrantScope::Tenant && grant.app_key == "forge.app.mall")
+        }));
+        assert!(grants.iter().any(|grant| {
+            grant.scope == AppGrantScope::Deployment && grant.app_key == "forge.app.mall"
+        }));
+    }
+
 }

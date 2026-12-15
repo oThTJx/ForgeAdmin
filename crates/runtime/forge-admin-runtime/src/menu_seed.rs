@@ -89,6 +89,8 @@ impl Default for MenuSeed {
 }
 
 /// Picker / login metadata for one application (not a navigation menu node).
+///
+/// `includes` declares shell packs projected into this app's sidebar / allowlist.
 #[derive(Debug, Clone)]
 pub struct ApplicationSurface {
     pub title: String,
@@ -97,6 +99,7 @@ pub struct ApplicationSurface {
     pub sort: i32,
     /// Landing path after login / pick / switch (must be non-empty).
     pub home_path: String,
+    pub includes: crate::ShellIncludes,
 }
 
 /// Build a per-locale title map (`zh-CN`, `en-US`).

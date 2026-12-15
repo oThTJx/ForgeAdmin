@@ -12,8 +12,10 @@ mod contribution;
 mod error;
 pub mod field_validation;
 mod field_value;
+mod admin_route_scope;
 mod menu_seed;
 mod meta;
+mod shell_pack;
 mod outbox;
 mod policy;
 mod projection;
@@ -70,7 +72,11 @@ pub use forge_kernel::core::{
 };
 #[cfg(feature = "web")]
 pub use menu_seed::append_audit;
+pub use admin_route_scope::{AdminRouteScope, AdminRouteScopeContribution};
 pub use menu_seed::{button_seed, i18n_map, ApplicationSurface, MenuSeed, SharedAudit};
+pub use shell_pack::{
+    ApplicationSurfaceContribution, ShellIncludes, ShellPack, ShellPackContribution,
+};
 pub use meta::{
     AdminMeta, AdminMetaAction, AdminMetaDocument, AdminMetaField, AdminMetaFilter,
     AdminMetaRelation, AdminMetaResource, AdminMetaViews,

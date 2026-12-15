@@ -68,6 +68,8 @@ These four terms are **not** aliases of one another:
 | **Seam** | Module dependency contract driving preflight + activation topo | An invokable handler; a tool schema; a Contribution slot |
 | **Projection** | Surface (HTTP / Admin / CLI / Agent Tool) that **references** a Capability | Ownership of business semantics; a CapabilityKind; a Seam |
 
+`ShellPack` (ADR-030) is a navigation projection, not a Capability descriptor.
+
 Checklist gates (fail closed):
 
 - [ ] Does the change keep ADR-021's five top-level nouns exclusive?

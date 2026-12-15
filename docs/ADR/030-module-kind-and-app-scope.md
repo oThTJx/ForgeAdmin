@@ -54,6 +54,8 @@ pub hosts: Vec<ModuleId>,
 - `hosts` is non-empty only for `Hosted`; every other kind leaves it empty.
 - `ModuleDescriptor::new` defaults to `Internal`, so an unannotated module is
   never advertised as a product.
+- `ShellPack` (see §4.4) is a navigation / route-allowlist **projection**, not a
+  Capability contract and not an ADR-021 top-level noun.
 
 Semantics:
 
@@ -145,10 +147,9 @@ aggregate. No compatibility shim is kept.
 - Login, the picker and the switcher navigate to the surface `home_path`, never
   to the platform-only `/dashboard` unless the platform application is bound.
 - Menu queries are filtered by the bound application via
-  `resolve_menu_app_key`. Admin route contributions must carry their owning
-  module; the host derives each route prefix's application scope (App to
-  itself, Hosted to its host App, Platform to the platform application) and
-  rejects requests whose bound application differs.
+  `resolve_menu_app_key`. Pack includes project foreign menus under synthetic
+  `shell.embed.*` directories (see §4.4); empty synthetic dirs are dropped after
+  RBAC. Admin route ownership is default-deny (see §4.3).
 - **Platform operator exception:** when `is_platform_admin` is true, login
   binds `forge.app.platform` without a picker; menu trees skip application
   filtering (RBAC / role `menu_ids` still apply); Admin `app_scope` checks are
@@ -162,6 +163,32 @@ aggregate. No compatibility shim is kept.
   `403 app_selection_required` with the application list.
 - Migration default for existing users: platform application only; business
   applications are granted explicitly (W3).
+
+### 4.3 Admin route scope (default deny)
+
+Every protected `/admin/*` route must be owned by a module-declared
+`AdminRouteScope`. Boot fails when a route has no owner. The request layer
+allows a path only when it is global or segment-matches
+`AppShellIndex[bound].allowed_route_prefixes` (own + hosted + included packs).
+`/admin/app-catalog` is platform-scoped through the host scope, not global.
+
+### 4.4 Shell packs
+
+Apps may include `ShellPack` slices (`identity.staff`, `dict.shared`,
+`content.editorial`). Packs are projections: menu ownership and route ownership
+stay with the provider. Hosted modules are never pack providers.
+`ApplicationSurface.includes` lists required / optional pack ids; the host
+builds `AppShellIndex` at boot (fail closed on missing required packs, foreign
+menus/prefixes, or synthetic id collisions).
+
+### 4.5 Product entitlement (tenant)
+
+A `Product` is a declarative set of business `app_key`s (`products.toml`). Each
+tenant carries one `product_id`; effective app access is
+`user grants ∩ tenant product`. Single-tenant mode entitles every catalog app.
+Products do not grant permission codes and do not change shell composition.
+Changing a tenant's product deletes grants outside the new product and bumps
+the affected users' `perm_version`.
 
 ### 5. Settings surface
 

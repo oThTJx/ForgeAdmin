@@ -29,6 +29,7 @@ mod apps;
 mod auth;
 mod mfa;
 mod monitor;
+mod products;
 mod security;
 mod state;
 mod system;
@@ -174,6 +175,7 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::POST, "/admin/tenants")
         .route(Method::PUT, "/admin/tenants/{id}")
         .route(Method::DELETE, "/admin/tenants/{id}")
+        .route(Method::GET, "/admin/product-catalog")
         .route(Method::GET, "/admin/users")
         .route(Method::POST, "/admin/users")
         .route(Method::PUT, "/admin/users/{id}")
@@ -268,6 +270,7 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             "/admin/tenants/{id}",
             put(tenants::update_tenant).delete(tenants::delete_tenant),
         )
+        .route("/admin/product-catalog", get(products::list_products))
         .route(
             "/admin/users",
             get(users::list_users).post(users::create_user),

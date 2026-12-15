@@ -59,6 +59,7 @@ async fn tenant_name_seeder_repairs_placeholder_default_name() {
             name: "default".into(),
             status: TenantStatus::Active,
             description: None,
+            product_id: None,
             created_at: 0,
             updated_at: 0,
         })

@@ -285,6 +285,7 @@ pub async fn seed_tenant_sample_user(
             name: "Tenant B".into(),
             status: TenantStatus::Active,
             description: None,
+            product_id: None,
             created_at: now_unix(),
             updated_at: now_unix(),
         });
