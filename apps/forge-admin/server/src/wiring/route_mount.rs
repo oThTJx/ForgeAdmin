@@ -209,10 +209,10 @@ async fn app_scope_layer(
     let Some(user) = request.extensions().get::<forge_auth::CurrentUser>().cloned() else {
         return app_selection_required();
     };
-    match user.app_key.as_deref() {
-        None => app_selection_required(),
-        Some(bound) if bound == app_key => next.run(request).await,
-        Some(_) => app_scope_denied(),
+    match forge_auth::evaluate_app_scope(&user, app_key) {
+        forge_auth::AppScopeDecision::Allow => next.run(request).await,
+        forge_auth::AppScopeDecision::SelectionRequired => app_selection_required(),
+        forge_auth::AppScopeDecision::Denied => app_scope_denied(),
     }
 }
 

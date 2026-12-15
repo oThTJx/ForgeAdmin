@@ -53,6 +53,14 @@ columns. Recreate any pre-baseline database (there is no `ALTER` replay):
   `BYPASSRLS`; use a privileged role only for migrations, then a limited request
   role. The host logs a warning when the request role bypasses RLS.
 
+## 2026-12-15: platform admin console navigation
+
+Platform administrators no longer enter the application picker when multiple
+apps are enabled: login binds `forge.app.platform`, the sidebar shows all
+role-visible menus, and Admin route `app_scope` is waived for them. Ordinary
+multi-app users are unchanged. No database migration.
+([spec](./superpowers/specs/2026-12-15-platform-admin-console-nav-design.md)).
+
 ## 2026-12-15: flat application menus (no forge.app.* roots)
 
 Supersedes W1c application menu roots

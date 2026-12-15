@@ -105,6 +105,21 @@ pub(super) async fn resolve_login_app_binding(
         return Err(WebError::Forbidden(NO_APP_GRANTED.into()));
     }
     let entries = apps.granted_entries(&granted);
+    // Platform operators are an ops console, not another multi-app end user:
+    // always bind the platform application and skip the picker.
+    if is_platform_admin(user) {
+        let platform_key = crate::app_catalog::PLATFORM_APP_KEY;
+        if !apps.contains(platform_key) {
+            return Err(WebError::Internal(
+                "platform application missing from catalog".into(),
+            ));
+        }
+        return Ok(AppBinding {
+            app_key: Some(platform_key.to_string()),
+            applications: summaries(&entries),
+            selection_required: false,
+        });
+    }
     let multi_app =
         forge_kernel::core::with_tenant(tenant_context, policy.multi_app_enabled(Some(tenant)))
             .await
@@ -718,6 +733,64 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(keys.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn platform_admin_binds_platform_without_picker() {
+        let memory = MemoryCatalog::new();
+        let apps = catalog();
+        let binding = resolve_login_app_binding(
+            &memory,
+            &apps,
+            &MemoryAppAccessPolicy(true),
+            &account("admin", true),
+            &TenantBinding::tenant("default"),
+        )
+        .await
+        .expect("binding");
+        assert_eq!(
+            binding.app_key.as_deref(),
+            Some(crate::app_catalog::PLATFORM_APP_KEY)
+        );
+        assert!(!binding.selection_required);
+        assert_eq!(binding.applications.len(), 2);
+        assert!(binding
+            .applications
+            .iter()
+            .any(|row| row["app_key"] == "forge.app.mall"));
+    }
+
+    #[tokio::test]
+    async fn platform_admin_ignores_multi_app_disabled_multiple_business() {
+        let memory = MemoryCatalog::new();
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
+        ];
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 1),
+            ),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
+            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
+        ];
+        let apps = AppCatalog::build(&descriptors, &surfaces).expect("catalog");
+        let binding = resolve_login_app_binding(
+            &memory,
+            &apps,
+            &SingleAppPolicy,
+            &account("admin", true),
+            &TenantBinding::tenant("default"),
+        )
+        .await
+        .expect("platform admin must not hit multi_app_disabled_multiple_grants");
+        assert_eq!(
+            binding.app_key.as_deref(),
+            Some(crate::app_catalog::PLATFORM_APP_KEY)
+        );
+        assert!(!binding.selection_required);
     }
 
     #[tokio::test]

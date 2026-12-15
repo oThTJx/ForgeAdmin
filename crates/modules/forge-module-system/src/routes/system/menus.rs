@@ -80,11 +80,14 @@ pub(crate) async fn menus_tree(
         params.get("app").map(String::as_str),
     )
     .await?;
-    let all = filter_menus_by_app(
-        catalog.list_menus().await.map_err(WebError::Internal)?,
-        &app_key,
-        app_catalog.as_ref(),
-    );
+    let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
+    // Platform admins operate a cross-app console: skip application filtering;
+    // RBAC / role menu_ids / builtin wildcard still apply.
+    let all = if crate::tenant::is_platform_admin_actor(&user) {
+        listed
+    } else {
+        filter_menus_by_app(listed, &app_key, app_catalog.as_ref())
+    };
     let tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
     Ok(Json(json!({ "data": tree, "app_key": app_key })))
 }

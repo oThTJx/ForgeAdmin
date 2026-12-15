@@ -39,6 +39,32 @@ pub struct CurrentUser {
     pub app_key: Option<String>,
 }
 
+/// Outcome of the Admin route application-scope gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppScopeDecision {
+    Allow,
+    SelectionRequired,
+    Denied,
+}
+
+/// Decide whether a principal may call a route owned by `route_app_key`.
+///
+/// Platform administrators waive the bound-app check (ops console); ordinary
+/// users must be bound to the same application.
+pub fn evaluate_app_scope(
+    user: &CurrentUser,
+    route_app_key: &str,
+) -> AppScopeDecision {
+    if user.user.is_platform_admin {
+        return AppScopeDecision::Allow;
+    }
+    match user.app_key.as_deref() {
+        None => AppScopeDecision::SelectionRequired,
+        Some(bound) if bound == route_app_key => AppScopeDecision::Allow,
+        Some(_) => AppScopeDecision::Denied,
+    }
+}
+
 /// True when the principal's permission set covers `code` (wildcards included).
 pub fn has_permission(user: &CurrentUser, code: &str) -> bool {
     permissions_grant(user.user.permissions.iter().map(String::as_str), code)
@@ -120,6 +146,35 @@ mod tests {
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
         }
+    }
+
+    #[test]
+    fn platform_admin_may_cross_app_scope() {
+        let mut admin = principal(&[]);
+        admin.user.is_platform_admin = true;
+        admin.app_key = Some("forge.app.platform".into());
+        assert_eq!(
+            evaluate_app_scope(&admin, "forge.app.mall"),
+            AppScopeDecision::Allow
+        );
+    }
+
+    #[test]
+    fn normal_user_denied_cross_app_scope() {
+        let mut user = principal(&[]);
+        user.app_key = Some("forge.app.platform".into());
+        assert_eq!(
+            evaluate_app_scope(&user, "forge.app.mall"),
+            AppScopeDecision::Denied
+        );
+    }
+
+    #[test]
+    fn normal_user_unbound_requires_selection() {
+        assert_eq!(
+            evaluate_app_scope(&principal(&[]), "forge.app.mall"),
+            AppScopeDecision::SelectionRequired
+        );
     }
 
     #[test]

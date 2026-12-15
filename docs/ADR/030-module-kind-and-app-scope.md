@@ -149,6 +149,11 @@ aggregate. No compatibility shim is kept.
   module; the host derives each route prefix's application scope (App to
   itself, Hosted to its host App, Platform to the platform application) and
   rejects requests whose bound application differs.
+- **Platform operator exception:** when `is_platform_admin` is true, login
+  binds `forge.app.platform` without a picker; menu trees skip application
+  filtering (RBAC / role `menu_ids` still apply); Admin `app_scope` checks are
+  waived. Ordinary users keep picker + per-app menus + route scope. See
+  [platform-admin console nav](../superpowers/specs/2026-12-15-platform-admin-console-nav-design.md).
 - Permission codes stay global. The application is an outer gate, not a
   replacement for RBAC. Grant changes bump the existing permission version so
   stale sessions re-resolve.

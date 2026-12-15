@@ -1066,6 +1066,101 @@ mod role_route_tests {
         );
     }
 
+    #[tokio::test]
+    async fn menus_tree_platform_admin_sees_all_apps() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_menu(MenuRecord {
+                id: "dashboard".into(),
+                title: "Dashboard".into(),
+                menu_type: "menu".into(),
+                owner_id: Some(crate::MODULE_ID.into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                id: "biz.mall".into(),
+                title: "Mall".into(),
+                menu_type: "menu".into(),
+                path: Some("/biz/mall".into()),
+                component_key: Some("mall".into()),
+                owner_id: Some("forge.module.mall".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                id: "role-admin".into(),
+                name: "Administrator".into(),
+                builtin: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(crate::catalog::active_membership(
+                "admin",
+                forge_kernel::core::SINGLE_TENANT_ID,
+                vec!["role-admin".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        let descriptors = vec![
+            forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
+                .module_kind(forge_kernel::module::ModuleKind::Platform),
+            forge_kernel::module::ModuleDescriptor::new("forge.module.mall")
+                .module_kind(forge_kernel::module::ModuleKind::App),
+        ];
+        let surfaces = vec![
+            (
+                crate::MODULE_ID.into(),
+                crate::platform_application_surface(),
+            ),
+            (
+                "forge.module.mall".into(),
+                forge_admin_runtime::ApplicationSurface {
+                    title: "Mall".into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 10,
+                    home_path: "/biz/mall".into(),
+                },
+            ),
+        ];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("catalog"),
+        );
+
+        let mut admin_actor = actor("admin", &["*"], None);
+        admin_actor.user.is_platform_admin = true;
+        admin_actor.app_key = Some(forge_module_system_platform_key().to_string());
+
+        let out = menus_tree(
+            admin_actor,
+            State(catalog),
+            State(scope()),
+            State(app_catalog),
+            State(platform_app_policy()),
+            Query(BTreeMap::<String, String>::new()),
+        )
+        .await
+        .unwrap();
+        let ids: BTreeSet<&str> = out.0["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains("dashboard"), "{ids:?}");
+        assert!(ids.contains("biz.mall"), "{ids:?}");
+    }
+
     fn forge_module_system_platform_key() -> &'static str {
         crate::app_catalog::PLATFORM_APP_KEY
     }
