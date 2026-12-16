@@ -903,6 +903,8 @@ powershell -File scripts/check-dep-edges.ps1
 node scripts/check-admin-frontends.mjs
 ```
 
+- [ ] **Step 3b: 租户 schema 门禁覆盖终态列名**（Task 1 已提前落地）：`scripts/check-tenant-schema.mjs` 除断言冻结基线仍含 `is_platform_admin` 外，还断言终态列名——`0002_user_super_admin.sql` 存在且含 `RENAME COLUMN is_platform_admin TO is_super_admin`，并断言该迁移已在 `apps/forge-admin/server/src/database/schema.rs` 的 `host_migrations()` 中注册（`user-super-admin` + `migrations/0002_user_super_admin.sql` include 路径）。删除或漏注册 0002 时门禁 fail closed。
+
 - [ ] **Step 4: 提交**
 
 ```bash

@@ -6,6 +6,11 @@
  * login-log tenant columns, reject empty-string tenant sentinels on those
  * tables, and keep the global-table allowlist explicit.
  *
+ * The frozen baseline still spells the column `is_platform_admin`; the terminal
+ * name `is_super_admin` only exists after the registered host migration
+ * `0002_user_super_admin.sql`. Both halves are asserted so deleting or
+ * unregistering that migration fails this gate.
+ *
  * MT3 extends this to module baselines + RLS. Fail closed on drift.
  */
 import { readFileSync, existsSync } from "node:fs";
@@ -16,6 +21,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOST_BASELINE = join(
   ROOT,
   "apps/forge-admin/server/src/database/migrations/0001_baseline.sql",
+);
+const HOST_RENAME_MIGRATION = join(
+  ROOT,
+  "apps/forge-admin/server/src/database/migrations/0002_user_super_admin.sql",
+);
+const HOST_SCHEMA_PLAN = join(
+  ROOT,
+  "apps/forge-admin/server/src/database/schema.rs",
 );
 
 /** Tables that may omit `tenant_id` (global / registry / ledger). */
@@ -97,6 +110,49 @@ function fail(msg) {
   violations.push(msg);
 }
 
+/**
+ * The frozen baseline still declares `is_platform_admin`; the terminal name
+ * `is_super_admin` is reached only through the registered host migration
+ * 0002. Assert both halves so a deleted or unregistered 0002 fails closed.
+ */
+function checkTerminalColumnName() {
+  if (!existsSync(HOST_RENAME_MIGRATION)) {
+    fail(
+      `missing host rename migration (terminal column name): ${HOST_RENAME_MIGRATION}`,
+    );
+    return;
+  }
+  const renameSql = readFileSync(HOST_RENAME_MIGRATION, "utf8");
+  if (!/RENAME COLUMN is_platform_admin TO is_super_admin/i.test(renameSql)) {
+    fail(
+      "0002_user_super_admin.sql missing: `RENAME COLUMN is_platform_admin TO is_super_admin`",
+    );
+  }
+
+  if (!existsSync(HOST_SCHEMA_PLAN)) {
+    fail(`missing host schema plan: ${HOST_SCHEMA_PLAN}`);
+    return;
+  }
+  const plan = readFileSync(HOST_SCHEMA_PLAN, "utf8");
+  const start = plan.indexOf("fn host_migrations");
+  if (start === -1) {
+    fail("host_migrations() not found in database/schema.rs");
+    return;
+  }
+  const end = plan.indexOf("\n}", start);
+  const body = end === -1 ? plan.slice(start) : plan.slice(start, end);
+  if (!/user-super-admin/.test(body)) {
+    fail(
+      "host_migrations() does not register the user-super-admin migration",
+    );
+  }
+  if (!/migrations\/0002_user_super_admin\.sql/.test(body)) {
+    fail(
+      "host_migrations() does not include migrations/0002_user_super_admin.sql",
+    );
+  }
+}
+
 function extractCreateTables(sql) {
   const tables = new Map();
   const re = /CREATE TABLE public\.([a-z0-9_]+)\s*\(([\s\S]*?)\);/gi;
@@ -129,6 +185,8 @@ function main() {
       fail(`host baseline missing: ${item.name}`);
     }
   }
+
+  checkTerminalColumnName();
 
   const tables = extractCreateTables(sql);
   for (const [name, body] of tables) {
