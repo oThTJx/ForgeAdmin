@@ -24,7 +24,7 @@ and fail closed when it is missing. Decisions live in
 | Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) and optional `app_key`. Login in `single` binds `default`. |
 | Application scope | Grants live in `forge_user_apps` with the same `scope` + nullable `tenant_id` model. Login binds an app (single grant) or asks the picker. |
 | Product entitlement | In `multi`, each tenant must carry a `product_id` from `apps/forge-admin/products.toml`. Effective apps are `user grants ∩ product apps`. Missing/unknown product → empty entitlement (`no_app_granted`). After migrate v2, backfill `forge_tenants.product_id` (see [UPGRADING](../UPGRADING.md)). |
-| RBAC | Platform blueprints in `forge_role_templates`; every live role is a tenant-owned clone in `forge_roles` (`source_template_id` for provenance). |
+| RBAC | Platform blueprints in `forge_role_templates`. A tenant create issues no role row: a tenant role in `forge_roles` is either derived from an assigned product (system role) or operator-authored inside one product. Blueprints are never assignable and never copied into a tenant. |
 | Settings | One `forge-settings` surface. `scope=deployment` rows carry no tenant; `scope=tenant` rows always name a real tenant. |
 
 The **effective tenant** flows through a trusted task-local `TenantContext`

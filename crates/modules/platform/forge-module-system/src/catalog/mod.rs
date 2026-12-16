@@ -80,9 +80,9 @@ impl RoleScope {
 /// `data_scope`; derived permission codes are never stored on the role.
 ///
 /// ADR-031 §5 / design §6: a role carries an identity domain. A **tenant** role
-/// is owned by a real tenant (`tenant_id` is `Some`, never empty), is cloned
-/// from a [`RoleTemplateRecord`] blueprint on tenant create and may be
-/// `builtin` (that tenant's wildcard). A **deployment** role has no tenant, is
+/// is owned by a real tenant (`tenant_id` is `Some`, never empty) and is either
+/// derived from a product (`system`) or operator-authored inside one product; a
+/// tenant create clones no blueprint. A **deployment** role has no tenant, is
 /// never `builtin` (platform root authority is the `is_super_admin` flag only),
 /// and is invisible to every tenant-scoped read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +97,8 @@ pub struct RoleRecord {
     /// the handler stamps the addressed domain.
     #[serde(default)]
     pub tenant_id: Option<String>,
-    /// Template this role was cloned from, if any.
+    /// Blueprint provenance of the row. No provisioning path clones a blueprint
+    /// any more; the column survives while the template CRUD surface does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_template_id: Option<String>,
     /// Product this role belongs to; `None` for roles outside any product.
@@ -199,7 +200,7 @@ pub struct RoleTemplateRecord {
     pub data_scope: DataScope,
     #[serde(default)]
     pub dept_ids: Vec<String>,
-    /// System blueprint: non-deletable, and never cloned into a tenant — a
+    /// System blueprint: non-deletable. It materializes no tenant role — a
     /// tenant administrator is a product-derived system role.
     #[serde(default)]
     pub builtin: bool,
@@ -225,36 +226,6 @@ impl Default for RoleTemplateRecord {
             remark: None,
             created_at: 0,
             updated_at: 0,
-        }
-    }
-}
-
-/// Deterministic id of the role a tenant receives for `template_id`: tenants
-/// clone once, so a re-run must not create a second copy.
-pub fn cloned_role_id(tenant_id: &str, template_id: &str) -> String {
-    format!("{tenant_id}-{template_id}")
-}
-
-impl RoleTemplateRecord {
-    /// Clone the blueprint into `tenant_id` as an independent role row.
-    pub fn clone_into_role(&self, tenant_id: &str, now: u64) -> RoleRecord {
-        RoleRecord {
-            id: cloned_role_id(tenant_id, &self.id),
-            scope: RoleScope::Tenant,
-            tenant_id: Some(tenant_id.to_string()),
-            source_template_id: Some(self.id.clone()),
-            product_id: None,
-            system: false,
-            name: self.name.clone(),
-            menu_ids: self.menu_ids.clone(),
-            remark: self.remark.clone(),
-            data_scope: self.data_scope,
-            dept_ids: self.dept_ids.clone(),
-            status: RoleStatus::Active,
-            sort: self.sort,
-            builtin: self.builtin,
-            created_at: now,
-            updated_at: now,
         }
     }
 }
@@ -691,8 +662,6 @@ pub trait DeptStore: Send + Sync {
 #[derive(Debug, Clone, Serialize)]
 pub struct ProvisionedTenant {
     pub tenant: TenantRecord,
-    /// Roles cloned from the platform templates (with `source_template_id`).
-    pub roles: Vec<RoleRecord>,
     pub root_dept_id: String,
     /// First tenant-administrator membership, when a bootstrap user was named.
     pub bootstrap_membership: Option<UserTenantMembership>,
@@ -730,13 +699,12 @@ pub trait TenantStore: Send + Sync {
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// One transaction: tenant row + root department + a clone of every
-    /// **non-builtin** platform role template + (optionally) the first tenant
-    /// membership, which starts with no role id — the tenant administrator is a
-    /// product-derived system role.
+    /// One transaction: tenant row + product assignments + root department +
+    /// (optionally) the first tenant membership, which starts with no role id —
+    /// the tenant administrator is a product-derived system role.
     ///
-    /// Cloning is idempotent per template (`source_template_id`), so a tenant
-    /// can never exist without its cloned defaults.
+    /// Provisioning issues **no** role template rows: a tenant's roles come from
+    /// the product system-role sync and from in-product business roles.
     fn provision_tenant(
         &self,
         tenant: TenantRecord,

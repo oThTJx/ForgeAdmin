@@ -14,10 +14,16 @@ const PRODUCT_FRESHNESS: Duration = Duration::from_secs(5);
 /// Identity domain a user-authored role write lands in. It decides who owns the
 /// row's `product_id`: the **session** in the tenant domain, the **payload** on a
 /// deployment create — never the client on an edit.
-#[derive(Debug, Clone, PartialEq, Eq)]
 enum RoleDomain {
     Tenant,
     Deployment,
+}
+
+/// Normalized product reference: trimmed, and `None` when absent or blank.
+/// One normalization for every path that reads a product id (session, payload,
+/// stored row), so `" commerce.suite "` and `""` mean the same everywhere.
+fn product_id_ref(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|id| !id.is_empty())
 }
 
 /// Product authority of one role write: the catalog snapshot, the applications
@@ -44,7 +50,7 @@ fn bind_role_product<'a>(
     catalog: &'a ProductCatalog,
     assigned: &[String],
 ) -> Result<&'a Product, WebError> {
-    let id = product.map(str::trim).filter(|id| !id.is_empty());
+    let id = product_id_ref(product);
     match domain {
         RoleDomain::Tenant => {
             let id = id.ok_or_else(|| WebError::Forbidden("product_required".into()))?;
@@ -191,13 +197,12 @@ async fn save_platform_role(
         None => role.product_id.as_deref(),
     };
     // The deployment domain is not tenant-entitled: no assignment set applies.
-    let assigned: Vec<String> = Vec::new();
     let snapshot = products.snapshot();
     let product_scope = RoleProducts {
         catalog: snapshot.as_ref(),
         apps: products.apps(),
         hosted: products.hosted(),
-        assigned: &assigned,
+        assigned: &[],
     };
     role.product_id = Some(validate_role_product(
         &RoleDomain::Deployment,
@@ -394,7 +399,7 @@ pub(crate) async fn save_role(
     };
     role.product_id = Some(validate_role_product(
         &RoleDomain::Tenant,
-        user.product_id.as_deref(),
+        product_id_ref(user.product_id.as_deref()),
         &product_scope,
         &menus,
         &role.menu_ids,
@@ -498,18 +503,9 @@ pub(crate) async fn save_role_put(
     // `product_id` is the row's provenance: a role belongs to the product it was
     // created in, and the console only edits roles of its own product context.
     // The payload value is ignored either way.
-    let stored_product = before
-        .product_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|id| !id.is_empty());
-    let session_product = user
-        .product_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|id| !id.is_empty());
-    let session_product =
-        session_product.ok_or_else(|| WebError::Forbidden("product_required".into()))?;
+    let stored_product = product_id_ref(before.product_id.as_deref());
+    let session_product = product_id_ref(user.product_id.as_deref())
+        .ok_or_else(|| WebError::Forbidden("product_required".into()))?;
     if stored_product != Some(session_product) {
         return Err(WebError::Forbidden("product_not_assigned".into()));
     }
@@ -532,14 +528,14 @@ pub(crate) async fn save_role_put(
         hosted: products.hosted(),
         assigned: &assigned,
     };
-    validate_role_product(
+    // The canonical product id the catalog resolved is what the row keeps.
+    role.product_id = Some(validate_role_product(
         &RoleDomain::Tenant,
         stored_product,
         &product_scope,
         &menus,
         &role.menu_ids,
-    )?;
-    role.product_id = before.product_id.clone();
+    )?);
     assert_role_name_free(&*catalog, &tenant_id, &role.name, Some(&before.id)).await?;
     validate_role_grants(
         &user.user.permissions,
@@ -836,6 +832,7 @@ pub(crate) async fn delete_role_template(
 /// The product rule of a role write, covered directly (no HTTP, no store).
 #[cfg(test)]
 mod product_rule_tests {
+    use super::super::role_route_tests::menu;
     use super::*;
     use crate::app_catalog::AppCatalog;
     use crate::product_catalog::{ProductMenuMode, ProductMenuScope};
@@ -885,15 +882,6 @@ mod product_rule_tests {
             &apps(),
         )
         .expect("products")
-    }
-
-    fn menu(id: &str) -> MenuRecord {
-        MenuRecord {
-            id: id.into(),
-            title: id.into(),
-            menu_type: "menu".into(),
-            ..Default::default()
-        }
     }
 
     fn code<T>(result: Result<T, WebError>) -> String {
@@ -986,9 +974,9 @@ mod product_rule_tests {
         let apps = apps();
         let hosted = HostedFeatures::default();
         let menus = vec![
-            menu("orders"),
-            menu("orders.create"),
-            menu("system.tenants"),
+            menu("orders", None),
+            menu("orders.create", None),
+            menu("system.tenants", None),
         ];
         let product = catalog.get("commerce.suite").expect("product");
         let scope = RoleProducts {

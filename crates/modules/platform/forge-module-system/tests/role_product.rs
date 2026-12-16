@@ -1105,11 +1105,11 @@ mod product_system_roles {
         .await
     }
 
-    /// Provisioning no longer clones the builtin blueprint: a new tenant carries
-    /// only its non-builtin blueprints and a bootstrap membership with no role
-    /// id — the tenant administrator is a product-derived system role.
+    /// Provisioning issues **no** role row: the tenant administrator is the
+    /// product-derived system role, and the bootstrap membership carries no role
+    /// id.
     #[tokio::test]
-    async fn new_tenant_has_no_cloned_builtin_admin_role() {
+    async fn new_tenant_has_no_role_row() {
         let catalog = MemoryCatalog::new();
         let provisioned =
             provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
@@ -1121,20 +1121,18 @@ mod product_system_roles {
                 .await
                 .unwrap()
                 .is_none(),
-            "the builtin blueprint is never cloned into a tenant"
+            "the builtin blueprint is never materialized into a tenant"
         );
-        assert!(!provisioned.roles.is_empty());
         assert!(
-            provisioned.roles.iter().all(|role| !role.builtin),
-            "no cloned role is the tenant wildcard: {:?}",
-            provisioned.roles
+            catalog.list_roles("t1".into()).await.unwrap().is_empty(),
+            "a tenant create clones no role template"
         );
         let membership = provisioned
             .bootstrap_membership
             .expect("bootstrap membership");
         assert!(
             membership.role_ids.is_empty(),
-            "the bootstrap administrator does not fall back to every cloned role"
+            "the bootstrap administrator gets no role id from provisioning"
         );
         assert!(membership.permissions.is_empty());
     }

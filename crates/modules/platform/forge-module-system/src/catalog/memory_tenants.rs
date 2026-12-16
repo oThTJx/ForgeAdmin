@@ -106,8 +106,10 @@ impl TenantStore for MemoryCatalog {
         bootstrap_user: Option<String>,
     ) -> CatalogFuture<'_, ProvisionedTenant> {
         Box::pin(async move {
-            // One lock: the tenant row, its products, its cloned roles, the root
-            // department and the bootstrap membership land together or not at all.
+            // One lock: the tenant row, its products, the root department and
+            // the bootstrap membership land together or not at all. No role row
+            // is issued: a tenant's roles come from the product system-role sync
+            // and from in-product business roles.
             let mut g = self.inner.lock().expect("poison");
             let tenant_id = tenant.id.clone();
             let now = now_unix_secs();
@@ -115,21 +117,6 @@ impl TenantStore for MemoryCatalog {
             g.tenant_products.retain(|(tid, _)| tid != &tenant_id);
             for product in &product_ids {
                 g.tenant_products.push((tenant_id.clone(), product.clone()));
-            }
-
-            let mut templates: Vec<RoleTemplateRecord> =
-                g.role_templates.values().cloned().collect();
-            templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
-            let mut roles = Vec::new();
-            for template in &templates {
-                // The builtin wildcard blueprint is never cloned: a tenant
-                // administrator is a product-derived system role.
-                if template.builtin {
-                    continue;
-                }
-                let role = template.clone_into_role(&tenant_id, now);
-                g.roles.insert(role.id.clone(), role.clone());
-                roles.push(role);
             }
 
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
@@ -174,7 +161,6 @@ impl TenantStore for MemoryCatalog {
 
             Ok(ProvisionedTenant {
                 tenant,
-                roles,
                 root_dept_id,
                 bootstrap_membership,
             })

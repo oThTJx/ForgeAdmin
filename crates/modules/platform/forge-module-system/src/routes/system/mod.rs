@@ -402,7 +402,8 @@ mod role_route_tests {
         }
     }
 
-    fn menu(id: &str, permission: Option<&str>) -> MenuRecord {
+    /// Menu node fixture shared with the role rule tests (`roles.rs`).
+    pub(super) fn menu(id: &str, permission: Option<&str>) -> MenuRecord {
         MenuRecord {
             id: id.into(),
             title: id.into(),
@@ -770,10 +771,20 @@ mod role_route_tests {
     }
 
     /// Tenant domain: the session product must be assigned to the tenant — a
-    /// role can never be written into a product context its tenant lacks.
+    /// role can never be written into a product context its tenant lacks, and a
+    /// payload naming an **assigned** product cannot redirect the write: the
+    /// session is the only source.
     #[tokio::test]
-    async fn tenant_create_rejects_an_unassigned_product() {
+    async fn tenant_create_cannot_widen_via_the_payload_product() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
+        // The tenant does hold another product; the session still names
+        // `commerce.suite`, which the tenant does not hold.
+        assign_products(
+            &catalog,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            &["content.suite"],
+        )
+        .await;
         let err = save_role(
             admin(),
             State(catalog),
@@ -820,6 +831,66 @@ mod role_route_tests {
             matches!(err, WebError::BadRequest(ref code) if code == "role_menu_out_of_product"),
             "{err:?}"
         );
+    }
+
+    /// Tenant domain, create: an ancestor directory of a scoped leaf is part of
+    /// the ceiling (`Product::expanded_menu_ids`), so granting the directory of
+    /// an allowed leaf is legal even though the scope names only the leaf.
+    #[tokio::test]
+    async fn tenant_create_accepts_an_ancestor_directory_of_a_scoped_leaf() {
+        let (catalog, products) = role_write_fixture().await;
+        // The tenant holds `content.suite`, whose explicit scope names only the
+        // leaf `cms.page`.
+        assign_products(
+            &catalog,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            &[SESSION_PRODUCT, "content.suite"],
+        )
+        .await;
+        catalog
+            .save_menu(MenuRecord {
+                id: "cms".into(),
+                title: "Cms".into(),
+                menu_type: "dir".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                id: "cms.page".into(),
+                parent_id: Some("cms".into()),
+                title: "Pages".into(),
+                menu_type: "menu".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut actor = tenant_operator("u1", &["*"], Some("t1"));
+        actor.product_id = Some("content.suite".into());
+        let out = save_role(
+            actor,
+            State(catalog.clone()),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "cms 运营".into(),
+                menu_ids: vec!["cms".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["product_id"], json!("content.suite"));
+        let id = out.0["data"]["id"].as_str().unwrap().to_string();
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.menu_ids, vec!["cms".to_string()]);
     }
 
     /// Tenant domain, create: the session product stamps the row.

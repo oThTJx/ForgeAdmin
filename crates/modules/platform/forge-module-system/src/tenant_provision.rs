@@ -1,14 +1,13 @@
 //! Role templates + tenant create provisioning (ADR-031 §3.3 / §5).
 //!
-//! `forge_role_templates` are platform blueprints. A tenant is only created
-//! together with its **role clones** (one `forge_roles` row per non-builtin
-//! blueprint, carrying `source_template_id`). A `builtin` blueprint is never
-//! cloned: the tenant administrator is a product-derived system role
-//! ([`crate::role_product::sync_tenant_system_roles`]), not a wildcard copy.
-//! The named bootstrap user receives the first tenant membership, which starts
-//! with no role ids and is left role-less here: the tenant role sync derives the
-//! product system roles, it never attaches one to a membership — that binding is
-//! tenant-access wiring.
+//! `forge_role_templates` are platform blueprints. A tenant create clones **no**
+//! blueprint: a tenant administrator is a product-derived system role
+//! ([`crate::role_product::sync_tenant_system_roles`] runs right after the
+//! tenant row is written) and its business roles are operator-authored inside a
+//! product — never template copies. The named bootstrap user receives the first
+//! tenant membership, which starts with no role ids and is left role-less here:
+//! the tenant role sync derives the product system roles, it never attaches one
+//! to a membership — that binding is tenant-access wiring.
 //! Blueprints are never assignable to a membership, and editing a blueprint never
 //! rewrites an existing tenant's roles.
 
@@ -24,11 +23,9 @@ pub const TEMPLATE_OPERATOR_ID: &str = "tpl-operator";
 /// Seed the default platform blueprints (idempotent, repair-only).
 ///
 /// - `tpl-admin` — `builtin` + deployment-wide data scope: the tenant
-///   administrator blueprint marker. `builtin` means "never cloned", so this
-///   blueprint materializes no tenant role: a tenant administrator is a
-///   product-derived system role.
-/// - `tpl-operator` — every enabled non-button menu node, `self` data scope: the
-///   day-to-day operator clone a new tenant receives.
+///   administrator blueprint marker. It materializes no tenant role.
+/// - `tpl-operator` — every enabled non-button menu node, `self` data scope: a
+///   reusable operator blueprint. No tenant receives a clone of it.
 ///
 /// Seeded rows are only repaired when a *structural* mark is missing (an
 /// operator edit of name / grants / remark always wins).
@@ -103,16 +100,18 @@ pub async fn ensure_role_templates(catalog: &dyn CatalogStore) -> Result<(), Str
 ///
 /// Called only from explicit tenant-create paths — never from request-time
 /// `ensure_tenant` fallbacks. The backend performs the whole write in one
-/// transaction (tenant row, root department, role clones of the non-builtin
-/// blueprints, bootstrap membership), so no tenant can exist without its cloned
-/// defaults.
+/// transaction (tenant row, product assignments, root department, bootstrap
+/// membership), so no tenant can exist without its structural rows. **No role
+/// row is issued**: a tenant's roles come from the product system-role sync and
+/// from in-product business roles.
 pub async fn provision_new_tenant(
     catalog: &dyn CatalogStore,
     tenant: TenantRecord,
     product_ids: Vec<String>,
     bootstrap_user: Option<String>,
 ) -> Result<ProvisionedTenant, String> {
-    // A tenant created before any blueprint existed still receives the defaults.
+    // Seed the platform blueprints first: the create path never depends on a
+    // prior boot having written them.
     ensure_role_templates(catalog).await?;
     let tenant_id = tenant.id.clone();
     let provisioned = catalog
@@ -157,39 +156,6 @@ pub fn provisioned_root_dept_id(tenant_id: &str) -> String {
     }
 }
 
-/// Clone any non-builtin blueprint a tenant is still missing (idempotent repair
-/// for tenants created before a blueprint was added). Returns the tenant's roles.
-///
-/// A `builtin` blueprint is skipped like provisioning does: cloning it would
-/// recreate the wildcard administrator role a tenant must not carry.
-pub async fn ensure_tenant_role_clones(
-    catalog: &dyn CatalogStore,
-    tenant_id: &str,
-) -> Result<Vec<crate::catalog::RoleRecord>, String> {
-    ensure_role_templates(catalog).await?;
-    let now = forge_auth::unix_now();
-    let existing = catalog.list_roles(tenant_id.to_string()).await?;
-    let mut roles = existing.clone();
-    for template in catalog.list_role_templates().await? {
-        if template.builtin {
-            continue;
-        }
-        if roles
-            .iter()
-            .any(|role| role.source_template_id.as_deref() == Some(template.id.as_str()))
-        {
-            continue;
-        }
-        let role = template.clone_into_role(tenant_id, now);
-        if roles.iter().any(|row| row.id == role.id) {
-            continue;
-        }
-        catalog.save_role(role.clone()).await?;
-        roles.push(role);
-    }
-    Ok(roles)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,24 +175,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn provisioning_clones_non_builtin_templates_with_provenance() {
+    async fn provisioning_issues_no_role_rows() {
         let catalog = MemoryCatalog::new();
         let provisioned =
             provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
                 .await
                 .unwrap();
-        assert_eq!(
-            provisioned.roles.len(),
-            1,
-            "only the non-builtin blueprint is cloned"
+        // The blueprints are seeded, but no tenant role is cloned from them: the
+        // administrator is the product-derived system role.
+        assert_eq!(catalog.list_role_templates().await.unwrap().len(), 2);
+        assert!(
+            catalog.list_roles("t1".into()).await.unwrap().is_empty(),
+            "a tenant create clones no role template"
         );
-        assert!(provisioned.roles.iter().all(
-            |role| role.tenant_id.as_deref() == Some("t1") && role.source_template_id.is_some()
-        ));
-        assert!(provisioned.roles.iter().all(|role| !role.builtin));
         let membership = provisioned.bootstrap_membership.expect("tenant admin");
         assert_eq!(membership.tenant_id.as_deref(), Some("t1"));
         assert_eq!(membership.dept_id.as_deref(), Some("root-t1"));
+        assert!(membership.role_ids.is_empty());
+        assert!(membership.permissions.is_empty());
         // Root department is tenant-owned.
         let root = catalog
             .get_dept(provisioned_root_dept_id("t1"))
@@ -239,8 +205,6 @@ mod tests {
     #[tokio::test]
     async fn blueprint_edit_does_not_rewrite_existing_tenant_roles() {
         let catalog = MemoryCatalog::new();
-        // The operator blueprint is seeded from the catalogue, so the clone
-        // starts with a real grant to keep.
         catalog
             .save_menu(crate::catalog::MenuRecord {
                 id: "system.users".into(),
@@ -254,13 +218,18 @@ mod tests {
         provision_new_tenant(&catalog, tenant("t1"), Vec::new(), None)
             .await
             .unwrap();
-        let clone_id = format!("t1-{TEMPLATE_OPERATOR_ID}");
-        let cloned = catalog
-            .get_role("t1".into(), clone_id.clone())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(cloned.menu_ids, vec!["system.users".to_string()]);
+        // A row still carrying blueprint provenance (the template CRUD surface
+        // outlives provisioning) is the operator's: a blueprint edit never
+        // rewrites it.
+        let legacy = crate::catalog::RoleRecord {
+            id: format!("t1-{TEMPLATE_OPERATOR_ID}"),
+            tenant_id: Some("t1".into()),
+            source_template_id: Some(TEMPLATE_OPERATOR_ID.into()),
+            name: "Operator".into(),
+            menu_ids: vec!["system.users".into()],
+            ..Default::default()
+        };
+        catalog.save_role(legacy.clone()).await.unwrap();
         let mut template = catalog
             .get_role_template(TEMPLATE_OPERATOR_ID.into())
             .await
@@ -269,15 +238,15 @@ mod tests {
         template.menu_ids = vec!["orders".into()];
         catalog.save_role_template(template).await.unwrap();
         let clone = catalog
-            .get_role("t1".into(), clone_id)
+            .get_role("t1".into(), legacy.id)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(clone.menu_ids, cloned.menu_ids, "clone stays independent");
+        assert_eq!(clone.menu_ids, legacy.menu_ids, "clone stays independent");
     }
 
     #[tokio::test]
-    async fn tenant_roles_are_isolated_from_each_other() {
+    async fn provisioning_two_tenants_writes_no_roles() {
         let catalog = MemoryCatalog::new();
         provision_new_tenant(&catalog, tenant("t1"), Vec::new(), None)
             .await
@@ -285,15 +254,13 @@ mod tests {
         provision_new_tenant(&catalog, tenant("t2"), Vec::new(), None)
             .await
             .unwrap();
-        assert_eq!(catalog.list_roles("t1".into()).await.unwrap().len(), 1);
-        assert_eq!(catalog.list_roles("t2".into()).await.unwrap().len(), 1);
-        assert!(catalog
-            .get_role("t1".into(), format!("t2-{TEMPLATE_OPERATOR_ID}"))
+        assert!(catalog.list_roles("t1".into()).await.unwrap().is_empty());
+        assert!(catalog.list_roles("t2".into()).await.unwrap().is_empty());
+        // Re-running provisioning changes nothing either: it issues no roles, so
+        // there is nothing to duplicate.
+        provision_new_tenant(&catalog, tenant("t1"), Vec::new(), None)
             .await
-            .unwrap()
-            .is_none());
-        // Re-running provisioning never duplicates a clone.
-        let roles = ensure_tenant_role_clones(&catalog, "t1").await.unwrap();
-        assert_eq!(roles.len(), 1);
+            .unwrap();
+        assert!(catalog.list_roles("t1".into()).await.unwrap().is_empty());
     }
 }

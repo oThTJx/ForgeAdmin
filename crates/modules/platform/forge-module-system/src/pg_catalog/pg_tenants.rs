@@ -249,8 +249,10 @@ impl TenantStore for PgCatalog {
         Box::pin(async move {
             let tenant_id = tenant.id.clone();
             let now = forge_auth::unix_now();
-            // One transaction: tenant row, products, role clones, root department
-            // and the bootstrap membership commit together.
+            // One transaction: tenant row, products, root department and the
+            // bootstrap membership commit together. No role row is issued: a
+            // tenant's roles come from the product system-role sync and from
+            // in-product business roles.
             let mut tx = self.db.pool().begin().await.map_err(map)?;
 
             sqlx::query(
@@ -289,55 +291,6 @@ impl TenantStore for PgCatalog {
                 .execute(&mut *tx)
                 .await
                 .map_err(map)?;
-            }
-
-            let template_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_TEMPLATE_COLUMNS} FROM forge_role_templates ORDER BY sort, id"
-            )))
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let templates: Vec<RoleTemplateRecord> = template_rows
-                .iter()
-                .map(role_template_from_row)
-                .collect::<CatalogResult<Vec<_>>>()?;
-
-            let mut roles = Vec::with_capacity(templates.len());
-            for template in &templates {
-                // The builtin wildcard blueprint is never cloned: a tenant
-                // administrator is a product-derived system role.
-                if template.builtin {
-                    continue;
-                }
-                let role = template.clone_into_role(&tenant_id, now);
-                sqlx::query(
-                    "INSERT INTO forge_roles
-                        (id, scope, tenant_id, source_template_id, product_id, system, name,
-                         menu_ids, remark, status, sort, data_scope, dept_ids, builtin,
-                         created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-                     ON CONFLICT (id) DO NOTHING",
-                )
-                .bind(&role.id)
-                .bind(role.scope.as_str())
-                .bind(role.tenant_id.clone())
-                .bind(&role.source_template_id)
-                .bind(&role.product_id)
-                .bind(role.system)
-                .bind(&role.name)
-                .bind(json!(role.menu_ids))
-                .bind(&role.remark)
-                .bind(role.status.as_str())
-                .bind(role.sort)
-                .bind(role.data_scope.as_str())
-                .bind(json!(role.dept_ids))
-                .bind(role.builtin)
-                .bind(role.created_at as i64)
-                .bind(role.updated_at as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                roles.push(role);
             }
 
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
@@ -399,7 +352,6 @@ impl TenantStore for PgCatalog {
             tx.commit().await.map_err(map)?;
             Ok(ProvisionedTenant {
                 tenant,
-                roles,
                 root_dept_id,
                 bootstrap_membership,
             })
