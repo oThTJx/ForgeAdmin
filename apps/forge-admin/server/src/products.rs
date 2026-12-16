@@ -10,8 +10,6 @@ struct ProductsFile {
     product: Vec<Product>,
 }
 
-const EMBEDDED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../products.toml"));
-
 fn parse_products(raw: &str) -> Result<Vec<Product>, String> {
     let file: ProductsFile = toml::from_str(raw).map_err(|e| format!("products.toml: {e}"))?;
     if file.version != 1 {
@@ -31,7 +29,7 @@ pub fn load_products(path: Option<&Path>) -> Result<Vec<Product>, String> {
                 .map_err(|e| format!("read {}: {e}", path.display()))?;
             parse_products(&raw)
         }
-        None => parse_products(EMBEDDED),
+        None => parse_products(crate::embedded::PRODUCTS_TOML),
     }
 }
 

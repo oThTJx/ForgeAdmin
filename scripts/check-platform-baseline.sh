@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BASELINE="docs/superpowers/baselines/2026-12-01-platform-baseline.md"
+BASELINE="scripts/baselines/2026-12-01-platform-baseline.md"
 
 if [[ ! -f "$BASELINE" ]]; then
   echo "FAIL: missing baseline document: $BASELINE" >&2

@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Contract evolution (Module / Seam)
+---
+
 # Contract evolution (Module / Seam)
 
 Rules for evolving Module and Seam contracts without Capability re-declaration.

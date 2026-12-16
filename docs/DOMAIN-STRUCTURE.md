@@ -1,8 +1,14 @@
+---
+audience: developer
+status: active
+title: Forge domain structure（复杂 Module 内部组织）
+---
+
 # Forge domain structure（复杂 Module 内部组织）
 
-适用范围：`crates/modules/forge-module-*` 中承载真实业务、且内部存在多个子域的 Module。
+适用范围：`crates/modules/<kind>/forge-module-*` 中承载真实业务、且内部存在多个子域的 Module。
 本文件是 §2.7 的展开；不变量以 [`STANDARDS.md`](STANDARDS.md) §2.7 为准，本文件负责判据、盘点与迁移顺序。
-典型对照实现：[`forge-module-payment`](../crates/modules/forge-module-payment) + [`ADR-027`](ADR/027-payment-architecture.md)。
+典型对照实现：[`forge-module-payment`](../crates/modules/platform/forge-module-payment) + [`ADR-027`](ADR/027-payment-architecture.md)。
 
 ## 1. 不变量
 
@@ -79,110 +85,38 @@ routes -> application service -> context ports -> adapters -> tables
 - 每个上下文沿用既有权限码；不为拆文件而改 URL、权限码、resource id。
 - 对外 HTTP 路径保持稳定；拆分只改文件与端口，不改契约。
 
-## 4. 全项目盘点（2026-12-14）
+## 4. 当前边界（按上下文）
 
-| Module | src 行数 | 主要症结 | 分类 | 波次 |
-|--------|---------:|----------|------|------|
-| mall | 17,314 | `CommerceStore` 79 方法；`pg.rs` 5,676 / `memory.rs` 5,610（85 同名函数，含约 1,550 行仅跑内存的测试）；`routes.rs` 3,889/97 handler | 错位：权限码与前端已分 10 域，后端压成 1 个 | W1 |
-| system | 16,133 | `CatalogStore` 42 方法；`catalog.rs` 1,149 + `pg_catalog.rs` 1,389；`routes/system.rs` 2,670、`users.rs` 2,136 | 部分分层，身份/RBAC/租户混在一个 catalog | W2 |
-| messaging | 10,177 | `publisher.rs` 2,177；`campaign.rs` 1,779（`CampaignStore` 21）；`routes.rs` 1,504 | 投递与营销活动未分上下文 | W3 |
-| payment | 8,523 | `PaymentStore` 33 方法；`store/postgres.rs` 1,369；`admin_routes.rs` 1,313 | 已分层 + ADR-027，测试充分；仅端口偏宽 | W4 |
-| ai | 7,226 | `store.rs` 2,692/66 函数；`admin_plane.rs` 1,891；`routes.rs` 1,397 | 供应方/路由/用量/提示词未分 | W3 |
-| storage | 5,569 | `FileStore` 17；`store.rs` 687 + `pg_store.rs` 747 | 端口偏宽；双实现有测试 | W4 |
-| integrations | 3,757 | `routes.rs` 1,107 | 传输层偏重 | W4 |
-| distribution | 3,500 | `network.rs` 955 + `network_pg.rs` 1,185（22 同名函数）；`MemberDistributionService` 18 | 双实现 + 端口边界模糊 | W4 |
-| member | 3,328 | `auth.rs` 986；`MemberStore` 20；`store.rs` 679 + `pg_store.rs` 801 | 端口偏宽；双实现有测试 | W4 |
-| task | 2,429 | `routes.rs` 1,047；`schedules.rs` 376 + `pg_schedules.rs` 568 | 双实现 | W4 |
-| cms | 1,305 | 结构尚可；无测试 | 补测试 | W4 |
-| assistant / orders / crm / affiliate / 小模块 | < 2,700 | 无结构性问题 | 保持 | — |
+模块清单以 `modules.toml` 为准；以下只记录已经稳定的上下文划分，不维护行数快照。
 
-判读口径：`memory.rs` 含内联测试，行数不等于适配器复杂度；但"测试只跑内存实现"本身违反 I4。
+| Module | 上下文（端口） |
+|--------|----------------|
+| mall | merchant / catalog / ordering / aftersale / cart / marketing / membership / review / settlement |
+| system | roles / menus / depts / tenants / dicts / config / profiles / login logs / dashboard |
+| ai | lifecycle / connections / deployments / policies / prompts / usage |
+| messaging | publisher / campaign / inbox / deliveries / suppressions / templates / unsubscribe |
+| distribution | rules / distributors / network / accrual / ledger / withdrawals |
+| payment | bindings / attempts / notifications / refunds / reporting |
+| member | lookup / writes / admin / sessions |
+| storage | stored files / upload intents |
+| task | schedules（单一角色，不拆） |
 
-进度（2026-12-14）：
+迁移片段仍按模块（owner）登记；行数、文件数不是判据（§2.4）。
 
-- **mall**：`CommerceStore` 已拆为 9 个上下文端口（merchant / catalog / ordering / aftersale / cart / marketing / membership / review / settlement）；`pg/` 与 `memory/` 各 9 个适配器文件；`routes/` 按 9 个上下文拆文件，143 处 `store()` 调用已收窄到具体端口；`ordering/domain.rs` 抽出定价、优惠分摊、运费、佣金、积分与订单状态规则，`aftersale/domain.rs` 抽出退款上限（含税）、支付状态、佣金回冲与退货流转（共 14 个领域单测）；跨后端 contract test 已落地（`tests/contract.rs`）。迁移片段拆分涉及已冻结的版本 1 校验和，单列为后续任务。
-
-- **system**：`CatalogStore` 已拆为 9 个端口（roles / menus / depts / tenants / dicts / config / profiles / login logs / dashboard）；`catalog/` 与 `pg_catalog/` 各 9 个子文件；`routes/system/` 按 roles/menus/depts/dicts/params 拆分，`routes/users/` 按 crud/guards/password 拆分；既有 16 个测试文件全部通过。W2 完成。
-
-- **ai**：`store.rs` 已拆为 `store/`（lifecycle / connections / deployments / policies / prompts / usage + 3 个 sink）；`admin_plane.rs` 已拆为 `admin_plane/`（8 个上下文）；`routes/` 按 overview / connections / credentials / models / routes / limits / prompts / usage 拆分。W3 完成。
-
-- **messaging**：`publisher.rs` 已拆为 `publisher/`（4 个上下文 + MessagePublisher）；`campaign.rs` 已拆为 `campaign/`（4 个端口 × Memory/PG + snapshot）；`routes/` 按 inbox / campaigns / deliveries / suppressions / templates / unsubscribe 拆分。W3 完成。
-
-- **distribution**：`MemberDistributionService` 已拆为 6 个端口（rules / distributors / network / accrual / ledger / withdrawals），`network/` 与 `network_pg/` 各 6 个子文件；已补跨后端 contract test（`tests/member_network_contract.rs`，memory 常开、PG 由 `FORGE_TEST_DATABASE_URL` 启用）。
-
-- **payment**：`PaymentStore` 已拆为 5 个端口（bindings / attempts / notifications / refunds / reporting），`store/memory/` 与 `store/postgres/` 各 5 个子文件；既有 11 个测试文件全部通过。
-
-- **member**：`MemberStore` 已拆为 4 个端口（lookup / writes / admin / sessions），`store/` 与 `pg_store/` 各 4 个子文件；既有 8 个测试文件全部通过。
-
-- **storage**：`FileStore` 已拆为 2 个端口（stored files / upload intents），`store/` 与 `pg_store/` 各 2 个子文件；12 个测试文件全部通过。
-
-- **task**：`ScheduleStore` 是单一角色（8 方法），不拆端口；已补跨后端 contract test（`tests/contract.rs`，memory 常开、PG 由 `FORGE_TEST_DATABASE_URL` 启用）。
-- **cms**：补模块贡献与内容校验测试；修复内存实现 `get_published` 未优先返回租户内容（PG 已按租户优先）导致的漂移。
-
-## 5. 目标结构
-
-### 5.1 mall（按既有权限码/前端 Tab 划 9 个上下文）
-
-| 上下文 | 端口职责 | 现有入口 |
-|--------|----------|----------|
-| merchant | 商家、模式约束 | `mall.merchant.manage` / MerchantsTab |
-| catalog | 类目、品牌、运费模板、商品、SKU、库存调整 | `mall.product.manage`、`mall.inventory.adjust` / ProductsTab、CatalogTab |
-| ordering | 下单、支付、发货、收货、取消、超时、物流事件 | `mall.order.manage` / OrdersTab |
-| aftersale | 退款、退货 | `mall.refund.manage` / RefundsTab、AfterSalesTab |
-| cart | 购物车 | 会员侧，无管理权限 |
-| marketing | 团购、砍价、积分活动、秒杀、满减、优惠券 | `mall.promotion.manage` / MarketingActivitiesCard、PromotionsTab、FlashSalesCard、ClubTab |
-| membership | 会员等级、账户、流水、签到 | `mall.member.manage` |
-| review | 评价与审核 | `mall.review.manage` |
-| settlement | 商家账本、余额、结算、报表、发票 | `mall.settlement.manage`、`mall.invoice.manage` / ReportsTab |
-
-订单状态机与库存不变量进 `ordering/domain.rs`、`catalog/domain.rs`，两个适配器不得各自实现。
-
-### 5.2 system
-
-`identity`（users）、`rbac`（roles/menus/permissions）、`tenancy`、`config`、`security`（mfa/api_keys/webauthn）、`monitor`。
-`CatalogStore` 42 方法按聚合拆为 `UserStore` / `RoleStore` / `MenuStore` / `PermissionStore` / `TenantStore` / `ConfigStore`；`catalog.rs` 与 `pg_catalog.rs` 同步按聚合拆分，复用既有 16 个测试文件做 contract test。
-
-### 5.3 ai
-
-`provider`（凭据、连接、模型目录）、`routing`（RouteKey、策略、预算）、`usage`（调用、成本）、`prompt`、`platform`（admin plane）。
-边界遵循 [`ADR-026`](ADR/026-ai-model-gateway.md)：业务只经 `AiGateway`，上下文不直连上游。
-
-### 5.4 messaging
-
-`campaign`（活动与 `CampaignStore`）、`delivery`（publisher/channels/render/templates）、`inbox`、`consent`（preferences/suppress/unsubscribe）、`audience`。
-投递重试与活动编排分开；consent 检查由投递端口统一执行，不得在活动侧重复实现。
-
-### 5.5 distribution / member / storage / task / payment
-
-- distribution：`network`（推荐树）、`commission`、`withdrawal`、`settlement`；`network.rs` 与 `network_pg.rs` 收敛为一个端口 + contract test。
-- payment：`PaymentStore` 33 方法按 `intents` / `refunds` / `bindings` / `rate_limit` 拆端口；分层与 ADR 保持不变。
-- member：`auth` / `profile` / `tags`；`MemberStore` 按聚合拆。
-- storage：`FileStore` 按 `objects` / `policies` / `intents` 拆。
-- task：`schedules` 端口 + 双实现 contract test。
-
-## 6. 迁移波次与验证
-
-- **W0（本轮）**：本规范 + §2.7 接入 + 边界图。不改业务代码。
-- **W1 mall**：✅ 跨后端 contract test（characterization）→ ✅ 按 9 个上下文拆端口与适配器 → ✅ 拆 `routes/` 并把 143 处 `store()` 收窄到具体端口 → ✅ `ordering/domain.rs` 与 `aftersale/domain.rs` 抽出金额、状态与退款规则。迁移片段拆分因涉及冻结的版本 1 校验和，单列为后续任务；URL、权限码、resource id 保持不变。
-- **W2 system**：✅ `CatalogStore` 42 方法按 9 个聚合拆端口，`MemoryCatalog` / `PgCatalog` 按上下文拆文件（默认方法与文档注释保留）→ ✅ `routes/system/`（roles/menus/depts/dicts/params）与 `routes/users/`（crud/guards/password）按子资源拆分。URL、权限码、resource id 保持不变。
-- **W3 ai + messaging**：✅ ai `store.rs` / `admin_plane.rs` / `routes.rs`；✅ messaging `publisher.rs` / `campaign.rs` / `routes.rs`。W3 完成；URL、权限码、resource id 保持不变。
-- **W4 收口**：✅ distribution（含 `member_network_contract`）、payment、member、storage 已按端口拆 Memory/PG；✅ task 跨后端 contract test；✅ cms 最小测试并修复租户覆盖漂移。W4 完成（PG 用例需显式设置 `FORGE_TEST_DATABASE_URL` 运行）。
-- **W5 规范瘦身**：✅ `STANDARDS.md` 头部新增"只写不变量与判据"维护规则；前端 §4.8–4.10 改为"表面选择 + 控件语义"原则，像素/宽度移回 `DIALOG_WIDTHS` / `dialogs.css`；LOC 预算归 ADR-024；移除日期戳规则。W5 完成。
-
-每个波次的验证：
+## 5. 验证
 
 ```bash
 cargo check -p <crate>
 cargo check -p <crate> --features postgres
 cargo test -p <crate>
-# PG：FORGE_TEST_DATABASE_URL=... cargo test -p <crate>
+# PG contract test：FORGE_TEST_DATABASE_URL=... cargo test -p <crate>
 powershell -File scripts/check-standards.ps1
 powershell -File scripts/check-dep-edges.ps1
 ```
 
 触及前端资源或权限时追加 `node scripts/check-admin-frontends.mjs`。
 
-## 7. 评审清单
+## 6. 评审清单
 
 1. 这个改动属于哪个上下文？该上下文是否拥有对应不变量、端口、迁移与权限？
 2. 规则是否只写在领域层？适配器里是否出现业务判断（状态门控、金额/库存计算）？

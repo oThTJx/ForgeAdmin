@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Frontend（Forge Admin 产品 UI）
+---
+
 # Frontend（Forge Admin 产品 UI）
 
 `apps/forge-admin` 是独立产品。前端是**单一** Ant Design Pro SPA（`:5180`），与同一套 REST + HttpOnly Cookie 会话契约对接。没有第二套 `web-*` 壳，也没有根 `packages/`。
@@ -80,7 +86,7 @@ apps/forge-admin/web/          # 唯一前端 package
 
 资源表由 `admin-schema.json` + i18n 字典派生（`src/core/resources/derive.ts`）；per-resource override 仅用于自定义 cell / route。
 
-后端归属：全部 Module 在 `crates/modules/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
+后端归属：全部 Module 在 `crates/modules/<kind>/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
 
 规则：
 
@@ -133,7 +139,7 @@ powershell -File scripts/check-frontend-isolation.ps1   # or bash scripts/check-
 bash scripts/e2e-admin.sh
 # 或 Windows：
 powershell -File scripts/e2e-admin.ps1
-CRUD=1 bash scripts/e2e-admin.sh          # CRUD smoke + Task 32 golden path
+CRUD=1 bash scripts/e2e-admin.sh          # CRUD smoke + golden path
 GOLDEN=1 bash scripts/e2e-admin.sh         # golden only after smoke
 # Golden path: login → dashboard → CRUD → upload → jobs → campaign → audit
 # (apps/forge-admin/web/scripts/ui-golden-path.mjs + playwright.config.mjs)

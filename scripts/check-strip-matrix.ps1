@@ -83,7 +83,7 @@ foreach ($key in @("content.cms", "biz.mall", "biz.distribution")) {
 }
 
 # Source markers: table / columns / route / component for commerce.
-$mallLib = Get-Content -Raw "crates/modules/forge-module-mall/src/lib.rs"
+$mallLib = Get-Content -Raw "crates/modules/app/forge-module-mall/src/lib.rs"
 foreach ($needle in @(
         'mall_order',
         'buyer_id',
@@ -95,7 +95,7 @@ foreach ($needle in @(
         throw "forge-module-mall missing strip marker: $needle"
     }
 }
-$mallRoutes = Get-Content -Raw "crates/modules/forge-module-mall/src/routes/mod.rs"
+$mallRoutes = Get-Content -Raw "crates/modules/app/forge-module-mall/src/routes/mod.rs"
 foreach ($needle in @('/admin/mall', '/mall/orders', '/admin/mall/products')) {
     if ($mallRoutes -notlike "*$needle*") {
         throw "forge-module-mall routes missing strip marker: $needle"

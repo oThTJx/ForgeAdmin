@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Member distribution (3-level tree, 2-tier commission)
+---
+
 # Member distribution (3-level tree, 2-tier commission)
 
 `forge.module.distribution` provides a reusable member distribution network.
@@ -90,6 +96,8 @@ Participation and rates can be overridden per subject and per level:
 5. Every balance change writes a `distribution_ledger` row.
 
 ## API
+
+The route catalog in code is authoritative; the list below is a summary.
 
 Admin (`distribution.access` / `distribution.manage`):
 

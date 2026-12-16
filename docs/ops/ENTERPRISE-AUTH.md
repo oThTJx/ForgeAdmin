@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Enterprise auth surfaces
+---
+
 # Enterprise auth surfaces
 
 Discoverability endpoint: `GET /admin/security/status` (session required).

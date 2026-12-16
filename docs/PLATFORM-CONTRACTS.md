@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Platform contracts
+---
+
 # Platform contracts
 
 Source of truth for public contract levels and allowed dependency edges.
@@ -12,11 +18,11 @@ This file is the **dependency-layer authority**. Do not invent parallel
 
 | Crate | Owns |
 |-------|------|
-| `forge-contracts` | Versioned DTOs, schemas, query plans, authz outcomes, job/agent wire shapes; **CapabilityDescriptor / CapabilityBinding DTOs** (Plan 1+) |
+| `forge-contracts` | Versioned DTOs, schemas, query plans, authz outcomes, job/agent wire shapes; **CapabilityDescriptor / CapabilityBinding DTOs** |
 | `forge-kernel` | Module lifecycle, Module descriptors / Seams, process roles — no runtime DI container or Contribution registry; no Capability DTO dependency |
-| `forge-compose` | Bundle/Profile TOML, patch-by-id, seam preflight; **Capability catalog** built from Module Contribution observations (Plan 1+) |
+| `forge-compose` | Bundle/Profile TOML, patch-by-id, seam preflight; **Capability catalog** built from Module Contribution observations |
 | Runtime crates (`forge-web-axum`, `forge-data`, `forge-auth`, …) | Implement contracts; may re-export stable types for convenience |
-| `crates/modules/*` | First-class Modules; return the fixed typed `forge_assembly::ModuleContributions` aggregate (including CapabilityContribution) and declare Seam `provides`/`requires` |
+| `crates/modules/<kind>/forge-module-*` | First-class Modules; return the fixed typed `forge_assembly::ModuleContributions` aggregate (including CapabilityContribution) and declare Seam `provides`/`requires` |
 | Profile hosts (`apps/*`) | Resolve Profile/Bundle, assemble Modules, run catalog/preflight before migrations/listeners; projections (HTTP/Admin/MCP) |
 | `forge-config` | Multi-source typed config, `SecretString`, schema validation |
 | `forge-testkit` | In-memory `TestApp` / `TestClock` / `TestTrace` (+ optional memory providers) |
@@ -63,7 +69,7 @@ while human-readable messages may change.
 Hosts resolve `profile.toml` + `bundles/*.bundle.toml` via `forge_compose`, then
 instantiate Modules into `ModuleApp`. Modules declare `provides` / `requires`
 Seams on `ModuleDescriptor`; preflight rejects duplicates and missing providers
-before side effects. Plan 1+ also builds a Capability catalog from Contribution
+before side effects. A Capability catalog is built from Contribution
 observations after registration and before migrations / listener bind (ADR-022).
 
 There is no Extension worldview (`forge-extension-*` deleted) and no
@@ -89,7 +95,7 @@ There is no Extension worldview (`forge-extension-*` deleted) and no
 | `forge-contracts` | Any Forge runtime / adapter / application / module host crate; DB drivers; UI frameworks |
 | `forge-kernel` | Adapters, capability runtimes, applications |
 | `forge-compose` | Admin modules, host apps, heavy runtimes beyond kernel |
-| `forge-module-system` / `task` / `storage` | Sample business modules (`orders` / `crm`), deleted `forge-extension-*` |
+| `forge-module-system` / `task` / `storage` | Sample/ecosystem business modules (`crm` / `mall` / `distribution` / `case-analysis`), deleted `forge-extension-*` |
 | Minimal profiles (`api-minimal` / `worker`) | Admin/Agent product wiring (feature-trim + profile selection) |
 | Any local package | `forge-extension-api` / `host` / `remote` / `testkit` |
 

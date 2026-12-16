@@ -1,3 +1,9 @@
+---
+audience: product
+status: active
+title: Product
+---
+
 # Product
 
 ## Register
@@ -7,6 +13,13 @@ product
 ## Users
 
 Forge Admin is used by operators, implementation engineers, and administrators who configure and run a typed Rust/Postgres business platform. They work in a dense desktop administration surface, often under time pressure, and need to distinguish saved configuration from configuration that has been validated and is actually serving traffic.
+
+## Product surfaces
+
+- **Forge Admin** (`apps/forge-admin/web`) — reference administration product;
+  see [`apps/forge-admin/web/PRODUCT.md`](apps/forge-admin/web/PRODUCT.md) for
+  its jobs, commitments, and out-of-scope list.
+- **Profiles** — API-only and worker deployments compose the same backend.
 
 ## Product Purpose
 

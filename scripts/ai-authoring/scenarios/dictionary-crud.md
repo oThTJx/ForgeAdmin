@@ -2,8 +2,8 @@
 id: dictionary-crud
 fixture: dictionary-crud
 required_files:
-  - crates/modules/forge-module-dictionary/Cargo.toml
-  - crates/modules/forge-module-dictionary/src/lib.rs
+  - crates/modules/app/forge-module-dictionary/Cargo.toml
+  - crates/modules/app/forge-module-dictionary/src/lib.rs
   - bundles/dictionary.bundle.toml
 required_patterns:
   - "AdminResourceSpec"

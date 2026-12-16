@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Search grade strategy
+---
+
 # Search grade strategy
 
 Pick a grade per surface. Do not invent a second search stack for Admin lists.

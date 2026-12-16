@@ -2,7 +2,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
-$baseline = "docs/superpowers/baselines/2026-12-01-platform-baseline.md"
+$baseline = "scripts/baselines/2026-12-01-platform-baseline.md"
 if (-not (Test-Path $baseline)) {
     throw "FAIL: missing baseline document: $baseline"
 }

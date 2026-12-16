@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Crates layout
+---
+
 # Crates layout
 
 | Directory | Role |

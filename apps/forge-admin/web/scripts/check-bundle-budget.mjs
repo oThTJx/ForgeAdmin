@@ -4,7 +4,7 @@
  *
  *   node scripts/check-bundle-budget.mjs
  *
- * Budgets (relative to docs/superpowers/baselines/2026-12-10-frontend-bundle-baseline.json):
+ * Budgets (relative to scripts/baselines/2026-12-10-frontend-bundle-baseline.json):
  *   - first-load icon packs (ri-/lucide- referenced from entry) ≤ 60 kB gzip
  *   - first-route gzip (largest index-*.js + CSS + first-load icons)
  *     ≤ 75% of baseline (entry + icon packs + CSS)
@@ -21,7 +21,7 @@ const WEB_ROOT = path.resolve(HERE, "..");
 const DIST = path.join(WEB_ROOT, "dist");
 const BASELINE = path.resolve(
   WEB_ROOT,
-  "../../../docs/superpowers/baselines/2026-12-10-frontend-bundle-baseline.json",
+  "../../../scripts/baselines/2026-12-10-frontend-bundle-baseline.json",
 );
 
 const ICON_FIRST_LOAD_GZIP_MAX = 60 * 1024;

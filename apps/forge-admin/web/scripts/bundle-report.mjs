@@ -15,7 +15,7 @@ const WEB_ROOT = path.resolve(HERE, "..");
 const DIST = path.join(WEB_ROOT, "dist");
 const BASELINE = path.resolve(
   WEB_ROOT,
-  "../../../docs/superpowers/baselines/2026-12-10-frontend-bundle-baseline.json",
+  "../../../scripts/baselines/2026-12-10-frontend-bundle-baseline.json",
 );
 
 function walk(dir, out = []) {

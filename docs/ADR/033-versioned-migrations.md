@@ -1,7 +1,10 @@
 # ADR-033: Versioned migrations and expand-contract releases
 
 Status: Accepted (2026-12-15)
-Related: ADR-006 (migration contract), ADR-012, ADR-031 (tenancy)
+Date: 2026-12-15
+Related: [ADR-006](../archive/research/architecture/ADR-006-data-runtime.md)
+(migration contract), [ADR-012](../archive/research/architecture/ADR-012-data-postgres.md),
+[ADR-031](031-foundational-multi-tenancy.md) (tenancy)
 
 ## Context
 

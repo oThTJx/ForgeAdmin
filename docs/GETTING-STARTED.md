@@ -1,5 +1,6 @@
 ---
-audience: operator
+status: active
+audience: developer
 title: Forge Admin getting started
 ---
 

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "forge.module.system",
+    "module_kind": "platform",
+    "hosts": []
+  },
+  {
+    "id": "forge.module.mall",
+    "module_kind": "app",
+    "hosts": []
+  },
+  {
+    "id": "forge.module.distribution",
+    "module_kind": "hosted",
+    "hosts": [
+      "forge.module.mall"
+    ]
+  },
+  {
+    "id": "forge.module.health",
+    "module_kind": "internal",
+    "hosts": []
+  }
+]

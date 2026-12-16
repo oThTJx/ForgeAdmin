@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 /**
- * Live-doc link / path honesty gate.
+ * Live-doc link / path / command honesty gate.
  *
  * Fails on:
  *   - dead relative Markdown links
  *   - backticked repo-relative paths that do not exist
+ *   - flat module paths (crates/modules/forge-module-* without <kind>)
+ *   - `cargo test --test` targets that do not exist
+ *   - `node` / `bash` / `powershell -File` scripts that do not exist
+ *   - deleted module features used as live commands (orders / affiliate)
+ *
+ * Live docs are discovered automatically. Historical trees
+ * (`docs/archive/`, `docs/superpowers/` except its README) are excluded.
  *
  * Usage:
  *   node scripts/check-docs-links.mjs
@@ -20,61 +27,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
 const FIXTURE_ROOT = join(__dirname, "check-docs-links.fixtures");
 
-/** Live docs that must stay honest. Archive / future plans are excluded. */
-const LIVE_ALLOWLIST = [
-  "README.md",
-  "AGENTS.md",
-  "CONTRIBUTING.md",
-  "SECURITY.md",
-  "docs/README.md",
-  "docs/GETTING-STARTED.md",
-  "docs/CONFIGURATION.md",
-  "docs/USER-GUIDE.md",
-  "docs/TROUBLESHOOTING.md",
-  "docs/TESTING.md",
-  "docs/AI-PLATFORM.md",
-  "docs/AI-COLLABORATION.md",
-  "docs/STANDARDS.md",
-  "docs/AUTHORING.md",
-  "docs/MODULE-AUTHORING.md",
-  "docs/ARCHITECTURE.md",
-  "docs/APPLICATION-LAYOUT.md",
-  "docs/PLATFORM-CONTRACTS.md",
-  "docs/CONTRACT-EVOLUTION.md",
-  "docs/STABILITY.md",
-  "docs/UPGRADING.md",
-  "docs/SUPPORTED-VERSIONS.md",
-  "docs/ROADMAP.md",
-  "docs/RELEASE.md",
-  "docs/FRONTENDS.md",
-  "docs/security/THREAT-MODEL.md",
-  "docs/security/SECURITY-REVIEW.md",
-  "docs/ops/AUDIT-CONSISTENCY.md",
-  "docs/ops/BACKUP.md",
-  "docs/ops/DASHBOARDS.md",
-  "docs/ops/ENTERPRISE-AUTH.md",
-  "docs/ops/INTEGRATIONS.md",
-  "docs/ops/MULTI-TENANCY.md",
-  "docs/ops/OPENAPI-CLIENTS.md",
-  "docs/ops/RUNBOOKS.md",
-  "docs/ops/SEARCH.md",
-  "docs/ops/WORKFLOW-TEMPORAL.md",
-  "docs/kb/faq-public.md",
-  "docs/kb/sop-operator.md",
-  "docs/superpowers/README.md",
-  "apps/forge-admin/README.md",
-  "deploy/README.md",
-  ".github/PULL_REQUEST_TEMPLATE.md",
-];
-
-const args = process.argv.slice(2);
-const fixtureIdx = args.indexOf("--fixture");
-const fixtureName =
-  fixtureIdx >= 0 && args[fixtureIdx + 1] ? args[fixtureIdx + 1] : null;
-
-const LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
-const BACKTICK_PATH_RE =
-  /`((?:apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor|AGENTS\.md|README\.md|CHANGELOG\.md|Cargo\.toml)[^`]*?)`/g;
+const MODULE_KINDS = ["platform", "app", "hosted", "internal"];
 
 /** Normative docs intentionally name forbidden package trees to explain what must not exist. */
 const INTENTIONALLY_ABSENT_PATHS = new Set([
@@ -82,6 +35,18 @@ const INTENTIONALLY_ABSENT_PATHS = new Set([
   "crates/plugins",
   "crates/extensions",
 ]);
+
+/** Paths that intentionally document deleted modules. */
+const DELETION_DOC_FILES = new Set([
+  "CHANGELOG.md",
+  "docs/UPGRADING.md",
+  "docs/ADR/030-module-kind-and-app-scope.md",
+]);
+
+/** Files whose entries describe historical paths; check links only. */
+const HISTORICAL_PATH_FILES = new Set(["CHANGELOG.md"]);
+
+const DELETED_FEATURES = new Set(["orders", "affiliate", "module-affiliate"]);
 
 const violations = [];
 
@@ -106,30 +71,61 @@ function pathExists(abs) {
   }
 }
 
-function looksLikeRepoPath(text) {
-  if (!text || text.includes("\n") || text.length > 220) return false;
-  if (/\s/.test(text)) return false;
-  if (/^[a-z]+:\/\//i.test(text)) return false;
-  // Skip globs / placeholders (`forge-module-*`, `apps/<name>/`, `ui-*.mjs`).
-  if (/[*?<>]/.test(text)) return false;
-  // Skip pure commands / flags without a path-ish shape.
-  if (text.startsWith("-")) return false;
-  if (!/[./\\]/.test(text) && !text.endsWith(".md") && !text.endsWith(".toml")) {
+function isDir(abs) {
+  try {
+    return statSync(abs).isDirectory();
+  } catch {
     return false;
   }
-  // Skip shell snippets that start with a verb-like token.
-  if (/^(cargo|pnpm|npm|node|bash|powershell|pwsh|docker|git|curl)\b/.test(text)) {
-    return false;
-  }
-  return true;
 }
 
-/** Resolve a repo path; allow extensionless `scripts/foo` twin scripts. */
+/** Discover live docs: root + docs (minus history) + package/deploy READMEs. */
+function discoverLiveDocs(root) {
+  const out = [];
+  const add = (rel) => {
+    const abs = join(root, rel);
+    if (pathExists(abs)) out.push(rel.replace(/\\/g, "/"));
+  };
+  const walk = (relDir) => {
+    const absDir = join(root, relDir);
+    if (!isDir(absDir)) return;
+    for (const ent of readdirSync(absDir, { withFileTypes: true })) {
+      const rel = `${relDir}/${ent.name}`.replace(/\\/g, "/");
+      if (ent.isDirectory()) {
+        if (rel === "docs/archive" || rel === "docs/superpowers") continue;
+        walk(rel);
+      } else if (ent.name.endsWith(".md")) {
+        out.push(rel);
+      }
+    }
+  };
+
+  for (const ent of readdirSync(root, { withFileTypes: true })) {
+    if (ent.isFile() && ent.name.endsWith(".md")) out.push(ent.name);
+  }
+  walk("docs");
+  add("docs/superpowers/README.md");
+  walk("crates");
+  add("bundles/README.md");
+  add("deploy/README.md");
+  add("examples/README.md");
+  add(".github/PULL_REQUEST_TEMPLATE.md");
+  for (const ent of readdirSync(join(root, "apps"), { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    add(`apps/${ent.name}/README.md`);
+  }
+  add("apps/forge-admin/web/PRODUCT.md");
+  add("apps/forge-admin/web/DESIGN.md");
+
+  return [...new Set(out)].filter((rel) => pathExists(join(root, rel)));
+}
+
+/** Resolve `scripts/foo` (extensionless) to a real twin script. */
 function resolveRepoPath(rootForResolve, candidate) {
   const direct = resolve(rootForResolve, candidate);
   if (pathExists(direct)) return direct;
   if (candidate.startsWith("scripts/") && !/\.[a-zA-Z0-9]+$/.test(candidate)) {
-    for (const ext of [".ps1", ".sh", ".mjs", ".js"]) {
+    for (const ext of [".mjs", ".cjs", ".js", ".ps1", ".sh"]) {
       const twin = resolve(rootForResolve, candidate + ext);
       if (pathExists(twin)) return twin;
     }
@@ -137,101 +133,242 @@ function resolveRepoPath(rootForResolve, candidate) {
   return direct;
 }
 
+function checkRepoPath(displayPath, raw, rootForResolve) {
+  let cleaned = raw.trim().replace(/[.,;:]+$/, "");
+  const candidate = cleaned.replace(/\\/g, "/");
+  if (!candidate) return;
+
+  if (candidate.includes("{")) {
+    const m = candidate.match(/\{([^{}]+)\}/);
+    if (m) {
+      for (const alt of m[1].split(",")) {
+        checkRepoPath(
+          displayPath,
+          candidate.replace(m[0], alt.trim()),
+          rootForResolve,
+        );
+      }
+      return;
+    }
+  }
+
+  if (INTENTIONALLY_ABSENT_PATHS.has(candidate.replace(/\/+$/, ""))) return;
+
+  // Only enforce repo-root-relative paths.
+  if (
+    !/^(apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor)\//.test(
+      candidate,
+    ) &&
+    !/^(AGENTS\.md|README\.md|CHANGELOG\.md|Cargo\.toml)$/.test(candidate)
+  ) {
+    return;
+  }
+
+  if (/^crates\/modules\/forge-module-/.test(candidate)) {
+    fail(
+      `${displayPath}: flat module path \`${cleaned}\` — use crates/modules/<kind>/forge-module-*`,
+    );
+    return;
+  }
+
+  const ensureInside = (abs) => {
+    const normalizedRoot = normalize(rootForResolve + sep);
+    return (
+      normalize(abs + sep).startsWith(normalizedRoot) || abs === rootForResolve
+    );
+  };
+
+  const checkExact = (value) => {
+    const abs = resolveRepoPath(rootForResolve, value);
+    if (!ensureInside(abs) || !pathExists(abs)) {
+      fail(`${displayPath}: missing path \`${value}\``);
+    }
+  };
+
+  const checkPrefix = (value) => {
+    const wildcard = value.search(/[*<>]/);
+    const prefix = wildcard >= 0 ? value.slice(0, wildcard) : value;
+    const trimmed = prefix.replace(/[^/]*$/, "");
+    const abs = resolve(rootForResolve, trimmed || ".");
+    if (!ensureInside(abs) || !isDir(abs)) {
+      fail(`${displayPath}: missing path prefix \`${trimmed || value}\``);
+    }
+  };
+
+  if (candidate.includes("<kind>")) {
+    for (const kind of MODULE_KINDS) {
+      const expanded = candidate.replaceAll("<kind>", kind);
+      if (/[*<>]/.test(expanded)) checkPrefix(expanded);
+      else checkExact(expanded);
+    }
+    return;
+  }
+
+  if (candidate.includes("<name>") || candidate.includes("<crate>")) {
+    checkPrefix(candidate);
+    return;
+  }
+
+  if (/[*?<>]/.test(candidate)) {
+    checkPrefix(candidate);
+    return;
+  }
+
+  checkExact(candidate);
+}
+
+/** Package name -> directory, built lazily from Cargo.toml files. */
+let packageMap = null;
+function getPackageMap(root) {
+  if (packageMap) return packageMap;
+  const map = new Map();
+  const skip = new Set(["target", "node_modules", ".git", "docs", "scripts"]);
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (ent.isDirectory()) {
+        if (skip.has(ent.name)) continue;
+        walk(join(dir, ent.name));
+      } else if (ent.name === "Cargo.toml") {
+        const raw = readFileSync(join(dir, ent.name), "utf8");
+        const m = raw.match(/^\s*name\s*=\s*"([^"]+)"/m);
+        if (m) map.set(m[1], dir);
+      }
+    }
+  };
+  walk(root);
+  packageMap = map;
+  return map;
+}
+
+function checkCommands(displayPath, text, root) {
+  const lineOf = (index) => text.slice(0, index).split("\n").length;
+  const lines = text.split(/\r?\n/);
+
+  lines.forEach((line, idx) => {
+    const lineNo = idx + 1;
+
+    // Scripts executed directly.
+    const scriptRe =
+      /(?:^|[\s`])(?:node|bash)\s+(scripts\/[\w./-]+\.(?:mjs|cjs|js|sh|ps1))|powershell(?:\.exe)?\s+-File\s+(scripts\/[\w./-]+\.ps1)/g;
+    for (const m of line.matchAll(scriptRe)) {
+      const script = m[1] || m[2];
+      if (script && !pathExists(resolve(root, script))) {
+        fail(`${displayPath}:${lineNo}: missing script \`${script}\``);
+      }
+    }
+
+    // cargo test / cargo run packages (and --test targets).
+    const cargoRe = /cargo\s+(?:test|run)\s+-p\s+([\w-]+)([^\n]*)/g;
+    for (const m of line.matchAll(cargoRe)) {
+      const pkg = m[1];
+      if (pkg.includes("<")) continue;
+      const pkgDir = getPackageMap(root).get(pkg);
+      if (!pkgDir) {
+        fail(`${displayPath}:${lineNo}: unknown cargo package \`${pkg}\``);
+        continue;
+      }
+      const testMatch = m[2].match(/--test\s+([\w-]+)/);
+      if (testMatch && !pathExists(join(pkgDir, "tests", `${testMatch[1]}.rs`))) {
+        fail(
+          `${displayPath}:${lineNo}: missing test target \`${testMatch[1]}\` in ${pkg}`,
+        );
+      }
+    }
+
+    // Deleted module features used as live instructions.
+    if (!DELETION_DOC_FILES.has(displayPath) && !/deleted|removed|删除|移除/i.test(line)) {
+      const featureMatch = line.match(/--features?\s+([^\s`]+)/);
+      if (featureMatch) {
+        for (const token of featureMatch[1].split(",")) {
+          if (DELETED_FEATURES.has(token.trim())) {
+            fail(
+              `${displayPath}:${lineNo}: deleted feature \`${token.trim()}\` used as a live command`,
+            );
+          }
+        }
+      }
+    }
+  });
+}
+
 function checkMarkdownFile(absPath, displayPath, rootForResolve) {
   const text = readFileSync(absPath, "utf8");
   const baseDir = dirname(absPath);
 
+  const LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
   let m;
-  LINK_RE.lastIndex = 0;
   while ((m = LINK_RE.exec(text)) !== null) {
     const href = m[2].trim();
     if (!href || isExternal(href)) continue;
     const target = stripAnchor(href);
-    if (!target) continue; // pure #anchor
+    if (!target) continue;
     const resolved = resolve(baseDir, target);
     if (!pathExists(resolved)) {
       fail(`${displayPath}: dead link → ${href}`);
     }
   }
 
-  BACKTICK_PATH_RE.lastIndex = 0;
-  while ((m = BACKTICK_PATH_RE.exec(text)) !== null) {
-    const raw = m[1].trim();
-    if (!looksLikeRepoPath(raw)) continue;
-    // Strip trailing punctuation sometimes left inside backticks.
-    const cleaned = raw.replace(/[.,;:]+$/, "");
-    const candidate = cleaned.replace(/\\/g, "/");
-    if (INTENTIONALLY_ABSENT_PATHS.has(candidate.replace(/\/+$/, ""))) {
-      continue;
+  const BACKTICK_PATH_RE =
+    /`((?:apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor)[^`\n]*?)`/g;
+  if (!HISTORICAL_PATH_FILES.has(displayPath)) {
+    while ((m = BACKTICK_PATH_RE.exec(text)) !== null) {
+      const raw = m[1].trim();
+      if (!raw || raw.includes("\n") || raw.length > 220) continue;
+      if (/\s/.test(raw)) continue;
+      if (/^[a-z]+:\/\//i.test(raw)) continue;
+      checkRepoPath(displayPath, raw, rootForResolve);
     }
-    // Only enforce repo-root-relative paths (not `src/foo` relative to a package).
-    if (
-      !/^(apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor)\//.test(
-        candidate,
-      ) &&
-      !/^(AGENTS\.md|README\.md|CHANGELOG\.md|Cargo\.toml)$/.test(candidate)
-    ) {
-      continue;
-    }
-    const resolved = resolveRepoPath(rootForResolve, candidate);
-    const normalizedRoot = normalize(rootForResolve + sep);
-    if (!normalize(resolved + sep).startsWith(normalizedRoot) && resolved !== rootForResolve) {
-      // Path escaped fixture/repo root — treat as missing.
-      fail(`${displayPath}: missing path \`${cleaned}\``);
-      continue;
-    }
-    if (!pathExists(resolved)) {
-      fail(`${displayPath}: missing path \`${cleaned}\``);
-    }
-  }
-}
-
-function runAllowlist(root) {
-  for (const rel of LIVE_ALLOWLIST) {
-    const abs = join(root, rel);
-    if (!pathExists(abs)) {
-      fail(`missing live doc: ${rel}`);
-      continue;
-    }
-    checkMarkdownFile(abs, rel, root);
+    checkCommands(displayPath, text, rootForResolve);
   }
 }
 
 function runFixture(name) {
   const dir = join(FIXTURE_ROOT, name);
-  if (!pathExists(dir) || !statSync(dir).isDirectory()) {
+  if (!pathExists(dir) || !isDir(dir)) {
     console.error(`unknown fixture: ${name}`);
     console.error(
       `available: ${readdirSync(FIXTURE_ROOT)
-        .filter((d) => statSync(join(FIXTURE_ROOT, d)).isDirectory())
+        .filter((d) => isDir(join(FIXTURE_ROOT, d)))
         .join(", ")}`,
     );
     process.exit(2);
   }
-  // Fixture trees mirror the allowlist paths under the fixture root.
-  for (const rel of LIVE_ALLOWLIST) {
-    const abs = join(dir, rel);
-    if (!pathExists(abs)) continue; // fixtures may ship a subset
-    checkMarkdownFile(abs, `fixture:${name}/${rel}`, dir);
-  }
-  // Also scan any .md under the fixture root that is not in allowlist layout.
-  function walk(d, prefix = "") {
+  const docs = [];
+  const walk = (d, prefix = "") => {
     for (const ent of readdirSync(d, { withFileTypes: true })) {
       const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
       const abs = join(d, ent.name);
       if (ent.isDirectory()) walk(abs, rel);
-      else if (ent.name.endsWith(".md") && !LIVE_ALLOWLIST.includes(rel.replace(/\\/g, "/"))) {
-        checkMarkdownFile(abs, `fixture:${name}/${rel}`, dir);
-      }
+      else if (ent.name.endsWith(".md")) docs.push({ abs, rel });
     }
-  }
+  };
   walk(dir);
+  for (const doc of docs) {
+    checkMarkdownFile(doc.abs, `fixture:${name}/${doc.rel}`, dir);
+  }
 }
+
+const args = process.argv.slice(2);
+const fixtureIdx = args.indexOf("--fixture");
+const fixtureName =
+  fixtureIdx >= 0 && args[fixtureIdx + 1] ? args[fixtureIdx + 1] : null;
 
 if (fixtureName) {
   runFixture(fixtureName);
 } else {
-  runAllowlist(REPO_ROOT);
+  const docs = discoverLiveDocs(REPO_ROOT);
+  for (const rel of docs) {
+    checkMarkdownFile(join(REPO_ROOT, rel), rel, REPO_ROOT);
+  }
+  if (violations.length === 0) {
+    console.log(`docs-link OK (${docs.length} live docs)`);
+  }
 }
 
 if (violations.length > 0) {
@@ -239,9 +376,3 @@ if (violations.length > 0) {
   for (const v of violations) console.error(`  ${v}`);
   process.exit(1);
 }
-
-console.log(
-  fixtureName
-    ? `docs-link fixture OK: ${fixtureName}`
-    : `docs-link OK (${LIVE_ALLOWLIST.length} live docs)`,
-);

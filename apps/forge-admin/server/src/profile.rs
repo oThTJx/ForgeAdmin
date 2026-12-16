@@ -7,45 +7,11 @@ use forge_compose::{
 use forge_model::load_ai_profile_value;
 use std::path::PathBuf;
 
-const ADMIN_PROFILE_TOML: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
-const BUNDLE_BASE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/base.bundle.toml"
-));
-const BUNDLE_ADMIN: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/admin.bundle.toml"
-));
-const BUNDLE_COMMERCE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/commerce.bundle.toml"
-));
-const BUNDLE_ASSISTANT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/assistant.bundle.toml"
-));
-const BUNDLE_API_MINIMAL: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/api-minimal.bundle.toml"
-));
-const BUNDLE_WORKER: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../bundles/worker.bundle.toml"
-));
-
 /// Default embedded payload compiled into `forge-admin`.
 pub fn admin_embedded() -> EmbeddedProfile {
     EmbeddedProfile {
-        profile_toml: ADMIN_PROFILE_TOML,
-        bundles: &[
-            ("base", BUNDLE_BASE),
-            ("admin", BUNDLE_ADMIN),
-            ("commerce", BUNDLE_COMMERCE),
-            ("assistant", BUNDLE_ASSISTANT),
-            ("api-minimal", BUNDLE_API_MINIMAL),
-            ("worker", BUNDLE_WORKER),
-        ],
+        profile_toml: crate::embedded::PROFILE_TOML,
+        bundles: crate::embedded::BUNDLES,
     }
 }
 
@@ -77,5 +43,5 @@ pub fn check_profile_text(
 
 /// Embedded default profile TOML (for tests / docs tooling).
 pub fn embedded_profile_toml() -> &'static str {
-    ADMIN_PROFILE_TOML
+    crate::embedded::PROFILE_TOML
 }

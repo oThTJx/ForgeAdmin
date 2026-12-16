@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Forge
+---
+
 # Forge
 
 Rust + Postgres 的类型化中后台底座：契约单源、编译期裁剪、fail-closed、单二进制。
@@ -28,7 +34,8 @@ crates/
   contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  modules/                 ← see modules.toml (core + samples + ecosystem proofs)
+  modules/                 ← first-class modules under <kind>/ (see modules.toml)
+  testing/                 ← testkit / harness support
   umbrella/forge           ← feature-gated re-exports
   tools/forge-cli          ← check/doctor/schema/migrate + optional `new app`
 examples/                  ← capability slices（不是产品）
@@ -40,7 +47,7 @@ scripts/                   ← CI and smoke gates
 ## Product (recommended)
 
 ```bash
-cp .env.example .env          # set FORGE_ADMIN_PASSWORD, POSTGRES_PASSWORD, REDIS_PASSWORD, FORGE_METRICS_TOKEN
+cp .env.example .env          # set every required secret (list: docs/GETTING-STARTED.md)
 docker compose up -d --build  # → UI :5180, API :3020
 ```
 
@@ -57,12 +64,15 @@ pnpm dev                # Ant Design Pro :5180
 PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
 ```
 
+Shell examples use bash/Git Bash. For PowerShell equivalents (the primary
+Windows host), use [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
+
 Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
 ### Optional host features
 
-Default binary links **orders + crm + member + payment + AI gateway + commerce
-(distribution / mall / CMS / affiliate) + health + worker**. Profile TOML may carry
+Default binary links **crm + member + payment + AI gateway + commerce
+(distribution / mall / CMS) + health + worker**. Profile TOML may carry
 `[ai]` / `[assistant.*]` / `[agent.runs]` **policy text**, but routes and DI
 only activate when you **both** compile the matching Cargo feature **and**
 enable the Module (or policy) in the Profile:
@@ -88,11 +98,11 @@ Authoritative module ↔ feature map: root [`modules.toml`](modules.toml).
   default `./data/files`).
 - Local and S3/OSS-compatible providers are configured in
   Admin → File storage. S3 selection requires no Cargo rebuild.
-- Uploads use a signed, size-bounded API proxy followed by
-  `POST /admin/files/{intent_id}/complete`. The server streams bytes to the
-  selected local or S3-compatible backend. Completion streams SHA-256
-  verification and rejects size/content-type mismatches. See
-  [`docs/UPGRADING.md`](docs/UPGRADING.md) and
+- Uploads use an owner-bound, expiring intent followed by
+  `POST /admin/files/{intent_id}/complete`. Delivery is negotiated per backend:
+  API proxy (server streams bytes) or direct-to-object-store (`UploadDelivery::Direct`).
+  Completion re-checks the owner, size, and content type, and rejects
+  size/hash mismatches. See [`docs/UPGRADING.md`](docs/UPGRADING.md) and
   [`docs/security/THREAT-MODEL.md`](docs/security/THREAT-MODEL.md).
 
 Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
@@ -119,7 +129,7 @@ Product UI: 单一 Ant Design Pro SPA at `apps/forge-admin/web` (`:5180`) — se
 |----------|-----------------|
 | New runtime capability → `crates/runtime/` | Business modules in `runtime/` |
 | New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
-| Module → `crates/modules/forge-module-*` (id `forge.module.*`) | `Extension*` / `plugins/` / `capabilities/` / `extensions/` |
+| Module → `crates/modules/<kind>/forge-module-*` (id `forge.module.*`) | `Extension*` / `plugins/` / `capabilities/` / `extensions/` |
 | Profile host → `apps/<name>/` + `profile.toml` | God Assembler host / second request DI graph |
 | Product frontend → `apps/forge-admin/web` | Root `packages/` / multi-shell `web-*` |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |

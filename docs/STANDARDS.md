@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Forge standards（AI + 人类共用）
+---
+
 # Forge standards（AI + 人类共用）
 
 目标：用**可执行的约定**约束实现质量。业务 CRUD 由 AI 按本规范生成即可，不以代码生成器/向导作为主路径。
@@ -14,7 +20,7 @@
 
 | 词 | 含义 |
 |----|------|
-| **Module** | `crates/modules/forge-module-*`，实现 `Module`，id = `forge.module.*` |
+| **Module** | `crates/modules/<kind>/forge-module-*`（`<kind>` ∈ platform/app/hosted/internal），实现 `Module`，id = `forge.module.*` |
 | **Bundle** | `bundles/*.bundle.toml`，有序 Module 行；同 `id` 后写覆盖（patch-by-id） |
 | **Profile** | `apps/<name>/profile.toml` + **薄**宿主进程 |
 | **Seam** | `ModuleDescriptor.provides` / `requires`；驱动 preflight **与**激活拓扑 |
@@ -44,7 +50,7 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations/payment；样板 crm/member；产品 mall/cms/distribution；profile health/worker；可选 Proof tracer case-analysis） |
+| `crates/modules/<kind>/forge-module-*` | 全部一等 Module；`<kind>` 必须等于 `ModuleDescriptor.module_kind`；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations/payment；样板 crm/member；产品 mall/cms/distribution；profile health/worker；可选 Proof tracer case-analysis） |
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
@@ -56,7 +62,9 @@
 
 **命名**
 
-- Module **Cargo 包名** = 目录名 = `forge-module-<name>`；**Module id** = `forge.module.<name>`。
+- Module **路径** = `crates/modules/<kind>/forge-module-<name>/`（`<kind>` ∈ {platform,app,hosted,internal}，等于 `module_kind`）；**Cargo 包名** = **叶子目录名** = `forge-module-<name>`；**Module id** = `forge.module.<name>`。
+- 合同 crate `forge-module-<name>-api` 与 impl 同 `<kind>` 目录。禁止在 `crates/modules/` 根下直接放置 `forge-module-*`；禁止包名 `forge-app-*` / `forge-hosted-*` / `forge-platform-*` / `forge-plugin-*` / `forge-extension-*`。
+- 前端 `apps/forge-admin/web/src/modules` 是产品页面域，不是 Forge Module 树。
 - 产品宿主包名保持 `forge-admin-server`（bin `forge-admin`）；Admin 运行时 crate 保持 `forge-admin-runtime`（能力运行时，不是 Module）。
 
 **禁边**
@@ -163,8 +171,8 @@ registries and downcast access are forbidden.
 | `RunKindContribution`（`forge-run`） | 模块声明的 durable run kind；host 仅在 Module 启用且贡献存在时挂 executor |
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
-样板 CRUD：[`forge-module-crm`](../crates/modules/forge-module-crm)。
-产品模块（commerce bundle）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-cms`](../crates/modules/forge-module-cms)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
+样板 CRUD：[`forge-module-crm`](../crates/modules/app/forge-module-crm)。
+产品模块（commerce bundle）：[`forge-module-distribution`](../crates/modules/hosted/forge-module-distribution)、[`forge-module-mall`](../crates/modules/app/forge-module-mall)、[`forge-module-cms`](../crates/modules/app/forge-module-cms)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
 
 ### 2.6 权限 / 菜单
 
@@ -323,7 +331,7 @@ registries and downcast access are forbidden.
 
 实现新业务资源时，一次性交付：
 
-1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource；包名与目录一致）
+1. `crates/modules/<kind>/forge-module-<name>/`（`Module` + Contribution + Resource；包名与叶子目录一致；`<kind>` = `module_kind`）
 2. 根 `Cargo.toml` members + workspace.dependency + `bundles/*.bundle.toml` 行
 3. Profile host：静态依赖 + feature（可选裁剪）；`catalog::describe` / `require_feature` 覆盖新 id
 4. 产品前端：资源/i18n + `modules/**/meta.ts` + 页面
@@ -339,6 +347,11 @@ registries and downcast access are forbidden.
 - 公开面分级见 [`STABILITY.md`](STABILITY.md)。改 stable-intent API 必须写 CHANGELOG。
 - 格式升级见 [`UPGRADING.md`](UPGRADING.md)。
 - 启动、配置、AI、测试、排障与用户操作分别以 [`GETTING-STARTED.md`](GETTING-STARTED.md)、[`CONFIGURATION.md`](CONFIGURATION.md)、[`AI-PLATFORM.md`](AI-PLATFORM.md)、[`TESTING.md`](TESTING.md)、[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)、[`USER-GUIDE.md`](USER-GUIDE.md) 为可发现入口。
+- 文档分层：L0 入口（README / AGENTS / docs/README）只放指针与硬规则；L1 规范（本文件 / Accepted ADR / PLATFORM-CONTRACTS / DOMAIN-STRUCTURE / MIGRATIONS）只写不变量与判据；L2 操作（how-to / ops / security）写可执行步骤；L3 历史只在 [`archive/`](archive/README.md)。
+- 每篇 live 文档必须带 frontmatter：`audience`（developer / operator / maintainer / security / product / design）、`status: active`、`title`。ADR 用 `Status:` + `Date:` 行，并登记在 [`ADR/README.md`](ADR/README.md)。
+- 单一事实源：模块清单/kind 只来自 `modules.toml`；命令只来自 GETTING-STARTED / scripts；阈值只在 `ops/DASHBOARDS.md`；路由与权限指向 OpenAPI/route catalog。文档不复制易变清单。
+- 计划与设计过程不进入 `docs/` 正文：进行中的计划放 `docs/superpowers/`，完成后移入 `docs/archive/superpowers/`；live 文档与 CI 不得引用历史目录。
+- 文档门禁：`node scripts/check-docs-links.mjs`（自动发现 live docs、模板路径、命令目标）、`node scripts/check-docs-claims.mjs`、`node scripts/check-docs-meta.mjs`。
 - 统一模型网关运维见 [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md) 与 [`ADR-026`](ADR/026-ai-model-gateway.md)：业务只通过 `AiGateway` + RouteKey；禁止硬编码上游模型名；无 Purpose / 旧 policy JSON 兼容路径。
 - 交互式 Assistant 走 `forge-agent::AgentDriver`（turn/run/event），不得另起 chat 引擎或复活 `/admin/assistant/chat`；流式与非流式共用 `AiGateway` 准入/预算/账本。边界门禁：`node scripts/check-agent-runtime-boundaries.mjs`。细则见 [`AI-PLATFORM.md`](AI-PLATFORM.md)。
 - AI/人类协作的会话协议、证据格式和文档更新矩阵见 [`AI-COLLABORATION.md`](AI-COLLABORATION.md)；规范冲突仍以本文件为最高优先级。

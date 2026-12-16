@@ -52,6 +52,11 @@ Forge 的所有组合单元都叫 Module，系统分不清「可单独作为产�
 - 不做「一应用一进程」的部署拆分。
 - 不把 `crates/modules/` 拆成 `applications/`、`plugins/` 目录；role 是描述符
   元数据，不是目录。
+  **Superseded in part (2026-12-16):** 禁止的是 `applications/`/`plugins/` 第二套包树；
+  与 `ModuleKind` 同名的导航子目录
+  `crates/modules/{platform,app,hosted,internal}/forge-module-*` 由
+  [module-kind-directory-layout-design](2026-12-16-module-kind-directory-layout-design.md)
+  允许并门禁化。包名仍为 `forge-module-*`。
 - 不做应用售卖/SKU/订阅计费；本设计只做授权作用域。
 - 不新增第二事件总线、第二 ORM 或第二设置存储。
 

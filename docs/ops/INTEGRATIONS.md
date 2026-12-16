@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Integrations + C-end member API
+---
+
 # Integrations + C-end member API
 
 Forge Admin is the **configuration surface**. The same host also exposes **C-end** HTTP for Web / H5 / App / mini-programs.
@@ -36,6 +42,7 @@ Forge Admin is the **configuration surface**. The same host also exposes **C-end
 - `GET /admin/payment-attempts`
 - `GET /admin/payment-attempts/{id}`
 - `POST /admin/payment-attempts/{id}/reconcile`
+- `POST /admin/payment-attempts/{id}/refunds`
 - `GET /admin/payment-notifications`
 - `GET /admin/payment-notifications/{id}`
 - `POST /admin/payment-notifications/{id}/redrive`
@@ -145,7 +152,7 @@ and moves the attempt to `refunding`. Provider completion derives
 
 ## HotSwap apply
 
-Saving/enabling `smtp` / `aliyun_sms` / `tencent_sms` / `s3` rebuilds process drivers without restart (DI still wire-once; interior `HotSwap`).
+Saving/enabling `smtp` / `aliyun_sms` / `tencent_sms` / `s3` rebuilds process drivers without restart (assembly is wire-once; interior `HotSwap`).
 
 AI model credentials are **not** integrations HotSwap. They live in `forge.module.ai` (control plane + credential pool). Legacy `openai_compat` / `ai.*` vault cards are ignored or rejected on apply/probe — configure connections in AI Admin.
 
@@ -203,5 +210,5 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 
 Also: `FORGE_SMTP_*` (including optional `FORGE_SMTP_FROM_NAME` bootstrap),
 `FORGE_STORAGE_LOCAL_ROOT`, `FORGE_STORAGE_UPLOAD_SIGNING_KEY`, and
-`FORGE_INTEGRATIONS_PEPPER`. Ledger fragment 10 drops unused
-`forge_sms_templates` (campaign templates live in messaging).
+`FORGE_INTEGRATIONS_PEPPER`. Campaign SMS/email templates live in the messaging
+module; integrations owns verification template defaults only.

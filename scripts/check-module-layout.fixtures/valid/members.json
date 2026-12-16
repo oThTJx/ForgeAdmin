@@ -1,0 +1,7 @@
+[
+  "crates/modules/platform/forge-module-system",
+  "crates/modules/app/forge-module-mall",
+  "crates/modules/hosted/forge-module-distribution",
+  "crates/modules/hosted/forge-module-distribution-api",
+  "crates/modules/internal/forge-module-health"
+]

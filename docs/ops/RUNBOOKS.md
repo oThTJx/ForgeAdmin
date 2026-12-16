@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Operations runbooks
+---
+
 # Operations runbooks
 
 Symptom → diagnose → remediate → verify. Pair with [`DASHBOARDS.md`](DASHBOARDS.md)
@@ -65,10 +71,10 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Symptom** | Alert: `forge_assistant_ttft_seconds` p95 > 2s (10m) |
+| **Symptom** | Alert on `forge_assistant_ttft_seconds` p95 (threshold: DASHBOARDS) |
 | **Diagnose** | Compare provider attempt latency on AI Usage; check `forge_assistant_event_total{kind="text_delta"}` rate vs turns; rule out intentional long tools before first delta |
 | **Remediate** | Fail over route target; raise admission only if denials dominate; do not restart the host as the first step |
-| **Verify** | TTFT p95 returns under 2s; a probe turn shows first delta without `ModelInterrupted` |
+| **Verify** | TTFT p95 returns under its threshold; a probe turn shows first delta without `ModelInterrupted` |
 
 ### Assistant duplicate terminal
 
@@ -83,7 +89,7 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Symptom** | Alert: recovery `failed` rate > 1% (15m) on `forge_assistant_recovery_total` |
+| **Symptom** | Alert on `forge_assistant_recovery_total` failed rate (threshold: DASHBOARDS) |
 | **Diagnose** | Host recovery logs (`recovery resume skipped`); expired leases; PG connectivity |
 | **Remediate** | Fix store errors; resume a single orphaned run via wake; escalate if fencing conflicts persist |
 | **Verify** | `outcome="resumed"` dominates; stuck runs reach `forge_assistant_terminal_total` |
@@ -92,10 +98,10 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Symptom** | Alert: `forge_assistant_approval_wait_seconds` p95 > 5s (15m) |
+| **Symptom** | Alert on `forge_assistant_approval_wait_seconds` p95 (threshold: DASHBOARDS) |
 | **Diagnose** | Operator approval queue depth; wake/NOTIFY path; expire-on-decide TTL (`expires_at_unix`) |
 | **Remediate** | Page on-call approvers; decide/reject stale approvals (expired decide returns Conflict); confirm wake listener is running |
-| **Verify** | Approval wait p95 under 5s; decided runs resume once |
+| **Verify** | Approval wait p95 under its threshold; decided runs resume once |
 
 ### Assistant route quiet with HTTP traffic
 
@@ -186,7 +192,7 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 | | |
 |--|--|
-| **Diagnose** | Host migrate includes payment fragment 7 `payment-rate-limits` |
+| **Diagnose** | Host migrate applied the payment baseline (`0001_baseline.sql`, includes `payment_rate_limits`) |
 | **Remediate** | Run migrations before enabling rate-limited create/refund/webhook paths in a new environment |
 | **Verify** | `\d payment_rate_limits` exists; create/refund/webhook succeed under limit |
 

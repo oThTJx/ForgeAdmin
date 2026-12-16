@@ -129,6 +129,9 @@ if node scripts/check-docs-links.mjs --fixture dead-command; then
 fi
 node scripts/check-docs-links.mjs --fixture valid
 
+echo "== docs metadata =="
+node scripts/check-docs-meta.mjs
+
 echo "== docs claims =="
 node scripts/check-docs-claims.mjs
 # overclaim fixture must detect banned phrases (exits 0 after hits; 1 if clean).

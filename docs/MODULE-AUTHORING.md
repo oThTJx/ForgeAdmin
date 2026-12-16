@@ -1,10 +1,17 @@
+---
+audience: developer
+status: active
+title: Module authoring guide
+---
+
 # Module authoring guide
 
 Normative vocabulary and ownership: [`STANDARDS.md`](STANDARDS.md) §0–2.
 Shape selection: [`AUTHORING.md`](AUTHORING.md).
 This guide covers implementation patterns only.
 
-How to add a first-class Module under `crates/modules/forge-module-*`.
+How to add a first-class Module under `crates/modules/<kind>/forge-module-*`
+(`<kind>` ∈ platform/app/hosted/internal).
 
 ## Checklist
 
@@ -52,16 +59,13 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
    permissions* below); expose `contributed_permission_codes()` and
    `contributed_menu_seeds()` so the host fixtures and the cross-module coverage
    test can see them.
-9. **UI** — pages under `apps/forge-admin/web/src/admin/modules/<name>/`;
-   `component_key` enters the generated `registry.tsx` only when the active
+9. **UI** — pages under `apps/forge-admin/web/src/modules/<name>/`;
+   `component_key` enters the generated `registry.ts` only when the active
    schema lists the resource. Slots via `<SlotRenderer slot="…" />`.
-10. **Tests** — unit tests for contract/idempotency/hooks; strip markers for
-    resource/route/table/component; slot presence gated by feature.
+10. **Tests** — unit tests for contract/idempotency/side effects; strip markers
+    for resource/route/table/component; slot presence gated by feature.
 11. **Strip** — `modules.toml` feature row; host Cargo feature; profile enable
     fail-closed; run `scripts/check-strip-matrix.ps1`.
-12. **Capability matrix** — declare which platform surfaces you need:
-    identity / org / authz / audit / files / jobs / events / workflow /
-    search / analytics / observability.
 
 `modules.toml` lists inventory only (`id`, `crate`, `api`, `descriptor`,
 `contract_version`, `feature`, optional `build`). Do **not** put runtime
@@ -130,7 +134,7 @@ can scope by (`dept_id`, `owner_id`).
 
 ## Where project business goes
 
-- **Default: a first-class Module** under `crates/modules/forge-module-*`,
+- **Default: a first-class Module** under `crates/modules/<kind>/forge-module-*`,
   registered in `modules.toml`, enabled through a Bundle/Profile and compiled
   by a host feature. Cross-module surface goes in the `-api` crate only.
   Pick `ModuleKind`: `App` (sellable product subject with its own app root),

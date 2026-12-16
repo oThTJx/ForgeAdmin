@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: AI collaboration guide
+---
+
 # AI collaboration guide
 
 This repository is designed for AI-assisted implementation with human review.
@@ -8,16 +14,18 @@ traceable, conventional, testable, and easy to hand off.
 
 Read in this order:
 
-1. [`AGENTS.md`](../AGENTS.md): repository entry rules.
-2. [`STANDARDS.md`](STANDARDS.md): normative layout, composition, authz, and
-   frontend rules.
+1. [`STANDARDS.md`](STANDARDS.md): normative layout, composition, authz, and
+   frontend rules. This file wins on conflict.
+2. [`AGENTS.md`](../AGENTS.md): repository entry rules (a compressed projection
+   of STANDARDS, not a second protocol).
 3. [`AUTHORING.md`](AUTHORING.md): choose CRUD, command, job, event, adapter, or
    tool projection.
 4. [`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md): ownership and dependency
    layers.
 5. Relevant current ADR and operational guide.
 
-`docs/archive/` and completed plans are historical context only. Do not treat a
+`docs/archive/` is historical context. `docs/superpowers/` holds active plans and
+specs; a completed plan moves to `docs/archive/superpowers/`. Do not treat a
 plan checkbox as proof that the current checkout, branch, or feature set behaves
 as described.
 

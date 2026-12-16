@@ -24,6 +24,6 @@ fi
 echo "== reliability suite =="
 cargo test -p forge-bench --test reliability
 
-echo "Full $ROWS-row list profile is documented in docs/superpowers/baselines/2026-12-01-platform-performance.md"
+echo "Full $ROWS-row list profile is documented in scripts/baselines/2026-12-01-platform-performance.md"
 echo "Run: cargo bench -p forge-bench --bench admin_query"
 echo "load-admin OK"

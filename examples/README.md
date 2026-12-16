@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Examples
+---
+
 # Examples
 
 Thin capability demos. **Not** the Forge Admin product.

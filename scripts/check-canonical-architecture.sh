@@ -23,8 +23,17 @@ for shell in apps/forge-admin/web*; do
 done
 
 for cap in forge-module-system forge-module-task forge-module-storage forge-module-crm; do
-  toml="crates/modules/$cap/Cargo.toml"
-  if [[ -f "$toml" ]] && grep -Eq 'forge-extension-(api|host|remote)' "$toml"; then
+  mapfile -t hits < <(find crates/modules -type d -name "$cap" 2>/dev/null)
+  if [[ ${#hits[@]} -ne 1 ]]; then
+    violate "expected exactly one crates/modules/**/$cap, found ${#hits[@]}"
+    continue
+  fi
+  toml="${hits[0]}/Cargo.toml"
+  if [[ ! -f "$toml" ]]; then
+    violate "missing Cargo.toml for $cap"
+    continue
+  fi
+  if grep -Eq 'forge-extension-(api|host|remote)' "$toml"; then
     violate "$cap must not depend on deleted extension infrastructure"
   fi
 done

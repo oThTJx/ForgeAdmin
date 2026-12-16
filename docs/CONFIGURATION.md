@@ -1,4 +1,5 @@
 ---
+status: active
 audience: operator
 title: Forge configuration reference
 ---
@@ -228,7 +229,7 @@ credentials are configured.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers; `deploy/nginx-spa.conf` does so |
+| `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers. The bundled `deploy/nginx-spa.conf` does so, and `.env.example` / `deploy/compose.yml` therefore set `1`; use `0` when exposing the API directly |
 | `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
 | `FORGE_MIGRATION_MODE` | `boot` | `boot` applies pending migrations then verifies (dev and the pre-deploy Job); `verify` never writes schema and refuses to start on pending/drift (production pods); `off` skips. See [`MIGRATIONS.md`](MIGRATIONS.md). |
 | `FORGE_TENANT_MODE` | `single` | `single` pins the reserved `default` tenant; `multi` resolves a session/principal tenant and fails closed when missing. Legacy `off\|required` is rejected at boot (ADR-031). |
@@ -294,13 +295,12 @@ needs `module-assistant` **and** a Profile that enables
 
 | Capability | Cargo feature | Profile / runtime policy |
 |------------|---------------|--------------------------|
-| Orders | `orders` (default) | `admin` Bundle |
 | CRM | `crm` (default) | `admin` Bundle |
 | Member identity | `member` (default) | `admin` Bundle |
+| Payment | `module-payment` + `payment-wechat` / `payment-alipay` (default) | `admin` Bundle; provider factory must be compiled in |
 | Member distribution | `module-distribution` (default) | `commerce` Bundle; 3-level tree + 2-tier commission, disabled until the Admin rule is enabled |
 | Commerce (standard single/multi merchant) | `module-mall` (default; needs `forge-module-mall/postgres`) | `commerce` Bundle; single-mode default, `FORGE_MALL_MODE=multi` for marketplaces |
 | Content (pages / banners / announcements) | `module-cms` (default) | `commerce` Bundle; tenant-scoped Admin CRUD + public/member reads |
-| Product affiliate | `module-affiliate` (default) | `commerce` Bundle (requires distribution) |
 | Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
@@ -318,13 +318,14 @@ enables the Module.
 - Replace all sample secrets and keep them outside source control.
 - Set `FORGE_PUBLIC_URL` to the real HTTPS origin.
 - Set `FORGE_COOKIE_SECURE=1` if auto-detection is not appropriate.
-- Keep `FORGE_TRUST_FORWARDED=0` unless the proxy contract is enforced.
+- Keep `FORGE_TRUST_FORWARDED=0` unless the proxy contract is enforced (the bundled compose stack sets `1` because its nginx overwrites the header).
 - Require `FORGE_METRICS_TOKEN` on non-loopback binds.
 - Keep `/docs` closed on public binds unless intentionally published.
 - Use explicit CORS/WebSocket origin allowlists.
 - Confirm `--check-profile` succeeds in the exact release image.
 - Confirm migration and seed policy before first production boot.
-### Payments
+
+## Payments
 
 Payment provider code is compiled through `payment-wechat` and
 `payment-alipay`. The Admin profile enables both by default; strip builds can

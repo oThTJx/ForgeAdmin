@@ -1,4 +1,5 @@
 ---
+status: active
 audience: operator
 title: Forge AI platform guide
 ---
@@ -11,6 +12,19 @@ of the platform. It is not a second application runtime.
 
 This guide covers runtime configuration and operations. To contribute code as an
 AI agent or with AI assistance, read [`AI-COLLABORATION.md`](AI-COLLABORATION.md).
+
+## Contents
+
+- [Surfaces and feature gates](#surfaces-and-feature-gates)
+- [Model gateway](#model-gateway)
+- [Operator assistant](#operator-assistant)
+- [Customer assistant](#customer-assistant)
+- [Knowledge base](#knowledge-base)
+- [HTTP MCP](#http-mcp)
+- [Durable agent runs](#durable-agent-runs)
+- [Capability and approval model](#capability-and-approval-model)
+- [Evaluation and release evidence](#evaluation-and-release-evidence)
+- [Operational safety](#operational-safety)
 
 ## Surfaces and feature gates
 
@@ -263,6 +277,8 @@ Build with `--features mcp-http` to expose:
 
 ```text
 POST /mcp
+GET  /admin/mcp/tools
+GET  /admin/mcp/audit
 ```
 
 The endpoint:

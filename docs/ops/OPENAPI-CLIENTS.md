@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: OpenAPI product and clients
+---
+
 # OpenAPI product and clients
 
 ## Source of truth

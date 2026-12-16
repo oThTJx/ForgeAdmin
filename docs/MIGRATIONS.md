@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Migrations
+---
+
 # Migrations
 
 Production model: **forward-only, versioned, expand-contract** (ADR-033).
@@ -13,6 +19,9 @@ Production model: **forward-only, versioned, expand-contract** (ADR-033).
   `node scripts/check-migrations.mjs` fails on any edited baseline.
   Refresh intentionally with `node scripts/check-migrations.mjs --update-lock`
   only before the first production release.
+  Pure path moves of a baseline file (no SQL content change) may refresh lock
+  **keys** the same way; hashes must stay identical. SQL content edits still
+  require a new versioned migration (ADR-033).
 - Later changes: additional `<owner>/src/migrations/NNNN_snake_name.sql` files,
   registered in
   that owner's `migration_fragments()` as

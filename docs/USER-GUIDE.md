@@ -1,4 +1,5 @@
 ---
+status: active
 audience: operator
 title: Forge Admin user guide
 ---
@@ -183,7 +184,7 @@ re-enabling an account re-resolves its authorization from its current roles.
 
 ## Resource management
 
-Data resources are derived from the enable Admin schema. A resource page generally
+Data resources are derived from the enabled Admin schema. A resource page generally
 supports:
 
 - search and field-aware filters

@@ -1,7 +1,7 @@
 # ADR-024: Host thinness budget
 
-**Status:** Accepted  
-**Date:** 2026-12-07  
+Status: Accepted
+Date: 2026-12-07
 **Depends on:** ADR-021, ADR-023
 
 ## Decision

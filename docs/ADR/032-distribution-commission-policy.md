@@ -1,6 +1,7 @@
 # ADR-032: Distribution commission policy (levels, modes, kinds)
 
 Status: Accepted (2026-12-15)
+Date: 2026-12-15
 Supersedes: none; extends ADR-030 (ownership) and ADR-031 (tenancy).
 
 ## Context

@@ -5,6 +5,7 @@ pub mod admin;
 pub mod ai_runs;
 #[cfg(feature = "module-ai")]
 pub mod ai_runtime;
+pub mod app_policy;
 #[cfg(feature = "module-assistant")]
 pub mod assistant_telemetry;
 pub mod audience;
@@ -23,9 +24,19 @@ pub mod product_listener;
 pub mod menu_app_validate;
 pub mod menu_owners;
 pub mod menu_seeds_fixture;
+#[cfg(feature = "member")]
+pub mod member_drivers;
 pub mod messaging_runtime;
 pub mod modules;
 pub mod outbox;
+#[cfg(feature = "payment-alipay")]
+pub mod payment_alipay;
+#[cfg(feature = "module-payment")]
+pub mod payment_config;
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+pub mod payment_support;
+#[cfg(feature = "payment-wechat")]
+pub mod payment_wechat;
 pub mod providers;
 pub mod route_mount;
 #[cfg(feature = "agent-run")]

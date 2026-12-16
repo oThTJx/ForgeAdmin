@@ -569,6 +569,48 @@ pub fn validate_secret(value: &str, name: &str, min_bytes: usize) -> Result<(), 
     Ok(())
 }
 
+pub(crate) fn resolve_integrations_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        if !loopback {
+            validate_secret(raw, "FORGE_INTEGRATIONS_PEPPER", 32)?;
+        } else if raw.is_empty() {
+            return Err("FORGE_INTEGRATIONS_PEPPER is empty".into());
+        }
+        return Ok(raw.as_bytes().to_vec());
+    }
+    if loopback {
+        tracing::warn!(
+            "FORGE_INTEGRATIONS_PEPPER unset; using ephemeral loopback pepper (dev only)"
+        );
+        return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
+    }
+    Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
+}
+
+pub(crate) fn resolve_verification_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        if !loopback {
+            validate_secret(raw, "FORGE_VERIFICATION_PEPPER", 32)?;
+        } else if raw.is_empty() {
+            return Err("FORGE_VERIFICATION_PEPPER is empty".into());
+        }
+        return Ok(raw.as_bytes().to_vec());
+    }
+    if loopback {
+        tracing::warn!(
+            "FORGE_VERIFICATION_PEPPER unset; using ephemeral loopback pepper (dev only)"
+        );
+        return Ok(b"forge-dev-FORGE_VERIFICATION_PEPPER-pepper".to_vec());
+    }
+    Err("FORGE_VERIFICATION_PEPPER is required for non-loopback binds".into())
+}
+
 /// Resolve cookie `Secure` from an explicit override or an HTTPS public URL.
 pub fn parse_cookie_secure(raw: Option<&str>, public_url: Option<&str>) -> Result<bool, String> {
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {

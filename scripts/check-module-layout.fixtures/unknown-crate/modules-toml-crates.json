@@ -1,0 +1,18 @@
+{
+  "forge.module.system": {
+    "crate": "forge-module-system",
+    "api": ""
+  },
+  "forge.module.mall": {
+    "crate": "forge-module-mall",
+    "api": ""
+  },
+  "forge.module.distribution": {
+    "crate": "forge-module-distribution",
+    "api": "forge-module-distribution-api"
+  },
+  "forge.module.health": {
+    "crate": "forge-module-health",
+    "api": ""
+  }
+}

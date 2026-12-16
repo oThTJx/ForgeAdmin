@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Contributing to Forge
+---
+
 # Contributing to Forge
 
 Forge is developed with AI assistance and human accountability. A contribution is
@@ -16,8 +22,9 @@ repository's architecture. Generated volume is not evidence of quality.
 | AI product behavior | [`docs/AI-PLATFORM.md`](docs/AI-PLATFORM.md) |
 | Tests | [`docs/TESTING.md`](docs/TESTING.md) |
 
-`docs/archive/` and `docs/superpowers/` plans are historical context. Use current
-source, live docs, and passing gates as the authority.
+`docs/archive/` is historical context. `docs/superpowers/` holds active plans and
+specs; completed ones move to `docs/archive/superpowers/`. Use current source,
+live docs, and passing gates as the authority.
 
 ## Contribution workflow
 
@@ -36,7 +43,7 @@ reproduce the failure and state the root cause before changing behavior.
 ## What belongs where
 
 - Framework: `crates/`
-- First-class Modules: `crates/modules/forge-module-*`
+- First-class Modules: `crates/modules/<kind>/forge-module-*`
 - Bundle TOML: `bundles/`
 - Profile host: `apps/forge-admin`
 - Non-Admin profile declarations: `apps/api-minimal` and `apps/worker`

@@ -1,9 +1,10 @@
 # ADR-029: Member-authenticated route class
 
-**Status:** Accepted  
-**Date:** 2026-12-11  
-**Depends on:** ADR-021, ADR-025  
-**Related:** C-end message center design (`docs/superpowers/specs/2026-12-10-cend-message-center-design.md`)
+Status: Accepted
+Date: 2026-12-11
+**Depends on:** ADR-021, ADR-025
+**Related:** C-end message center design (historical, non-normative:
+[`archive design`](../archive/superpowers/specs/2026-12-10-cend-message-center-design.md))
 
 ## Context
 

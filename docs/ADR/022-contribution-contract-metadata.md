@@ -121,6 +121,6 @@ ProjectionKind.
 
 ## References
 
-- Spec ontology: [`docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`](../superpowers/specs/2026-12-04-ai-native-foundation-design.md)
-- Plan: [`docs/superpowers/plans/2026-12-04-foundation-contracts-plan.md`](../superpowers/plans/2026-12-04-foundation-contracts-plan.md)
+- Historical spec (non-normative): [`archive design`](../archive/superpowers/specs/2026-12-04-ai-native-foundation-design.md)
+- Historical plan (non-normative): [`archive plan`](../archive/superpowers/plans/2026-12-04-foundation-contracts-plan.md)
 - Composition: [ADR-021](021-module-bundle-profile.md)

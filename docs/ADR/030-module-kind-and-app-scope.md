@@ -186,7 +186,7 @@ briefly; assignment changes invalidate the cache and revoke sessions.
 
 ### 4.5 Product entitlement (tenant)
 
-A `Product` is a set of business `app_key`s. `products.toml` seeds an empty
+A `Product` is a set of business `app_key`s. `apps/forge-admin/products.toml` seeds an empty
 store; the DB (`forge_products` / `forge_product_apps` /
 `forge_product_includes` / `forge_product_features`) is the runtime authority,
 managed at `/admin/product-catalog`. A monotonic catalog version is bumped and
@@ -261,22 +261,9 @@ No compatibility shims are kept for any of these.
 
 ### 7. Rollout
 
-- W0: this ADR, the ADR-021 amendment, and STANDARDS wording correction.
-- W1a: `module_kind` and `hosts`, preflight R1-R3, annotations for every module,
-  narrow static checks. No product behavior change otherwise.
-- W1b: delete orders, affiliate and the hook slot. Regenerate module registry,
-  OpenAPI and admin schema in the same change; migrate touched tests.
-- W1c: application menu roots, retire `business`, R8 validation.
-- W2: mall to distribution flip, after MT3 supplies the tenant envelope. Add
-  `forge-module-mall-api`, outbox events and distribution consumer job; delete
-  the synchronous calls in `payment_bridge.rs` and `routes/mod.rs`, the
-  `MallDistributionService` re-export, and the host wiring.
-- W3: application access. Consume the MT2 settings key
-  (`ui.multi_app.enabled`); tenant-aware grants, session binding, tenant
-  revalidation, menu filtering, route scope, login picker, home-path landing,
-  grant-version bump. Depends on ADR-031 MT1/MT2 for membership, session tenant
-  binding, tenant roles and the settings surface.
-- W4: application catalog page and end-to-end coverage.
+Implemented in the 2026-12-14 W1a–W4 program; the plan/spec files in
+`docs/superpowers/` are execution history, not normative. No compatibility
+shims were kept.
 
 ## Consequences
 

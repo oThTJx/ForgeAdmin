@@ -1,13 +1,14 @@
 # ADR-028: RBAC role model — menu/button authority, role data scope, builtin supers
 
-- Status: Accepted (D5 superseded 2026-12-14 by
+Status: Accepted (D5 superseded 2026-12-14 by
   [ADR-031](031-foundational-multi-tenancy.md))
-- Date: 2026-12-10
+Date: 2026-12-10
 - Supersedes: the `RoleRecord.permissions` + `{resource}.scope.*` model
-- Related: ADR-002 (authorization dimensions and session invalidation),
+- Related: [ADR-002](../archive/research/architecture/ADR-002-authz-and-session.md)
+  (authorization dimensions and session invalidation),
   [ADR-021](021-module-bundle-profile.md),
   [ADR-025](025-rust-native-runtime-boundaries.md)
-- Design: [`2026-12-10-rbac-role-model-design.md`](../superpowers/specs/2026-12-10-rbac-role-model-design.md)
+- Historical design (non-normative): [`archive design`](../archive/superpowers/specs/2026-12-10-rbac-role-model-design.md)
 
 ## Context
 
@@ -81,19 +82,11 @@ a subtree). The frontend `hasPermission` implements the same rule.
 **Superseded by [ADR-031](031-foundational-multi-tenancy.md) (2026-12-14):**
 `forge_role_templates` (platform blueprints) + tenant-owned `forge_roles`
 cloned on tenant create; memberships assign tenant role ids only; menu
-definitions stay global; permission codes stay global; platform operator
-authority is `is_platform_admin` (not a shared global role assignment). D1–D4
-(menu_ids as authz source, data_scope attribute, builtin template protection,
-permission patterns) remain in force under the new tables. The text below is
-the historical decision.
-
-Historical wording used `FORGE_TENANT_MODE=required` (now `multi`). In multi
-mode the host filters `/admin/users` and `/admin/depts` by the caller's
-`tenant` attribute (filter before pagination, cross-tenant targets answer
-`404`), stamps the tenant on create, and refuses a session without the attribute
-(`403 tenant_required`) instead of inventing a default. ADR-031 further moved
-roles to template→clone tenant ownership; see that ADR for the current tables.
-The text below is retained only as the D5 snapshot before ADR-031.
+definitions and permission codes stay global; platform operator authority is
+`is_platform_admin`. D1–D4 (menu_ids as authz source, data_scope attribute,
+builtin template protection, permission patterns) remain in force under the new
+tables. Historical wording used `FORGE_TENANT_MODE=required` (now `multi`); the
+current tables and runtime rules live in ADR-031.
 
 ### D6 — Permission changes are one atomic write per holder
 

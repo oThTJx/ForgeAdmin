@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Adapters
+---
+
 # Adapters
 
 I/O backends and thin runtime helpers for host/module use.

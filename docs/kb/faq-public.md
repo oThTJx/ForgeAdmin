@@ -1,4 +1,5 @@
 ---
+status: active
 audience: public
 title: Customer FAQ
 ---

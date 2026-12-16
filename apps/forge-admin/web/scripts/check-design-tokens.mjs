@@ -18,7 +18,7 @@ const STYLES = path.join(WEB_ROOT, "src/styles");
 const SRC = path.join(WEB_ROOT, "src");
 const BASELINE = path.resolve(
   WEB_ROOT,
-  "../../../docs/superpowers/baselines/2026-12-10-frontend-design-baseline.json",
+  "../../../scripts/baselines/2026-12-10-frontend-design-baseline.json",
 );
 
 const SPACE_SCALE = new Set(["0", "1", "2", "3", "4", "8", "12", "16", "20", "24", "32"]);

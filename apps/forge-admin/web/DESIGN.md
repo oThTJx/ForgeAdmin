@@ -1,3 +1,9 @@
+---
+audience: design
+status: active
+title: Forge Admin Design System
+---
+
 # Forge Admin Design System
 
 ## Mode

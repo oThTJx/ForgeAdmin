@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Audit vs write-path consistency
+---
+
 # Audit vs write-path consistency
 
 Admin writes go through `AdminRuntime`. Audit is an **obligation**, not a

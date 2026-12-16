@@ -1,6 +1,6 @@
 # ADR-031: Foundational multi-tenancy as a mandatory dimension
 
-Status: Proposed
+Status: Accepted (2026-12-16)
 Date: 2026-12-14
 
 ## Context
