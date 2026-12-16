@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
     source_template_id TEXT,
+    product_id TEXT,
+    system BOOLEAN NOT NULL DEFAULT FALSE,
     name TEXT NOT NULL,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     remark TEXT,
@@ -66,6 +68,7 @@ CREATE TABLE IF NOT EXISTS forge_roles (
 CREATE UNIQUE INDEX IF NOT EXISTS forge_roles_domain_name_key
     ON forge_roles (scope, tenant_id, name) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_roles_tenant_idx ON forge_roles(tenant_id);
+CREATE INDEX IF NOT EXISTS forge_roles_product_idx ON forge_roles(tenant_id, product_id);
 CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
 CREATE TABLE IF NOT EXISTS forge_menus (
     id TEXT PRIMARY KEY,
