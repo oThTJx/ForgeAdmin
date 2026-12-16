@@ -1252,8 +1252,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 admin_password,
                 seed_force,
                 seed_samples,
-                catalog,
-                users: users_dyn,
+                catalog: catalog.clone(),
+                users: users_dyn.clone(),
                 hasher: hasher_bind,
                 invalidation: invalidation.clone(),
                 inbox: seed_inbox,
@@ -1263,6 +1263,32 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         )
         .await?;
     }
+
+    // Boot product bootstrap, after the seeds and on the platform pool: single
+    // mode keeps `default` assigned to the whole catalog, and every catalog
+    // product derives its system roles (deployment always, tenant for each
+    // tenant assigned to it). Both steps are idempotent — an unchanged boot
+    // writes nothing, so a restart is a no-op. The catalog gate above already
+    // refused an empty catalog, so there is always something to derive.
+    let boot_products = products.snapshot();
+    let system_roles = with_tenant(
+        TenantContext::Global,
+        wiring::product_bootstrap::run(wiring::product_bootstrap::ProductBootstrapInput {
+            tenant_mode: config.tenant_mode,
+            catalog: catalog.as_ref(),
+            users: users_dyn.as_ref(),
+            invalidation: invalidation.as_ref(),
+            apps: app_catalog.as_ref(),
+            hosted: products.hosted(),
+            products: boot_products.as_ref(),
+        }),
+    )
+    .await?;
+    tracing::info!(
+        tenant_mode = ?config.tenant_mode,
+        system_roles,
+        "boot product bootstrap"
+    );
 
     Ok(BuiltHost {
         router: http.router,

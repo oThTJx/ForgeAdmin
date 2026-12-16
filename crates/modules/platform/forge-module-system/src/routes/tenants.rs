@@ -780,6 +780,12 @@ pub(super) async fn update_tenant(
         admin_user_ids,
     } = body;
     let admin_user_ids = admin_user_ids.map(normalize_admin_user_ids);
+    // Single mode derives the reserved tenant's assignment from the catalog (boot
+    // bootstrap and product create/delete), never from operator input; the
+    // console still posts an empty list on every edit. Accepting it would unassign
+    // the tenant and strip the system roles the deployment derives, so the body
+    // list is dropped there instead of written.
+    let product_ids = product_ids.filter(|_| scope.as_ref().is_multi());
     let id =
         validate_tenant_id(id.trim()).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     let before = catalog
@@ -1182,6 +1188,59 @@ mod tests {
             TenantScope::Single,
             std::time::Duration::from_secs(60),
         ))
+    }
+
+    /// Single mode derives the reserved tenant's assignment from the catalog: an
+    /// edit carrying a (typically empty) product list must not clear it, or the
+    /// edit would strip the tenant's product-derived system roles.
+    #[tokio::test]
+    async fn single_mode_tenant_edit_keeps_the_derived_assignment() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        let (apps, products) = fixture_apps_and_products();
+        let inv: SharedInvalidation = Arc::new(forge_kernel::core::NoopSessionInvalidation);
+        let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        // The boot shape: the reserved tenant holds the whole catalog.
+        catalog
+            .update_tenant_with_products(
+                tenant(forge_kernel::core::SINGLE_TENANT_ID),
+                vec!["platform.console".into()],
+            )
+            .await
+            .unwrap();
+
+        let mut body = tenant(forge_kernel::core::SINGLE_TENANT_ID);
+        body.name = "Renamed".into();
+        let updated = update_tenant(
+            admin(),
+            Path(forge_kernel::core::SINGLE_TENANT_ID.into()),
+            State(catalog.clone()),
+            State(users),
+            State(products),
+            State(apps),
+            State(scope_single()),
+            State(inv),
+            State(shell_resolver(&catalog)),
+            State(audit),
+            Json(UpdateTenantBody {
+                tenant: body,
+                // The console posts an empty list on every single-mode edit.
+                product_ids: Some(Vec::new()),
+                admin_user_ids: None,
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(updated.0["data"]["name"], "Renamed");
+        assert_eq!(
+            catalog
+                .list_tenant_products(forge_kernel::core::SINGLE_TENANT_ID.into())
+                .await
+                .unwrap(),
+            vec!["platform.console".to_string()],
+            "single mode keeps the catalog-derived assignment"
+        );
     }
 
     #[tokio::test]

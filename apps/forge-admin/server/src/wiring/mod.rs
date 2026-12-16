@@ -36,6 +36,7 @@ pub mod payment_config;
 pub mod payment_support;
 #[cfg(feature = "payment-wechat")]
 pub mod payment_wechat;
+pub mod product_bootstrap;
 pub mod providers;
 pub mod route_mount;
 #[cfg(feature = "agent-run")]

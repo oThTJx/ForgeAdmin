@@ -8,6 +8,7 @@ use super::*;
 use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::RoleRecord;
 use crate::product_catalog::{Product, SharedProductRegistry};
+use crate::tenant::SharedTenantScope;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use std::collections::{BTreeSet, HashMap};
 use axum::extract::{Path, State};
@@ -73,6 +74,38 @@ async fn sync_system_roles(
     )
     .await
     .map_err(WebError::Internal)?;
+    Ok(())
+}
+
+/// Single-tenant invariant: the reserved `default` tenant holds **every**
+/// catalog product, so a product write moves the tenant assignment with it.
+///
+/// - `create` reconciles **before** the new product's system roles are derived,
+///   so `default:sys:{product}` is built from the final assignment.
+/// - `delete` unassigns first: `product_in_use` refuses a delete while a tenant
+///   still holds the product, and the tenant assignment is a derivation here,
+///   not operator data to preserve.
+///
+/// Multi mode has no such invariant (assignments are operator input) and is a
+/// no-op; so is a single-mode write whose catalog already matches (the align
+/// writes nothing). Passing the post-upsert snapshot on create and the
+/// pre-delete snapshot with `skip` on delete makes both calls one code path.
+async fn reconcile_single_tenant_products(
+    catalog: &dyn crate::catalog::CatalogStore,
+    scope: &crate::tenant::TenantScope,
+    current: &crate::product_catalog::ProductCatalog,
+    skip: Option<&str>,
+) -> Result<(), WebError> {
+    if *scope != crate::tenant::TenantScope::Single {
+        return Ok(());
+    }
+    let product_ids = crate::tenant_provision::single_tenant_product_ids(current)
+        .into_iter()
+        .filter(|product_id| skip != Some(product_id.as_str()))
+        .collect();
+    crate::tenant_provision::align_single_tenant_products(catalog, product_ids)
+        .await
+        .map_err(WebError::Internal)?;
     Ok(())
 }
 
@@ -232,6 +265,7 @@ pub(crate) async fn create_product(
     State(products): State<SharedProductRegistry>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
+    State(scope): State<SharedTenantScope>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
     Json(product): Json<Product>,
@@ -247,6 +281,15 @@ pub(crate) async fn create_product(
         .await
         .map_err(WebError::BadRequest)?;
     shell_resolver.clear();
+    // Single mode: the reserved tenant now holds this product, so reconcile the
+    // assignment before deriving any role from it.
+    reconcile_single_tenant_products(
+        catalog.as_ref(),
+        scope.as_ref(),
+        products.snapshot().as_ref(),
+        None,
+    )
+    .await?;
     sync_system_roles(
         catalog.as_ref(),
         users.as_ref(),
@@ -336,6 +379,7 @@ pub(crate) async fn delete_product(
     State(products): State<SharedProductRegistry>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
+    State(scope): State<SharedTenantScope>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
@@ -346,6 +390,17 @@ pub(crate) async fn delete_product(
         .get(&id)
         .cloned()
         .ok_or(WebError::NotFound)?;
+    // Single mode: the reserved tenant's assignment is a derivation of the
+    // catalog, so it is reconciled to the catalog-minus-this-product first —
+    // otherwise `product_in_use` refuses the delete for a tenant that never
+    // chose the assignment.
+    reconcile_single_tenant_products(
+        catalog.as_ref(),
+        scope.as_ref(),
+        products.snapshot().as_ref(),
+        Some(id.as_str()),
+    )
+    .await?;
     products.delete(id.clone()).await.map_err(|error| {
         if error.contains("product_in_use") {
             WebError::Conflict("product is assigned to a tenant".into())
@@ -543,5 +598,327 @@ mod menu_scope_validation {
             matches!(err, WebError::BadRequest(ref code) if code == "product_menu_scope_cross_app"),
             "{err:?}"
         );
+    }
+}
+
+/// Single-tenant invariant at the product surface: the reserved tenant holds the
+/// whole catalog, so a product write reconciles the assignment around the write
+/// (before the new product's roles on create, before the delete on delete).
+#[cfg(test)]
+mod single_tenant_routes {
+    use super::*;
+    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus};
+    use crate::product_catalog::ProductRegistry;
+    use crate::tenant::TenantScope;
+    use crate::AppCatalog;
+    use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
+    use forge_auth::{CurrentUser, MemoryUserDirectory};
+    use forge_kernel::core::{AttrMap, Identity, NoopSessionInvalidation, SINGLE_TENANT_ID};
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+    use std::sync::Arc;
+
+    const CONSOLE: &str = "platform.console";
+    const COMMERCE: &str = "commerce.suite";
+
+    fn apps() -> AppCatalog {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+        ];
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        AppCatalog::build(
+            &descriptors,
+            &[
+                surface("forge.module.system"),
+                surface("forge.module.mall"),
+            ],
+        )
+        .expect("apps")
+    }
+
+    fn product(id: &str, app: &str) -> Product {
+        Product {
+            id: id.into(),
+            title: id.into(),
+            apps: vec![app.into()],
+            ..Default::default()
+        }
+    }
+
+    /// Platform console actor: product writes are a deployment-domain surface.
+    fn platform_admin() -> CurrentUser {
+        let attrs = AttrMap::new();
+        CurrentUser {
+            session_id: "s1".into(),
+            user: forge_auth::UserAccount {
+                id: "admin".into(),
+                username: "admin".into(),
+                password: String::new(),
+                status: forge_auth::UserStatus::Active,
+                permissions: vec!["*".into()],
+                perm_version: 1,
+                deleted: false,
+                attrs: attrs.clone(),
+                allowed_entries: vec![],
+                locale: "zh-CN".into(),
+                is_super_admin: true,
+            },
+            identity: Identity {
+                user_id: Some("admin".into()),
+                entry: None,
+                attrs,
+                perm_version: 1,
+            },
+            tenant: forge_auth::TenantBinding::Global,
+            product_id: None,
+        }
+    }
+
+    struct Fixture {
+        catalog: SharedCatalog,
+        apps: SharedAppCatalog,
+        products: SharedProductRegistry,
+        users: SharedUsers,
+        inv: SharedInvalidation,
+        shell: crate::SharedShellResolver,
+        audit: SharedAudit,
+        scope: SharedTenantScope,
+    }
+
+    async fn fixture(seed: Vec<Product>) -> Fixture {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let apps: SharedAppCatalog = Arc::new(apps());
+        let products: SharedProductRegistry = Arc::new(
+            ProductRegistry::load(
+                catalog.clone(),
+                apps.clone(),
+                Arc::new(crate::AppShellIndex::default()),
+                crate::product_catalog::HostedFeatures::default(),
+                seed,
+            )
+            .await
+            .expect("product registry"),
+        );
+        let scope: SharedTenantScope = Arc::new(TenantScope::Single);
+        let shell: crate::SharedShellResolver = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            products.clone(),
+            catalog.clone(),
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ));
+        Fixture {
+            catalog,
+            apps,
+            products,
+            users: Arc::new(MemoryUserDirectory::new()),
+            inv: Arc::new(NoopSessionInvalidation),
+            shell,
+            audit: MemoryAuditLog::shared(),
+            scope,
+        }
+    }
+
+    /// The boot shape: `default` holds `product_ids` and every product derived
+    /// its system roles.
+    async fn settled(fixture: &Fixture, product_ids: &[&str]) {
+        fixture
+            .catalog
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: SINGLE_TENANT_ID.into(),
+                    name: "Default".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 1,
+                    updated_at: 1,
+                },
+                product_ids.iter().map(|id| (*id).to_string()).collect(),
+            )
+            .await
+            .unwrap();
+        let snapshot = fixture.products.snapshot();
+        for id in product_ids {
+            crate::role_product::sync_product_system_roles(
+                fixture.catalog.as_ref(),
+                fixture.users.as_ref(),
+                fixture.inv.as_ref(),
+                fixture.products.apps(),
+                fixture.products.hosted(),
+                snapshot.get(id).expect("product"),
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn created(fixture: &Fixture, product: Product) -> Result<Json<Value>, WebError> {
+        create_product(
+            platform_admin(),
+            State(fixture.catalog.clone()),
+            State(fixture.apps.clone()),
+            State(fixture.products.clone()),
+            State(fixture.users.clone()),
+            State(fixture.inv.clone()),
+            State(fixture.scope.clone()),
+            State(fixture.shell.clone()),
+            State(fixture.audit.clone()),
+            Json(product),
+        )
+        .await
+    }
+
+    async fn deleted(fixture: &Fixture, id: &str) -> Result<Json<Value>, WebError> {
+        delete_product(
+            platform_admin(),
+            Path(id.to_string()),
+            State(fixture.catalog.clone()),
+            State(fixture.products.clone()),
+            State(fixture.users.clone()),
+            State(fixture.inv.clone()),
+            State(fixture.scope.clone()),
+            State(fixture.shell.clone()),
+            State(fixture.audit.clone()),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn single_mode_create_assigns_the_product_before_deriving_its_roles() {
+        let fixture = fixture(vec![product(CONSOLE, "forge.app.platform")]).await;
+        settled(&fixture, &[CONSOLE]).await;
+
+        let _ = created(&fixture, product(COMMERCE, "forge.app.mall"))
+            .await
+            .expect("create");
+
+        assert_eq!(
+            fixture
+                .catalog
+                .list_tenant_products(SINGLE_TENANT_ID.into())
+                .await
+                .unwrap(),
+            vec![COMMERCE.to_string(), CONSOLE.to_string()],
+            "the reserved tenant follows the catalog on create"
+        );
+        // The tenant role of the new product exists, so the assignment was
+        // reconciled *before* the derivation.
+        assert!(fixture
+            .catalog
+            .get_role(
+                SINGLE_TENANT_ID.into(),
+                crate::role_product::tenant_system_role_id(SINGLE_TENANT_ID, COMMERCE),
+            )
+            .await
+            .unwrap()
+            .is_some());
+        assert!(fixture
+            .catalog
+            .get_platform_role(crate::role_product::deployment_system_role_id(COMMERCE))
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn single_mode_delete_unassigns_before_deleting_the_product() {
+        let fixture = fixture(vec![
+            product(CONSOLE, "forge.app.platform"),
+            product(COMMERCE, "forge.app.mall"),
+        ])
+        .await;
+        settled(&fixture, &[CONSOLE, COMMERCE]).await;
+
+        let _ = deleted(&fixture, COMMERCE).await.expect("delete");
+
+        assert_eq!(
+            fixture
+                .catalog
+                .list_tenant_products(SINGLE_TENANT_ID.into())
+                .await
+                .unwrap(),
+            vec![CONSOLE.to_string()],
+            "the reserved tenant drops the deleted product"
+        );
+        assert!(fixture.products.snapshot().get(COMMERCE).is_none());
+        assert!(fixture
+            .catalog
+            .get_role(
+                SINGLE_TENANT_ID.into(),
+                crate::role_product::tenant_system_role_id(SINGLE_TENANT_ID, COMMERCE),
+            )
+            .await
+            .unwrap()
+            .is_none());
+        assert!(fixture
+            .catalog
+            .get_platform_role(crate::role_product::deployment_system_role_id(COMMERCE))
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    /// Multi mode keeps operator assignments: the delete is still refused while
+    /// a tenant holds the product.
+    #[tokio::test]
+    async fn multi_mode_delete_keeps_the_product_in_use_guard() {
+        let fixture = fixture(vec![product(COMMERCE, "forge.app.mall")]).await;
+        fixture
+            .catalog
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: "t1".into(),
+                    name: "t1".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 1,
+                    updated_at: 1,
+                },
+                vec![COMMERCE.to_string()],
+            )
+            .await
+            .unwrap();
+        let multi = Fixture {
+            scope: Arc::new(TenantScope::Multi),
+            ..fixture
+        };
+
+        let err = deleted(&multi, COMMERCE).await.unwrap_err();
+
+        assert!(
+            matches!(err, WebError::Conflict(ref message) if message.contains("assigned to a tenant")),
+            "{err:?}"
+        );
+        assert!(multi.products.snapshot().get(COMMERCE).is_some());
+    }
+
+    /// The catalog a product delete leaves behind is the align input: an empty
+    /// remaining catalog still clears the assignment (no leftover grant).
+    #[tokio::test]
+    async fn single_mode_delete_of_the_last_product_empties_the_assignment() {
+        let fixture = fixture(vec![product(CONSOLE, "forge.app.platform")]).await;
+        settled(&fixture, &[CONSOLE]).await;
+
+        let _ = deleted(&fixture, CONSOLE).await.expect("delete");
+
+        assert!(fixture
+            .catalog
+            .list_tenant_products(SINGLE_TENANT_ID.into())
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(fixture.catalog.list_all_roles().await.unwrap().is_empty());
     }
 }
