@@ -781,7 +781,9 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("data_scope"))
     .field(AdminFieldSpec::json("dept_ids"))
-    .field(AdminFieldSpec::bool("builtin").read_only());
+    .field(AdminFieldSpec::bool("builtin").read_only())
+    .field(AdminFieldSpec::text("product_id").read_only())
+    .field(AdminFieldSpec::bool("system").read_only());
     let mut roles = roles;
     roles.views = system_views(
         &["id", "name", "status", "data_scope", "sort", "remark"],
@@ -1240,6 +1242,11 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         8,
         "product_surface",
         include_str!("migrations/0008_product_surface.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        9,
+        "role_product",
+        include_str!("migrations/0009_role_product.sql"),
     ));
     fragments
 }

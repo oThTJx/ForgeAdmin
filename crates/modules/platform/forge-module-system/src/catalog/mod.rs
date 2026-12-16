@@ -100,6 +100,12 @@ pub struct RoleRecord {
     /// Template this role was cloned from, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_template_id: Option<String>,
+    /// Product this role belongs to; `None` for roles outside any product.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<String>,
+    /// Platform-seeded role flag (distinct from the tenant `builtin` wildcard).
+    #[serde(default)]
+    pub system: bool,
     pub name: String,
     pub menu_ids: Vec<String>,
     pub remark: Option<String>,
@@ -126,6 +132,8 @@ impl Default for RoleRecord {
             scope: RoleScope::Tenant,
             tenant_id: None,
             source_template_id: None,
+            product_id: None,
+            system: false,
             name: String::new(),
             menu_ids: Vec::new(),
             remark: None,
@@ -235,6 +243,8 @@ impl RoleTemplateRecord {
             scope: RoleScope::Tenant,
             tenant_id: Some(tenant_id.to_string()),
             source_template_id: Some(self.id.clone()),
+            product_id: None,
+            system: false,
             name: self.name.clone(),
             menu_ids: self.menu_ids.clone(),
             remark: self.remark.clone(),

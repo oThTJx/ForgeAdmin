@@ -274,8 +274,8 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";
 
-const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, name, menu_ids, remark,
-    status, sort, data_scope, dept_ids, builtin, created_at, updated_at";
+const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, product_id, system, name,
+    menu_ids, remark, status, sort, data_scope, dept_ids, builtin, created_at, updated_at";
 
 const MEMBERSHIP_COLUMNS: &str =
     "user_id, scope, tenant_id, role_ids, dept_id, permissions, status, created_at_unix_ms";
@@ -299,6 +299,8 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         scope: RoleScope::parse_or_tenant(&domain_raw),
         tenant_id: row.try_get("tenant_id").map_err(map)?,
         source_template_id: row.try_get("source_template_id").map_err(map)?,
+        product_id: row.try_get("product_id").map_err(map)?,
+        system: row.try_get("system").map_err(map)?,
         name: row.try_get("name").map_err(map)?,
         menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
         remark: row.try_get("remark").map_err(map)?,

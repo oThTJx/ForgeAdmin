@@ -307,15 +307,18 @@ impl TenantStore for PgCatalog {
                 let role = template.clone_into_role(&tenant_id, now);
                 sqlx::query(
                     "INSERT INTO forge_roles
-                        (id, scope, tenant_id, source_template_id, name, menu_ids, remark, status,
-                         sort, data_scope, dept_ids, builtin, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+                        (id, scope, tenant_id, source_template_id, product_id, system, name,
+                         menu_ids, remark, status, sort, data_scope, dept_ids, builtin,
+                         created_at, updated_at)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
                      ON CONFLICT (id) DO NOTHING",
                 )
                 .bind(&role.id)
                 .bind(role.scope.as_str())
                 .bind(role.tenant_id.clone())
                 .bind(&role.source_template_id)
+                .bind(&role.product_id)
+                .bind(role.system)
                 .bind(&role.name)
                 .bind(json!(role.menu_ids))
                 .bind(&role.remark)
