@@ -192,6 +192,8 @@ pub(crate) async fn save_role(
     role.created_at = forge_auth::unix_now();
     role.updated_at = role.created_at;
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
+    crate::platform_only_menus::validate_tenant_menu_grants(&role.menu_ids)
+        .map_err(WebError::BadRequest)?;
     assert_role_name_free(&*catalog, &tenant_id, &role.name, None).await?;
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     validate_role_grants(
@@ -284,6 +286,8 @@ pub(crate) async fn save_role_put(
     role.created_at = before.created_at;
     role.updated_at = forge_auth::unix_now();
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
+    crate::platform_only_menus::validate_tenant_menu_grants(&role.menu_ids)
+        .map_err(WebError::BadRequest)?;
     assert_role_name_free(&*catalog, &tenant_id, &role.name, Some(&before.id)).await?;
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     validate_role_grants(

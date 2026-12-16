@@ -15,6 +15,7 @@ mod config_validate;
 pub mod dept_scope;
 pub mod enterprise_auth;
 pub mod menu_tree;
+pub mod platform_only_menus;
 pub mod menu_validate;
 mod notifications;
 mod paging;

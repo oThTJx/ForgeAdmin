@@ -181,6 +181,32 @@ mod role_route_tests {
     }
 
     #[tokio::test]
+    async fn tenant_role_cannot_grant_platform_only_menus() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let actor = actor("u1", &["*"], Some("t1"));
+        let err = save_role(
+            actor,
+            State(catalog),
+            State(published()),
+            State(Arc::new(TenantScope::Multi)),
+            State(audit()),
+            Json(RoleRecord {
+                id: String::new(),
+                tenant_id: None,
+                name: "越权角色".into(),
+                menu_ids: vec!["system.tenants".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code.contains("platform_only_menu")),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn platform_role_write_is_deployment_scoped() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let mut admin = actor("admin", &["*"], None);

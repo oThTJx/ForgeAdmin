@@ -632,6 +632,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tenant_actor_is_rejected_by_the_deployment_console() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        let mut actor = admin();
+        actor.tenant = forge_auth::TenantBinding::tenant("t1");
+        actor.user.is_super_admin = false;
+        actor.user.permissions = vec!["system.tenant.access".into()];
+        let err = list_tenants(
+            actor,
+            State(catalog),
+            State(users),
+            Query(BTreeMap::new()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn tenant_registry_lifecycle_and_guards() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
