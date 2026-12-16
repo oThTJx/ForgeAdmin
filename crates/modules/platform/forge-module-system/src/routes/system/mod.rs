@@ -110,7 +110,7 @@ pub(super) struct ReorderMenus {
 #[cfg(test)]
 mod role_route_tests {
     use super::*;
-    use crate::catalog::{MemoryCatalog, MenuRecord};
+    use crate::catalog::{MemoryCatalog, MenuRecord, RoleScope};
     use crate::tenant::{SharedTenantScope, TenantScope};
     use axum::extract::State;
     use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
@@ -162,6 +162,14 @@ mod role_route_tests {
 
     fn admin() -> CurrentUser {
         actor("admin", &["*"], Some("all"))
+    }
+
+    /// Unscoped platform operator: writes land in the deployment role domain.
+    fn platform_admin() -> CurrentUser {
+        let mut user = actor("admin", &["*"], None);
+        user.tenant = forge_auth::TenantBinding::Global;
+        user.user.is_super_admin = true;
+        user
     }
 
     fn scope() -> SharedTenantScope {
@@ -612,7 +620,7 @@ mod role_route_tests {
     /// every product save, so an edit would be silently lost (and, until then,
     /// its holders would carry menus outside the product ceiling).
     #[tokio::test]
-    async fn put_rejects_a_derived_system_role() {
+    async fn put_rejects_immutable_system_role() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
@@ -625,26 +633,27 @@ mod role_route_tests {
             })
             .await
             .unwrap();
-        let err = errors(
-            save_role_put(
-                admin(),
-                Path("t1:sys:commerce.suite".into()),
-                State(catalog.clone()),
-                State(users()),
-                State(inv()),
-                State(published()),
-                State(scope()),
-                State(audit()),
-                Json(RoleRecord {
-                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                    name: "hijacked".into(),
-                    ..Default::default()
-                }),
-            )
-            .await,
+        let err = save_role_put(
+            admin(),
+            Path("t1:sys:commerce.suite".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "hijacked".into(),
+                ..Default::default()
+            }),
         )
-        .await;
-        assert!(err.contains("system_role_derived"), "{err}");
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "system_role_immutable"),
+            "{err:?}"
+        );
         assert_eq!(
             catalog
                 .get_role(
@@ -657,6 +666,130 @@ mod role_route_tests {
                 .name,
             "商城管理员"
         );
+    }
+
+    /// Same read-only rule on the deployment domain: the product's platform-level
+    /// system role is rewritten by the product sync, so a PUT is a 403 too.
+    #[tokio::test]
+    async fn platform_put_rejects_immutable_system_role() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_role(RoleRecord {
+                id: crate::role_product::deployment_system_role_id("commerce.suite"),
+                scope: RoleScope::Deployment,
+                tenant_id: None,
+                name: "商城管理员".into(),
+                product_id: Some("commerce.suite".into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let id = crate::role_product::deployment_system_role_id("commerce.suite");
+        let err = save_role_put(
+            platform_admin(),
+            Path(id.clone()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "hijacked".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "system_role_immutable"),
+            "{err:?}"
+        );
+        assert_eq!(
+            catalog.get_platform_role(id).await.unwrap().unwrap().name,
+            "商城管理员"
+        );
+    }
+
+    /// DELETE of a derived role is refused as well: the product sync would
+    /// recreate it, so a console delete cannot be a durable state.
+    #[tokio::test]
+    async fn delete_rejects_immutable_system_role() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "t1:sys:commerce.suite".into(),
+                name: "商城管理员".into(),
+                product_id: Some("commerce.suite".into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = delete_role(
+            admin(),
+            Path("t1:sys:commerce.suite".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(scope()),
+            State(audit()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "system_role_immutable"),
+            "{err:?}"
+        );
+        assert!(catalog
+            .get_role(
+                forge_kernel::core::SINGLE_TENANT_ID.into(),
+                "t1:sys:commerce.suite".into()
+            )
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    /// The deployment domain shares the same delete guard.
+    #[tokio::test]
+    async fn platform_delete_rejects_immutable_system_role() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let id = crate::role_product::deployment_system_role_id("commerce.suite");
+        catalog
+            .save_role(RoleRecord {
+                id: id.clone(),
+                scope: RoleScope::Deployment,
+                tenant_id: None,
+                name: "商城管理员".into(),
+                product_id: Some("commerce.suite".into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = delete_role(
+            platform_admin(),
+            Path(id.clone()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(scope()),
+            State(audit()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "system_role_immutable"),
+            "{err:?}"
+        );
+        assert!(catalog
+            .get_platform_role(id)
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]

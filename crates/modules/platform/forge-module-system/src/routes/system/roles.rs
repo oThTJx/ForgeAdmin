@@ -22,13 +22,15 @@ use super::*;
 ///
 /// A stored row with `system` set is not user-authored: it is a derivation, and
 /// the write is rejected instead of being detached from its product (the next
-/// product save would overwrite the edit anyway).
+/// product save would overwrite the edit anyway). The whole row is read-only —
+/// edit and delete share the one `system_role_immutable` code, next to
+/// `builtin_role_immutable` for the wildcard rows.
 fn clamp_user_authored_role(
     role: &mut RoleRecord,
     before: Option<&RoleRecord>,
 ) -> Result<(), WebError> {
     if before.is_some_and(|stored| stored.system) {
-        return Err(WebError::Forbidden("system_role_derived".into()));
+        return Err(WebError::Forbidden("system_role_immutable".into()));
     }
     role.system = false;
     role.product_id = before.and_then(|stored| stored.product_id.clone());
@@ -387,6 +389,12 @@ pub(crate) async fn delete_role(
         if before.builtin {
             return Err(WebError::Forbidden("builtin_role_immutable".into()));
         }
+        // A product-derived role is recomputed from its product definition, so a
+        // delete would be undone by the next product save (and the tenant loses
+        // the role in the meantime): the row is read-only.
+        if before.system {
+            return Err(WebError::Forbidden("system_role_immutable".into()));
+        }
         crate::authz_sync::resync_platform_role_holders_after_removal(
             catalog.as_ref(),
             users.as_ref(),
@@ -419,6 +427,11 @@ pub(crate) async fn delete_role(
         .ok_or(WebError::NotFound)?;
     if before.builtin {
         return Err(WebError::Forbidden("builtin_role_immutable".into()));
+    }
+    // Same rule as the deployment branch: a derived system role is rewritten by
+    // the product sync, so it is not deletable through the console.
+    if before.system {
+        return Err(WebError::Forbidden("system_role_immutable".into()));
     }
     // Strip the role from memberships and re-materialize their authorization
     // before deleting the row, so no session keeps permissions of a deleted role.
