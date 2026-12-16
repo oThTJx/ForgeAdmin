@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS forge_users (
     attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
     allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
     locale TEXT NOT NULL DEFAULT 'zh-CN',
-    is_platform_admin BOOLEAN NOT NULL DEFAULT FALSE
+    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS forge_sessions (
     session_id TEXT PRIMARY KEY,
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS forge_sessions (
     binding_kind TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
     app_key TEXT,
+    product_id TEXT,
     CONSTRAINT forge_sessions_binding_check CHECK (
         (binding_kind = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
         OR (binding_kind = 'global' AND tenant_id IS NULL)
@@ -120,7 +121,7 @@ impl PgUserDirectory {
             attrs,
             entries,
             locale,
-            is_platform_admin,
+            is_super_admin,
         ) = row;
         let permissions: Vec<String> =
             serde_json::from_value(permissions).map_err(|e| AuthError::Message(e.to_string()))?;
@@ -137,7 +138,7 @@ impl PgUserDirectory {
             attrs: attrs_from_json(attrs),
             allowed_entries,
             locale,
-            is_platform_admin,
+            is_super_admin,
         })
     }
 }
@@ -148,7 +149,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE username = $1",
             )
             .bind(&username)
@@ -167,7 +168,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE id = $1",
             )
             .bind(&id)
@@ -189,7 +190,7 @@ impl UserDirectory for PgUserDirectory {
             sqlx::query(
                 "INSERT INTO forge_users
                     (id, username, password, status, permissions, perm_version, deleted, attrs,
-                     allowed_entries, locale, is_platform_admin)
+                     allowed_entries, locale, is_super_admin)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                  ON CONFLICT (id) DO UPDATE SET
                     username = EXCLUDED.username,
@@ -201,7 +202,7 @@ impl UserDirectory for PgUserDirectory {
                     attrs = EXCLUDED.attrs,
                     allowed_entries = EXCLUDED.allowed_entries,
                     locale = EXCLUDED.locale,
-                    is_platform_admin = EXCLUDED.is_platform_admin",
+                    is_super_admin = EXCLUDED.is_super_admin",
             )
             .bind(&user.id)
             .bind(&user.username)
@@ -213,7 +214,7 @@ impl UserDirectory for PgUserDirectory {
             .bind(attrs)
             .bind(allowed_entries)
             .bind(&user.locale)
-            .bind(user.is_platform_admin)
+            .bind(user.is_super_admin)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -225,7 +226,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE deleted = false ORDER BY username",
             )
             .fetch_all(self.db.pool())
@@ -258,7 +259,7 @@ impl UserDirectory for PgUserDirectory {
             .map_err(map_sqlx)?;
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users
                  WHERE deleted = false
                    AND ($3 = '' OR strpos(lower(username), lower($3)) > 0)
@@ -310,8 +311,8 @@ impl SessionStore for PgSessionStore {
             sqlx::query(
                 "INSERT INTO forge_sessions
                     (session_id, user_id, permissions, perm_version, entry_id, created_at_unix,
-                     expires_at_unix, binding_kind, tenant_id, app_key)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                     expires_at_unix, binding_kind, tenant_id, app_key, product_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                  ON CONFLICT (session_id) DO UPDATE SET
                     user_id = EXCLUDED.user_id,
                     permissions = EXCLUDED.permissions,
@@ -321,7 +322,8 @@ impl SessionStore for PgSessionStore {
                     expires_at_unix = EXCLUDED.expires_at_unix,
                     binding_kind = EXCLUDED.binding_kind,
                     tenant_id = EXCLUDED.tenant_id,
-                    app_key = EXCLUDED.app_key",
+                    app_key = EXCLUDED.app_key,
+                    product_id = EXCLUDED.product_id",
             )
             .bind(&stored_id)
             .bind(&session.user_id)
@@ -333,6 +335,7 @@ impl SessionStore for PgSessionStore {
             .bind(binding_kind)
             .bind(tenant_id)
             .bind(&session.app_key)
+            .bind(&session.product_id)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -357,10 +360,11 @@ impl SessionStore for PgSessionStore {
                     String,
                     Option<String>,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key, product_id
                  FROM forge_sessions WHERE session_id = $1",
             )
             .bind(&stored_id)
@@ -379,6 +383,7 @@ impl SessionStore for PgSessionStore {
                     binding_kind,
                     tenant_id,
                     app_key,
+                    product_id,
                 )) => {
                     let permissions: Vec<String> = serde_json::from_value(permissions)
                         .map_err(|e| AuthError::Message(e.to_string()))?;
@@ -398,6 +403,7 @@ impl SessionStore for PgSessionStore {
                         expires_at_unix: expires_at_unix.map(|v| v as u64),
                         tenant,
                         app_key,
+                        product_id,
                     };
 
                     if record.is_expired_now() {
@@ -497,10 +503,11 @@ impl SessionStore for PgSessionStore {
                     String,
                     Option<String>,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key, product_id
                  FROM forge_sessions
                  WHERE expires_at_unix IS NULL OR expires_at_unix > $1
                  ORDER BY created_at_unix DESC",
@@ -521,6 +528,7 @@ impl SessionStore for PgSessionStore {
                 binding_kind,
                 tenant_id,
                 app_key,
+                product_id,
             ) in rows
             {
                 let permissions: Vec<String> = serde_json::from_value(permissions)
@@ -538,6 +546,7 @@ impl SessionStore for PgSessionStore {
                     expires_at_unix: expires_at_unix.map(|v| v as u64),
                     tenant,
                     app_key,
+                    product_id,
                 });
             }
             Ok(out)

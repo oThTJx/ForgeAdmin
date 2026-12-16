@@ -115,7 +115,7 @@ pub(super) fn public_user(u: &UserAccount, membership: Option<&UserTenantMembers
         "locale": u.locale,
         "role_ids": membership.map(|m| m.role_ids.clone()).unwrap_or_default(),
         "dept_id": membership.and_then(|m| m.dept_id.clone()),
-        "is_platform_admin": u.is_platform_admin,
+        "is_super_admin": u.is_super_admin,
     })
 }
 
@@ -217,7 +217,9 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::DELETE, "/admin/sessions/{id}")
         .route(Method::POST, "/admin/session/tenant")
         .route(Method::GET, "/admin/apps")
+        .route(Method::GET, "/admin/products/mine")
         .route(Method::POST, "/admin/session/app")
+        .route(Method::POST, "/admin/session/product")
         .route(Method::GET, "/admin/users/{id}/apps")
         .route(Method::POST, "/admin/users/{id}/apps")
         .route(Method::DELETE, "/admin/users/{id}/apps/{app_key}")
@@ -356,7 +358,9 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/sessions", get(monitor::list_sessions))
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
         .route("/admin/apps", get(apps::list_my_apps))
+        .route("/admin/products/mine", get(apps::list_my_products))
         .route("/admin/session/app", post(apps::bind_session_app))
+        .route("/admin/session/product", post(apps::bind_session_product))
         .route(
             "/admin/users/{id}/apps",
             get(apps::list_user_apps).post(apps::assign_user_app),

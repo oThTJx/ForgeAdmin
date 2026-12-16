@@ -185,6 +185,7 @@ where
             expires_at_unix: expiry_from_ttl(self.session_ttl, now),
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
+            product_id: None,
         };
         self.sessions.create(session.clone()).await?;
         Ok(session)
@@ -205,7 +206,7 @@ where
             return Err(AuthError::Unauthorized("session expired"));
         }
 
-        let user = self
+        let mut user = self
             .users
             .find_by_id(&session.user_id)
             .await?
@@ -215,6 +216,12 @@ where
         // entry allow-list always come from the directory.
         let state = PrincipalState::from_user(&user);
         SessionValidator::validate_principal(&session, &state)?;
+
+        // Tenant authority is membership-scoped. The snapshot is written at
+        // login / tenant switch and refreshed by revocation on role changes.
+        if matches!(session.tenant, crate::session::TenantBinding::Tenant { .. }) && !user.is_super_admin {
+            user.permissions = session.permissions.clone();
+        }
 
         let identity = Identity {
             user_id: Some(user.id.clone()),

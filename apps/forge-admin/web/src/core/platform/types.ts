@@ -35,15 +35,24 @@ export type Identity = {
   /** Deployment tenancy flag from the host (not a user attribute). */
   tenant_mode?: TenantMode;
   /** Platform operator flag (not inferred from `*` alone once seeds land). */
-  is_platform_admin?: boolean;
+  is_super_admin?: boolean;
+  /** Identity domain: tenant membership vs deployment console. */
+  domain?: "tenant" | "platform";
+  /** Session product scope (null = legacy application scope). */
+  product_id?: string | null;
+  products?: ProductOption[];
+  product_selection_required?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
   tenant_name?: string | null;
   app_key?: string | null;
   memberships?: Array<{
     tenant_id: string;
+    name?: string | null;
     tenant_name?: string;
     status?: string;
+    role_ids?: string[];
+    dept_id?: string | null;
   }>;
   allowed_entries?: string[];
   locale?: string;
@@ -79,6 +88,16 @@ export type LoginAppOption = {
   home_path: string;
 };
 
+export type ProductOption = {
+  id: string;
+  title: string;
+  title_i18n?: Record<string, string>;
+  icon?: string | null;
+  sort?: number;
+  home_path: string;
+  apps?: string[];
+};
+
 export type LoginResponse = {
   token?: string;
   expires_at?: number;
@@ -91,6 +110,9 @@ export type LoginResponse = {
   app_key?: string | null;
   applications?: LoginAppOption[];
   app_selection_required?: boolean;
+  product_id?: string | null;
+  products?: ProductOption[];
+  product_selection_required?: boolean;
 };
 
 export type MfaChallengeVars = {

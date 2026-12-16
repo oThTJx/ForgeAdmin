@@ -307,13 +307,14 @@ impl TenantStore for PgCatalog {
                 let role = template.clone_into_role(&tenant_id, now);
                 sqlx::query(
                     "INSERT INTO forge_roles
-                        (id, tenant_id, source_template_id, name, menu_ids, remark, status, sort,
-                         data_scope, dept_ids, builtin, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                        (id, scope, tenant_id, source_template_id, name, menu_ids, remark, status,
+                         sort, data_scope, dept_ids, builtin, created_at, updated_at)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                      ON CONFLICT (id) DO NOTHING",
                 )
                 .bind(&role.id)
-                .bind(&role.tenant_id)
+                .bind(role.scope.as_str())
+                .bind(role.tenant_id.clone())
                 .bind(&role.source_template_id)
                 .bind(&role.name)
                 .bind(json!(role.menu_ids))
@@ -376,7 +377,8 @@ impl TenantStore for PgCatalog {
                     let permissions = permissions_from_roles(&granted, &menus);
                     let row = UserTenantMembership {
                         user_id,
-                        tenant_id: tenant_id.clone(),
+                        scope: RoleScope::Tenant,
+                        tenant_id: Some(tenant_id.clone()),
                         role_ids,
                         dept_id: Some(root_dept_id.clone()),
                         permissions,
@@ -385,13 +387,14 @@ impl TenantStore for PgCatalog {
                     };
                     sqlx::query(
                         "INSERT INTO forge_user_tenants
-                            (user_id, tenant_id, role_ids, dept_id, permissions, status,
+                            (user_id, scope, tenant_id, role_ids, dept_id, permissions, status,
                              created_at_unix_ms)
-                         VALUES ($1,$2,$3,$4,$5,$6,$7)
-                         ON CONFLICT (user_id, tenant_id) DO NOTHING",
+                         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                         ON CONFLICT (user_id, scope, tenant_id) DO NOTHING",
                     )
                     .bind(&row.user_id)
-                    .bind(&row.tenant_id)
+                    .bind(row.scope.as_str())
+                    .bind(row.tenant_id.clone())
                     .bind(json!(row.role_ids))
                     .bind(&row.dept_id)
                     .bind(json!(row.permissions))

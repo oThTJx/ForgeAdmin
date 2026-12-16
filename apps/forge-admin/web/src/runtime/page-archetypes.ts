@@ -15,6 +15,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.apps": "settings",
   "system.users": "table",
   "system.roles": "table",
+  "system.products": "table",
   "system.menus": "table",
   "system.depts": "table",
   "system.dicts": "table",

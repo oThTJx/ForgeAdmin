@@ -5,9 +5,22 @@ impl RoleStore for PgCatalog {
     fn list_roles(&self, tenant_id: String) -> CatalogFuture<'_, Vec<RoleRecord>> {
         Box::pin(async move {
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_COLUMNS} FROM forge_roles WHERE tenant_id = $1 ORDER BY name, id"
+                "SELECT {ROLE_COLUMNS} FROM forge_roles
+                 WHERE scope = 'tenant' AND tenant_id = $1 ORDER BY name, id"
             )))
             .bind(&tenant_id)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map)?;
+            rows.iter().map(role_from_row).collect()
+        })
+    }
+    fn list_platform_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>> {
+        Box::pin(async move {
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT {ROLE_COLUMNS} FROM forge_roles
+                 WHERE scope = 'deployment' ORDER BY name, id"
+            )))
             .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
@@ -27,10 +40,12 @@ impl RoleStore for PgCatalog {
     }
     fn get_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, Option<RoleRecord>> {
         Box::pin(async move {
-            // The tenant predicate is part of the key: a role of another tenant
-            // is not addressable, so callers cannot probe or edit it.
+            // The tenant domain and the tenant are part of the key: a role of
+            // another tenant (or of the platform domain) is not addressable, so
+            // callers cannot probe or edit it.
             let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_COLUMNS} FROM forge_roles WHERE id = $1 AND tenant_id = $2"
+                "SELECT {ROLE_COLUMNS} FROM forge_roles
+                 WHERE id = $1 AND scope = 'tenant' AND tenant_id = $2"
             )))
             .bind(&id)
             .bind(&tenant_id)
@@ -42,12 +57,15 @@ impl RoleStore for PgCatalog {
     }
     fn save_role(&self, role: RoleRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            validate_role_domain(&role)?;
             sqlx::query(
                 "INSERT INTO forge_roles
-                    (id, tenant_id, source_template_id, name, menu_ids, remark, status, sort,
+                    (id, scope, tenant_id, source_template_id, name, menu_ids, remark, status, sort,
                      data_scope, dept_ids, builtin, created_at, updated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                  ON CONFLICT (id) DO UPDATE SET
+                    scope = EXCLUDED.scope,
+                    tenant_id = EXCLUDED.tenant_id,
                     name = EXCLUDED.name,
                     menu_ids = EXCLUDED.menu_ids,
                     remark = EXCLUDED.remark,
@@ -59,7 +77,8 @@ impl RoleStore for PgCatalog {
                     updated_at = EXCLUDED.updated_at",
             )
             .bind(&role.id)
-            .bind(&role.tenant_id)
+            .bind(role.scope.as_str())
+            .bind(role.tenant_id.clone())
             .bind(&role.source_template_id)
             .bind(&role.name)
             .bind(json!(role.menu_ids))
@@ -77,14 +96,28 @@ impl RoleStore for PgCatalog {
             Ok(())
         })
     }
-    fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
+    fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            sqlx::query("DELETE FROM forge_roles WHERE id = $1 AND tenant_id = $2")
+            sqlx::query("DELETE FROM forge_roles WHERE id=$1 AND tenant_id IS NULL")
                 .bind(&id)
-                .bind(&tenant_id)
                 .execute(self.db.pool())
                 .await
-                .map_err(map)?;
+                .map_err(catalog_db)?;
+            Ok(())
+        })
+    }
+
+    fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "DELETE FROM forge_roles
+                 WHERE id = $1 AND scope = 'tenant' AND tenant_id = $2",
+            )
+            .bind(&id)
+            .bind(&tenant_id)
+            .execute(self.db.pool())
+            .await
+            .map_err(map)?;
             Ok(())
         })
     }
@@ -92,7 +125,7 @@ impl RoleStore for PgCatalog {
         Box::pin(async move {
             let rows = sqlx::query_scalar::<_, String>(
                 "SELECT id FROM forge_roles
-                 WHERE tenant_id = $1 AND menu_ids @> to_jsonb($2::text)
+                 WHERE scope = 'tenant' AND tenant_id = $1 AND menu_ids @> to_jsonb($2::text)
                  ORDER BY id",
             )
             .bind(&tenant_id)
@@ -136,7 +169,8 @@ impl RoleStore for PgCatalog {
                 return Ok(Vec::new());
             }
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_COLUMNS} FROM forge_roles WHERE id = ANY($1) AND tenant_id = $2"
+                "SELECT {ROLE_COLUMNS} FROM forge_roles
+                 WHERE id = ANY($1) AND scope = 'tenant' AND tenant_id = $2"
             )))
             .bind(&role_ids)
             .bind(&tenant_id)

@@ -158,7 +158,8 @@ impl TenantStore for MemoryCatalog {
                 );
                 let row = UserTenantMembership {
                     user_id,
-                    tenant_id: tenant_id.clone(),
+                    scope: RoleScope::Tenant,
+                    tenant_id: Some(tenant_id.clone()),
                     role_ids,
                     dept_id: Some(root_dept_id.clone()),
                     permissions,
@@ -167,7 +168,11 @@ impl TenantStore for MemoryCatalog {
                 };
                 // Preserve an existing membership (operator dept/role edits win).
                 g.memberships
-                    .entry((row.user_id.clone(), row.tenant_id.clone()))
+                    .entry((
+                        row.user_id.clone(),
+                        row.scope,
+                        row.tenant_id.clone().unwrap_or_default(),
+                    ))
                     .or_insert_with(|| row.clone())
                     .clone()
             });

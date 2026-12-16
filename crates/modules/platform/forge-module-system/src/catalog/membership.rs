@@ -1,6 +1,6 @@
-//! User↔tenant membership (ADR-031 / MT1).
+//! User↔domain membership (ADR-031 / MT1, design §3.1 / §6).
 
-use super::CatalogFuture;
+use super::{CatalogFuture, CatalogResult, RoleScope};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,7 +30,12 @@ impl MembershipStatus {
     }
 }
 
-/// Active membership row in `tenant_id`.
+/// Error code a handler surfaces when it tried to grant deployment-domain roles
+/// or a deployment membership to a user that already lives in a tenant
+/// (design §3.1 — one identity domain per user).
+pub const PLATFORM_ROLE_REQUIRES_PLATFORM_USER: &str = "platform_role_requires_platform_user";
+
+/// Active tenant membership row in `tenant_id`.
 ///
 /// Assignment convenience for tests, samples and seeds: `role_ids` must be
 /// tenant role ids (validated by the caller); `permissions` start empty and are
@@ -43,7 +48,8 @@ pub fn active_membership(
 ) -> UserTenantMembership {
     UserTenantMembership {
         user_id: user_id.to_string(),
-        tenant_id: tenant_id.to_string(),
+        scope: RoleScope::Tenant,
+        tenant_id: Some(tenant_id.to_string()),
         role_ids,
         dept_id,
         permissions: Vec::new(),
@@ -52,10 +58,21 @@ pub fn active_membership(
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One membership row (`forge_user_tenants`), parameterized by identity domain.
+///
+/// - `RoleScope::Tenant`: `tenant_id` is `Some(real id)` — the user belongs to
+///   that tenant and may hold its roles.
+/// - `RoleScope::Deployment`: `tenant_id` is `None` — a platform-domain
+///   membership holding deployment roles.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UserTenantMembership {
     pub user_id: String,
-    pub tenant_id: String,
+    /// Identity domain of the row (defaults to `tenant` for legacy rows).
+    #[serde(default)]
+    pub scope: RoleScope,
+    /// Owning tenant: `Some` for the tenant domain, `None` for the platform one.
+    #[serde(default)]
+    pub tenant_id: Option<String>,
     #[serde(default)]
     pub role_ids: Vec<String>,
     #[serde(default)]
@@ -68,21 +85,90 @@ pub struct UserTenantMembership {
     pub created_at_unix_ms: i64,
 }
 
+/// Write invariant of one membership row's domain columns (same shape as
+/// [`super::validate_role_domain`]).
+pub fn validate_membership_domain(row: &UserTenantMembership) -> CatalogResult<()> {
+    match row.scope {
+        RoleScope::Tenant => {
+            if row
+                .tenant_id
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+            {
+                return Err("membership.tenant.required".into());
+            }
+        }
+        RoleScope::Deployment => {
+            if row
+                .tenant_id
+                .as_deref()
+                .is_some_and(|tenant| !tenant.trim().is_empty())
+            {
+                return Err("membership.scope.tenant_forbidden".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Pure assignment rule: a deployment-domain role or membership may only be
+/// granted to a user that holds **no** tenant membership.
+///
+/// Kept store-free so the future platform-role write paths share one rule with
+/// the tenant ones (design §3.1).
+pub fn ensure_platform_assignment_allowed(
+    scope: RoleScope,
+    existing: &[UserTenantMembership],
+) -> CatalogResult<()> {
+    if scope != RoleScope::Deployment {
+        return Ok(());
+    }
+    if existing.iter().any(|row| row.scope == RoleScope::Tenant) {
+        return Err(PLATFORM_ROLE_REQUIRES_PLATFORM_USER.into());
+    }
+    Ok(())
+}
+
+/// Membership rows keyed by `(user_id, scope, tenant_or_empty)`: the in-memory
+/// twin of the `(user_id, scope, tenant_id)` domain unique key.
+pub type MembershipMap = HashMap<(String, RoleScope, String), UserTenantMembership>;
+
+fn membership_key(row: &UserTenantMembership) -> (String, RoleScope, String) {
+    (
+        row.user_id.clone(),
+        row.scope,
+        row.tenant_id.clone().unwrap_or_default(),
+    )
+}
+
 pub trait MembershipStore: Send + Sync {
     fn list_memberships_for_user(
         &self,
         user_id: String,
     ) -> CatalogFuture<'_, Vec<UserTenantMembership>>;
 
+    /// Tenant-domain membership of `user_id` in `tenant_id`.
     fn get_membership(
         &self,
         user_id: String,
         tenant_id: String,
     ) -> CatalogFuture<'_, Option<UserTenantMembership>>;
 
+    /// Deployment-domain membership of `user_id` (at most one per user).
+    fn get_platform_membership(
+        &self,
+        user_id: String,
+    ) -> CatalogFuture<'_, Option<UserTenantMembership>>;
+
     fn save_membership(&self, row: UserTenantMembership) -> CatalogFuture<'_, ()>;
 
+    /// Remove the tenant-domain membership of `user_id` in `tenant_id`.
     fn delete_membership(&self, user_id: String, tenant_id: String) -> CatalogFuture<'_, ()>;
+
+    /// Remove the deployment-domain membership of `user_id`.
+    fn delete_platform_membership(&self, user_id: String) -> CatalogFuture<'_, ()>;
 
     /// Active memberships whose tenant is also active (caller filters tenants).
     fn list_active_memberships_for_user(
@@ -103,9 +189,18 @@ pub trait MembershipStore: Send + Sync {
         tenant_id: String,
     ) -> CatalogFuture<'_, Vec<UserTenantMembership>>;
 
+    /// Deployment-domain memberships (platform users).
+    fn list_platform_memberships(&self) -> CatalogFuture<'_, Vec<UserTenantMembership>>;
+
     /// Deployment-wide membership scan (platform maintenance: authorization
     /// propagation, dashboards, audits). Not an operator listing path.
     fn list_all_memberships(&self) -> CatalogFuture<'_, Vec<UserTenantMembership>>;
+}
+
+/// Sort tenant ids (`Option`) so deployment rows (`None`) come first, then a
+/// deterministic tenant order.
+fn sort_by_tenant(rows: &mut [UserTenantMembership]) {
+    rows.sort_by(|a, b| a.tenant_id.cmp(&b.tenant_id));
 }
 
 impl MembershipStore for super::MemoryCatalog {
@@ -121,7 +216,7 @@ impl MembershipStore for super::MemoryCatalog {
                 .filter(|m| m.user_id == user_id)
                 .cloned()
                 .collect();
-            out.sort_by(|a, b| a.tenant_id.cmp(&b.tenant_id));
+            sort_by_tenant(&mut out);
             Ok(out)
         })
     }
@@ -133,16 +228,32 @@ impl MembershipStore for super::MemoryCatalog {
     ) -> CatalogFuture<'_, Option<UserTenantMembership>> {
         Box::pin(async move {
             let guard = self.inner.lock().expect("poison");
-            Ok(guard.memberships.get(&(user_id, tenant_id)).cloned())
+            Ok(guard
+                .memberships
+                .get(&(user_id, RoleScope::Tenant, tenant_id))
+                .cloned())
+        })
+    }
+
+    fn get_platform_membership(
+        &self,
+        user_id: String,
+    ) -> CatalogFuture<'_, Option<UserTenantMembership>> {
+        Box::pin(async move {
+            let guard = self.inner.lock().expect("poison");
+            Ok(guard
+                .memberships
+                .get(&(user_id, RoleScope::Deployment, String::new()))
+                .cloned())
         })
     }
 
     fn save_membership(&self, row: UserTenantMembership) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            validate_membership_domain(&row)?;
+            let key = membership_key(&row);
             let mut guard = self.inner.lock().expect("poison");
-            guard
-                .memberships
-                .insert((row.user_id.clone(), row.tenant_id.clone()), row);
+            guard.memberships.insert(key, row);
             Ok(())
         })
     }
@@ -150,7 +261,19 @@ impl MembershipStore for super::MemoryCatalog {
     fn delete_membership(&self, user_id: String, tenant_id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            guard.memberships.remove(&(user_id, tenant_id));
+            guard
+                .memberships
+                .remove(&(user_id, RoleScope::Tenant, tenant_id));
+            Ok(())
+        })
+    }
+
+    fn delete_platform_membership(&self, user_id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            guard
+                .memberships
+                .remove(&(user_id, RoleScope::Deployment, String::new()));
             Ok(())
         })
     }
@@ -164,7 +287,24 @@ impl MembershipStore for super::MemoryCatalog {
             let mut out: Vec<_> = guard
                 .memberships
                 .values()
-                .filter(|m| m.tenant_id == tenant_id)
+                .filter(|m| {
+                    m.scope == RoleScope::Tenant
+                        && m.tenant_id.as_deref() == Some(tenant_id.as_str())
+                })
+                .cloned()
+                .collect();
+            out.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+            Ok(out)
+        })
+    }
+
+    fn list_platform_memberships(&self) -> CatalogFuture<'_, Vec<UserTenantMembership>> {
+        Box::pin(async move {
+            let guard = self.inner.lock().expect("poison");
+            let mut out: Vec<_> = guard
+                .memberships
+                .values()
+                .filter(|m| m.scope == RoleScope::Deployment)
                 .cloned()
                 .collect();
             out.sort_by(|a, b| a.user_id.cmp(&b.user_id));
@@ -179,15 +319,13 @@ impl MembershipStore for super::MemoryCatalog {
             out.sort_by(|a, b| {
                 a.user_id
                     .cmp(&b.user_id)
+                    .then_with(|| a.scope.as_str().cmp(b.scope.as_str()))
                     .then_with(|| a.tenant_id.cmp(&b.tenant_id))
             });
             Ok(out)
         })
     }
 }
-
-/// Test helper: empty shared membership map (also used by `MemoryCatalog::Inner`).
-pub type MembershipMap = HashMap<(String, String), UserTenantMembership>;
 
 /// Standalone memory store when a catalog is not needed.
 #[derive(Clone, Default)]
@@ -213,7 +351,7 @@ impl MembershipStore for MemoryMembershipStore {
                 .filter(|m| m.user_id == user_id)
                 .cloned()
                 .collect();
-            out.sort_by(|a, b| a.tenant_id.cmp(&b.tenant_id));
+            sort_by_tenant(&mut out);
             Ok(out)
         })
     }
@@ -225,14 +363,28 @@ impl MembershipStore for MemoryMembershipStore {
     ) -> CatalogFuture<'_, Option<UserTenantMembership>> {
         Box::pin(async move {
             let guard = self.inner.lock().expect("poison");
-            Ok(guard.get(&(user_id, tenant_id)).cloned())
+            Ok(guard.get(&(user_id, RoleScope::Tenant, tenant_id)).cloned())
+        })
+    }
+
+    fn get_platform_membership(
+        &self,
+        user_id: String,
+    ) -> CatalogFuture<'_, Option<UserTenantMembership>> {
+        Box::pin(async move {
+            let guard = self.inner.lock().expect("poison");
+            Ok(guard
+                .get(&(user_id, RoleScope::Deployment, String::new()))
+                .cloned())
         })
     }
 
     fn save_membership(&self, row: UserTenantMembership) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            validate_membership_domain(&row)?;
+            let key = membership_key(&row);
             let mut guard = self.inner.lock().expect("poison");
-            guard.insert((row.user_id.clone(), row.tenant_id.clone()), row);
+            guard.insert(key, row);
             Ok(())
         })
     }
@@ -240,7 +392,15 @@ impl MembershipStore for MemoryMembershipStore {
     fn delete_membership(&self, user_id: String, tenant_id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            guard.remove(&(user_id, tenant_id));
+            guard.remove(&(user_id, RoleScope::Tenant, tenant_id));
+            Ok(())
+        })
+    }
+
+    fn delete_platform_membership(&self, user_id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            guard.remove(&(user_id, RoleScope::Deployment, String::new()));
             Ok(())
         })
     }
@@ -253,7 +413,23 @@ impl MembershipStore for MemoryMembershipStore {
             let guard = self.inner.lock().expect("poison");
             let mut out: Vec<_> = guard
                 .values()
-                .filter(|m| m.tenant_id == tenant_id)
+                .filter(|m| {
+                    m.scope == RoleScope::Tenant
+                        && m.tenant_id.as_deref() == Some(tenant_id.as_str())
+                })
+                .cloned()
+                .collect();
+            out.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+            Ok(out)
+        })
+    }
+
+    fn list_platform_memberships(&self) -> CatalogFuture<'_, Vec<UserTenantMembership>> {
+        Box::pin(async move {
+            let guard = self.inner.lock().expect("poison");
+            let mut out: Vec<_> = guard
+                .values()
+                .filter(|m| m.scope == RoleScope::Deployment)
                 .cloned()
                 .collect();
             out.sort_by(|a, b| a.user_id.cmp(&b.user_id));
@@ -268,6 +444,7 @@ impl MembershipStore for MemoryMembershipStore {
             out.sort_by(|a, b| {
                 a.user_id
                     .cmp(&b.user_id)
+                    .then_with(|| a.scope.as_str().cmp(b.scope.as_str()))
                     .then_with(|| a.tenant_id.cmp(&b.tenant_id))
             });
             Ok(out)

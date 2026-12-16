@@ -169,6 +169,11 @@ impl MemoryAuditLog {
         Arc::new(Self::new())
     }
 
+    /// Snapshot of appended entries (memory backend; tests / local tooling).
+    pub fn entries(&self) -> Vec<AuditEntry> {
+        self.entries.lock().expect("poison").clone()
+    }
+
     pub fn fail_next_append_in(&self) {
         *self.fail_next_append_in.lock().expect("poison") = true;
     }

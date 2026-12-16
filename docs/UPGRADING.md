@@ -14,6 +14,7 @@ run the matching migration and verification before the next one.
 
 ## Contents
 
+- [product session scope and identity domains](#product-session-scope-and-identity-domains)
 - [product catalog menu (MenusSeeder v14)](#product-catalog-menu-menusseeder-v14)
 - [Tenant products and shell projection](#tenant-products-and-shell-projection)
 - [versioned migrations (ADR-033)](#versioned-migrations-adr-033)
@@ -37,6 +38,45 @@ run the matching migration and verification before the next one.
 - [Frontend: Ant Design 6](#frontend-ant-design-6)
 - [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
 - [Verification](#verification)
+
+## 2026-12-16: product session scope and identity domains
+
+Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product-scope-and-domains-design.md)); applications remain composition units.
+
+- Migrations: host `0002_user_super_admin`, `0003_session_product`; system
+  `0007_rbac_domains` (role/member `scope`, membership PK → domain unique),
+  `0008_product_surface` (`icon/sort/home_path/menu_mode` + `forge_product_menu_scope`).
+- Existing sessions carry no `product_id`: **re-login** after upgrading; the
+  product picker appears when more than one product is available.
+- `is_platform_admin` is renamed to `is_super_admin`; a user with **no tenant
+  membership** is a platform-domain principal (Global). Tenant switching is
+  tenant-domain-only and clears the product binding.
+- Products may include the platform application; a new `tenant.admin` product
+  (users/roles/departments/settings) is assigned to newly created tenants.
+  Platform-only menus cannot be granted to tenant roles (`platform_only_menu`).
+- `ProductSeeder` v2 inserts newly shipped products (`platform.console`,
+  `tenant.admin`) into existing databases and backfills an empty
+  `home_path`/`icon`; titles, apps and menu scope remain operator-owned.
+  Existing products keep their app composition: to sell the mall+CMS suite,
+  edit `commerce.suite.apps` in the product catalog after upgrading.
+- Multi-tenant deployments: grant the product applications to existing users
+  (otherwise login reports `no_app_granted`). Minimal backfill for tenant builtin
+  admins — review before running:
+
+```sql
+INSERT INTO forge_user_apps (user_id, app_key, scope, tenant_id, created_at_unix_ms)
+SELECT m.user_id, a.app_key, 'tenant', m.tenant_id, 0
+FROM forge_user_tenants m
+JOIN forge_roles r ON r.id = ANY(
+  SELECT jsonb_array_elements_text(m.role_ids)::text
+) AND r.tenant_id = m.tenant_id AND r.builtin
+JOIN forge_tenant_products tp ON tp.tenant_id = m.tenant_id
+JOIN forge_product_apps a ON a.product_id = tp.product_id
+ON CONFLICT DO NOTHING;
+```
+
+- `FORGE_RUN_SEEDS=false`: run seeds once (or insert the two products and the
+  `system.products` menu manually) and apply the backfill above.
 
 ## 2026-12-16: product catalog menu (MenusSeeder v14)
 

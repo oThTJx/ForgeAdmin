@@ -74,7 +74,7 @@ async fn required_accepts_valid_bearer() {
             locale: String::new(),
             deleted: false,
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     let session = svc.login("alice", "pw").await.unwrap();
@@ -118,7 +118,7 @@ async fn login_user(
             locale: String::new(),
             deleted: false,
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     svc.login("tenant-admin", "pw").await.unwrap().session_id

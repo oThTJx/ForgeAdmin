@@ -3,6 +3,21 @@
 Status: Accepted (2026-12-16)
 Date: 2026-12-14
 
+**Amended 2026-12-16:** identity domains and RBAC scoping are explicit
+([product scope design](../superpowers/specs/2026-12-16-product-scope-and-domains-design.md)):
+
+- **Identity domain** = `tenant` (holds tenant memberships) or `platform`
+  (holds none). The platform domain never enters a tenant; tenant is a list
+  filter (`tenant_id`) on platform pages, audited on read.
+- Runtime tenant switching exists only for tenant-domain users with several
+  memberships; it clears the product binding. The platform domain cannot switch.
+- `is_platform_admin` is replaced by `is_super_admin` (the only root wildcard).
+  Platform-domain RBAC (roles, memberships, permission materialization) is one
+  implementation with `scope = deployment | tenant`; deployment roles are never
+  `builtin`.
+- Tenant self-service still uses the same RBAC: tenant roles carry the
+  tenant-admin menus, and platform-only menus are rejected at save time.
+
 ## Context
 
 Tenancy exists in Forge but is opt-in and uneven:

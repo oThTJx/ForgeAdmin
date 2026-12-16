@@ -7,6 +7,7 @@ use super::common::{protected, public_op};
 
 /// System plugin public + protected routes.
 pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    let builder = super::session_products::document_product_session_routes(builder);
     builder
         .operation(
             Method::GET,

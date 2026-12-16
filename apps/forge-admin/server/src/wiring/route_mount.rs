@@ -204,24 +204,35 @@ async fn app_scope_layer(
         return app_selection_required();
     };
     let user = forge_auth::CurrentUser::from_auth_session(&session);
-    if user.user.is_platform_admin {
-        return next.run(request).await;
-    }
-    let Some(bound) = user.app_key.as_deref() else {
-        return app_selection_required();
-    };
     let tenant = match &user.tenant {
         forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
         forge_auth::TenantBinding::Global => None,
     };
-    let allowed = match resolver.resolve(tenant, bound).await {
-        Ok(resolved) => resolved
-            .view
-            .map(|view| view.allowed_route_prefixes)
-            .unwrap_or_default(),
-        Err(error) => {
-            tracing::error!(error = %error, app_key = %bound, "shell resolve failed");
-            Vec::new()
+    // A product scope is the union of its applications' shell prefixes; the
+    // legacy single-application binding remains the fallback for deployments
+    // without a product catalog.
+    let allowed = if let Some(product_id) = user.product_id.as_deref() {
+        match resolver.resolve_product_scope(tenant, product_id).await {
+            Ok(Some(prefixes)) => prefixes,
+            Ok(None) => return app_scope_denied(),
+            Err(error) => {
+                tracing::error!(error = %error, product_id, "product scope resolve failed");
+                Vec::new()
+            }
+        }
+    } else {
+        let Some(bound) = user.app_key.as_deref() else {
+            return app_selection_required();
+        };
+        match resolver.resolve(tenant, bound).await {
+            Ok(resolved) => resolved
+                .view
+                .map(|view| view.allowed_route_prefixes)
+                .unwrap_or_default(),
+            Err(error) => {
+                tracing::error!(error = %error, app_key = %bound, "shell resolve failed");
+                Vec::new()
+            }
         }
     };
     match forge_auth::evaluate_app_scope(&user, &path, &allowed) {
@@ -425,13 +436,13 @@ mod scope_layer_tests {
     use forge_auth::{AuthSession, SessionRecord, TenantBinding, UserAccount, UserStatus};
     use forge_kernel::core::{AttrMap, Identity};
     use forge_module_system::{
-        AppShellIndex, AppShellView, CatalogStore, MemoryCatalog, ProductCatalog, ProductRegistry,
-        SharedShellResolver,
-        ShellResolver, TenantScope,
+        AppShellIndex, AppShellView, CatalogStore, MemoryCatalog, Product,
+        ProductCatalog, ProductRegistry, SharedShellResolver, ShellResolver, TenantScope,
     };
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use tower::ServiceExt;
 
-    fn account(is_platform_admin: bool) -> UserAccount {
+    fn account(is_super_admin: bool) -> UserAccount {
         UserAccount {
             id: "u1".into(),
             username: "u1".into(),
@@ -443,11 +454,11 @@ mod scope_layer_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin,
+            is_super_admin,
         }
     }
 
-    fn auth_session(app_key: Option<&str>, is_platform_admin: bool) -> AuthSession {
+    fn auth_session(app_key: Option<&str>, is_super_admin: bool) -> AuthSession {
         AuthSession {
             session: SessionRecord {
                 session_id: "s1".into(),
@@ -459,8 +470,9 @@ mod scope_layer_tests {
                 expires_at_unix: None,
                 tenant: TenantBinding::tenant("default"),
                 app_key: app_key.map(str::to_string),
+            product_id: None,
             },
-            user: account(is_platform_admin),
+            user: account(is_super_admin),
             identity: Identity::default(),
         }
     }
@@ -574,13 +586,100 @@ mod scope_layer_tests {
     }
 
     #[tokio::test]
-    async fn platform_admin_waives_allowlist() {
+    async fn platform_admin_without_scope_binding_is_denied() {
         let response = call(
             empty_resolver(),
             "/admin/users",
             Some(auth_session(None, true)),
         )
         .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "app_selection_required");
+    }
+
+    fn view(app_key: &str, prefix: &str) -> AppShellView {
+        AppShellView {
+            app_key: app_key.into(),
+            packs: vec![],
+            projected_menu_ids: vec![],
+            own_route_prefixes: vec![],
+            hosted_route_prefixes: vec![],
+            allowed_route_prefixes: vec![prefix.into()],
+        }
+    }
+
+    fn surface(home: &str, sort: i32) -> forge_admin_runtime::ApplicationSurface {
+        forge_admin_runtime::ApplicationSurface {
+            title: home.into(),
+            title_i18n: Default::default(),
+            icon: None,
+            sort,
+            home_path: home.into(),
+            includes: Default::default(),
+        }
+    }
+
+    fn resolver_with_product() -> SharedShellResolver {
+        let index = AppShellIndex::from_views(vec![
+            view("forge.app.mall", "/admin/mall"),
+            view("forge.app.cms", "/admin/cms"),
+        ]);
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
+        ];
+        let surfaces = vec![
+            ("forge.module.mall".into(), surface("/biz/mall", 10)),
+            ("forge.module.cms".into(), surface("/content/cms", 20)),
+        ];
+        let apps = forge_module_system::app_catalog::AppCatalog::build(&descriptors, &surfaces)
+            .expect("apps");
+        let products = ProductCatalog::build(
+            vec![Product {
+                id: "commerce.suite".into(),
+                title: "Commerce".into(),
+                apps: vec!["forge.app.mall".into(), "forge.app.cms".into()],
+                home_path: "/biz/mall".into(),
+                ..Default::default()
+            }],
+            &apps,
+        )
+        .expect("products");
+        Arc::new(ShellResolver::new(
+            Arc::new(index),
+            Arc::new(ProductRegistry::from_catalog(products)),
+            Arc::new(MemoryCatalog::default()),
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ))
+    }
+
+    fn auth_session_product(product_id: &str) -> AuthSession {
+        let mut session = auth_session(None, false);
+        session.session.product_id = Some(product_id.into());
+        session
+    }
+
+    #[tokio::test]
+    async fn product_scope_allows_every_application_in_the_product() {
+        let response = call(
+            resolver_with_product(),
+            "/admin/cms",
+            Some(auth_session_product("commerce.suite")),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn product_scope_denies_routes_outside_the_product() {
+        let response = call(
+            resolver_with_product(),
+            "/admin/crm",
+            Some(auth_session_product("commerce.suite")),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "app_scope_denied");
     }
 }

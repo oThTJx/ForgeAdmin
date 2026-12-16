@@ -35,7 +35,7 @@ fn tenant_scope_for(
     requested: Option<&str>,
 ) -> Result<forge_contracts::capability::TenantScope, WebError> {
     use forge_contracts::capability::TenantScope;
-    if crate::tenant::is_platform_admin_actor(user) {
+    if crate::tenant::is_super_admin_actor(user) {
         return TenantScope::from_raw(requested).map_err(WebError::BadRequest);
     }
     match &user.tenant {
@@ -201,7 +201,7 @@ mod tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         }
     }
 
@@ -219,6 +219,7 @@ mod tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 

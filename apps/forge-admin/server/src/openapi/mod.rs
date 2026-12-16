@@ -2,6 +2,7 @@
 
 mod admin_crud;
 mod auth;
+mod session_products;
 mod common;
 mod ops;
 mod system_admin;

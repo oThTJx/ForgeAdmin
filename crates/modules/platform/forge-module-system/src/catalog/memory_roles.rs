@@ -1,5 +1,12 @@
 use super::*;
 
+/// Tenant predicate shared by every tenant-scoped role read: the row must live
+/// in the tenant domain **and** be owned by that tenant, so a deployment role is
+/// never visible through a tenant path.
+fn in_tenant(role: &RoleRecord, tenant_id: &str) -> bool {
+    role.scope == RoleScope::Tenant && role.tenant_id.as_deref() == Some(tenant_id)
+}
+
 impl RoleStore for MemoryCatalog {
     fn list_roles(&self, tenant_id: String) -> CatalogFuture<'_, Vec<RoleRecord>> {
         Box::pin(async move {
@@ -7,10 +14,23 @@ impl RoleStore for MemoryCatalog {
             let mut v: Vec<_> = g
                 .roles
                 .values()
-                .filter(|r| r.tenant_id == tenant_id)
+                .filter(|r| in_tenant(r, &tenant_id))
                 .cloned()
                 .collect();
             v.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(v)
+        })
+    }
+    fn list_platform_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut v: Vec<_> = g
+                .roles
+                .values()
+                .filter(|r| r.scope == RoleScope::Deployment)
+                .cloned()
+                .collect();
+            v.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
             Ok(v)
         })
     }
@@ -30,13 +50,15 @@ impl RoleStore for MemoryCatalog {
                 .expect("poison")
                 .roles
                 .get(&id)
-                // A role of another tenant is simply not addressable.
-                .filter(|role| role.tenant_id == tenant_id)
+                // A role of another tenant (or of the platform domain) is simply
+                // not addressable.
+                .filter(|role| in_tenant(role, &tenant_id))
                 .cloned())
         })
     }
     fn save_role(&self, role: RoleRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            validate_role_domain(&role)?;
             self.inner
                 .lock()
                 .expect("poison")
@@ -45,12 +67,20 @@ impl RoleStore for MemoryCatalog {
             Ok(())
         })
     }
+    fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            guard.roles.retain(|_key, role| !(role.id == id && role.tenant_id.is_none()));
+            Ok(())
+        })
+    }
+
     fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
             if g.roles
                 .get(&id)
-                .is_some_and(|role| role.tenant_id == tenant_id)
+                .is_some_and(|role| in_tenant(role, &tenant_id))
             {
                 g.roles.remove(&id);
             }
@@ -89,7 +119,7 @@ impl RoleStore for MemoryCatalog {
             let roles: Vec<RoleRecord> = role_ids
                 .iter()
                 .filter_map(|id| g.roles.get(id).cloned())
-                .filter(|role| role.tenant_id == tenant_id)
+                .filter(|role| in_tenant(role, &tenant_id))
                 .collect();
             let menus: Vec<MenuRecord> = g.menus.values().cloned().collect();
             Ok(crate::role_model::permissions_from_roles(&roles, &menus))
@@ -101,7 +131,7 @@ impl RoleStore for MemoryCatalog {
             let mut ids: Vec<String> = g
                 .roles
                 .values()
-                .filter(|r| r.tenant_id == tenant_id)
+                .filter(|r| in_tenant(r, &tenant_id))
                 .filter(|r| r.menu_ids.iter().any(|m| m == &menu_id))
                 .map(|r| r.id.clone())
                 .collect();

@@ -76,7 +76,7 @@ async fn boot(
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: platform,
+            is_super_admin: platform,
         })
         .await
         .unwrap();
@@ -222,7 +222,7 @@ async fn uninitialized_slot_returns_503() {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: true,
+            is_super_admin: true,
         })
         .await
         .unwrap();

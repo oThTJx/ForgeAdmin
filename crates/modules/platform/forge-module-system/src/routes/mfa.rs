@@ -229,16 +229,38 @@ pub(super) async fn mfa_challenge(
         &tenant,
     )
     .await?;
+    let product_id = super::apps::resolve_login_product_binding(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        product_catalog.as_ref(),
+        tenant_scope.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?
+    .product_id;
+    let tenant_permissions = match (&tenant, user.is_super_admin) {
+        (_, true) => user.permissions.clone(),
+        (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
+            .get_membership(user.id.clone(), tenant_id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .filter(|membership| membership.status == crate::catalog::MembershipStatus::Active)
+            .map(|membership| membership.permissions)
+            .unwrap_or_else(|| user.permissions.clone()),
+        _ => user.permissions.clone(),
+    };
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
-        permissions: user.permissions.clone(),
+        permissions: tenant_permissions.clone(),
         perm_version: user.perm_version,
         entry_id: Some("admin".into()),
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
+        product_id,
     };
     sessions
         .create(session.clone())
@@ -592,16 +614,38 @@ pub(super) async fn webauthn_assert_finish(
         &tenant,
     )
     .await?;
+    let product_id = super::apps::resolve_login_product_binding(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        product_catalog.as_ref(),
+        tenant_scope.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?
+    .product_id;
+    let tenant_permissions = match (&tenant, user.is_super_admin) {
+        (_, true) => user.permissions.clone(),
+        (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
+            .get_membership(user.id.clone(), tenant_id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .filter(|membership| membership.status == crate::catalog::MembershipStatus::Active)
+            .map(|membership| membership.permissions)
+            .unwrap_or_else(|| user.permissions.clone()),
+        _ => user.permissions.clone(),
+    };
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
-        permissions: user.permissions.clone(),
+        permissions: tenant_permissions.clone(),
         perm_version: user.perm_version,
         entry_id: Some("admin".into()),
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
+        product_id,
     };
     sessions
         .create(session.clone())
@@ -668,7 +712,7 @@ mod webauthn_assert_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             session_id: "s1".into(),
             identity: Identity {
@@ -680,6 +724,7 @@ mod webauthn_assert_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         };
         let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),
@@ -714,7 +759,7 @@ mod webauthn_assert_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .expect("user");

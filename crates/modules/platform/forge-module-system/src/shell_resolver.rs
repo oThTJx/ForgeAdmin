@@ -62,6 +62,26 @@ impl ShellResolver {
             .retain(|(tenant, _), _| tenant != tenant_id);
     }
 
+    /// Route prefixes of every application in `product_id` (session scope).
+    /// `None` means the product is not in the catalog (fail closed upstream).
+    pub async fn resolve_product_scope(
+        &self,
+        tenant: Option<&str>,
+        product_id: &str,
+    ) -> Result<Option<Vec<String>>, String> {
+        let Some(product) = self.products.snapshot().get(product_id).cloned() else {
+            return Ok(None);
+        };
+        let mut prefixes = std::collections::BTreeSet::new();
+        for app_key in &product.apps {
+            let resolved = self.resolve(tenant, app_key).await?;
+            if let Some(view) = resolved.view {
+                prefixes.extend(view.allowed_route_prefixes);
+            }
+        }
+        Ok(Some(prefixes.into_iter().collect()))
+    }
+
     /// Effective shell for `app_key` under the tenant's product assignments.
     ///
     /// Returns `None` when the application has no shell in the boot index.
@@ -209,6 +229,7 @@ mod tests {
                     apps: vec!["forge.app.mall".into()],
                     includes: vec![],
                     features: Vec::new(),
+                    ..Default::default()
                 },
                 Product {
                     id: "commerce-lite".into(),
@@ -220,6 +241,7 @@ mod tests {
                         disabled: vec!["content.editorial".into()],
                     }],
                     features: Vec::new(),
+                    ..Default::default()
                 },
             ],
             &apps,

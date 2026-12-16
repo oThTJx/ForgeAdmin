@@ -86,8 +86,8 @@ pub(crate) async fn create_user(
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.create")?;
-    let platform = input.is_platform_admin.unwrap_or(false);
-    if platform && !crate::tenant::is_platform_admin_actor(&user) {
+    let platform = input.is_super_admin.unwrap_or(false);
+    if platform && !crate::tenant::is_super_admin_actor(&user) {
         return Err(WebError::Forbidden("platform_admin_required".into()));
     }
     let requested_tenant = requested_tenant_id(&input);
@@ -198,7 +198,7 @@ pub(crate) async fn create_user(
             .allowed_entries
             .unwrap_or_else(|| vec!["admin".into()]),
         locale,
-        is_platform_admin: platform,
+        is_super_admin: platform,
     };
     users.save(account.clone()).await.map_err(WebError::from)?;
     let membership = match &tenant {
@@ -206,7 +206,8 @@ pub(crate) async fn create_user(
             write_user_membership(
                 catalog.as_ref(),
                 &id,
-                tenant,
+                RoleScope::Tenant,
+                Some(tenant.as_str()),
                 role_ids,
                 dept_id,
                 permissions,
@@ -267,7 +268,7 @@ pub(crate) async fn update_user(
             existing_memberships
                 .iter()
                 .find(|m| m.status == MembershipStatus::Active)
-                .map(|m| m.tenant_id.clone())
+                .and_then(|m| m.tenant_id.clone())
         });
     let before_membership = match home_tenant.as_deref() {
         Some(tenant) => catalog
@@ -307,8 +308,8 @@ pub(crate) async fn update_user(
     let changing_status = input.status.is_some();
     let requested_tenant = requested_tenant_id(&input);
     account.username = input.username;
-    let set_platform = input.is_platform_admin;
-    if set_platform == Some(true) && !crate::tenant::is_platform_admin_actor(&user) {
+    let set_platform = input.is_super_admin;
+    if set_platform == Some(true) && !crate::tenant::is_super_admin_actor(&user) {
         return Err(WebError::Forbidden("platform_admin_required".into()));
     }
     if set_platform == Some(true) && requested_tenant.is_some() {
@@ -515,13 +516,13 @@ pub(crate) async fn update_user(
         account.attrs = attrs;
     }
     if let Some(flag) = set_platform {
-        if flag != account.is_platform_admin {
-            account.is_platform_admin = flag;
+        if flag != account.is_super_admin {
+            account.is_super_admin = flag;
             account.perm_version = account.perm_version.saturating_add(1);
             revoke_sessions = true;
         }
     }
-    if account.is_platform_admin && target_tenant.is_some() {
+    if account.is_super_admin && target_tenant.is_some() {
         return Err(WebError::BadRequest(
             "platform_admin_membership_exclusive".into(),
         ));
@@ -534,7 +535,7 @@ pub(crate) async fn update_user(
     // Dept may change independently of attrs; keep both denormalized keys fresh.
     sync_dept_scope(&mut account.attrs, &*catalog, dept_id.as_deref()).await?;
     users.save(account.clone()).await.map_err(WebError::from)?;
-    let membership = if account.is_platform_admin {
+    let membership = if account.is_super_admin {
         clear_user_memberships(catalog.as_ref(), &id).await?;
         None
     } else if let Some(tenant) = &target_tenant {
@@ -545,7 +546,8 @@ pub(crate) async fn update_user(
             write_user_membership(
                 catalog.as_ref(),
                 &id,
-                tenant,
+                RoleScope::Tenant,
+                Some(tenant.as_str()),
                 role_ids,
                 dept_id,
                 account.permissions.clone(),

@@ -8,11 +8,13 @@
 //! run writes nothing.
 mod admin;
 mod menus;
+mod products;
 mod registry;
 mod samples;
 
 pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
 pub use menus::MenusSeeder;
+pub use products::ProductSeeder;
 pub use registry::{product_seed_registry, ProductSeedInput};
 pub use samples::{CrmSampleSeeder, TenantHostSampleSeeder};
 
@@ -23,7 +25,7 @@ use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
 use forge_module_system::tenant_provision::{ensure_tenant_role_clones, provision_new_tenant};
 use forge_module_system::{
-    CatalogStore, DataScope, DeptRecord, MembershipStatus, TenantRecord, TenantStatus,
+    CatalogStore, DataScope, DeptRecord, MembershipStatus, RoleScope, TenantRecord, TenantStatus,
     UserTenantMembership, SCOPE_ATTR,
 };
 
@@ -188,7 +190,7 @@ async fn ensure_admin_user(
                     attrs,
                     allowed_entries: vec!["admin".into()],
                     locale: "zh-CN".into(),
-                    is_platform_admin: true,
+                    is_super_admin: true,
                 })
                 .await
                 .map_err(|e| e.to_string())?;
@@ -207,8 +209,8 @@ async fn ensure_admin_user(
             changed |= fill_attr(&mut attrs, "tenant", DEFAULT_TENANT);
             changed |= fill_attr(&mut attrs, DEPT_ATTR, ROOT_DEPT_ID);
             changed |= fill_attr(&mut attrs, DEPT_SCOPE_ATTR, ROOT_DEPT_ID);
-            if !account.is_platform_admin {
-                account.is_platform_admin = true;
+            if !account.is_super_admin {
+                account.is_super_admin = true;
                 changed = true;
             }
             account.attrs = attrs;
@@ -221,9 +223,18 @@ async fn ensure_admin_user(
                 .list_memberships_for_user(ADMIN_USER_ID.into())
                 .await?
             {
-                catalog
-                    .delete_membership(membership.user_id, membership.tenant_id)
-                    .await?;
+                match membership.tenant_id {
+                    Some(tenant) => {
+                        catalog
+                            .delete_membership(membership.user_id, tenant)
+                            .await?
+                    }
+                    None => {
+                        catalog
+                            .delete_platform_membership(membership.user_id)
+                            .await?
+                    }
+                }
             }
         }
     }
@@ -298,7 +309,7 @@ pub async fn seed_tenant_sample_user(
     let tenant_admin_roles: Vec<String> = provisioned
         .roles
         .iter()
-        .filter(|role| role.tenant_id == TENANT_B && role.builtin)
+        .filter(|role| role.tenant_id.as_deref() == Some(TENANT_B) && role.builtin)
         .map(|role| role.id.clone())
         .collect();
     match users
@@ -326,7 +337,7 @@ pub async fn seed_tenant_sample_user(
                     allowed_entries: vec!["admin".into()],
                     locale: "zh-CN".into(),
 
-                    is_platform_admin: false,
+                    is_super_admin: false,
                 })
                 .await
                 .map_err(|e| e.to_string())?;
@@ -359,7 +370,8 @@ pub async fn seed_tenant_sample_user(
         Some(row) => row,
         None => UserTenantMembership {
             user_id: TENANT_B_USER_ID.into(),
-            tenant_id: TENANT_B.into(),
+            scope: RoleScope::Tenant,
+            tenant_id: Some(TENANT_B.into()),
             role_ids: Vec::new(),
             dept_id: None,
             permissions: Vec::new(),
@@ -430,10 +442,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("seeder {id} is not registered"))
         };
         let menus = position("forge.module.system.menus");
+        let products = position("forge.host.products");
         let admin = position("forge.host.admin");
-        assert!(menus < admin, "menus ({menus}) < admin ({admin})");
+        assert!(menus < products, "menus ({menus}) < products ({products})");
+        assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 14);
         assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
+        assert_eq!(ordered[products].version(), 2);
+        assert_eq!(ordered[products].checksum(), "v2-product-surface-backfill");
         assert_eq!(ordered[admin].version(), 2);
     }
 
@@ -466,7 +482,7 @@ mod tests {
             admin_role.source_template_id.as_deref(),
             Some(TEMPLATE_ADMIN_ID)
         );
-        assert_eq!(admin_role.tenant_id, DEFAULT_TENANT);
+        assert_eq!(admin_role.tenant_id.as_deref(), Some(DEFAULT_TENANT));
         assert_eq!(admin_role.data_scope, DataScope::All);
         assert!(admin_role.created_at > 0 && admin_role.updated_at > 0);
         assert!(roles
@@ -481,10 +497,7 @@ mod tests {
         assert_eq!(root.tenant_id.as_deref(), Some(DEFAULT_TENANT));
 
         let admin = users.find_by_id(ADMIN_USER_ID).await.unwrap().unwrap();
-        assert!(
-            admin.is_platform_admin,
-            "seed operator authority is the flag"
-        );
+        assert!(admin.is_super_admin, "seed operator authority is the flag");
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
         assert_eq!(admin.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(admin.attrs.get(DEPT_ATTR), Some(ROOT_DEPT_ID));
@@ -526,7 +539,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 id: ADMIN_ROLE_ID.into(),
-                tenant_id: DEFAULT_TENANT.into(),
+                tenant_id: Some(DEFAULT_TENANT.into()),
                 name: "Administrator".into(),
                 menu_ids: vec!["orders".into()],
                 remark: Some("operator note".into()),
@@ -561,7 +574,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -590,7 +603,7 @@ mod tests {
         assert_eq!(admin.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
         assert_eq!(admin.attrs.get("note"), Some("hand edited"));
-        assert!(admin.is_platform_admin);
+        assert!(admin.is_super_admin);
         // The repair never touches the credential or its version.
         assert_eq!(admin.perm_version, 7);
         assert_eq!(admin.password, PASSWORD);
@@ -667,7 +680,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -719,7 +732,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -842,7 +855,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -892,7 +905,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 id: "ops".into(),
-                tenant_id: DEFAULT_TENANT.into(),
+                tenant_id: Some(DEFAULT_TENANT.into()),
                 name: "Ops".into(),
                 menu_ids: vec!["orders".into()],
                 ..RoleRecord::default()
@@ -912,7 +925,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();

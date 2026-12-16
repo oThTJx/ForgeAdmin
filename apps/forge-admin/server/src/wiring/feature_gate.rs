@@ -157,6 +157,7 @@ mod tests {
                         apps: vec!["forge.app.mall".into()],
                         includes: Vec::new(),
                         features: vec!["forge.module.distribution".into()],
+                        ..Default::default()
                     },
                     Product {
                         id: "content".into(),
@@ -165,6 +166,7 @@ mod tests {
                         apps: vec!["forge.app.mall".into()],
                         includes: Vec::new(),
                         features: Vec::new(),
+                        ..Default::default()
                     },
                 ],
             )

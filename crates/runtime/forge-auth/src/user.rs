@@ -28,7 +28,7 @@ pub struct UserAccount {
     /// UI locale (`zh-CN` | `en-US`).
     pub locale: String,
     /// Deployment-wide platform operator (ADR-031). Not inferred from `*`.
-    pub is_platform_admin: bool,
+    pub is_super_admin: bool,
 }
 
 impl UserAccount {

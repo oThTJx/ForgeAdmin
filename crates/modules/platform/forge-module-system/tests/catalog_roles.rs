@@ -28,7 +28,7 @@ async fn permissions_derive_from_menu_nodes() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into(), "orders.create".into()],
@@ -54,7 +54,7 @@ async fn disabled_role_contributes_nothing() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -79,7 +79,7 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "admin".into(),
             name: "Administrator".into(),
             builtin: true,
@@ -89,7 +89,7 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -116,7 +116,7 @@ async fn remove_dept_from_roles_updates_custom_scopes() {
     let catalog = MemoryCatalog::new();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             data_scope: DataScope::Custom,

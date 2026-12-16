@@ -290,6 +290,18 @@ pub fn filter_menus_by_app(
     app_key: &str,
     catalog: &AppCatalog,
 ) -> Vec<MenuRecord> {
+    let mut keys = BTreeSet::new();
+    keys.insert(app_key.to_string());
+    filter_menus_by_apps(menus, &keys, catalog)
+}
+
+/// Keep menus whose resolved application is in `app_keys` (a product's app set
+/// intersected with the session's grants).
+pub fn filter_menus_by_apps(
+    menus: Vec<MenuRecord>,
+    app_keys: &BTreeSet<String>,
+    catalog: &AppCatalog,
+) -> Vec<MenuRecord> {
     let by_id: HashMap<String, MenuRecord> = menus
         .iter()
         .map(|menu| (menu.id.clone(), menu.clone()))
@@ -304,8 +316,7 @@ pub fn filter_menus_by_app(
                 &by_id,
                 catalog,
             )
-            .as_deref()
-                == Some(app_key)
+            .is_some_and(|key| app_keys.contains(&key))
         })
         .collect()
 }

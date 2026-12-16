@@ -2,10 +2,11 @@ import type { MenuNode } from "@/core/menu/model";
 
 type MenuStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-const V4_PREFIX = "forge_menu_tree:v4:";
+const V5_PREFIX = "forge_menu_tree:v5:";
 const MENU_TYPES: ReadonlySet<string> = new Set(["dir", "menu", "link"]);
 
-const cacheKey = (userId: string) => `${V4_PREFIX}${userId}`;
+const cacheKey = (userId: string, productId?: string | null) =>
+  `${V5_PREFIX}${userId}:${productId ?? "none"}`;
 
 function isBool(value: unknown): value is boolean {
   return typeof value === "boolean";
@@ -61,14 +62,15 @@ export function browserMenuStorage(): MenuStorage | null {
 export function readCachedMenuTree(
   storage: MenuStorage | null | undefined,
   userId: string,
+  productId?: string | null,
 ): MenuNode[] | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(cacheKey(userId));
+    const raw = storage.getItem(cacheKey(userId, productId));
     if (!raw) return null;
     const tree = sanitizeTree(JSON.parse(raw));
     if (!tree) {
-      storage.removeItem(cacheKey(userId));
+      storage.removeItem(cacheKey(userId, productId));
       return null;
     }
     return tree;
@@ -81,11 +83,12 @@ export function writeCachedMenuTree(
   storage: MenuStorage | null | undefined,
   userId: string,
   tree: MenuNode[],
+  productId?: string | null,
 ): void {
   if (!storage) return;
   if (!sanitizeTree(tree)) return;
   try {
-    storage.setItem(cacheKey(userId), JSON.stringify(tree));
+    storage.setItem(cacheKey(userId, productId), JSON.stringify(tree));
   } catch {
     /* quota exceeded or private mode */
   }
@@ -94,10 +97,11 @@ export function writeCachedMenuTree(
 export function clearCachedMenuTree(
   storage: MenuStorage | null | undefined,
   userId: string,
+  productId?: string | null,
 ): void {
   if (!storage) return;
   try {
-    storage.removeItem(cacheKey(userId));
+    storage.removeItem(cacheKey(userId, productId));
   } catch {
     /* private mode */
   }

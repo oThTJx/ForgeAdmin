@@ -7,7 +7,7 @@ use super::{
 };
 use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
-use crate::catalog::{LoginLogRecord, TenantStatus};
+use crate::catalog::{LoginLogRecord, TenantStatus, UserTenantMembership};
 use crate::enterprise_auth::SharedTotpStore;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -146,33 +146,31 @@ async fn resolve_login_tenant_binding(
         return Ok(Ok(TenantBinding::single_default()));
     }
 
-    let platform = crate::tenant::is_platform_admin(account);
-    if platform {
-        let requested = requested_tenant.map(str::trim).filter(|s| !s.is_empty());
-        // Default platform landing is Global unless an explicit tenant is chosen.
-        if request_global || requested.is_none() {
-            return Ok(Ok(TenantBinding::Global));
-        }
-        let tenant_id = requested.expect("checked above");
-        let record = catalog
-            .get_tenant(tenant_id.to_string())
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        if record.status != TenantStatus::Active {
-            return Err(WebError::Forbidden("tenant_disabled".into()));
-        }
-        return Ok(Ok(TenantBinding::tenant(tenant_id)));
+    // Domain rule: holding no tenant membership at all makes the account a
+    // deployment (platform) principal. Platform domain sessions never carry a
+    // tenant; tenant-scoped reads use the list filters instead.
+    let any_membership = catalog
+        .list_memberships_for_user(account.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    if any_membership.is_empty() {
+        return Ok(Ok(TenantBinding::Global));
     }
+    let _ = (requested_tenant, request_global);
 
     let memberships = catalog
         .list_active_memberships_for_user(account.id.clone())
         .await
         .map_err(WebError::Internal)?;
-    let mut active = Vec::new();
+    // Only tenant-domain rows bind a session: a deployment membership has no
+    // tenant to bind to (platform users land on `Global`).
+    let mut active: Vec<(String, UserTenantMembership, String)> = Vec::new();
     for membership in memberships {
+        let Some(tenant_id) = membership.tenant_id.clone() else {
+            continue;
+        };
         let Some(tenant) = catalog
-            .get_tenant(membership.tenant_id.clone())
+            .get_tenant(tenant_id.clone())
             .await
             .map_err(WebError::Internal)?
         else {
@@ -181,11 +179,11 @@ async fn resolve_login_tenant_binding(
         if tenant.status != TenantStatus::Active {
             continue;
         }
-        active.push((membership, tenant.name));
+        active.push((tenant_id, membership, tenant.name));
     }
 
     if let Some(requested) = requested_tenant.map(str::trim).filter(|s| !s.is_empty()) {
-        let allowed = active.iter().any(|(m, _)| m.tenant_id == requested);
+        let allowed = active.iter().any(|(tenant, _, _)| tenant == requested);
         if !allowed {
             return Err(WebError::Forbidden("tenant_forbidden".into()));
         }
@@ -194,11 +192,11 @@ async fn resolve_login_tenant_binding(
 
     match active.len() {
         0 => Err(WebError::Forbidden("tenant_required".into())),
-        1 => Ok(Ok(TenantBinding::tenant(active[0].0.tenant_id.clone()))),
+        1 => Ok(Ok(TenantBinding::tenant(active[0].0.clone()))),
         _ => Ok(Err(json!({
             "tenant_selection_required": true,
-            "tenants": active.iter().map(|(m, name)| json!({
-                "id": m.tenant_id,
+            "tenants": active.iter().map(|(tenant, _, name)| json!({
+                "id": tenant,
                 "name": name,
             })).collect::<Vec<_>>(),
         }))),
@@ -356,7 +354,10 @@ pub(super) async fn login(
 
             // Resolve the session's application (ADR-030 §6.2): zero grants fail
             // login, a single grant binds directly, several go to the picker.
-            products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+            products
+                .ensure_fresh(std::time::Duration::from_secs(5))
+                .await
+                .map_err(WebError::Internal)?;
             let product_catalog = products.snapshot();
             let app_binding = match apps::resolve_login_app_binding(
                 catalog.as_ref(),
@@ -388,10 +389,57 @@ pub(super) async fn login(
                 }
             };
 
+            // Product scope (design 2026-12-16): one product binds directly,
+            // several send the client to the product picker.
+            let product_binding = match apps::resolve_login_product_binding(
+                catalog.as_ref(),
+                app_catalog.as_ref(),
+                product_catalog.as_ref(),
+                tenant_scope.as_ref(),
+                &account,
+                &binding,
+            )
+            .await
+            {
+                Ok(binding) => binding,
+                Err(error) => {
+                    let _ = sessions.delete(&session.session_id).await;
+                    record_domain_failure(DOMAIN_LOGIN);
+                    let _ = catalog
+                        .append_login_log(LoginLogRecord {
+                            id: Uuid::new_v4().to_string(),
+                            username: input.username,
+                            user_id: Some(session.user_id),
+                            success: false,
+                            message: error.to_string(),
+                            at_unix: unix_now(),
+                            entry: input.entry,
+                        })
+                        .await;
+                    return Err(error);
+                }
+            };
+
             // Stamp the binding on the just-created session (login defaults to single).
             let mut bound = session.clone();
             bound.tenant = binding.clone();
             bound.app_key = app_binding.app_key.clone();
+            bound.product_id = product_binding.product_id.clone();
+            // Tenant authority = the bound membership. Super admin (root) and
+            // legacy single-mode users without a membership keep account codes.
+            bound.permissions = match (&binding, account.is_super_admin) {
+                (_, true) => account.permissions.clone(),
+                (TenantBinding::Tenant { tenant_id }, false) => catalog
+                    .get_membership(account.id.clone(), tenant_id.clone())
+                    .await
+                    .map_err(WebError::Internal)?
+                    .filter(|membership| {
+                        membership.status == crate::catalog::MembershipStatus::Active
+                    })
+                    .map(|membership| membership.permissions)
+                    .unwrap_or_else(|| account.permissions.clone()),
+                (TenantBinding::Global, false) => account.permissions.clone(),
+            };
             sessions
                 .create(bound.clone())
                 .await
@@ -418,6 +466,9 @@ pub(super) async fn login(
                 "app_key": bound.app_key.clone(),
                 "applications": app_binding.applications,
                 "app_selection_required": app_binding.selection_required,
+                "product_id": bound.product_id,
+                "products": product_binding.products,
+                "product_selection_required": product_binding.selection_required,
             });
             if return_session_token(&headers) {
                 body["token"] = json!(bound.session_id);
@@ -456,8 +507,8 @@ fn session_binding_json(binding: &TenantBinding) -> Value {
     }
 }
 
-fn actor_is_platform_admin(user: &CurrentUser) -> bool {
-    crate::tenant::is_platform_admin_actor(user)
+fn actor_is_super_admin(user: &CurrentUser) -> bool {
+    crate::tenant::is_super_admin_actor(user)
 }
 
 /// Same-origin guard for session-mutating POSTs (ADR-031).
@@ -490,6 +541,8 @@ pub(super) fn require_same_origin(headers: &HeaderMap) -> Result<(), WebError> {
 pub(super) async fn me(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     // Assignment view comes from the session's bound membership (ADR-031):
@@ -512,14 +565,43 @@ pub(super) async fn me(
     };
     if let Some(obj) = body.as_object_mut() {
         obj.insert("tenant_mode".into(), json!(tenant_scope.as_str()));
-        obj.insert(
-            "is_platform_admin".into(),
-            json!(actor_is_platform_admin(&user)),
-        );
+        obj.insert("is_super_admin".into(), json!(actor_is_super_admin(&user)));
         obj.insert("tenant_binding".into(), session_binding_json(&user.tenant));
         obj.insert("tenant_name".into(), json!(tenant_name));
         obj.insert("app_key".into(), json!(user.app_key));
-        let memberships = if actor_is_platform_admin(&user) {
+        obj.insert(
+            "domain".into(),
+            json!(match user.tenant {
+                TenantBinding::Global => "platform",
+                TenantBinding::Tenant { .. } => "tenant",
+            }),
+        );
+        let _ = products
+            .ensure_fresh(std::time::Duration::from_secs(5))
+            .await;
+        let product_catalog = products.snapshot();
+        let product_binding = match &user.tenant {
+            TenantBinding::Global => TenantBinding::Global,
+            TenantBinding::Tenant { tenant_id } => TenantBinding::tenant(tenant_id.as_str()),
+        };
+        let product_cards = apps::resolve_login_product_binding(
+            catalog.as_ref(),
+            app_catalog.as_ref(),
+            product_catalog.as_ref(),
+            tenant_scope.as_ref(),
+            &user.user,
+            &product_binding,
+        )
+        .await
+        .map(|binding| binding.products)
+        .unwrap_or_default();
+        obj.insert("product_id".into(), json!(user.product_id));
+        obj.insert("products".into(), json!(product_cards));
+        obj.insert(
+            "product_selection_required".into(),
+            json!(user.product_id.is_none() && !product_cards.is_empty()),
+        );
+        let memberships = if matches!(user.tenant, TenantBinding::Global) {
             Vec::new()
         } else {
             let rows = catalog
@@ -528,8 +610,12 @@ pub(super) async fn me(
                 .map_err(WebError::Internal)?;
             let mut out = Vec::new();
             for m in rows {
+                // Session-switchable memberships are tenant-domain rows only.
+                let Some(tenant_id) = m.tenant_id.clone() else {
+                    continue;
+                };
                 let name = catalog
-                    .get_tenant(m.tenant_id.clone())
+                    .get_tenant(tenant_id)
                     .await
                     .map_err(WebError::Internal)?
                     .map(|t| t.name);
@@ -575,42 +661,37 @@ pub(super) async fn bind_session_tenant(
         ));
     }
 
-    let platform = actor_is_platform_admin(&user);
-    let next_binding = if input.global {
-        if !platform {
-            return Err(WebError::Forbidden("platform_admin_required".into()));
-        }
-        TenantBinding::Global
-    } else {
-        let tenant_id = input
-            .tenant_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| WebError::BadRequest("tenant_id required".into()))?
-            .to_string();
-        let record = catalog
-            .get_tenant(tenant_id.clone())
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or_else(|| WebError::NotFound)?;
-        if record.status != TenantStatus::Active {
-            return Err(WebError::Forbidden("tenant_disabled".into()));
-        }
-        if !platform {
-            let membership = catalog
-                .get_membership(user.user.id.clone(), tenant_id.clone())
-                .await
-                .map_err(WebError::Internal)?;
-            let allowed = membership
-                .as_ref()
-                .is_some_and(|m| m.status == crate::catalog::MembershipStatus::Active);
-            if !allowed {
-                return Err(WebError::Forbidden("tenant_forbidden".into()));
-            }
-        }
-        TenantBinding::tenant(tenant_id)
-    };
+    // Tenant switching is a tenant-domain behaviour: the platform domain never
+    // enters a tenant (read filters live inside the pages instead).
+    if matches!(user.tenant, TenantBinding::Global) || input.global {
+        return Err(WebError::Forbidden("platform_domain_required".into()));
+    }
+    let tenant_id = input
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("tenant_id required".into()))?
+        .to_string();
+    let record = catalog
+        .get_tenant(tenant_id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::NotFound)?;
+    if record.status != TenantStatus::Active {
+        return Err(WebError::Forbidden("tenant_disabled".into()));
+    }
+    let membership = catalog
+        .get_membership(user.user.id.clone(), tenant_id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    let allowed = membership
+        .as_ref()
+        .is_some_and(|m| m.status == crate::catalog::MembershipStatus::Active);
+    if !allowed {
+        return Err(WebError::Forbidden("tenant_forbidden".into()));
+    }
+    let next_binding = TenantBinding::tenant(tenant_id);
 
     let current = sessions
         .get(&user.session_id)
@@ -621,26 +702,26 @@ pub(super) async fn bind_session_tenant(
     let now = unix_now();
     let new_id = new_session_id();
     let expires_at_unix = current.expires_at_unix;
-    // Ordinary users must re-pick an app after a tenant switch. Platform
-    // operators keep the ops-console binding (platform app) whenever the next
-    // binding is a concrete tenant; Global still clears business app_key.
-    let next_app_key = match &next_binding {
-        TenantBinding::Global => None,
-        TenantBinding::Tenant { .. } if platform => {
-            Some(crate::app_catalog::PLATFORM_APP_KEY.to_string())
-        }
-        TenantBinding::Tenant { .. } => None,
-    };
+    // The product scope is tenant-specific: clear it so the client re-picks a
+    // product in the new tenant (single product binds on the next entry).
+    let next_app_key: Option<String> = None;
+    // Re-resolve tenant authority from the target membership, never from the
+    // account-level union of every tenant.
+    let membership_permissions = membership
+        .as_ref()
+        .map(|row| row.permissions.clone())
+        .unwrap_or_else(|| user.user.permissions.clone());
     let rotated = SessionRecord {
         session_id: new_id.clone(),
         user_id: current.user_id,
-        permissions: user.user.permissions.clone(),
+        permissions: membership_permissions,
         perm_version: user.user.perm_version,
         entry_id: current.entry_id,
         created_at_unix: now,
         expires_at_unix,
         tenant: next_binding.clone(),
         app_key: next_app_key.clone(),
+    product_id: None,
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
     sessions
@@ -833,7 +914,7 @@ mod login_mfa_gate_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .expect("save user");
@@ -864,6 +945,35 @@ mod login_mfa_gate_tests {
         ));
         // Non-platform user needs a membership in multi mode; single mode skips.
         let tenant_scope = Arc::new(crate::tenant::TenantScope::Single);
+        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
+            "forge.module.system",
+        )
+        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let surfaces = vec![(
+            "forge.module.system".into(),
+            forge_admin_runtime::ApplicationSurface {
+                title: "platform".into(),
+                title_i18n: Default::default(),
+                icon: None,
+                sort: 0,
+                home_path: "/dashboard".into(),
+                includes: Default::default(),
+            },
+        )];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
+        );
+        let product_catalog = crate::product_catalog::ProductCatalog::build(
+            vec![crate::product_catalog::Product {
+                id: "platform.console".into(),
+                title: "Platform".into(),
+                apps: vec!["forge.app.platform".into()],
+                home_path: "/dashboard".into(),
+                ..Default::default()
+            }],
+            &app_catalog,
+        )
+        .expect("products");
 
         let resp = login(
             State(shared_auth(auth)),
@@ -873,17 +983,11 @@ mod login_mfa_gate_tests {
             State(captchas),
             State(mfa),
             State(tenant_scope),
-            State(Arc::new(crate::app_catalog::AppCatalog::default())),
+            State(app_catalog.clone()),
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::build(
-                        vec![],
-                        &crate::app_catalog::AppCatalog::default(),
-                    )
-                    .expect("products"),
-                ),
+                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
@@ -978,7 +1082,7 @@ mod bind_session_tenant_tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-                is_platform_admin: true,
+                is_super_admin: true,
             },
             identity: Identity {
                 user_id: Some("admin".into()),
@@ -988,7 +1092,14 @@ mod bind_session_tenant_tests {
             },
             tenant: TenantBinding::single_default(),
             app_key: Some("forge.app.mall".into()),
+        product_id: None,
         }
+    }
+
+    fn global_platform_user(session_id: &str) -> CurrentUser {
+        let mut user = platform_user(session_id);
+        user.tenant = TenantBinding::Global;
+        user
     }
 
     async fn seed_session(store: &dyn SessionStore, session_id: &str, app_key: Option<&str>) {
@@ -1003,6 +1114,7 @@ mod bind_session_tenant_tests {
                 expires_at_unix: Some(unix_now() + 3600),
                 tenant: TenantBinding::single_default(),
                 app_key: app_key.map(str::to_string),
+            product_id: None,
             })
             .await
             .unwrap();
@@ -1092,12 +1204,12 @@ mod bind_session_tenant_tests {
     }
 
     #[tokio::test]
-    async fn bind_rotates_session_and_clears_app_key_on_global() {
+    async fn bind_global_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
         seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
-        let resp = bind_session_tenant(
-            platform_user("s-old"),
+        let err = bind_session_tenant(
+            global_platform_user("s-old"),
             headers_same_origin(),
             State(sessions.clone()),
             State(catalog),
@@ -1109,23 +1221,21 @@ mod bind_session_tenant_tests {
             }),
         )
         .await
-        .expect("bind global");
-        assert_eq!(resp.status(), http::StatusCode::OK);
-        assert!(sessions.get("s-old").await.unwrap().is_none());
-        let list = sessions.list_sessions().await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].tenant, TenantBinding::Global);
-        assert!(list[0].app_key.is_none());
-        assert_ne!(list[0].session_id, "s-old");
+        .expect_err("platform domain never switches tenants");
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
+            "{err:?}"
+        );
+        assert!(sessions.get("s-old").await.unwrap().is_some(), "no rotation");
     }
 
     #[tokio::test]
-    async fn platform_admin_tenant_switch_rebinds_platform_app() {
+    async fn platform_domain_tenant_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
         seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
-        let resp = bind_session_tenant(
-            platform_user("s-old"),
+        let err = bind_session_tenant(
+            global_platform_user("s-old"),
             headers_same_origin(),
             State(sessions.clone()),
             State(catalog),
@@ -1137,17 +1247,10 @@ mod bind_session_tenant_tests {
             }),
         )
         .await
-        .expect("bind tenant");
-        assert_eq!(resp.status(), http::StatusCode::OK);
-        let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(json["app_key"], crate::app_catalog::PLATFORM_APP_KEY);
-        assert_eq!(json["app_selection_required"], false);
-        let list = sessions.list_sessions().await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(
-            list[0].app_key.as_deref(),
-            Some(crate::app_catalog::PLATFORM_APP_KEY)
+        .expect_err("platform domain never enters a tenant");
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
+            "{err:?}"
         );
     }
 
@@ -1158,8 +1261,9 @@ mod bind_session_tenant_tests {
         let catalog = catalog_with_tenants().await;
         catalog
             .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
                 user_id: "admin".into(),
-                tenant_id: "default".into(),
+                tenant_id: Some("default".into()),
                 role_ids: vec![],
                 dept_id: None,
                 permissions: vec![],
@@ -1170,7 +1274,7 @@ mod bind_session_tenant_tests {
             .unwrap();
         seed_session(sessions.as_ref(), "s1", None).await;
         let mut user = platform_user("s1");
-        user.user.is_platform_admin = false;
+        user.user.is_super_admin = false;
         user.user.permissions = vec!["system.user.access".into()];
         user.user.attrs.insert("tenant", "default");
         let err = bind_session_tenant(
@@ -1240,7 +1344,7 @@ mod login_binding_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-                is_platform_admin: platform,
+                is_super_admin: platform,
             })
             .await
             .expect("save");
@@ -1264,8 +1368,9 @@ mod login_binding_tests {
     async fn seed_membership(catalog: &MemoryCatalog, user_id: &str, tenant_id: &str) {
         catalog
             .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
                 user_id: user_id.into(),
-                tenant_id: tenant_id.into(),
+                tenant_id: Some(tenant_id.into()),
                 role_ids: vec![],
                 dept_id: None,
                 permissions: vec![],
@@ -1277,7 +1382,7 @@ mod login_binding_tests {
     }
 
     #[tokio::test]
-    async fn resolve_zero_memberships_rejects() {
+    async fn resolve_zero_memberships_lands_on_global() {
         let catalog = MemoryCatalog::shared();
         seed_tenant(&catalog, "default", TenantStatus::Active).await;
         let account = UserAccount {
@@ -1291,9 +1396,9 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
-        let err = resolve_login_tenant_binding(
+        let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
             &TenantScope::Multi,
             &account,
@@ -1301,11 +1406,9 @@ mod login_binding_tests {
             false,
         )
         .await
-        .expect_err("zero");
-        assert!(
-            matches!(err, WebError::Forbidden(ref m) if m == "tenant_required"),
-            "{err:?}"
-        );
+        .expect("ok")
+        .expect("bound");
+        assert_eq!(binding, TenantBinding::Global);
     }
 
     #[tokio::test]
@@ -1324,7 +1427,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1357,7 +1460,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let selection = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1392,7 +1495,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1421,7 +1524,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: true,
+            is_super_admin: true,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1437,7 +1540,7 @@ mod login_binding_tests {
     }
 
     #[tokio::test]
-    async fn resolve_platform_explicit_tenant() {
+    async fn resolve_platform_ignores_requested_tenant() {
         let catalog = MemoryCatalog::shared();
         seed_tenant(&catalog, "tenant-b", TenantStatus::Active).await;
         let account = UserAccount {
@@ -1451,7 +1554,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: true,
+            is_super_admin: true,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1463,7 +1566,7 @@ mod login_binding_tests {
         .await
         .expect("ok")
         .expect("bound");
-        assert_eq!(binding, TenantBinding::tenant("tenant-b"));
+        assert_eq!(binding, TenantBinding::Global);
     }
 
     #[tokio::test]
@@ -1484,6 +1587,35 @@ mod login_binding_tests {
             Arc::new(MemoryCaptchaStore::new()),
             false,
         ));
+        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
+            "forge.module.system",
+        )
+        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let surfaces = vec![(
+            "forge.module.system".into(),
+            forge_admin_runtime::ApplicationSurface {
+                title: "platform".into(),
+                title_i18n: Default::default(),
+                icon: None,
+                sort: 0,
+                home_path: "/dashboard".into(),
+                includes: Default::default(),
+            },
+        )];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
+        );
+        let product_catalog = crate::product_catalog::ProductCatalog::build(
+            vec![crate::product_catalog::Product {
+                id: "platform.console".into(),
+                title: "Platform".into(),
+                apps: vec!["forge.app.platform".into()],
+                home_path: "/dashboard".into(),
+                ..Default::default()
+            }],
+            &app_catalog,
+        )
+        .expect("products");
         let resp = login(
             State(shared_auth(auth)),
             State(catalog),
@@ -1492,17 +1624,11 @@ mod login_binding_tests {
             State(captchas),
             State(mfa),
             State(Arc::new(TenantScope::Multi)),
-            State(Arc::new(crate::app_catalog::AppCatalog::default())),
+            State(app_catalog.clone()),
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::build(
-                        vec![],
-                        &crate::app_catalog::AppCatalog::default(),
-                    )
-                    .expect("products"),
-                ),
+                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),

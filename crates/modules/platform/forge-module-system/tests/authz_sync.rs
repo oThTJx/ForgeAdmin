@@ -28,7 +28,7 @@ fn user(id: &str, status: UserStatus) -> UserAccount {
         attrs: AttrMap::new(),
         allowed_entries: vec![],
         locale: "zh-CN".into(),
-        is_platform_admin: false,
+        is_super_admin: false,
     }
 }
 
@@ -173,7 +173,7 @@ async fn resolve_uses_role_nodes_and_scope() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -202,7 +202,7 @@ async fn role_resync_materializes_holders_once() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -265,7 +265,7 @@ async fn menu_resync_reaches_role_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -302,7 +302,7 @@ async fn full_resync_skips_inactive_users() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -342,7 +342,7 @@ async fn full_resync_skips_inactive_users() {
 }
 
 #[tokio::test]
-async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
+async fn full_resync_clears_derived_grants_of_role_less_accounts() {
     let catalog = MemoryCatalog::shared();
     let users = Arc::new(MemoryUserDirectory::new());
     let inv = CountingInv::default();
@@ -352,7 +352,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -360,11 +360,12 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         })
         .await
         .unwrap();
-    // Account without roles: keep its direct permission codes and scope.
-    let mut direct = user("direct-grants", UserStatus::Active);
-    direct.permissions = vec!["orders.access".into(), "orders.export".into()];
-    direct.attrs.insert(SCOPE_ATTR, "dept");
-    users.upsert(direct).await.unwrap();
+    // Account without memberships: its materialized codes are derived state and
+    // must be cleared so a removed membership cannot leave stale grants behind.
+    let mut stale = user("role-less", UserStatus::Active);
+    stale.permissions = vec!["orders.access".into(), "orders.export".into()];
+    stale.attrs.insert(SCOPE_ATTR, "dept");
+    users.upsert(stale).await.unwrap();
     // A role holder is still re-materialized next to it.
     users
         .upsert(user("holder", UserStatus::Active))
@@ -379,16 +380,14 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         resync_all_users(catalog.as_ref(), users.as_ref(), &inv)
             .await
             .unwrap(),
-        1
+        2
     );
-    let kept = users.find_by_id("direct-grants").await.unwrap().unwrap();
-    assert_eq!(
-        kept.permissions,
-        vec!["orders.access".to_string(), "orders.export".to_string()],
-        "direct grants must not be stripped"
+    let cleared = users.find_by_id("role-less").await.unwrap().unwrap();
+    assert!(
+        cleared.permissions.is_empty(),
+        "derived grants must not outlive their memberships"
     );
-    assert_eq!(kept.attrs.get(SCOPE_ATTR), Some("dept"), "scope untouched");
-    assert_eq!(kept.perm_version, 1, "no write, no version bump");
+    assert_eq!(cleared.perm_version, 2, "clearing is a write");
     assert_eq!(
         users
             .find_by_id("holder")
@@ -398,7 +397,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
             .permissions,
         vec!["orders.access".to_string()]
     );
-    assert_eq!(inv.revokes(), 1, "only the re-materialized account revoked");
+    assert_eq!(inv.revokes(), 2, "both written accounts revoked");
 
     // Idempotent: a second pass still leaves the role-less account alone.
     assert_eq!(
@@ -415,7 +414,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
     let users = Arc::new(MemoryUserDirectory::new());
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "admin".into(),
             name: "admin".into(),
             builtin: true,
@@ -425,7 +424,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "retired-admin".into(),
             name: "retired".into(),
             builtin: true,
@@ -632,7 +631,7 @@ async fn builtin_role_ids_returns_every_builtin_role() {
     ] {
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -661,7 +660,7 @@ async fn menu_resync_counts_user_with_two_roles_once() {
     for role_id in ["r1", "r2"] {
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec!["orders".into()],
@@ -698,7 +697,7 @@ async fn role_resync_skips_disabled_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],

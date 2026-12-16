@@ -15,7 +15,7 @@ use forge_kernel::core::{attrs_tenant, attrs_tenant_context};
 use forge_web_axum::WebError;
 
 /// Whether the actor holds the deployment-wide wildcard.
-pub fn is_platform_admin(user: &CurrentUser) -> bool {
+pub fn is_super_admin(user: &CurrentUser) -> bool {
     has_permission(user, "*")
 }
 
@@ -23,7 +23,7 @@ pub fn is_platform_admin(user: &CurrentUser) -> bool {
 /// rate-limit policies) is visible to every tenant, so writes require the
 /// deployment-wide wildcard in multi mode.
 pub fn require_platform_admin(user: &CurrentUser, tenant_scoped: bool) -> Result<(), WebError> {
-    if !tenant_scoped || is_platform_admin(user) {
+    if !tenant_scoped || is_super_admin(user) {
         return Ok(());
     }
     Err(WebError::Forbidden("platform_admin_required".into()))
@@ -66,7 +66,7 @@ pub fn resolve_write_tenant(
         return Ok(None);
     }
     let requested = normalize(requested)?;
-    if is_platform_admin(user) {
+    if is_super_admin(user) {
         // AI writes are explicit: `None` means global configuration. The
         // console pre-fills the selected tenant when creating tenant-scoped
         // rows; the context header only scopes reads.
@@ -106,7 +106,7 @@ pub fn resolve_query_tenant(
         return Ok(QueryTenant::Unscoped);
     }
     let requested = normalize(requested)?;
-    if is_platform_admin(user) {
+    if is_super_admin(user) {
         if let Some(tenant) = requested {
             return Ok(QueryTenant::Exact(tenant));
         }
@@ -180,7 +180,7 @@ mod tests {
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
             
-                is_platform_admin: false,},
+                is_super_admin: false,},
             identity: Identity {
                 user_id: Some("u1".into()),
                 entry: None,
@@ -190,6 +190,7 @@ mod tests {
         
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 

@@ -1017,7 +1017,7 @@ mod tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             identity: Identity {
                 user_id: Some("u1".into()),
@@ -1028,6 +1028,7 @@ mod tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 

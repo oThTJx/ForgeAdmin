@@ -54,33 +54,38 @@ describe("menu-cache", () => {
     expect(storage.getItem("forge_menu_tree:user-a")).toBe(oldValue);
   });
 
-  it("round-trips only forge_menu_tree:v4", () => {
+  it("round-trips only forge_menu_tree:v5 keyed by user+product", () => {
     const storage = memoryStorage();
     writeCachedMenuTree(storage, "user-a", tree);
-    expect(storage.getItem("forge_menu_tree:v4:user-a")).not.toBeNull();
+    expect(storage.getItem("forge_menu_tree:v5:user-a:none")).not.toBeNull();
     expect(readCachedMenuTree(storage, "user-a")).toEqual(tree);
     expect(readCachedMenuTree(storage, "user-b")).toBeNull();
+
+    writeCachedMenuTree(storage, "user-a", tree, "commerce.suite");
+    expect(storage.getItem("forge_menu_tree:v5:user-a:commerce.suite")).not.toBeNull();
+    expect(readCachedMenuTree(storage, "user-a", "commerce.suite")).toEqual(tree);
+    expect(readCachedMenuTree(storage, "user-a", "content.suite")).toBeNull();
   });
 
   it("ignores corrupt or non-array payloads", () => {
     const storage = memoryStorage();
-    storage.setItem("forge_menu_tree:v4:user-a", "{not-json");
+    storage.setItem("forge_menu_tree:v5:user-a:none", "{not-json");
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
 
-    storage.setItem("forge_menu_tree:v4:user-a", JSON.stringify({ id: "x" }));
+    storage.setItem("forge_menu_tree:v5:user-a:none", JSON.stringify({ id: "x" }));
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
   });
 
   it("drops incomplete node shapes", () => {
     const storage = memoryStorage();
     storage.setItem(
-      "forge_menu_tree:v4:user-a",
+      "forge_menu_tree:v5:user-a:none",
       JSON.stringify([{ id: "dashboard", title: "Dashboard" }]),
     );
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
 
     storage.setItem(
-      "forge_menu_tree:v4:user-a",
+      "forge_menu_tree:v5:user-a:none",
       JSON.stringify([
         {
           id: "dashboard",
@@ -91,10 +96,10 @@ describe("menu-cache", () => {
       ]),
     );
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
-    expect(storage.getItem("forge_menu_tree:v4:user-a")).toBeNull();
+    expect(storage.getItem("forge_menu_tree:v5:user-a:none")).toBeNull();
 
     storage.setItem(
-      "forge_menu_tree:v4:user-a",
+      "forge_menu_tree:v5:user-a:none",
       JSON.stringify([
         {
           ...tree[0],

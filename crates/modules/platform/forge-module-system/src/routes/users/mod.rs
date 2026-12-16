@@ -4,7 +4,7 @@ use super::{
     public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation, SharedPublisher,
     SharedUsers, LIST_PAGE,
 };
-use crate::catalog::{MembershipStatus, UserTenantMembership};
+use crate::catalog::{MembershipStatus, RoleScope, UserTenantMembership};
 use crate::tenant::{
     access_filter, actor_access, resolve_write_tenant, SharedTenantScope, TenantAccess,
 };
@@ -50,7 +50,7 @@ pub(super) struct UserWrite {
     tenant_id: Option<String>,
     /// Platform-operator flag. Mutually exclusive with memberships.
     #[serde(default)]
-    is_platform_admin: Option<bool>,
+    is_super_admin: Option<bool>,
 }
 
 fn requested_tenant_id(input: &UserWrite) -> Option<String> {
@@ -117,27 +117,49 @@ async fn require_existing_tenant(
 /// Write one membership (the assignment authority) with its materialized
 /// permission codes.
 ///
-/// `role_ids` must already be validated against the tenant
-/// ([`crate::tenant::validate_tenant_role_ids`]); the existing `created_at` stamp
-/// is preserved so a repair is not read as a new assignment.
+/// `role_ids` must already be validated against the addressed domain
+/// ([`crate::tenant::validate_tenant_role_ids`] for the tenant one); the
+/// existing `created_at` stamp is preserved so a repair is not read as a new
+/// assignment.
+///
+/// The identity domain is a parameter: a deployment membership has no tenant and
+/// is refused for an account that already holds a tenant membership (design
+/// §3.1 — one domain per user), while a tenant membership carries its tenant.
 async fn write_user_membership(
     catalog: &dyn crate::catalog::CatalogStore,
     user_id: &str,
-    tenant_id: &str,
+    scope: RoleScope,
+    tenant_id: Option<&str>,
     role_ids: Vec<String>,
     dept_id: Option<String>,
     permissions: Vec<String>,
 ) -> Result<UserTenantMembership, WebError> {
+    if scope == RoleScope::Deployment {
+        let existing = catalog
+            .list_memberships_for_user(user_id.to_string())
+            .await
+            .map_err(WebError::Internal)?;
+        crate::catalog::ensure_platform_assignment_allowed(scope, &existing)
+            .map_err(WebError::BadRequest)?;
+    }
     let now_ms = forge_auth::unix_now().saturating_mul(1000) as i64;
-    let created_at_unix_ms = catalog
-        .get_membership(user_id.to_string(), tenant_id.to_string())
-        .await
-        .map_err(WebError::Internal)?
-        .map(|row| row.created_at_unix_ms)
-        .unwrap_or(now_ms);
+    let created_at_unix_ms = match (scope, tenant_id) {
+        (RoleScope::Tenant, Some(tenant)) => catalog
+            .get_membership(user_id.to_string(), tenant.to_string())
+            .await
+            .map_err(WebError::Internal)?,
+        (RoleScope::Deployment, _) => catalog
+            .get_platform_membership(user_id.to_string())
+            .await
+            .map_err(WebError::Internal)?,
+        (RoleScope::Tenant, None) => None,
+    }
+    .map(|row| row.created_at_unix_ms)
+    .unwrap_or(now_ms);
     let row = UserTenantMembership {
         user_id: user_id.into(),
-        tenant_id: tenant_id.into(),
+        scope,
+        tenant_id: tenant_id.map(str::to_string),
         role_ids,
         dept_id,
         permissions,
@@ -160,10 +182,16 @@ async fn clear_user_memberships(
         .await
         .map_err(WebError::Internal)?;
     for row in rows {
-        catalog
-            .delete_membership(row.user_id, row.tenant_id)
-            .await
-            .map_err(WebError::Internal)?;
+        match row.tenant_id {
+            Some(tenant) => catalog
+                .delete_membership(row.user_id, tenant)
+                .await
+                .map_err(WebError::Internal)?,
+            None => catalog
+                .delete_platform_membership(row.user_id)
+                .await
+                .map_err(WebError::Internal)?,
+        }
     }
     Ok(())
 }
@@ -267,7 +295,7 @@ mod user_route_tests {
             attrs,
             allowed_entries: vec!["admin".into()],
             locale: "zh-CN".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         }
     }
 
@@ -282,7 +310,7 @@ mod user_route_tests {
 
     fn platform_with(id: &str, permissions: &[&str]) -> CurrentUser {
         let mut user = account(id, permissions);
-        user.is_platform_admin = true;
+        user.is_super_admin = true;
         actor_of(user)
     }
 
@@ -300,6 +328,7 @@ mod user_route_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 
@@ -349,7 +378,7 @@ mod user_route_tests {
     async fn add_role(catalog: &MemoryCatalog, id: &str, builtin: bool, scope: DataScope) {
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -383,7 +412,7 @@ mod user_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec![menu_id],
@@ -423,7 +452,7 @@ mod user_route_tests {
             attrs: None,
             locale: None,
             tenant_id: None,
-            is_platform_admin: None,
+            is_super_admin: None,
         }
     }
 
@@ -435,8 +464,9 @@ mod user_route_tests {
         use crate::catalog::{MembershipStatus, UserTenantMembership};
         catalog
             .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
                 user_id: user_id.into(),
-                tenant_id: tenant_id.into(),
+                tenant_id: Some(tenant_id.into()),
                 role_ids: vec![],
                 dept_id: None,
                 permissions: vec![],
@@ -461,6 +491,81 @@ mod user_route_tests {
             })
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn deployment_membership_for_tenant_user_is_rejected() {
+        let catalog = MemoryCatalog::new();
+        seed_membership(&catalog, "u1", "tenant-a").await;
+        let err = write_user_membership(
+            &catalog,
+            "u1",
+            RoleScope::Deployment,
+            None,
+            Vec::new(),
+            None,
+            Vec::new(),
+        )
+        .await
+        .expect_err("a tenant user may not become a platform user by assignment");
+        assert!(matches!(
+            err,
+            WebError::BadRequest(ref code) if code == crate::catalog::PLATFORM_ROLE_REQUIRES_PLATFORM_USER
+        ));
+        assert!(catalog
+            .get_platform_membership("u1".into())
+            .await
+            .unwrap()
+            .is_none());
+
+        // A platform user (no tenant membership at all) accepts the assignment.
+        let row = write_user_membership(
+            &catalog,
+            "u2",
+            RoleScope::Deployment,
+            None,
+            Vec::new(),
+            None,
+            Vec::new(),
+        )
+        .await
+        .expect("platform user");
+        assert_eq!(row.scope, RoleScope::Deployment);
+        assert_eq!(row.tenant_id, None);
+        assert!(catalog
+            .get_platform_membership("u2".into())
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn tenant_membership_write_stamps_its_domain() {
+        let catalog = MemoryCatalog::new();
+        let row = write_user_membership(
+            &catalog,
+            "u1",
+            RoleScope::Tenant,
+            Some("tenant-a"),
+            Vec::new(),
+            None,
+            Vec::new(),
+        )
+        .await
+        .expect("tenant membership");
+        assert_eq!(row.scope, RoleScope::Tenant);
+        assert_eq!(row.tenant_id.as_deref(), Some("tenant-a"));
+        // Written through the tenant path, readable only through it.
+        assert!(catalog
+            .get_membership("u1".into(), "tenant-a".into())
+            .await
+            .unwrap()
+            .is_some());
+        assert!(catalog
+            .get_platform_membership("u1".into())
+            .await
+            .unwrap()
+            .is_none());
     }
 
     /// `MessagePublisher` double: the welcome notice is fire-and-forget.
@@ -727,7 +832,7 @@ mod user_route_tests {
             .unwrap();
         memory
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r-dept".into(),
                 name: "dept".into(),
                 menu_ids: vec!["orders".into()],
@@ -773,7 +878,7 @@ mod user_route_tests {
         let memory = MemoryCatalog::new();
         memory
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r-custom".into(),
                 name: "custom".into(),
                 data_scope: DataScope::Custom,
@@ -1392,13 +1497,13 @@ mod user_route_tests {
         .await
         .unwrap();
         let stored = users.find_by_username("newbie").await.unwrap().unwrap();
-        assert!(!stored.is_platform_admin);
+        assert!(!stored.is_super_admin);
         let membership = catalog
             .get_membership(stored.id.clone(), "a".into())
             .await
             .unwrap()
             .expect("membership");
-        assert_eq!(membership.tenant_id, "a");
+        assert_eq!(membership.tenant_id.as_deref(), Some("a"));
         assert_eq!(out.0["data"]["id"], json!(stored.id));
     }
 

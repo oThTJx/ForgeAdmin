@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { useIdentity } from "@/core/auth/identity";
 import { useMenus, type FlatMenu } from "@/runtime/menu-context";
 import { prefetchComponent } from "@/runtime/prefetch";
 import { invalidateTabQueries } from "@/runtime/query-cache";
@@ -69,9 +70,13 @@ export const TabActivePathContext = createContext("/dashboard");
 const OPEN_TABS_KEY = "forge_open_tabs";
 const MAX_RESTORED_TABS = 24;
 
-function readStoredTabPaths(): string[] {
+function tabStorageKey(userId?: string, productId?: string | null): string {
+  return `${OPEN_TABS_KEY}:${userId ?? "anon"}:${productId ?? "none"}`;
+}
+
+function readStoredTabPaths(key: string): string[] {
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(OPEN_TABS_KEY) ?? "[]") as unknown;
+    const parsed = JSON.parse(sessionStorage.getItem(key) ?? "[]") as unknown;
     if (!Array.isArray(parsed)) return [];
     return [...new Set(parsed.filter((path): path is string => typeof path === "string"))].slice(
       0,
@@ -82,9 +87,9 @@ function readStoredTabPaths(): string[] {
   }
 }
 
-function persistTabPaths(tabs: AppTab[]) {
+function persistTabPaths(tabs: AppTab[], key: string) {
   try {
-    sessionStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs.map((tab) => tab.path)));
+    sessionStorage.setItem(key, JSON.stringify(tabs.map((tab) => tab.path)));
   } catch {
     /* private mode */
   }
@@ -161,6 +166,10 @@ function resolveRedirectTarget(
 
 export function TabProvider({ children }: { children: ReactNode }) {
   const { flat, tree } = useMenus();
+  const { data: identity } = useIdentity();
+  const storageKey = tabStorageKey(identity?.id, identity?.product_id);
+  const storageKeyRef = useRef(storageKey);
+  storageKeyRef.current = storageKey;
   const location = useLocation();
   const navigate = useNavigate();
   const [tabs, setTabs] = useState<AppTab[]>([]);
@@ -208,7 +217,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
     tabsHydrated.current = true;
     const home = homeTab(homePath, flat);
     const fixed = fixedTabsFromFlat(flat, homePath).filter((tab) => tab.path !== home.path);
-    const restored = readStoredTabPaths()
+    const restored = readStoredTabPaths(storageKey)
       .map((path) => resolveTab(path, flat, homePath))
       .filter((tab): tab is AppTab => tab !== null && tab.path !== home.path);
     setTabs(
@@ -217,12 +226,12 @@ export function TabProvider({ children }: { children: ReactNode }) {
         home.path,
       ),
     );
-  }, [capTabs, flat, homePath]);
+  }, [capTabs, flat, homePath, storageKey]);
 
   useEffect(() => {
     if (!tabsHydrated.current) return;
-    persistTabPaths(tabs);
-  }, [tabs]);
+    persistTabPaths(tabs, storageKey);
+  }, [tabs, storageKey]);
 
   useEffect(() => {
     if (!tabsHydrated.current || flat === null || flat.length === 0) return;
@@ -235,7 +244,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       );
       return sameTabList(previous, next) ? previous : next;
     });
-  }, [capTabs, flat, homePath]);
+  }, [capTabs, flat, homePath, storageKey]);
 
   useEffect(() => {
     if (flat === null || flat.length === 0) return;

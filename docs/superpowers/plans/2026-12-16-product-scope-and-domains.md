@@ -16,6 +16,8 @@
 - Schema 只走版本化迁移：系统模块 `crates/modules/platform/forge-module-system/src/migrations/NNNN_*.sql`；宿主 `apps/forge-admin/server/src/database/migrations/`；RLS `apps/forge-admin/server/src/database/rls/migrations/`。已应用版本不得修改。
 - 菜单 id 禁止 `forge.app.*` 前缀；菜单归属只经 `resolve_menu_app_key`。
 - 菜单子集授权只走角色 `menu_ids`，不新增授权表。
+- 授权分层只做「产品上限 ∩ 角色授予」，不做保存期交叉校验：产品保存只校验自身菜单集（存在且经 `resolve_menu_app_key` 归属其 `app_key`），角色保存只走既有越权校验。交集为空是正常态（菜单静默隐藏、越界路由 `app_scope` 403），不报错、不建诊断表。
+- 产品不下发权限码；`forge_users.permissions` 只按「部署角色 ∪ 当前租户角色」物化，不按产品裁剪。产品 `features`（Hosted 模块级，含非菜单面）与 `menu_scope`（菜单级）互不推导；`features` 未开时其 Hosted 菜单无条件消失。
 - API Key 保持应用级；Member 路由（ADR-029）不改语义。
 - 单租户模式（`FORGE_TENANT_MODE=single`）：所有人绑默认租户，平台域不启用。
 - 提交信息使用中文；文档改动后跑 `node scripts/check-docs-links.mjs && node scripts/check-docs-meta.mjs && node scripts/check-docs-claims.mjs`。
@@ -409,7 +411,9 @@ CREATE TABLE IF NOT EXISTS public.forge_product_menu_scope (
 - 保存校验（`explicit` 模式）：
   - `menu_scope.app_key` 必须属于该产品 `apps`；
   - 每个应用至少一条菜单，否则 `BadRequest("product_menu_scope_empty")`；
-  - 菜单 id 必须存在于当前菜单表；**禁止**把空集解释为全部。
+  - 菜单 id 必须存在于当前菜单表；**禁止**把空集解释为全部；
+  - 菜单 id 必须经 `resolve_menu_app_key` 归属到该 `menu_scope.app_key`，禁止跨应用授菜单（`product_menu_scope_cross_app`）；
+  - 产品保存**不**校验角色是否引用这些菜单（角色不绑产品，交集在运行期求）。
 - 存储读写必须同步：`pg_products::upsert_product` 目前只写 title 字段，需补
   `icon/sort/home_path/menu_mode` 与 `forge_product_menu_scope` 的整表替换；`list_products`/memory 实现同步。
   `upsert_product` 已自带 `product_catalog_version + 1` 与 `pg_notify`，ProductSeeder 直接复用它即可。
@@ -582,6 +586,9 @@ if product.menu_mode == Explicit:
 
 删除超管跳过过滤分支；删除 `resolve_menu_app` 中「未绑定超管回落到平台应用」的分支——未绑定产品一律返回
 `app_selection_required`。Shell pack 投影按各应用视图执行（`project_shell_menus` 对每个 app 视图合并）。
+
+交集为空是正常态：菜单静默隐藏，路由仍按 `app_scope` 403；不新增诊断表。`user.permissions` 不按产品裁剪，
+产品上限只影响菜单视图与路由作用域。
 
 - [ ] **Step 3: 运行并提交**
 
@@ -769,7 +776,7 @@ git commit -am "feat(web): 租户切换器仅租户域多成员可用"
 - Test: `apps/forge-admin/web/tests/roles/roles-domain.test.tsx`、`tests/users/user-app-grants.test.tsx`
 
 - [ ] **Step 1: 测试**：平台域会话请求角色接口带 `scope=deployment`；租户域带本租户；平台域用户编辑可授予/回收部署应用（`assign_user_app` / 删除），决定其可选产品。
-- [ ] **Step 2: 实现**：角色页按 `identity.domain` 传 scope；用户页按域调用应用授权接口（平台=deployment，租户=tenant）；授权变化后清产品/菜单缓存。
+- [ ] **Step 2: 实现**：角色页按 `identity.domain` 传 scope；用户页按域调用应用授权接口（平台=deployment，租户=tenant）；授权变化后清产品/菜单缓存。角色授权树**不**按产品上限置灰：产品上限是平台运营的商业配置，不对租户管理员暴露；仅按身份域与 Task 18 的平台专用菜单分类过滤。
 - [ ] **Step 3: 运行并提交**
 
 ```bash
@@ -808,7 +815,7 @@ git commit -am "feat(web): 平台域列表统一租户筛选"
 - Produces: `pub fn is_platform_only_menu(id: &str) -> bool`；分类清单（`system.tenants`、`system.apps`、`monitor.*`、`ops.*`、`system.infra*` 等）。
 
 - [ ] **Step 1: 测试**：租户角色保存含 `system.tenants` → `BadRequest("platform_only_menu")`；覆盖测试保证清单内 id 均存在。
-- [ ] **Step 2: 实现**：校验接入角色保存；前端授权树按域过滤（Task 16 页面）。
+- [ ] **Step 2: 实现**：校验接入角色保存；前端授权树按域过滤（Task 16 页面）。角色保存不校验「菜单是否在租户产品上限内」（角色跨产品复用，上限由 Task 7 运行期菜单求交执行）。
 - [ ] **Step 3: 运行并提交**
 
 ```bash
@@ -895,6 +902,8 @@ powershell -File scripts/check-standards.ps1
 powershell -File scripts/check-dep-edges.ps1
 node scripts/check-admin-frontends.mjs
 ```
+
+- [ ] **Step 3b: 租户 schema 门禁覆盖终态列名**（Task 1 已提前落地）：`scripts/check-tenant-schema.mjs` 除断言冻结基线仍含 `is_platform_admin` 外，还断言终态列名——`0002_user_super_admin.sql` 存在且含 `RENAME COLUMN is_platform_admin TO is_super_admin`，并断言该迁移已在 `apps/forge-admin/server/src/database/schema.rs` 的 `host_migrations()` 中注册（`user-super-admin` + `migrations/0002_user_super_admin.sql` include 路径）。删除或漏注册 0002 时门禁 fail closed。
 
 - [ ] **Step 4: 提交**
 

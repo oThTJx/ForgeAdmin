@@ -30,7 +30,7 @@ async fn setup() -> (
             allowed_entries: vec!["ops-console".into()],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     (users, sessions, auth)
@@ -136,7 +136,7 @@ async fn expired_session_is_rejected() {
             allowed_entries: vec![],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
 

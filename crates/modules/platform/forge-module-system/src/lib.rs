@@ -15,6 +15,7 @@ mod config_validate;
 pub mod dept_scope;
 pub mod enterprise_auth;
 pub mod menu_tree;
+pub mod platform_only_menus;
 pub mod menu_validate;
 mod notifications;
 mod paging;
@@ -31,7 +32,7 @@ pub use authz_guard::{
     PROTECTED_ATTR_KEYS,
 };
 pub use config_validate::{validate_dict_item, validate_dict_type};
-pub use tenant::{is_platform_admin, is_platform_admin_actor, SharedTenantScope, TenantScope};
+pub use tenant::{is_super_admin, is_super_admin_actor, SharedTenantScope, TenantScope};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -74,18 +75,20 @@ pub use shell_resolver::{SharedShellResolver, ShellResolver};
 pub use entitlement::entitled_app_keys;
 pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
 pub use product_catalog::{
-    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
+    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductMenuMode, ProductMenuScope,
+    ProductRegistry,
     SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
 };
 pub use catalog::ProductStore;
 pub use catalog::{
-    active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
-    AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
-    DashboardStore, DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore,
-    LoginLogRecord, LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog,
-    MemoryMembershipStore, MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant,
-    RoleRecord, RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus,
-    TenantStore, UserTenantMembership,
+    active_membership, cloned_role_id, effective_app_keys, ensure_platform_assignment_allowed,
+    now_unix_ms, validate_membership_domain, validate_role_domain, AppGrantRecord, AppGrantScope,
+    AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
+    DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
+    LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
+    MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
+    RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus, TenantStore,
+    UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
@@ -1227,6 +1230,16 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         6,
         "product_catalog_version",
         include_str!("migrations/0006_product_catalog_version.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        7,
+        "rbac_domains",
+        include_str!("migrations/0007_rbac_domains.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        8,
+        "product_surface",
+        include_str!("migrations/0008_product_surface.sql"),
     ));
     fragments
 }

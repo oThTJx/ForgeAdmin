@@ -1,7 +1,8 @@
 //! Product named seeders assembled for host startup.
 
 use super::{
-    AdminSeeder, CrmSampleSeeder, MenusSeeder, TenantDefaultNameSeeder, TenantHostSampleSeeder,
+    AdminSeeder, CrmSampleSeeder, MenusSeeder, ProductSeeder, TenantDefaultNameSeeder,
+    TenantHostSampleSeeder,
 };
 
 use forge_admin_runtime::MenuSeed;
@@ -33,6 +34,11 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         catalog: input.catalog.clone(),
         menus: input.menus,
         active_owner_ids: input.active_owner_ids,
+    }))?;
+    registry.register(Arc::new(ProductSeeder {
+        catalog: input.catalog.clone(),
+        products: crate::products::load_products(None)
+            .map_err(|message| SeedError::Other(format!("products.toml: {message}")))?,
     }))?;
     let seed_samples = input.seed_samples;
     let sample_password = input.admin_password.clone();

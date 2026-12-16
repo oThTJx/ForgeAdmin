@@ -11,7 +11,7 @@ export function parseTenantMode(raw: unknown): TenantMode {
 }
 
 export function isPlatformAdmin(identity: Identity | null | undefined): boolean {
-  if (identity?.is_platform_admin === true) return true;
+  if (identity?.is_super_admin === true) return true;
   return Boolean(identity?.permissions?.includes("*"));
 }
 

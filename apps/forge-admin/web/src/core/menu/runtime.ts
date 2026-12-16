@@ -35,6 +35,7 @@ export type NavNode = {
   children?: NavNode[];
   permission?: string | null;
   activePath?: string | null;
+  appKey?: string;
   external?: boolean;
   iframe?: boolean;
   badgeDot?: boolean;
@@ -167,6 +168,9 @@ export type ToNavTreeOptions = {
   isKnown?: (componentKey: string) => boolean;
   /** Optional live badge overlay (e.g. unread). Pure: does not fetch. */
   badgeOf?: (node: MenuNode) => NavBadge | null | undefined;
+  /** Group menu roots under their owning application (multi-app products). */
+  groupApps?: boolean;
+  appTitleOf?: (appKey: string) => string;
 };
 
 function applyBadge(node: MenuNode, base: NavBadge, badgeOf?: ToNavTreeOptions["badgeOf"]): NavBadge {
@@ -206,6 +210,7 @@ export function toNavTree(
           title: resolveI18n(node.title_i18n, node.title, locale),
           icon: node.icon,
           permission: node.permission,
+          appKey: node.app_key ?? undefined,
           activePath: node.active_path,
           iframe: true,
           ...badge,
@@ -222,6 +227,7 @@ export function toNavTree(
           title: resolveI18n(node.title_i18n, node.title, locale),
           icon: node.icon,
           permission: node.permission,
+          appKey: node.app_key ?? undefined,
           external: true,
           ...badge,
         });
@@ -245,6 +251,7 @@ export function toNavTree(
         title: resolveI18n(node.title_i18n, node.title, locale),
         icon: node.icon,
         permission: node.permission,
+        appKey: node.app_key ?? undefined,
         activePath: node.active_path,
         ...badge,
       });
@@ -267,12 +274,34 @@ export function toNavTree(
     );
     out.push({
       key: `dir:${node.id}`,
+      appKey: node.app_key ?? undefined,
       title: resolveI18n(node.title_i18n, node.title, locale),
       icon: node.icon ?? children[0]?.icon,
       children,
       permission: node.permission,
       ...badge,
     });
+  }
+  if (options.groupApps) {
+    const groups = new Map<string, NavNode[]>();
+    const rest: NavNode[] = [];
+    for (const node of out) {
+      if (!node.appKey) {
+        rest.push(node);
+        continue;
+      }
+      groups.set(node.appKey, [...(groups.get(node.appKey) ?? []), node]);
+    }
+    if (groups.size > 1) {
+      return [
+        ...rest,
+        ...Array.from(groups.entries()).map(([appKey, children]) => ({
+          key: `app:${appKey}`,
+          title: options.appTitleOf?.(appKey) ?? appKey,
+          children,
+        })),
+      ];
+    }
   }
   return out;
 }

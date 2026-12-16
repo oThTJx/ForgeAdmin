@@ -196,7 +196,7 @@ mod tests {
         depts: &[&str],
     ) -> RoleRecord {
         RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: id.into(),
             name: id.into(),
             menu_ids: menus.iter().map(|s| s.to_string()).collect(),
@@ -312,7 +312,7 @@ mod tests {
         ];
         let ids: Vec<String> = menus.iter().map(|m| m.id.clone()).collect();
         let role = RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "ops".into(),
             name: "ops".into(),
             menu_ids: ids,

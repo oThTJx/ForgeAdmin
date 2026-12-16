@@ -8,6 +8,7 @@ use forge_web_axum::RouteCatalog;
 pub const GLOBAL_ADMIN_PREFIXES: &[&str] = &[
     "/auth",
     "/admin/apps",
+    "/admin/products",
     "/admin/session",
     "/admin/menus",
     "/admin/meta",

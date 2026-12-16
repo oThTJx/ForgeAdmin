@@ -9,6 +9,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub struct MenuTreeNode {
     #[serde(flatten)]
     pub menu: MenuRecord,
+    /// Owning application (navigation grouping; resolved from owner ancestry).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_key: Option<String>,
     pub children: Vec<MenuTreeNode>,
 }
 
@@ -23,6 +26,7 @@ pub fn build_menu_tree(menus: &[MenuRecord]) -> Vec<MenuTreeNode> {
         rows.into_iter()
             .map(|m| MenuTreeNode {
                 menu: m.clone(),
+                app_key: None,
                 children: children_of(menus, Some(m.id.as_str())),
             })
             .collect()
@@ -134,6 +138,7 @@ mod tests {
     fn tree_serialization_contains_every_public_menu_field() {
         let node = MenuTreeNode {
             menu: fixture_menu(),
+            app_key: None,
             children: Vec::new(),
         };
         let value = serde_json::to_value(node).unwrap();

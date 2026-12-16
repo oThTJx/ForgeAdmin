@@ -16,7 +16,7 @@ async fn role_delete_strips_holders_and_audits() {
     catalog
         .save_role(RoleRecord {
             id: "r1".into(),
-            tenant_id: SINGLE_TENANT_ID.into(),
+            tenant_id: Some(SINGLE_TENANT_ID.into()),
             name: "ops".into(),
             menu_ids: Vec::new(),
             remark: None,
@@ -37,7 +37,7 @@ async fn role_delete_strips_holders_and_audits() {
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

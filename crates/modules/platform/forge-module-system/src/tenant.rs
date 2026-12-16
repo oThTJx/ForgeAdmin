@@ -84,12 +84,53 @@ impl TenantAccess {
 /// `*` (a tenant builtin role) is still confined to its tenant, so it can never
 /// widen into deployment-wide authority. `forge_users.permissions` is derived
 /// state, not an authority source.
-pub fn is_platform_admin(user: &forge_auth::UserAccount) -> bool {
-    user.is_platform_admin
+pub fn is_super_admin(user: &forge_auth::UserAccount) -> bool {
+    user.is_super_admin
 }
 
-pub fn is_platform_admin_actor(user: &CurrentUser) -> bool {
-    is_platform_admin(&user.user)
+pub fn is_super_admin_actor(user: &CurrentUser) -> bool {
+    is_super_admin(&user.user)
+}
+
+/// Platform-domain principal: the session is bound globally (no tenant).
+pub fn is_platform_domain_actor(user: &CurrentUser) -> bool {
+    matches!(user.tenant, forge_auth::TenantBinding::Global)
+}
+
+/// Deployment console gate. A tenant-domain actor never manages the deployment
+/// itself, even if a permission code leaked into its role; the super admin
+/// passes through the normal permission wildcard, not through this check.
+pub fn require_platform_domain(user: &CurrentUser) -> Result<(), WebError> {
+    if is_platform_domain_actor(user) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("platform_domain_required".into()))
+    }
+}
+
+/// Parse the optional `tenant_id` list filter.
+///
+/// Platform-domain actors may narrow any tenant (the audit layer records it);
+/// tenant-domain actors must not pass the parameter at all — their own tenant is
+/// always the predicate.
+pub fn tenant_filter(
+    user: &CurrentUser,
+    params: &std::collections::BTreeMap<String, String>,
+) -> Result<Option<String>, WebError> {
+    let Some(raw) = params
+        .get("tenant_id")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !is_platform_domain_actor(user) {
+        return Err(WebError::Forbidden("tenant_filter_not_allowed".into()));
+    }
+    let tenant = validate_tenant_id(raw)
+        .map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
+    Ok(Some(tenant))
 }
 
 /// Effective access for the actor under the host tenant mode.
@@ -100,7 +141,12 @@ pub fn actor_access(
     match scope {
         TenantScope::Single => Ok(Some(TenantAccess::Tenant(SINGLE_TENANT_ID.into()))),
         TenantScope::Multi => {
-            if is_platform_admin_actor(user) {
+            // Platform-domain sessions are deployment-wide; tenant is a list
+            // filter, never a session context.
+            if is_platform_domain_actor(user) {
+                return Ok(Some(TenantAccess::All));
+            }
+            if is_super_admin_actor(user) {
                 return Ok(Some(match attrs_tenant_context(&user.user.attrs) {
                     Some(tenant) => {
                         let tenant = validate_tenant_id(tenant)
@@ -155,7 +201,7 @@ pub fn resolve_write_tenant(
                         .map_err(|_| WebError::BadRequest("tenant_invalid".into()))
                 })
                 .transpose()?;
-            if is_platform_admin_actor(user) {
+            if is_super_admin_actor(user) {
                 let selected = requested
                     .or_else(|| attrs_tenant_context(&user.user.attrs).map(str::to_string))
                     .or_else(|| attrs_tenant(&user.user.attrs).map(str::to_string));
@@ -185,7 +231,7 @@ pub fn require_platform_admin(user: &CurrentUser, scope: &TenantScope) -> Result
     if !scope.is_multi() {
         return Ok(());
     }
-    if is_platform_admin_actor(user) {
+    if is_super_admin_actor(user) {
         Ok(())
     } else {
         Err(WebError::Forbidden("platform_admin_required".into()))
@@ -283,7 +329,7 @@ mod tests {
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             identity: Identity {
                 user_id: Some("u1".into()),
@@ -294,14 +340,15 @@ mod tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 
-    /// Platform operator: the `is_platform_admin` flag is the only wildcard
+    /// Platform operator: the `is_super_admin` flag is the only wildcard
     /// authority (ADR-031 §5).
     fn platform_actor(tenant: Option<&str>) -> CurrentUser {
         let mut actor = actor(&[], tenant);
-        actor.user.is_platform_admin = true;
+        actor.user.is_super_admin = true;
         actor
     }
 

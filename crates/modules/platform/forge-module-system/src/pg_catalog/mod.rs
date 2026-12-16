@@ -5,7 +5,8 @@
 #![cfg(feature = "postgres")]
 
 use crate::catalog::{
-    CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord, RoleTemplateRecord,
+    CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord, RoleScope,
+    RoleTemplateRecord,
 };
 use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
@@ -43,7 +44,8 @@ CREATE TABLE IF NOT EXISTS forge_role_templates (
 );
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'tenant',
+    tenant_id TEXT,
     source_template_id TEXT,
     name TEXT NOT NULL,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -55,9 +57,14 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     builtin BOOLEAN NOT NULL DEFAULT FALSE,
     created_at BIGINT NOT NULL DEFAULT 0,
     updated_at BIGINT NOT NULL DEFAULT 0,
-    CONSTRAINT forge_roles_tenant_nonempty CHECK (tenant_id <> ''),
-    UNIQUE (tenant_id, name)
+    CONSTRAINT forge_roles_scope_check CHECK (scope IN ('deployment', 'tenant')),
+    CONSTRAINT forge_roles_scope_tenant_check CHECK (
+        (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (scope = 'deployment' AND tenant_id IS NULL)
+    )
 );
+CREATE UNIQUE INDEX IF NOT EXISTS forge_roles_domain_name_key
+    ON forge_roles (scope, tenant_id, name) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_roles_tenant_idx ON forge_roles(tenant_id);
 CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
 CREATE TABLE IF NOT EXISTS forge_menus (
@@ -184,16 +191,22 @@ CREATE TABLE IF NOT EXISTS forge_login_logs (
 CREATE INDEX IF NOT EXISTS forge_login_logs_created_idx ON forge_login_logs(created_at DESC);
 CREATE TABLE IF NOT EXISTS forge_user_tenants (
     user_id TEXT NOT NULL,
-    tenant_id TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'tenant',
+    tenant_id TEXT,
     role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     dept_id TEXT,
     permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
     status TEXT NOT NULL DEFAULT 'active',
     created_at_unix_ms BIGINT NOT NULL,
-    PRIMARY KEY (user_id, tenant_id),
     CONSTRAINT forge_user_tenants_status_check CHECK (status IN ('active', 'disabled')),
-    CONSTRAINT forge_user_tenants_tenant_nonempty CHECK (tenant_id <> '')
+    CONSTRAINT forge_user_tenants_scope_check CHECK (scope IN ('deployment', 'tenant')),
+    CONSTRAINT forge_user_tenants_scope_tenant_check CHECK (
+        (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
+        OR (scope = 'deployment' AND tenant_id IS NULL)
+    )
 );
+CREATE UNIQUE INDEX IF NOT EXISTS forge_user_tenants_domain_key
+    ON forge_user_tenants (user_id, scope, tenant_id) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_user_tenants_tenant_idx ON forge_user_tenants(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_user_apps (
     user_id TEXT NOT NULL,
@@ -261,8 +274,11 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";
 
-const ROLE_COLUMNS: &str = "id, tenant_id, source_template_id, name, menu_ids, remark, status,
-    sort, data_scope, dept_ids, builtin, created_at, updated_at";
+const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, name, menu_ids, remark,
+    status, sort, data_scope, dept_ids, builtin, created_at, updated_at";
+
+const MEMBERSHIP_COLUMNS: &str =
+    "user_id, scope, tenant_id, role_ids, dept_id, permissions, status, created_at_unix_ms";
 
 const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, builtin, sort,
     remark, created_at, updated_at";
@@ -277,8 +293,10 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
     let dept_ids: JsonValue = row.try_get("dept_ids").map_err(map)?;
     let status_raw: String = row.try_get("status").map_err(map)?;
     let scope_raw: String = row.try_get("data_scope").map_err(map)?;
+    let domain_raw: String = row.try_get("scope").map_err(map)?;
     Ok(RoleRecord {
         id: row.try_get("id").map_err(map)?,
+        scope: RoleScope::parse_or_tenant(&domain_raw),
         tenant_id: row.try_get("tenant_id").map_err(map)?,
         source_template_id: row.try_get("source_template_id").map_err(map)?,
         name: row.try_get("name").map_err(map)?,
