@@ -6,10 +6,11 @@ import { hasPermission } from "@/core/resources/resource-registry";
 import { adminQueryKeys } from "@/core/query/keys";
 import { USER_SELECT_EDITOR } from "@/core/crud/presets";
 import { useAsyncLabels } from "@/core/crud/use-async-labels";
-import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
-import { useCallback } from "react";
+import { App, Button, Popconfirm, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/ui/AdminPage";
+import { TenantFilter } from "@/ui/TenantFilter";
 import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "@/ui/list-surface";
@@ -22,9 +23,10 @@ export default function SessionsPage() {
   const { data: identity } = useIdentity();
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
+  const [tenantId, setTenantId] = useState<string | undefined>(undefined);
   const resource = useAsyncResource(
-    adminQueryKeys.sessions.list(),
-    useCallback(() => adminApi.sessions(), []),
+    adminQueryKeys.sessions.list(tenantId ? { tenant_id: tenantId } : {}),
+    useCallback(() => adminApi.sessions(tenantId), [tenantId]),
     { data: [] as SessionRow[] },
     { onError: (text) => message.error(text) },
   );
@@ -50,6 +52,8 @@ export default function SessionsPage() {
       title={t("sessions.title")}
       subtitle={`${t("sessions.created")} / ${t("sessions.expires")}`}
       extra={
+        <Space size={8}>
+          <TenantFilter value={tenantId} onChange={setTenantId} />
         <Button
           icon={<ReloadOutlined />}
           loading={resource.loading}
@@ -57,6 +61,7 @@ export default function SessionsPage() {
         >
           {t("common.refresh")}
         </Button>
+        </Space>
       }
     >
       <div className="fa-card fa-table-card">

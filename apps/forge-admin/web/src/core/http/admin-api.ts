@@ -406,7 +406,12 @@ export function createAdminApi(client: AdminApiHttpClient) {
     systemDepts: () =>
       client.get<{ data: MessagingDeptOption[]; total: number }>("/admin/depts?pagination[page]=1&pagination[pageSize]=100"),
 
-    sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
+    sessions: (tenantId?: string) =>
+      client.get<{ data: SessionRow[] }>(
+        tenantId
+          ? `/admin/sessions?tenant_id=${encodeURIComponent(tenantId)}`
+          : "/admin/sessions",
+      ),
     kickSession: (id: string) =>
       client.del<{ ok: boolean }>(`/admin/sessions/${encodeURIComponent(id)}`),
 
