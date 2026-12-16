@@ -43,6 +43,11 @@ const system = {
     usernameExists: "Username already exists",
     locale: "Interface language",
     permissions: "Permissions",
+    productAccess: "Product access",
+    productAccessTitle: "Product access",
+    productAccessHint:
+      "Access follows the roles this user holds; this view is read-only.",
+    productAccessEmpty: "This user has no product access.",
   },
   roles: {
     title: "Roles",

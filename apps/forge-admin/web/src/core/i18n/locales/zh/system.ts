@@ -43,6 +43,10 @@ const system = {
     usernameExists: "用户名已存在，请换一个",
     locale: "界面语言",
     permissions: "权限",
+    productAccess: "产品访问",
+    productAccessTitle: "产品访问",
+    productAccessHint: "产品访问由该用户持有的角色决定，此处只读展示。",
+    productAccessEmpty: "该用户暂无产品访问。",
   },
   roles: {
     title: "角色",
