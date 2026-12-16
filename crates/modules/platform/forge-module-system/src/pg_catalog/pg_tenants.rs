@@ -304,6 +304,11 @@ impl TenantStore for PgCatalog {
 
             let mut roles = Vec::with_capacity(templates.len());
             for template in &templates {
+                // The builtin wildcard blueprint is never cloned: a tenant
+                // administrator is a product-derived system role.
+                if template.builtin {
+                    continue;
+                }
                 let role = template.clone_into_role(&tenant_id, now);
                 sqlx::query(
                     "INSERT INTO forge_roles
@@ -354,37 +359,17 @@ impl TenantStore for PgCatalog {
             let bootstrap_membership = match bootstrap_user {
                 None => None,
                 Some(user_id) => {
-                    let mut role_ids: Vec<String> = roles
-                        .iter()
-                        .filter(|role| role.builtin)
-                        .map(|role| role.id.clone())
-                        .collect();
-                    if role_ids.is_empty() {
-                        role_ids = roles.iter().map(|role| role.id.clone()).collect();
-                    }
-                    let menu_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                        "SELECT {MENU_COLUMNS} FROM forge_menus"
-                    )))
-                    .fetch_all(&mut *tx)
-                    .await
-                    .map_err(map)?;
-                    let menus: Vec<MenuRecord> = menu_rows
-                        .iter()
-                        .map(menu_from_row)
-                        .collect::<CatalogResult<Vec<_>>>()?;
-                    let granted: Vec<RoleRecord> = roles
-                        .iter()
-                        .filter(|role| role_ids.contains(&role.id))
-                        .cloned()
-                        .collect();
-                    let permissions = permissions_from_roles(&granted, &menus);
+                    // The bootstrap administrator starts with no role and no
+                    // grant: its authority is the product-derived tenant system
+                    // role, attached to this membership by the tenant role sync
+                    // that follows provisioning.
                     let row = UserTenantMembership {
                         user_id,
                         scope: RoleScope::Tenant,
                         tenant_id: Some(tenant_id.clone()),
-                        role_ids,
+                        role_ids: Vec::new(),
                         dept_id: Some(root_dept_id.clone()),
-                        permissions,
+                        permissions: Vec::new(),
                         status: MembershipStatus::Active,
                         created_at_unix_ms: (now as i64).saturating_mul(1000),
                     };

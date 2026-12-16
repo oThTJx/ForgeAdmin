@@ -167,7 +167,9 @@ pub(super) async fn list_tenants(
 /// Create body: the tenant row plus an optional first tenant administrator.
 ///
 /// Platform operators hold no membership (ADR-031), so the first administrator
-/// of a new tenant is named explicitly and receives the cloned admin role ids.
+/// of a new tenant is named explicitly and receives the tenant membership. Its
+/// authority is the product-derived tenant system role of every assigned
+/// product, not a cloned blueprint.
 #[derive(Deserialize)]
 pub(super) struct CreateTenantBody {
     #[serde(flatten)]
@@ -185,6 +187,7 @@ pub(super) async fn create_tenant(
     State(apps): State<crate::app_catalog::SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
+    State(inv): State<SharedInvalidation>,
     State(audit): State<SharedAudit>,
     Json(body): Json<CreateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
@@ -259,12 +262,28 @@ pub(super) async fn create_tenant(
     let now = now_unix();
     tenant.created_at = now;
     tenant.updated_at = now;
-    // No tenant without cloned defaults: roles are cloned from the platform
-    // templates in the same transaction. A named bootstrap user also receives the
-    // first tenant-administrator membership on those cloned role ids.
+    // No tenant without its blueprint-derived default roles: they are cloned from
+    // the platform templates in the same transaction. A named bootstrap user also
+    // receives the tenant membership (empty role set) that the system-role sync
+    // below binds to the tenant administrator role.
     let provisioned = provision_new_tenant(catalog.as_ref(), tenant, product_ids.clone(), bootstrap_user)
         .await
         .map_err(WebError::Internal)?;
+    // Every assigned product (the auto-added account-management one included)
+    // derives its tenant system role here, so the new tenant is authorized the
+    // moment it exists.
+    crate::role_product::sync_tenant_system_roles(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        apps.as_ref(),
+        products.hosted(),
+        products.snapshot().as_ref(),
+        &provisioned.tenant.id,
+        &product_ids,
+    )
+    .await
+    .map_err(WebError::Internal)?;
     // The bootstrap administrator needs app grants, otherwise the product
     // candidates resolve to nothing and login fails with `no_app_granted`.
     if let Some(membership) = provisioned.bootstrap_membership.as_ref() {
@@ -377,11 +396,26 @@ pub(super) async fn update_tenant(
         let removed = catalog
             .update_tenant_with_products(
                 tenant.clone(),
-                product_ids,
+                product_ids.clone(),
                 entitled.iter().cloned().collect(),
             )
             .await
             .map_err(WebError::Internal)?;
+        // The tenant's system roles follow the assignments it now holds. Add-only:
+        // a product the tenant lost keeps its role until the unassignment cascade
+        // removes it, and an unchanged assignment writes nothing.
+        crate::role_product::sync_tenant_system_roles(
+            catalog.as_ref(),
+            users.as_ref(),
+            inv.as_ref(),
+            apps.as_ref(),
+            products.hosted(),
+            product_catalog.as_ref(),
+            &tenant.id,
+            &product_ids,
+        )
+        .await
+        .map_err(WebError::Internal)?;
         if products_changed {
             let sync = crate::EntitlementSync {
                 catalog: catalog.as_ref(),
@@ -670,6 +704,7 @@ mod tests {
             State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
+            State(inv.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
@@ -698,6 +733,7 @@ mod tests {
             State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
+            State(inv.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: TenantRecord {
@@ -796,6 +832,7 @@ mod tests {
             State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
+            State(inv.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
@@ -823,6 +860,7 @@ mod tests {
             State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
+            State(inv.clone()),
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),

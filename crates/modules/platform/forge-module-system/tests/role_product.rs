@@ -37,12 +37,14 @@ mod product_system_roles {
     use forge_module_system::app_catalog::AppCatalog;
     use forge_module_system::platform_only_menus::validate_tenant_menu_grants;
     use forge_module_system::product_catalog::{
-        HostedFeatures, Product, ProductMenuMode, ProductMenuScope,
+        HostedFeatures, Product, ProductCatalog, ProductMenuMode, ProductMenuScope,
     };
     use forge_module_system::role_product::{
         build_system_role, delete_product_system_roles, deployment_system_role_id, product_menus,
-        sync_product_system_roles, system_role_display_name, tenant_system_role_id,
+        sync_product_system_roles, sync_tenant_system_roles, system_role_display_name,
+        tenant_system_role_id,
     };
+    use forge_module_system::tenant_provision::provision_new_tenant;
     use forge_module_system::{
         DataScope, MembershipStore, MenuRecord, MenuStore, ProductStore, RoleRecord, RoleScope,
         RoleStatus, RoleStore, TenantRecord, TenantStatus, TenantStore, UserTenantMembership,
@@ -1076,6 +1078,266 @@ mod product_system_roles {
                 .unwrap()
                 .is_some(),
             "business roles are not this path's business"
+        );
+    }
+
+    /// Product catalogue the tenant sync resolves its assignment against.
+    fn product_catalog(products: Vec<Product>) -> ProductCatalog {
+        ProductCatalog::build(products, &app_catalog()).expect("products")
+    }
+
+    async fn tenant_sync(
+        catalog: &MemoryCatalog,
+        products: &ProductCatalog,
+        tenant_id: &str,
+        product_ids: &[String],
+    ) -> Result<usize, String> {
+        sync_tenant_system_roles(
+            catalog,
+            &MemoryUserDirectory::new(),
+            &NoopSessionInvalidation,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            products,
+            tenant_id,
+            product_ids,
+        )
+        .await
+    }
+
+    /// Provisioning no longer clones the builtin blueprint: a new tenant carries
+    /// only its non-builtin blueprints and a bootstrap membership with no role
+    /// id — the tenant administrator is a product-derived system role.
+    #[tokio::test]
+    async fn new_tenant_has_no_cloned_builtin_admin_role() {
+        let catalog = MemoryCatalog::new();
+        let provisioned =
+            provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
+                .await
+                .unwrap();
+        assert!(
+            catalog
+                .get_role("t1".into(), "t1-tpl-admin".into())
+                .await
+                .unwrap()
+                .is_none(),
+            "the builtin blueprint is never cloned into a tenant"
+        );
+        assert!(!provisioned.roles.is_empty());
+        assert!(
+            provisioned.roles.iter().all(|role| !role.builtin),
+            "no cloned role is the tenant wildcard: {:?}",
+            provisioned.roles
+        );
+        let membership = provisioned
+            .bootstrap_membership
+            .expect("bootstrap membership");
+        assert!(
+            membership.role_ids.is_empty(),
+            "the bootstrap administrator does not fall back to every cloned role"
+        );
+        assert!(membership.permissions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn tenant_sync_creates_a_system_role_per_assigned_product() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let products = product_catalog(vec![product.clone()]);
+
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &[product.id.clone()])
+                .await
+                .unwrap(),
+            1
+        );
+
+        let role = catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert!(role.system);
+        assert!(!role.builtin);
+        assert_eq!(role.tenant_id.as_deref(), Some("t1"));
+        assert_eq!(role.product_id.as_deref(), Some(product.id.as_str()));
+        assert_eq!(
+            role.menu_ids,
+            vec!["biz.mall".to_string(), "mall.orders".to_string()],
+            "the derived tenant role carries the product ceiling"
+        );
+        assert_eq!(role.name, "商城管理员");
+        assert!(
+            catalog
+                .get_platform_role(deployment_system_role_id(&product.id))
+                .await
+                .unwrap()
+                .is_none(),
+            "the tenant sync never writes the deployment domain"
+        );
+    }
+
+    #[tokio::test]
+    async fn tenant_sync_is_add_only_and_idempotent() {
+        let commerce = commerce();
+        let content = Product {
+            id: "content.suite".into(),
+            title: "内容".into(),
+            apps: vec!["forge.app.cms".into()],
+            ..Default::default()
+        };
+        let catalog = saved_product(&commerce).await;
+        let assigned = vec![commerce.id.clone(), content.id.clone()];
+        catalog
+            .update_tenant_with_products(tenant("t1"), assigned.clone(), Vec::new())
+            .await
+            .unwrap();
+        let products = product_catalog(vec![commerce.clone(), content.clone()]);
+
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &assigned)
+                .await
+                .unwrap(),
+            2,
+            "one role per assigned product"
+        );
+        let commerce_id = tenant_system_role_id("t1", &commerce.id);
+        let first = catalog
+            .get_role("t1".into(), commerce_id.clone())
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &assigned)
+                .await
+                .unwrap(),
+            0,
+            "an identical re-run writes nothing"
+        );
+        assert_eq!(
+            catalog
+                .get_role("t1".into(), commerce_id.clone())
+                .await
+                .unwrap(),
+            Some(first),
+            "nor does it bump `created_at`/`updated_at`"
+        );
+
+        // The tenant loses `commerce.suite`: the sync is add-only, so its role
+        // stays until the unassignment cascade removes it.
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &[content.id.clone()])
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(catalog
+            .get_role("t1".into(), commerce_id)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &content.id))
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    /// The name island is the tenant's own role set — a hand-written role owning
+    /// the readable name pushes every colliding product role to the id suffix,
+    /// and a second product of the same title collides with the first.
+    #[tokio::test]
+    async fn tenant_sync_resolves_names_inside_the_tenant_island() {
+        let commerce = commerce();
+        let sibling = Product {
+            id: "commerce.pro".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.cms".into()],
+            ..Default::default()
+        };
+        let catalog = saved_product(&commerce).await;
+        catalog
+            .save_role(RoleRecord {
+                id: "t1-ops".into(),
+                name: "商城管理员".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let products = product_catalog(vec![commerce.clone(), sibling.clone()]);
+
+        assert_eq!(
+            tenant_sync(
+                &catalog,
+                &products,
+                "t1",
+                &[commerce.id.clone(), sibling.id.clone()]
+            )
+            .await
+            .unwrap(),
+            2
+        );
+        for (product_id, expected) in [
+            ("commerce.pro", "商城管理员 · commerce.pro"),
+            ("commerce.suite", "商城管理员 · commerce.suite"),
+        ] {
+            assert_eq!(
+                catalog
+                    .get_role("t1".into(), tenant_system_role_id("t1", product_id))
+                    .await
+                    .unwrap()
+                    .expect("tenant system role")
+                    .name,
+                expected
+            );
+        }
+        assert_eq!(
+            catalog
+                .get_role("t1".into(), "t1-ops".into())
+                .await
+                .unwrap()
+                .expect("business role")
+                .name,
+            "商城管理员",
+            "the hand-written role keeps the name it owns"
+        );
+    }
+
+    /// The tenant sync derives the **tenant** ceiling: platform-only nodes of the
+    /// product never reach a tenant role, exactly as on the product save.
+    #[tokio::test]
+    async fn tenant_sync_drops_platform_only_menus() {
+        let product = platform_product();
+        let catalog = MemoryCatalog::new();
+        for id in ["dashboard", "system.tenants", "system.users"] {
+            catalog
+                .save_menu(menu(id, "menu", None, Some("forge.module.system")))
+                .await
+                .unwrap();
+        }
+        catalog
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .await
+            .unwrap();
+        let products = product_catalog(vec![product.clone()]);
+
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &[product.id.clone()])
+                .await
+                .unwrap(),
+            1
+        );
+        let role = catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert_eq!(role.menu_ids, vec!["system.users".to_string()]);
+        assert!(
+            validate_tenant_menu_grants(&role.menu_ids).is_ok(),
+            "the derived tenant role must satisfy the console's own policy"
         );
     }
 }

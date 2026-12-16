@@ -122,6 +122,11 @@ impl TenantStore for MemoryCatalog {
             templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
             let mut roles = Vec::new();
             for template in &templates {
+                // The builtin wildcard blueprint is never cloned: a tenant
+                // administrator is a product-derived system role.
+                if template.builtin {
+                    continue;
+                }
                 let role = template.clone_into_role(&tenant_id, now);
                 g.roles.insert(role.id.clone(), role.clone());
                 roles.push(role);
@@ -141,28 +146,17 @@ impl TenantStore for MemoryCatalog {
                 tenant_id: Some(tenant_id.clone()),
             });
 
+            // The bootstrap administrator starts with no role and no grant: its
+            // authority is the product-derived tenant system role, attached to
+            // this membership by the tenant role sync that follows provisioning.
             let bootstrap_membership = bootstrap_user.map(|user_id| {
-                let role_ids: Vec<String> = roles
-                    .iter()
-                    .filter(|role| role.builtin)
-                    .map(|role| role.id.clone())
-                    .collect();
-                let role_ids = if role_ids.is_empty() {
-                    roles.iter().map(|role| role.id.clone()).collect()
-                } else {
-                    role_ids
-                };
-                let permissions = crate::role_model::permissions_from_roles(
-                    &roles,
-                    &g.menus.values().cloned().collect::<Vec<_>>(),
-                );
                 let row = UserTenantMembership {
                     user_id,
                     scope: RoleScope::Tenant,
                     tenant_id: Some(tenant_id.clone()),
-                    role_ids,
+                    role_ids: Vec::new(),
                     dept_id: Some(root_dept_id.clone()),
-                    permissions,
+                    permissions: Vec::new(),
                     status: MembershipStatus::Active,
                     created_at_unix_ms: (now as i64).saturating_mul(1000),
                 };

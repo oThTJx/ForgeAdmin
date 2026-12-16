@@ -199,8 +199,8 @@ pub struct RoleTemplateRecord {
     pub data_scope: DataScope,
     #[serde(default)]
     pub dept_ids: Vec<String>,
-    /// System blueprint: non-deletable, and the role cloned from it stays
-    /// non-deletable for tenant administrators.
+    /// System blueprint: non-deletable, and never cloned into a tenant — a
+    /// tenant administrator is a product-derived system role.
     #[serde(default)]
     pub builtin: bool,
     #[serde(default)]
@@ -730,9 +730,10 @@ pub trait TenantStore: Send + Sync {
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// One transaction: tenant row + root department + a clone of **every**
-    /// platform role template + (optionally) the first tenant-admin membership
-    /// on the cloned builtin role ids.
+    /// One transaction: tenant row + root department + a clone of every
+    /// **non-builtin** platform role template + (optionally) the first tenant
+    /// membership, which starts with no role id — the tenant administrator is a
+    /// product-derived system role.
     ///
     /// Cloning is idempotent per template (`source_template_id`), so a tenant
     /// can never exist without its cloned defaults.

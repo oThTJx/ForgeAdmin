@@ -23,7 +23,7 @@ use crate::authz_sync::{
 };
 use crate::catalog::{CatalogStore, MenuRecord, RoleRecord, RoleScope};
 use crate::platform_only_menus::is_platform_only_menu;
-use crate::product_catalog::{HostedFeatures, Product, ProductMenuMode};
+use crate::product_catalog::{HostedFeatures, Product, ProductCatalog, ProductMenuMode};
 use crate::role_model::{DataScope, RoleStatus};
 use forge_auth::UserDirectory;
 use forge_kernel::core::SessionInvalidation;
@@ -372,6 +372,97 @@ pub async fn sync_product_system_roles(
             None => {
                 resync_platform_role_holders(catalog, users, inv, &role_id).await?;
             }
+        }
+    }
+    Ok(written)
+}
+
+/// Derive the tenant-domain system role of every product `tenant_id` holds.
+///
+/// Called when a tenant's product assignments are written (create and edit), so
+/// a tenant never waits for the next product save to receive the roles of the
+/// products it was just granted. Each product gets `{tenant}:sys:{product}`
+/// carrying [`tenant_menu_ceiling`] of [`product_menus`] — the same derivation
+/// the product save uses, policy included.
+///
+/// Add-only and idempotent by contract:
+/// - only the products named in `product_ids` are derived — a product the tenant
+///   no longer holds keeps its role until the unassignment cascade removes it;
+/// - an existing role keeps its `created_at`, and a role that re-derives
+///   identical content is not written (no `updated_at` bump, no holder resync),
+///   so a re-run of an unchanged assignment returns 0.
+///
+/// The name island is the tenant's own role set: a name already taken there
+/// (by a hand-written or another product's role, or by an earlier product of
+/// this pass) resolves through [`system_role_display_name`]. The role being
+/// re-derived never competes with its own current name, so a stable name stays
+/// stable.
+///
+/// A product id outside `products` is an error, never skipped: an assignment row
+/// naming an unknown product is a broken state to surface, not to paper over.
+/// An empty assignment writes nothing.
+///
+/// Returns the number of roles written.
+pub async fn sync_tenant_system_roles(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    apps: &AppCatalog,
+    hosted: &HostedFeatures,
+    products: &ProductCatalog,
+    tenant_id: &str,
+    product_ids: &[String],
+) -> Result<usize, String> {
+    let tenant_id = tenant_id.trim();
+    // Resolve the whole assignment before the first write: a bad id must leave
+    // the tenant untouched, not half-derived.
+    let mut resolved: Vec<&Product> = Vec::new();
+    for product_id in product_ids
+        .iter()
+        .map(|id| id.trim())
+        .collect::<BTreeSet<_>>()
+    {
+        let product = products
+            .get(product_id)
+            .ok_or_else(|| format!("tenant sync: product `{product_id}` is not in the catalog"))?;
+        resolved.push(product);
+    }
+    if resolved.is_empty() {
+        return Ok(0);
+    }
+
+    let menus = catalog.list_menus().await?;
+    let now = forge_auth::unix_now();
+    let existing = catalog.list_roles(tenant_id.to_string()).await?;
+    let derived: BTreeSet<String> = resolved
+        .iter()
+        .map(|product| tenant_system_role_id(tenant_id, &product.id))
+        .collect();
+    // Names outside this pass are the competition; the rows rewritten here are
+    // resolved from scratch below.
+    let mut taken: Vec<String> = existing
+        .iter()
+        .filter(|role| !derived.contains(&role.id))
+        .map(|role| role.name.clone())
+        .collect();
+    let mut written = 0;
+    for product in resolved {
+        let role_id = tenant_system_role_id(tenant_id, &product.id);
+        let previous = existing.iter().find(|role| role.id == role_id);
+        let mut role = build_system_role(
+            RoleScope::Tenant,
+            Some(tenant_id),
+            product,
+            tenant_menu_ceiling(&product_menus(product, apps, hosted, &menus)),
+            now,
+        );
+        role.name = system_role_display_name(product, taken.iter().map(String::as_str));
+        // Reserve the name so a second product of this pass resolves its own
+        // collision against it.
+        taken.push(role.name.clone());
+        if store_derived_role(catalog, role, previous).await? {
+            written += 1;
+            resync_role_holders(catalog, users, inv, tenant_id, &role_id).await?;
         }
     }
     Ok(written)
