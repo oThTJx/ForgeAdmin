@@ -10,6 +10,17 @@ Date: 2026-12-10
   [ADR-025](025-rust-native-runtime-boundaries.md)
 - Historical design (non-normative): [`archive design`](../archive/superpowers/specs/2026-12-10-rbac-role-model-design.md)
 
+**Amended 2026-12-17:** roles are product-scoped and the wildcard role is gone
+([role productization design](../superpowers/specs/2026-12-16-role-productization-design.md),
+ADR-030 / ADR-031 amendments). Each role carries `product_id` (server-owned) and
+`system` (a derivation from the product, read-only through the console); menu
+grants must stay inside the product's ceiling. `forge_roles.builtin` and
+`forge_role_templates.builtin` are removed, the seeded `role-admin` role no
+longer exists, and the only wildcard source is the `is_super_admin` account flag.
+D3 below is therefore superseded; D1's `builtin` arm of the derivation formula
+does not apply, and the seeded `admin` account stays protected as an account
+(`builtin_user_protected`).
+
 ## Context
 
 The previous model carried two parallel sources of truth: `RoleRecord.permissions`
@@ -32,11 +43,13 @@ A role stores `menu_ids` (directory/page/button node ids) and nothing else about
 authorization. Its effective codes are derived:
 
 ```
-permissions(role) = builtin ? ["*"]
-                            : { node.permission | node.id ∈ role.menu_ids,
-                                                   node.menu_type ≠ "dir",
-                                                   node.permission ≠ null }
+permissions(role) = { node.permission | node.id ∈ role.menu_ids,
+                                       node.menu_type ≠ "dir",
+                                       node.permission ≠ null }
 ```
+
+(The original `builtin ? ["*"]` arm is superseded — see the 2026-12-17
+amendment; `*` belongs to the `is_super_admin` account flag.)
 
 `RoleRecord.permissions` and the `forge_roles.permissions` column do not exist.
 Directory nodes carry no permission; a page or button node owns exactly one
@@ -56,7 +69,7 @@ and `PermissionPolicy::record_scope` reads only those attributes. A resource tha
 does not declare the required column (`dept_id` for department scopes, `owner_id`
 for `self`) yields `RecordScope::None` — fail closed, never "all".
 
-### D3 — Builtin super administrator is protected and implied `*`
+### D3 — Builtin super administrator is protected and implied `*` (superseded 2026-12-17)
 
 `builtin = true` marks the super administrator role (seeded `role-admin`; legacy
 roles holding `*` at migration time). It is equivalent to `*`, is never derived

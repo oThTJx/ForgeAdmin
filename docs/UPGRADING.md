@@ -43,21 +43,52 @@ run the matching migration and verification before the next one.
 ## 2026-12-16: role productization baseline reset (fresh database required)
 
 Roles now own their product. `forge_roles` gains `product_id` (the product the
-role belongs to) and `system` (platform-seeded role); the app-grant model is
-gone. This is a pre-release breaking reset folded into the owner baselines, with
-the same policy as the
+role belongs to) and `system` (a role derived from a product); the app-grant
+model is gone. This is a pre-release breaking reset folded into the owner
+baselines, with the same policy as the
 [schema baseline reset](#schema-baseline-reset-fresh-database-required): there is
 **no in-place upgrade**, a database created by an earlier build must be rebuilt.
+
+Schema changes:
 
 - Host baseline: `forge_roles` carries `product_id` / `system` and no longer
   `builtin`; `forge_role_templates` no longer carries `builtin`;
   `forge_sessions` no longer carries `app_key`.
 - System baseline: the `forge_user_apps` table (user application grants) and its
   constraints/indexes are removed.
-- Behavior: the product entry shown at login is derived from the member's roles
-  (`product_id` union), not from granted applications; tenant administrators are
-  the holders of the tenant's `system` roles; there is no `builtin` wildcard role
-  and no `app_key` session binding.
+
+Behavior changes:
+
+- **Session.** The session scope is `tenant + product`; there is no application
+  binding. `POST /admin/session/product` binds a product and rotates the
+  session; a tenant switch clears the product binding.
+- **Product entry.** Login candidates are the `product_id` of the active roles
+  the bound membership lists (tenant domain ∩ the tenant's assigned products).
+  The super administrator (`is_super_admin`) sees the whole catalog. Zero
+  candidates fails login with `no_product_granted`; several leave the session
+  unbound and the client binds one through the picker
+  (`product_selection_required`). The old `no_app_granted` /
+  `app_selection_required` codes and `/admin/session/app` are gone.
+- **Menus and routes.** Navigation and Admin route scope are the union of the
+  bound product's applications (explicit product menu ceiling + Hosted
+  features); role `menu_ids` / permission codes still narrow it. A route outside
+  the product's applications answers `product_scope_denied`.
+- **Roles.** Every role belongs to a product: system roles (`sys:{product}` and
+  `{tenant}:sys:{product}`) are immutable through the console
+  (`system_role_immutable`); business roles must keep `menu_ids` inside the
+  product ceiling (`role_menu_out_of_product`). A tenant role is bound to the
+  session product (`product_required` / `product_not_assigned`), a deployment
+  role to a named catalog product (`product_required` / `product_unknown`).
+- **Product save.** It re-derives the deployment and every assigned tenant's
+  system role, withdraws the system role of a tenant no longer assigned, and
+  clamps the product's business roles to the new ceiling.
+- **Tenants.** Administrators are named with `admin_user_ids` (multi-select) and
+  are the holders of the tenant system roles; an edit naming none is refused
+  (`tenant_admin_required`). Tenant create issues only product-derived system
+  roles — no blueprint is cloned. Unassigning a product deletes the tenant's
+  roles of that product (`tenant.product.remove` audit).
+- **Seeds.** `ProductSeeder` only inserts products `products.toml` gained
+  (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.
 
 Upgrade procedure:
 
@@ -75,8 +106,10 @@ and the `builtin` role flag it reads no longer exist in this baseline.
 
 ## 2026-12-16: product session scope and identity domains
 
-> **Superseded** (application grants and the `builtin` role flag) by the
-> 2026-12-16 role productization baseline reset above.
+> **Superseded** by the 2026-12-16 role productization baseline reset above: its
+> application grants, `builtin` role flag, `ProductSeeder` v2 backfill and
+> `no_app_granted` remediation no longer apply. Keep this section as history
+> only and follow the reset procedure instead.
 
 Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product-scope-and-domains-design.md)); applications remain composition units.
 

@@ -46,12 +46,12 @@ This file is the **dependency-layer authority**. Do not invent parallel
 
 | Concept | Authority | Notes |
 |---------|-----------|-------|
-| Permission catalogue | Module `PermissionContribution` | Exact codes only; `*` belongs to the builtin role, never to a node |
+| Permission catalogue | Module `PermissionContribution` | Exact codes only; `*` is the `is_super_admin` account flag, never a node or a role row |
 | Grant target | Menu/button node (`MenuContribution`) | Every published code needs at least one `menu`/`link`/`button` node; `dir` carries none |
-| Role grant | `forge_roles.menu_ids` | Derived codes; `RoleRecord.permissions` and the column are deleted |
+| Role grant | `forge_roles.menu_ids` | Derived codes; every role carries a server-owned `product_id` and its grants stay inside the product ceiling |
 | Data range | Identity attrs `data_scope` / `data_scope_depts` (+ `dept_id` / `dept_scope`) | Role enum `all > dept_and_sub > dept > custom > self`, materialized by `authz_sync`; `PermissionPolicy` reads attrs only |
 | Permission pattern | `*` or trailing `p.*` | `permission_pattern_covers`; API-key scopes, issuer coverage, operator grants |
-| Tenant scope | Identity attr `tenant` | Users/departments only; roles/menus stay global templates (writes require `*`) |
+| Tenant scope | Identity attr `tenant` | Users/departments only; menu definitions stay global, while roles are domain-scoped and product-bound |
 
 Every public item is classified as:
 
