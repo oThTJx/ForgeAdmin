@@ -92,8 +92,10 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
    - Both store `menu_ids` + `data_scope` (+ `dept_ids`); **no** `permissions`
      column on role/template rows (ADR-028 D1/D2). Derived codes and scope
      attrs are materialized onto the **membership** (and session), not the role.
-   - On tenant create, **clone** the default templates into that tenant’s
-     `forge_roles`. Memberships assign **tenant role ids only**, never template
+   - On tenant create, **clone** the non-builtin blueprints into that tenant’s
+     `forge_roles`; a `builtin` blueprint is never cloned. The administrator
+     identity is the product-derived system role, bound when an admin is
+     assigned. Memberships assign **tenant role ids only**, never template
      ids. Tenants customize their copies; a later explicit “re-sync from
      template” may be added, but live cross-tenant binding is forbidden.
    - Platform wildcard authority is `is_platform_admin` only — not a membership

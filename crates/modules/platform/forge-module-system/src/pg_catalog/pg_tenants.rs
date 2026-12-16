@@ -360,9 +360,10 @@ impl TenantStore for PgCatalog {
                 None => None,
                 Some(user_id) => {
                     // The bootstrap administrator starts with no role and no
-                    // grant: its authority is the product-derived tenant system
-                    // role, attached to this membership by the tenant role sync
-                    // that follows provisioning.
+                    // grant and stays role-less here: its authority is the
+                    // product-derived tenant system role, which the tenant role
+                    // sync derives but never attaches — binding it to a
+                    // membership is tenant-access wiring.
                     let row = UserTenantMembership {
                         user_id,
                         scope: RoleScope::Tenant,

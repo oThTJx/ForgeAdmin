@@ -142,8 +142,10 @@ is presentation; the API still enforces scope.
 
 1. Choose mode. `single` is safe for existing single-org installs; `multi`
    requires memberships for every non-platform user.
-2. Provision tenants through **System → Tenants**. Creation clones platform role
-   templates into tenant roles and seeds the tenant root department.
+2. Provision tenants through **System → Tenants**. Creation clones the non-builtin
+   platform blueprints into tenant roles and seeds the tenant root department; a
+   builtin blueprint is never cloned. The administrator identity is the product
+   system roles, bound when an admin is assigned.
 3. Assign memberships (tenant role ids only) and, when multi-app is enabled,
    application grants.
 4. Run the host as a non-superuser, non-`BYPASSRLS` role; boot applies

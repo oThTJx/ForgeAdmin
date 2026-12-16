@@ -6,7 +6,9 @@
 //! cloned: the tenant administrator is a product-derived system role
 //! ([`crate::role_product::sync_tenant_system_roles`]), not a wildcard copy.
 //! The named bootstrap user receives the first tenant membership, which starts
-//! with no role ids — that sync attaches the administrator's system role to it.
+//! with no role ids and is left role-less here: the tenant role sync derives the
+//! product system roles, it never attaches one to a membership — that binding is
+//! tenant-access wiring.
 //! Blueprints are never assignable to a membership, and editing a blueprint never
 //! rewrites an existing tenant's roles.
 

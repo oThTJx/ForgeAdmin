@@ -262,13 +262,19 @@ pub(super) async fn create_tenant(
     let now = now_unix();
     tenant.created_at = now;
     tenant.updated_at = now;
-    // No tenant without its blueprint-derived default roles: they are cloned from
-    // the platform templates in the same transaction. A named bootstrap user also
-    // receives the tenant membership (empty role set) that the system-role sync
-    // below binds to the tenant administrator role.
-    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, product_ids.clone(), bootstrap_user)
-        .await
-        .map_err(WebError::Internal)?;
+    // No tenant without its blueprint-derived default roles: the non-builtin
+    // blueprints are cloned from the platform templates in the same transaction.
+    // A named bootstrap user also receives the tenant membership, which stays
+    // role-less here: the system-role sync below only derives role rows, and
+    // attaching one to a membership is tenant-access wiring.
+    let provisioned = provision_new_tenant(
+        catalog.as_ref(),
+        tenant,
+        product_ids.clone(),
+        bootstrap_user,
+    )
+    .await
+    .map_err(WebError::Internal)?;
     // Every assigned product (the auto-added account-management one included)
     // derives its tenant system role here, so the new tenant is authorized the
     // moment it exists.
@@ -964,6 +970,141 @@ mod product_tests {
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    /// Platform operator creating tenants through the handler.
+    fn platform_actor() -> CurrentUser {
+        CurrentUser {
+            session_id: "s1".into(),
+            user: UserAccount {
+                id: "root".into(),
+                username: "root".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: vec!["*".into()],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+                is_super_admin: true,
+            },
+            identity: forge_kernel::core::Identity::default(),
+            tenant: forge_auth::TenantBinding::Global,
+            app_key: None,
+            product_id: None,
+        }
+    }
+
+    /// Create derives the tenant system role of every assigned product — the
+    /// auto-added `tenant.admin` included — and leaves the bootstrap membership
+    /// role-less: the sync writes role rows, it never binds one.
+    #[tokio::test]
+    async fn create_tenant_syncs_the_auto_added_tenant_admin_product() {
+        let apps = Arc::new(fixture_apps());
+        let products = Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+            ProductCatalog::build(
+                vec![
+                    Product {
+                        id: "commerce.suite".into(),
+                        title: "Commerce".into(),
+                        apps: vec!["forge.app.mall".into()],
+                        ..Default::default()
+                    },
+                    Product {
+                        id: TENANT_ADMIN_PRODUCT.into(),
+                        title: "Tenant".into(),
+                        apps: vec!["forge.app.mall".into()],
+                        ..Default::default()
+                    },
+                ],
+                &apps,
+            )
+            .expect("products"),
+        ));
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        users
+            .save(UserAccount {
+                id: "u1".into(),
+                username: "u1".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new().set("tenant", "t1"),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+                is_super_admin: false,
+            })
+            .await
+            .unwrap();
+
+        let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
+        let inv: SharedInvalidation = Arc::new(forge_kernel::core::NoopSessionInvalidation);
+        let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        let created = create_tenant(
+            platform_actor(),
+            State(users.clone()),
+            State(catalog.clone()),
+            State(apps),
+            State(products),
+            State(scope),
+            State(inv),
+            State(audit),
+            Json(CreateTenantBody {
+                tenant: tenant(),
+                product_ids: vec!["commerce.suite".into()],
+                admin_user_id: Some("u1".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.0["data"]["id"], "t1");
+
+        assert_eq!(
+            catalog
+                .list_tenant_products("t1".to_string())
+                .await
+                .unwrap(),
+            vec![
+                "commerce.suite".to_string(),
+                TENANT_ADMIN_PRODUCT.to_string()
+            ],
+            "every tenant keeps the account-management product"
+        );
+        let admin_role = catalog
+            .get_role(
+                "t1".into(),
+                crate::role_product::tenant_system_role_id("t1", TENANT_ADMIN_PRODUCT),
+            )
+            .await
+            .unwrap()
+            .expect("tenant.admin system role");
+        assert!(admin_role.system);
+        assert_eq!(admin_role.name, "Tenant管理员");
+        assert!(
+            catalog
+                .get_role(
+                    "t1".into(),
+                    crate::role_product::tenant_system_role_id("t1", "commerce.suite")
+                )
+                .await
+                .unwrap()
+                .is_some(),
+            "the explicitly assigned product is derived too"
+        );
+        assert!(
+            catalog
+                .get_membership("u1".into(), "t1".into())
+                .await
+                .unwrap()
+                .expect("bootstrap membership")
+                .role_ids
+                .is_empty(),
+            "create does not bind the derived roles to the bootstrap membership"
+        );
     }
 
     #[test]

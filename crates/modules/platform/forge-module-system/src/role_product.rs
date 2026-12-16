@@ -392,11 +392,13 @@ pub async fn sync_product_system_roles(
 ///   identical content is not written (no `updated_at` bump, no holder resync),
 ///   so a re-run of an unchanged assignment returns 0.
 ///
-/// The name island is the tenant's own role set: a name already taken there
-/// (by a hand-written or another product's role, or by an earlier product of
-/// this pass) resolves through [`system_role_display_name`]. The role being
-/// re-derived never competes with its own current name, so a stable name stays
-/// stable.
+/// The name island is the tenant's own role set, resolved like the product save:
+/// every existing name competes (a hand-written role's, another product's, or
+/// one already chosen earlier in this pass), and a product drops only its **own**
+/// current name right before it resolves. A stable role therefore keeps its bare
+/// name against a same-titled newcomer whose id sorts first — the newcomer takes
+/// the id suffix, never the reverse — and a name taken in this pass is reserved
+/// for the products that follow (deterministic, sorted-by-id order).
 ///
 /// A product id outside `products` is an error, never skipped: an assignment row
 /// naming an unknown product is a broken state to surface, not to paper over.
@@ -434,21 +436,20 @@ pub async fn sync_tenant_system_roles(
     let menus = catalog.list_menus().await?;
     let now = forge_auth::unix_now();
     let existing = catalog.list_roles(tenant_id.to_string()).await?;
-    let derived: BTreeSet<String> = resolved
-        .iter()
-        .map(|product| tenant_system_role_id(tenant_id, &product.id))
-        .collect();
-    // Names outside this pass are the competition; the rows rewritten here are
-    // resolved from scratch below.
-    let mut taken: Vec<String> = existing
-        .iter()
-        .filter(|role| !derived.contains(&role.id))
-        .map(|role| role.name.clone())
-        .collect();
+    // Every existing name is competition, including the rows this pass rewrites:
+    // each product drops only its own current name before resolving, so a stable
+    // role never loses its bare name to a same-titled newcomer whose id sorts
+    // first. A resolved name is reserved for the products that follow.
+    let mut taken: Vec<String> = existing.iter().map(|role| role.name.clone()).collect();
     let mut written = 0;
     for product in resolved {
         let role_id = tenant_system_role_id(tenant_id, &product.id);
         let previous = existing.iter().find(|role| role.id == role_id);
+        // A role never competes with the name it already owns.
+        let own_name = previous.and_then(|role| taken.iter().position(|name| name == &role.name));
+        if let Some(index) = own_name {
+            taken.remove(index);
+        }
         let mut role = build_system_role(
             RoleScope::Tenant,
             Some(tenant_id),

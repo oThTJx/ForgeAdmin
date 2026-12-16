@@ -146,9 +146,10 @@ impl TenantStore for MemoryCatalog {
                 tenant_id: Some(tenant_id.clone()),
             });
 
-            // The bootstrap administrator starts with no role and no grant: its
-            // authority is the product-derived tenant system role, attached to
-            // this membership by the tenant role sync that follows provisioning.
+            // The bootstrap administrator starts with no role and no grant and
+            // stays role-less here: its authority is the product-derived tenant
+            // system role, which the tenant role sync derives but never attaches
+            // — binding it to a membership is tenant-access wiring.
             let bootstrap_membership = bootstrap_user.map(|user_id| {
                 let row = UserTenantMembership {
                     user_id,

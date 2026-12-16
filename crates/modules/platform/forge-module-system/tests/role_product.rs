@@ -1305,6 +1305,93 @@ mod product_system_roles {
         );
     }
 
+    /// A newcomer never steals a stable name: a product drops only its own
+    /// current name from the competition, so the role that already owns the bare
+    /// name keeps it (no rewrite) and the newcomer takes the id suffix — the
+    /// product-save rule, applied inside the tenant island.
+    #[tokio::test]
+    async fn tenant_sync_keeps_an_existing_bare_name_against_a_newcomer() {
+        let incumbent = commerce();
+        let newcomer = Product {
+            id: "commerce.alpha".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.cms".into()],
+            ..Default::default()
+        };
+        let catalog = saved_product(&incumbent).await;
+        let products = product_catalog(vec![incumbent.clone(), newcomer.clone()]);
+        assert_eq!(
+            tenant_sync(&catalog, &products, "t1", &[incumbent.id.clone()])
+                .await
+                .unwrap(),
+            1
+        );
+        let incumbent_role_id = tenant_system_role_id("t1", &incumbent.id);
+        let stable = catalog
+            .get_role("t1".into(), incumbent_role_id.clone())
+            .await
+            .unwrap()
+            .expect("incumbent role");
+        assert_eq!(stable.name, "商城管理员");
+
+        // `commerce.alpha` sorts before `commerce.suite`: the newcomer is
+        // resolved first, yet the existing row must not lose its bare name.
+        assert_eq!(
+            tenant_sync(
+                &catalog,
+                &products,
+                "t1",
+                &[incumbent.id.clone(), newcomer.id.clone()]
+            )
+            .await
+            .unwrap(),
+            1,
+            "only the newcomer is written"
+        );
+        assert_eq!(
+            catalog
+                .get_role("t1".into(), incumbent_role_id)
+                .await
+                .unwrap()
+                .expect("incumbent role"),
+            stable,
+            "the stable role keeps its bare name and its timestamps"
+        );
+        assert_eq!(
+            catalog
+                .get_role("t1".into(), tenant_system_role_id("t1", &newcomer.id))
+                .await
+                .unwrap()
+                .expect("newcomer role")
+                .name,
+            "商城管理员 · commerce.alpha"
+        );
+    }
+
+    /// An assignment naming a product outside the catalog is an error, and the
+    /// whole assignment is resolved before the first write: the known product of
+    /// the same call is not written either.
+    #[tokio::test]
+    async fn tenant_sync_rejects_an_unknown_product_before_writing() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let products = product_catalog(vec![product.clone()]);
+
+        let err = tenant_sync(
+            &catalog,
+            &products,
+            "t1",
+            &[product.id.clone(), "ghost.product".into()],
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("ghost.product"), "{err}");
+        assert!(
+            catalog.list_roles("t1".into()).await.unwrap().is_empty(),
+            "no role is written when the assignment does not resolve"
+        );
+    }
+
     /// The tenant sync derives the **tenant** ceiling: platform-only nodes of the
     /// product never reach a tenant role, exactly as on the product save.
     #[tokio::test]
