@@ -983,6 +983,11 @@ mod role_route_tests {
             State(platform_app_catalog()),
             State(platform_app_policy()),
             State(empty_shell_resolver()),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1016,6 +1021,11 @@ mod role_route_tests {
             State(platform_app_catalog()),
             State(platform_app_policy()),
             State(empty_shell_resolver()),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1040,6 +1050,11 @@ mod role_route_tests {
             State(platform_app_catalog()),
             State(platform_app_policy()),
             State(empty_shell_resolver()),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1061,6 +1076,11 @@ mod role_route_tests {
             State(platform_app_catalog()),
             State(platform_app_policy()),
             State(empty_shell_resolver()),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1072,7 +1092,7 @@ mod role_route_tests {
     }
 
     #[tokio::test]
-    async fn menus_tree_platform_admin_sees_all_apps() {
+    async fn menus_tree_platform_console_is_product_scoped() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_menu(MenuRecord {
@@ -1154,6 +1174,11 @@ mod role_route_tests {
             State(app_catalog),
             State(platform_app_policy()),
             State(empty_shell_resolver()),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1165,7 +1190,10 @@ mod role_route_tests {
             .map(|n| n["id"].as_str().unwrap())
             .collect();
         assert!(ids.contains("dashboard"), "{ids:?}");
-        assert!(ids.contains("biz.mall"), "{ids:?}");
+        assert!(
+            !ids.contains("biz.mall"),
+            "super admin no longer merges every application: {ids:?}"
+        );
     }
 
     #[tokio::test]
@@ -1306,6 +1334,11 @@ mod role_route_tests {
             State(app_catalog),
             State(platform_app_policy()),
             State(shell_resolver),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::default(),
+                ),
+            )),
             Query(BTreeMap::<String, String>::new()),
         )
         .await

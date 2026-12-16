@@ -162,6 +162,7 @@ mod tests {
                 menu_type: "dir".into(),
                 ..Default::default()
             },
+            app_key: None,
             children: vec![],
         }];
         drop_empty_synthetic_dirs(&mut tree);

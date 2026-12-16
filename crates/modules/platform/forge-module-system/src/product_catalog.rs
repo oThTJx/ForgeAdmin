@@ -143,6 +143,17 @@ pub struct ProductCatalog {
 }
 
 impl Product {
+    /// Whether this product's menu ceiling contains `menu_id` of `app_key`.
+    /// `All` admits every current menu; `Explicit` only the listed ids.
+    pub fn allows_menu(&self, app_key: &str, menu_id: &str) -> bool {
+        match self.menu_mode {
+            ProductMenuMode::All => true,
+            ProductMenuMode::Explicit => self.menu_scope.iter().any(|scope| {
+                scope.app_key == app_key && scope.menu_ids.iter().any(|id| id == menu_id)
+            }),
+        }
+    }
+
     pub fn validate(&self, apps: &AppCatalog) -> Result<(), String> {
         if self.id.trim().is_empty() {
             return Err("product: empty id".into());

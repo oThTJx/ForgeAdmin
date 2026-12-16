@@ -1,7 +1,9 @@
 use super::*;
 
-use crate::app_catalog::filter_menus_by_app;
+use crate::app_catalog::{filter_menus_by_app, filter_menus_by_apps, resolve_menu_app_key};
+use crate::product_catalog::ProductMenuMode;
 use crate::tenant::TenantAccess;
+use std::collections::HashMap;
 
 pub(crate) async fn list_permission_codes(
     user: CurrentUser,
@@ -35,6 +37,7 @@ pub(crate) async fn menus_tree(
     State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(app_policy): State<crate::app_catalog::SharedAppAccessPolicy>,
     State(shell_resolver): State<crate::SharedShellResolver>,
+    State(products): State<crate::SharedProductRegistry>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
@@ -70,25 +73,94 @@ pub(crate) async fn menus_tree(
         }
         None => (BTreeSet::new(), crate::tenant::is_super_admin_actor(&user)),
     };
-    let app_key = resolve_menu_app(
-        &user,
-        &app_catalog,
-        app_policy.as_ref(),
-        access.as_ref(),
-        params.get("app").map(String::as_str),
-    )
-    .await?;
+    let tenant = match &user.tenant {
+        forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
+        forge_auth::TenantBinding::Global => None,
+    };
+    products
+        .ensure_fresh(std::time::Duration::from_secs(5))
+        .await
+        .map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
+    let product = user
+        .product_id
+        .as_deref()
+        .and_then(|id| product_catalog.get(id));
     let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
-    // Platform admins operate a cross-app console: skip application filtering;
-    // RBAC / role menu_ids / builtin wildcard still apply.
-    let all = if crate::tenant::is_super_admin_actor(&user) {
-        listed
+    let by_id: HashMap<String, crate::catalog::MenuRecord> = listed
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
+    let mut legacy_app_key: Option<String> = None;
+    let all = if let Some(product) = product {
+        let granted_apps = crate::routes::apps::granted_app_keys(
+            catalog.as_ref(),
+            app_catalog.as_ref(),
+            product_catalog.as_ref(),
+            scope.as_ref(),
+            &user.user,
+            tenant,
+        )
+        .await?;
+        let app_keys: BTreeSet<String> = product
+            .apps
+            .iter()
+            .filter(|app| granted_apps.contains(*app))
+            .cloned()
+            .collect();
+        let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
+        if product.menu_mode == ProductMenuMode::Explicit {
+            primary.retain(|menu| {
+                resolve_menu_app_key(
+                    &menu.id,
+                    menu.owner_id.as_deref(),
+                    menu.parent_id.as_deref(),
+                    &by_id,
+                    app_catalog.as_ref(),
+                )
+                .is_some_and(|key| product.allows_menu(&key, &menu.id))
+            });
+        }
+        let mut features_union: BTreeSet<String> = BTreeSet::new();
+        let mut views = Vec::new();
+        for app_key in &app_keys {
+            let resolved = shell_resolver
+                .resolve(tenant, app_key)
+                .await
+                .map_err(WebError::Internal)?;
+            features_union.extend(resolved.features.iter().cloned());
+            views.push(resolved.view);
+        }
+        let primary: Vec<crate::catalog::MenuRecord> = primary
+            .into_iter()
+            .filter(|menu| {
+                menu.owner_id
+                    .as_deref()
+                    .map(|owner| {
+                        !shell_resolver.is_hosted_owner(owner) || features_union.contains(owner)
+                    })
+                    .unwrap_or(true)
+            })
+            .collect();
+        let mut merged: BTreeMap<String, crate::catalog::MenuRecord> = BTreeMap::new();
+        for view in &views {
+            for menu in
+                crate::menu_projection::project_shell_menus(primary.clone(), view.as_ref(), &listed)
+            {
+                merged.insert(menu.id.clone(), menu);
+            }
+        }
+        merged.into_values().collect()
     } else {
+        let app_key = resolve_menu_app(
+            &user,
+            &app_catalog,
+            app_policy.as_ref(),
+            access.as_ref(),
+            params.get("app").map(String::as_str),
+        )
+        .await?;
         let primary = filter_menus_by_app(listed.clone(), &app_key, app_catalog.as_ref());
-        let tenant = match &user.tenant {
-            forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
-            forge_auth::TenantBinding::Global => None,
-        };
         let resolved = shell_resolver
             .resolve(tenant, &app_key)
             .await
@@ -104,11 +176,34 @@ pub(crate) async fn menus_tree(
                     .unwrap_or(true)
             })
             .collect();
+        legacy_app_key = Some(app_key);
         crate::menu_projection::project_shell_menus(primary, resolved.view.as_ref(), &listed)
     };
     let mut tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
+    annotate_app_keys(&mut tree, &by_id, app_catalog.as_ref());
     crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);
-    Ok(Json(json!({ "data": tree, "app_key": app_key })))
+    Ok(Json(json!({
+        "data": tree,
+        "app_key": legacy_app_key,
+        "product_id": user.product_id,
+    })))
+}
+
+fn annotate_app_keys(
+    nodes: &mut [crate::menu_tree::MenuTreeNode],
+    by_id: &HashMap<String, crate::catalog::MenuRecord>,
+    catalog: &crate::app_catalog::AppCatalog,
+) {
+    for node in nodes {
+        node.app_key = resolve_menu_app_key(
+            &node.menu.id,
+            node.menu.owner_id.as_deref(),
+            node.menu.parent_id.as_deref(),
+            by_id,
+            catalog,
+        );
+        annotate_app_keys(&mut node.children, by_id, catalog);
+    }
 }
 
 /// Application whose subtree the menu query returns.
