@@ -19,6 +19,18 @@ const writes = vi.hoisted(() => ({
   put: [] as { path: string; body: Record<string, unknown> }[],
 }));
 
+/** Users directory the remote search reads; only page one lives here. */
+const directory = vi.hoisted(() => ({
+  rows: [
+    { id: "a", username: "alice", is_super_admin: false },
+    { id: "b", username: "bob", is_super_admin: false },
+    { id: "c", username: "carol", is_super_admin: false },
+    { id: "root", username: "root", is_super_admin: true },
+  ],
+  calls: [] as string[],
+  fail: false,
+}));
+
 vi.mock("@/runtime/forge-client", () => {
   const tenants = [
     {
@@ -27,11 +39,40 @@ vi.mock("@/runtime/forge-client", () => {
       status: "active",
       description: null,
       product_ids: ["commerce.suite"],
-      admin_user_ids: ["a", "b"],
-      admin_usernames: ["alice", "bob"],
+      // These two lie outside the directory page: the prefill must not depend
+      // on the fetched page to render their names.
+      admin_user_ids: ["z1", "z2"],
+      admin_usernames: ["zoe", "yuri"],
       created_at: 0,
       updated_at: 0,
       user_count: 2,
+      dept_count: 0,
+    },
+    {
+      id: "t2",
+      name: "Beta",
+      status: "active",
+      description: null,
+      product_ids: ["commerce.suite"],
+      admin_user_ids: ["s1", "s2", "s3", "s4", "s5"],
+      admin_usernames: ["anna", "ben", "cara", "dana", "evan"],
+      created_at: 0,
+      updated_at: 0,
+      user_count: 5,
+      dept_count: 0,
+    },
+    {
+      id: "t3",
+      name: "Gamma",
+      status: "active",
+      description: null,
+      product_ids: ["commerce.suite"],
+      // A legacy tenant created before administrators were named.
+      admin_user_ids: [],
+      admin_usernames: [],
+      created_at: 0,
+      updated_at: 0,
+      user_count: 0,
       dept_count: 0,
     },
   ];
@@ -43,15 +84,6 @@ vi.mock("@/runtime/forge-client", () => {
             data: [{ id: "commerce.suite", title: "Commerce", apps: ["forge.app.mall"] }],
           };
         }
-        if (path.startsWith("/admin/users?")) {
-          return {
-            data: [
-              { id: "a", username: "alice" },
-              { id: "b", username: "bob" },
-              { id: "c", username: "carol" },
-            ],
-          };
-        }
         if (path.startsWith("/admin/tenants")) {
           return { data: tenants, total: tenants.length };
         }
@@ -59,13 +91,26 @@ vi.mock("@/runtime/forge-client", () => {
       },
       post: async (path: string, body: Record<string, unknown>) => {
         writes.post.push({ path, body });
-        return { data: { id: "t2" } };
+        return { data: { id: "t4" } };
       },
       put: async (path: string, body: Record<string, unknown>) => {
         writes.put.push({ path, body });
         return { data: { id: "t1" } };
       },
       del: async () => ({ ok: true }),
+    },
+    adminApi: {
+      systemUsers: async (q?: string) => {
+        directory.calls.push(q ?? "");
+        if (directory.fail) throw new Error("directory unavailable");
+        const needle = (q ?? "").trim().toLowerCase();
+        return {
+          data: directory.rows.filter(
+            (user) => !needle || user.username.toLowerCase().includes(needle),
+          ),
+          total: directory.rows.length,
+        };
+      },
     },
   };
 });
@@ -96,15 +141,17 @@ describe("tenant administrator payload", () => {
     });
   });
 
-  it("trims blanks and collapses duplicates, keeping the first occurrence", () => {
+  it("normalizes both id lists the same way: trim blanks, first occurrence wins", () => {
     const payload = buildTenantPayload(
       {
         name: "T",
         status: "active",
+        product_ids: [" commerce.suite ", "commerce.suite", "content.suite", " "],
         admin_user_ids: [" b ", "a", "   ", "b", "", "a "],
       },
       "multi",
     );
+    expect(payload.product_ids).toEqual(["commerce.suite", "content.suite"]);
     expect(payload.admin_user_ids).toEqual(["b", "a"]);
   });
 
@@ -119,6 +166,42 @@ describe("tenant administrator payload", () => {
     expect(JSON.parse(JSON.stringify(payload))).not.toHaveProperty(
       "admin_user_ids",
     );
+  });
+
+  it("always sends the full set for an edited tenant that has administrators", () => {
+    const payload = buildTenantPayload(
+      { name: "T", status: "active", admin_user_ids: ["b", "a"] },
+      "multi",
+      { kind: "edit", currentAdminIds: ["a", "b"] },
+    );
+    expect(payload.admin_user_ids).toEqual(["b", "a"]);
+    // Even an explicit removal travels: the server refuses to strip the last one.
+    const emptied = buildTenantPayload(
+      { name: "T", status: "active", admin_user_ids: [] },
+      "multi",
+      { kind: "edit", currentAdminIds: ["a"] },
+    );
+    expect(emptied.admin_user_ids).toEqual([]);
+  });
+
+  it("omits an untouched empty set, so a legacy tenant stays renamable", () => {
+    const payload = buildTenantPayload(
+      { name: "T", status: "active", admin_user_ids: [] },
+      "multi",
+      { kind: "edit", currentAdminIds: [] },
+    );
+    expect(JSON.parse(JSON.stringify(payload))).not.toHaveProperty(
+      "admin_user_ids",
+    );
+  });
+
+  it("sends a freshly picked set for a legacy tenant that had none", () => {
+    const payload = buildTenantPayload(
+      { name: "T", status: "active", admin_user_ids: [" a "] },
+      "multi",
+      { kind: "edit", currentAdminIds: [] },
+    );
+    expect(payload.admin_user_ids).toEqual(["a"]);
   });
 });
 
@@ -144,6 +227,8 @@ describe("TenantsPage administrators", () => {
   beforeEach(() => {
     writes.post.length = 0;
     writes.put.length = 0;
+    directory.calls.length = 0;
+    directory.fail = false;
   });
 
   afterEach(cleanup);
@@ -171,9 +256,9 @@ describe("TenantsPage administrators", () => {
     fireEvent.mouseDown(selector.querySelector("input") ?? selector);
   }
 
-  /** Click the option labelled `label` in the dropdown opened last. */
-  async function pickOption(label: string) {
-    const dropdown = await waitFor(() => {
+  /** The dropdown opened last. */
+  async function lastDropdown() {
+    return waitFor(() => {
       const pods = Array.from(
         document.querySelectorAll<HTMLElement>(".ant-select-dropdown"),
       ).filter((pod) => !pod.className.includes("hidden"));
@@ -181,7 +266,17 @@ describe("TenantsPage administrators", () => {
       if (!pod) throw new Error("select dropdown not open");
       return pod;
     });
+  }
+
+  /** Click the option labelled `label` in the dropdown opened last. */
+  async function pickOption(label: string) {
+    const dropdown = await lastDropdown();
     fireEvent.click(await within(dropdown).findByText(label));
+  }
+
+  /** The table row that renders `name`. */
+  function row(name: string): HTMLElement {
+    return screen.getByText(name).closest("tr") as HTMLElement;
   }
 
   it("submits both selected administrators when creating a tenant", async () => {
@@ -191,7 +286,7 @@ describe("TenantsPage administrators", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add tenant/i }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByTestId("tenant-name"), {
-      target: { value: "Beta" },
+      target: { value: "Delta" },
     });
 
     // The product assignment is required in multi mode and decides the system
@@ -200,6 +295,10 @@ describe("TenantsPage administrators", () => {
     await pickOption("Commerce");
 
     openSelect(within(dialog).getByTestId("tenant-admins"));
+    const dropdown = await lastDropdown();
+    await within(dropdown).findByText("alice");
+    // The server refuses a platform operator, so the picker never offers one.
+    expect(within(dropdown).queryByText("root")).toBeNull();
     await pickOption("alice");
     await pickOption("bob");
 
@@ -208,17 +307,47 @@ describe("TenantsPage administrators", () => {
     await waitFor(() => expect(writes.post).toHaveLength(1));
     expect(writes.post[0].path).toBe("/admin/tenants");
     expect(writes.post[0].body).toMatchObject({
-      name: "Beta",
+      name: "Delta",
       product_ids: ["commerce.suite"],
       admin_user_ids: ["a", "b"],
     });
   }, 60_000);
 
-  it("prefills the edited tenant's administrators and submits the full set", async () => {
+  it("searches the directory remotely instead of paging it", async () => {
     renderPage();
     await screen.findByText("Alpha");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Edit$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add tenant/i }));
+    const dialog = await screen.findByRole("dialog");
+    const select = within(dialog)
+      .getByTestId("tenant-admins")
+      .closest(".ant-select") as HTMLElement;
+    openSelect(within(dialog).getByTestId("tenant-admins"));
+    await waitFor(() => expect(directory.calls).toContain(""));
+
+    // Typing reaches the remote search (debounced), so an administrator beyond
+    // the first page is still pickable.
+    fireEvent.change(select.querySelector("input") as HTMLElement, {
+      target: { value: "car" },
+    });
+    await waitFor(() => expect(directory.calls).toContain("car"), {
+      timeout: 2000,
+    });
+    const dropdown = await lastDropdown();
+    await within(dropdown).findByText("carol");
+    await pickOption("carol");
+    // Selecting clears the search box, so the picker is not left stuck on one
+    // remote result.
+    await waitFor(() =>
+      expect((select.querySelector("input") as HTMLInputElement).value).toBe(""),
+    );
+  }, 60_000);
+
+  it("prefills a tenant's administrators with their names and submits the full set", async () => {
+    renderPage();
+    await screen.findByText("Alpha");
+
+    fireEvent.click(within(row("Alpha")).getByRole("button", { name: /^Edit$/ }));
     const dialog = await screen.findByRole("dialog");
 
     const adminSelect = within(dialog)
@@ -228,7 +357,8 @@ describe("TenantsPage administrators", () => {
       const selected = Array.from(
         adminSelect.querySelectorAll(".ant-select-selection-item"),
       ).map((item) => item.textContent?.trim());
-      expect(selected).toEqual(["alice", "bob"]);
+      // z1/z2 are absent from the directory page: the row's own names seed it.
+      expect(selected).toEqual(["zoe", "yuri"]);
     });
 
     fireEvent.click(within(dialog).getByRole("button", { name: /^Save$/ }));
@@ -238,7 +368,52 @@ describe("TenantsPage administrators", () => {
     // The edit sends the full set: the server reconciles removals from it.
     expect(writes.put[0].body).toMatchObject({
       product_ids: ["commerce.suite"],
-      admin_user_ids: ["a", "b"],
+      admin_user_ids: ["z1", "z2"],
     });
+  }, 60_000);
+
+  it("renames a legacy tenant without administrators", async () => {
+    renderPage();
+    await screen.findByText("Gamma");
+
+    fireEvent.click(within(row("Gamma")).getByRole("button", { name: /^Edit$/ }));
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save$/ }));
+
+    await waitFor(() => expect(writes.put).toHaveLength(1));
+    expect(writes.put[0].path).toBe("/admin/tenants/t3");
+    // Omitted, not `[]`: the server refuses an explicit empty set, and omitting
+    // it leaves the (empty) administrator side untouched.
+    expect(
+      JSON.parse(JSON.stringify(writes.put[0].body)),
+    ).not.toHaveProperty("admin_user_ids");
+  }, 60_000);
+
+  it("collapses administrator tags beyond the first three", async () => {
+    renderPage();
+    await screen.findByText("Beta");
+
+    const beta = row("Beta");
+    expect(within(beta).getByText("anna")).toBeTruthy();
+    expect(within(beta).getByText("ben")).toBeTruthy();
+    expect(within(beta).getByText("cara")).toBeTruthy();
+    expect(within(beta).queryByText("dana")).toBeNull();
+    expect(within(beta).queryByText("evan")).toBeNull();
+    expect(within(beta).getByText("+2")).toBeTruthy();
+  }, 60_000);
+
+  it("surfaces a failing directory instead of an empty select", async () => {
+    directory.fail = true;
+    renderPage();
+    await screen.findByText("Alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add tenant/i }));
+    const dialog = await screen.findByRole("dialog");
+    openSelect(within(dialog).getByTestId("tenant-admins"));
+
+    await waitFor(() =>
+      expect(within(dialog).getAllByText("directory unavailable").length).toBeGreaterThan(0),
+    );
   }, 60_000);
 });

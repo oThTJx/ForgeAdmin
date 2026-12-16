@@ -419,6 +419,9 @@ const common = {
     job_permission_denied: "无权执行该任务",
     missing_permission: "权限不足",
     schema_drift: "管理契约校验和不匹配，已禁止写入",
+    platform_admin_membership_exclusive:
+      "平台运营账号不能担任租户管理员，请选择租户账号",
+    tenant_admin_required: "租户至少保留一名管理员",
   },
   states: {
     renderErrorTitle: "当前页面无法显示",

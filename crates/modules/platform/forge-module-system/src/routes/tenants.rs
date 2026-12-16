@@ -260,12 +260,12 @@ async fn rematerialize(
 /// The administrators among an already-read membership page: the members holding
 /// the tenant system role of any of `product_ids`, sorted by user id.
 ///
-/// The one predicate every reader shares — the update guard, the reconciliation
-/// and the list projection — so a row can never report a different administrator
-/// set than the one the writes enforce. Membership status is not a filter: a
-/// disabled membership still carries the role ids, so it still counts. The
-/// predicate proves *a holder exists*, not that a usable administrator exists;
-/// restoring one is a member-management action.
+/// The one predicate every reader shares — the list projection, the
+/// product-change extension and the reconciliation — so a row can never report a
+/// different administrator set than the one the writes enforce. Membership status
+/// is not a filter: a disabled membership still carries the role ids, so it still
+/// counts. The predicate proves *a holder exists*, not that a usable administrator
+/// exists; restoring one is a member-management action.
 fn admin_ids_among(
     memberships: &[crate::catalog::UserTenantMembership],
     tenant_id: &str,
@@ -286,7 +286,7 @@ fn admin_ids_among(
 }
 
 /// User ids of the administrators of `tenant_id` **for `product_ids`**, read
-/// straight from the catalog (the path the update guard uses).
+/// straight from the catalog (the product-only edit path).
 async fn current_tenant_admin_ids(
     catalog: &dyn CatalogStore,
     tenant_id: &str,
@@ -346,12 +346,14 @@ async fn revoke_tenant_admin(
 ///   only when it was no administrator before at all: a product change extending
 ///   an existing administrator is not a new grant.
 ///
-/// One membership read decides both directions. Each loss and each gain is
-/// audited on its own (`tenant_admin.remove` / `tenant_admin.add`, payload
-/// `user_id`), because the tenant-level `update` entry only records the tenant
-/// row. A target that already matches both sets writes nothing. `target` must be
-/// non-empty; the last-administrator guard itself sits in the caller, before any
-/// write.
+/// One membership read decides both directions, and both sides derive their
+/// holders through [`admin_ids_among`] — the very predicate the list projection
+/// uses — so the write target and the reported row can never disagree. Each loss
+/// and each gain is audited on its own (`tenant_admin.remove` /
+/// `tenant_admin.add`, payload `user_id`), because the tenant-level `update`
+/// entry only records the tenant row. A target that already matches both sets
+/// writes nothing. `target` must be non-empty; the last-administrator guard
+/// itself sits in the caller, before any write.
 async fn reconcile_tenant_admins(
     ctx: &AdminGrantContext<'_>,
     tenant_id: &str,
@@ -363,27 +365,14 @@ async fn reconcile_tenant_admins(
 ) -> Result<(), WebError> {
     let detect_roles: BTreeSet<String> =
         tenant_system_role_ids(tenant_id, detect_products).into_iter().collect();
-    let owned_roles: BTreeSet<String> =
-        tenant_system_role_ids(tenant_id, owned_products).into_iter().collect();
     let target_set: BTreeSet<&str> = target.iter().map(String::as_str).collect();
-    let mut current: BTreeSet<String> = BTreeSet::new();
-    let mut on_owned_assignment: BTreeSet<String> = BTreeSet::new();
-    for membership in ctx
+    let memberships = ctx
         .catalog
         .list_memberships_for_tenant(tenant_id.to_string())
         .await
-        .map_err(WebError::Internal)?
-    {
-        let holds =
-            |roles: &BTreeSet<String>| membership.role_ids.iter().any(|id| roles.contains(id));
-        let user_id = membership.user_id;
-        if holds(&detect_roles) {
-            current.insert(user_id.clone());
-        }
-        if holds(&owned_roles) {
-            on_owned_assignment.insert(user_id);
-        }
-    }
+        .map_err(WebError::Internal)?;
+    let current = admin_ids_among(&memberships, tenant_id, detect_products);
+    let on_owned_assignment = admin_ids_among(&memberships, tenant_id, owned_products);
     for user_id in current
         .iter()
         .filter(|user_id| !target_set.contains(user_id.as_str()))
@@ -2629,8 +2618,9 @@ mod product_tests {
     /// Every list row carries its tenant's administrators: the members holding
     /// the tenant system role of any assigned product, ordered by id, with
     /// usernames resolved through the users directory. A holder the directory
-    /// does not know keeps its id; a member without a product system role and a
-    /// tenant without an assignment both report an empty set.
+    /// does not know keeps its id; a **disabled** holder is still reported; a
+    /// member without a product system role and a tenant without an assignment
+    /// both report an empty set.
     #[tokio::test]
     async fn list_tenants_reports_the_administrators_of_every_row() {
         let h = Harness::new();
@@ -2664,11 +2654,17 @@ mod product_tests {
             .save_membership(crate::catalog::active_membership(
                 "ghost",
                 "t1",
-                vec![system_role],
+                vec![system_role.clone()],
                 None,
             ))
             .await
             .unwrap();
+        // A **disabled** holder is still reported: the predicate counts role ids,
+        // not membership status (the writes treat it the same way).
+        let mut disabled =
+            crate::catalog::active_membership("sleepy", "t1", vec![system_role], None);
+        disabled.status = MembershipStatus::Disabled;
+        h.catalog.save_membership(disabled).await.unwrap();
         // A tenant with no assignment has no product-derived administrator.
         h.catalog
             .save_tenant(TenantRecord {
@@ -2696,13 +2692,16 @@ mod product_tests {
                 .unwrap_or_else(|| panic!("row {id}"))
                 .clone()
         };
-        assert_eq!(row("t1")["admin_user_ids"], json!(["a", "b", "ghost"]));
+        assert_eq!(
+            row("t1")["admin_user_ids"],
+            json!(["a", "b", "ghost", "sleepy"])
+        );
         assert_eq!(
             row("t1")["admin_usernames"],
-            json!(["alice", "bob", "ghost"]),
+            json!(["alice", "bob", "ghost", "sleepy"]),
             "a missing directory account falls back to its id"
         );
-        assert_eq!(row("t1")["user_count"], 4);
+        assert_eq!(row("t1")["user_count"], 5);
         assert_eq!(row("t2")["admin_user_ids"], json!([]));
         assert_eq!(row("t2")["admin_usernames"], json!([]));
     }

@@ -92,6 +92,8 @@ export const adminQueryKeys = {
     all: () => [admin, "tenants"] as const,
     list: (q?: string) => [admin, "tenants", "list", q ?? ""] as const,
     pages: () => [admin, "tenants", "pages"] as const,
+    /** Tenant administrator picker: `q` is the debounced remote search term. */
+    adminOptions: (q: string) => [admin, "tenants", "admin-options", q] as const,
   },
   mall: {
     all: () => [admin, "mall"] as const,

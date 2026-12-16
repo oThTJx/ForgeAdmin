@@ -12,7 +12,7 @@ import { useProTableCache } from "@/core/query/pro-table";
 import { useListViews } from "@/runtime/list-views";
 import { AdminState } from "@/ui/AdminState";
 import { ListViewBar } from "@/ui/list-views-bar";
-import { client } from "@/runtime/forge-client";
+import { adminApi, client } from "@/runtime/forge-client";
 import {
   ProTable,
   type ActionType,
@@ -33,7 +33,7 @@ import {
   Typography,
 } from "antd";
 import dayjs from "dayjs";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { buildTenantPayload } from "./payload";
@@ -45,9 +45,9 @@ type TenantRow = {
   description?: string | null;
   product_ids?: string[];
   /** Members holding the tenant system role of any assigned product. */
-  admin_user_ids?: string[];
+  admin_user_ids: string[];
   /** `admin_user_ids` resolved through the users directory, same order. */
-  admin_usernames?: string[];
+  admin_usernames: string[];
   created_at: number;
   updated_at: number;
   user_count: number;
@@ -69,11 +69,6 @@ type ProductRow = {
   apps: string[];
 };
 
-type UserOption = {
-  id: string;
-  username: string;
-};
-
 type TenantListInput = {
   page: number;
   pageSize: number;
@@ -89,17 +84,12 @@ type TenantTableParams = {
 const DEFAULT_TENANT = "default";
 /** Administrator tags a list cell shows before it collapses the rest. */
 const ADMIN_TAG_LIMIT = 3;
+/** Remote administrator search settles this long after the last keystroke. */
+const ADMIN_SEARCH_DEBOUNCE_MS = 300;
 
 function formatUnix(seconds: number): string {
   if (!seconds) return "—";
   return dayjs.unix(seconds).format("YYYY-MM-DD HH:mm");
-}
-
-/** Names first (server-resolved usernames), ids as the fallback. */
-function adminLabels(row: TenantRow): string[] {
-  return row.admin_usernames?.length
-    ? row.admin_usernames
-    : row.admin_user_ids ?? [];
 }
 
 function renderAdminTags(names: string[]) {
@@ -131,6 +121,19 @@ export default function TenantsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TenantRow | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [adminSearch, setAdminSearch] = useState("");
+  const [adminQuery, setAdminQuery] = useState("");
+  const selectedAdminIds = Form.useWatch("admin_user_ids", form) as
+    | string[]
+    | undefined;
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setAdminQuery(adminSearch.trim()),
+      ADMIN_SEARCH_DEBOUNCE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [adminSearch]);
 
   const { data: products = [] } = useQuery({
     queryKey: ["admin", "product-catalog"],
@@ -143,18 +146,41 @@ export default function TenantsPage() {
     enabled: policy.mode === "multi",
   });
 
-  // Administrator options come from the users directory page — the same listing
-  // the user console reads, no separate picker API.
-  const { data: users = [], isLoading: usersLoading } = useQuery({
-    queryKey: ["admin", "user-options"],
+  // Administrator options come from the users directory — the same listing the
+  // user console reads — through its remote search, so an administrator beyond
+  // the first page is still pickable.
+  const {
+    data: adminUsers = [],
+    isFetching: adminUsersLoading,
+    error: adminUsersError,
+  } = useQuery({
+    queryKey: adminQueryKeys.tenants.adminOptions(adminQuery),
     queryFn: async () => {
-      const body = await client.get<{ data: UserOption[] }>(
-        "/admin/users?pagination[page]=1&pagination[pageSize]=200",
-      );
-      return body.data ?? [];
+      const body = await adminApi.systemUsers(adminQuery);
+      // The server refuses a platform operator as a tenant administrator, so the
+      // picker never offers one.
+      return (body.data ?? []).filter((user) => !user.is_super_admin);
     },
-    enabled: policy.mode === "multi",
+    enabled: policy.mode === "multi" && open,
   });
+  const adminUsersErrorMessage = adminUsersError
+    ? (adminUsersError as Error).message
+    : null;
+
+  // Every selected administrator keeps a label while the remote page narrows:
+  // the edited row's own names seed the prefill, the fetched page supplies the
+  // rest, and an id seen in neither still renders as itself rather than blank.
+  const adminOptions = useMemo(() => {
+    const labels = new Map<string, string>();
+    editing?.admin_user_ids.forEach((id, index) => {
+      labels.set(id, editing.admin_usernames[index]);
+    });
+    for (const user of adminUsers) labels.set(user.id, user.username);
+    for (const id of selectedAdminIds ?? []) {
+      if (!labels.has(id)) labels.set(id, id);
+    }
+    return [...labels.entries()].map(([value, label]) => ({ value, label }));
+  }, [adminUsers, editing, selectedAdminIds]);
 
   const selectTenantInput = useCallback((params: TenantTableParams): TenantListInput => {
     return {
@@ -187,7 +213,13 @@ export default function TenantsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: TenantForm) => {
-      const body = buildTenantPayload(values, policy.mode);
+      const body = buildTenantPayload(
+        values,
+        policy.mode,
+        editing
+          ? { kind: "edit", currentAdminIds: editing.admin_user_ids }
+          : { kind: "create" },
+      );
       if (editing) {
         await client.put(`/admin/tenants/${encodeURIComponent(editing.id)}`, body);
       } else {
@@ -218,6 +250,8 @@ export default function TenantsPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setAdminSearch("");
+    setAdminQuery("");
     form.resetFields();
     form.setFieldsValue({
       name: "",
@@ -231,12 +265,14 @@ export default function TenantsPage() {
 
   const openEdit = (row: TenantRow) => {
     setEditing(row);
+    setAdminSearch("");
+    setAdminQuery("");
     form.setFieldsValue({
       name: row.name,
       status: row.status,
       description: row.description ?? "",
       product_ids: row.product_ids ?? [],
-      admin_user_ids: row.admin_user_ids ?? [],
+      admin_user_ids: row.admin_user_ids,
     });
     setOpen(true);
   };
@@ -294,7 +330,7 @@ export default function TenantsPage() {
               dataIndex: "admin_user_ids",
               search: false,
               width: 220,
-              render: (_, row) => renderAdminTags(adminLabels(row)),
+              render: (_, row) => renderAdminTags(row.admin_usernames),
             },
           ] as ProColumns<TenantRow>[])
         : []),
@@ -532,26 +568,36 @@ export default function TenantsPage() {
               <Form.Item
                 name="admin_user_ids"
                 label={t("tenants.admins")}
-                extra={t("tenants.adminsHint")}
-                rules={[
-                  {
-                    required: true,
-                    message: t("tenants.adminRequired"),
-                  },
-                ]}
+                extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
+                rules={
+                  // A legacy tenant may have no administrator at all; refusing
+                  // an untouched empty set would make it impossible to rename.
+                  // Create still starts with one; a removal of the last
+                  // administrator is refused by the server (`tenant_admin_required`).
+                  editing
+                    ? []
+                    : [{ required: true, message: t("tenants.adminRequired") }]
+                }
               >
                 <Select
+                  // Remounting per open clears the (uncontrolled) search box a
+                  // previous session left behind.
+                  key={open ? "tenant-admins-open" : "tenant-admins-closed"}
                   mode="multiple"
                   showSearch
-                  optionFilterProp="label"
+                  filterOption={false}
+                  onSearch={(value) => setAdminSearch(value)}
                   allowClear
-                  loading={usersLoading}
+                  loading={adminUsersLoading}
+                  status={adminUsersErrorMessage ? "error" : undefined}
+                  notFoundContent={
+                    adminUsersErrorMessage ? (
+                      <AdminState tone="error" title={adminUsersErrorMessage} />
+                    ) : undefined
+                  }
                   placeholder={t("tenants.adminsPlaceholder")}
                   data-testid="tenant-admins"
-                  options={users.map((user) => ({
-                    value: user.id,
-                    label: user.username,
-                  }))}
+                  options={adminOptions}
                 />
               </Form.Item>
             )}

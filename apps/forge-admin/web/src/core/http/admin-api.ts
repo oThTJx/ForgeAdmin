@@ -141,7 +141,13 @@ export type MessagingDeliveryRow = {
   body?: string | null;
 };
 
-export type MessagingUserOption = { id: string; username: string; status?: string };
+export type MessagingUserOption = {
+  id: string;
+  username: string;
+  status?: string;
+  /** Platform operators hold no tenant membership; tenant pickers filter them. */
+  is_super_admin?: boolean;
+};
 export type MessagingRoleOption = { id: string; name: string };
 export type MessagingDeptOption = {
   id: string;

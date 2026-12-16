@@ -424,6 +424,9 @@ const common = {
     job_permission_denied: "No permission for this job",
     missing_permission: "Missing permission",
     schema_drift: "Admin schema checksum mismatch; writes blocked",
+    platform_admin_membership_exclusive:
+      "Platform operators cannot administer a tenant; pick a tenant account",
+    tenant_admin_required: "A tenant keeps at least one administrator",
   },
   states: {
     renderErrorTitle: "This page could not be displayed",
