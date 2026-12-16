@@ -187,6 +187,11 @@ pub async fn refresh_account_authz(
     let Some(account) = users.find_by_id(user_id).await.map_err(|e| e.to_string())? else {
         return Ok(false);
     };
+    // Deleted / disabled accounts are not in use: their authorization must not
+    // be revived by a resync (re-enabling re-resolves through the user path).
+    if account.deleted || account.status != UserStatus::Active {
+        return Ok(false);
+    }
     if account.is_super_admin {
         return Ok(false);
     }
