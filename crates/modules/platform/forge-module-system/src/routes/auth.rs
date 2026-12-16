@@ -646,42 +646,37 @@ pub(super) async fn bind_session_tenant(
         ));
     }
 
-    let platform = actor_is_super_admin(&user);
-    let next_binding = if input.global {
-        if !platform {
-            return Err(WebError::Forbidden("platform_admin_required".into()));
-        }
-        TenantBinding::Global
-    } else {
-        let tenant_id = input
-            .tenant_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| WebError::BadRequest("tenant_id required".into()))?
-            .to_string();
-        let record = catalog
-            .get_tenant(tenant_id.clone())
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or_else(|| WebError::NotFound)?;
-        if record.status != TenantStatus::Active {
-            return Err(WebError::Forbidden("tenant_disabled".into()));
-        }
-        if !platform {
-            let membership = catalog
-                .get_membership(user.user.id.clone(), tenant_id.clone())
-                .await
-                .map_err(WebError::Internal)?;
-            let allowed = membership
-                .as_ref()
-                .is_some_and(|m| m.status == crate::catalog::MembershipStatus::Active);
-            if !allowed {
-                return Err(WebError::Forbidden("tenant_forbidden".into()));
-            }
-        }
-        TenantBinding::tenant(tenant_id)
-    };
+    // Tenant switching is a tenant-domain behaviour: the platform domain never
+    // enters a tenant (read filters live inside the pages instead).
+    if matches!(user.tenant, TenantBinding::Global) || input.global {
+        return Err(WebError::Forbidden("platform_domain_required".into()));
+    }
+    let tenant_id = input
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| WebError::BadRequest("tenant_id required".into()))?
+        .to_string();
+    let record = catalog
+        .get_tenant(tenant_id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::NotFound)?;
+    if record.status != TenantStatus::Active {
+        return Err(WebError::Forbidden("tenant_disabled".into()));
+    }
+    let membership = catalog
+        .get_membership(user.user.id.clone(), tenant_id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    let allowed = membership
+        .as_ref()
+        .is_some_and(|m| m.status == crate::catalog::MembershipStatus::Active);
+    if !allowed {
+        return Err(WebError::Forbidden("tenant_forbidden".into()));
+    }
+    let next_binding = TenantBinding::tenant(tenant_id);
 
     let current = sessions
         .get(&user.session_id)
@@ -692,16 +687,9 @@ pub(super) async fn bind_session_tenant(
     let now = unix_now();
     let new_id = new_session_id();
     let expires_at_unix = current.expires_at_unix;
-    // Ordinary users must re-pick an app after a tenant switch. Platform
-    // operators keep the ops-console binding (platform app) whenever the next
-    // binding is a concrete tenant; Global still clears business app_key.
-    let next_app_key = match &next_binding {
-        TenantBinding::Global => None,
-        TenantBinding::Tenant { .. } if platform => {
-            Some(crate::app_catalog::PLATFORM_APP_KEY.to_string())
-        }
-        TenantBinding::Tenant { .. } => None,
-    };
+    // The product scope is tenant-specific: clear it so the client re-picks a
+    // product in the new tenant (single product binds on the next entry).
+    let next_app_key: Option<String> = None;
     let rotated = SessionRecord {
         session_id: new_id.clone(),
         user_id: current.user_id,
@@ -1087,6 +1075,12 @@ mod bind_session_tenant_tests {
         }
     }
 
+    fn global_platform_user(session_id: &str) -> CurrentUser {
+        let mut user = platform_user(session_id);
+        user.tenant = TenantBinding::Global;
+        user
+    }
+
     async fn seed_session(store: &dyn SessionStore, session_id: &str, app_key: Option<&str>) {
         store
             .create(SessionRecord {
@@ -1189,12 +1183,12 @@ mod bind_session_tenant_tests {
     }
 
     #[tokio::test]
-    async fn bind_rotates_session_and_clears_app_key_on_global() {
+    async fn bind_global_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
         seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
-        let resp = bind_session_tenant(
-            platform_user("s-old"),
+        let err = bind_session_tenant(
+            global_platform_user("s-old"),
             headers_same_origin(),
             State(sessions.clone()),
             State(catalog),
@@ -1206,23 +1200,21 @@ mod bind_session_tenant_tests {
             }),
         )
         .await
-        .expect("bind global");
-        assert_eq!(resp.status(), http::StatusCode::OK);
-        assert!(sessions.get("s-old").await.unwrap().is_none());
-        let list = sessions.list_sessions().await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].tenant, TenantBinding::Global);
-        assert!(list[0].app_key.is_none());
-        assert_ne!(list[0].session_id, "s-old");
+        .expect_err("platform domain never switches tenants");
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
+            "{err:?}"
+        );
+        assert!(sessions.get("s-old").await.unwrap().is_some(), "no rotation");
     }
 
     #[tokio::test]
-    async fn platform_admin_tenant_switch_rebinds_platform_app() {
+    async fn platform_domain_tenant_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
         seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
-        let resp = bind_session_tenant(
-            platform_user("s-old"),
+        let err = bind_session_tenant(
+            global_platform_user("s-old"),
             headers_same_origin(),
             State(sessions.clone()),
             State(catalog),
@@ -1234,17 +1226,10 @@ mod bind_session_tenant_tests {
             }),
         )
         .await
-        .expect("bind tenant");
-        assert_eq!(resp.status(), http::StatusCode::OK);
-        let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(json["app_key"], crate::app_catalog::PLATFORM_APP_KEY);
-        assert_eq!(json["app_selection_required"], false);
-        let list = sessions.list_sessions().await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(
-            list[0].app_key.as_deref(),
-            Some(crate::app_catalog::PLATFORM_APP_KEY)
+        .expect_err("platform domain never enters a tenant");
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
+            "{err:?}"
         );
     }
 
