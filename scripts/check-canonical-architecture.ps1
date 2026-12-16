@@ -29,12 +29,19 @@ foreach ($shell in $shellRoots) {
 }
 
 foreach ($cap in @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-crm")) {
-    $toml = "crates/modules/$cap/Cargo.toml"
-    if (Test-Path $toml) {
-        $raw = Get-Content -Raw $toml
-        if ($raw -match 'forge-extension-api|forge-extension-host|forge-extension-remote') {
-            Add-Violation "$cap must not depend on deleted extension infrastructure"
-        }
+    $hits = @(Get-ChildItem "crates/modules" -Recurse -Directory -Filter $cap -ErrorAction SilentlyContinue)
+    if ($hits.Count -ne 1) {
+        Add-Violation "expected exactly one crates/modules/**/$cap, found $($hits.Count)"
+        continue
+    }
+    $toml = Join-Path $hits[0].FullName "Cargo.toml"
+    if (-not (Test-Path $toml)) {
+        Add-Violation "missing Cargo.toml for $cap"
+        continue
+    }
+    $raw = Get-Content -Raw $toml
+    if ($raw -match 'forge-extension-api|forge-extension-host|forge-extension-remote') {
+        Add-Violation "$cap must not depend on deleted extension infrastructure"
     }
 }
 

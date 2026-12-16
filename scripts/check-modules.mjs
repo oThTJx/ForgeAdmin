@@ -274,8 +274,17 @@ function validateModuleCatalog(tableIds) {
   }
 }
 
-function crateMemberPath(crateName) {
-  return `crates/modules/${crateName}`;
+/** Resolve unique nested workspace member: crates/modules/<kind>/<crate>. */
+function crateMemberPath(crateName, memberSet) {
+  const matches = [...memberSet]
+    .map((m) => m.replaceAll("\\", "/"))
+    .filter(
+      (norm) =>
+        /^crates\/modules\/(platform|app|hosted|internal)\/[^/]+$/.test(norm) &&
+        norm.endsWith(`/${crateName}`),
+    );
+  if (matches.length !== 1) return null;
+  return matches[0];
 }
 
 function main() {
@@ -329,9 +338,11 @@ function main() {
       continue;
     }
 
-    const memberPath = crateMemberPath(crateName);
-    if (!memberSet.has(memberPath) && !memberSet.has(memberPath.replace(/\\/g, "/"))) {
-      fail(`${id}: crate '${crateName}' is not a workspace member (${memberPath})`);
+    const memberPath = crateMemberPath(crateName, memberSet);
+    if (!memberPath) {
+      fail(
+        `${id}: crate '${crateName}' is not a unique crates/modules/*/${crateName} workspace member`,
+      );
     }
 
     if (feature) {
@@ -355,9 +366,11 @@ function main() {
     }
 
     if (api) {
-      const apiPath = crateMemberPath(api);
-      if (!memberSet.has(apiPath)) {
-        fail(`${id}: api crate '${api}' is not a workspace member (${apiPath})`);
+      const apiPath = crateMemberPath(api, memberSet);
+      if (!apiPath) {
+        fail(
+          `${id}: api crate '${api}' is not a unique crates/modules/*/${api} workspace member`,
+        );
       } else if (contractVersion) {
         const ver = packageVersion(join(ROOT, apiPath));
         if (ver && ver !== contractVersion) {

@@ -6,7 +6,7 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Profiles: apps/{forge-admin,api-minimal,worker} + profile.toml         │
 │ Bundles: bundles/*.bundle.toml                                         │
-│ Modules: crates/modules/forge-module-* (see modules.toml)            │
+│ Modules: crates/modules/<kind>/forge-module-* (see modules.toml)     │
 │   core: system,task,storage,messaging,integrations,payment            │
 │   samples: orders,crm · C-end: member                                │
 │   commerce,cms,distribution,affiliate · profiles: health,  │
@@ -46,7 +46,7 @@ profile.toml + bundles
 | `forge-contracts` | Stable DTOs (Admin spec, Agent run, jobs enqueue, events, obs; CapabilityDescriptor / Binding in Plan 1+) | I/O; Seam topo |
 | `crates/runtime/*` | Runtime behavior (authz, queues, agent runner, Admin CRUD) | Product wiring; Capability catalog authority |
 | `crates/adapters/*` | Drivers (Postgres, Axum, Temporal, Rig, OTLP) | Business rules |
-| `crates/modules/forge-module-*` | Fixed typed ModuleContributions (menus, routes, resources, migrations, jobs, capabilities, hooks) | Host process |
+| `crates/modules/<kind>/forge-module-*` | Fixed typed ModuleContributions (menus, routes, resources, migrations, jobs, capabilities, hooks) | Host process |
 | `forge-compose` | Bundle/Profile resolve, seam preflight, Capability catalog from Contributions (Plan 1+) | Module business logic |
 | `apps/forge-admin/server` | Profile resolve, wiring slices, host ledger, OpenAPI / projections | Framework internals |
 | `apps/api-minimal` / `apps/worker` | Non-Admin Profile proofs | Admin modules |

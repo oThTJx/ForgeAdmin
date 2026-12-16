@@ -1,7 +1,7 @@
-//! Fixture shape: no-CRUD refund approval Command (not compiled into the workspace).
+﻿//! Fixture shape: no-CRUD refund approval Command (not compiled into the workspace).
 //!
 //! Live product reference for Command + CapabilityContribution:
-//! `crates/modules/forge-module-distribution` (`distribution.accrue`).
+//! `crates/modules/hosted/forge-module-distribution` (`distribution.accrue`).
 //! This fixture adds the **approval / Destructive** obligations authors must copy.
 
 use forge_contracts::capability::{
@@ -118,3 +118,4 @@ mod tests {
             .any(|e| e.binding.descriptor().id == CAPABILITY_ID));
     }
 }
+

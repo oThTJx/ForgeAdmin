@@ -1,0 +1,9 @@
+[
+  {
+    "id": "forge.module.distribution",
+    "module_kind": "hosted",
+    "hosts": [
+      "forge.module.mall"
+    ]
+  }
+]

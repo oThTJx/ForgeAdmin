@@ -80,7 +80,7 @@ apps/forge-admin/web/          # 唯一前端 package
 
 资源表由 `admin-schema.json` + i18n 字典派生（`src/core/resources/derive.ts`）；per-resource override 仅用于自定义 cell / route。
 
-后端归属：全部 Module 在 `crates/modules/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
+后端归属：全部 Module 在 `crates/modules/<kind>/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
 
 规则：
 

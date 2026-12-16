@@ -4,7 +4,8 @@ Normative vocabulary and ownership: [`STANDARDS.md`](STANDARDS.md) §0–2.
 Shape selection: [`AUTHORING.md`](AUTHORING.md).
 This guide covers implementation patterns only.
 
-How to add a first-class Module under `crates/modules/forge-module-*`.
+How to add a first-class Module under `crates/modules/<kind>/forge-module-*`
+(`<kind>` ∈ platform/app/hosted/internal).
 
 ## Checklist
 
@@ -130,7 +131,7 @@ can scope by (`dept_id`, `owner_id`).
 
 ## Where project business goes
 
-- **Default: a first-class Module** under `crates/modules/forge-module-*`,
+- **Default: a first-class Module** under `crates/modules/<kind>/forge-module-*`,
   registered in `modules.toml`, enabled through a Bundle/Profile and compiled
   by a host feature. Cross-module surface goes in the `-api` crate only.
   Pick `ModuleKind`: `App` (sellable product subject with its own app root),

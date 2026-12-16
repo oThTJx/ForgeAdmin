@@ -39,7 +39,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
 
-业务模块 = 按 STANDARDS 写 `crates/modules/forge-module-*` 并挂到 Bundle/Profile。  
+业务模块 = 按 STANDARDS 写 `crates/modules/<kind>/forge-module-*` 并挂到 Bundle/Profile。  
 `forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
 
 ## 0.2+（已落地）

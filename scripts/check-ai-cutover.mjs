@@ -54,7 +54,7 @@ const SCAN_ROOTS = [
   "apps/forge-admin/profile.toml",
   "crates/runtime/forge-model/src",
   "crates/runtime/forge-assistant/src",
-  "crates/modules/forge-module-ai/src",
+  "crates/modules/platform/forge-module-ai/src",
 ];
 
 const SKIP_DIR_NAMES = new Set(["target", "node_modules", ".git"]);
@@ -88,7 +88,12 @@ for (const rel of FORBIDDEN_FILES) {
 
 const files = [];
 for (const root of SCAN_ROOTS) {
-  walk(join(REPO_ROOT, root), files);
+  const absRoot = join(REPO_ROOT, root);
+  if (!existsSync(absRoot)) {
+    failures.push(`SCAN_ROOT missing (fail-closed): ${root}`);
+    continue;
+  }
+  walk(absRoot, files);
 }
 
 for (const abs of files) {

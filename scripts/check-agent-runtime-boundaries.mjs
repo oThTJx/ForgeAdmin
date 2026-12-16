@@ -61,7 +61,7 @@ const scanRoots = [
   "crates/contracts/forge-contracts/src/agent",
   "crates/kernel/forge-kernel/src/module",
   "crates/runtime/forge-assistant/src",
-  "crates/modules/forge-module-assistant/src",
+  "crates/modules/platform/forge-module-assistant/src",
   "apps/forge-admin/server/src",
   "apps/forge-admin/web/src/modules/ops/assistant",
 ];
@@ -77,6 +77,9 @@ const allowPathHints = [
 let hits = 0;
 for (const rel of scanRoots) {
   const abs = join(root, rel);
+  if (!existsSync(abs)) {
+    fail(`scan root missing (fail-closed): ${rel}`);
+  }
   for (const file of walk(abs)) {
     const text = readFileSync(file, "utf8");
     const relFile = relative(root, file).replace(/\\/g, "/");

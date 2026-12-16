@@ -72,20 +72,20 @@ const RESOURCE_COMPONENT_MAP = {
 };
 
 const MENU_SEED_GLOBS = [
-  "crates/modules/forge-module-system/src/lib.rs",
-  "crates/modules/forge-module-task/src/lib.rs",
-  "crates/modules/forge-module-storage/src/lib.rs",
-  "crates/modules/forge-module-messaging/src/lib.rs",
-  "crates/modules/forge-module-crm/src/lib.rs",
-  "crates/modules/forge-module-integrations/src/lib.rs",
-  "crates/modules/forge-module-payment/src/lib.rs",
-  "crates/modules/forge-module-distribution/src/lib.rs",
-  "crates/modules/forge-module-mall/src/lib.rs",
-  "crates/modules/forge-module-cms/src/lib.rs",
-  "crates/modules/forge-module-case-analysis/src/lib.rs",
-  "crates/modules/forge-module-member/src/lib.rs",
-  "crates/modules/forge-module-ai/src/catalog.rs",
-  "crates/modules/forge-module-settings/src/lib.rs",
+  "crates/modules/platform/forge-module-system/src/lib.rs",
+  "crates/modules/platform/forge-module-task/src/lib.rs",
+  "crates/modules/platform/forge-module-storage/src/lib.rs",
+  "crates/modules/platform/forge-module-messaging/src/lib.rs",
+  "crates/modules/app/forge-module-crm/src/lib.rs",
+  "crates/modules/platform/forge-module-integrations/src/lib.rs",
+  "crates/modules/platform/forge-module-payment/src/lib.rs",
+  "crates/modules/hosted/forge-module-distribution/src/lib.rs",
+  "crates/modules/app/forge-module-mall/src/lib.rs",
+  "crates/modules/app/forge-module-cms/src/lib.rs",
+  "crates/modules/internal/forge-module-case-analysis/src/lib.rs",
+  "crates/modules/platform/forge-module-member/src/lib.rs",
+  "crates/modules/platform/forge-module-ai/src/catalog.rs",
+  "crates/modules/platform/forge-module-settings/src/lib.rs",
 ];
 
 /** Registry keys that are shell-owned (not MenuContribution seeds). */

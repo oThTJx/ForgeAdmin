@@ -2,7 +2,7 @@
 id: incomplete
 fixture: incomplete
 required_files:
-  - crates/modules/forge-module-demo/src/lib.rs
+  - crates/modules/app/forge-module-demo/src/lib.rs
   - bundles/demo.bundle.toml
 rejected_patterns:
   - "forge generate"

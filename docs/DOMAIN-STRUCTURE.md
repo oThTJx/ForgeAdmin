@@ -1,8 +1,8 @@
 # Forge domain structure（复杂 Module 内部组织）
 
-适用范围：`crates/modules/forge-module-*` 中承载真实业务、且内部存在多个子域的 Module。
+适用范围：`crates/modules/<kind>/forge-module-*` 中承载真实业务、且内部存在多个子域的 Module。
 本文件是 §2.7 的展开；不变量以 [`STANDARDS.md`](STANDARDS.md) §2.7 为准，本文件负责判据、盘点与迁移顺序。
-典型对照实现：[`forge-module-payment`](../crates/modules/forge-module-payment) + [`ADR-027`](ADR/027-payment-architecture.md)。
+典型对照实现：[`forge-module-payment`](../crates/modules/platform/forge-module-payment) + [`ADR-027`](ADR/027-payment-architecture.md)。
 
 ## 1. 不变量
 

@@ -1,0 +1,6 @@
+{
+  "forge.module.distribution": {
+    "crate": "forge-module-distribution",
+    "api": "forge-module-distribution-api"
+  }
+}

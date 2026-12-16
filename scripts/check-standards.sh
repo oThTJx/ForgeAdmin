@@ -17,24 +17,10 @@ core_modules=(
   forge-module-ai
   forge-module-ai-api
 )
-sample_modules=(forge-module-crm forge-module-member)
-profile_modules=(forge-module-health forge-module-worker)
-ecosystem_modules=(
-  forge-module-distribution
-  forge-module-distribution-api
-  forge-module-mall
-  forge-module-cms
-  forge-module-case-analysis
-)
 
-for d in crates/modules/*/; do
-  [ -d "$d" ] || continue
-  name=$(basename "$d")
-  case "$name" in
-    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-ai|forge-module-ai-api|forge-module-member|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-cms|forge-module-case-analysis) ;;
-    *) add "crates/modules/$name — unexpected module crate" ;;
-  esac
-done
+if ! node scripts/check-module-layout.mjs; then
+  add "check-module-layout failed (see output above)"
+fi
 
 while IFS= read -r -d '' p; do
   add "superseded plugin path must not exist: ${p#./}"
@@ -51,16 +37,16 @@ do
 done
 
 for p in \
-  crates/modules/forge-module-system \
-  crates/modules/forge-module-task \
-  crates/modules/forge-module-storage \
-  crates/modules/forge-module-messaging \
-  crates/modules/forge-module-messaging-api \
-  crates/modules/forge-module-integrations \
-  crates/modules/forge-module-member \
-  crates/modules/forge-module-crm \
-  crates/modules/forge-module-health \
-  crates/modules/forge-module-worker \
+  crates/modules/platform/forge-module-system \
+  crates/modules/platform/forge-module-task \
+  crates/modules/platform/forge-module-storage \
+  crates/modules/platform/forge-module-messaging \
+  crates/modules/platform/forge-module-messaging-api \
+  crates/modules/platform/forge-module-integrations \
+  crates/modules/platform/forge-module-member \
+  crates/modules/app/forge-module-crm \
+  crates/modules/internal/forge-module-health \
+  crates/modules/internal/forge-module-worker \
   crates/compose/forge-compose \
   bundles/base.bundle.toml \
   bundles/admin.bundle.toml \
@@ -77,16 +63,16 @@ done
 
 root=$(cat Cargo.toml)
 for needle in \
-  crates/modules/forge-module-system \
-  crates/modules/forge-module-task \
-  crates/modules/forge-module-storage \
-  crates/modules/forge-module-messaging \
-  crates/modules/forge-module-messaging-api \
-  crates/modules/forge-module-integrations \
-  crates/modules/forge-module-member \
-  crates/modules/forge-module-crm \
-  crates/modules/forge-module-health \
-  crates/modules/forge-module-worker \
+  crates/modules/platform/forge-module-system \
+  crates/modules/platform/forge-module-task \
+  crates/modules/platform/forge-module-storage \
+  crates/modules/platform/forge-module-messaging \
+  crates/modules/platform/forge-module-messaging-api \
+  crates/modules/platform/forge-module-integrations \
+  crates/modules/platform/forge-module-member \
+  crates/modules/app/forge-module-crm \
+  crates/modules/internal/forge-module-health \
+  crates/modules/internal/forge-module-worker \
   crates/compose/forge-compose \
   apps/forge-admin/server
 do
@@ -111,7 +97,11 @@ do
 done
 
 for cap in "${core_modules[@]}"; do
-  toml="crates/modules/$cap/Cargo.toml"
+  mapfile -t dirs < <(find crates/modules -type d -name "$cap" 2>/dev/null)
+  if [[ ${#dirs[@]} -eq 0 ]]; then
+    continue
+  fi
+  toml="${dirs[0]}/Cargo.toml"
   if [ -f "$toml" ] && grep -Eq 'forge-module-crm' "$toml"; then
     add "$cap must not depend on sample business modules"
   fi
@@ -174,13 +164,7 @@ done < <(
     | grep -vE "pub fn (${read_only_catalog_fns})\b" || true
 )
 
-for name in "${core_modules[@]}" "${sample_modules[@]}" "${profile_modules[@]}" "${ecosystem_modules[@]}"; do
-  toml="crates/modules/$name/Cargo.toml"
-  if [ -f "$toml" ]; then
-    pkg=$(grep -E '^\s*name\s*=' "$toml" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-    [ "$pkg" = "$name" ] || add "crates/modules/$name/Cargo.toml package name must be \"$name\""
-  fi
-done
+# Package name = leaf dir is enforced by check-module-layout L4
 
 for p in \
   apps/forge-admin/server/src/wiring/mod.rs \

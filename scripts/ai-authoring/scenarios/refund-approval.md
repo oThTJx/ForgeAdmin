@@ -2,8 +2,8 @@
 id: refund-approval
 fixture: refund-approval
 required_files:
-  - crates/modules/forge-module-refunds/Cargo.toml
-  - crates/modules/forge-module-refunds/src/lib.rs
+  - crates/modules/app/forge-module-refunds/Cargo.toml
+  - crates/modules/app/forge-module-refunds/src/lib.rs
   - bundles/refunds.bundle.toml
 required_patterns:
   - "CapabilityBinding"

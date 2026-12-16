@@ -5,7 +5,7 @@ Use with [`docs/AUTHORING.md`](../../docs/AUTHORING.md) and
 
 ## Every new Module (fail closed)
 
-1. `crates/modules/forge-module-<name>/` — Cargo name = directory; id `forge.module.*`
+1. `crates/modules/<kind>/forge-module-<name>/` — `<kind>` = `module_kind`; Cargo name = leaf directory; id `forge.module.*`
 2. Optional `-api` crate when another Module must call across the seam
 3. Root `modules.toml` row (core / samples / ecosystem / profile)
 4. Workspace `Cargo.toml` member + host `Cargo.toml` feature (feature only trims size)

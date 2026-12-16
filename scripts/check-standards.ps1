@@ -47,24 +47,10 @@ $coreModules = @(
     "forge-module-ai-api",
     "forge-module-assistant"
 )
-$sampleModules = @("forge-module-crm", "forge-module-member")
-$profileModules = @("forge-module-health", "forge-module-worker")
-$ecosystemModules = @(
-    "forge-module-distribution",
-    "forge-module-distribution-api",
-    "forge-module-mall",
-    "forge-module-mall-api",
-    "forge-module-cms",
-    "forge-module-case-analysis"
-)
-
-# 1) crates/modules must contain only known module crates
-$crateMods = Get-ChildItem "crates/modules" -Directory -ErrorAction SilentlyContinue
-$allowed = $coreModules + $sampleModules + $profileModules + $ecosystemModules
-foreach ($d in $crateMods) {
-    if ($allowed -notcontains $d.Name) {
-        Add-Violation "crates/modules/$($d.Name) — unexpected module crate"
-    }
+# 1) Module kind directory layout (L1–L6)
+node scripts/check-module-layout.mjs
+if ($LASTEXITCODE -ne 0) {
+    Add-Violation "check-module-layout failed (see output above)"
 }
 
 # 2) No forge-plugin-* crates under crates/ or apps/
@@ -91,12 +77,12 @@ foreach ($p in @(
 
 # 4) Required ownership paths — must be tracked in git
 foreach ($p in @(
-        "crates/modules/forge-module-system",
-        "crates/modules/forge-module-task",
-        "crates/modules/forge-module-storage",
-        "crates/modules/forge-module-crm",
-        "crates/modules/forge-module-health",
-        "crates/modules/forge-module-worker",
+        "crates/modules/platform/forge-module-system",
+        "crates/modules/platform/forge-module-task",
+        "crates/modules/platform/forge-module-storage",
+        "crates/modules/app/forge-module-crm",
+        "crates/modules/internal/forge-module-health",
+        "crates/modules/internal/forge-module-worker",
         "crates/compose/forge-compose",
         "bundles/base.bundle.toml",
         "bundles/admin.bundle.toml",
@@ -116,17 +102,17 @@ foreach ($p in @(
 # 5) Root Cargo.toml must reference the canonical layout
 $root = Get-Content "Cargo.toml" -Raw
 foreach ($needle in @(
-        'crates/modules/forge-module-system',
-        'crates/modules/forge-module-task',
-        'crates/modules/forge-module-storage',
-        'crates/modules/forge-module-integrations',
-        'crates/modules/forge-module-integrations-api',
-        'crates/modules/forge-module-payment',
-        'crates/modules/forge-module-payment-api',
-        'crates/modules/forge-module-member',
-        'crates/modules/forge-module-crm',
-        'crates/modules/forge-module-health',
-        'crates/modules/forge-module-worker',
+        'crates/modules/platform/forge-module-system',
+        'crates/modules/platform/forge-module-task',
+        'crates/modules/platform/forge-module-storage',
+        'crates/modules/platform/forge-module-integrations',
+        'crates/modules/platform/forge-module-integrations-api',
+        'crates/modules/platform/forge-module-payment',
+        'crates/modules/platform/forge-module-payment-api',
+        'crates/modules/platform/forge-module-member',
+        'crates/modules/app/forge-module-crm',
+        'crates/modules/internal/forge-module-health',
+        'crates/modules/internal/forge-module-worker',
         'crates/compose/forge-compose',
         'apps/forge-admin/server'
     )) {
@@ -158,7 +144,9 @@ foreach ($banned in @(
 
 # 6) Core modules must not depend on sample business modules
 foreach ($cap in $coreModules) {
-    $toml = Get-Content "crates/modules/$cap/Cargo.toml" -Raw -ErrorAction SilentlyContinue
+    $dirs = @(Get-ChildItem "crates/modules" -Recurse -Directory -Filter $cap -ErrorAction SilentlyContinue)
+    if ($dirs.Count -eq 0) { continue }
+    $toml = Get-Content (Join-Path $dirs[0].FullName "Cargo.toml") -Raw -ErrorAction SilentlyContinue
     if ($toml -and ($toml -match 'forge-module-crm')) {
         Add-Violation "$cap must not depend on sample business modules"
     }
@@ -251,16 +239,7 @@ foreach ($h in @($bypassHits)) {
     Add-Violation "public assembly bypass in ${rel}:$($h.LineNumber) — $($h.Line.Trim())"
 }
 
-# 10) Module Cargo package name must equal directory name (forge-module-*)
-foreach ($name in $allowed) {
-    $tomlPath = "crates/modules/$name/Cargo.toml"
-    if (Test-Path $tomlPath) {
-        $pkg = Select-String -Path $tomlPath -Pattern '^\s*name\s*=\s*"([^"]+)"' | Select-Object -First 1
-        if (-not $pkg -or $pkg.Matches[0].Groups[1].Value -ne $name) {
-            Add-Violation "crates/modules/$name/Cargo.toml package name must be `"$name`""
-        }
-    }
-}
+# 10) Package name = leaf dir is enforced by check-module-layout L4
 
 # 11) Admin host must keep thin wiring + catalog fail-closed + seam topo
 foreach ($p in @(

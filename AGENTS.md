@@ -9,7 +9,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 ## Hard rules
 
 - Vocabulary: **Module / Bundle / Profile / Seam / Contribution** only (no Extension worldview). Capability contract metadata is **Contribution-carried and subordinate** (ADR-022) — not a sixth top-level noun; Tool is a ProjectionKind.
-- First-class modules → `crates/modules/forge-module-*` (Cargo name = directory; id = `forge.module.*`). Composition → `crates/compose/` + `bundles/`.
+- First-class modules → `crates/modules/<kind>/forge-module-*` (`<kind>` ∈ platform/app/hosted/internal; Cargo name = leaf directory; id = `forge.module.*`). Composition → `crates/compose/` + `bundles/`.
 - Forbidden trees: root/`crates`/`apps` `plugins/`, `capabilities/`, `extensions/`, `forge-extension-*`, `forge-plugin-*`.
 - Assemble only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp` / `ModuleRegistration`.
 - Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
@@ -28,7 +28,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Standards carry invariants and decision criteria only; mutable facts (widths, enum lists, field lists) live in code single sources; incident-only exceptions go to ADRs or regression tests.
 - Complex business modules split by change boundary, not by file size: each sub-domain owns its invariants, ports, adapters, routes, permissions and migration fragment; domain rules stay I/O-free; a port serves one role; multiple backends for one port require shared parameterized contract tests. See [`docs/DOMAIN-STRUCTURE.md`](docs/DOMAIN-STRUCTURE.md).
 - Schema changes are versioned migrations only: SQL under `<owner>/src/migrations/` (`0001_baseline.sql` frozen, later `NNNN_*.sql`), never edit applied versions; the host plan/runner lives in `apps/forge-admin/server/src/database/schema.rs` and `apps/forge-admin/server/src/database/runner.rs`. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) and ADR-033.
-- Business domains live in `crates/modules/forge-module-*` (Module/App); `apps/*` is thin assembly, never domain logic or business tables.
+- Business domains live in `crates/modules/<kind>/forge-module-*` (Module/App); `apps/*` is thin assembly, never domain logic or business tables.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 
 ## Product
