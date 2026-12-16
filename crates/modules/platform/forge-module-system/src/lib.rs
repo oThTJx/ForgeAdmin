@@ -20,6 +20,7 @@ pub mod menu_validate;
 mod notifications;
 mod paging;
 pub mod role_model;
+pub mod role_product;
 mod routes;
 mod saved_views;
 mod sys_monitor;
