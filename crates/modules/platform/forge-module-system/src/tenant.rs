@@ -108,6 +108,31 @@ pub fn require_platform_domain(user: &CurrentUser) -> Result<(), WebError> {
     }
 }
 
+/// Parse the optional `tenant_id` list filter.
+///
+/// Platform-domain actors may narrow any tenant (the audit layer records it);
+/// tenant-domain actors must not pass the parameter at all — their own tenant is
+/// always the predicate.
+pub fn tenant_filter(
+    user: &CurrentUser,
+    params: &std::collections::BTreeMap<String, String>,
+) -> Result<Option<String>, WebError> {
+    let Some(raw) = params
+        .get("tenant_id")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !is_platform_domain_actor(user) {
+        return Err(WebError::Forbidden("tenant_filter_not_allowed".into()));
+    }
+    let tenant = validate_tenant_id(raw)
+        .map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
+    Ok(Some(tenant))
+}
+
 /// Effective access for the actor under the host tenant mode.
 pub fn actor_access(
     user: &CurrentUser,
@@ -116,6 +141,11 @@ pub fn actor_access(
     match scope {
         TenantScope::Single => Ok(Some(TenantAccess::Tenant(SINGLE_TENANT_ID.into()))),
         TenantScope::Multi => {
+            // Platform-domain sessions are deployment-wide; tenant is a list
+            // filter, never a session context.
+            if is_platform_domain_actor(user) {
+                return Ok(Some(TenantAccess::All));
+            }
             if is_super_admin_actor(user) {
                 return Ok(Some(match attrs_tenant_context(&user.user.attrs) {
                     Some(tenant) => {

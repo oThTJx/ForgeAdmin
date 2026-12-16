@@ -76,27 +76,39 @@ pub(super) async fn list_sessions(
     State(sessions): State<SharedSessions>,
     State(users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.session.access")?;
     let access = actor_access(&user, &scope)?;
+    let tenant_filter = crate::tenant::tenant_filter(&user, &params)?;
     let data = sessions.list_sessions().await.map_err(WebError::from)?;
-    let rows: Vec<_> = match access_filter(access.as_ref()) {
-        None => data.into_iter().map(session_json).collect(),
-        Some(tenant) => {
-            let allowed: HashSet<String> = users
+    let allowed_users: Option<HashSet<String>> = match access_filter(access.as_ref()) {
+        None => None,
+        Some(tenant) => Some(
+            users
                 .list()
                 .await
                 .map_err(WebError::from)?
                 .into_iter()
                 .filter(|account| account.attrs.get("tenant") == Some(tenant))
                 .map(|account| account.id)
-                .collect();
-            data.into_iter()
-                .filter(|s| allowed.contains(&s.user_id))
-                .map(session_json)
-                .collect()
-        }
+                .collect(),
+        ),
     };
+    let rows: Vec<_> = data
+        .into_iter()
+        .filter(|s| {
+            tenant_filter.as_deref().is_none_or(|tenant| {
+                matches!(&s.tenant, forge_auth::TenantBinding::Tenant { tenant_id } if tenant_id == tenant)
+            })
+        })
+        .filter(|s| {
+            allowed_users
+                .as_ref()
+                .is_none_or(|allowed| allowed.contains(&s.user_id))
+        })
+        .map(session_json)
+        .collect();
     let total = rows.len();
     Ok(Json(json!({ "data": rows, "total": total })))
 }
@@ -316,6 +328,7 @@ mod monitor_tenant_tests {
             State(sessions.clone()),
             State(users.clone()),
             State(on()),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();

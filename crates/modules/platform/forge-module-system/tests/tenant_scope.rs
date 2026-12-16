@@ -124,6 +124,15 @@ fn multi_mode_requires_an_actor_tenant() {
 }
 
 #[test]
+fn multi_mode_platform_domain_without_flag_is_deployment_wide() {
+    // A regular platform admin (no tenant memberships, no super flag) operates
+    // deployment-wide; tenants are list filters, not a session context.
+    let mut user = actor(&["system.session.access"], None);
+    user.tenant = forge_auth::TenantBinding::Global;
+    assert_eq!(actor_access(&user, &MULTI).unwrap(), Some(TenantAccess::All));
+}
+
+#[test]
 fn multi_mode_reserves_shared_writes_to_platform_admins() {
     assert!(require_platform_admin(&platform_actor(Some("a")), &MULTI).is_ok());
     assert!(require_platform_admin(&actor(&["*"], Some("a")), &MULTI).is_err());
