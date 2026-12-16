@@ -20,10 +20,12 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod access;
 mod crud;
 mod guards;
 mod password;
 
+pub(super) use access::*;
 pub(super) use crud::*;
 pub(super) use guards::*;
 pub(super) use password::*;
@@ -1824,5 +1826,354 @@ mod user_route_tests {
                 "`{key}` is not client writable yet not preserved on edit"
             );
         }
+    }
+
+    /// Product registry over `(id, title)` pairs: the report's title source.
+    fn access_products(entries: &[(&str, &str)]) -> crate::product_catalog::SharedProductRegistry {
+        use crate::app_catalog::{AppCatalog, PLATFORM_APP_KEY};
+        use crate::product_catalog::{Product, ProductCatalog, ProductRegistry};
+        use forge_admin_runtime::ApplicationSurface;
+        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+
+        let descriptors =
+            vec![ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform)];
+        let apps = AppCatalog::build(
+            &descriptors,
+            &[(
+                "forge.module.system".to_string(),
+                ApplicationSurface {
+                    title: "System".into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/".into(),
+                    includes: Default::default(),
+                },
+            )],
+        )
+        .expect("apps");
+        let products = entries
+            .iter()
+            .map(|(id, title)| Product {
+                id: (*id).into(),
+                title: (*title).into(),
+                apps: vec![PLATFORM_APP_KEY.into()],
+                ..Default::default()
+            })
+            .collect();
+        Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(products, &apps).expect("products"),
+        ))
+    }
+
+    /// One role of either identity domain, `product_id` optional.
+    async fn add_product_role(
+        catalog: &dyn crate::catalog::CatalogStore,
+        tenant: Option<&str>,
+        id: &str,
+        product_id: Option<&str>,
+        status: RoleStatus,
+    ) {
+        catalog
+            .save_role(RoleRecord {
+                id: id.into(),
+                scope: match tenant {
+                    Some(_) => RoleScope::Tenant,
+                    None => RoleScope::Deployment,
+                },
+                tenant_id: tenant.map(str::to_string),
+                product_id: product_id.map(str::to_string),
+                name: id.into(),
+                status,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Membership rows of either domain, as the report reads them.
+    async fn seed_memberships(
+        catalog: &dyn crate::catalog::CatalogStore,
+        user_id: &str,
+        rows: &[(Option<&str>, &[&str])],
+    ) {
+        for (tenant, role_ids) in rows {
+            catalog
+                .save_membership(crate::catalog::UserTenantMembership {
+                    user_id: user_id.into(),
+                    scope: match tenant {
+                        Some(_) => RoleScope::Tenant,
+                        None => RoleScope::Deployment,
+                    },
+                    tenant_id: tenant.map(|id| (*id).to_string()),
+                    role_ids: role_ids.iter().map(|id| (*id).to_string()).collect(),
+                    dept_id: None,
+                    permissions: vec![],
+                    status: MembershipStatus::Active,
+                    created_at_unix_ms: 0,
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    fn report_products(body: &Value) -> Vec<String> {
+        body["data"]["products"]
+            .as_array()
+            .expect("products array")
+            .iter()
+            .map(|row| row["id"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn report_unresolved(body: &Value) -> Vec<String> {
+        body["data"]["unresolved_role_ids"]
+            .as_array()
+            .expect("unresolved array")
+            .iter()
+            .map(|id| id.as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    /// A deployment-wide caller resolves a tenant member's roles in **that**
+    /// tenant's domain: the products are the tenant roles' products.
+    #[tokio::test]
+    async fn platform_admin_reports_a_tenant_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t27").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t27"),
+            "t27-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t27"),
+            "t27-plain",
+            None,
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("tuser", &[], "t27")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "tuser",
+            &[(Some("t27"), &["t27-ops", "t27-plain"])],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("tuser".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["commerce.suite"]);
+        assert_eq!(
+            out.0["data"]["products"][0]["title"],
+            json!("Commerce Suite")
+        );
+        assert!(report_unresolved(&out.0).is_empty());
+    }
+
+    /// A tenant-domain caller reports a member of its own tenant.
+    #[tokio::test]
+    async fn tenant_admin_reports_its_own_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "a").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("a"),
+            "a-ops",
+            Some("content.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("alice", &[], "a")).await;
+        seed_memberships(catalog.as_ref(), "alice", &[(Some("a"), &["a-ops"])]).await;
+
+        let out = product_access(
+            tenant_actor("root", &["system.user.access"], "a"),
+            Path("alice".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("content.suite", "Content Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["content.suite"]);
+    }
+
+    /// A foreign tenant's member is not addressable: the probe gets the same
+    /// `NotFound` an unknown id does.
+    #[tokio::test]
+    async fn tenant_admin_cannot_probe_a_foreign_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "b").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("b"),
+            "b-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("bob", &[], "b")).await;
+        seed_memberships(catalog.as_ref(), "bob", &[(Some("b"), &["b-ops"])]).await;
+
+        let err = product_access(
+            tenant_actor("root", &["system.user.access"], "a"),
+            Path("bob".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:?}").contains("NotFound"), "{err:?}");
+    }
+
+    /// A disabled role grants nothing, and an id its domain does not list is
+    /// reported as unresolved instead of silently dropped.
+    #[tokio::test]
+    async fn disabled_and_unknown_roles_are_not_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-off",
+            Some("commerce.suite"),
+            RoleStatus::Disabled,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("carol", &[], "t1")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "carol",
+            &[(Some("t1"), &["t1-off", "t1-ghost"])],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("carol".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert!(report_products(&out.0).is_empty());
+        assert_eq!(report_unresolved(&out.0), vec!["t1-ghost"]);
+    }
+
+    /// Deployment and tenant memberships both contribute; the same product is
+    /// listed once.
+    #[tokio::test]
+    async fn deployment_and_tenant_products_are_unioned_once() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            None,
+            "ops-console",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-content",
+            Some("content.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("dave", &[], "t1")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "dave",
+            &[
+                (None, &["ops-console"]),
+                (Some("t1"), &["t1-ops", "t1-content"]),
+            ],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("dave".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[
+                ("commerce.suite", "Commerce Suite"),
+                ("content.suite", "Content Suite"),
+            ])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        // Catalog order, each product once.
+        assert_eq!(
+            report_products(&out.0),
+            vec!["commerce.suite", "content.suite"]
+        );
+    }
+
+    /// A role may still point at a deleted product: the id is the title and the
+    /// row is marked `unknown`, so the dangling grant stays visible.
+    #[tokio::test]
+    async fn dangling_product_ids_fall_back_to_the_id() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-legacy",
+            Some("legacy.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("erin", &[], "t1")).await;
+        seed_memberships(catalog.as_ref(), "erin", &[(Some("t1"), &["t1-legacy"])]).await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("erin".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["legacy.suite"]);
+        assert_eq!(out.0["data"]["products"][0]["title"], json!("legacy.suite"));
+        assert_eq!(out.0["data"]["products"][0]["unknown"], json!(true));
     }
 }

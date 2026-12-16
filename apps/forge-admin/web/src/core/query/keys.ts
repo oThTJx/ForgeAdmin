@@ -59,8 +59,11 @@ export const adminQueryKeys = {
     all: () => [admin, "roles"] as const,
     list: (page: number, pageSize: number, query: string) =>
       [admin, "roles", page, pageSize, query] as const,
-    /** Full catalog the users product-access report joins `role_ids` against. */
-    productAccess: () => [admin, "roles", "product-access"] as const,
+  },
+  users: {
+    /** Server-resolved product access report of one user. */
+    productAccess: (id: string) =>
+      [admin, "users", "product-access", id] as const,
   },
   products: {
     /** Product entries the session itself carries (titles for role products). */

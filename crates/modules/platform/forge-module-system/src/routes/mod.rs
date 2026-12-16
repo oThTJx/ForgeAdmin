@@ -186,6 +186,7 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::PUT, "/admin/users/{id}")
         .route(Method::DELETE, "/admin/users/{id}")
         .route(Method::POST, "/admin/users/{id}/reset-password")
+        .route(Method::GET, "/admin/users/{id}/product-access")
         .route(Method::GET, "/admin/roles")
         .route(Method::POST, "/admin/roles")
         .route(Method::PUT, "/admin/roles/{id}")
@@ -295,6 +296,10 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route(
             "/admin/users/{id}/reset-password",
             post(users::reset_password),
+        )
+        .route(
+            "/admin/users/{id}/product-access",
+            get(users::product_access),
         )
         .route(
             "/admin/roles",

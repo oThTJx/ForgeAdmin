@@ -45,11 +45,8 @@ const system = {
     permissions: "权限",
     productAccess: "产品访问",
     productAccessHint: "产品访问由该用户持有的角色决定，此处只读展示。",
-    productAccessNoRoles: "该用户未持有角色；产品访问由角色决定。",
     productAccessUnresolved:
-      "产品访问由角色推导；这些角色属于另一个身份域，当前角色范围无法解析。",
-    productAccessOutOfScope:
-      "{{count}} 个持有角色不在当前角色范围内，其对应产品未列出。",
+      "{{count}} 个持有角色在所属身份域无法解析；所列产品可能不完整。",
     productAccessEmpty: "该用户持有的角色均未绑定产品。",
   },
   roles: {

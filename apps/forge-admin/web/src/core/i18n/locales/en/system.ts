@@ -46,11 +46,8 @@ const system = {
     productAccess: "Product access",
     productAccessHint:
       "Access follows the roles this user holds; this view is read-only.",
-    productAccessNoRoles: "This user holds no roles; product access follows roles.",
     productAccessUnresolved:
-      "Product access is resolved from roles; these roles belong to another identity domain, so the current role scope cannot resolve them.",
-    productAccessOutOfScope:
-      "{{count}} held role(s) are outside the current role scope; their products are not listed.",
+      "{{count}} held role id(s) could not be resolved in their identity domain; the products listed may be incomplete.",
     productAccessEmpty: "The roles of this user carry no products.",
   },
   roles: {

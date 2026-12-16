@@ -348,6 +348,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/users/{id}/product-access",
+            protected(
+                "userProductAccess",
+                "Products the memberships of a user grant (read-only)",
+                "system",
+                "system.user.access",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/roles",
             protected("listRoles", "List roles", "system", "system.role.access")
                 .list_query()

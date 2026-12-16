@@ -2,10 +2,9 @@ import { CrudModalPage } from "@/ui/crud/page";
 import { usersResource } from "@/core/resources/resource-registry";
 import { ProductAccess } from "./ProductAccess";
 
-/** Role ids carried by a users list row (`role_ids` many-to-many column). */
-function roleIdsOf(row: Record<string, unknown>): string[] {
-  const value = row.role_ids;
-  return Array.isArray(value) ? value.map((id) => String(id)) : [];
+/** Users list row id of an opened product-access report. */
+function userIdOf(row: Record<string, unknown>): string {
+  return String(row.id ?? "");
 }
 
 export default function UsersPage() {
@@ -17,7 +16,7 @@ export default function UsersPage() {
     <CrudModalPage
       resource={usersResource}
       isRowReadOnly={isProtectedUser}
-      extraActions={(row) => <ProductAccess roleIds={roleIdsOf(row)} />}
+      extraActions={(row) => <ProductAccess userId={userIdOf(row)} />}
     />
   );
 }

@@ -1,15 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import UsersPage from "../../src/modules/system/users/page";
-import {
-  productAccessLabels,
-  productIdsForUser,
-  unresolvedRoleIds,
-} from "../../src/modules/system/users/ProductAccess";
+import { productAccessLabels } from "../../src/modules/system/users/ProductAccess";
 
 const fixtures = vi.hoisted(() => ({
   identity: { permissions: ["*"], domain: "platform" as const },
@@ -24,89 +20,48 @@ const fixtures = vi.hoisted(() => ({
     },
     {
       id: "u-none",
-      username: "no-role",
-      status: "active",
-      tenant: "t1",
-      role_ids: [],
-      is_super_admin: false,
-    },
-    {
-      // A deployment-wide session lists tenant users too: their `role_ids`
-      // name tenant roles, which the deployment role list cannot resolve.
-      id: "u-tenant",
-      username: "tenant-role",
-      status: "active",
-      tenant: "t1",
-      role_ids: ["t-tenant-admin"],
-      is_super_admin: false,
-    },
-    {
-      id: "u-mixed",
-      username: "mixed-role",
-      status: "active",
-      tenant: "t1",
-      role_ids: ["r-commerce", "t-tenant-admin"],
-      is_super_admin: false,
-    },
-    {
-      id: "u-plain",
-      username: "product-less",
+      username: "no-products",
       status: "active",
       tenant: "t1",
       role_ids: ["r-plain"],
       is_super_admin: false,
     },
     {
-      // Mixed ids cannot come from one membership today, but the 200-role page
-      // can truncate a held role: the report must say so instead of hiding it.
-      id: "u-mixed-plain",
-      username: "mixed-plain",
+      id: "u-legacy",
+      username: "legacy-product",
       status: "active",
       tenant: "t1",
-      role_ids: ["r-plain", "t-tenant-admin"],
+      role_ids: ["r-legacy"],
       is_super_admin: false,
     },
   ],
-  roles: [
-    {
-      id: "r-commerce",
-      name: "Commerce Ops",
-      product_id: "commerce.suite",
-      system: false,
-      data_scope: "self",
-      menu_ids: [],
+  /** The server report per user (`GET /admin/users/{id}/product-access`). */
+  reports: {
+    // A tenant user (role_ids are that tenant's roles): the server resolved
+    // them in the tenant domain, so the console shows their products.
+    "u-multi": {
+      products: [
+        {
+          id: "commerce.suite",
+          title: "Commerce Suite",
+          title_i18n: { "zh-CN": "商城套件", "en-US": "Commerce Suite" },
+        },
+        {
+          id: "content.suite",
+          title: "Content Suite",
+          title_i18n: { "zh-CN": "内容套件", "en-US": "Content Suite" },
+        },
+      ],
+      unresolved_role_ids: [],
     },
-    {
-      id: "r-content",
-      name: "Content Ops",
-      product_id: "content.suite",
-      system: true,
-      data_scope: "self",
-      menu_ids: [],
+    "u-none": { products: [], unresolved_role_ids: [] },
+    // A role still points at a deleted product, and another id its domain
+    // cannot resolve: the report states both.
+    "u-legacy": {
+      products: [{ id: "legacy.suite", title: "legacy.suite", unknown: true }],
+      unresolved_role_ids: ["r-gone"],
     },
-    {
-      id: "r-plain",
-      name: "Plain Ops",
-      product_id: null,
-      system: false,
-      data_scope: "self",
-      menu_ids: [],
-    },
-  ],
-  products: [
-    {
-      id: "commerce.suite",
-      title: "Commerce Suite",
-      title_i18n: { "zh-CN": "商城套件", "en-US": "Commerce Suite" },
-      home_path: "/",
-    },
-    {
-      id: "content.suite",
-      title: "Content Suite",
-      title_i18n: { "zh-CN": "内容套件", "en-US": "Content Suite" },
-      home_path: "/",
-    },
-  ],
+  } as Record<string, { products: unknown[]; unresolved_role_ids: string[] }>,
   calls: [] as string[],
 }));
 
@@ -119,13 +74,14 @@ vi.mock("@/runtime/forge-client", () => ({
   client: {
     get: async (path: string) => {
       fixtures.calls.push(path);
+      const access = path.match(/^\/admin\/users\/([^/?]+)\/product-access$/);
+      if (access) {
+        const report = fixtures.reports[decodeURIComponent(access[1])];
+        return { data: report ?? { products: [], unresolved_role_ids: [] } };
+      }
       if (path.startsWith("/admin/users")) {
         return { data: fixtures.users, total: fixtures.users.length };
       }
-      if (path.startsWith("/admin/roles")) {
-        return { data: fixtures.roles, total: fixtures.roles.length };
-      }
-      if (path === "/admin/products/mine") return { data: fixtures.products };
       return { data: [], total: 0 };
     },
     post: async (path: string) => {
@@ -144,52 +100,34 @@ vi.mock("@/runtime/forge-client", () => ({
   adminApi: {},
 }));
 
-const PRODUCT_ACCESS_ROLES = "/admin/roles?pagination[page]=1&pagination[pageSize]=200";
+/** The removed client-side role aggregation: a 200-row role catalog read. */
+const LEGACY_ROLE_CATALOG_PAGE = "pageSize=200";
 
-describe("product access helpers", () => {
-  it("unions the products of the held roles, once each, in role order", () => {
-    const roles = [
-      { id: "a", product_id: "commerce.suite" },
-      { id: "b", product_id: "content.suite" },
-      { id: "c", product_id: "commerce.suite" },
-      { id: "d", product_id: null },
-      { id: "e", product_id: "mall.suite" },
-    ];
-    expect(productIdsForUser(["c", "a", "b", "d"], roles)).toEqual([
-      "commerce.suite",
-      "content.suite",
-    ]);
-    // An unknown role id proves nothing about products.
-    expect(productIdsForUser(["zzz"], roles)).toEqual([]);
-    expect(productIdsForUser([], roles)).toEqual([]);
-  });
+function productAccessCalls(): string[] {
+  return fixtures.calls.filter((path) => path.includes("/product-access"));
+}
 
-  it("separates held role ids the role scope cannot resolve", () => {
-    const roles = [
-      { id: "a", product_id: "commerce.suite" },
-      { id: "b", product_id: null },
-    ];
-    expect(unresolvedRoleIds(["a", "b"], roles)).toEqual([]);
-    expect(unresolvedRoleIds(["a", "tenant-x"], roles)).toEqual(["tenant-x"]);
-    expect(unresolvedRoleIds(["tenant-x", "tenant-y"], roles)).toEqual([
-      "tenant-x",
-      "tenant-y",
-    ]);
-  });
-
-  it("resolves localized titles and falls back to the id", () => {
+describe("productAccessLabels", () => {
+  it("resolves localized titles and falls back to the title, then the id", () => {
     const products = [
-      { id: "commerce.suite", title: "Commerce Suite", title_i18n: { "zh-CN": "商城套件" } },
+      {
+        id: "commerce.suite",
+        title: "Commerce Suite",
+        title_i18n: { "zh-CN": "商城套件" },
+      },
+      { id: "content.suite", title: "Content Suite" },
+      { id: "legacy.suite", title: "legacy.suite", unknown: true },
     ];
-    expect(productAccessLabels(["commerce.suite"], products, "zh-CN")).toEqual([
+    expect(productAccessLabels(products, "zh-CN")).toEqual([
       { id: "commerce.suite", label: "商城套件" },
-    ]);
-    expect(productAccessLabels(["commerce.suite"], products, "en-US")).toEqual([
-      { id: "commerce.suite", label: "Commerce Suite" },
-    ]);
-    expect(productAccessLabels(["legacy.suite"], products, "en-US")).toEqual([
+      { id: "content.suite", label: "Content Suite" },
       { id: "legacy.suite", label: "legacy.suite" },
     ]);
+    expect(productAccessLabels(products, "en-US")[0]).toEqual({
+      id: "commerce.suite",
+      label: "Commerce Suite",
+    });
+    expect(productAccessLabels([], "en-US")).toEqual([]);
   });
 });
 
@@ -255,95 +193,49 @@ describe("UsersPage product access", () => {
     expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
   });
 
-  it("shows the union of product titles derived from the user's two roles", async () => {
+  it("reads one server report per user instead of the role catalog", async () => {
     renderPage();
     await screen.findByText("multi-role");
-
-    // The role list is not read before the report opens (the table's own
-    // relation lookup uses a different page size).
-    expect(fixtures.calls).not.toContain(PRODUCT_ACCESS_ROLES);
+    // Nothing is read before the report opens.
+    expect(productAccessCalls()).toHaveLength(0);
 
     openAccessFor("multi-role");
 
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Commerce Suite");
     expect(within(dialog).getByText("Content Suite")).toBeTruthy();
-    await waitFor(() => expect(fixtures.calls).toContain(PRODUCT_ACCESS_ROLES));
-    expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
-  });
-
-  it("shows the no-roles state for a user without roles", async () => {
-    renderPage();
-    await screen.findByText("no-role");
-
-    openAccessFor("no-role");
-
-    const dialog = await screen.findByRole("dialog");
+    // One membership-based read, no client-side aggregation over roles.
+    expect(productAccessCalls()).toEqual(["/admin/users/u-multi/product-access"]);
     expect(
-      await within(dialog).findByText(
-        "This user holds no roles; product access follows roles.",
-      ),
-    ).toBeTruthy();
-    expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
+      fixtures.calls.some((path) => path.includes(LEGACY_ROLE_CATALOG_PAGE)),
+    ).toBe(false);
   });
 
-  it("shows the empty state when the resolved roles carry no product", async () => {
+  it("shows the empty state when the memberships grant no product", async () => {
     renderPage();
-    await screen.findByText("product-less");
+    await screen.findByText("no-products");
 
-    openAccessFor("product-less");
+    openAccessFor("no-products");
 
     const dialog = await screen.findByRole("dialog");
     expect(
       await within(dialog).findByText(
         "The roles of this user carry no products.",
       ),
-    ).toBeTruthy();
-    expect(within(dialog).queryByText(/identity domain/)).toBeNull();
-  });
-
-  it("reports a tenant user's roles as outside the deployment role scope", async () => {
-    renderPage();
-    await screen.findByText("tenant-role");
-
-    openAccessFor("tenant-role");
-
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      await within(dialog).findByText(/belong to another identity domain/),
     ).toBeTruthy();
     expect(within(dialog).queryByRole("list")).toBeNull();
     expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
   });
 
-  it("lists the resolvable products and names the roles left out of scope", async () => {
+  it("keeps a dangling product id and names the unresolved roles", async () => {
     renderPage();
-    await screen.findByText("mixed-role");
+    await screen.findByText("legacy-product");
 
-    openAccessFor("mixed-role");
+    openAccessFor("legacy-product");
 
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Commerce Suite");
-    expect(
-      await within(dialog).findByText(
-        "1 held role(s) are outside the current role scope; their products are not listed.",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("keeps the empty state honest when a held role is out of scope", async () => {
-    renderPage();
-    await screen.findByText("mixed-plain");
-
-    openAccessFor("mixed-plain");
-
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      await within(dialog).findByText(
-        "The roles of this user carry no products.",
-      ),
-    ).toBeTruthy();
-    expect(within(dialog).getByText(/outside the current role scope/)).toBeTruthy();
-    expect(within(dialog).queryByText(/identity domain/)).toBeNull();
+    // The deleted product is shown by id instead of disappearing.
+    await within(dialog).findByText("legacy.suite");
+    expect(within(dialog).getByText(/could not be resolved/)).toBeTruthy();
   });
 });
