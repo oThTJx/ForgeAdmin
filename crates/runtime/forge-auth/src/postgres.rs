@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS forge_sessions (
     expires_at_unix BIGINT,
     binding_kind TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
-    app_key TEXT,
     product_id TEXT,
     CONSTRAINT forge_sessions_binding_check CHECK (
         (binding_kind = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')

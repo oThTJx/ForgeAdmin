@@ -316,7 +316,6 @@ CREATE TABLE public.forge_role_templates (
     menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
     data_scope text DEFAULT 'self'::text NOT NULL,
     dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    builtin boolean DEFAULT false NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
     remark text,
     created_at bigint DEFAULT 0 NOT NULL,
@@ -327,6 +326,8 @@ CREATE TABLE public.forge_roles (
     id text NOT NULL,
     tenant_id text NOT NULL,
     source_template_id text,
+    product_id text,
+    system boolean DEFAULT false NOT NULL,
     name text NOT NULL,
     menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
     remark text,
@@ -334,7 +335,6 @@ CREATE TABLE public.forge_roles (
     sort integer DEFAULT 0 NOT NULL,
     data_scope text DEFAULT 'self'::text NOT NULL,
     dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    builtin boolean DEFAULT false NOT NULL,
     created_at bigint DEFAULT 0 NOT NULL,
     updated_at bigint DEFAULT 0 NOT NULL,
     CONSTRAINT forge_roles_tenant_nonempty CHECK ((tenant_id <> ''::text))
@@ -373,9 +373,7 @@ CREATE TABLE public.forge_sessions (
     expires_at_unix bigint,
     binding_kind text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
-    app_key text,
-    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL)))),
-    CONSTRAINT forge_sessions_app_key_nonempty CHECK (((app_key IS NULL) OR (app_key <> ''::text)))
+    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL))))
 );
 
 CREATE TABLE public.forge_user_tenants (
@@ -593,6 +591,8 @@ CREATE INDEX forge_outbox_claim_idx ON public.forge_outbox USING btree (created_
 CREATE INDEX forge_roles_menu_ids_gin ON public.forge_roles USING gin (menu_ids);
 
 CREATE INDEX forge_roles_tenant_idx ON public.forge_roles USING btree (tenant_id);
+
+CREATE INDEX forge_roles_product_idx ON public.forge_roles USING btree (tenant_id, product_id);
 
 CREATE INDEX forge_saved_views_resource_idx ON public.forge_saved_views USING btree (resource_id, name);
 

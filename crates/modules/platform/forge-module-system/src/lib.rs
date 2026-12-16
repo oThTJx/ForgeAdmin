@@ -1244,10 +1244,5 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         "product_surface",
         include_str!("migrations/0008_product_surface.sql"),
     ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        9,
-        "role_product",
-        include_str!("migrations/0009_role_product.sql"),
-    ));
     fragments
 }

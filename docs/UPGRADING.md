@@ -14,6 +14,7 @@ run the matching migration and verification before the next one.
 
 ## Contents
 
+- [role productization baseline reset (fresh database required)](#role-productization-baseline-reset-fresh-database-required)
 - [product session scope and identity domains](#product-session-scope-and-identity-domains)
 - [product catalog menu (MenusSeeder v14)](#product-catalog-menu-menusseeder-v14)
 - [Tenant products and shell projection](#tenant-products-and-shell-projection)
@@ -39,7 +40,43 @@ run the matching migration and verification before the next one.
 - [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
 - [Verification](#verification)
 
+## 2026-12-16: role productization baseline reset (fresh database required)
+
+Roles now own their product. `forge_roles` gains `product_id` (the product the
+role belongs to) and `system` (platform-seeded role); the app-grant model is
+gone. This is a pre-release breaking reset folded into the owner baselines, with
+the same policy as the
+[schema baseline reset](#schema-baseline-reset-fresh-database-required): there is
+**no in-place upgrade**, a database created by an earlier build must be rebuilt.
+
+- Host baseline: `forge_roles` carries `product_id` / `system` and no longer
+  `builtin`; `forge_role_templates` no longer carries `builtin`;
+  `forge_sessions` no longer carries `app_key`.
+- System baseline: the `forge_user_apps` table (user application grants) and its
+  constraints/indexes are removed.
+- Behavior: the product entry shown at login is derived from the member's roles
+  (`product_id` union), not from granted applications; tenant administrators are
+  the holders of the tenant's `system` roles; there is no `builtin` wildcard role
+  and no `app_key` session binding.
+
+Upgrade procedure:
+
+1. Back up application data using your normal database backup process.
+2. Create a new empty PostgreSQL database.
+3. Point `FORGE_DATABASE_URL` at the new database and boot the new build once
+   so the Host and enabled Module baselines apply.
+4. Import only the application data you intend to keep: users, tenants and
+   memberships, products, and roles with their `product_id` / `system` values.
+   Drop `app_key`, `builtin` and any `forge_user_apps` rows from the import.
+5. Verify `/ready`, then retire the old database.
+
+Do not run the `forge_user_apps` backfill quoted in the next section: the table
+and the `builtin` role flag it reads no longer exist in this baseline.
+
 ## 2026-12-16: product session scope and identity domains
+
+> **Superseded** (application grants and the `builtin` role flag) by the
+> 2026-12-16 role productization baseline reset above.
 
 Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product-scope-and-domains-design.md)); applications remain composition units.
 

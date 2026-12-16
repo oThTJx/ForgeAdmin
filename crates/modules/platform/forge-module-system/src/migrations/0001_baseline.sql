@@ -43,29 +43,6 @@ CREATE TABLE public.forge_webauthn_credentials (
     created_at_unix bigint NOT NULL
 );
 
--- ADR-030 §4.2: application grants. `deployment` rows carry no tenant
--- (NULL), `tenant` rows always name a real id (never an empty-string sentinel).
-CREATE TABLE public.forge_user_apps (
-    user_id text NOT NULL,
-    app_key text NOT NULL,
-    scope text NOT NULL,
-    tenant_id text,
-    created_at_unix_ms bigint NOT NULL,
-    CONSTRAINT forge_user_apps_scope_check CHECK ((scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
-    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
-        ((scope = 'deployment'::text) AND (tenant_id IS NULL))
-        OR ((scope = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text))
-    )
-);
-
-ALTER TABLE ONLY public.forge_user_apps
-    ADD CONSTRAINT forge_user_apps_grant_uniq
-    UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key);
-
-CREATE INDEX forge_user_apps_user_idx ON public.forge_user_apps USING btree (user_id);
-
-CREATE INDEX forge_user_apps_tenant_idx ON public.forge_user_apps USING btree (tenant_id);
-
 ALTER TABLE ONLY public.forge_api_keys
     ADD CONSTRAINT forge_api_keys_pkey PRIMARY KEY (id);
 
