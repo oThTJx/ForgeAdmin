@@ -21,7 +21,7 @@ use crate::authz_sync::{
     resync_platform_role_holders, resync_platform_role_holders_after_removal, resync_role_holders,
     resync_role_holders_after_removal,
 };
-use crate::catalog::{CatalogStore, MenuRecord, RoleRecord, RoleScope};
+use crate::catalog::{CatalogStore, MembershipStatus, MenuRecord, RoleRecord, RoleScope};
 use crate::platform_only_menus::is_platform_only_menu;
 use crate::product_catalog::{HostedFeatures, Product, ProductCatalog, ProductMenuMode};
 use crate::role_model::{DataScope, RoleStatus};
@@ -507,6 +507,76 @@ pub async fn delete_product_system_roles(
         deleted += 1;
     }
     Ok(deleted)
+}
+
+/// Products whose roles the actor holds in `tenant` (or the deployment domain
+/// when `None`).
+///
+/// The product entry of design §7 before any caller policy: the union of
+/// `product_id` over the roles one membership actually lists, inside one
+/// identity domain. Exactly two catalog reads per call:
+///
+/// - **tenant**: `get_membership(user_id, tenant)`, then `list_roles(tenant)`;
+/// - **deployment** (`None`): the user's `list_platform_memberships()` row,
+///   then `list_platform_roles()`.
+///
+/// A missing membership, a non-`Active` membership, and a blank tenant id all
+/// yield the empty set — a blank id never falls back to the deployment domain —
+/// and the role read is skipped when no membership lists roles. A role grants
+/// its product only when the membership lists it **and** it is `Active` (the
+/// same predicate the menu tree read applies to held roles): a disabled role
+/// contributes nothing, and an id from another domain never matches the
+/// domain's role set (fail closed).
+///
+/// A role without `product_id` contributes nothing — the tenant `builtin`
+/// wildcard included: a wildcard is not a product license. System roles do
+/// contribute (`product_id` is their product). No `user_apps` / `app_grants`
+/// row is read; the tenant assignment intersection and the super-admin catalog
+/// expansion are caller policy, not part of this resolver.
+pub async fn role_product_ids(
+    catalog: &dyn CatalogStore,
+    user_id: &str,
+    tenant: Option<&str>,
+) -> Result<BTreeSet<String>, String> {
+    let held_role_ids: BTreeSet<String> = match tenant {
+        Some(tenant) => {
+            let tenant = tenant.trim();
+            if tenant.is_empty() {
+                return Ok(BTreeSet::new());
+            }
+            match catalog
+                .get_membership(user_id.to_string(), tenant.to_string())
+                .await?
+            {
+                Some(membership) if membership.status == MembershipStatus::Active => {
+                    membership.role_ids.into_iter().collect()
+                }
+                _ => return Ok(BTreeSet::new()),
+            }
+        }
+        None => {
+            let membership = catalog
+                .list_platform_memberships()
+                .await?
+                .into_iter()
+                .find(|row| row.user_id == user_id);
+            match membership {
+                Some(membership) if membership.status == MembershipStatus::Active => {
+                    membership.role_ids.into_iter().collect()
+                }
+                _ => return Ok(BTreeSet::new()),
+            }
+        }
+    };
+    let roles = match tenant.map(str::trim) {
+        Some(tenant) => catalog.list_roles(tenant.to_string()).await?,
+        None => catalog.list_platform_roles().await?,
+    };
+    Ok(roles
+        .into_iter()
+        .filter(|role| role.status == RoleStatus::Active && held_role_ids.contains(&role.id))
+        .filter_map(|role| role.product_id)
+        .collect())
 }
 
 /// Store a derived system role over `previous` (if any) and report whether the

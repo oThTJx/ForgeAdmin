@@ -1426,3 +1426,231 @@ mod product_system_roles {
         );
     }
 }
+
+/// Product entry resolution (design §7): the `product_id` union of the roles a
+/// membership actually lists, inside one identity domain. Builtin roles and
+/// roles outside any product contribute nothing; sessions / super-admin
+/// expansion / the tenant assignment intersection are the caller's policy.
+mod role_product_ids_resolution {
+    use std::collections::BTreeSet;
+
+    use forge_module_system::role_product::role_product_ids;
+    use forge_module_system::{
+        active_membership, MembershipStatus, MembershipStore, MemoryCatalog, RoleRecord, RoleScope,
+        RoleStatus, RoleStore, UserTenantMembership,
+    };
+
+    fn tenant_role(id: &str, tenant_id: &str, product: Option<&str>) -> RoleRecord {
+        RoleRecord {
+            id: id.into(),
+            scope: RoleScope::Tenant,
+            tenant_id: Some(tenant_id.into()),
+            product_id: product.map(str::to_string),
+            name: id.into(),
+            ..Default::default()
+        }
+    }
+
+    fn deployment_role(id: &str, product: Option<&str>) -> RoleRecord {
+        RoleRecord {
+            id: id.into(),
+            scope: RoleScope::Deployment,
+            product_id: product.map(str::to_string),
+            system: product.is_some(),
+            name: id.into(),
+            ..Default::default()
+        }
+    }
+
+    async fn save_roles(catalog: &MemoryCatalog, roles: Vec<RoleRecord>) {
+        for role in roles {
+            catalog.save_role(role).await.unwrap();
+        }
+    }
+
+    fn ids(values: &[&str]) -> BTreeSet<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn deployment_membership(user_id: &str, role_ids: &[&str]) -> UserTenantMembership {
+        UserTenantMembership {
+            user_id: user_id.into(),
+            scope: RoleScope::Deployment,
+            tenant_id: None,
+            role_ids: role_ids.iter().map(|id| id.to_string()).collect(),
+            status: MembershipStatus::Active,
+            ..Default::default()
+        }
+    }
+
+    /// A system role of product `a` plus a business role of product `b` yields
+    /// both; a role of the same tenant the membership does not list, a foreign
+    /// tenant's role, and a disabled role yield nothing.
+    #[tokio::test]
+    async fn role_products_union_from_membership_roles() {
+        let catalog = MemoryCatalog::new();
+        save_roles(
+            &catalog,
+            vec![
+                RoleRecord {
+                    system: true,
+                    ..tenant_role("t1:sys:a", "t1", Some("a"))
+                },
+                tenant_role("t1-biz", "t1", Some("b")),
+                tenant_role("t1-unheld", "t1", Some("c")),
+                tenant_role("t2-foreign", "t2", Some("d")),
+                RoleRecord {
+                    status: RoleStatus::Disabled,
+                    ..tenant_role("t1-slept", "t1", Some("e"))
+                },
+            ],
+        )
+        .await;
+        catalog
+            .save_membership(active_membership(
+                "u1",
+                "t1",
+                vec![
+                    "t1:sys:a".into(),
+                    "t1-biz".into(),
+                    "t1-slept".into(),
+                    "t2-foreign".into(),
+                ],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            role_product_ids(&catalog, "u1", Some("t1")).await.unwrap(),
+            ids(&["a", "b"])
+        );
+    }
+
+    /// A role without `product_id` — the tenant `builtin` wildcard included —
+    /// never widens the entry set: a wildcard is not a product license.
+    #[tokio::test]
+    async fn roles_without_product_contribute_nothing() {
+        let catalog = MemoryCatalog::new();
+        save_roles(
+            &catalog,
+            vec![
+                RoleRecord {
+                    builtin: true,
+                    ..tenant_role("builtin", "t1", None)
+                },
+                tenant_role("t1-legacy", "t1", None),
+            ],
+        )
+        .await;
+        catalog
+            .save_membership(active_membership(
+                "u1",
+                "t1",
+                vec!["builtin".into(), "t1-legacy".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        assert!(role_product_ids(&catalog, "u1", Some("t1"))
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    /// A disabled membership grants nothing even though it still lists the role,
+    /// and so does a user without a membership at all — both domains.
+    #[tokio::test]
+    async fn inactive_membership_yields_no_products() {
+        let catalog = MemoryCatalog::new();
+        save_roles(
+            &catalog,
+            vec![
+                tenant_role("t1-biz", "t1", Some("a")),
+                deployment_role("sys:b", Some("b")),
+            ],
+        )
+        .await;
+        let mut tenant_row = active_membership("u1", "t1", vec!["t1-biz".into()], None);
+        tenant_row.status = MembershipStatus::Disabled;
+        catalog.save_membership(tenant_row).await.unwrap();
+        let mut deployment_row = deployment_membership("root", &["sys:b"]);
+        deployment_row.status = MembershipStatus::Disabled;
+        catalog.save_membership(deployment_row).await.unwrap();
+
+        assert!(
+            role_product_ids(&catalog, "u1", Some("t1"))
+                .await
+                .unwrap()
+                .is_empty(),
+            "a disabled tenant membership still lists the role but grants nothing"
+        );
+        assert!(
+            role_product_ids(&catalog, "root", None)
+                .await
+                .unwrap()
+                .is_empty(),
+            "the deployment domain applies the same membership rule"
+        );
+        assert!(
+            role_product_ids(&catalog, "nobody", Some("t1"))
+                .await
+                .unwrap()
+                .is_empty(),
+            "no membership, no products"
+        );
+        assert!(
+            role_product_ids(&catalog, "nobody", None)
+                .await
+                .unwrap()
+                .is_empty(),
+            "no platform membership, no products"
+        );
+    }
+
+    /// Deployment path: the platform membership's role ids over the deployment
+    /// role set; tenant roles never leak into it and an empty tenant id never
+    /// falls back to the deployment domain.
+    #[tokio::test]
+    async fn deployment_products_follow_the_platform_membership_roles() {
+        let catalog = MemoryCatalog::new();
+        save_roles(
+            &catalog,
+            vec![
+                deployment_role("sys:a", Some("a")),
+                deployment_role("sys:b", Some("b")),
+                deployment_role("deploy-plain", None),
+                deployment_role("deploy-unheld", Some("c")),
+                tenant_role("t1-biz", "t1", Some("d")),
+            ],
+        )
+        .await;
+        catalog
+            .save_membership(deployment_membership(
+                "root",
+                &["sys:a", "sys:b", "deploy-plain"],
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            role_product_ids(&catalog, "root", None).await.unwrap(),
+            ids(&["a", "b"])
+        );
+        assert_eq!(
+            role_product_ids(&catalog, "root", Some("t1"))
+                .await
+                .unwrap(),
+            ids(&[]),
+            "a deployment user has no tenant membership, so the tenant path is empty"
+        );
+        assert_eq!(
+            role_product_ids(&catalog, "root", Some("  "))
+                .await
+                .unwrap(),
+            ids(&[]),
+            "a blank tenant id fails closed instead of widening to the deployment domain"
+        );
+    }
+}
