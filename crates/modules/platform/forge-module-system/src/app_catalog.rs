@@ -246,20 +246,19 @@ impl AppCatalog {
     }
 }
 
-/// Resolve which application a menu row belongs to.
+/// Resolve which owning module / host id a menu row belongs to.
 ///
 /// Seed / module rows use `owner_id`. Admin-created rows (`owner_id = None`)
 /// inherit the nearest ancestor that has an owner. Unresolvable → `None`
-/// (fail closed).
-pub fn resolve_menu_app_key(
+/// (fail closed). Shared ancestor walk behind [`resolve_menu_app_key`].
+pub fn resolve_menu_owner_id(
     menu_id: &str,
     owner_id: Option<&str>,
     parent_id: Option<&str>,
     by_id: &HashMap<String, MenuRecord>,
-    catalog: &AppCatalog,
 ) -> Option<String> {
     if let Some(owner) = owner_id.map(str::trim).filter(|s| !s.is_empty()) {
-        return catalog.app_key_for_menu_owner(owner).map(str::to_string);
+        return Some(owner.to_string());
     }
     let mut cursor = parent_id;
     let mut seen = HashSet::new();
@@ -268,20 +267,58 @@ pub fn resolve_menu_app_key(
         if !seen.insert(parent.to_string()) {
             return None;
         }
-        let Some(row) = by_id.get(parent) else {
-            return None;
-        };
+        let row = by_id.get(parent)?;
         if let Some(owner) = row
             .owner_id
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            return catalog.app_key_for_menu_owner(owner).map(str::to_string);
+            return Some(owner.to_string());
         }
         cursor = row.parent_id.as_deref();
     }
     None
+}
+
+/// Resolve which application a menu row belongs to.
+///
+/// The owning module / host id ([`resolve_menu_owner_id`]) mapped through the
+/// catalog. Unresolvable owner → `None` (fail closed).
+pub fn resolve_menu_app_key(
+    menu_id: &str,
+    owner_id: Option<&str>,
+    parent_id: Option<&str>,
+    by_id: &HashMap<String, MenuRecord>,
+    catalog: &AppCatalog,
+) -> Option<String> {
+    let owner = resolve_menu_owner_id(menu_id, owner_id, parent_id, by_id)?;
+    catalog.app_key_for_menu_owner(&owner).map(str::to_string)
+}
+
+fn menu_index(menus: &[MenuRecord]) -> HashMap<String, MenuRecord> {
+    menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect()
+}
+
+/// Single membership predicate shared by [`filter_menus_by_app`],
+/// [`filter_menus_by_apps`] and [`filter_menu_ids_by_apps`].
+fn menu_in_apps(
+    menu: &MenuRecord,
+    by_id: &HashMap<String, MenuRecord>,
+    app_keys: &BTreeSet<String>,
+    catalog: &AppCatalog,
+) -> bool {
+    resolve_menu_app_key(
+        menu.id.as_str(),
+        menu.owner_id.as_deref(),
+        menu.parent_id.as_deref(),
+        by_id,
+        catalog,
+    )
+    .is_some_and(|key| app_keys.contains(&key))
 }
 
 /// Keep menus whose resolved application equals `app_key`.
@@ -302,23 +339,30 @@ pub fn filter_menus_by_apps(
     app_keys: &BTreeSet<String>,
     catalog: &AppCatalog,
 ) -> Vec<MenuRecord> {
-    let by_id: HashMap<String, MenuRecord> = menus
-        .iter()
-        .map(|menu| (menu.id.clone(), menu.clone()))
-        .collect();
+    let by_id = menu_index(&menus);
     menus
         .into_iter()
-        .filter(|menu| {
-            resolve_menu_app_key(
-                menu.id.as_str(),
-                menu.owner_id.as_deref(),
-                menu.parent_id.as_deref(),
-                &by_id,
-                catalog,
-            )
-            .is_some_and(|key| app_keys.contains(&key))
-        })
+        .filter(|menu| menu_in_apps(menu, &by_id, app_keys, catalog))
         .collect()
+}
+
+/// Ids (sorted, de-duplicated) of the menus whose resolved application is in
+/// `app_keys`.
+///
+/// Same predicate as [`filter_menus_by_apps`], for callers that only need the
+/// ids (role menu ceilings) and hold the menu rows by reference.
+pub fn filter_menu_ids_by_apps(
+    menus: &[MenuRecord],
+    app_keys: &BTreeSet<String>,
+    catalog: &AppCatalog,
+) -> Vec<String> {
+    let by_id = menu_index(menus);
+    let ids: BTreeSet<String> = menus
+        .iter()
+        .filter(|menu| menu_in_apps(menu, &by_id, app_keys, catalog))
+        .map(|menu| menu.id.clone())
+        .collect();
+    ids.into_iter().collect()
 }
 
 /// Host-owned switch consumed by login / menus: `ui.multi_app.enabled`.
@@ -528,5 +572,39 @@ mod tests {
         let mut ids: Vec<_> = platform.iter().map(|m| m.id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, vec!["dashboard", "hand", "ops.mcp", "system"]);
+    }
+
+    #[test]
+    fn id_filter_matches_record_filter() {
+        let descriptors = vec![
+            descriptor("forge.module.system", ModuleKind::Platform),
+            descriptor("forge.module.mall", ModuleKind::App),
+        ];
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("平台管理", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("商城", "/biz/mall", 10)),
+        ];
+        let catalog = AppCatalog::build(&descriptors, &surfaces).unwrap();
+        let rows = vec![
+            menu("biz.mall", None, Some("forge.module.mall")),
+            menu("mall.orders", Some("biz.mall"), None),
+            menu("dashboard", None, Some("forge.module.system")),
+            menu("orphan", None, None),
+        ];
+        let keys: BTreeSet<String> = ["forge.app.mall".to_string()].into_iter().collect();
+        let mut by_record: Vec<String> = filter_menus_by_apps(rows.clone(), &keys, &catalog)
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        by_record.sort();
+        assert_eq!(by_record, vec!["biz.mall", "mall.orders"]);
+        assert_eq!(
+            filter_menu_ids_by_apps(&rows, &keys, &catalog),
+            by_record,
+            "id filter shares the record filter's predicate and ordering"
+        );
     }
 }

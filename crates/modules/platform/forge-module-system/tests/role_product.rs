@@ -33,7 +33,9 @@ mod system_role_constructor {
     use forge_admin_runtime::ApplicationSurface;
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use forge_module_system::app_catalog::AppCatalog;
-    use forge_module_system::product_catalog::{Product, ProductMenuMode, ProductMenuScope};
+    use forge_module_system::product_catalog::{
+        HostedFeatures, Product, ProductMenuMode, ProductMenuScope,
+    };
     use forge_module_system::role_product::{
         build_system_role, deployment_system_role_id, product_menus, system_role_display_name,
         tenant_system_role_id,
@@ -74,6 +76,32 @@ mod system_role_constructor {
             ),
         ];
         AppCatalog::build(&descriptors, &surfaces).expect("catalog")
+    }
+
+    /// Catalog with a Hosted module (`distribution`, hosted by `mall`) next to
+    /// the plain applications — used by the hosted-feature ceiling tests.
+    fn app_catalog_with_hosted() -> (AppCatalog, HostedFeatures) {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.distribution")
+                .module_kind(ModuleKind::Hosted)
+                .hosted_by(["forge.module.mall"]),
+        ];
+        let surfaces = vec![
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 900),
+            ),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
+        ];
+        let apps = AppCatalog::build(&descriptors, &surfaces).expect("catalog");
+        let hosted = HostedFeatures::build(&descriptors, &apps).expect("hosted features");
+        assert!(
+            hosted.enabled.contains("forge.module.distribution"),
+            "fixture pins the static hosted-module source of truth"
+        );
+        (apps, hosted)
     }
 
     fn menu(
@@ -120,9 +148,40 @@ mod system_role_constructor {
             menu("dashboard", "menu", None, Some("forge.module.system")),
         ];
         assert_eq!(
-            product_menus(&explicit_product(), &apps, &menus),
+            product_menus(
+                &explicit_product(),
+                &apps,
+                &HostedFeatures::default(),
+                &menus
+            ),
             vec!["system".to_string(), "system.users".to_string()],
             "explicit ceiling adds the ancestor dir and nothing else"
+        );
+    }
+
+    #[test]
+    fn explicit_mode_drops_ids_and_ancestors_missing_from_the_map() {
+        let apps = app_catalog();
+        let mut product = explicit_product();
+        product.menu_scope = vec![ProductMenuScope {
+            app_key: "forge.app.platform".into(),
+            // `ghost.menu` does not exist; `system.users` has an ancestor
+            // (`system.gone`) that is absent from the map.
+            menu_ids: vec!["system.users".into(), "ghost.menu".into()],
+        }];
+        let menus = vec![
+            menu(
+                "system.users",
+                "menu",
+                Some("system.gone"),
+                Some("forge.module.system"),
+            ),
+            menu("system", "dir", None, Some("forge.module.system")),
+        ];
+        assert_eq!(
+            product_menus(&product, &apps, &HostedFeatures::default(), &menus),
+            vec!["system.users".to_string()],
+            "unknown scope id and unknown ancestor dir are dropped, not fatal"
         );
     }
 
@@ -148,7 +207,7 @@ mod system_role_constructor {
             ..Default::default()
         };
         assert_eq!(
-            product_menus(&product, &apps, &menus),
+            product_menus(&product, &apps, &HostedFeatures::default(), &menus),
             vec![
                 "biz.mall".to_string(),
                 "content.cms".to_string(),
@@ -157,6 +216,84 @@ mod system_role_constructor {
                 "mall.orders.refund".to_string(),
             ],
             "all mode keeps every menu/button/dir of the product applications only"
+        );
+    }
+
+    #[test]
+    fn all_mode_excludes_hosted_modules_the_product_does_not_install() {
+        let (apps, hosted) = app_catalog_with_hosted();
+        let menus = vec![
+            menu("biz.mall", "dir", None, Some("forge.module.mall")),
+            menu("mall.orders", "menu", Some("biz.mall"), Some("forge.module.mall")),
+            // Hosted module sharing the mall application.
+            menu(
+                "dist.referrals",
+                "menu",
+                Some("biz.mall"),
+                Some("forge.module.distribution"),
+            ),
+            // Owner-less button inherits the hosted module through its ancestor.
+            menu("dist.payout", "button", Some("dist.referrals"), None),
+        ];
+        let mut product = Product {
+            id: "commerce.suite".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.mall".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            product_menus(&product, &apps, &hosted, &menus),
+            vec!["biz.mall".to_string(), "mall.orders".to_string()],
+            "a hosted module outside `product.features` never enters the ceiling"
+        );
+
+        product.features = vec!["forge.module.distribution".into()];
+        assert_eq!(
+            product_menus(&product, &apps, &hosted, &menus),
+            vec![
+                "biz.mall".to_string(),
+                "dist.payout".to_string(),
+                "dist.referrals".to_string(),
+                "mall.orders".to_string(),
+            ],
+            "installing the feature restores its menus, including inherited buttons"
+        );
+    }
+
+    #[test]
+    fn explicit_mode_excludes_hosted_modules_the_product_does_not_install() {
+        let (apps, hosted) = app_catalog_with_hosted();
+        let menus = vec![
+            menu("biz.mall", "dir", None, Some("forge.module.mall")),
+            menu(
+                "dist.referrals",
+                "menu",
+                Some("biz.mall"),
+                Some("forge.module.distribution"),
+            ),
+        ];
+        let mut product = Product {
+            id: "commerce.suite".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.mall".into()],
+            menu_mode: ProductMenuMode::Explicit,
+            menu_scope: vec![ProductMenuScope {
+                app_key: "forge.app.mall".into(),
+                menu_ids: vec!["dist.referrals".into()],
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            product_menus(&product, &apps, &hosted, &menus),
+            vec!["biz.mall".to_string()],
+            "only the structural ancestor survives; the hosted leaf is dropped"
+        );
+
+        product.features = vec!["forge.module.distribution".into()];
+        assert_eq!(
+            product_menus(&product, &apps, &hosted, &menus),
+            vec!["biz.mall".to_string(), "dist.referrals".to_string()],
+            "explicit mode keeps the hosted leaf once the feature is installed"
         );
     }
 
@@ -224,16 +361,43 @@ mod system_role_constructor {
 
         let tenant = build_system_role(
             RoleScope::Tenant,
-            Some("t1"),
+            Some("  t1  "),
             &product,
             Vec::new(),
             7,
         );
-        assert_eq!(tenant.id, "t1:sys:commerce.suite");
+        assert_eq!(
+            tenant.id, "t1:sys:commerce.suite",
+            "the tenant id is trimmed into the primary key"
+        );
         assert_eq!(tenant.scope, RoleScope::Tenant);
         assert_eq!(tenant.tenant_id.as_deref(), Some("t1"));
         assert!(tenant.system);
         assert!(!tenant.builtin);
         assert_eq!((tenant.created_at, tenant.updated_at), (7, 7));
+    }
+
+    #[test]
+    #[should_panic(expected = "non-empty tenant id")]
+    fn tenant_role_without_tenant_id_panics() {
+        let product = Product {
+            id: "commerce.suite".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.mall".into()],
+            ..Default::default()
+        };
+        let _ = build_system_role(RoleScope::Tenant, None, &product, Vec::new(), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "non-empty tenant id")]
+    fn tenant_role_with_blank_tenant_id_panics() {
+        let product = Product {
+            id: "commerce.suite".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.mall".into()],
+            ..Default::default()
+        };
+        let _ = build_system_role(RoleScope::Tenant, Some("   "), &product, Vec::new(), 0);
     }
 }
