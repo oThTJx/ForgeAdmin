@@ -448,11 +448,8 @@ mod tests {
         assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 14);
         assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
-        assert_eq!(ordered[products].version(), 1);
-        assert_eq!(
-            ordered[products].checksum(),
-            "v1-product-surface-and-menu-ceiling"
-        );
+        assert_eq!(ordered[products].version(), 2);
+        assert_eq!(ordered[products].checksum(), "v2-product-surface-backfill");
         assert_eq!(ordered[admin].version(), 2);
     }
 

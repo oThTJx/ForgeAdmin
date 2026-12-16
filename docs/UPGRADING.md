@@ -54,8 +54,9 @@ Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product
 - Products may include the platform application; a new `tenant.admin` product
   (users/roles/departments/settings) is assigned to newly created tenants.
   Platform-only menus cannot be granted to tenant roles (`platform_only_menu`).
-- `ProductSeeder` v1 inserts newly shipped products (`platform.console`,
-  `tenant.admin`) into existing databases without overwriting operator edits.
+- `ProductSeeder` v2 inserts newly shipped products (`platform.console`,
+  `tenant.admin`) into existing databases and backfills an empty
+  `home_path`/`icon`; titles, apps and menu scope remain operator-owned.
 - Multi-tenant deployments: grant the product applications to existing users
   (otherwise login reports `no_app_granted`). Minimal backfill for tenant builtin
   admins — review before running:
