@@ -461,12 +461,17 @@ pub(super) async fn list_user_apps(
     };
     products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
-    let available = crate::entitlement::entitled_app_keys(
-        product_catalog.as_ref(),
-        scope.as_ref(),
-        &product_ids,
-        apps.as_ref(),
-    );
+    let available = match access.as_ref() {
+        // A deployment-wide operator sees the whole catalog as assignable; a
+        // tenant context narrows to that tenant's product entitlement.
+        Some(crate::tenant::TenantAccess::All) => apps.keys().map(str::to_string).collect(),
+        _ => crate::entitlement::entitled_app_keys(
+            product_catalog.as_ref(),
+            scope.as_ref(),
+            &product_ids,
+            apps.as_ref(),
+        ),
+    };
     let available = app_summary(apps.as_ref(), &available);
     Ok(Json(json!({
         "user_id": id,
