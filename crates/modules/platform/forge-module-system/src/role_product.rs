@@ -6,6 +6,13 @@
 //! the product definition — the menu ceiling is recomputed whenever the
 //! product changes, never edited by hand.
 //!
+//! The two domains are not symmetric: [`product_menus`] is the domain-agnostic
+//! ceiling, and the tenant role additionally drops every
+//! [`is_platform_only_menu`](crate::platform_only_menus::is_platform_only_menu)
+//! node — the same predicate, and therefore the same policy, the role console's
+//! [`validate_tenant_menu_grants`](crate::platform_only_menus::validate_tenant_menu_grants)
+//! enforces on every hand-written tenant role.
+//!
 //! The ids are the stable primary keys (role *names* may collide and gain a
 //! suffix, ids never do).
 
@@ -15,6 +22,7 @@ use crate::authz_sync::{
     resync_role_holders_after_removal,
 };
 use crate::catalog::{CatalogStore, MenuRecord, RoleRecord, RoleScope};
+use crate::platform_only_menus::is_platform_only_menu;
 use crate::product_catalog::{HostedFeatures, Product, ProductMenuMode};
 use crate::role_model::{DataScope, RoleStatus};
 use forge_auth::UserDirectory;
@@ -98,6 +106,24 @@ pub fn product_menus(
     ids.into_iter().collect()
 }
 
+/// The ceiling a **tenant**-domain system role may carry: the product ceiling
+/// without the menus only the platform domain may grant.
+///
+/// The predicate is [`is_platform_only_menu`] — the same one
+/// [`validate_tenant_menu_grants`](crate::platform_only_menus::validate_tenant_menu_grants)
+/// applies to every hand-written tenant role write. A derived role is built here
+/// rather than by the role console, so it has to enforce the policy itself:
+/// otherwise a product whose explicit scope names the platform application would
+/// hand its tenants `dashboard` / `system.tenants` / `monitor.*` purely by
+/// derivation. Deployment roles keep the full product ceiling.
+fn tenant_menu_ceiling(ceiling: &[String]) -> Vec<String> {
+    ceiling
+        .iter()
+        .filter(|id| !is_platform_only_menu(id))
+        .cloned()
+        .collect()
+}
+
 /// Display name of a product's system role: `<title>管理员`.
 ///
 /// Names are not unique per domain, so a collision with an existing name keeps
@@ -178,15 +204,45 @@ pub fn build_system_role(
 ///   false, both domains): nodes outside the new ceiling are removed, the rest
 ///   keeps its configured order.
 ///
+/// and it removes the `{tenant}:sys:{product}` role of every tenant that is **no
+/// longer** assigned to the product (holders stripped first, like product
+/// delete): the ceiling those rows carry is a derivation of an assignment that
+/// no longer exists.
+///
+/// Domain asymmetry: the deployment role carries the full [`product_menus`]
+/// ceiling, the tenant roles carry [`tenant_menu_ceiling`] of it.
+///
 /// The ordering is load-bearing: the ceiling is computed first, the role is
 /// built from it, an existing role keeps its `created_at`, the row is stored,
 /// and only then are its holders re-materialized. A derived role therefore
 /// never carries a menu outside the ceiling, and no session keeps a grant the
 /// product dropped.
 ///
-/// Returns the number of system roles written. A re-sync that derives identical
-/// content is not a write (no `updated_at` bump, no holder resync), so saving an
-/// untouched product is a no-op.
+/// The deployment-wide role set is read **once** ([`CatalogStore::list_all_roles`])
+/// and sliced per domain; the deployment domain, every tenant domain and the
+/// business-role clamp share that snapshot, so one save costs one role read no
+/// matter how many tenants hold the product. Name collisions stay per domain —
+/// a tenant's name island is its own role set, exactly as the per-domain reads
+/// defined it.
+///
+/// # Atomicity (accepted order)
+///
+/// The product row is persisted **before** this runs (the product store owns its
+/// own transaction), so a derivation failure leaves a stored product whose roles
+/// lag behind. That order is accepted, not papered over:
+/// - **update heals**: every product save re-derives unconditionally, so the next
+///   save repairs a half-written sync;
+/// - **create retry is a 409**: retrying the create answers `product already
+///   exists` (the row is there); the operator saves the existing product, which
+///   is the update path above and heals.
+///
+/// The reverse direction is unreachable: roles are deleted only after the
+/// product row is gone, so no role outlives its product.
+///
+/// Returns the number of system roles written (withdrawn tenant roles are
+/// removed, not counted). A re-sync that derives identical content is not a
+/// write (no `updated_at` bump, no holder resync), so saving an untouched
+/// product is a no-op.
 pub async fn sync_product_system_roles(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
@@ -198,17 +254,17 @@ pub async fn sync_product_system_roles(
     let menus = catalog.list_menus().await?;
     let ceiling = product_menus(product, apps, hosted, &menus);
     let now = forge_auth::unix_now();
+    // One read for every domain: the deployment name set, each tenant's name
+    // set and the business-role clamp are slices of the same snapshot.
+    let all = catalog.list_all_roles().await?;
     let mut written = 0;
 
-    let platform_roles = catalog.list_platform_roles().await?;
     let deployment_id = deployment_system_role_id(&product.id);
-    let mut role = build_system_role(
-        RoleScope::Deployment,
-        None,
-        product,
-        ceiling.clone(),
-        now,
-    );
+    let platform_roles: Vec<&RoleRecord> = all
+        .iter()
+        .filter(|existing| existing.scope == RoleScope::Deployment)
+        .collect();
+    let mut role = build_system_role(RoleScope::Deployment, None, product, ceiling.clone(), now);
     role.name = system_role_display_name(
         product,
         platform_roles
@@ -218,7 +274,8 @@ pub async fn sync_product_system_roles(
     );
     let previous = platform_roles
         .iter()
-        .find(|existing| existing.id == deployment_id);
+        .find(|existing| existing.id == deployment_id)
+        .copied();
     if store_derived_role(catalog, role, previous).await? {
         written += 1;
         resync_platform_role_holders(catalog, users, inv, &deployment_id).await?;
@@ -231,14 +288,21 @@ pub async fn sync_product_system_roles(
         .filter(|(_, product_id)| product_id == &product.id)
         .map(|(tenant_id, _)| tenant_id)
         .collect();
-    for tenant_id in assigned {
-        let tenant_roles = catalog.list_roles(tenant_id.clone()).await?;
-        let role_id = tenant_system_role_id(&tenant_id, &product.id);
+    let tenant_ceiling = tenant_menu_ceiling(&ceiling);
+    for tenant_id in &assigned {
+        let role_id = tenant_system_role_id(tenant_id, &product.id);
+        let tenant_roles: Vec<&RoleRecord> = all
+            .iter()
+            .filter(|existing| {
+                existing.scope == RoleScope::Tenant
+                    && existing.tenant_id.as_deref() == Some(tenant_id.as_str())
+            })
+            .collect();
         let mut role = build_system_role(
             RoleScope::Tenant,
-            Some(&tenant_id),
+            Some(tenant_id),
             product,
-            ceiling.clone(),
+            tenant_ceiling.clone(),
             now,
         );
         role.name = system_role_display_name(
@@ -248,20 +312,45 @@ pub async fn sync_product_system_roles(
                 .filter(|existing| existing.id != role_id)
                 .map(|existing| existing.name.as_str()),
         );
-        let previous = tenant_roles.iter().find(|existing| existing.id == role_id);
+        let previous = tenant_roles
+            .iter()
+            .find(|existing| existing.id == role_id)
+            .copied();
         if store_derived_role(catalog, role, previous).await? {
             written += 1;
-            resync_role_holders(catalog, users, inv, &tenant_id, &role_id).await?;
+            resync_role_holders(catalog, users, inv, tenant_id, &role_id).await?;
         }
+    }
+
+    // A tenant unassigned from the product keeps no derived role. Strip the
+    // holders first (the same helper the delete path uses) so no session keeps
+    // the grants, then drop the row. The deployment role is not tenant-scoped
+    // and never reaches this arm.
+    for role in &all {
+        let Some(tenant_id) = role.tenant_id.as_deref() else {
+            continue;
+        };
+        if role.scope != RoleScope::Tenant
+            || !role.system
+            || role.product_id.as_deref() != Some(product.id.as_str())
+            || assigned.contains(tenant_id)
+        {
+            continue;
+        }
+        resync_role_holders_after_removal(catalog, users, inv, tenant_id, &role.id).await?;
+        catalog
+            .delete_role(tenant_id.to_string(), role.id.clone())
+            .await?;
     }
 
     // Business roles keep their operator configuration; only grants the product
     // no longer contains are withdrawn.
     let ceiling: BTreeSet<&str> = ceiling.iter().map(String::as_str).collect();
-    for mut role in catalog.list_all_roles().await? {
-        if role.system || role.product_id.as_deref() != Some(product.id.as_str()) {
-            continue;
-        }
+    for mut role in all
+        .iter()
+        .filter(|role| !role.system && role.product_id.as_deref() == Some(product.id.as_str()))
+        .cloned()
+    {
         let kept: Vec<String> = role
             .menu_ids
             .iter()

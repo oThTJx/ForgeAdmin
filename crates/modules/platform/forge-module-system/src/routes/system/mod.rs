@@ -493,6 +493,172 @@ mod role_route_tests {
         assert_eq!(stored.created_at, stored.updated_at);
     }
 
+    /// `system` marks a role **derived** from a product (the clamp rewrites it,
+    /// product delete removes it), so a client may not claim it: a create that
+    /// sends `system: true` stores a plain user-authored role.
+    #[tokio::test]
+    async fn post_forces_non_system_and_drops_the_client_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let out = save_role(
+            admin(),
+            State(catalog.clone()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "ops".into(),
+                system: true,
+                product_id: Some("ghost.product".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["system"], json!(false));
+        assert!(out.0["data"].get("product_id").is_none());
+        let id = out.0["data"]["id"].as_str().unwrap().to_string();
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .expect("stored");
+        assert!(!stored.system);
+        assert_eq!(
+            stored.product_id, None,
+            "no session product context yet, so a user-authored role lives outside every product"
+        );
+    }
+
+    /// Same rule on the deployment domain: the payload flag is dropped there too.
+    #[tokio::test]
+    async fn platform_post_forces_non_system() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let mut platform_admin = actor("admin", &["*"], None);
+        platform_admin.tenant = forge_auth::TenantBinding::Global;
+        platform_admin.user.is_super_admin = true;
+        let out = save_role(
+            platform_admin,
+            State(catalog.clone()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                id: String::new(),
+                tenant_id: None,
+                name: "平台运营".into(),
+                system: true,
+                product_id: Some("ghost.product".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        let id = out.0["data"]["id"].as_str().unwrap().to_string();
+        let stored = catalog
+            .get_platform_role(id)
+            .await
+            .unwrap()
+            .expect("stored");
+        assert!(!stored.system);
+        assert_eq!(stored.product_id, None);
+    }
+
+    /// On update both columns come from the stored row: a payload cannot turn an
+    /// operator role into a derived one, nor detach a clamped business role from
+    /// the product that bounds it.
+    #[tokio::test]
+    async fn put_keeps_the_server_owned_system_flag_and_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "r1".into(),
+                name: "ops".into(),
+                product_id: Some("commerce.suite".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let _ = save_role_put(
+            admin(),
+            Path("r1".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "ops".into(),
+                system: true,
+                product_id: Some("other.product".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!stored.system, "the payload must not mint a derived role");
+        assert_eq!(stored.product_id.as_deref(), Some("commerce.suite"));
+    }
+
+    /// A derived role is read-only: it is rewritten from the product definition on
+    /// every product save, so an edit would be silently lost (and, until then,
+    /// its holders would carry menus outside the product ceiling).
+    #[tokio::test]
+    async fn put_rejects_a_derived_system_role() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "t1:sys:commerce.suite".into(),
+                name: "商城管理员".into(),
+                product_id: Some("commerce.suite".into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = errors(
+            save_role_put(
+                admin(),
+                Path("t1:sys:commerce.suite".into()),
+                State(catalog.clone()),
+                State(users()),
+                State(inv()),
+                State(published()),
+                State(scope()),
+                State(audit()),
+                Json(RoleRecord {
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                    name: "hijacked".into(),
+                    ..Default::default()
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert!(err.contains("system_role_derived"), "{err}");
+        assert_eq!(
+            catalog
+                .get_role(
+                    forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    "t1:sys:commerce.suite".into()
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
+            "商城管理员"
+        );
+    }
+
     #[tokio::test]
     async fn create_rejects_scope_escalation() {
         let catalog: SharedCatalog = MemoryCatalog::shared();

@@ -1,6 +1,40 @@
 use super::*;
 
 
+/// Server-owned product columns of a **user-authored** role write.
+///
+/// `system` marks a role **derived** from a product definition:
+/// [`crate::role_product::sync_product_system_roles`] recomputes its menu ceiling
+/// on every product save, and product delete removes it. It is therefore not a
+/// client-writable column — a payload that claims it would turn an operator role
+/// into something the clamp silently rewrites, and into something the delete
+/// cascade silently takes away. Every user-authored write forces it off; the
+/// flag is never read as a permission boundary, it is only *derived* from the
+/// product.
+///
+/// `product_id` is server-owned for the same reason. No role write route carries
+/// a session product context yet, so a user-authored role is created outside
+/// every product (`None`) and an edit keeps the stored value — the row's
+/// provenance, which is what keeps a clamped business role inside its product.
+/// Task 7 assigns `product_id` from the session product on create; until then a
+/// client-supplied `product_id` is simply dropped, never validated and never
+/// persisted (so an unknown id cannot be planted either).
+///
+/// A stored row with `system` set is not user-authored: it is a derivation, and
+/// the write is rejected instead of being detached from its product (the next
+/// product save would overwrite the edit anyway).
+fn clamp_user_authored_role(
+    role: &mut RoleRecord,
+    before: Option<&RoleRecord>,
+) -> Result<(), WebError> {
+    if before.is_some_and(|stored| stored.system) {
+        return Err(WebError::Forbidden("system_role_derived".into()));
+    }
+    role.system = false;
+    role.product_id = before.and_then(|stored| stored.product_id.clone());
+    Ok(())
+}
+
 /// Deployment-console role write (platform domain): no tenant, never builtin.
 async fn save_platform_role(
     user: &CurrentUser,
@@ -28,6 +62,9 @@ async fn save_platform_role(
     role.tenant_id = None;
     role.source_template_id = None;
     role.builtin = false;
+    // A payload may claim `system` / `product_id`; the row's derivation is not
+    // something the console gets to write.
+    clamp_user_authored_role(&mut role, before.as_ref())?;
     role.dept_ids.clear();
     role.updated_at = forge_auth::unix_now();
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
@@ -189,6 +226,10 @@ pub(crate) async fn save_role(
     role.tenant_id = Some(tenant_id.clone());
     role.source_template_id = None;
     role.builtin = false;
+    // A console payload cannot mint a role the product clamp or the product
+    // delete cascade treats as derived (Task 7 assigns `product_id` from the
+    // session product).
+    clamp_user_authored_role(&mut role, None)?;
     role.created_at = forge_auth::unix_now();
     role.updated_at = role.created_at;
     validate_role_shape(&role).map_err(WebError::BadRequest)?;
@@ -283,6 +324,8 @@ pub(crate) async fn save_role_put(
     // Provenance survives the edit; a role is never re-bound to a template.
     role.source_template_id = before.source_template_id.clone();
     role.builtin = false;
+    // `system` / `product_id` come from the stored row, never from the payload.
+    clamp_user_authored_role(&mut role, Some(&before))?;
     role.created_at = before.created_at;
     role.updated_at = forge_auth::unix_now();
     validate_role_shape(&role).map_err(WebError::BadRequest)?;

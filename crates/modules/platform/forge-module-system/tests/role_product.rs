@@ -35,6 +35,7 @@ mod product_system_roles {
     use forge_kernel::core::NoopSessionInvalidation;
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use forge_module_system::app_catalog::AppCatalog;
+    use forge_module_system::platform_only_menus::validate_tenant_menu_grants;
     use forge_module_system::product_catalog::{
         HostedFeatures, Product, ProductMenuMode, ProductMenuScope,
     };
@@ -470,6 +471,19 @@ mod product_system_roles {
         }
     }
 
+    /// One tenant membership, read back after a sync.
+    async fn holder(
+        catalog: &MemoryCatalog,
+        user_id: &str,
+        tenant_id: &str,
+    ) -> UserTenantMembership {
+        catalog
+            .get_membership(user_id.into(), tenant_id.into())
+            .await
+            .unwrap()
+            .expect("membership")
+    }
+
     #[tokio::test]
     async fn saving_a_product_materializes_system_roles() {
         let product = commerce();
@@ -534,6 +548,88 @@ mod product_system_roles {
         );
     }
 
+    /// Product shipping the platform application: its explicit scope names the
+    /// tenant admin surface *and* the platform-only one. The domain split lives in
+    /// the derivation, not in the product definition.
+    fn platform_product() -> Product {
+        Product {
+            id: "tenant.admin".into(),
+            title: "租户管理".into(),
+            apps: vec!["forge.app.platform".into()],
+            menu_mode: ProductMenuMode::Explicit,
+            menu_scope: vec![ProductMenuScope {
+                app_key: "forge.app.platform".into(),
+                menu_ids: vec![
+                    "dashboard".into(),
+                    "system.tenants".into(),
+                    "system.users".into(),
+                ],
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// The derived **tenant** role obeys the platform-only menu policy every
+    /// hand-written tenant role write already goes through, while the deployment
+    /// role keeps the full product ceiling.
+    #[tokio::test]
+    async fn tenant_system_role_drops_platform_only_menus() {
+        let product = platform_product();
+        let catalog = MemoryCatalog::new();
+        for id in ["dashboard", "system.tenants", "system.users"] {
+            catalog
+                .save_menu(menu(id, "menu", None, Some("forge.module.system")))
+                .await
+                .unwrap();
+        }
+        catalog
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .await
+            .unwrap();
+        catalog.upsert_product(product.clone()).await.unwrap();
+
+        sync_product_system_roles(
+            &catalog,
+            &MemoryUserDirectory::new(),
+            &NoopSessionInvalidation,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+
+        let deployment = catalog
+            .get_platform_role(deployment_system_role_id(&product.id))
+            .await
+            .unwrap()
+            .expect("deployment system role");
+        assert_eq!(
+            deployment.menu_ids,
+            vec![
+                "dashboard".to_string(),
+                "system.tenants".to_string(),
+                "system.users".to_string()
+            ],
+            "the deployment domain keeps the full product ceiling"
+        );
+
+        let tenant_role = catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert_eq!(
+            tenant_role.menu_ids,
+            vec!["system.users".to_string()],
+            "the tenant domain drops every platform-only node of the same ceiling"
+        );
+        assert!(
+            validate_tenant_menu_grants(&tenant_role.menu_ids).is_ok(),
+            "the derived tenant role must satisfy the console's own policy"
+        );
+    }
+
     #[tokio::test]
     async fn resync_keeps_created_at_and_follows_the_ceiling() {
         let product = commerce();
@@ -571,7 +667,7 @@ mod product_system_roles {
             "the deployment role and the assigned tenant's role both follow the ceiling"
         );
         let second = catalog
-            .get_platform_role(deployment_id)
+            .get_platform_role(deployment_id.clone())
             .await
             .unwrap()
             .unwrap();
@@ -579,7 +675,10 @@ mod product_system_roles {
             second.created_at, first.created_at,
             "a re-sync must not reset the age of the role"
         );
-        assert!(second.updated_at >= first.updated_at);
+        assert_ne!(
+            second, first,
+            "the widened ceiling is a real write of the same row"
+        );
         assert_eq!(
             second.menu_ids,
             vec![
@@ -595,6 +694,15 @@ mod product_system_roles {
                 .unwrap(),
             0,
             "a re-sync that derives identical content is not a write"
+        );
+        let third = catalog
+            .get_platform_role(deployment_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            third, second,
+            "the no-op sync writes nothing: `updated_at` (and every other column) is untouched"
         );
     }
 
@@ -718,6 +826,186 @@ mod product_system_roles {
             membership.permissions,
             vec!["mall.order.access".to_string()],
             "a widened ceiling is materialized onto the holder"
+        );
+    }
+
+    /// The tenant domain has the same holder contract as the platform domain: a
+    /// tenant membership holding `{tenant}:sys:{product}` follows the derivation —
+    /// it is materialized on the first sync, follows a widening, loses the grants
+    /// of a clawback, and is stripped (role and permissions) on product delete.
+    #[tokio::test]
+    async fn tenant_resync_reaches_the_role_holders() {
+        let mut product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        let apps = app_catalog();
+        let hosted = HostedFeatures::default();
+        let tenant_id = "t1";
+        let role_id = tenant_system_role_id(tenant_id, &product.id);
+        catalog
+            .save_membership(forge_module_system::active_membership(
+                "u1",
+                tenant_id,
+                vec![role_id.clone()],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        assert_eq!(
+            holder(&catalog, "u1", tenant_id).await.permissions,
+            vec!["mall.order.access".to_string()],
+            "the derived tenant role is materialized onto its holder"
+        );
+
+        // A permission-bearing node joins the ceiling: the holder follows.
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("mall.refund.access".into()),
+                ..menu(
+                    "mall.orders.refund",
+                    "button",
+                    Some("mall.orders"),
+                    Some("forge.module.mall"),
+                )
+            })
+            .await
+            .unwrap();
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        assert_eq!(
+            holder(&catalog, "u1", tenant_id).await.permissions,
+            vec![
+                "mall.order.access".to_string(),
+                "mall.refund.access".to_string()
+            ],
+            "a widened ceiling reaches the tenant holder"
+        );
+
+        // Clawback: the product now only ships the application root, so every
+        // permission-bearing node leaves the derived tenant role.
+        product.menu_mode = ProductMenuMode::Explicit;
+        product.menu_scope = vec![ProductMenuScope {
+            app_key: "forge.app.mall".into(),
+            menu_ids: vec!["biz.mall".into()],
+        }];
+        catalog.upsert_product(product.clone()).await.unwrap();
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        assert_eq!(
+            catalog
+                .get_role(tenant_id.into(), role_id.clone())
+                .await
+                .unwrap()
+                .expect("tenant system role")
+                .menu_ids,
+            vec!["biz.mall".to_string()]
+        );
+        let after_clawback = holder(&catalog, "u1", tenant_id).await;
+        assert!(
+            after_clawback.permissions.is_empty(),
+            "clawed-back grants must leave the holder: {:?}",
+            after_clawback.permissions
+        );
+        assert_eq!(
+            after_clawback.role_ids,
+            vec![role_id.clone()],
+            "the role itself stays while the tenant holds the product"
+        );
+
+        // Product delete strips the holder before dropping the row.
+        assert_eq!(
+            delete_product_system_roles(&catalog, &users, &inv, &product.id)
+                .await
+                .unwrap(),
+            2
+        );
+        let after_delete = holder(&catalog, "u1", tenant_id).await;
+        assert!(after_delete.role_ids.is_empty());
+        assert!(after_delete.permissions.is_empty());
+    }
+
+    /// A tenant no longer assigned to the product loses the derived role: the
+    /// ceiling it carries is a derivation of an assignment that is gone. Holders
+    /// are stripped first, and the still-assigned tenant keeps its own role.
+    #[tokio::test]
+    async fn unassigned_tenant_loses_its_system_role() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        let apps = app_catalog();
+        let hosted = HostedFeatures::default();
+        catalog
+            .update_tenant_with_products(tenant("t2"), vec![product.id.clone()], Vec::new())
+            .await
+            .unwrap();
+        // The holder is planted before the derivation exists, so the first sync
+        // (which writes the role) is the one that materializes it.
+        let t2_role = tenant_system_role_id("t2", &product.id);
+        catalog
+            .save_membership(forge_module_system::active_membership(
+                "u2",
+                "t2",
+                vec![t2_role.clone()],
+                None,
+            ))
+            .await
+            .unwrap();
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        assert_eq!(
+            holder(&catalog, "u2", "t2").await.permissions,
+            vec!["mall.order.access".to_string()],
+            "fixture: t2's holder carries the derived grants"
+        );
+
+        // t2 is unassigned from the product; t1 keeps it.
+        catalog
+            .update_tenant_with_products(tenant("t2"), Vec::new(), Vec::new())
+            .await
+            .unwrap();
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+
+        assert!(
+            catalog
+                .get_role("t2".into(), t2_role)
+                .await
+                .unwrap()
+                .is_none(),
+            "an unassigned tenant must not keep a derived role"
+        );
+        let holder = holder(&catalog, "u2", "t2").await;
+        assert!(holder.role_ids.is_empty(), "the holder is stripped first");
+        assert!(
+            holder.permissions.is_empty(),
+            "and no grant of the withdrawn role survives: {:?}",
+            holder.permissions
+        );
+        assert!(
+            catalog
+                .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+                .await
+                .unwrap()
+                .is_some(),
+            "the still-assigned tenant keeps its role"
+        );
+        assert!(
+            catalog
+                .get_platform_role(deployment_system_role_id(&product.id))
+                .await
+                .unwrap()
+                .is_some(),
+            "the deployment role is not tenant-scoped and never withdrawn here"
         );
     }
 
