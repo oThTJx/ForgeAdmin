@@ -22,18 +22,47 @@ pub struct ProductInclude {
     pub disabled: Vec<String>,
 }
 
+/// How a product bounds the menus of its applications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductMenuMode {
+    /// Every current menu of the product's applications.
+    #[default]
+    All,
+    /// Only the menus listed in [`ProductMenuScope`]; each app needs at least one.
+    Explicit,
+}
+
+/// Explicit menu ceiling for one application of a product.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductMenuScope {
+    pub app_key: String,
+    #[serde(default)]
+    pub menu_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Product {
     pub id: String,
     pub title: String,
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub sort: i32,
+    #[serde(default)]
+    pub home_path: String,
     pub apps: Vec<String>,
     #[serde(default)]
     pub includes: Vec<ProductInclude>,
     /// Hosted module ids installed by this product (host app must be in `apps`).
     #[serde(default)]
     pub features: Vec<String>,
+    #[serde(default)]
+    pub menu_mode: ProductMenuMode,
+    #[serde(default)]
+    pub menu_scope: Vec<ProductMenuScope>,
 }
 
 /// Enabled Hosted modules and their single host application.
@@ -123,15 +152,8 @@ impl Product {
         }
         let mut seen_entitled = BTreeSet::new();
         for app in &self.apps {
-            let entry = apps
-                .get(app)
+            apps.get(app)
                 .ok_or_else(|| format!("product `{}`: unknown app `{app}`", self.id))?;
-            if entry.platform {
-                return Err(format!(
-                    "product `{}`: platform app `{app}` is implicit",
-                    self.id
-                ));
-            }
             if !seen_entitled.insert(app.clone()) {
                 return Err(format!("product `{}`: duplicate app `{app}`", self.id));
             }
@@ -166,6 +188,56 @@ impl Product {
                         "product `{}`: duplicate disabled pack `{pack}`",
                         self.id
                     ));
+                }
+            }
+        }
+        match self.menu_mode {
+            ProductMenuMode::All => {
+                if !self.menu_scope.is_empty() {
+                    return Err(format!(
+                        "product `{}`: menu_scope is only valid in explicit mode",
+                        self.id
+                    ));
+                }
+            }
+            ProductMenuMode::Explicit => {
+                let mut scoped_apps = BTreeSet::new();
+                for scope in &self.menu_scope {
+                    if !self.apps.iter().any(|app| app == &scope.app_key) {
+                        return Err(format!(
+                            "product `{}`: menu_scope app `{}` is not in the product apps",
+                            self.id, scope.app_key
+                        ));
+                    }
+                    if !scoped_apps.insert(scope.app_key.clone()) {
+                        return Err(format!(
+                            "product `{}`: duplicate menu_scope for `{}`",
+                            self.id, scope.app_key
+                        ));
+                    }
+                    if scope.menu_ids.is_empty() {
+                        return Err(format!(
+                            "product `{}`: product_menu_scope_empty for `{}`",
+                            self.id, scope.app_key
+                        ));
+                    }
+                    let mut seen_menus = BTreeSet::new();
+                    for menu_id in &scope.menu_ids {
+                        if !seen_menus.insert(menu_id.clone()) {
+                            return Err(format!(
+                                "product `{}`: duplicate menu `{menu_id}` for `{}`",
+                                self.id, scope.app_key
+                            ));
+                        }
+                    }
+                }
+                for app in &self.apps {
+                    if !scoped_apps.contains(app) {
+                        return Err(format!(
+                            "product `{}`: product_menu_scope_empty for `{app}`",
+                            self.id
+                        ));
+                    }
                 }
             }
         }
@@ -540,6 +612,7 @@ mod tests {
             apps: apps.iter().map(|a| (*a).to_string()).collect(),
             includes: Vec::new(),
             features: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -587,11 +660,24 @@ mod tests {
     }
 
     #[test]
-    fn platform_app_fails() {
+    fn platform_app_can_join_product() {
         let apps = catalog();
-        assert!(
-            ProductCatalog::build(vec![product("p", &["forge.app.platform"])], &apps).is_err()
-        );
+        let mut p = product("p", &["forge.app.platform"]);
+        p.menu_mode = ProductMenuMode::Explicit;
+        p.menu_scope = vec![ProductMenuScope {
+            app_key: "forge.app.platform".into(),
+            menu_ids: vec!["system.users".into()],
+        }];
+        assert!(ProductCatalog::build(vec![p], &apps).is_ok());
+    }
+
+    #[test]
+    fn explicit_mode_with_empty_scope_is_rejected() {
+        let apps = catalog();
+        let mut p = product("p", &["forge.app.platform"]);
+        p.menu_mode = ProductMenuMode::Explicit;
+        p.menu_scope = Vec::new();
+        assert!(ProductCatalog::build(vec![p], &apps).is_err());
     }
 
     #[test]

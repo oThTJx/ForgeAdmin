@@ -209,6 +209,7 @@ mod tests {
                     apps: vec!["forge.app.mall".into()],
                     includes: vec![],
                     features: Vec::new(),
+                    ..Default::default()
                 },
                 Product {
                     id: "commerce-lite".into(),
@@ -220,6 +221,7 @@ mod tests {
                         disabled: vec!["content.editorial".into()],
                     }],
                     features: Vec::new(),
+                    ..Default::default()
                 },
             ],
             &apps,

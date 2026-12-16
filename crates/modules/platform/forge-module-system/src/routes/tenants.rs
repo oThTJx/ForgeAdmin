@@ -14,11 +14,14 @@ use forge_kernel::core::{validate_tenant_id, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(super) fn require_platform_console(user: &CurrentUser) -> Result<(), WebError> {
     crate::tenant::require_platform_domain(user)
 }
+
+/// Built-in product every tenant receives so account management always exists.
+pub(super) const TENANT_ADMIN_PRODUCT: &str = "tenant.admin";
 
 fn validate_shape(tenant: &TenantRecord) -> Result<(), WebError> {
     if tenant.name.trim().is_empty() {
@@ -179,6 +182,7 @@ pub(super) async fn create_tenant(
     user: CurrentUser,
     State(users): State<SharedUsers>,
     State(catalog): State<SharedCatalog>,
+    State(apps): State<crate::app_catalog::SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
@@ -209,13 +213,21 @@ pub(super) async fn create_tenant(
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
-    let product_ids =
+    let mut product_ids =
         normalize_product_ids(
             product_ids,
             scope.as_ref(),
             products.snapshot().as_ref(),
             true,
         )?;
+    // Every tenant keeps an account-management entry point unless the operator
+    // explicitly shipped a deployment without the tenant.admin product.
+    if products.snapshot().get(TENANT_ADMIN_PRODUCT).is_some()
+        && !product_ids.iter().any(|id| id == TENANT_ADMIN_PRODUCT)
+    {
+        product_ids.push(TENANT_ADMIN_PRODUCT.into());
+        product_ids.sort();
+    }
     if tenant.id.trim().is_empty() {
         for _ in 0..5 {
             let candidate = format!("t-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
@@ -250,9 +262,35 @@ pub(super) async fn create_tenant(
     // No tenant without cloned defaults: roles are cloned from the platform
     // templates in the same transaction. A named bootstrap user also receives the
     // first tenant-administrator membership on those cloned role ids.
-    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, product_ids, bootstrap_user)
+    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, product_ids.clone(), bootstrap_user)
         .await
         .map_err(WebError::Internal)?;
+    // The bootstrap administrator needs app grants, otherwise the product
+    // candidates resolve to nothing and login fails with `no_app_granted`.
+    if let Some(membership) = provisioned.bootstrap_membership.as_ref() {
+        let product_catalog = products.snapshot();
+        let mut granted: BTreeSet<String> = BTreeSet::new();
+        for id in &product_ids {
+            if let Some(product) = product_catalog.get(id) {
+                granted.extend(product.apps.iter().cloned());
+            }
+        }
+        for app_key in granted {
+            if apps.get(&app_key).is_none() {
+                continue;
+            }
+            catalog
+                .save_app_grant(crate::catalog::app_grants::AppGrantRecord {
+                    user_id: membership.user_id.clone(),
+                    app_key,
+                    scope: crate::catalog::app_grants::AppGrantScope::Tenant,
+                    tenant_id: Some(provisioned.tenant.id.clone()),
+                    created_at_unix_ms: crate::catalog::app_grants::now_unix_ms(),
+                })
+                .await
+                .map_err(WebError::Internal)?;
+        }
+    }
     let tenant = provisioned.tenant;
     append_audit(
         &*audit,
@@ -523,7 +561,8 @@ mod tests {
     }
 
     fn admin() -> CurrentUser {
-        let attrs = AttrMap::new().set("tenant", "default");
+        // The deployment console is a platform-domain session: no tenant binding.
+        let attrs = AttrMap::new();
         CurrentUser {
             session_id: "s1".into(),
             user: UserAccount {
@@ -547,7 +586,7 @@ mod tests {
                 perm_version: 1,
             },
 
-            tenant: forge_auth::TenantBinding::single_default(),
+            tenant: forge_auth::TenantBinding::Global,
             app_key: None,
         }
     }
@@ -605,6 +644,7 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
             State(audit.clone()),
@@ -632,6 +672,7 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
             State(audit.clone()),
@@ -729,6 +770,7 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
             State(audit.clone()),
@@ -755,6 +797,7 @@ mod tests {
             admin(),
             State(users.clone()),
             State(catalog.clone()),
+            State(apps.clone()),
             State(products.clone()),
             State(scope.clone()),
             State(audit.clone()),
@@ -834,6 +877,7 @@ mod product_tests {
                     apps: vec!["forge.app.mall".into()],
                     includes: Vec::new(),
                     features: Vec::new(),
+                    ..Default::default()
                 },
                 Product {
                     id: "content.suite".into(),
@@ -842,6 +886,7 @@ mod product_tests {
                     apps: vec!["forge.app.cms".into()],
                     includes: Vec::new(),
                     features: Vec::new(),
+                    ..Default::default()
                 },
             ],
             apps,
@@ -956,13 +1001,13 @@ mod product_tests {
                     permissions: vec!["*".into()],
                     perm_version: 1,
                     deleted: false,
-                    attrs: AttrMap::new().set("tenant", "default"),
+                    attrs: AttrMap::new(),
                     allowed_entries: vec![],
                     locale: "en-US".into(),
                     is_super_admin: true,
                 },
                 identity: forge_kernel::core::Identity::default(),
-                tenant: forge_auth::TenantBinding::single_default(),
+                tenant: forge_auth::TenantBinding::Global,
                 app_key: None,
             }
         }

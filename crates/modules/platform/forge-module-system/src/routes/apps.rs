@@ -1047,6 +1047,7 @@ mod tests {
                 apps: vec!["forge.app.mall".into()],
                 includes: Vec::new(),
                 features: Vec::new(),
+                ..Default::default()
             }],
             &apps,
         )

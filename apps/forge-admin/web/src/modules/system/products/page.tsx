@@ -7,30 +7,47 @@ import {
   Button,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
   Space,
   Table,
   Tag,
+  Tree,
   Typography,
 } from "antd";
+import type { TreeDataNode } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 type ProductInclude = { app_key: string; disabled: string[] };
+type ProductMenuScope = { app_key: string; menu_ids: string[] };
+type ProductMenuMode = "all" | "explicit";
 
 type ProductRow = {
   id: string;
   title: string;
   title_i18n?: Record<string, string>;
+  icon?: string | null;
+  sort?: number;
+  home_path?: string;
+  menu_mode?: ProductMenuMode;
+  menu_scope?: ProductMenuScope[];
   apps: string[];
   includes: ProductInclude[];
   features: string[];
 };
 
+type AppMenu = {
+  id: string;
+  title: string;
+  title_i18n?: Record<string, string>;
+  parent_id: string | null;
+  menu_type: string;
+};
 type PackOption = { id: string; title: string; required: boolean };
-type AppOption = { app_key: string; title: string; packs: PackOption[] };
+type AppOption = { app_key: string; title: string; packs: PackOption[]; menus: AppMenu[] };
 type FeatureOption = { id: string; host_app?: string | null };
 
 type ProductForm = {
@@ -38,18 +55,42 @@ type ProductForm = {
   title: string;
   title_zh?: string;
   title_en?: string;
+  icon?: string;
+  sort?: number;
+  home_path?: string;
+  menu_mode?: ProductMenuMode;
   apps: string[];
   features?: string[];
 };
 
+function menuTitle(menu: AppMenu, locale: string): string {
+  return menu.title_i18n?.[locale] ?? menu.title_i18n?.["zh-CN"] ?? menu.title;
+}
+
+function menuTreeData(menus: AppMenu[], locale: string): TreeDataNode[] {
+  const children = new Map<string | null, AppMenu[]>();
+  for (const menu of menus) {
+    const parent = menu.parent_id ?? null;
+    children.set(parent, [...(children.get(parent) ?? []), menu]);
+  }
+  const build = (parent: string | null): TreeDataNode[] =>
+    (children.get(parent) ?? []).map((menu) => ({
+      key: menu.id,
+      title: menuTitle(menu, locale),
+      children: build(menu.id),
+    }));
+  return build(null);
+}
+
 export default function ProductsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<ProductForm>();
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [disabledByApp, setDisabledByApp] = useState<Record<string, string[]>>({});
+  const [menuByApp, setMenuByApp] = useState<Record<string, string[]>>({});
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["admin", "product-catalog"],
@@ -70,6 +111,17 @@ export default function ProductsPage() {
   const apps = options?.apps ?? [];
   const features = options?.features ?? [];
   const selectedApps = (Form.useWatch("apps", form) as string[] | undefined) ?? [];
+  const menuMode = (Form.useWatch("menu_mode", form) as ProductMenuMode | undefined) ?? "all";
+
+  const menusOfApp = useCallback(
+    (appKey: string) => apps.find((app) => app.app_key === appKey)?.menus ?? [],
+    [apps],
+  );
+  const preselectMenus = useCallback(
+    (appKeys: string[]) =>
+      Object.fromEntries(appKeys.map((key) => [key, menusOfApp(key).map((menu) => menu.id)])),
+    [menusOfApp],
+  );
 
   const appLabel = useCallback(
     (appKey: string) => apps.find((app) => app.app_key === appKey)?.title ?? appKey,
@@ -83,6 +135,16 @@ export default function ProductsPage() {
   const saveMutation = useMutation({
     mutationFn: async (values: ProductForm) => {
       const title = values.title.trim();
+      const mode = values.menu_mode ?? "all";
+      const menuScope =
+        mode === "explicit"
+          ? values.apps.map((app) => ({ app_key: app, menu_ids: menuByApp[app] ?? [] }))
+          : [];
+      if (mode === "explicit" && menuScope.some((scope) => scope.menu_ids.length === 0)) {
+        throw new Error(
+          t("products.menuScopeEmpty", { defaultValue: "每个应用至少选择一个菜单" }),
+        );
+      }
       const product = {
         id: values.id.trim(),
         title,
@@ -90,6 +152,11 @@ export default function ProductsPage() {
           "zh-CN": values.title_zh?.trim() || title,
           "en-US": values.title_en?.trim() || title,
         },
+        icon: values.icon?.trim() || null,
+        sort: values.sort ?? 0,
+        home_path: values.home_path?.trim() ?? "",
+        menu_mode: mode,
+        menu_scope: menuScope,
         apps: values.apps,
         features: values.features ?? [],
         includes: values.apps
@@ -108,6 +175,7 @@ export default function ProductsPage() {
       setEditingId(null);
       form.resetFields();
       setDisabledByApp({});
+      setMenuByApp({});
       await invalidate();
     },
     onError: (error: Error) => message.error(error.message),
@@ -131,10 +199,15 @@ export default function ProductsPage() {
       title: "",
       title_zh: "",
       title_en: "",
+      icon: "",
+      sort: 0,
+      home_path: "",
+      menu_mode: "all",
       apps: [],
       features: [],
     });
     setDisabledByApp({});
+    setMenuByApp({});
     setOpen(true);
   };
 
@@ -145,11 +218,20 @@ export default function ProductsPage() {
       title: row.title,
       title_zh: row.title_i18n?.["zh-CN"] ?? row.title,
       title_en: row.title_i18n?.["en-US"] ?? row.title,
+      icon: row.icon ?? "",
+      sort: row.sort ?? 0,
+      home_path: row.home_path ?? "",
+      menu_mode: row.menu_mode ?? "all",
       apps: row.apps,
       features: row.features ?? [],
     });
     setDisabledByApp(
       Object.fromEntries(row.includes.map((include) => [include.app_key, include.disabled])),
+    );
+    setMenuByApp(
+      Object.fromEntries(
+        (row.menu_scope ?? []).map((scope) => [scope.app_key, scope.menu_ids]),
+      ),
     );
     setOpen(true);
   };
@@ -168,6 +250,22 @@ export default function ProductsPage() {
             ))}
           </Space>
         ),
+      },
+      {
+        title: t("products.menuMode", { defaultValue: "菜单范围" }),
+        key: "menu_mode",
+        width: 140,
+        render: (_: unknown, row: ProductRow) =>
+          row.menu_mode === "explicit"
+            ? t("products.menuExplicitCount", {
+                count:
+                  (row.menu_scope ?? []).reduce(
+                    (total, scope) => total + scope.menu_ids.length,
+                    0,
+                  ),
+                defaultValue: "勾选 {{count}} 项",
+              })
+            : t("products.menuAll", { defaultValue: "全部菜单" }),
       },
       {
         title: t("products.features", { defaultValue: "Hosted 插件" }),
@@ -252,6 +350,37 @@ export default function ProductsPage() {
               <Input />
             </Form.Item>
           </Space>
+          <Space size={12} style={{ display: "flex" }}>
+            <Form.Item name="icon" label="图标" style={{ flex: 1 }}>
+              <Input placeholder="ri:store-2-line" />
+            </Form.Item>
+            <Form.Item name="sort" label="排序" style={{ width: 110 }}>
+              <InputNumber style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="home_path" label="首页路径" style={{ flex: 1 }}>
+              <Input placeholder="/biz/mall" />
+            </Form.Item>
+          </Space>
+          <Form.Item
+            name="menu_mode"
+            label={t("products.menuMode", { defaultValue: "菜单范围" })}
+            extra={t("products.menuModeHint", {
+              defaultValue: "选应用时默认全选；切换为按应用勾选后可收窄到部分菜单。",
+            })}
+          >
+            <Select
+              options={[
+                { value: "all", label: t("products.menuAll", { defaultValue: "全部菜单" }) },
+                {
+                  value: "explicit",
+                  label: t("products.menuExplicit", { defaultValue: "按应用勾选" }),
+                },
+              ]}
+              onChange={(mode: ProductMenuMode) =>
+                setMenuByApp(mode === "explicit" ? preselectMenus(selectedApps) : {})
+              }
+            />
+          </Form.Item>
           <Form.Item name="apps" label={t("products.apps", { defaultValue: "应用" })} rules={[{ required: true }]}>
             <Select
               mode="multiple"
@@ -260,6 +389,16 @@ export default function ProductsPage() {
                 setDisabledByApp((current) =>
                   Object.fromEntries(Object.entries(current).filter(([key]) => next.includes(key))),
                 );
+                if (form.getFieldValue("menu_mode") === "explicit") {
+                  setMenuByApp((current) => {
+                    const merged: Record<string, string[]> = {};
+                    for (const key of next) {
+                      merged[key] =
+                        current[key] ?? menusOfApp(key).map((menu) => menu.id);
+                    }
+                    return merged;
+                  });
+                }
                 const kept = (form.getFieldValue("features") ?? []).filter((id: string) => {
                   const feature = features.find((item) => item.id === id);
                   return !feature?.host_app || next.includes(feature.host_app);
@@ -268,6 +407,32 @@ export default function ProductsPage() {
               }}
             />
           </Form.Item>
+          {menuMode === "explicit" &&
+            selectedApps.map((appKey) => (
+              <Form.Item
+                key={`menus-${appKey}`}
+                label={t("products.menuScope", {
+                  app: appLabel(appKey),
+                  defaultValue: `{{app}}：开放的菜单`,
+                })}
+              >
+                <Tree
+                  checkable
+                  selectable={false}
+                  defaultExpandAll
+                  treeData={menuTreeData(menusOfApp(appKey), i18n.language)}
+                  checkedKeys={menuByApp[appKey] ?? []}
+                  onCheck={(keys) =>
+                    setMenuByApp((current) => ({
+                      ...current,
+                      [appKey]: Array.isArray(keys)
+                        ? (keys as string[])
+                        : (keys.checked as string[]),
+                    }))
+                  }
+                />
+              </Form.Item>
+            ))}
           {features.length > 0 && (
             <Form.Item
               name="features"

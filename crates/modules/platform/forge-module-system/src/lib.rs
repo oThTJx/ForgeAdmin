@@ -74,7 +74,8 @@ pub use shell_resolver::{SharedShellResolver, ShellResolver};
 pub use entitlement::entitled_app_keys;
 pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
 pub use product_catalog::{
-    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
+    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductMenuMode, ProductMenuScope,
+    ProductRegistry,
     SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
 };
 pub use catalog::ProductStore;
@@ -1233,6 +1234,11 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         7,
         "rbac_domains",
         include_str!("migrations/0007_rbac_domains.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        8,
+        "product_surface",
+        include_str!("migrations/0008_product_surface.sql"),
     ));
     fragments
 }

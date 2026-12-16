@@ -9,9 +9,46 @@ use crate::app_catalog::SharedAppCatalog;
 use crate::product_catalog::{Product, SharedProductRegistry};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use crate::tenant::SharedTenantScope;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use axum::extract::{Path, State};
 use axum::Json;
+
+/// Menu ids must exist and belong to the scope's application. Runtime filtering
+/// tolerates removed menus; this save-time check keeps configured products
+/// coherent (no cross-app menus, no typos).
+async fn validate_menu_scope(
+    apps: &crate::app_catalog::AppCatalog,
+    catalog: &dyn crate::catalog::CatalogStore,
+    product: &Product,
+) -> Result<(), WebError> {
+    use crate::product_catalog::ProductMenuMode;
+    if product.menu_mode != ProductMenuMode::Explicit {
+        return Ok(());
+    }
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let by_id: HashMap<String, crate::catalog::MenuRecord> =
+        menus.into_iter().map(|menu| (menu.id.clone(), menu)).collect();
+    for scope in &product.menu_scope {
+        for id in &scope.menu_ids {
+            let menu = by_id
+                .get(id)
+                .ok_or_else(|| WebError::BadRequest("product_menu_unknown".into()))?;
+            let resolved = crate::app_catalog::resolve_menu_app_key(
+                &menu.id,
+                menu.owner_id.as_deref(),
+                menu.parent_id.as_deref(),
+                &by_id,
+                apps,
+            );
+            if resolved.as_deref() != Some(scope.app_key.as_str()) {
+                return Err(WebError::BadRequest(
+                    "product_menu_scope_cross_app".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 
 pub(crate) async fn list_products(
     user: CurrentUser,
@@ -25,15 +62,16 @@ pub(crate) async fn list_products(
 
 pub(crate) async fn product_options(
     user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
     State(products): State<SharedProductRegistry>,
 ) -> Result<Json<Value>, WebError> {
     require_any_perm(&user, &["system.product.access", "system.tenant.access"])?;
     require_platform_console(&user)?;
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let by_id: HashMap<String, crate::catalog::MenuRecord> =
+        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
     let mut apps = Vec::new();
     for entry in products.apps().entries() {
-        if entry.platform {
-            continue;
-        }
         let packs = products
             .shell_index()
             .get(&entry.app_key)
@@ -50,10 +88,35 @@ pub(crate) async fn product_options(
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        let app_menus: Vec<Value> = menus
+            .iter()
+            .filter(|menu| menu.menu_type != "button")
+            .filter(|menu| {
+                crate::app_catalog::resolve_menu_app_key(
+                    &menu.id,
+                    menu.owner_id.as_deref(),
+                    menu.parent_id.as_deref(),
+                    &by_id,
+                    products.apps(),
+                )
+                .as_deref()
+                    == Some(entry.app_key.as_str())
+            })
+            .map(|menu| {
+                json!({
+                    "id": menu.id,
+                    "title": menu.title,
+                    "title_i18n": menu.title_i18n,
+                    "parent_id": menu.parent_id,
+                    "menu_type": menu.menu_type,
+                })
+            })
+            .collect();
         apps.push(json!({
             "app_key": entry.app_key,
             "title": entry.title,
             "packs": packs,
+            "menus": app_menus,
         }));
     }
     let features: Vec<Value> = products
@@ -72,6 +135,8 @@ pub(crate) async fn product_options(
 
 pub(crate) async fn create_product(
     user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
+    State(apps): State<SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
@@ -82,6 +147,7 @@ pub(crate) async fn create_product(
     if products.snapshot().get(&product.id).is_some() {
         return Err(WebError::Conflict("product already exists".into()));
     }
+    validate_menu_scope(apps.as_ref(), catalog.as_ref(), &product).await?;
     products
         .upsert(product.clone())
         .await
@@ -121,6 +187,7 @@ pub(crate) async fn update_product(
         .cloned()
         .ok_or(WebError::NotFound)?;
     product.id = id;
+    validate_menu_scope(apps.as_ref(), catalog.as_ref(), &product).await?;
     let apps_changed = before.apps.iter().collect::<BTreeSet<_>>()
         != product.apps.iter().collect::<BTreeSet<_>>();
     products

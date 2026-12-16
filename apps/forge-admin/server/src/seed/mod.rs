@@ -8,11 +8,13 @@
 //! run writes nothing.
 mod admin;
 mod menus;
+mod products;
 mod registry;
 mod samples;
 
 pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
 pub use menus::MenusSeeder;
+pub use products::ProductSeeder;
 pub use registry::{product_seed_registry, ProductSeedInput};
 pub use samples::{CrmSampleSeeder, TenantHostSampleSeeder};
 
@@ -440,10 +442,17 @@ mod tests {
                 .unwrap_or_else(|| panic!("seeder {id} is not registered"))
         };
         let menus = position("forge.module.system.menus");
+        let products = position("forge.host.products");
         let admin = position("forge.host.admin");
-        assert!(menus < admin, "menus ({menus}) < admin ({admin})");
+        assert!(menus < products, "menus ({menus}) < products ({products})");
+        assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 14);
         assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
+        assert_eq!(ordered[products].version(), 1);
+        assert_eq!(
+            ordered[products].checksum(),
+            "v1-product-surface-and-menu-ceiling"
+        );
         assert_eq!(ordered[admin].version(), 2);
     }
 
