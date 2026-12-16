@@ -64,6 +64,31 @@ pub async fn resolve_user_authz(
     ))
 }
 
+/// Resolve the authorization a set of **deployment** roles grants: node-derived
+/// permission codes and the effective data scope. Deleting a deployment role
+/// prunes it from assignments on the next refresh.
+pub async fn resolve_platform_user_authz(
+    catalog: &dyn CatalogStore,
+    role_ids: &[String],
+) -> Result<(Vec<String>, ScopeAttrs), String> {
+    let roles: Vec<crate::catalog::RoleRecord> = catalog
+        .list_platform_roles()
+        .await?
+        .into_iter()
+        .filter(|role| role_ids.iter().any(|id| id == &role.id))
+        .collect();
+    let menus = catalog.list_menus().await?;
+    let permissions = crate::role_model::permissions_from_roles(&roles, &menus);
+    let (data_scope, dept_ids) = effective_scope(&roles);
+    Ok((
+        permissions,
+        ScopeAttrs {
+            data_scope,
+            dept_ids,
+        },
+    ))
+}
+
 /// Write permissions + scope attrs onto one account (single save), bump
 /// `perm_version` by one and revoke its sessions. Returns whether anything
 /// changed; an unchanged account is left untouched (no version bump, no
@@ -128,6 +153,14 @@ pub async fn refresh_membership(
     // membership has no tenant to resolve against here; the platform-domain
     // materialization path owns it (it sums deployment roles, Task 3).
     let Some(tenant_id) = membership.tenant_id.clone() else {
+        let platform_roles = catalog.list_platform_roles().await?;
+        let live: BTreeSet<&str> = platform_roles.iter().map(|role| role.id.as_str()).collect();
+        next.role_ids.retain(|id| live.contains(id.as_str()));
+        let (permissions, _) = resolve_platform_user_authz(catalog, &next.role_ids).await?;
+        next.permissions = permissions;
+        if next.permissions != membership.permissions || next.role_ids != membership.role_ids {
+            catalog.save_membership(next.clone()).await?;
+        }
         return Ok(next);
     };
     next.role_ids =
@@ -162,16 +195,28 @@ pub async fn refresh_account_authz(
         .await?;
     let mut permissions: BTreeSet<String> = BTreeSet::new();
     let mut roles = Vec::new();
+    let platform_roles = catalog.list_platform_roles().await?;
     for membership in &memberships {
         permissions.extend(membership.permissions.iter().cloned());
-        // Deployment memberships resolve against deployment roles, which is the
-        // platform-domain path (not a tenant lookup).
-        let Some(tenant_id) = membership.tenant_id.clone() else {
-            continue;
-        };
-        for role_id in &membership.role_ids {
-            if let Some(role) = catalog.get_role(tenant_id.clone(), role_id.clone()).await? {
-                roles.push(role);
+        match &membership.tenant_id {
+            // A deployment membership resolves against deployment roles (the
+            // platform-domain path); there is no tenant role store to query.
+            None => {
+                for role_id in &membership.role_ids {
+                    if let Some(role) = platform_roles.iter().find(|role| &role.id == role_id) {
+                        roles.push(role.clone());
+                    }
+                }
+            }
+            Some(tenant_id) => {
+                for role_id in &membership.role_ids {
+                    if let Some(role) = catalog
+                        .get_role(tenant_id.clone(), role_id.clone())
+                        .await?
+                    {
+                        roles.push(role);
+                    }
+                }
             }
         }
     }
@@ -214,6 +259,29 @@ pub async fn resync_role_holders(
     Ok(changed)
 }
 
+/// Re-materialize every **platform** membership holding a deployment role,
+/// then refresh those accounts.
+pub async fn resync_platform_role_holders(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    role_id: &str,
+) -> Result<usize, String> {
+    let mut changed = 0;
+    for membership in catalog
+        .list_platform_memberships()
+        .await?
+        .into_iter()
+        .filter(|m| m.role_ids.iter().any(|id| id == role_id))
+    {
+        refresh_membership(catalog, &membership).await?;
+        if refresh_account_authz(catalog, users, inv, &membership.user_id).await? {
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 /// Re-materialize every membership holding a role that carries `menu_id`
 /// (menu definitions are global, so every tenant is affected).
 pub async fn resync_menu_holders(
@@ -230,14 +298,13 @@ pub async fn resync_menu_holders(
         .into_iter()
         .filter(|role| role.menu_ids.iter().any(|id| id == menu_id))
     {
-        // A deployment role is not held by a tenant membership; its holders are
-        // refreshed by the platform-domain path.
-        let Some(tenant_id) = role.tenant_id.clone() else {
-            continue;
+        // Deployment roles are held by platform memberships (tenant_id NULL);
+        // tenant roles by that tenant's memberships.
+        let listed = match role.tenant_id.clone() {
+            Some(tenant_id) => catalog.list_memberships_for_tenant(tenant_id).await?,
+            None => catalog.list_platform_memberships().await?,
         };
-        for membership in catalog
-            .list_memberships_for_tenant(tenant_id)
-            .await?
+        for membership in listed
             .into_iter()
             .filter(|m| m.role_ids.iter().any(|id| id == &role.id))
         {

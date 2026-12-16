@@ -4,10 +4,13 @@
 //! tenant`). A deployment row has no tenant, is invisible to every tenant-scoped
 //! read, and may never be `builtin` (the only root is `is_super_admin`).
 
+use forge_auth::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
+use forge_kernel::core::{AttrMap, NoopSessionInvalidation};
+use forge_module_system::authz_sync::{refresh_account_authz, refresh_membership};
 use forge_module_system::{
     active_membership, ensure_platform_assignment_allowed, MembershipStatus, MembershipStore,
-    MemoryCatalog, MemoryMembershipStore, RoleRecord, RoleScope, RoleStore, UserTenantMembership,
-    PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
+    MemoryCatalog, MemoryMembershipStore, MenuRecord, MenuStore, RoleRecord, RoleScope, RoleStore,
+    UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
 
 fn deployment_role(id: &str, name: &str) -> RoleRecord {
@@ -240,4 +243,67 @@ async fn tenant_membership_still_round_trips() {
         .await
         .unwrap()
         .is_empty());
+}
+
+fn account(id: &str) -> UserAccount {
+    UserAccount {
+        id: id.into(),
+        username: id.into(),
+        password: "x".into(),
+        status: UserStatus::Active,
+        permissions: vec![],
+        perm_version: 1,
+        deleted: false,
+        attrs: AttrMap::new(),
+        allowed_entries: vec![],
+        locale: "zh-CN".into(),
+        is_super_admin: false,
+    }
+}
+
+#[tokio::test]
+async fn deployment_role_contributes_permissions_without_tenant() {
+    let catalog = MemoryCatalog::new();
+    catalog
+        .save_menu(MenuRecord {
+            id: "system.users".into(),
+            title: "用户管理".into(),
+            menu_type: "menu".into(),
+            permission: Some("system.user.access".into()),
+            enabled: true,
+            ..MenuRecord::default()
+        })
+        .await
+        .unwrap();
+    catalog
+        .save_role(deployment_role("platform.ops", "平台运营"))
+        .await
+        .unwrap();
+    catalog
+        .save_membership(deployment_membership("u1", &["platform.ops"]))
+        .await
+        .unwrap();
+    let users = MemoryUserDirectory::new();
+    users.save(account("u1")).await.unwrap();
+
+    let membership = catalog
+        .get_platform_membership("u1".into())
+        .await
+        .unwrap()
+        .expect("deployment membership");
+    let refreshed = refresh_membership(&catalog, &membership).await.unwrap();
+    assert!(refreshed
+        .permissions
+        .iter()
+        .any(|p| p == "system.user.access"));
+
+    let inv = NoopSessionInvalidation;
+    assert!(refresh_account_authz(&catalog, &users, &inv, "u1")
+        .await
+        .unwrap());
+    let stored = users.find_by_id("u1".into()).await.unwrap().unwrap();
+    assert!(stored
+        .permissions
+        .iter()
+        .any(|p| p == "system.user.access"));
 }
