@@ -54,38 +54,63 @@ describe("menu-cache", () => {
     expect(storage.getItem("forge_menu_tree:user-a")).toBe(oldValue);
   });
 
-  it("round-trips only forge_menu_tree:v5 keyed by user+product", () => {
+  it("never reads v5 entries, even when they hold a valid tree", () => {
+    const storage = memoryStorage();
+    const v5Value = JSON.stringify(tree);
+    storage.setItem("forge_menu_tree:v5:user-a:none", v5Value);
+    storage.setItem("forge_menu_tree:v5:user-a:none:commerce.suite", v5Value);
+
+    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+    expect(readCachedMenuTree(storage, "user-a", undefined, "commerce.suite")).toBeNull();
+    // No compat migration: the old keys stay untouched but unread.
+    expect(storage.getItem("forge_menu_tree:v5:user-a:none")).toBe(v5Value);
+  });
+
+  it("round-trips only forge_menu_tree:v6 keyed by user+tenant+product", () => {
     const storage = memoryStorage();
     writeCachedMenuTree(storage, "user-a", tree);
-    expect(storage.getItem("forge_menu_tree:v5:user-a:none")).not.toBeNull();
+    expect(storage.getItem("forge_menu_tree:v6:user-a:none:none")).not.toBeNull();
     expect(readCachedMenuTree(storage, "user-a")).toEqual(tree);
     expect(readCachedMenuTree(storage, "user-b")).toBeNull();
 
-    writeCachedMenuTree(storage, "user-a", tree, "commerce.suite");
-    expect(storage.getItem("forge_menu_tree:v5:user-a:commerce.suite")).not.toBeNull();
-    expect(readCachedMenuTree(storage, "user-a", "commerce.suite")).toEqual(tree);
-    expect(readCachedMenuTree(storage, "user-a", "content.suite")).toBeNull();
+    writeCachedMenuTree(storage, "user-a", tree, "t1", "commerce.suite");
+    expect(storage.getItem("forge_menu_tree:v6:user-a:t1:commerce.suite")).not.toBeNull();
+    expect(readCachedMenuTree(storage, "user-a", "t1", "commerce.suite")).toEqual(tree);
+    expect(readCachedMenuTree(storage, "user-a", "t1", "content.suite")).toBeNull();
+    expect(readCachedMenuTree(storage, "user-a", "t2", "commerce.suite")).toBeNull();
+  });
+
+  it("isolates tenants that share one user and product", () => {
+    const storage = memoryStorage();
+    const other: MenuNode[] = [{ ...tree[0]!, id: "tenant-b-home", path: "/t2/home" }];
+
+    writeCachedMenuTree(storage, "user-a", tree, "t1", "commerce.suite");
+    writeCachedMenuTree(storage, "user-a", other, "t2", "commerce.suite");
+
+    expect(readCachedMenuTree(storage, "user-a", "t1", "commerce.suite")).toEqual(tree);
+    expect(readCachedMenuTree(storage, "user-a", "t2", "commerce.suite")).toEqual(other);
+    expect(readCachedMenuTree(storage, "user-a", "t3", "commerce.suite")).toBeNull();
   });
 
   it("ignores corrupt or non-array payloads", () => {
     const storage = memoryStorage();
-    storage.setItem("forge_menu_tree:v5:user-a:none", "{not-json");
+    storage.setItem("forge_menu_tree:v6:user-a:none:none", "{not-json");
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
 
-    storage.setItem("forge_menu_tree:v5:user-a:none", JSON.stringify({ id: "x" }));
+    storage.setItem("forge_menu_tree:v6:user-a:none:none", JSON.stringify({ id: "x" }));
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
   });
 
   it("drops incomplete node shapes", () => {
     const storage = memoryStorage();
     storage.setItem(
-      "forge_menu_tree:v5:user-a:none",
+      "forge_menu_tree:v6:user-a:none:none",
       JSON.stringify([{ id: "dashboard", title: "Dashboard" }]),
     );
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
 
     storage.setItem(
-      "forge_menu_tree:v5:user-a:none",
+      "forge_menu_tree:v6:user-a:none:none",
       JSON.stringify([
         {
           id: "dashboard",
@@ -96,10 +121,10 @@ describe("menu-cache", () => {
       ]),
     );
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
-    expect(storage.getItem("forge_menu_tree:v5:user-a:none")).toBeNull();
+    expect(storage.getItem("forge_menu_tree:v6:user-a:none:none")).toBeNull();
 
     storage.setItem(
-      "forge_menu_tree:v5:user-a:none",
+      "forge_menu_tree:v6:user-a:none:none",
       JSON.stringify([
         {
           ...tree[0],
@@ -110,11 +135,13 @@ describe("menu-cache", () => {
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
   });
 
-  it("drops the cache when asked", () => {
+  it("drops only the requested scope when asked", () => {
     const storage = memoryStorage();
-    writeCachedMenuTree(storage, "user-a", tree);
-    clearCachedMenuTree(storage, "user-a");
-    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+    writeCachedMenuTree(storage, "user-a", tree, "t1", "commerce.suite");
+    writeCachedMenuTree(storage, "user-a", tree, "t2", "commerce.suite");
+    clearCachedMenuTree(storage, "user-a", "t1", "commerce.suite");
+    expect(readCachedMenuTree(storage, "user-a", "t1", "commerce.suite")).toBeNull();
+    expect(readCachedMenuTree(storage, "user-a", "t2", "commerce.suite")).toEqual(tree);
   });
 
   it("never throws when storage rejects the write", () => {

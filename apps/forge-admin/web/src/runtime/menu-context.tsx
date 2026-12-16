@@ -1,4 +1,5 @@
 import { useIdentity } from "@/core/auth/identity";
+import { sessionScopeTenantId } from "@/core/auth/session-scope";
 import {
   fetchMenuTree,
   flattenMenus,
@@ -64,6 +65,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;
+  const tenantId = sessionScopeTenantId(identity);
   const productId = identity?.product_id ?? null;
   const productApps =
     identity?.products?.find((product) => product.id === identity.product_id)?.apps ?? [];
@@ -87,7 +89,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
       if (seq !== requestSeq.current) return;
       setError(null);
       setTree(next);
-      writeCachedMenuTree(browserMenuStorage(), userId, next, productId);
+      writeCachedMenuTree(browserMenuStorage(), userId, next, tenantId, productId);
     } catch (reason) {
       if (seq !== requestSeq.current) return;
       // Stale-while-revalidate: keep the last good tree so a background
@@ -96,7 +98,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [userId, productId]);
+  }, [userId, tenantId, productId]);
 
   useEffect(() => {
     // Only fetch after identity is known — never on the guest/login path.
@@ -110,10 +112,10 @@ export function MenuProvider({ children }: { children: ReactNode }) {
       return;
     }
     // Paint the previous session's menu tree immediately, then refresh.
-    setTree(readCachedMenuTree(browserMenuStorage(), userId, productId) ?? []);
+    setTree(readCachedMenuTree(browserMenuStorage(), userId, tenantId, productId) ?? []);
     setError(null);
     void reload();
-  }, [userId, productId, identityLoading, reload]);
+  }, [userId, tenantId, productId, identityLoading, reload]);
 
   useEffect(() => {
     setFlat(flattenMenus(tree, { locale, isKnown }));

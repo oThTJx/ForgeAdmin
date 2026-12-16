@@ -44,6 +44,8 @@ export type Identity = {
   product_selection_required?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
+  /** Flat tenant id some hosts/stubs project; `tenant_binding` wins when both exist. */
+  tenant_id?: string | null;
   tenant_name?: string | null;
   app_key?: string | null;
   memberships?: Array<{
