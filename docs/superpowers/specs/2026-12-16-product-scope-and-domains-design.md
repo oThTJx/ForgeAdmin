@@ -6,6 +6,8 @@
 **Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md)（会话作用域、平台例外）、
 [ADR-031](../../ADR/031-foundational-multi-tenancy.md)（租户切换、平台域）
 **Supersedes:** [2026-12-15-platform-admin-console-nav-design](./2026-12-15-platform-admin-console-nav-design.md)（超管全量侧栏）
+**Partially superseded by:** [2026-12-16-role-productization-design](./2026-12-16-role-productization-design.md)
+（授权入口与角色绑定：产品入口改由角色 `product_id` 推导；角色必属产品；`user_apps` 不再作登录/菜单开通范围。会话作用域、身份域互斥、平台域只筛选、产品菜单上限与 Hosted/`features` 仍以本文为准。）
 **Depends on:** ADR-021、ADR-029（Member 路由）、[2026-12-15-app-menu-flat-nav-design](./2026-12-15-app-menu-flat-nav-design.md)
 
 ## 1. 问题
@@ -33,6 +35,9 @@
 - 根权限只有一个：`is_super_admin`（通配、最后不可删）。删除 `is_platform_admin`。
 - RBAC 只有一套，身份域是参数（`scope = deployment | tenant`），照抄 `forge_user_apps` 的既有形态。
 - 产品绑定**只收窄视图，不授予任何权利**；授权仍由「用户-应用（开通范围）」与「角色-菜单（功能子集）」决定。
+  > **修订（角色产品化）：** 上句关于「用户-应用开通范围」与「绑定不授权利」的入口语义，由
+  > [role-productization](./2026-12-16-role-productization-design.md) 取代——产品入口改由角色
+  > `product_id` 推导（超管=全目录）；角色必属产品并在保存期校验菜单上限。
 - 平台应用是**可选分发的基础应用**，可被组合进产品，但不强制进入所有产品。
 - 平台域不「切进租户」，只用 `tenant_id` 做数据筛选；租户域多成员用户可在自己的租户间切换。
 
@@ -130,6 +135,8 @@ has_tenant_membership(user) ? domain = tenant : domain = platform
   越界路由 `app_scope` 403，不报错、不建诊断表。
 - **保存期不做交叉校验**：产品保存不校验角色引用，角色保存不校验产品上限
   （角色不绑产品、一个租户可挂多个产品）；上限只在运行期求交。
+  > **修订（角色产品化）：** 角色绑定 `product_id` 后，角色保存须校验菜单 ⊆ 该产品上限；
+  > 产品保存级联重算系统角色并裁剪越界业务角色（见 role-productization §6/§8）。
 - `features` 与 `menu_scope` 不合并、不互相推导：`features` 管模块面（含 Member 路由等
   非菜单面），`menu_scope` 只管网菜单；`features` 未开时其 Hosted 菜单无条件消失。
 - `forge_users.permissions` 仍按「部署角色 ∪ 当前租户角色」物化，**不按产品裁剪**：
