@@ -425,6 +425,21 @@ pub(super) async fn login(
             bound.tenant = binding.clone();
             bound.app_key = app_binding.app_key.clone();
             bound.product_id = product_binding.product_id.clone();
+            // Tenant authority = the bound membership. Super admin (root) and
+            // legacy single-mode users without a membership keep account codes.
+            bound.permissions = match (&binding, account.is_super_admin) {
+                (_, true) => account.permissions.clone(),
+                (TenantBinding::Tenant { tenant_id }, false) => catalog
+                    .get_membership(account.id.clone(), tenant_id.clone())
+                    .await
+                    .map_err(WebError::Internal)?
+                    .filter(|membership| {
+                        membership.status == crate::catalog::MembershipStatus::Active
+                    })
+                    .map(|membership| membership.permissions)
+                    .unwrap_or_else(|| account.permissions.clone()),
+                (TenantBinding::Global, false) => account.permissions.clone(),
+            };
             sessions
                 .create(bound.clone())
                 .await
@@ -690,10 +705,16 @@ pub(super) async fn bind_session_tenant(
     // The product scope is tenant-specific: clear it so the client re-picks a
     // product in the new tenant (single product binds on the next entry).
     let next_app_key: Option<String> = None;
+    // Re-resolve tenant authority from the target membership, never from the
+    // account-level union of every tenant.
+    let membership_permissions = membership
+        .as_ref()
+        .map(|row| row.permissions.clone())
+        .unwrap_or_else(|| user.user.permissions.clone());
     let rotated = SessionRecord {
         session_id: new_id.clone(),
         user_id: current.user_id,
-        permissions: user.user.permissions.clone(),
+        permissions: membership_permissions,
         perm_version: user.user.perm_version,
         entry_id: current.entry_id,
         created_at_unix: now,

@@ -239,10 +239,21 @@ pub(super) async fn mfa_challenge(
     )
     .await?
     .product_id;
+    let tenant_permissions = match (&tenant, user.is_super_admin) {
+        (_, true) => user.permissions.clone(),
+        (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
+            .get_membership(user.id.clone(), tenant_id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .filter(|membership| membership.status == crate::catalog::MembershipStatus::Active)
+            .map(|membership| membership.permissions)
+            .unwrap_or_else(|| user.permissions.clone()),
+        _ => user.permissions.clone(),
+    };
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
-        permissions: user.permissions.clone(),
+        permissions: tenant_permissions.clone(),
         perm_version: user.perm_version,
         entry_id: Some("admin".into()),
         created_at_unix: now,
@@ -613,10 +624,21 @@ pub(super) async fn webauthn_assert_finish(
     )
     .await?
     .product_id;
+    let tenant_permissions = match (&tenant, user.is_super_admin) {
+        (_, true) => user.permissions.clone(),
+        (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
+            .get_membership(user.id.clone(), tenant_id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .filter(|membership| membership.status == crate::catalog::MembershipStatus::Active)
+            .map(|membership| membership.permissions)
+            .unwrap_or_else(|| user.permissions.clone()),
+        _ => user.permissions.clone(),
+    };
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
-        permissions: user.permissions.clone(),
+        permissions: tenant_permissions.clone(),
         perm_version: user.perm_version,
         entry_id: Some("admin".into()),
         created_at_unix: now,
