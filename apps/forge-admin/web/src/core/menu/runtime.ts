@@ -62,11 +62,22 @@ export function appendQuery(
   return `${url.pathname}${q ? `?${q}` : ""}${url.hash}`;
 }
 
-export function fetchMenuTree(client: {
-  get: <T>(path: string) => Promise<T>;
-}): Promise<MenuNode[]> {
+/**
+ * Menu forest of the session.
+ *
+ * `purpose: "role"` asks for the **role editor** reply: every node type inside
+ * the product ceiling (buttons included) that the session may grant. Navigation
+ * is the default and stays button-free.
+ */
+export function fetchMenuTree(
+  client: { get: <T>(path: string) => Promise<T> },
+  purpose?: "role",
+): Promise<MenuNode[]> {
+  const path = purpose
+    ? `/admin/menus/tree?purpose=${purpose}`
+    : "/admin/menus/tree";
   return client
-    .get<{ data: MenuNode[] }>("/admin/menus/tree")
+    .get<{ data: MenuNode[] }>(path)
     .then((body) => body.data ?? []);
 }
 

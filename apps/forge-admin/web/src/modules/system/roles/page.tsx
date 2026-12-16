@@ -49,7 +49,12 @@ type RoleFormValues = {
 type RoleListEnvelope = { data: AdminRoleRow[]; total: number };
 
 const PAGE_SIZE = 20;
-const MENU_TREE_QUERY_KEY = ["admin", "menus", "tree"] as const;
+/**
+ * Grant targets of the editor: the product ceiling **with buttons**, filtered by
+ * what the session may grant. The navigation tree drops buttons, so granting one
+ * would be impossible from there.
+ */
+const MENU_TREE_QUERY_KEY = ["admin", "menus", "role-tree"] as const;
 
 export default function RolesPage() {
   const { t, i18n } = useTranslation();
@@ -83,7 +88,7 @@ export default function RolesPage() {
 
   const menusQuery = useQuery({
     queryKey: MENU_TREE_QUERY_KEY,
-    queryFn: () => fetchMenuTree(client),
+    queryFn: () => fetchMenuTree(client, "role"),
     staleTime: 60_000,
   });
   const menus = useMemo<MenuNode[]>(() => menusQuery.data ?? [], [menusQuery.data]);

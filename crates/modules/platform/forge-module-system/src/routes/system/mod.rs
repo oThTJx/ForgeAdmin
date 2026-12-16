@@ -1790,6 +1790,7 @@ mod role_route_tests {
             State(apps),
             State(empty_shell_resolver()),
             State(products),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();
@@ -1822,6 +1823,7 @@ mod role_route_tests {
             State(apps.clone()),
             State(empty_shell_resolver()),
             State(products.clone()),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();
@@ -1844,6 +1846,7 @@ mod role_route_tests {
             State(apps.clone()),
             State(empty_shell_resolver()),
             State(products.clone()),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();
@@ -1859,6 +1862,7 @@ mod role_route_tests {
             State(apps),
             State(empty_shell_resolver()),
             State(products),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();
@@ -1882,6 +1886,7 @@ mod role_route_tests {
             State(apps),
             State(empty_shell_resolver()),
             State(products),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap_err();
@@ -1955,6 +1960,7 @@ mod role_route_tests {
             State(app_catalog),
             State(empty_shell_resolver()),
             State(products),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();
@@ -2104,6 +2110,7 @@ mod role_route_tests {
             State(app_catalog),
             State(shell_resolver),
             State(products),
+            Query(BTreeMap::new()),
         )
         .await
         .unwrap();

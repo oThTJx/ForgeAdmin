@@ -45,6 +45,18 @@ const fixtures = vi.hoisted(() => ({
       status: "active",
       sort: 3,
     },
+    {
+      id: "r-buttons",
+      name: "Button grant",
+      product_id: "commerce.suite",
+      system: false,
+      data_scope: "self",
+      // A role may carry a grant target without the page it hangs under.
+      menu_ids: ["button:system.role.create"],
+      remark: null,
+      status: "active",
+      sort: 4,
+    },
   ],
   menus: [
     {
@@ -105,7 +117,9 @@ vi.mock("@/runtime/forge-client", () => ({
       if (path.startsWith("/admin/roles")) {
         return { data: fixtures.roles, total: fixtures.roles.length };
       }
-      if (path === "/admin/menus/tree") return { data: fixtures.menus };
+      // The editor reads the **role** purpose: the navigation reply strips
+      // buttons, which are exactly what a business role has to be able to grant.
+      if (path === "/admin/menus/tree?purpose=role") return { data: fixtures.menus };
       if (path === "/admin/products/mine") return { data: fixtures.products };
       throw new Error(`unexpected URL: ${path}`);
     },
@@ -357,5 +371,26 @@ describe("RolesPage", () => {
     expect(
       screen.getByText(`${allMenuIds.length} permission(s) selected`),
     ).toBeTruthy();
+  });
+
+  it("backfills a stored button grant on edit", async () => {
+    renderPage();
+
+    const row = (await screen.findByText("Button grant")).closest("tr");
+    expect(row).not.toBeNull();
+    fireEvent.click(
+      within(row as HTMLElement).getByRole("button", { name: "Edit" }),
+    );
+
+    // The button node only exists in the role-purpose reply: its checked box
+    // proves both the backfill and that the editor serves grant targets.
+    await waitFor(() => {
+      const node = screen.getByText("Create").closest(".ant-tree-treenode");
+      expect(node).not.toBeNull();
+      expect(
+        (node as HTMLElement).querySelector(".ant-tree-checkbox-checked"),
+      ).not.toBeNull();
+    });
+    expect(screen.getByText("1 permission(s) selected")).toBeTruthy();
   });
 });
