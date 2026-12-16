@@ -113,6 +113,30 @@ has_tenant_membership(user) ? domain = tenant : domain = platform
 - 菜单子集授权继续走角色 `menu_ids`，**不新增 user-product-menu 授权表**；
   产品分配向导中的「按应用勾菜单」落库为角色授权（新建/更新角色），保持单一事实源。
 
+### 6.1 产品功能上限与 RBAC 的合成
+
+「产品功能分配」与「角色授权」是**上限与授予**的关系，不构成第二套授权：
+
+| 层 | 配置者 | 载体 | 作用 |
+|---|---|---|---|
+| 售卖/开通层 | 平台运营 | `apps`、`includes[].disabled`、`features` | 应用组合、shell pack 裁剪、Hosted 模块开关 |
+| 产品功能上限层 | 平台运营 | `menu_mode` + `forge_product_menu_scope` | 菜单天花板 |
+| 用户授予层 | 平台/租户管理员 | 角色 `menu_ids` | 天花板以下的菜单子集 |
+| 权限物化 | 系统 | `forge_users.permissions` | 路由守卫权限码 |
+
+- 运行期：可见菜单 = 菜单定义 ∩ 产品应用集 ∩ 产品菜单模式（explicit）∩ 角色 `menu_ids`；
+  路由作用域按产品各应用壳前缀并集；Hosted 面按 `features` 收窄。
+- 产品**不产生权限码**；角色**不突破产品上限**。交集为空是正常态：菜单静默隐藏、
+  越界路由 `app_scope` 403，不报错、不建诊断表。
+- **保存期不做交叉校验**：产品保存不校验角色引用，角色保存不校验产品上限
+  （角色不绑产品、一个租户可挂多个产品）；上限只在运行期求交。
+- `features` 与 `menu_scope` 不合并、不互相推导：`features` 管模块面（含 Member 路由等
+  非菜单面），`menu_scope` 只管网菜单；`features` 未开时其 Hosted 菜单无条件消失。
+- `forge_users.permissions` 仍按「部署角色 ∪ 当前租户角色」物化，**不按产品裁剪**：
+  权限码是路由守卫语义，产品是会话作用域语义，混在一起会让权限缓存随产品切换失效。
+- 产品配置页与角色授权树分属不同受众：角色授权树**不**按产品上限置灰，
+  避免把运营的售卖配置暴露给租户管理员。
+
 ## 7. `is_platform_admin` 拆分为三
 
 全项目约 161 处使用，按语义拆分：
@@ -134,6 +158,7 @@ has_tenant_membership(user) ? domain = tenant : domain = platform
   `menu_mode = all`（该产品所有应用的当前菜单，内部平台控制台用）或
   `menu_mode = explicit`（`forge_product_menu_scope` 中列出的菜单，且每个应用至少一条）。
   **不存在"空集=全部"的隐式语义**；explicit 模式为空时保存失败。
+  保存时每条菜单必须经 `resolve_menu_app_key` 归属到其 `app_key`，禁止跨应用授菜单。
 - 产品编辑交互：选择应用时**默认勾选该应用全部菜单**；取消勾选即切到 explicit 并保存明确集合。
 - `includes[].disabled`（可选 pack 禁用）继续表达粗粒度裁剪；菜单级裁剪一律以产品菜单集为准。
 - 菜单漂移处理：保存时校验菜单 id 存在；运行期按现存菜单求交集，已删除 id 忽略并告警，
