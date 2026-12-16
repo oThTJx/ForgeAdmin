@@ -393,9 +393,7 @@ pub(super) async fn login(
             // several send the client to the product picker.
             let product_binding = match apps::resolve_login_product_binding(
                 catalog.as_ref(),
-                app_catalog.as_ref(),
                 product_catalog.as_ref(),
-                tenant_scope.as_ref(),
                 &account,
                 &binding,
             )
@@ -541,7 +539,6 @@ pub(super) fn require_same_origin(headers: &HeaderMap) -> Result<(), WebError> {
 pub(super) async fn me(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(products): State<crate::SharedProductRegistry>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
@@ -586,9 +583,7 @@ pub(super) async fn me(
         };
         let product_cards = apps::resolve_login_product_binding(
             catalog.as_ref(),
-            app_catalog.as_ref(),
             product_catalog.as_ref(),
-            tenant_scope.as_ref(),
             &user.user,
             &product_binding,
         )

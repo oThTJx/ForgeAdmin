@@ -31,6 +31,8 @@ pub const APP_SELECTION_REQUIRED: &str = "app_selection_required";
 pub const APP_SCOPE_DENIED: &str = "app_scope_denied";
 /// Machine code: no grant at all — login fails closed.
 pub const NO_APP_GRANTED: &str = "no_app_granted";
+/// Machine code: no product candidate — the account may not enter any product.
+pub const NO_PRODUCT_GRANTED: &str = "no_product_granted";
 
 /// Granted application keys of `user` for `tenant`, intersected with the
 /// tenant's product entitlement and restricted to the boot catalog.
@@ -638,19 +640,31 @@ fn product_summary(product: &crate::product_catalog::Product) -> Value {
     })
 }
 
-/// Candidate products: those whose applications intersect the session's
-/// granted applications (tenant entitlement already applied upstream). Binding
+/// Candidate products of the session, derived from the roles the actor's
+/// membership actually lists (design §9.2).
+///
+/// - `is_super_admin`: the whole catalog — the single root exception. Neither
+///   grants nor roles are read, and the tenant product assignment does not cap
+///   it.
+/// - otherwise: [`role_product_ids`](crate::role_product::role_product_ids) ∩
+///   catalog. A tenant binding additionally ∩
+///   [`CatalogStore::list_tenant_products`] — a role of a product the tenant is
+///   not assigned grants nothing. Both tenant-owned reads run under the session
+///   tenant context so Postgres RLS sees the tenant.
+///
+/// Candidates are ordered by `sort`, then `id`; one binds directly, several go
+/// to the picker, zero is `no_product_granted` — login fails closed. Binding
 /// grants nothing; it only narrows the view.
 pub(super) async fn resolve_login_product_binding(
     catalog: &dyn crate::catalog::CatalogStore,
-    apps: &AppCatalog,
     products: &crate::product_catalog::ProductCatalog,
-    scope: &crate::tenant::TenantScope,
     user: &UserAccount,
     binding: &TenantBinding,
 ) -> Result<ProductBinding, WebError> {
-    // Single-tenant deployments may ship without a product catalog; there is
-    // nothing to scope by, so the legacy application scope stays in charge.
+    // TODO(T23): the empty-catalog fallback (single-tenant deployments shipped
+    // without a product catalog) is owned by T23, which removes this branch
+    // together with the remaining application scope. Kept here so T13 does not
+    // overlap R5.
     if products.entries().is_empty() {
         return Ok(ProductBinding {
             product_id: None,
@@ -658,37 +672,49 @@ pub(super) async fn resolve_login_product_binding(
             selection_required: false,
         });
     }
-    let granted = match binding {
-        TenantBinding::Global => {
-            granted_app_keys(catalog, apps, products, scope, user, None).await?
-        }
-        TenantBinding::Tenant { tenant_id } => {
-            let tenant_context = forge_kernel::core::TenantId::new(tenant_id.clone())
-                .map(forge_kernel::core::TenantContext::Tenant)
-                .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
-            forge_kernel::core::with_tenant(
-                tenant_context,
-                granted_app_keys(
-                    catalog,
-                    apps,
-                    products,
-                    scope,
-                    user,
-                    Some(tenant_id.as_str()),
-                ),
-            )
-            .await?
-        }
+    let allowed: Option<BTreeSet<String>> = if is_super_admin(user) {
+        None
+    } else {
+        Some(match binding {
+            TenantBinding::Global => crate::role_product::role_product_ids(catalog, &user.id, None)
+                .await
+                .map_err(WebError::Internal)?,
+            TenantBinding::Tenant { tenant_id } => {
+                let context = forge_kernel::core::TenantId::new(tenant_id.clone())
+                    .map(forge_kernel::core::TenantContext::Tenant)
+                    .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
+                forge_kernel::core::with_tenant(context, async {
+                    let roles = crate::role_product::role_product_ids(
+                        catalog,
+                        &user.id,
+                        Some(tenant_id.as_str()),
+                    )
+                    .await?;
+                    let assigned: BTreeSet<String> = catalog
+                        .list_tenant_products(tenant_id.clone())
+                        .await?
+                        .into_iter()
+                        .collect();
+                    Ok::<BTreeSet<String>, String>(roles.intersection(&assigned).cloned().collect())
+                })
+                .await
+                .map_err(WebError::Internal)?
+            }
+        })
     };
     let mut candidates: Vec<crate::product_catalog::Product> = products
         .entries()
         .iter()
-        .filter(|product| product.apps.iter().any(|app| granted.contains(app)))
+        .filter(|product| {
+            allowed
+                .as_ref()
+                .is_none_or(|allowed| allowed.contains(&product.id))
+        })
         .cloned()
         .collect();
     candidates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
     if candidates.is_empty() {
-        return Err(WebError::Forbidden(NO_APP_GRANTED.into()));
+        return Err(WebError::Forbidden(NO_PRODUCT_GRANTED.into()));
     }
     let selection_required = candidates.len() > 1;
     Ok(ProductBinding {
@@ -712,9 +738,7 @@ pub(super) async fn bind_session_product(
     user: CurrentUser,
     headers: http::HeaderMap,
     State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
     State(products): State<crate::SharedProductRegistry>,
-    State(scope): State<SharedTenantScope>,
     State(sessions): State<SharedSessions>,
     State(cookie): State<super::SecureSessionCookie>,
     Json(input): Json<BindProductIn>,
@@ -731,9 +755,7 @@ pub(super) async fn bind_session_product(
     };
     let outcome = resolve_login_product_binding(
         catalog.as_ref(),
-        apps.as_ref(),
         product_catalog.as_ref(),
-        scope.as_ref(),
         &user.user,
         &binding,
     )
@@ -791,9 +813,7 @@ pub(super) async fn bind_session_product(
 pub(super) async fn list_my_products(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
     State(products): State<crate::SharedProductRegistry>,
-    State(scope): State<SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     products
         .ensure_fresh(std::time::Duration::from_secs(5))
@@ -806,9 +826,7 @@ pub(super) async fn list_my_products(
     };
     let items = match resolve_login_product_binding(
         catalog.as_ref(),
-        apps.as_ref(),
         product_catalog.as_ref(),
-        scope.as_ref(),
         &user.user,
         &binding,
     )
@@ -1421,80 +1439,321 @@ mod tests {
         .expect("products")
     }
 
-    #[tokio::test]
-    async fn product_binding_single_candidate_binds_directly() {
-        let memory = MemoryCatalog::new();
-        let apps = product_apps();
-        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
-        let binding = resolve_login_product_binding(
-            &memory,
-            &apps,
-            &two_products(&apps),
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(binding.product_id.as_deref(), Some("commerce"));
-        assert!(!binding.selection_required);
-        assert_eq!(binding.products.len(), 1);
-    }
+    /// Product entry resolution (design §9.2): login candidates are the catalog
+    /// products of the roles the actor's membership actually lists, capped by
+    /// the tenant's product assignment. Application grants no longer pick
+    /// products.
+    mod product_binding {
+        use super::super::{resolve_login_product_binding, ProductBinding, NO_PRODUCT_GRANTED};
+        use super::{account, grant, product_apps, two_products};
+        use crate::app_catalog::AppCatalog;
+        use crate::catalog::{
+            active_membership, MembershipStatus, MembershipStore, MemoryCatalog, RoleRecord,
+            RoleScope, RoleStore, TenantRecord, TenantStatus, TenantStore, UserTenantMembership,
+        };
+        use crate::product_catalog::{Product, ProductCatalog};
+        use forge_auth::TenantBinding;
+        use forge_web_axum::WebError;
 
-    #[tokio::test]
-    async fn product_binding_two_candidates_requires_selection() {
-        let memory = MemoryCatalog::new();
-        let apps = product_apps();
-        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
-        grant(&memory, "u1", "forge.app.cms", Some("default")).await;
-        let binding = resolve_login_product_binding(
-            &memory,
-            &apps,
-            &two_products(&apps),
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .unwrap();
-        assert!(binding.product_id.is_none());
-        assert!(binding.selection_required);
-        assert_eq!(binding.products.len(), 2);
-    }
+        fn tenant_role(id: &str, tenant: &str, product: Option<&str>) -> RoleRecord {
+            RoleRecord {
+                id: id.into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some(tenant.into()),
+                product_id: product.map(str::to_string),
+                name: id.into(),
+                ..Default::default()
+            }
+        }
 
-    #[tokio::test]
-    async fn product_binding_platform_domain_uses_deployment_grants() {
-        let memory = MemoryCatalog::new();
-        let apps = product_apps();
-        grant(&memory, "u1", "forge.app.mall", None).await;
-        let binding = resolve_login_product_binding(
-            &memory,
-            &apps,
-            &two_products(&apps),
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::Global,
-        )
-        .await
-        .unwrap();
-        assert_eq!(binding.product_id.as_deref(), Some("commerce"));
-    }
+        fn deployment_role(id: &str, product: &str) -> RoleRecord {
+            RoleRecord {
+                id: id.into(),
+                scope: RoleScope::Deployment,
+                product_id: Some(product.into()),
+                system: true,
+                name: id.into(),
+                ..Default::default()
+            }
+        }
 
-    #[tokio::test]
-    async fn product_binding_without_grants_rejects() {
-        let memory = MemoryCatalog::new();
-        let apps = product_apps();
-        let err = resolve_login_product_binding(
-            &memory,
-            &apps,
-            &two_products(&apps),
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .unwrap_err();
-        assert!(format!("{err:?}").contains(NO_APP_GRANTED), "{err:?}");
-    }
+        async fn store_role(memory: &MemoryCatalog, role: RoleRecord) {
+            memory.save_role(role).await.unwrap();
+        }
 
+        /// Assign the tenant's products; leaves its app grants untouched so a
+        /// grant seeded afterwards survives the call.
+        async fn assign_products(memory: &MemoryCatalog, tenant: &str, products: &[&str]) {
+            memory
+                .update_tenant_with_products(
+                    TenantRecord {
+                        id: tenant.into(),
+                        name: tenant.into(),
+                        status: TenantStatus::Active,
+                        description: None,
+                        created_at: 0,
+                        updated_at: 0,
+                    },
+                    products.iter().map(|product| product.to_string()).collect(),
+                    Vec::new(),
+                )
+                .await
+                .unwrap();
+        }
+
+        async fn hold(memory: &MemoryCatalog, user: &str, tenant: &str, role_ids: &[&str]) {
+            memory
+                .save_membership(active_membership(
+                    user,
+                    tenant,
+                    role_ids.iter().map(|id| id.to_string()).collect(),
+                    None,
+                ))
+                .await
+                .unwrap();
+        }
+
+        fn ids(binding: &ProductBinding) -> Vec<String> {
+            binding
+                .products
+                .iter()
+                .filter_map(|card| card["id"].as_str().map(str::to_string))
+                .collect()
+        }
+
+        /// Two products whose `sort` order is the reverse of their id order, so
+        /// the assertion below proves the ordering key.
+        fn sorted_products(apps: &AppCatalog) -> ProductCatalog {
+            ProductCatalog::build(
+                vec![
+                    Product {
+                        id: "commerce".into(),
+                        title: "Commerce".into(),
+                        apps: vec!["forge.app.mall".into()],
+                        sort: 20,
+                        ..Default::default()
+                    },
+                    Product {
+                        id: "content".into(),
+                        title: "Content".into(),
+                        apps: vec!["forge.app.cms".into()],
+                        sort: 10,
+                        ..Default::default()
+                    },
+                ],
+                apps,
+            )
+            .expect("products")
+        }
+
+        #[tokio::test]
+        async fn product_binding_single_role_candidate_binds_directly() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            assign_products(&memory, "t1", &["commerce"]).await;
+            store_role(&memory, tenant_role("t1-commerce", "t1", Some("commerce"))).await;
+            hold(&memory, "u1", "t1", &["t1-commerce"]).await;
+
+            let binding = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap();
+            assert_eq!(binding.product_id.as_deref(), Some("commerce"));
+            assert!(!binding.selection_required);
+            assert_eq!(binding.products.len(), 1);
+            assert_eq!(binding.products[0]["home_path"], "/biz/mall");
+        }
+
+        #[tokio::test]
+        async fn product_binding_several_role_products_require_selection() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            assign_products(&memory, "t1", &["commerce", "content"]).await;
+            store_role(&memory, tenant_role("t1-commerce", "t1", Some("commerce"))).await;
+            store_role(&memory, tenant_role("t1-content", "t1", Some("content"))).await;
+            hold(&memory, "u1", "t1", &["t1-commerce", "t1-content"]).await;
+
+            let binding = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap();
+            assert!(binding.product_id.is_none());
+            assert!(binding.selection_required);
+            assert_eq!(ids(&binding), vec!["commerce", "content"]);
+        }
+
+        /// The role decides the entry; an application grant is not a product
+        /// license and must not widen (or create) the candidate set.
+        #[tokio::test]
+        async fn product_candidates_follow_roles_not_app_grants() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            assign_products(&memory, "t1", &["content"]).await;
+            store_role(&memory, tenant_role("t1-content", "t1", Some("content"))).await;
+            hold(&memory, "u1", "t1", &["t1-content"]).await;
+            // The mall app belongs to `commerce`, which the member does not hold.
+            grant(&memory, "u1", "forge.app.mall", Some("t1")).await;
+
+            let binding = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap();
+            assert_eq!(ids(&binding), vec!["content"]);
+            assert_eq!(binding.product_id.as_deref(), Some("content"));
+            assert!(!binding.selection_required);
+        }
+
+        /// The one root exception: the platform root enters every catalog
+        /// product, ordered by `sort` then `id`, without any role, grant or
+        /// tenant assignment read.
+        #[tokio::test]
+        async fn super_admin_sees_all_catalog_products_without_roles() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            // A tenant cap that would empty a role-derived set must not apply.
+            assign_products(&memory, "t1", &["commerce"]).await;
+
+            let binding = resolve_login_product_binding(
+                &memory,
+                &sorted_products(&apps),
+                &account("root", true),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap();
+            assert!(binding.product_id.is_none());
+            assert!(binding.selection_required);
+            assert_eq!(ids(&binding), vec!["content", "commerce"]);
+        }
+
+        /// A role of a product the tenant is not assigned grants no entry.
+        #[tokio::test]
+        async fn tenant_products_cap_the_role_products() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            assign_products(&memory, "t1", &["content"]).await;
+            store_role(&memory, tenant_role("t1-commerce", "t1", Some("commerce"))).await;
+            hold(&memory, "u1", "t1", &["t1-commerce"]).await;
+
+            let err = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&err, WebError::Forbidden(code) if code == NO_PRODUCT_GRANTED),
+                "{err:?}"
+            );
+        }
+
+        /// A builtin / product-less role (and a role naming a product outside the
+        /// catalog) yields no entry: a wildcard is not a product license.
+        #[tokio::test]
+        async fn role_without_product_grants_no_entry() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            assign_products(&memory, "t1", &["commerce", "content"]).await;
+            store_role(
+                &memory,
+                RoleRecord {
+                    builtin: true,
+                    ..tenant_role("builtin", "t1", None)
+                },
+            )
+            .await;
+            store_role(&memory, tenant_role("t1-legacy", "t1", None)).await;
+            store_role(&memory, tenant_role("t1-ghost", "t1", Some("retired"))).await;
+            hold(&memory, "u1", "t1", &["builtin", "t1-legacy", "t1-ghost"]).await;
+
+            let err = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&err, WebError::Forbidden(code) if code == NO_PRODUCT_GRANTED),
+                "{err:?}"
+            );
+        }
+
+        /// Deployment domain: the platform membership's deployment roles decide;
+        /// no membership at all fails closed.
+        #[tokio::test]
+        async fn product_binding_deployment_domain_uses_platform_roles() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            store_role(&memory, deployment_role("sys:commerce", "commerce")).await;
+            memory
+                .save_membership(UserTenantMembership {
+                    user_id: "u1".into(),
+                    scope: RoleScope::Deployment,
+                    tenant_id: None,
+                    role_ids: vec!["sys:commerce".into()],
+                    status: MembershipStatus::Active,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+
+            let binding = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("u1", false),
+                &TenantBinding::Global,
+            )
+            .await
+            .unwrap();
+            assert_eq!(binding.product_id.as_deref(), Some("commerce"));
+
+            let err = resolve_login_product_binding(
+                &memory,
+                &two_products(&apps),
+                &account("nobody", false),
+                &TenantBinding::Global,
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(&err, WebError::Forbidden(code) if code == NO_PRODUCT_GRANTED),
+                "{err:?}"
+            );
+        }
+
+        /// The empty catalog branch (T23 owns its removal) still defers to the
+        /// legacy application scope instead of rejecting the login.
+        #[tokio::test]
+        async fn empty_catalog_defers_to_the_legacy_scope() {
+            let memory = MemoryCatalog::new();
+            let apps = product_apps();
+            let binding = resolve_login_product_binding(
+                &memory,
+                &crate::product_catalog::ProductCatalog::build(vec![], &apps).unwrap(),
+                &account("u1", false),
+                &TenantBinding::tenant("t1"),
+            )
+            .await
+            .unwrap();
+            assert!(binding.product_id.is_none());
+            assert!(binding.products.is_empty());
+            assert!(!binding.selection_required);
+        }
+    }
 }

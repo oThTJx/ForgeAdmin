@@ -231,9 +231,7 @@ pub(super) async fn mfa_challenge(
     .await?;
     let product_id = super::apps::resolve_login_product_binding(
         catalog.as_ref(),
-        app_catalog.as_ref(),
         product_catalog.as_ref(),
-        tenant_scope.as_ref(),
         &user,
         &tenant,
     )
@@ -616,9 +614,7 @@ pub(super) async fn webauthn_assert_finish(
     .await?;
     let product_id = super::apps::resolve_login_product_binding(
         catalog.as_ref(),
-        app_catalog.as_ref(),
         product_catalog.as_ref(),
-        tenant_scope.as_ref(),
         &user,
         &tenant,
     )
