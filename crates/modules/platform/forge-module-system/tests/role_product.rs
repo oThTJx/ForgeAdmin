@@ -147,7 +147,7 @@ mod product_system_roles {
     }
 
     #[test]
-    fn explicit_product_menus_include_ancestors() {
+    fn explicit_product_menus_include_ancestors_and_the_button_subtree() {
         let apps = app_catalog();
         let menus = vec![
             menu("system", "dir", None, Some("forge.module.system")),
@@ -163,8 +163,12 @@ mod product_system_roles {
                 &HostedFeatures::default(),
                 &menus
             ),
-            vec!["system".to_string(), "system.users".to_string()],
-            "explicit ceiling adds the ancestor dir and nothing else"
+            vec![
+                "system".to_string(),
+                "system.user.create".to_string(),
+                "system.users".to_string()
+            ],
+            "explicit ceiling adds the ancestor dir and the page's button subtree"
         );
     }
 
@@ -629,6 +633,112 @@ mod product_system_roles {
         );
     }
 
+    /// The runtime defect this pins: `tenant.admin` configures pages only, so a
+    /// page-only ceiling derived a tenant administrator holding no write code at
+    /// all. A configured page now brings its button subtree into the ceiling, and
+    /// the buttons' permission codes reach the derived tenant role.
+    #[tokio::test]
+    async fn explicit_page_scope_grants_the_button_permission_codes() {
+        let mut product = explicit_product();
+        product.menu_scope = vec![ProductMenuScope {
+            app_key: "forge.app.platform".into(),
+            menu_ids: vec!["system.users".into(), "system.roles".into()],
+        }];
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_menu(menu("system", "dir", None, Some("forge.module.system")))
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("system.user.access".into()),
+                ..menu(
+                    "system.users",
+                    "menu",
+                    Some("system"),
+                    Some("forge.module.system"),
+                )
+            })
+            .await
+            .unwrap();
+        // Owner-less buttons inherit the module through their ancestor.
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("system.user.create".into()),
+                ..menu("button:system.user.create", "button", Some("system.users"), None)
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("system.role.access".into()),
+                ..menu(
+                    "system.roles",
+                    "menu",
+                    Some("system"),
+                    Some("forge.module.system"),
+                )
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("system.role.update".into()),
+                ..menu("button:system.role.update", "button", Some("system.roles"), None)
+            })
+            .await
+            .unwrap();
+        catalog
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()])
+            .await
+            .unwrap();
+        catalog.upsert_product(product.clone()).await.unwrap();
+
+        sync_product_system_roles(
+            &catalog,
+            &MemoryUserDirectory::new(),
+            &NoopSessionInvalidation,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+
+        let role = catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert_eq!(
+            role.menu_ids,
+            vec![
+                "button:system.role.update".to_string(),
+                "button:system.user.create".to_string(),
+                "system".to_string(),
+                "system.roles".to_string(),
+                "system.users".to_string()
+            ],
+            "the tenant ceiling carries the button subtree of every configured page"
+        );
+        let codes = catalog
+            .permissions_for_roles("t1".into(), vec![role.id.clone()])
+            .await
+            .unwrap();
+        assert!(
+            codes.contains(&"system.user.create".to_string()),
+            "the derived role grants the button's write code: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"system.role.update".to_string()),
+            "the derived role grants the role editor's write code: {codes:?}"
+        );
+        assert!(
+            validate_tenant_menu_grants(&role.menu_ids).is_ok(),
+            "button nodes are not platform-only"
+        );
+    }
+
     #[tokio::test]
     async fn resync_keeps_created_at_and_follows_the_ceiling() {
         let product = commerce();
@@ -886,12 +996,23 @@ mod product_system_roles {
             "a widened ceiling reaches the tenant holder"
         );
 
-        // Clawback: the product now only ships the application root, so every
-        // permission-bearing node leaves the derived tenant role.
+        // Clawback: the product is narrowed to one permission-free page, so
+        // every permission-bearing node (the page code and the button) leaves
+        // the derived tenant role. Naming the application root would not claw
+        // anything back: a configured node always brings its subtree.
+        catalog
+            .save_menu(menu(
+                "mall.about",
+                "menu",
+                Some("biz.mall"),
+                Some("forge.module.mall"),
+            ))
+            .await
+            .unwrap();
         product.menu_mode = ProductMenuMode::Explicit;
         product.menu_scope = vec![ProductMenuScope {
             app_key: "forge.app.mall".into(),
-            menu_ids: vec!["biz.mall".into()],
+            menu_ids: vec!["mall.about".into()],
         }];
         catalog.upsert_product(product.clone()).await.unwrap();
         sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
@@ -904,7 +1025,7 @@ mod product_system_roles {
                 .unwrap()
                 .expect("tenant system role")
                 .menu_ids,
-            vec!["biz.mall".to_string()]
+            vec!["biz.mall".to_string(), "mall.about".to_string()]
         );
         let after_clawback = holder(&catalog, "u1", tenant_id).await;
         assert!(

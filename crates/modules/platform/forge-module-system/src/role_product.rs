@@ -49,7 +49,8 @@ fn base_name(product: &Product) -> String {
 
 /// Menu nodes granted by a product, sorted and free of duplicates.
 ///
-/// - `Explicit`: the configured ids plus their ancestor directories
+/// - `Explicit`: the configured ids plus their whole subtree (the buttons that
+///   carry the write codes) and their ancestor directories
 ///   ([`Product::expanded_menu_ids`]), restricted to nodes that exist (a stale
 ///   id — or an ancestor missing from `menus` — is dropped, never fatal).
 /// - `All`: every menu of the product's applications, via

@@ -102,8 +102,9 @@ pub(crate) async fn menus_tree(
     let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
     let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
     if product.menu_mode == ProductMenuMode::Explicit {
-        // Leaves are configured in the product; navigation also needs their
-        // ancestor directories or the tree builder drops them.
+        // Leaves are configured in the product; the ceiling also carries their
+        // button subtree (grant targets, never rendered) and ancestor
+        // directories or the tree builder drops the leaves.
         let allowed = product.expanded_menu_ids(&by_id);
         primary.retain(|menu| allowed.contains(&menu.id));
     }

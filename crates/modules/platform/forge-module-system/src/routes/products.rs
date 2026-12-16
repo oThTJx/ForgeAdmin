@@ -418,3 +418,130 @@ mod tests {
         assert_eq!(usage.role_counts.len(), 2);
     }
 }
+
+/// Save-time `menu_scope` validation: the ceiling expands to subtrees, so a
+/// button of a product page is itself a legal scope entry (it resolves to its
+/// page's application through the ancestor chain).
+#[cfg(test)]
+mod menu_scope_validation {
+    use super::*;
+    use crate::app_catalog::AppCatalog;
+    use crate::catalog::{MemoryCatalog, MenuRecord, MenuStore};
+    use crate::product_catalog::{Product, ProductMenuMode, ProductMenuScope};
+    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+
+    fn apps() -> AppCatalog {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+        ];
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        AppCatalog::build(
+            &descriptors,
+            &[
+                surface("forge.module.system"),
+                surface("forge.module.mall"),
+            ],
+        )
+        .expect("apps")
+    }
+
+    fn menu(id: &str, menu_type: &str, parent: Option<&str>, owner: Option<&str>) -> MenuRecord {
+        MenuRecord {
+            id: id.into(),
+            parent_id: parent.map(str::to_string),
+            title: id.into(),
+            menu_type: menu_type.into(),
+            owner_id: owner.map(str::to_string),
+            enabled: true,
+            ..Default::default()
+        }
+    }
+
+    async fn catalog() -> MemoryCatalog {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_menu(menu("system.users", "menu", None, Some("forge.module.system")))
+            .await
+            .unwrap();
+        // Owner-less button: its application comes from the ancestor page.
+        catalog
+            .save_menu(menu(
+                "button:system.user.create",
+                "button",
+                Some("system.users"),
+                None,
+            ))
+            .await
+            .unwrap();
+        catalog
+            .save_menu(menu("mall.orders", "menu", None, Some("forge.module.mall")))
+            .await
+            .unwrap();
+        catalog
+            .save_menu(menu(
+                "button:mall.order.refund",
+                "button",
+                Some("mall.orders"),
+                None,
+            ))
+            .await
+            .unwrap();
+        catalog
+    }
+
+    fn product(app_key: &str, menu_ids: &[&str]) -> Product {
+        Product {
+            id: "tenant.admin".into(),
+            title: "Tenant admin".into(),
+            apps: vec![app_key.into()],
+            menu_mode: ProductMenuMode::Explicit,
+            menu_scope: vec![ProductMenuScope {
+                app_key: app_key.into(),
+                menu_ids: menu_ids.iter().map(|id| (*id).to_string()).collect(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_scope_accepts_a_button_configured_directly() {
+        let catalog = catalog().await;
+        validate_menu_scope(
+            &apps(),
+            &catalog,
+            &product("forge.app.platform", &["button:system.user.create"]),
+        )
+        .await
+        .expect("a button of an app page is a legal explicit scope entry");
+    }
+
+    #[tokio::test]
+    async fn explicit_scope_rejects_a_button_of_a_foreign_app() {
+        let catalog = catalog().await;
+        let err = validate_menu_scope(
+            &apps(),
+            &catalog,
+            &product("forge.app.platform", &["button:mall.order.refund"]),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "product_menu_scope_cross_app"),
+            "{err:?}"
+        );
+    }
+}

@@ -93,7 +93,7 @@ fn explicit_menu_ceiling_bounds_the_product() {
 }
 
 #[test]
-fn explicit_scope_expands_ancestor_dirs() {
+fn explicit_scope_expands_ancestor_dirs_and_the_button_subtree() {
     let dir = MenuRecord {
         id: "system".into(),
         title: "身份与权限".into(),
@@ -111,10 +111,22 @@ fn explicit_scope_expands_ancestor_dirs() {
         permission: Some("system.user.access".into()),
         ..Default::default()
     };
-    let by_id: std::collections::HashMap<String, MenuRecord> = [dir.clone(), page.clone()]
-        .into_iter()
-        .map(|menu| (menu.id.clone(), menu))
-        .collect();
+    // The permission codes live on buttons below the configured page.
+    let button = MenuRecord {
+        id: "button:system.user.create".into(),
+        title: "新增用户".into(),
+        menu_type: "button".into(),
+        parent_id: Some("system.users".into()),
+        enabled: true,
+        permission: Some("system.user.create".into()),
+        visible: false,
+        ..Default::default()
+    };
+    let by_id: std::collections::HashMap<String, MenuRecord> =
+        [dir.clone(), page.clone(), button.clone()]
+            .into_iter()
+            .map(|menu| (menu.id.clone(), menu))
+            .collect();
     let product = Product {
         id: "tenant.admin".into(),
         title: "Tenant admin".into(),
@@ -129,6 +141,10 @@ fn explicit_scope_expands_ancestor_dirs() {
     let allowed = product.expanded_menu_ids(&by_id);
     assert!(allowed.contains("system"));
     assert!(allowed.contains("system.users"));
+    assert!(
+        allowed.contains("button:system.user.create"),
+        "a configured page brings its button subtree into the ceiling"
+    );
 
     let kept: Vec<MenuRecord> = by_id
         .values()
@@ -143,7 +159,12 @@ fn explicit_scope_expands_ancestor_dirs() {
     );
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].menu.id, "system");
+    assert_eq!(tree[0].children.len(), 1);
     assert_eq!(tree[0].children[0].menu.id, "system.users");
+    assert!(
+        tree[0].children[0].children.is_empty(),
+        "buttons are grant targets only and never render as menu nodes"
+    );
 }
 
 /// Menus of the product's applications, in the order the menu route composes
