@@ -19,8 +19,8 @@ impl Seeder for AdminSeeder {
     }
 
     fn version(&self) -> u64 {
-        // v2: RBAC v2 seed marks (`builtin` role, `data_scope` attrs, tenant root
-        // department, `root-tenant-b` sample) + idempotent repairs of v1 rows.
+        // v2: RBAC v2 seed marks (`data_scope` attrs, tenant root department,
+        // `root-tenant-b` sample) + idempotent repairs of v1 rows.
         2
     }
 

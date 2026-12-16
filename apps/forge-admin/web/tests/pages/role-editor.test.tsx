@@ -153,13 +153,13 @@ describe("department write payload", () => {
 });
 
 describe("protected user rows", () => {
-  // Mirrors `modules/system/users/page.tsx::isProtectedUser`: only the seeded builtin account.
-  const isProtected = (row: Record<string, unknown>) =>
-    row.username === "admin" || row.id === "admin";
+  // Mirrors `modules/system/users/page.tsx::isProtectedUser`: the platform flag
+  // is the only frozen-row rule (`builtin` roles no longer exist).
+  const isProtected = (row: Record<string, unknown>) => Boolean(row.is_super_admin);
 
-  it("protects only the builtin admin row", () => {
-    expect(isProtected({ id: "u1", username: "admin" })).toBe(true);
-    expect(isProtected({ id: "u2", username: "alice" })).toBe(false);
+  it("protects only platform operators", () => {
+    expect(isProtected({ id: "u1", username: "admin", is_super_admin: true })).toBe(true);
+    expect(isProtected({ id: "u2", username: "alice", is_super_admin: false })).toBe(false);
     expect(isProtected({ id: "u3" })).toBe(false);
   });
 });

@@ -259,19 +259,6 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         })
         .await
         .unwrap();
-    store
-        .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-            id: "admin".into(),
-            name: "Admin".into(),
-            builtin: true,
-            menu_ids: vec![],
-            remark: None,
-            ..RoleRecord::default()
-        })
-        .await
-        .unwrap();
-
     let mut seed = page_menu("biz.new", None, 0);
     seed.owner_id = Some("forge.module.test".into());
     seed.permission = Some("biz.new.access".into());
@@ -280,18 +267,13 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .await
         .unwrap();
     let granted = store
-        .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+        .grant_all_enabled_menus_to_empty_roles()
         .await
         .unwrap();
     assert!(granted >= 1);
 
     let ops = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "ops".into()).await.unwrap().unwrap();
     assert!(ops.menu_ids.iter().any(|id| id == "biz.new"));
-    let admin = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "admin".into()).await.unwrap().unwrap();
-    assert!(
-        admin.menu_ids.is_empty(),
-        "wildcard roles must not receive menu_ids backfill"
-    );
 }
 
 #[tokio::test]
@@ -321,7 +303,7 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
 
     assert_eq!(
         store
-            .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+            .grant_all_enabled_menus_to_empty_roles()
             .await
             .unwrap(),
         1

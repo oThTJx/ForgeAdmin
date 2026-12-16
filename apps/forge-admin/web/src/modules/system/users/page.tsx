@@ -9,8 +9,10 @@ function roleIdsOf(row: Record<string, unknown>): string[] {
 }
 
 export default function UsersPage() {
+  // Platform operators are the only frozen rows: `builtin` roles no longer
+  // exist, so the flag is the whole protection rule.
   const isProtectedUser = (row: Record<string, unknown>) =>
-    Boolean(row.is_super_admin ?? row.builtin);
+    Boolean(row.is_super_admin);
   return (
     <CrudModalPage
       resource={usersResource}

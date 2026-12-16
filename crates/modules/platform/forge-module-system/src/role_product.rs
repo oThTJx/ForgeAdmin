@@ -147,8 +147,8 @@ pub fn system_role_display_name<'a>(
 
 /// Build the generated administrator role of `product` for one identity domain.
 ///
-/// The role is `system` (recomputed from the product), never `builtin` (the
-/// tenant wildcard), active, and scoped to its own records. `tenant_id` is
+/// The role is `system` (recomputed from the product), active, and scoped to
+/// its own records: no role row is the wildcard. `tenant_id` is
 /// ignored for [`RoleScope::Deployment`]; a tenant role must supply a non-empty
 /// one (whitespace is trimmed) — passing `None`/`""` is a programming error and
 /// panics rather than emitting a role `validate_role_domain` would reject
@@ -192,7 +192,6 @@ pub fn build_system_role(
         dept_ids: Vec::new(),
         status: RoleStatus::Active,
         sort: 0,
-        builtin: false,
         created_at: now,
         updated_at: now,
     }
@@ -523,9 +522,9 @@ pub async fn delete_product_system_roles(
 /// contributes nothing, and an id from another domain never matches the
 /// domain's role set (fail closed).
 ///
-/// A role without `product_id` contributes nothing — the tenant `builtin`
-/// wildcard included: a wildcard is not a product license. System roles do
-/// contribute (`product_id` is their product). The tenant assignment
+/// A role without `product_id` contributes nothing: a product license is a
+/// role's product, never a wildcard. System roles do contribute (`product_id`
+/// is their product). The tenant assignment
 /// intersection and the super-admin catalog expansion are caller policy, not
 /// part of this resolver.
 pub async fn role_product_ids(

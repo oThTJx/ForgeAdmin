@@ -80,10 +80,10 @@ impl TenantAccess {
 
 /// Platform-operator authority (ADR-031 §5).
 ///
-/// The flag is the **only** platform wildcard path: a membership role granting
-/// `*` (a tenant builtin role) is still confined to its tenant, so it can never
-/// widen into deployment-wide authority. `forge_users.permissions` is derived
-/// state, not an authority source.
+/// The flag is the **only** platform wildcard path: no role row grants `*`, so
+/// a tenant role stays confined to the menu nodes it lists and can never widen
+/// into deployment-wide authority. `forge_users.permissions` is derived state,
+/// not an authority source.
 pub fn is_super_admin(user: &forge_auth::UserAccount) -> bool {
     user.is_super_admin
 }

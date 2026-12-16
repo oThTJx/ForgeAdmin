@@ -523,24 +523,18 @@ mod tests {
             );
         }
 
-        /// A builtin / product-less role (and a role naming a product outside the
-        /// catalog) yields no entry: a wildcard is not a product license.
+        /// A product-less role (and a role naming a product outside the catalog)
+        /// yields no entry: a product license is the role's product, not a
+        /// wildcard.
         #[tokio::test]
         async fn role_without_product_grants_no_entry() {
             let memory = MemoryCatalog::new();
             let apps = product_apps();
             assign_products(&memory, "t1", &["commerce", "content"]).await;
-            store_role(
-                &memory,
-                RoleRecord {
-                    builtin: true,
-                    ..tenant_role("builtin", "t1", None)
-                },
-            )
-            .await;
+            store_role(&memory, tenant_role("no-product", "t1", None)).await;
             store_role(&memory, tenant_role("t1-legacy", "t1", None)).await;
             store_role(&memory, tenant_role("t1-ghost", "t1", Some("retired"))).await;
-            hold(&memory, "u1", "t1", &["builtin", "t1-legacy", "t1-ghost"]).await;
+            hold(&memory, "u1", "t1", &["no-product", "t1-legacy", "t1-ghost"]).await;
 
             let err = resolve_login_product_binding(
                 &memory,

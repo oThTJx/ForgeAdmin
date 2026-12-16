@@ -29,15 +29,14 @@ impl RoleTemplateStore for PgCatalog {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_role_templates
-                    (id, name, menu_ids, data_scope, dept_ids, builtin, sort, remark,
+                    (id, name, menu_ids, data_scope, dept_ids, sort, remark,
                      created_at, updated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     menu_ids = EXCLUDED.menu_ids,
                     data_scope = EXCLUDED.data_scope,
                     dept_ids = EXCLUDED.dept_ids,
-                    builtin = EXCLUDED.builtin,
                     sort = EXCLUDED.sort,
                     remark = EXCLUDED.remark,
                     updated_at = EXCLUDED.updated_at",
@@ -47,7 +46,6 @@ impl RoleTemplateStore for PgCatalog {
             .bind(json!(template.menu_ids))
             .bind(template.data_scope.as_str())
             .bind(json!(template.dept_ids))
-            .bind(template.builtin)
             .bind(template.sort)
             .bind(&template.remark)
             .bind(template.created_at as i64)

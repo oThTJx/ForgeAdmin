@@ -63,10 +63,9 @@ pub(crate) async fn menus_tree(
                 .filter(held)
                 .flat_map(|role| role.menu_ids.iter().cloned())
                 .collect();
-            // A builtin role means "every node" — but only inside its tenant and
-            // only for the accounts holding it.
-            let wildcard = crate::tenant::is_super_admin_actor(&user)
-                || roles.iter().filter(held).any(|role| role.builtin);
+            // `*` is the `is_super_admin` flag only: a tenant role widens
+            // navigation no further than the nodes it lists.
+            let wildcard = crate::tenant::is_super_admin_actor(&user);
             (granted, wildcard)
         }
         None => (BTreeSet::new(), crate::tenant::is_super_admin_actor(&user)),

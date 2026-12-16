@@ -261,12 +261,12 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     owner_id, admin_edited";
 
 const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, product_id, system, name,
-    menu_ids, remark, status, sort, data_scope, dept_ids, builtin, created_at, updated_at";
+    menu_ids, remark, status, sort, data_scope, dept_ids, created_at, updated_at";
 
 const MEMBERSHIP_COLUMNS: &str =
     "user_id, scope, tenant_id, role_ids, dept_id, permissions, status, created_at_unix_ms";
 
-const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, builtin, sort,
+const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, sort,
     remark, created_at, updated_at";
 
 fn catalog_db(err: sqlx::Error) -> String {
@@ -296,7 +296,6 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
         status: RoleStatus::parse_or_disabled(&status_raw),
         sort: row.try_get("sort").map_err(map)?,
-        builtin: row.try_get("builtin").map_err(map)?,
         created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
         updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
     })
@@ -313,7 +312,6 @@ fn role_template_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleTemp
         menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
         data_scope: DataScope::parse_or_self(&scope_raw),
         dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
-        builtin: row.try_get("builtin").map_err(map)?,
         sort: row.try_get("sort").map_err(map)?,
         remark: row.try_get("remark").map_err(map)?,
         created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,

@@ -169,8 +169,6 @@ export type AdminRoleRow = {
   product_id?: string | null;
   /** Derived from a product definition: the console never edits or deletes it. */
   system?: boolean;
-  /** Legacy wildcard marker; removed with the builtin handover (T22). */
-  builtin?: boolean;
   created_at?: number;
   updated_at?: number;
 };

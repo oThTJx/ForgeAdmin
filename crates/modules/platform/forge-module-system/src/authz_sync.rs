@@ -15,7 +15,7 @@
 //! that combination is the atomic unit session validation depends on.
 
 use crate::catalog::{CatalogStore, MembershipStatus, UserTenantMembership};
-use crate::role_model::{effective_scope, DataScope, RoleStatus, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
+use crate::role_model::{effective_scope, DataScope, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
 use forge_auth::{UserDirectory, UserStatus};
 use forge_kernel::core::SessionInvalidation;
 use std::collections::{BTreeMap, BTreeSet};
@@ -442,48 +442,18 @@ pub async fn resync_all_users(
     Ok(changed)
 }
 
-/// Ids of every builtin role, deployment-wide (tenant copies included).
-pub async fn builtin_role_ids(catalog: &dyn CatalogStore) -> Result<BTreeSet<String>, String> {
-    Ok(catalog
-        .list_all_roles()
-        .await?
-        .into_iter()
-        .filter(|r| r.builtin)
-        .map(|r| r.id)
-        .collect())
-}
-
-/// Ids of active users that are super administrators: the platform flag, or a
-/// membership holding an **active builtin tenant role** (that tenant's admin).
+/// Ids of active super administrators: the `is_super_admin` flag is the only
+/// source (no role row grants platform authority).
 ///
 /// The answer is deployment-wide by ruling R12: removing a tenant's last super
 /// is only refused when it is also the deployment's last one.
-pub async fn super_admin_ids(
-    catalog: &dyn CatalogStore,
-    users: &dyn UserDirectory,
-) -> Result<Vec<String>, String> {
-    let builtin: BTreeSet<String> = catalog
-        .list_all_roles()
-        .await?
-        .into_iter()
-        .filter(|r| r.builtin && r.status == RoleStatus::Active)
-        .map(|r| r.id)
-        .collect();
-    let mut holders: BTreeSet<String> = BTreeSet::new();
-    for membership in catalog.list_all_memberships().await? {
-        if membership.status != MembershipStatus::Active {
-            continue;
-        }
-        if membership.role_ids.iter().any(|id| builtin.contains(id)) {
-            holders.insert(membership.user_id);
-        }
-    }
+pub async fn super_admin_ids(users: &dyn UserDirectory) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for account in users.list().await.map_err(|e| e.to_string())? {
         if account.deleted || account.status != UserStatus::Active {
             continue;
         }
-        if account.is_super_admin || holders.contains(&account.id) {
+        if account.is_super_admin {
             out.push(account.id);
         }
     }
@@ -495,11 +465,10 @@ mod tests {
     use super::*;
     use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
 
-    fn role(id: &str, tenant: &str, builtin: bool) -> RoleRecord {
+    fn role(id: &str, tenant: &str) -> RoleRecord {
         RoleRecord {
             id: id.into(),
             tenant_id: Some(tenant.into()),
-            builtin,
             ..RoleRecord::default()
         }
     }
@@ -510,7 +479,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 data_scope: DataScope::Dept,
-                ..role("r1", "t1", false)
+                ..role("r1", "t1")
             })
             .await
             .unwrap();
@@ -528,8 +497,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 data_scope: DataScope::All,
-                builtin: true,
-                ..role("r1", "t1", true)
+                ..role("r1", "t1")
             })
             .await
             .unwrap();
@@ -539,10 +507,12 @@ mod tests {
             .unwrap();
         assert!(codes.is_empty());
         assert_eq!(scope.data_scope, DataScope::SelfOnly);
-        // In its own tenant the builtin role is the tenant wildcard.
-        let (codes, _) = resolve_user_authz(&catalog, "t1", &["r1".into()])
+        // In its own tenant the role contributes its own scope, never the
+        // wildcard: platform authority is the `is_super_admin` flag only.
+        let (codes, scope) = resolve_user_authz(&catalog, "t1", &["r1".into()])
             .await
             .unwrap();
-        assert_eq!(codes, vec!["*".to_string()]);
+        assert!(codes.is_empty());
+        assert_eq!(scope.data_scope, DataScope::All);
     }
 }

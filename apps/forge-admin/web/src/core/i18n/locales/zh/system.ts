@@ -73,7 +73,6 @@ const system = {
     scopeDepts: "自定义部门",
     scopeDeptsHint: "仅“自定义部门”范围生效，精确匹配，不含下级",
     grants: "授权节点",
-    builtin: "内置超管",
     permissionHint: "搜索菜单、按钮或权限码，勾选即授权",
     permissionSelected: "已选 {{count}} 项权限",
     permissionSelectVisible: "全选当前结果",

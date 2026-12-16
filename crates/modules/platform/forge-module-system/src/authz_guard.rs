@@ -7,6 +7,10 @@ use std::collections::BTreeSet;
 
 /// Bootstrap administrator account id (seeded by the host). Never deletable,
 /// and its privileged fields (status / roles / dept / username) are frozen.
+///
+/// This is an **account-level** protection of the seeded root account, not a
+/// role flag: the `builtin` role column is gone and tenant administrators are
+/// ordinary members holding a product system role.
 pub const BUILTIN_USER_ID: &str = "admin";
 
 /// Whether `id` is the bootstrap administrator account.
@@ -22,7 +26,7 @@ pub fn is_builtin_user(id: &str) -> bool {
 /// tenant may lose its only super while another tenant still has one.
 ///
 /// `remains_super` short-circuits the check when the caller already knows the
-/// account keeps an active builtin role. A target that is not currently a super
+/// account keeps platform authority. A target that is not currently a super
 /// administrator (absent from `supers`) never trips the guard — otherwise an
 /// ordinary update would be rejected on a deployment whose super-admin set is
 /// already empty.

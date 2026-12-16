@@ -359,7 +359,6 @@ mod product_system_roles {
         assert_eq!(role.tenant_id, None, "deployment role never carries a tenant");
         assert_eq!(role.product_id.as_deref(), Some("commerce.suite"));
         assert!(role.system);
-        assert!(!role.builtin, "system role is not the tenant wildcard");
         assert_eq!(role.status, RoleStatus::Active);
         assert_eq!(role.data_scope, DataScope::SelfOnly);
         assert_eq!(role.sort, 0);
@@ -382,7 +381,6 @@ mod product_system_roles {
         assert_eq!(tenant.scope, RoleScope::Tenant);
         assert_eq!(tenant.tenant_id.as_deref(), Some("t1"));
         assert!(tenant.system);
-        assert!(!tenant.builtin);
         assert_eq!((tenant.created_at, tenant.updated_at), (7, 7));
     }
 
@@ -524,7 +522,6 @@ mod product_system_roles {
             .unwrap()
             .expect("deployment system role");
         assert!(deployment.system);
-        assert!(!deployment.builtin, "a system role is not the wildcard");
         assert_eq!(deployment.product_id.as_deref(), Some(product.id.as_str()));
         assert_eq!(
             deployment.menu_ids,
@@ -1121,7 +1118,7 @@ mod product_system_roles {
                 .await
                 .unwrap()
                 .is_none(),
-            "the builtin blueprint is never materialized into a tenant"
+            "no blueprint is materialized into a tenant"
         );
         assert!(
             catalog.list_roles("t1".into()).await.unwrap().is_empty(),
@@ -1156,7 +1153,6 @@ mod product_system_roles {
             .unwrap()
             .expect("tenant system role");
         assert!(role.system);
-        assert!(!role.builtin);
         assert_eq!(role.tenant_id.as_deref(), Some("t1"));
         assert_eq!(role.product_id.as_deref(), Some(product.id.as_str()));
         assert_eq!(
@@ -1527,18 +1523,15 @@ mod role_product_ids_resolution {
         );
     }
 
-    /// A role without `product_id` — the tenant `builtin` wildcard included —
-    /// never widens the entry set: a wildcard is not a product license.
+    /// A role without `product_id` never widens the entry set: a product
+    /// license is the role's product, not a wildcard.
     #[tokio::test]
     async fn roles_without_product_contribute_nothing() {
         let catalog = MemoryCatalog::new();
         save_roles(
             &catalog,
             vec![
-                RoleRecord {
-                    builtin: true,
-                    ..tenant_role("builtin", "t1", None)
-                },
+                tenant_role("no-product", "t1", None),
                 tenant_role("t1-legacy", "t1", None),
             ],
         )
@@ -1547,7 +1540,7 @@ mod role_product_ids_resolution {
             .save_membership(active_membership(
                 "u1",
                 "t1",
-                vec!["builtin".into(), "t1-legacy".into()],
+                vec!["no-product".into(), "t1-legacy".into()],
                 None,
             ))
             .await

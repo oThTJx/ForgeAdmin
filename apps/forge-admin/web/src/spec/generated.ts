@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 7476fea04441d090f26751dccda8fe551d0023c27857c4f4f3f2a17829d7a2db
+ * SHA-256: 00d71ccc09ee1c88cf4cdf106b4fac20a5768f908093265b38f86f59518b6d98
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "1882e8331d0a38eb" as const;
-export const ADMIN_SCHEMA_SHA256 = "7476fea04441d090f26751dccda8fe551d0023c27857c4f4f3f2a17829d7a2db" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "4cba36495de55faf" as const;
+export const ADMIN_SCHEMA_SHA256 = "00d71ccc09ee1c88cf4cdf106b4fac20a5768f908093265b38f86f59518b6d98" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -513,7 +513,6 @@ export type SystemMonitorInput = {
 };
 
 export type SystemRolesRow = {
-    builtin?: boolean;
     data_scope?: string;
     dept_ids?: unknown;
     id: string;
@@ -841,7 +840,7 @@ export type ResourceTypeMap = {
     id: "system.roles";
     row: SystemRolesRow;
     input: SystemRolesInput;
-    fields: "builtin" | "data_scope" | "dept_ids" | "id" | "menu_ids" | "name" | "product_id" | "remark" | "sort" | "status" | "system";
+    fields: "data_scope" | "dept_ids" | "id" | "menu_ids" | "name" | "product_id" | "remark" | "sort" | "status" | "system";
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
@@ -915,7 +914,7 @@ export const RESOURCES = {
   "system.login_logs": {"id":"system.login_logs","accessPermission":"system.login_log.access","ownerId":"forge.module.system","fields":["at_unix","entry","id","message","success","user_id","username"],"actions":[],"componentKeys":[]} as const,
   "system.menus": {"id":"system.menus","accessPermission":"system.menu.access","ownerId":"forge.module.system","fields":["active_path","always_show","badge_dot","badge_text","component_key","description","enabled","fixed_tab","hide_tab","icon","id","iframe","keep_alive","link_url","menu_type","owner_id","parent_id","path","permission","query_params","redirect","sort","title","title_i18n","visible"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.monitor": {"id":"system.monitor","accessPermission":"system.monitor.access","ownerId":"forge.module.system","fields":["collected_at_unix","id","metrics"],"actions":[],"componentKeys":[]} as const,
-  "system.roles": {"id":"system.roles","accessPermission":"system.role.access","ownerId":"forge.module.system","fields":["builtin","data_scope","dept_ids","id","menu_ids","name","product_id","remark","sort","status","system"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "system.roles": {"id":"system.roles","accessPermission":"system.role.access","ownerId":"forge.module.system","fields":["data_scope","dept_ids","id","menu_ids","name","product_id","remark","sort","status","system"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.sessions": {"id":"system.sessions","accessPermission":"system.session.access","ownerId":"forge.module.system","fields":["created_at_unix","entry_id","expires_at_unix","id","perm_version","user_id"],"actions":["delete"],"componentKeys":[]} as const,
   "system.tenants": {"id":"system.tenants","accessPermission":"system.tenant.access","ownerId":"forge.module.system","fields":["created_at","dept_count","description","id","name","status","updated_at","user_count"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.users": {"id":"system.users","accessPermission":"system.user.access","ownerId":"forge.module.system","fields":["allowed_entries","attrs","dept_id","id","locale","perm_version","permissions","role_ids","status","tenant","username"],"actions":["create","delete","update"],"componentKeys":[]} as const,

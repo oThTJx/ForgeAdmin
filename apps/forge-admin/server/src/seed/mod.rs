@@ -2,10 +2,10 @@
 //! administrator.
 //!
 //! Every row is created only when missing, and an existing row is merely
-//! **repaired**: the RBAC v2 marks the runtime depends on (`builtin`,
-//! `data_scope`, tenant / department attrs) are filled in when absent, never
-//! overwritten. An operator edit therefore survives every restart, and a second
-//! run writes nothing.
+//! **repaired**: the RBAC v2 marks the runtime depends on (`data_scope`, tenant
+//! / department attrs) are filled in when absent, never overwritten. An
+//! operator edit therefore survives every restart, and a second run writes
+//! nothing.
 mod admin;
 mod menus;
 mod products;
@@ -31,12 +31,9 @@ use forge_module_system::{
 
 /// Seeded ids: the runtime, host tests and the docs reference these literally.
 ///
-/// `ADMIN_ROLE_ID` addresses the **default tenant's** copy of the `tpl-admin`
-/// blueprint (`{tenant}-{template}`), not a deployment-global role row: ADR-031
-/// makes every role tenant-owned. Provisioning clones no blueprint at all — a
-/// tenant administrator is a product-derived system role — so the repair below
-/// only normalizes a row already present and creates nothing.
-const ADMIN_ROLE_ID: &str = "default-tpl-admin";
+/// No seeded role row exists: ADR-031 makes every role tenant-owned, and a
+/// tenant administrator is a product-derived system role. Platform authority is
+/// the `is_super_admin` flag of the seeded account.
 const ROOT_DEPT_ID: &str = "root";
 const DEFAULT_TENANT: &str = "default";
 const ADMIN_USER_ID: &str = "admin";
@@ -95,43 +92,9 @@ pub async fn seed_admin(
     // Platform blueprints only: a tenant create issues no role rows (roles come
     // from the product system-role sync and from in-product business roles).
     ensure_role_templates(catalog).await?;
-    ensure_admin_role(catalog).await?;
     ensure_root_dept(catalog).await?;
     ensure_admin_user(users, catalog, hasher, seed_password).await?;
     ensure_welcome_message(inbox).await?;
-    Ok(())
-}
-
-/// Structural marks of a default-tenant administrator role that a database from
-/// an earlier model still carries: `builtin` (a builtin role materializes `*`
-/// **inside its tenant**), scope `all`, seeded timestamps. Provisioning creates
-/// no such row any more (the administrator is a product-derived system role), so
-/// this repairs an existing one and writes nothing when it is absent.
-async fn ensure_admin_role(catalog: &dyn CatalogStore) -> Result<(), String> {
-    let now = now_unix();
-    let existing = catalog
-        .get_role(DEFAULT_TENANT.to_string(), ADMIN_ROLE_ID.to_string())
-        .await?;
-    if let Some(mut role) = existing {
-        // Repairs only: name / menu grants / remark stay the operator's.
-        let mut changed = false;
-        if !role.builtin {
-            role.builtin = true;
-            changed = true;
-        }
-        if role.data_scope != DataScope::All {
-            role.data_scope = DataScope::All;
-            changed = true;
-        }
-        if role.created_at == 0 {
-            role.created_at = now;
-            changed = true;
-        }
-        if changed {
-            role.updated_at = now;
-            catalog.save_role(role).await?;
-        }
-    }
     Ok(())
 }
 
@@ -398,7 +361,7 @@ mod tests {
     use forge_auth::{default_hasher, MemoryUserDirectory, PlaintextPasswordHasher};
     use forge_data::{Executor, MemoryDatabase};
     use forge_kernel::core::NoopSessionInvalidation;
-    use forge_module_system::tenant_provision::TEMPLATE_ADMIN_ID;
+    use forge_module_system::tenant_provision::TEMPLATE_OPERATOR_ID;
     use forge_module_system::{
         DeptStore, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord, RoleStore,
         RoleTemplateStore, SCOPE_DEPTS_ATTR,
@@ -452,22 +415,16 @@ mod tests {
         let users = MemoryUserDirectory::new();
         seed(&catalog, &users).await;
 
-        // Platform blueprints exist once.
+        // The operator blueprint is seeded once; no administrator blueprint
+        // exists (platform authority is the flag, tenant admins are system roles).
         let templates = catalog.list_role_templates().await.unwrap();
-        assert_eq!(templates.len(), 2);
-        assert!(templates
-            .iter()
-            .any(|t| t.id == TEMPLATE_ADMIN_ID && t.builtin));
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].id, TEMPLATE_OPERATOR_ID);
 
         // A tenant created by the seed carries no role row at all: roles come
         // from the product system-role sync and from in-product business roles.
         let roles = catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap();
         assert!(roles.is_empty(), "the seed clones no blueprint: {roles:?}");
-        assert!(catalog
-            .get_role(DEFAULT_TENANT.into(), ADMIN_ROLE_ID.into())
-            .await
-            .unwrap()
-            .is_none());
 
         let root = catalog
             .get_dept(ROOT_DEPT_ID.into())
@@ -493,7 +450,7 @@ mod tests {
         seed(&catalog, &users).await;
         assert_eq!(
             catalog.list_role_templates().await.unwrap().len(),
-            2,
+            1,
             "blueprints are seeded once"
         );
         assert!(catalog
@@ -507,13 +464,16 @@ mod tests {
     async fn rerun_repairs_seeded_rows_without_clobbering_operator_edits() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
+        // An operator-authored role row: the seed never issues, repairs or
+        // rewrites a role any more.
         catalog
             .save_role(RoleRecord {
-                id: ADMIN_ROLE_ID.into(),
+                id: "ops".into(),
                 tenant_id: Some(DEFAULT_TENANT.into()),
-                name: "Administrator".into(),
+                name: "Ops".into(),
                 menu_ids: vec!["orders".into()],
                 remark: Some("operator note".into()),
+                data_scope: DataScope::Dept,
                 ..RoleRecord::default()
             })
             .await
@@ -552,16 +512,13 @@ mod tests {
 
         seed(&catalog, &users).await;
 
-        let role = catalog
-            .get_role(DEFAULT_TENANT.into(), ADMIN_ROLE_ID.into())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(role.builtin, "existing admin clone must be repaired");
-        assert_eq!(role.data_scope, DataScope::All);
-        // Operator-owned fields survive.
-        assert_eq!(role.menu_ids, vec!["orders".to_string()]);
-        assert_eq!(role.remark.as_deref(), Some("operator note"));
+        let roles = catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap();
+        assert_eq!(roles.len(), 1, "the seed issues no role row: {roles:?}");
+        assert_eq!(roles[0].id, "ops");
+        assert_eq!(roles[0].data_scope, DataScope::Dept);
+        // Every operator-owned field survives.
+        assert_eq!(roles[0].menu_ids, vec!["orders".to_string()]);
+        assert_eq!(roles[0].remark.as_deref(), Some("operator note"));
 
         let root = catalog
             .get_dept(ROOT_DEPT_ID.into())
@@ -606,11 +563,6 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
-        assert!(catalog
-            .get_role(TENANT_B.into(), ADMIN_ROLE_ID.into())
-            .await
-            .unwrap()
-            .is_none());
 
         let user = users
             .find_by_id(TENANT_B_USER_ID)

@@ -65,7 +65,7 @@ fn validate_role_shape(role: &RoleRecord) -> Result<(), String> {
 /// Scope writes must name real departments and may not exceed the actor.
 
 /// POST creates only: the client may not choose the id (that would let it
-/// overwrite an existing role) and `builtin` / timestamps are server-owned.
+/// overwrite an existing role) and `system` / timestamps are server-owned.
 
 //    menus
 
@@ -74,7 +74,7 @@ fn validate_role_shape(role: &RoleRecord) -> Result<(), String> {
 /// A menu node's `permission` is a *grant*: holder resync materializes it onto
 /// every account holding a role that carries the node, outside
 /// `validate_role_grants`. So a node may only publish a code from the catalog;
-/// `*` is reserved for builtin roles and never spelled on a node.
+/// `*` is the `is_super_admin` flag only and is never spelled on a node.
 fn validate_menu_permission(menu: &MenuRecord, published: &[String]) -> Result<(), WebError> {
     let Some(code) = menu.permission.as_deref() else {
         return Ok(());
@@ -354,7 +354,6 @@ mod role_route_tests {
         let roles = catalog.list_platform_roles().await.unwrap();
         assert_eq!(roles.len(), 1);
         assert!(roles[0].tenant_id.is_none());
-        assert!(!roles[0].builtin);
         // The deployment payload names the product; it is stored as sent.
         assert_eq!(roles[0].product_id.as_deref(), Some(SESSION_PRODUCT));
     }
@@ -590,38 +589,6 @@ mod role_route_tests {
         let body = out.0;
         assert!(body["data"]["id"].as_str().unwrap().len() > 10);
         assert_eq!(body["data"]["menu_ids"], json!(["orders.create"]));
-    }
-
-    /// POST `{"builtin": true}` must not persist a builtin role (builtin resolves
-    /// to `["*"]`, so accepting it would be privilege escalation).
-    #[tokio::test]
-    async fn post_with_builtin_true_persists_non_builtin_role() {
-        let (catalog, products) = role_write_fixture().await;
-        let out = save_role(
-            admin(),
-            State(catalog.clone()),
-            State(published()),
-            State(products),
-            State(scope()),
-            State(audit()),
-            Json(RoleRecord {
-                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                name: "auditor".into(),
-                builtin: true,
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap();
-        let id = out.0["data"]["id"].as_str().unwrap().to_string();
-        let stored = catalog
-            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
-            .await
-            .unwrap()
-            .expect("stored");
-        assert!(!stored.builtin);
-        assert!(stored.created_at > 0);
-        assert_eq!(stored.created_at, stored.updated_at);
     }
 
     /// `system` marks a role **derived** from a product (the clamp rewrites it,
@@ -1479,55 +1446,10 @@ mod role_route_tests {
         assert!(err.contains("missing permission"), "{err}");
     }
 
+    /// `created_at` is server-owned on update too: the body may try to grant it
+    /// but the stored value wins.
     #[tokio::test]
-    async fn put_rejects_builtin_role() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog
-            .save_role(RoleRecord {
-                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                id: "role-admin".into(),
-                name: "Administrator".into(),
-                builtin: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let err = errors(
-            save_role_put(
-                admin(),
-                Path("role-admin".into()),
-                State(catalog.clone()),
-                State(users()),
-                State(inv()),
-                State(published()),
-                State(products()),
-                State(scope()),
-                State(audit()),
-                Json(RoleRecord {
-                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                    name: "hijacked".into(),
-                    ..Default::default()
-                }),
-            )
-            .await,
-        )
-        .await;
-        assert!(err.contains("builtin_role_immutable"), "{err}");
-        let stored = catalog
-            .get_role(
-                forge_kernel::core::SINGLE_TENANT_ID.into(),
-                "role-admin".into(),
-            )
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(stored.name, "Administrator");
-    }
-
-    /// `builtin` and `created_at` are server-owned on update too; the body may
-    /// try to grant them but the stored semantics win.
-    #[tokio::test]
-    async fn put_forces_non_builtin_and_preserves_created_at() {
+    async fn put_preserves_created_at() {
         let (catalog, products) = role_write_fixture().await;
         catalog
             .save_role(RoleRecord {
@@ -1555,7 +1477,6 @@ mod role_route_tests {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "other".into(),
                 name: "ops-renamed".into(),
-                builtin: true,
                 created_at: 999,
                 updated_at: 999,
                 menu_ids: vec![],
@@ -1570,7 +1491,6 @@ mod role_route_tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(!stored.builtin);
         assert_eq!(stored.created_at, 111);
         assert_eq!(stored.name, "ops-renamed");
         assert!(stored.updated_at > 111);
@@ -1579,43 +1499,6 @@ mod role_route_tests {
             .await
             .unwrap()
             .is_none());
-    }
-
-    #[tokio::test]
-    async fn delete_rejects_builtin_role() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        catalog
-            .save_role(RoleRecord {
-                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                id: "role-admin".into(),
-                name: "Administrator".into(),
-                builtin: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let err = errors(
-            delete_role(
-                admin(),
-                Path("role-admin".into()),
-                State(catalog.clone()),
-                State(users()),
-                State(inv()),
-                State(scope()),
-                State(audit()),
-            )
-            .await,
-        )
-        .await;
-        assert!(err.contains("builtin_role_immutable"), "{err}");
-        assert!(catalog
-            .get_role(
-                forge_kernel::core::SINGLE_TENANT_ID.into(),
-                "role-admin".into()
-            )
-            .await
-            .unwrap()
-            .is_some());
     }
 
     /// Deleting a role strips it from holders, re-materializes their
@@ -1913,10 +1796,11 @@ mod role_route_tests {
         assert_eq!(out.0["data"].as_array().unwrap().len(), 0);
     }
 
-    /// Wildcard navigation comes from a **held** active builtin role — the mere
-    /// existence of one elsewhere must not widen another user's tree.
+    /// Wildcard navigation is the `is_super_admin` flag only: an ordinary
+    /// account holding a role sees exactly the nodes that role lists, and a
+    /// grant-less role widens nothing.
     #[tokio::test]
-    async fn menus_tree_wildcard_requires_a_held_builtin_role() {
+    async fn menus_tree_wildcard_requires_the_super_admin_flag() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
@@ -1924,7 +1808,6 @@ mod role_route_tests {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
-                builtin: true,
                 ..Default::default()
             })
             .await
@@ -1932,7 +1815,7 @@ mod role_route_tests {
 
         let apps = platform_app_catalog();
         let products = platform_product_registry(apps.as_ref());
-        let outsider = menus_tree(
+        let ungranted = menus_tree(
             platform_product_actor("u1", &[]),
             State(catalog.clone()),
             State(scope()),
@@ -1942,8 +1825,9 @@ mod role_route_tests {
         )
         .await
         .unwrap();
-        assert_eq!(outsider.0["data"].as_array().unwrap().len(), 0);
+        assert_eq!(ungranted.0["data"].as_array().unwrap().len(), 0);
 
+        // A held grant-less role is still no wildcard.
         catalog
             .save_membership(crate::catalog::active_membership(
                 "u1",
@@ -1955,6 +1839,21 @@ mod role_route_tests {
             .unwrap();
         let holder = menus_tree(
             platform_product_actor("u1", &[]),
+            State(catalog.clone()),
+            State(scope()),
+            State(apps.clone()),
+            State(empty_shell_resolver()),
+            State(products.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(holder.0["data"].as_array().unwrap().len(), 0);
+
+        // The flag widens the tree without any role.
+        let mut flagged = platform_product_actor("u1", &[]);
+        flagged.user.is_super_admin = true;
+        let root = menus_tree(
+            flagged,
             State(catalog),
             State(scope()),
             State(apps),
@@ -1963,7 +1862,7 @@ mod role_route_tests {
         )
         .await
         .unwrap();
-        let rows = holder.0["data"].as_array().unwrap();
+        let rows = root.0["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["id"], "dashboard");
     }
@@ -2015,25 +1914,6 @@ mod role_route_tests {
                 owner_id: Some("forge.module.mall".into()),
                 ..Default::default()
             })
-            .await
-            .unwrap();
-        catalog
-            .save_role(RoleRecord {
-                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                id: "role-admin".into(),
-                name: "Administrator".into(),
-                builtin: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        catalog
-            .save_membership(crate::catalog::active_membership(
-                "admin",
-                forge_kernel::core::SINGLE_TENANT_ID,
-                vec!["role-admin".into()],
-                None,
-            ))
             .await
             .unwrap();
 
@@ -2121,26 +2001,6 @@ mod role_route_tests {
                 .await
                 .unwrap();
         }
-        catalog
-            .save_role(RoleRecord {
-                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                id: "role-admin".into(),
-                name: "Administrator".into(),
-                builtin: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        catalog
-            .save_membership(crate::catalog::active_membership(
-                "u1",
-                forge_kernel::core::SINGLE_TENANT_ID,
-                vec!["role-admin".into()],
-                None,
-            ))
-            .await
-            .unwrap();
-
         let descriptors = vec![
             forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
                 .module_kind(forge_kernel::module::ModuleKind::Platform),
@@ -2233,6 +2093,9 @@ mod role_route_tests {
             .expect("products"),
         ));
         let mut mall_actor = actor("u1", &["*"], None);
+        // The shell projection is the subject here; navigation authority is the
+        // super-admin flag (no role row carries the wildcard).
+        mall_actor.user.is_super_admin = true;
         mall_actor.product_id = Some("commerce.suite".into());
         let out = menus_tree(
             mall_actor,

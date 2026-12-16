@@ -134,8 +134,7 @@ fn validate_role_product(
 /// A stored row with `system` set is not user-authored: it is a derivation, and
 /// the write is rejected instead of being detached from its product (the next
 /// product save would overwrite the edit anyway). The whole row is read-only —
-/// edit and delete share the one `system_role_immutable` code, next to
-/// `builtin_role_immutable` for the wildcard rows.
+/// edit and delete share the one `system_role_immutable` code.
 ///
 /// `product_id` is server-owned too, but not here: the caller stamps the value
 /// [`validate_role_product`] resolved (session product, payload on a deployment
@@ -151,7 +150,7 @@ fn clamp_user_authored_role(
     Ok(())
 }
 
-/// Deployment-console role write (platform domain): no tenant, never builtin.
+/// Deployment-console role write (platform domain): no tenant, product-bound.
 ///
 /// `product_id` is `Some(product)` on the row: a create binds the payload's
 /// product (the deployment console names one), an edit keeps the stored
@@ -183,7 +182,6 @@ async fn save_platform_role(
     role.scope = crate::catalog::RoleScope::Deployment;
     role.tenant_id = None;
     role.source_template_id = None;
-    role.builtin = false;
     // A payload may claim `system`; the row's derivation is not something the
     // console gets to write.
     clamp_user_authored_role(&mut role, before.as_ref())?;
@@ -373,7 +371,6 @@ pub(crate) async fn save_role(
     role.scope = crate::catalog::RoleScope::Tenant;
     role.tenant_id = Some(tenant_id.clone());
     role.source_template_id = None;
-    role.builtin = false;
     // A console payload cannot mint a role the product clamp or the product
     // delete cascade treats as derived.
     clamp_user_authored_role(&mut role, None)?;
@@ -453,9 +450,6 @@ pub(crate) async fn save_role_put(
             .await
             .map_err(WebError::Internal)?
             .ok_or(WebError::NotFound)?;
-        if before.builtin {
-            return Err(WebError::Forbidden("builtin_role_immutable".into()));
-        }
         let resync = before.status != role.status
             || before.menu_ids != role.menu_ids
             || before.data_scope != role.data_scope;
@@ -489,15 +483,11 @@ pub(crate) async fn save_role_put(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if before.builtin {
-        return Err(WebError::Forbidden("builtin_role_immutable".into()));
-    }
     role.id = id;
     role.scope = crate::catalog::RoleScope::Tenant;
     role.tenant_id = Some(tenant_id.clone());
     // Provenance survives the edit; a role is never re-bound to a template.
     role.source_template_id = before.source_template_id.clone();
-    role.builtin = false;
     // `system` comes from the stored row, never from the payload.
     clamp_user_authored_role(&mut role, Some(&before))?;
     // `product_id` is the row's provenance: a role belongs to the product it was
@@ -588,9 +578,6 @@ pub(crate) async fn delete_role(
             .await
             .map_err(WebError::Internal)?
             .ok_or(WebError::NotFound)?;
-        if before.builtin {
-            return Err(WebError::Forbidden("builtin_role_immutable".into()));
-        }
         // A product-derived role is recomputed from its product definition, so a
         // delete would be undone by the next product save (and the tenant loses
         // the role in the meantime): the row is read-only.
@@ -627,9 +614,6 @@ pub(crate) async fn delete_role(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if before.builtin {
-        return Err(WebError::Forbidden("builtin_role_immutable".into()));
-    }
     // Same rule as the deployment branch: a derived system role is rewritten by
     // the product sync, so it is not deletable through the console.
     if before.system {
@@ -711,7 +695,6 @@ pub(crate) async fn save_role_template(
         return Err(WebError::BadRequest("client_id_forbidden".into()));
     }
     template.id = Uuid::new_v4().to_string();
-    template.builtin = false;
     template.created_at = forge_auth::unix_now();
     template.updated_at = template.created_at;
     validate_template_shape(&template).map_err(WebError::BadRequest)?;
@@ -756,11 +739,7 @@ pub(crate) async fn save_role_template_put(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if before.builtin {
-        return Err(WebError::Forbidden("builtin_template_immutable".into()));
-    }
     template.id = id;
-    template.builtin = false;
     template.created_at = before.created_at;
     template.updated_at = forge_auth::unix_now();
     validate_template_shape(&template).map_err(WebError::BadRequest)?;
@@ -805,9 +784,6 @@ pub(crate) async fn delete_role_template(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if before.builtin {
-        return Err(WebError::Forbidden("builtin_template_immutable".into()));
-    }
     catalog
         .delete_role_template(id.clone())
         .await

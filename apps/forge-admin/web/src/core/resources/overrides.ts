@@ -169,7 +169,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
         display: (row) => `${asArray(row.menu_ids).length}`,
         editor: { type: "permissionTree" },
       },
-      builtin: { labelKey: "roles.builtin", hideInForm: true, format: "boolean" },
       // Server-owned provenance and derivation flag: the dedicated page shows
       // them, a generic form never writes them.
       product_id: { labelKey: "roles.product", hideInForm: true },

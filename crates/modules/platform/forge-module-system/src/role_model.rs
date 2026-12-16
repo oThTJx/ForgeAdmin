@@ -103,9 +103,6 @@ pub fn permissions_from_roles(roles: &[RoleRecord], menus: &[MenuRecord]) -> Vec
         .iter()
         .filter(|r| r.status == RoleStatus::Active)
         .collect();
-    if active.iter().any(|r| r.builtin) {
-        return vec!["*".into()];
-    }
     let perm_of: HashMap<&str, &str> = menus
         .iter()
         .filter(|m| m.menu_type != "dir")
@@ -127,9 +124,6 @@ pub fn effective_scope(roles: &[RoleRecord]) -> (DataScope, Vec<String>) {
         .iter()
         .filter(|r| r.status == RoleStatus::Active)
         .collect();
-    if active.iter().any(|r| r.builtin) {
-        return (DataScope::All, Vec::new());
-    }
     let best = active
         .iter()
         .map(|r| r.data_scope)
@@ -252,14 +246,13 @@ mod tests {
         assert!(permissions_from_roles(&roles, &[dir, leaf]).is_empty());
     }
 
+    /// No role row is the wildcard: the platform root is the `is_super_admin`
+    /// flag only, so an empty-grant role contributes neither codes nor scope.
     #[test]
-    fn builtin_role_is_wildcard() {
-        let mut builtin = role("admin", RoleStatus::Active, DataScope::SelfOnly, &[], &[]);
-        builtin.builtin = true;
-        assert_eq!(
-            permissions_from_roles(&[builtin], &[]),
-            vec!["*".to_string()]
-        );
+    fn no_role_row_yields_the_wildcard() {
+        let admin = role("admin", RoleStatus::Active, DataScope::SelfOnly, &[], &[]);
+        assert!(permissions_from_roles(&[admin.clone()], &[]).is_empty());
+        assert_eq!(effective_scope(&[admin]).0, DataScope::SelfOnly);
         assert_eq!(
             effective_scope(&[role(
                 "x",

@@ -74,7 +74,6 @@ const system = {
     scopeDepts: "Custom departments",
     scopeDeptsHint: "Only used by the custom scope; exact match, no descendants",
     grants: "Granted nodes",
-    builtin: "Builtin super admin",
     permissionHint: "Search menus, buttons, or permission codes",
     permissionSelected: "{{count}} permission(s) selected",
     permissionSelectVisible: "Select visible",

@@ -16,17 +16,16 @@ use crate::catalog::{
 };
 use crate::role_model::DataScope;
 
-/// Seeded blueprint ids; stable because tenant role ids derive from them.
-pub const TEMPLATE_ADMIN_ID: &str = "tpl-admin";
+/// Seeded blueprint id; stable because the docs and tests reference it.
 pub const TEMPLATE_OPERATOR_ID: &str = "tpl-operator";
 
 /// Seed the default platform blueprints (idempotent, repair-only).
 ///
-/// - `tpl-admin` — `builtin` + deployment-wide data scope: the tenant
-///   administrator blueprint marker. It materializes no tenant role.
 /// - `tpl-operator` — every enabled non-button menu node, `self` data scope: a
 ///   reusable operator blueprint. No tenant receives a clone of it.
 ///
+/// No blueprint is a role or marks platform authority: the tenant administrator
+/// is a product-derived system role, and `*` is the `is_super_admin` flag only.
 /// Seeded rows are only repaired when a *structural* mark is missing (an
 /// operator edit of name / grants / remark always wins).
 pub async fn ensure_role_templates(catalog: &dyn CatalogStore) -> Result<(), String> {
@@ -42,32 +41,17 @@ pub async fn ensure_role_templates(catalog: &dyn CatalogStore) -> Result<(), Str
         ids.sort();
         ids
     };
-    let seeds = [
-        RoleTemplateRecord {
-            id: TEMPLATE_ADMIN_ID.into(),
-            name: "Administrator".into(),
-            menu_ids: Vec::new(),
-            data_scope: DataScope::All,
-            dept_ids: Vec::new(),
-            builtin: true,
-            sort: 0,
-            remark: Some("seed".into()),
-            created_at: now,
-            updated_at: now,
-        },
-        RoleTemplateRecord {
-            id: TEMPLATE_OPERATOR_ID.into(),
-            name: "Operator".into(),
-            menu_ids: operator_menus,
-            data_scope: DataScope::SelfOnly,
-            dept_ids: Vec::new(),
-            builtin: false,
-            sort: 1,
-            remark: Some("seed".into()),
-            created_at: now,
-            updated_at: now,
-        },
-    ];
+    let seeds = [RoleTemplateRecord {
+        id: TEMPLATE_OPERATOR_ID.into(),
+        name: "Operator".into(),
+        menu_ids: operator_menus,
+        data_scope: DataScope::SelfOnly,
+        dept_ids: Vec::new(),
+        sort: 1,
+        remark: Some("seed".into()),
+        created_at: now,
+        updated_at: now,
+    }];
     for seed in seeds {
         match catalog.get_role_template(seed.id.clone()).await? {
             None => catalog.save_role_template(seed).await?,
@@ -75,10 +59,6 @@ pub async fn ensure_role_templates(catalog: &dyn CatalogStore) -> Result<(), Str
                 // Repair structural marks only; timestamps of an untouched row
                 // are not rewritten.
                 let mut changed = false;
-                if existing.builtin != seed.builtin {
-                    existing.builtin = seed.builtin;
-                    changed = true;
-                }
                 if existing.created_at == 0 {
                     existing.created_at = seed.created_at;
                     changed = true;
@@ -181,9 +161,9 @@ mod tests {
             provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
                 .await
                 .unwrap();
-        // The blueprints are seeded, but no tenant role is cloned from them: the
+        // The blueprint is seeded, but no tenant role is cloned from it: the
         // administrator is the product-derived system role.
-        assert_eq!(catalog.list_role_templates().await.unwrap().len(), 2);
+        assert_eq!(catalog.list_role_templates().await.unwrap().len(), 1);
         assert!(
             catalog.list_roles("t1".into()).await.unwrap().is_empty(),
             "a tenant create clones no role template"

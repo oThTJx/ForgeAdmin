@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "1882e8331d0a38eb",
+  "checksum": "4cba36495de55faf",
   "resources": [
     {
       "id": "activities",
@@ -8415,33 +8415,6 @@
         "delete": null
       },
       "fields": [
-        {
-          "key": "builtin",
-          "kind": "bool",
-          "nullable": true,
-          "default": null,
-          "validation": {
-            "min_length": null,
-            "max_length": null,
-            "min": null,
-            "max": null,
-            "pattern": null,
-            "enum_values": []
-          },
-          "list": "read_only",
-          "form": "read_only",
-          "detail": "read_only",
-          "filterable": true,
-          "sortable": true,
-          "searchable": false,
-          "exportable": true,
-          "importable": true,
-          "read_permission": null,
-          "write_permission": null,
-          "filter_operators": [],
-          "editor": null,
-          "labels": null
-        },
         {
           "key": "data_scope",
           "kind": "text",

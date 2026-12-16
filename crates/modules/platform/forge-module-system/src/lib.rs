@@ -783,7 +783,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("data_scope"))
     .field(AdminFieldSpec::json("dept_ids"))
-    .field(AdminFieldSpec::bool("builtin").read_only())
     .field(AdminFieldSpec::text("product_id").read_only())
     .field(AdminFieldSpec::bool("system").read_only());
     let mut roles = roles;

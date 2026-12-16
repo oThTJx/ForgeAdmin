@@ -404,8 +404,8 @@ async fn reconcile_tenant_admins(
 /// ceiling nobody authorized any more. The system role would be re-derived from
 /// nothing, the business role would linger as a licence the tenant does not own,
 /// so both rows go — the same rule product delete applies to its system roles.
-/// A role without `product_id` (the tenant `builtin` wildcard, hand-written
-/// business roles) belongs to no product and is never touched.
+/// A role without `product_id` (hand-written business roles) belongs to no
+/// product and is never touched.
 ///
 /// In this order:
 /// 1. memberships holding an unowned role are collected from the snapshot read
@@ -684,11 +684,12 @@ pub(super) async fn create_tenant(
     let now = now_unix();
     tenant.created_at = now;
     tenant.updated_at = now;
-    // No tenant without its blueprint-derived default roles: the non-builtin
-    // blueprints are cloned from the platform templates in the same transaction.
-    // The bootstrap user receives the tenant membership there, role-less: the
-    // system-role sync below only derives role rows, and attaching one to a
-    // membership is tenant-access wiring (`AdminGrantContext::apply`).
+    // No tenant without its structural rows: provisioning writes the tenant, its
+    // product assignments, the root department and the first membership in the
+    // same transaction, and issues no role row. The bootstrap user receives the
+    // tenant membership role-less: the system-role sync below only derives role
+    // rows, and attaching one to a membership is tenant-access wiring
+    // (`AdminGrantContext::apply`).
     let provisioned = provision_new_tenant(
         catalog.as_ref(),
         tenant,

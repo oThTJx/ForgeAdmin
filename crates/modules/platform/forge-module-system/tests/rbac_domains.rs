@@ -1,8 +1,8 @@
 //! Identity domains on the RBAC store (design 2026-12-16 §6 / §9).
 //!
 //! One RBAC implementation, the domain is a parameter (`scope = deployment |
-//! tenant`). A deployment row has no tenant, is invisible to every tenant-scoped
-//! read, and may never be `builtin` (the only root is `is_super_admin`).
+//! tenant`). A deployment row has no tenant and is invisible to every
+//! tenant-scoped read; platform authority is the `is_super_admin` flag only.
 
 use forge_auth::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
 use forge_kernel::core::{AttrMap, NoopSessionInvalidation};
@@ -59,16 +59,6 @@ async fn deployment_role_survives_tenant_scoped_listing() {
     assert_eq!(platform[0].id, "platform.ops");
     assert_eq!(platform[0].scope, RoleScope::Deployment);
     assert_eq!(platform[0].tenant_id, None);
-}
-
-#[tokio::test]
-async fn deployment_builtin_role_is_rejected() {
-    let catalog = MemoryCatalog::new();
-    let mut role = deployment_role("platform.root", "平台根");
-    role.builtin = true;
-    assert!(catalog.save_role(role).await.is_err());
-    // Nothing was written: a second root can never exist.
-    assert!(catalog.list_all_roles().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -174,7 +164,6 @@ async fn tenant_roles_are_unchanged() {
             tenant_id: Some("t1".into()),
             id: "t1-admin".into(),
             name: "Administrator".into(),
-            builtin: true,
             ..RoleRecord::default()
         })
         .await
@@ -193,15 +182,12 @@ async fn tenant_roles_are_unchanged() {
     // Another tenant sees nothing, and the platform listing stays empty.
     assert!(catalog.list_roles("t2".into()).await.unwrap().is_empty());
     assert!(catalog.list_platform_roles().await.unwrap().is_empty());
-    // A tenant builtin role is still the tenant wildcard.
-    assert!(
-        catalog
-            .get_role("t1".into(), "t1-admin".into())
-            .await
-            .unwrap()
-            .unwrap()
-            .builtin
-    );
+    // A tenant role never resolves the platform wildcard, grant-less or not.
+    assert!(catalog
+        .permissions_for_roles("t1".into(), vec!["t1-admin".into()])
+        .await
+        .unwrap()
+        .is_empty());
     // Deleting through another tenant is a no-op.
     catalog
         .delete_role("t2".into(), "t1-ops".into())
