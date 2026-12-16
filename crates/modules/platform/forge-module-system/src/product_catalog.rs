@@ -154,6 +154,34 @@ impl Product {
         }
     }
 
+    /// Explicit menu ids plus their ancestor directories. The product ceiling is
+    /// configured with leaves; navigation needs the parent dirs or the tree
+    /// builder drops the leaves (structural ancestors must be present).
+    pub fn expanded_menu_ids(
+        &self,
+        by_id: &std::collections::HashMap<String, crate::catalog::MenuRecord>,
+    ) -> BTreeSet<String> {
+        let mut out: BTreeSet<String> = self
+            .menu_scope
+            .iter()
+            .flat_map(|scope| scope.menu_ids.iter().cloned())
+            .collect();
+        for start in out.clone() {
+            let mut seen = BTreeSet::new();
+            let mut cursor = by_id.get(&start).and_then(|menu| menu.parent_id.clone());
+            while let Some(parent) = cursor {
+                if !seen.insert(parent.clone()) {
+                    break;
+                }
+                out.insert(parent.clone());
+                cursor = by_id
+                    .get(&parent)
+                    .and_then(|menu| menu.parent_id.clone());
+            }
+        }
+        out
+    }
+
     pub fn validate(&self, apps: &AppCatalog) -> Result<(), String> {
         if self.id.trim().is_empty() {
             return Err("product: empty id".into());

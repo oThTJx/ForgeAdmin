@@ -110,16 +110,10 @@ pub(crate) async fn menus_tree(
             .collect();
         let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
         if product.menu_mode == ProductMenuMode::Explicit {
-            primary.retain(|menu| {
-                resolve_menu_app_key(
-                    &menu.id,
-                    menu.owner_id.as_deref(),
-                    menu.parent_id.as_deref(),
-                    &by_id,
-                    app_catalog.as_ref(),
-                )
-                .is_some_and(|key| product.allows_menu(&key, &menu.id))
-            });
+            // Leaves are configured in the product; navigation also needs their
+            // ancestor directories or the tree builder drops them.
+            let allowed = product.expanded_menu_ids(&by_id);
+            primary.retain(|menu| allowed.contains(&menu.id));
         }
         let mut features_union: BTreeSet<String> = BTreeSet::new();
         let mut views = Vec::new();

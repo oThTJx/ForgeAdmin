@@ -89,3 +89,59 @@ fn explicit_menu_ceiling_bounds_the_product() {
     assert!(!product.allows_menu("forge.app.platform", "system.tenants"));
     assert!(!product.allows_menu("forge.app.mall", "system.users"));
 }
+
+#[test]
+fn explicit_scope_expands_ancestor_dirs() {
+    use forge_module_system::menu_tree::authorized_menu_tree;
+    use std::collections::HashMap;
+    let dir = MenuRecord {
+        id: "system".into(),
+        title: "身份与权限".into(),
+        menu_type: "dir".into(),
+        enabled: true,
+        ..Default::default()
+    };
+    let page = MenuRecord {
+        id: "system.users".into(),
+        title: "用户管理".into(),
+        menu_type: "menu".into(),
+        parent_id: Some("system".into()),
+        path: Some("/system/users".into()),
+        enabled: true,
+        permission: Some("system.user.access".into()),
+        ..Default::default()
+    };
+    let by_id: std::collections::HashMap<String, MenuRecord> = [dir.clone(), page.clone()]
+        .into_iter()
+        .map(|menu| (menu.id.clone(), menu))
+        .collect();
+    let product = Product {
+        id: "tenant.admin".into(),
+        title: "Tenant admin".into(),
+        apps: vec!["forge.app.platform".into()],
+        menu_mode: ProductMenuMode::Explicit,
+        menu_scope: vec![ProductMenuScope {
+            app_key: "forge.app.platform".into(),
+            menu_ids: vec!["system.users".into()],
+        }],
+        ..Default::default()
+    };
+    let allowed = product.expanded_menu_ids(&by_id);
+    assert!(allowed.contains("system"));
+    assert!(allowed.contains("system.users"));
+
+    let kept: Vec<MenuRecord> = by_id
+        .values()
+        .filter(|menu| allowed.contains(&menu.id))
+        .cloned()
+        .collect();
+    let tree = authorized_menu_tree(
+        &["system.user.access".to_string()],
+        &allowed,
+        false,
+        kept,
+    );
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0].menu.id, "system");
+    assert_eq!(tree[0].children[0].menu.id, "system.users");
+}
