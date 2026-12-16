@@ -72,10 +72,7 @@ pub fn evaluate_app_scope(
     path: &str,
     allowed_prefixes: &[String],
 ) -> AppScopeDecision {
-    if user.user.is_super_admin {
-        return AppScopeDecision::Allow;
-    }
-    if user.app_key.is_none() {
+    if user.app_key.is_none() && user.product_id.is_none() {
         return AppScopeDecision::SelectionRequired;
     }
     let allowed = allowed_prefixes
@@ -173,11 +170,30 @@ mod tests {
     }
 
     #[test]
-    fn platform_admin_allowed_without_prefixes() {
-        let u = user(Some("forge.app.platform"), true);
+    fn platform_admin_still_needs_a_scope_binding() {
         assert_eq!(
-            evaluate_app_scope(&u, "/admin/tenants", &[]),
+            evaluate_app_scope(&user(None, true), "/admin/tenants", &[]),
+            AppScopeDecision::SelectionRequired
+        );
+        let allowed = vec!["/admin/tenants".to_string()];
+        assert_eq!(
+            evaluate_app_scope(&user(Some("forge.app.platform"), true), "/admin/tenants", &allowed),
             AppScopeDecision::Allow
+        );
+    }
+
+    #[test]
+    fn product_scope_does_not_need_app_key() {
+        let mut u = user(None, false);
+        u.product_id = Some("commerce.suite".into());
+        let allowed = vec!["/admin/cms".to_string()];
+        assert_eq!(
+            evaluate_app_scope(&u, "/admin/cms", &allowed),
+            AppScopeDecision::Allow
+        );
+        assert_eq!(
+            evaluate_app_scope(&u, "/admin/tenants", &allowed),
+            AppScopeDecision::Denied
         );
     }
 
