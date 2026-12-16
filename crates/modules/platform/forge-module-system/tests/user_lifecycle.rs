@@ -37,7 +37,7 @@ async fn role_delete_strips_holders_and_audits() {
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

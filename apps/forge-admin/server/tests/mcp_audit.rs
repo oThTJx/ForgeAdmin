@@ -43,7 +43,7 @@ async fn boot(permissions: Vec<String>) -> (SocketAddr, String, tokio::task::Joi
             allowed_entries: vec![],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

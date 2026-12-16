@@ -188,7 +188,7 @@ async fn ensure_admin_user(
                     attrs,
                     allowed_entries: vec!["admin".into()],
                     locale: "zh-CN".into(),
-                    is_platform_admin: true,
+                    is_super_admin: true,
                 })
                 .await
                 .map_err(|e| e.to_string())?;
@@ -207,8 +207,8 @@ async fn ensure_admin_user(
             changed |= fill_attr(&mut attrs, "tenant", DEFAULT_TENANT);
             changed |= fill_attr(&mut attrs, DEPT_ATTR, ROOT_DEPT_ID);
             changed |= fill_attr(&mut attrs, DEPT_SCOPE_ATTR, ROOT_DEPT_ID);
-            if !account.is_platform_admin {
-                account.is_platform_admin = true;
+            if !account.is_super_admin {
+                account.is_super_admin = true;
                 changed = true;
             }
             account.attrs = attrs;
@@ -326,7 +326,7 @@ pub async fn seed_tenant_sample_user(
                     allowed_entries: vec!["admin".into()],
                     locale: "zh-CN".into(),
 
-                    is_platform_admin: false,
+                    is_super_admin: false,
                 })
                 .await
                 .map_err(|e| e.to_string())?;
@@ -482,7 +482,7 @@ mod tests {
 
         let admin = users.find_by_id(ADMIN_USER_ID).await.unwrap().unwrap();
         assert!(
-            admin.is_platform_admin,
+            admin.is_super_admin,
             "seed operator authority is the flag"
         );
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
@@ -561,7 +561,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(admin.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
         assert_eq!(admin.attrs.get("note"), Some("hand edited"));
-        assert!(admin.is_platform_admin);
+        assert!(admin.is_super_admin);
         // The repair never touches the credential or its version.
         assert_eq!(admin.perm_version, 7);
         assert_eq!(admin.password, PASSWORD);
@@ -667,7 +667,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -719,7 +719,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -842,7 +842,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -912,7 +912,7 @@ mod tests {
                 allowed_entries: vec!["admin".into()],
                 locale: "zh-CN".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();

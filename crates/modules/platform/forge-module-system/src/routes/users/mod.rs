@@ -50,7 +50,7 @@ pub(super) struct UserWrite {
     tenant_id: Option<String>,
     /// Platform-operator flag. Mutually exclusive with memberships.
     #[serde(default)]
-    is_platform_admin: Option<bool>,
+    is_super_admin: Option<bool>,
 }
 
 fn requested_tenant_id(input: &UserWrite) -> Option<String> {
@@ -267,7 +267,7 @@ mod user_route_tests {
             attrs,
             allowed_entries: vec!["admin".into()],
             locale: "zh-CN".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         }
     }
 
@@ -282,7 +282,7 @@ mod user_route_tests {
 
     fn platform_with(id: &str, permissions: &[&str]) -> CurrentUser {
         let mut user = account(id, permissions);
-        user.is_platform_admin = true;
+        user.is_super_admin = true;
         actor_of(user)
     }
 
@@ -423,7 +423,7 @@ mod user_route_tests {
             attrs: None,
             locale: None,
             tenant_id: None,
-            is_platform_admin: None,
+            is_super_admin: None,
         }
     }
 
@@ -1392,7 +1392,7 @@ mod user_route_tests {
         .await
         .unwrap();
         let stored = users.find_by_username("newbie").await.unwrap().unwrap();
-        assert!(!stored.is_platform_admin);
+        assert!(!stored.is_super_admin);
         let membership = catalog
             .get_membership(stored.id.clone(), "a".into())
             .await

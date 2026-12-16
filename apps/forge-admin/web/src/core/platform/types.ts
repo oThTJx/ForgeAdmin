@@ -35,7 +35,7 @@ export type Identity = {
   /** Deployment tenancy flag from the host (not a user attribute). */
   tenant_mode?: TenantMode;
   /** Platform operator flag (not inferred from `*` alone once seeds land). */
-  is_platform_admin?: boolean;
+  is_super_admin?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
   tenant_name?: string | null;

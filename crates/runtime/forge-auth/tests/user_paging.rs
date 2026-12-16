@@ -15,7 +15,7 @@ fn user(id: &str, name: &str) -> UserAccount {
         attrs: AttrMap::new(),
         allowed_entries: vec![],
         locale: "zh-CN".into(),
-        is_platform_admin: false,
+        is_super_admin: false,
     }
 }
 

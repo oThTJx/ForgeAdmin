@@ -80,7 +80,7 @@ handoff_queue = "ops"
             allowed_entries: vec![],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);
@@ -172,7 +172,7 @@ async fn uninitialized_slot_returns_503() {
             allowed_entries: vec![],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     let auth = shared_auth(svc);

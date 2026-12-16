@@ -9,7 +9,7 @@
 //! - onto the **account** (`forge_users.permissions` + data-scope attrs): the
 //!   framework reads it on every authenticated request, so it mirrors the union
 //!   over the account's active memberships. Platform operators
-//!   (`is_platform_admin`) hold no membership and keep their flag authority.
+//!   (`is_super_admin`) hold no membership and keep their flag authority.
 //!
 //! Every write bumps `perm_version` once and then revokes the user's sessions —
 //! that combination is the atomic unit session validation depends on.
@@ -153,7 +153,7 @@ pub async fn refresh_account_authz(
     let Some(account) = users.find_by_id(user_id).await.map_err(|e| e.to_string())? else {
         return Ok(false);
     };
-    if account.is_platform_admin {
+    if account.is_super_admin {
         return Ok(false);
     }
     let memberships = catalog
@@ -334,7 +334,7 @@ pub async fn super_admin_ids(
         if account.deleted || account.status != UserStatus::Active {
             continue;
         }
-        if account.is_platform_admin || holders.contains(&account.id) {
+        if account.is_super_admin || holders.contains(&account.id) {
             out.push(account.id);
         }
     }

@@ -72,7 +72,7 @@ pub(super) async fn upsert_budget(
     body.record.scope.tenant_id =
         resolve_write_tenant(&user, tenant_scoped, body.record.scope.tenant_id)?;
     let id = body.record.id.trim().to_string();
-    if tenant_scoped && !crate::tenant_policy::is_platform_admin(&user) {
+    if tenant_scoped && !crate::tenant_policy::is_super_admin(&user) {
         if let Some(existing) = plane.get_budget(&id) {
             if existing.scope.tenant_id != body.record.scope.tenant_id {
                 // Tenant admins may only rewrite their own tenant policy; a global
@@ -116,7 +116,7 @@ pub(super) async fn delete_budget(
     // Tenant admins cannot delete global budgets.
     if tenant_scoped
         && existing.scope.tenant_id.is_none()
-        && !crate::tenant_policy::is_platform_admin(&user)
+        && !crate::tenant_policy::is_super_admin(&user)
     {
         return Err(WebError::Forbidden("platform_admin_required".into()));
     }

@@ -72,7 +72,7 @@ impl EntitlementSync<'_> {
         );
         for user_id in affected {
             if let Some(account) = self.users.find_by_id(&user_id).await.map_err(|e| e.to_string())? {
-                if !crate::tenant::is_platform_admin(&account) {
+                if !crate::tenant::is_super_admin(&account) {
                     let _ = self.inv.bump_perm_version(&account.id).await;
                     let _ = self.inv.revoke_user_sessions(&account.id).await;
                 }

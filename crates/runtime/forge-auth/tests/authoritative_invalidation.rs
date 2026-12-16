@@ -29,7 +29,7 @@ async fn setup() -> (
             allowed_entries: vec!["ops-console".into(), "partner".into()],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
     (users, sessions, auth)

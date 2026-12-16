@@ -56,7 +56,7 @@ async fn authed() -> (forge_auth::SharedAuth, String, Arc<RealtimeHub>) {
             allowed_entries: vec![],
             locale: "zh-CN".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

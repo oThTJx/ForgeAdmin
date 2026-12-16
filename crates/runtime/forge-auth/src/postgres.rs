@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS forge_users (
     attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
     allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
     locale TEXT NOT NULL DEFAULT 'zh-CN',
-    is_platform_admin BOOLEAN NOT NULL DEFAULT FALSE
+    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS forge_sessions (
     session_id TEXT PRIMARY KEY,
@@ -120,7 +120,7 @@ impl PgUserDirectory {
             attrs,
             entries,
             locale,
-            is_platform_admin,
+            is_super_admin,
         ) = row;
         let permissions: Vec<String> =
             serde_json::from_value(permissions).map_err(|e| AuthError::Message(e.to_string()))?;
@@ -137,7 +137,7 @@ impl PgUserDirectory {
             attrs: attrs_from_json(attrs),
             allowed_entries,
             locale,
-            is_platform_admin,
+            is_super_admin,
         })
     }
 }
@@ -148,7 +148,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE username = $1",
             )
             .bind(&username)
@@ -167,7 +167,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE id = $1",
             )
             .bind(&id)
@@ -189,7 +189,7 @@ impl UserDirectory for PgUserDirectory {
             sqlx::query(
                 "INSERT INTO forge_users
                     (id, username, password, status, permissions, perm_version, deleted, attrs,
-                     allowed_entries, locale, is_platform_admin)
+                     allowed_entries, locale, is_super_admin)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                  ON CONFLICT (id) DO UPDATE SET
                     username = EXCLUDED.username,
@@ -201,7 +201,7 @@ impl UserDirectory for PgUserDirectory {
                     attrs = EXCLUDED.attrs,
                     allowed_entries = EXCLUDED.allowed_entries,
                     locale = EXCLUDED.locale,
-                    is_platform_admin = EXCLUDED.is_platform_admin",
+                    is_super_admin = EXCLUDED.is_super_admin",
             )
             .bind(&user.id)
             .bind(&user.username)
@@ -213,7 +213,7 @@ impl UserDirectory for PgUserDirectory {
             .bind(attrs)
             .bind(allowed_entries)
             .bind(&user.locale)
-            .bind(user.is_platform_admin)
+            .bind(user.is_super_admin)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -225,7 +225,7 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users WHERE deleted = false ORDER BY username",
             )
             .fetch_all(self.db.pool())
@@ -258,7 +258,7 @@ impl UserDirectory for PgUserDirectory {
             .map_err(map_sqlx)?;
             let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries, locale, is_platform_admin
+                        allowed_entries, locale, is_super_admin
                  FROM forge_users
                  WHERE deleted = false
                    AND ($3 = '' OR strpos(lower(username), lower($3)) > 0)

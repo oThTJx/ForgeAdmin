@@ -26,7 +26,7 @@ fn user_with(perms: &[&str]) -> CurrentUser {
             allowed_entries: vec![],
             locale: "en-US".into(),
         
-            is_platform_admin: false,},
+            is_super_admin: false,},
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,

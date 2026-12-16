@@ -115,7 +115,7 @@ pub(super) fn public_user(u: &UserAccount, membership: Option<&UserTenantMembers
         "locale": u.locale,
         "role_ids": membership.map(|m| m.role_ids.clone()).unwrap_or_default(),
         "dept_id": membership.and_then(|m| m.dept_id.clone()),
-        "is_platform_admin": u.is_platform_admin,
+        "is_super_admin": u.is_super_admin,
     })
 }
 

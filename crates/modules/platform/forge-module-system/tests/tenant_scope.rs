@@ -27,7 +27,7 @@ fn actor(permissions: &[&str], tenant: Option<&str>) -> CurrentUser {
             allowed_entries: vec![],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,},
+            is_super_admin: false,},
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
@@ -40,11 +40,11 @@ fn actor(permissions: &[&str], tenant: Option<&str>) -> CurrentUser {
         }
 }
 
-/// Platform operator: authority is the `is_platform_admin` flag, never a
+/// Platform operator: authority is the `is_super_admin` flag, never a
 /// permission string (ADR-031 §5).
 fn platform_actor(tenant: Option<&str>) -> CurrentUser {
     let mut actor = actor(&[], tenant);
-    actor.user.is_platform_admin = true;
+    actor.user.is_super_admin = true;
     actor
 }
 

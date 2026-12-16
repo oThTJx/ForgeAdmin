@@ -31,7 +31,7 @@ pub use authz_guard::{
     PROTECTED_ATTR_KEYS,
 };
 pub use config_validate::{validate_dict_item, validate_dict_type};
-pub use tenant::{is_platform_admin, is_platform_admin_actor, SharedTenantScope, TenantScope};
+pub use tenant::{is_super_admin, is_super_admin_actor, SharedTenantScope, TenantScope};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;

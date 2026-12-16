@@ -668,7 +668,7 @@ mod webauthn_assert_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             session_id: "s1".into(),
             identity: Identity {
@@ -714,7 +714,7 @@ mod webauthn_assert_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .expect("user");

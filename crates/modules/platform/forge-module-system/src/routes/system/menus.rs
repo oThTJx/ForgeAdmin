@@ -64,13 +64,13 @@ pub(crate) async fn menus_tree(
                 .collect();
             // A builtin role means "every node" — but only inside its tenant and
             // only for the accounts holding it.
-            let wildcard = crate::tenant::is_platform_admin_actor(&user)
+            let wildcard = crate::tenant::is_super_admin_actor(&user)
                 || roles.iter().filter(held).any(|role| role.builtin);
             (granted, wildcard)
         }
         None => (
             BTreeSet::new(),
-            crate::tenant::is_platform_admin_actor(&user),
+            crate::tenant::is_super_admin_actor(&user),
         ),
     };
     let app_key = resolve_menu_app(
@@ -84,7 +84,7 @@ pub(crate) async fn menus_tree(
     let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
     // Platform admins operate a cross-app console: skip application filtering;
     // RBAC / role menu_ids / builtin wildcard still apply.
-    let all = if crate::tenant::is_platform_admin_actor(&user) {
+    let all = if crate::tenant::is_super_admin_actor(&user) {
         listed
     } else {
         let primary = filter_menus_by_app(listed.clone(), &app_key, app_catalog.as_ref());
@@ -132,7 +132,7 @@ async fn resolve_menu_app(
         user.app_key.as_deref(),
         requested.map(str::trim).filter(|s| !s.is_empty()),
     ) {
-        (None, _) if crate::tenant::is_platform_admin_actor(user) => {
+        (None, _) if crate::tenant::is_super_admin_actor(user) => {
             // Ops console: unbound platform admins still resolve to the platform
             // application (e.g. brief window after a tenant switch race).
             crate::app_catalog::PLATFORM_APP_KEY.to_string()
@@ -158,7 +158,7 @@ async fn resolve_menu_app(
                     crate::routes::apps::APP_SCOPE_DENIED.into(),
                 ));
             }
-            if !crate::tenant::is_platform_admin_actor(user) {
+            if !crate::tenant::is_super_admin_actor(user) {
                 return Err(WebError::Forbidden(
                     crate::routes::apps::APP_SCOPE_DENIED.into(),
                 ));

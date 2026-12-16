@@ -53,7 +53,7 @@ async fn fixture() -> Fixture {
             allowed_entries: vec!["admin".into()],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

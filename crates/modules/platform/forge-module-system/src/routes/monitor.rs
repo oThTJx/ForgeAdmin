@@ -224,7 +224,7 @@ mod monitor_tenant_tests {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         }
     }
 
@@ -246,7 +246,7 @@ mod monitor_tenant_tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             identity: Identity {
                 user_id: Some(id.into()),
@@ -411,7 +411,7 @@ mod monitor_tenant_tests {
         // Deployment-wide read: the platform flag is the only `All` path
         // (ADR-031 §5), a permission string never widens the tenant filter.
         let mut open_actor = actor("a1", None, &["system.login_log.access"]);
-        open_actor.user.is_platform_admin = true;
+        open_actor.user.is_super_admin = true;
         let open = list_login_logs(
             open_actor,
             State(catalog),

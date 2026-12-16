@@ -146,7 +146,7 @@ async fn resolve_login_tenant_binding(
         return Ok(Ok(TenantBinding::single_default()));
     }
 
-    let platform = crate::tenant::is_platform_admin(account);
+    let platform = crate::tenant::is_super_admin(account);
     if platform {
         let requested = requested_tenant.map(str::trim).filter(|s| !s.is_empty());
         // Default platform landing is Global unless an explicit tenant is chosen.
@@ -456,8 +456,8 @@ fn session_binding_json(binding: &TenantBinding) -> Value {
     }
 }
 
-fn actor_is_platform_admin(user: &CurrentUser) -> bool {
-    crate::tenant::is_platform_admin_actor(user)
+fn actor_is_super_admin(user: &CurrentUser) -> bool {
+    crate::tenant::is_super_admin_actor(user)
 }
 
 /// Same-origin guard for session-mutating POSTs (ADR-031).
@@ -513,13 +513,13 @@ pub(super) async fn me(
     if let Some(obj) = body.as_object_mut() {
         obj.insert("tenant_mode".into(), json!(tenant_scope.as_str()));
         obj.insert(
-            "is_platform_admin".into(),
-            json!(actor_is_platform_admin(&user)),
+            "is_super_admin".into(),
+            json!(actor_is_super_admin(&user)),
         );
         obj.insert("tenant_binding".into(), session_binding_json(&user.tenant));
         obj.insert("tenant_name".into(), json!(tenant_name));
         obj.insert("app_key".into(), json!(user.app_key));
-        let memberships = if actor_is_platform_admin(&user) {
+        let memberships = if actor_is_super_admin(&user) {
             Vec::new()
         } else {
             let rows = catalog
@@ -575,7 +575,7 @@ pub(super) async fn bind_session_tenant(
         ));
     }
 
-    let platform = actor_is_platform_admin(&user);
+    let platform = actor_is_super_admin(&user);
     let next_binding = if input.global {
         if !platform {
             return Err(WebError::Forbidden("platform_admin_required".into()));
@@ -833,7 +833,7 @@ mod login_mfa_gate_tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .expect("save user");
@@ -978,7 +978,7 @@ mod bind_session_tenant_tests {
                 attrs: attrs.clone(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-                is_platform_admin: true,
+                is_super_admin: true,
             },
             identity: Identity {
                 user_id: Some("admin".into()),
@@ -1170,7 +1170,7 @@ mod bind_session_tenant_tests {
             .unwrap();
         seed_session(sessions.as_ref(), "s1", None).await;
         let mut user = platform_user("s1");
-        user.user.is_platform_admin = false;
+        user.user.is_super_admin = false;
         user.user.permissions = vec!["system.user.access".into()];
         user.user.attrs.insert("tenant", "default");
         let err = bind_session_tenant(
@@ -1240,7 +1240,7 @@ mod login_binding_tests {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-                is_platform_admin: platform,
+                is_super_admin: platform,
             })
             .await
             .expect("save");
@@ -1291,7 +1291,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let err = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1324,7 +1324,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1357,7 +1357,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let selection = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1392,7 +1392,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1421,7 +1421,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: true,
+            is_super_admin: true,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
@@ -1451,7 +1451,7 @@ mod login_binding_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: true,
+            is_super_admin: true,
         };
         let binding = resolve_login_tenant_binding(
             catalog.as_ref(),

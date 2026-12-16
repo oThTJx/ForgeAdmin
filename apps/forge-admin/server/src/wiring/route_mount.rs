@@ -204,7 +204,7 @@ async fn app_scope_layer(
         return app_selection_required();
     };
     let user = forge_auth::CurrentUser::from_auth_session(&session);
-    if user.user.is_platform_admin {
+    if user.user.is_super_admin {
         return next.run(request).await;
     }
     let Some(bound) = user.app_key.as_deref() else {
@@ -431,7 +431,7 @@ mod scope_layer_tests {
     };
     use tower::ServiceExt;
 
-    fn account(is_platform_admin: bool) -> UserAccount {
+    fn account(is_super_admin: bool) -> UserAccount {
         UserAccount {
             id: "u1".into(),
             username: "u1".into(),
@@ -443,11 +443,11 @@ mod scope_layer_tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin,
+            is_super_admin,
         }
     }
 
-    fn auth_session(app_key: Option<&str>, is_platform_admin: bool) -> AuthSession {
+    fn auth_session(app_key: Option<&str>, is_super_admin: bool) -> AuthSession {
         AuthSession {
             session: SessionRecord {
                 session_id: "s1".into(),
@@ -460,7 +460,7 @@ mod scope_layer_tests {
                 tenant: TenantBinding::tenant("default"),
                 app_key: app_key.map(str::to_string),
             },
-            user: account(is_platform_admin),
+            user: account(is_super_admin),
             identity: Identity::default(),
         }
     }

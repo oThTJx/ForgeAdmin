@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 pub(super) fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
-    if crate::tenant::is_platform_admin_actor(user) {
+    if crate::tenant::is_super_admin_actor(user) {
         Ok(())
     } else {
         Err(WebError::Forbidden("platform_admin_required".into()))
@@ -204,7 +204,7 @@ pub(super) async fn create_tenant(
         let Some(account) = users.find_by_id(admin_id).await.map_err(WebError::from)? else {
             return Err(WebError::NotFound);
         };
-        if crate::tenant::is_platform_admin(&account) {
+        if crate::tenant::is_super_admin(&account) {
             return Err(WebError::BadRequest(
                 "platform_admin_membership_exclusive".into(),
             ));
@@ -379,7 +379,7 @@ pub(super) async fn update_tenant(
                 .await
                 .map_err(WebError::from)?
             {
-                if !crate::tenant::is_platform_admin(&account) {
+                if !crate::tenant::is_super_admin(&account) {
                     let _ = inv.revoke_user_sessions(&account.id).await;
                 }
             }
@@ -542,7 +542,7 @@ mod tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: true,
+                is_super_admin: true,
             },
             identity: Identity {
                 user_id: Some("root".into()),
@@ -704,7 +704,7 @@ mod tests {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -963,7 +963,7 @@ mod product_tests {
                     attrs: AttrMap::new().set("tenant", "default"),
                     allowed_entries: vec![],
                     locale: "en-US".into(),
-                    is_platform_admin: true,
+                    is_super_admin: true,
                 },
                 identity: forge_kernel::core::Identity::default(),
                 tenant: forge_auth::TenantBinding::single_default(),
@@ -1001,7 +1001,7 @@ mod product_tests {
                 attrs: AttrMap::new().set("tenant", "t1"),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();

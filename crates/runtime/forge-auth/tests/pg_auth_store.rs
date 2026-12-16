@@ -51,7 +51,7 @@ async fn postgres_login_authenticate_and_disable() {
             allowed_entries: vec![],
             locale: "zh-CN".into(),
         
-            is_platform_admin: false,})
+            is_super_admin: false,})
         .await
         .unwrap();
 

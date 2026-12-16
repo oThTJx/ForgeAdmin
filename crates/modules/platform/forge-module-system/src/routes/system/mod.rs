@@ -132,7 +132,7 @@ mod role_route_tests {
             attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-            is_platform_admin: false,
+            is_super_admin: false,
         }
     }
 
@@ -1143,7 +1143,7 @@ mod role_route_tests {
         );
 
         let mut admin_actor = actor("admin", &["*"], None);
-        admin_actor.user.is_platform_admin = true;
+        admin_actor.user.is_super_admin = true;
         admin_actor.app_key = Some(forge_module_system_platform_key().to_string());
 
         let out = menus_tree(
@@ -1731,7 +1731,7 @@ mod role_route_tests {
     /// Platform operator (flag authority) inside a selected tenant context.
     fn platform_actor(id: &str, tenant: &str, permissions: &[&str]) -> CurrentUser {
         let mut user = tenant_actor(id, permissions, tenant);
-        user.user.is_platform_admin = true;
+        user.user.is_super_admin = true;
         user
     }
 

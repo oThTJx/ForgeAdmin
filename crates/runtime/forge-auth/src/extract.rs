@@ -69,7 +69,7 @@ pub fn evaluate_app_scope(
     path: &str,
     allowed_prefixes: &[String],
 ) -> AppScopeDecision {
-    if user.user.is_platform_admin {
+    if user.user.is_super_admin {
         return AppScopeDecision::Allow;
     }
     if user.app_key.is_none() {
@@ -153,7 +153,7 @@ mod tests {
                 attrs: AttrMap::new(),
                 allowed_entries: Vec::new(),
                 locale: "en-US".into(),
-                is_platform_admin: false,
+                is_super_admin: false,
             },
             identity: Identity::default(),
             tenant: crate::session::TenantBinding::single_default(),
@@ -163,7 +163,7 @@ mod tests {
 
     fn user(bound: Option<&str>, admin: bool) -> CurrentUser {
         let mut u = principal(&[]);
-        u.user.is_platform_admin = admin;
+        u.user.is_super_admin = admin;
         u.app_key = bound.map(str::to_string);
         u
     }

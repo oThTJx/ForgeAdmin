@@ -2,14 +2,14 @@
 //!
 //! Grants resolve against the **session tenant binding** (ADR-031), never a
 //! request header: deployment rows ∪ tenant rows of the effective tenant, plus
-//! every catalog application for `is_platform_admin`. The app is an outer gate;
+//! every catalog application for `is_super_admin`. The app is an outer gate;
 //! permission codes stay global.
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedSessions, SharedUsers};
 use crate::app_catalog::{AppAccessPolicy, AppCatalog, AppEntry, SharedAppCatalog};
 use crate::catalog::{effective_app_keys, AppGrantRecord, AppGrantScope};
 use crate::tenant::{
-    access_filter, actor_access, is_platform_admin, is_platform_admin_actor, SharedTenantScope,
+    access_filter, actor_access, is_super_admin, is_super_admin_actor, SharedTenantScope,
     TenantAccess,
 };
 use axum::extract::{Path, State};
@@ -42,7 +42,7 @@ pub(super) async fn granted_app_keys(
     user: &UserAccount,
     tenant: Option<&str>,
 ) -> Result<BTreeSet<String>, WebError> {
-    if is_platform_admin(user) {
+    if is_super_admin(user) {
         return Ok(apps.keys().map(str::to_string).collect());
     }
     let keys = effective_app_keys(catalog, &user.id, tenant)
@@ -122,7 +122,7 @@ pub(super) async fn resolve_login_app_binding(
     let entries = apps.granted_entries(&granted);
     // Platform operators are an ops console, not another multi-app end user:
     // always bind the platform application and skip the picker.
-    if is_platform_admin(user) {
+    if is_super_admin(user) {
         let platform_key = crate::app_catalog::PLATFORM_APP_KEY;
         if !apps.contains(platform_key) {
             return Err(WebError::Internal(
@@ -354,7 +354,7 @@ fn resolve_grant_target(
     requested_scope: Option<&str>,
     requested_tenant: Option<&str>,
 ) -> Result<(AppGrantScope, Option<String>), WebError> {
-    let platform = is_platform_admin_actor(user);
+    let platform = is_super_admin_actor(user);
     let requested_scope = requested_scope.map(str::trim).filter(|s| !s.is_empty());
     if requested_scope == Some("deployment") {
         if !platform {
@@ -474,7 +474,7 @@ pub(super) async fn list_user_apps(
         "granted": effective.iter().cloned().collect::<Vec<_>>(),
         "apps": app_summary(apps.as_ref(), &effective),
         "available": available,
-        "is_platform_admin": target.is_platform_admin,
+        "is_super_admin": target.is_super_admin,
     })))
 }
 
@@ -635,7 +635,7 @@ mod tests {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-            is_platform_admin: platform,
+            is_super_admin: platform,
         }
     }
 

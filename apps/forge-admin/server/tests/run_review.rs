@@ -115,7 +115,7 @@ async fn boot() -> Fixture {
                 allowed_entries: vec![],
                 locale: "en-US".into(),
 
-                is_platform_admin: false,
+                is_super_admin: false,
             })
             .await
             .unwrap();
@@ -298,7 +298,7 @@ async fn star_only_user_can_start_and_review() {
             allowed_entries: vec![],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();
@@ -399,7 +399,7 @@ async fn start_run_carries_authenticated_tenant() {
             allowed_entries: vec![],
             locale: "en-US".into(),
 
-            is_platform_admin: false,
+            is_super_admin: false,
         })
         .await
         .unwrap();

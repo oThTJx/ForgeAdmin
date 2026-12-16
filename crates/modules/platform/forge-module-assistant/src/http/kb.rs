@@ -135,9 +135,9 @@ impl KbGateway {
 fn require_kb(user: &CurrentUser) -> Result<(), WebError> {
     // Shared KB is deployment-scoped (ADR-031): permission alone is not enough
     // once every session carries a tenant (`default` in single). Require the
-    // platform wildcard or `is_platform_admin`.
+    // platform wildcard or `is_super_admin`.
     if has_permission(user, PERMISSION_KB)
-        && (has_permission(user, "*") || user.user.is_platform_admin)
+        && (has_permission(user, "*") || user.user.is_super_admin)
     {
         Ok(())
     } else {
