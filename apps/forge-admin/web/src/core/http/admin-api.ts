@@ -415,8 +415,17 @@ export function createAdminApi(client: AdminApiHttpClient) {
     kickSession: (id: string) =>
       client.del<{ ok: boolean }>(`/admin/sessions/${encodeURIComponent(id)}`),
 
-    loginLogs: (query: { page?: number; pageSize?: number; q?: string } = {}) =>
-      client.get<ListEnvelope<LoginLogRow>>(`/admin/login-logs${listQueryString(query)}`),
+    loginLogs: (
+      query: { page?: number; pageSize?: number; q?: string; tenant_id?: string } = {},
+    ) => {
+      const base = listQueryString(query);
+      const tenant = query.tenant_id
+        ? `${base ? "&" : "?"}tenant_id=${encodeURIComponent(query.tenant_id)}`
+        : "";
+      return client.get<ListEnvelope<LoginLogRow>>(
+        `/admin/login-logs${base}${tenant}`,
+      );
+    },
 
     audit: (query: AuditQuery = {}) => {
       const qs = new URLSearchParams();

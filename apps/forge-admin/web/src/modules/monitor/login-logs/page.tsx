@@ -8,12 +8,14 @@ import { App, Button, Tag, Typography } from "antd";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "@/ui/AdminState";
+import { TenantFilter } from "@/ui/TenantFilter";
 import { adminApi } from "@/runtime/forge-client";
 
 type LoginLogInput = {
   page: number;
   pageSize: number;
   q?: string;
+  tenant_id?: string;
 };
 
 type LoginLogTableParams = {
@@ -27,15 +29,17 @@ export default function LoginLogsPage() {
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [tenantId, setTenantId] = useState<string | undefined>(undefined);
   const selectLoginLogInput = useCallback(
     (params: LoginLogTableParams): LoginLogInput => {
       return {
         page: Number(params.current ?? 1),
         pageSize: Number(params.pageSize ?? 20),
         q: params.q ? String(params.q) : undefined,
+        tenant_id: tenantId,
       };
     },
-    [],
+    [tenantId],
   );
   const loadLoginLogPage = useCallback(async (input: LoginLogInput) => {
     const body = await adminApi.loginLogs(input);
@@ -112,6 +116,9 @@ export default function LoginLogsPage() {
           void reloadLoginLogs();
         },
       })}
+      toolBarRender={() => [
+        <TenantFilter key="tenant" value={tenantId} onChange={setTenantId} />,
+      ]}
       pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
       request={async (params) => {
         try {

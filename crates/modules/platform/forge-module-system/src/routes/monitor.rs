@@ -56,13 +56,30 @@ pub(super) async fn list_login_logs(
     State(catalog): State<SharedCatalog>,
     State(users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
+    State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.login_log.access")?;
     let access = actor_access(&user, &scope)?;
     let page = crate::paging::parse(&params, LIST_PAGE)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let allowed = tenant_user_ids(&users, access_filter(access.as_ref())).await?;
+    let tenant_filter = crate::tenant::tenant_filter(&user, &params)?;
+    if let Some(tenant) = tenant_filter.as_deref() {
+        forge_admin_runtime::append_audit(
+            &*audit,
+            Some(&user.user.id),
+            "system.login_logs",
+            Some(tenant),
+            "read",
+            None,
+            Some(json!({ "tenant_id": tenant })),
+        )
+        .await?;
+    }
+    let scope_filter = tenant_filter
+        .as_deref()
+        .or_else(|| access_filter(access.as_ref()));
+    let allowed = tenant_user_ids(&users, scope_filter).await?;
     let (logs, total) = catalog
         .login_logs_page(page.q.clone(), page.start, page.limit, allowed)
         .await
@@ -435,6 +452,7 @@ use forge_admin_runtime::SharedAudit;
             State(catalog.clone()),
             State(users.clone()),
             State(on()),
+            State(audit()),
             Query(BTreeMap::new()),
         )
         .await
@@ -451,6 +469,7 @@ use forge_admin_runtime::SharedAudit;
             State(catalog),
             State(users),
             State(on()),
+            State(audit()),
             Query(BTreeMap::new()),
         )
         .await
