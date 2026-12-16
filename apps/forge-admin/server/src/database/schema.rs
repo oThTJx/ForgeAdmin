@@ -36,6 +36,11 @@ pub(crate) fn host_migrations() -> Vec<Migration> {
             "user-super-admin",
             include_str!("migrations/0002_user_super_admin.sql").to_string(),
         ),
+        Migration::new(
+            3,
+            "session-product",
+            include_str!("migrations/0003_session_product.sql").to_string(),
+        ),
     ]
 }
 

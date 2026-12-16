@@ -459,6 +459,7 @@ mod scope_layer_tests {
                 expires_at_unix: None,
                 tenant: TenantBinding::tenant("default"),
                 app_key: app_key.map(str::to_string),
+            product_id: None,
             },
             user: account(is_super_admin),
             identity: Identity::default(),

@@ -46,6 +46,7 @@ fn user_with(perms: &[&str]) -> CurrentUser {
     
         tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
 }
 
@@ -61,6 +62,8 @@ fn auth_session(user: &CurrentUser) -> AuthSession {
             expires_at_unix: None,
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+
+        product_id: None,
 
         },
         user: user.user.clone(),

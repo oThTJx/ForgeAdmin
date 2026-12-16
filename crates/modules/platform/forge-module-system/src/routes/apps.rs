@@ -302,6 +302,7 @@ pub(super) async fn bind_session_app(
         expires_at_unix: current.expires_at_unix,
         tenant: current.tenant.clone(),
         app_key: Some(app_key.clone()),
+    product_id: None,
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
     sessions
@@ -926,6 +927,7 @@ mod tests {
                 expires_at_unix: Some(unix_now() + 600),
                 tenant: TenantBinding::tenant("default"),
                 app_key: None,
+            product_id: None,
             })
             .await
             .unwrap();
@@ -935,6 +937,7 @@ mod tests {
             identity: Default::default(),
             tenant: TenantBinding::tenant("default"),
             app_key: None,
+        product_id: None,
         };
         let mut headers = http::HeaderMap::new();
         headers.insert(http::header::HOST, "localhost:3020".parse().unwrap());
@@ -998,6 +1001,7 @@ mod tests {
             identity: Default::default(),
             tenant: TenantBinding::Global,
             app_key: None,
+        product_id: None,
         };
         let err = bind_session_app(
             actor,
@@ -1151,6 +1155,7 @@ mod tests {
             identity: Default::default(),
             tenant: TenantBinding::tenant("t1"),
             app_key: None,
+        product_id: None,
         };
         let scope = crate::tenant::TenantScope::Multi;
         let err = resolve_grant_target(&tenant_actor, &scope, Some("deployment"), None)

@@ -256,6 +256,7 @@ mod monitor_tenant_tests {
             },
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
     }
 
@@ -289,6 +290,7 @@ mod monitor_tenant_tests {
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
                 app_key: None,
+            product_id: None,
             },
         )
         .await;
@@ -304,6 +306,7 @@ mod monitor_tenant_tests {
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
                 app_key: None,
+            product_id: None,
             },
         )
         .await;
@@ -337,6 +340,7 @@ mod monitor_tenant_tests {
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
                 app_key: None,
+            product_id: None,
             },
         )
         .await;
@@ -442,6 +446,7 @@ mod monitor_tenant_tests {
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
                 app_key: None,
+            product_id: None,
             },
         )
         .await;
@@ -457,6 +462,7 @@ mod monitor_tenant_tests {
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
                 app_key: None,
+            product_id: None,
             },
         )
         .await;

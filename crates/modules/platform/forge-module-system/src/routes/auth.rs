@@ -650,6 +650,7 @@ pub(super) async fn bind_session_tenant(
         expires_at_unix,
         tenant: next_binding.clone(),
         app_key: next_app_key.clone(),
+    product_id: None,
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
     sessions
@@ -997,6 +998,7 @@ mod bind_session_tenant_tests {
             },
             tenant: TenantBinding::single_default(),
             app_key: Some("forge.app.mall".into()),
+        product_id: None,
         }
     }
 
@@ -1012,6 +1014,7 @@ mod bind_session_tenant_tests {
                 expires_at_unix: Some(unix_now() + 3600),
                 tenant: TenantBinding::single_default(),
                 app_key: app_key.map(str::to_string),
+            product_id: None,
             })
             .await
             .unwrap();

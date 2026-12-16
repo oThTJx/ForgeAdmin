@@ -185,6 +185,7 @@ where
             expires_at_unix: expiry_from_ttl(self.session_ttl, now),
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
+            product_id: None,
         };
         self.sessions.create(session.clone()).await?;
         Ok(session)

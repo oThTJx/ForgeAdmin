@@ -164,6 +164,8 @@ fn session_validator_checks_active_version_and_entry() {
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
 
+    product_id: None,
+
     };
     assert!(SessionValidator::validate_principal(&session, &state).is_ok());
 

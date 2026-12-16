@@ -239,6 +239,7 @@ pub(super) async fn mfa_challenge(
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
+        product_id: None,
     };
     sessions
         .create(session.clone())
@@ -602,6 +603,7 @@ pub(super) async fn webauthn_assert_finish(
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
+        product_id: None,
     };
     sessions
         .create(session.clone())
@@ -680,6 +682,7 @@ mod webauthn_assert_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         };
         let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),

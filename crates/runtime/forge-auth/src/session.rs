@@ -81,6 +81,8 @@ pub struct SessionRecord {
     pub tenant: TenantBinding,
     /// Bound application key (`forge.app.*`); cleared on Global / tenant switch.
     pub app_key: Option<String>,
+    /// Bound product (session scope); menus/routes derive from its app set.
+    pub product_id: Option<String>,
 }
 
 impl SessionRecord {

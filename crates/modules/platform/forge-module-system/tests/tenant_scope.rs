@@ -37,6 +37,7 @@ fn actor(permissions: &[&str], tenant: Option<&str>) -> CurrentUser {
     
         tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
+        product_id: None,
         }
 }
 

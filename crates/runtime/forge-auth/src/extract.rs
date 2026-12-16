@@ -36,6 +36,7 @@ impl CurrentUser {
             identity: session.identity.clone(),
             tenant: session.session.tenant.clone(),
             app_key: session.session.app_key.clone(),
+            product_id: session.session.product_id.clone(),
         }
     }
 }
@@ -50,6 +51,8 @@ pub struct CurrentUser {
     pub tenant: crate::session::TenantBinding,
     /// Bound application key, if any.
     pub app_key: Option<String>,
+    /// Bound product (session scope), if any.
+    pub product_id: Option<String>,
 }
 
 /// Outcome of the Admin route application-scope gate.
@@ -158,6 +161,7 @@ mod tests {
             identity: Identity::default(),
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
+            product_id: None,
         }
     }
 

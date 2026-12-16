@@ -347,6 +347,7 @@ mod tests {
             expires_at_unix: Some(0),
             tenant: crate::session::TenantBinding::single_default(),
             app_key: None,
+            product_id: None,
         };
         assert_eq!(ttl_for(&s), Some(1));
         s.expires_at_unix = None;
