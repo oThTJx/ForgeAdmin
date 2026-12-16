@@ -470,16 +470,18 @@ pub async fn sync_tenant_system_roles(
     Ok(written)
 }
 
-/// Delete every system role derived from `product` in both identity domains,
-/// stripping it from its holders first.
+/// Delete **every** role bound to `product` in both identity domains, stripping
+/// it from its holders first.
 ///
-/// The product row is already gone when this runs, so nothing re-derives the
-/// roles: a leftover row would keep granting menus of a product that no longer
-/// exists. Business roles are operator configuration and stay for the tenant
-/// unassignment cascade.
+/// The product row is already gone when this runs, so nothing re-derives its
+/// roles and no role may keep referencing it — a leftover row would keep
+/// granting menus of a product that no longer exists and could never be edited
+/// again (the product is unknown to the console). System and business roles are
+/// therefore both removed; only a role of another product (or a product-less
+/// role) survives.
 ///
 /// Returns the number of deleted roles.
-pub async fn delete_product_system_roles(
+pub async fn delete_product_roles(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
     inv: &dyn SessionInvalidation,
@@ -487,7 +489,7 @@ pub async fn delete_product_system_roles(
 ) -> Result<usize, String> {
     let mut deleted = 0;
     for role in catalog.list_all_roles().await? {
-        if !role.system || role.product_id.as_deref() != Some(product_id) {
+        if role.product_id.as_deref() != Some(product_id) {
             continue;
         }
         match role.tenant_id.clone() {

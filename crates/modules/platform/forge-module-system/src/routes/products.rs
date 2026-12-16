@@ -409,9 +409,11 @@ pub(crate) async fn delete_product(
         }
     })?;
     shell_resolver.clear();
-    // The product is gone, so nothing re-derives its roles: drop them (holders
-    // included) or they keep granting menus of a product that no longer exists.
-    crate::role_product::delete_product_system_roles(
+    // The product is gone, so no role may reference it: drop every role of the
+    // product in both domains (holders stripped before the row, sessions
+    // refreshed) or they keep granting menus of a product that no longer exists
+    // and become uneditable (the console cannot resolve the product).
+    crate::role_product::delete_product_roles(
         catalog.as_ref(),
         users.as_ref(),
         inv.as_ref(),

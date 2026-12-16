@@ -40,7 +40,7 @@ mod product_system_roles {
         HostedFeatures, Product, ProductCatalog, ProductMenuMode, ProductMenuScope,
     };
     use forge_module_system::role_product::{
-        build_system_role, delete_product_system_roles, deployment_system_role_id, product_menus,
+        build_system_role, delete_product_roles, deployment_system_role_id, product_menus,
         sync_product_system_roles, sync_tenant_system_roles, system_role_display_name,
         tenant_system_role_id,
     };
@@ -1041,7 +1041,7 @@ mod product_system_roles {
 
         // Product delete strips the holder before dropping the row.
         assert_eq!(
-            delete_product_system_roles(&catalog, &users, &inv, &product.id)
+            delete_product_roles(&catalog, &users, &inv, &product.id)
                 .await
                 .unwrap(),
             2
@@ -1129,14 +1129,45 @@ mod product_system_roles {
         );
     }
 
+    /// Deleting a product removes **every** role that references it — system and
+    /// business, in both domains — because the product row is gone: such a role
+    /// would keep granting its menus and could never be edited again. Holders are
+    /// stripped before the row, and roles of another product (or product-less
+    /// roles) survive.
     #[tokio::test]
-    async fn deleting_a_product_drops_its_system_roles() {
+    async fn deleting_a_product_drops_every_role_of_it() {
         let product = commerce();
+        let other = Product {
+            id: "content.suite".into(),
+            title: "内容".into(),
+            apps: vec!["forge.app.cms".into()],
+            ..Default::default()
+        };
         let catalog = saved_product(&product).await;
+        catalog.upsert_product(other.clone()).await.unwrap();
         let users = MemoryUserDirectory::new();
         let inv = NoopSessionInvalidation;
         let deployment_id = deployment_system_role_id(&product.id);
+        let tenant_system_id = tenant_system_role_id("t1", &product.id);
 
+        // Holders are planted before the derivation so the first sync (which
+        // writes the system roles) materializes their grants.
+        catalog
+            .save_membership(forge_module_system::active_membership(
+                "u1",
+                "t1",
+                vec![tenant_system_id.clone(), "t1-ops".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+        catalog
+            .save_membership(platform_membership(
+                "p1",
+                vec![deployment_id.clone(), "ops-console".into()],
+            ))
+            .await
+            .unwrap();
         sync_product_system_roles(
             &catalog,
             &users,
@@ -1147,38 +1178,82 @@ mod product_system_roles {
         )
         .await
         .unwrap();
-        catalog
-            .save_membership(platform_membership("p1", vec![deployment_id.clone()]))
-            .await
-            .unwrap();
-        catalog
-            .save_role(RoleRecord {
+        assert_eq!(
+            holder(&catalog, "u1", "t1").await.permissions,
+            vec!["mall.order.access".to_string()],
+            "fixture: the tenant holder carries the derived grants"
+        );
+
+        // Business roles of the deleted product, one per domain, plus the rows
+        // that must survive: another product's role and a product-less role.
+        for role in [
+            RoleRecord {
                 id: "t1-ops".into(),
                 name: "运营".into(),
                 scope: RoleScope::Tenant,
                 tenant_id: Some("t1".into()),
                 product_id: Some(product.id.clone()),
                 ..Default::default()
-            })
-            .await
-            .unwrap();
+            },
+            RoleRecord {
+                id: "ops-console".into(),
+                name: "控制台运营".into(),
+                scope: RoleScope::Deployment,
+                product_id: Some(product.id.clone()),
+                ..Default::default()
+            },
+            RoleRecord {
+                id: "t1-support".into(),
+                name: "客服".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                ..Default::default()
+            },
+            RoleRecord {
+                id: "t1-content".into(),
+                name: "内容".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                product_id: Some(other.id.clone()),
+                ..Default::default()
+            },
+        ] {
+            catalog.save_role(role).await.unwrap();
+        }
 
         assert_eq!(
-            delete_product_system_roles(&catalog, &users, &inv, &product.id)
+            delete_product_roles(&catalog, &users, &inv, &product.id)
                 .await
                 .unwrap(),
-            2
+            4,
+            "both system roles and both business roles of the product"
         );
         assert!(catalog
-            .get_platform_role(deployment_id)
+            .get_platform_role(deployment_id.clone())
             .await
             .unwrap()
             .is_none());
         assert!(catalog
-            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .get_role("t1".into(), tenant_system_id)
             .await
             .unwrap()
             .is_none());
+        assert!(
+            catalog
+                .get_platform_role("ops-console".into())
+                .await
+                .unwrap()
+                .is_none(),
+            "a deployment business role of the deleted product goes too"
+        );
+        assert!(
+            catalog
+                .get_role("t1".into(), "t1-ops".into())
+                .await
+                .unwrap()
+                .is_none(),
+            "a tenant business role of the deleted product goes too"
+        );
         assert!(
             catalog
                 .get_platform_membership("p1".into())
@@ -1187,15 +1262,34 @@ mod product_system_roles {
                 .expect("membership")
                 .role_ids
                 .is_empty(),
-            "no dangling assignment survives the deleted role"
+            "no dangling assignment survives the deleted roles"
+        );
+        let after = holder(&catalog, "u1", "t1").await;
+        assert!(
+            after.role_ids.is_empty(),
+            "the tenant holder is stripped first: {:?}",
+            after.role_ids
+        );
+        assert!(
+            after.permissions.is_empty(),
+            "and no grant of the withdrawn roles survives: {:?}",
+            after.permissions
         );
         assert!(
             catalog
-                .get_role("t1".into(), "t1-ops".into())
+                .get_role("t1".into(), "t1-support".into())
                 .await
                 .unwrap()
                 .is_some(),
-            "business roles are not this path's business"
+            "a product-less role is not this path's business"
+        );
+        assert!(
+            catalog
+                .get_role("t1".into(), "t1-content".into())
+                .await
+                .unwrap()
+                .is_some(),
+            "a role of another product stays"
         );
     }
 
