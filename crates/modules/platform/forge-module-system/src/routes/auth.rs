@@ -146,24 +146,17 @@ async fn resolve_login_tenant_binding(
         return Ok(Ok(TenantBinding::single_default()));
     }
 
-    let platform = crate::tenant::is_super_admin(account);
-    if platform {
-        let requested = requested_tenant.map(str::trim).filter(|s| !s.is_empty());
-        // Default platform landing is Global unless an explicit tenant is chosen.
-        if request_global || requested.is_none() {
-            return Ok(Ok(TenantBinding::Global));
-        }
-        let tenant_id = requested.expect("checked above");
-        let record = catalog
-            .get_tenant(tenant_id.to_string())
-            .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
-        if record.status != TenantStatus::Active {
-            return Err(WebError::Forbidden("tenant_disabled".into()));
-        }
-        return Ok(Ok(TenantBinding::tenant(tenant_id)));
+    // Domain rule: holding no tenant membership at all makes the account a
+    // deployment (platform) principal. Platform domain sessions never carry a
+    // tenant; tenant-scoped reads use the list filters instead.
+    let any_membership = catalog
+        .list_memberships_for_user(account.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    if any_membership.is_empty() {
+        return Ok(Ok(TenantBinding::Global));
     }
+    let _ = (requested_tenant, request_global);
 
     let memberships = catalog
         .list_active_memberships_for_user(account.id.clone())
@@ -396,10 +389,42 @@ pub(super) async fn login(
                 }
             };
 
+            // Product scope (design 2026-12-16): one product binds directly,
+            // several send the client to the product picker.
+            let product_binding = match apps::resolve_login_product_binding(
+                catalog.as_ref(),
+                app_catalog.as_ref(),
+                product_catalog.as_ref(),
+                tenant_scope.as_ref(),
+                &account,
+                &binding,
+            )
+            .await
+            {
+                Ok(binding) => binding,
+                Err(error) => {
+                    let _ = sessions.delete(&session.session_id).await;
+                    record_domain_failure(DOMAIN_LOGIN);
+                    let _ = catalog
+                        .append_login_log(LoginLogRecord {
+                            id: Uuid::new_v4().to_string(),
+                            username: input.username,
+                            user_id: Some(session.user_id),
+                            success: false,
+                            message: error.to_string(),
+                            at_unix: unix_now(),
+                            entry: input.entry,
+                        })
+                        .await;
+                    return Err(error);
+                }
+            };
+
             // Stamp the binding on the just-created session (login defaults to single).
             let mut bound = session.clone();
             bound.tenant = binding.clone();
             bound.app_key = app_binding.app_key.clone();
+            bound.product_id = product_binding.product_id.clone();
             sessions
                 .create(bound.clone())
                 .await
@@ -426,6 +451,9 @@ pub(super) async fn login(
                 "app_key": bound.app_key.clone(),
                 "applications": app_binding.applications,
                 "app_selection_required": app_binding.selection_required,
+                "product_id": bound.product_id,
+                "products": product_binding.products,
+                "product_selection_required": product_binding.selection_required,
             });
             if return_session_token(&headers) {
                 body["token"] = json!(bound.session_id);
@@ -498,6 +526,8 @@ pub(super) fn require_same_origin(headers: &HeaderMap) -> Result<(), WebError> {
 pub(super) async fn me(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
+    State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     // Assignment view comes from the session's bound membership (ADR-031):
@@ -524,7 +554,39 @@ pub(super) async fn me(
         obj.insert("tenant_binding".into(), session_binding_json(&user.tenant));
         obj.insert("tenant_name".into(), json!(tenant_name));
         obj.insert("app_key".into(), json!(user.app_key));
-        let memberships = if actor_is_super_admin(&user) {
+        obj.insert(
+            "domain".into(),
+            json!(match user.tenant {
+                TenantBinding::Global => "platform",
+                TenantBinding::Tenant { .. } => "tenant",
+            }),
+        );
+        let _ = products
+            .ensure_fresh(std::time::Duration::from_secs(5))
+            .await;
+        let product_catalog = products.snapshot();
+        let product_binding = match &user.tenant {
+            TenantBinding::Global => TenantBinding::Global,
+            TenantBinding::Tenant { tenant_id } => TenantBinding::tenant(tenant_id.as_str()),
+        };
+        let product_cards = apps::resolve_login_product_binding(
+            catalog.as_ref(),
+            app_catalog.as_ref(),
+            product_catalog.as_ref(),
+            tenant_scope.as_ref(),
+            &user.user,
+            &product_binding,
+        )
+        .await
+        .map(|binding| binding.products)
+        .unwrap_or_default();
+        obj.insert("product_id".into(), json!(user.product_id));
+        obj.insert("products".into(), json!(product_cards));
+        obj.insert(
+            "product_selection_required".into(),
+            json!(user.product_id.is_none() && !product_cards.is_empty()),
+        );
+        let memberships = if matches!(user.tenant, TenantBinding::Global) {
             Vec::new()
         } else {
             let rows = catalog
@@ -874,6 +936,35 @@ mod login_mfa_gate_tests {
         ));
         // Non-platform user needs a membership in multi mode; single mode skips.
         let tenant_scope = Arc::new(crate::tenant::TenantScope::Single);
+        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
+            "forge.module.system",
+        )
+        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let surfaces = vec![(
+            "forge.module.system".into(),
+            forge_admin_runtime::ApplicationSurface {
+                title: "platform".into(),
+                title_i18n: Default::default(),
+                icon: None,
+                sort: 0,
+                home_path: "/dashboard".into(),
+                includes: Default::default(),
+            },
+        )];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
+        );
+        let product_catalog = crate::product_catalog::ProductCatalog::build(
+            vec![crate::product_catalog::Product {
+                id: "platform.console".into(),
+                title: "Platform".into(),
+                apps: vec!["forge.app.platform".into()],
+                home_path: "/dashboard".into(),
+                ..Default::default()
+            }],
+            &app_catalog,
+        )
+        .expect("products");
 
         let resp = login(
             State(shared_auth(auth)),
@@ -883,17 +974,11 @@ mod login_mfa_gate_tests {
             State(captchas),
             State(mfa),
             State(tenant_scope),
-            State(Arc::new(crate::app_catalog::AppCatalog::default())),
+            State(app_catalog.clone()),
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::build(
-                        vec![],
-                        &crate::app_catalog::AppCatalog::default(),
-                    )
-                    .expect("products"),
-                ),
+                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
@@ -1291,7 +1376,7 @@ mod login_binding_tests {
     }
 
     #[tokio::test]
-    async fn resolve_zero_memberships_rejects() {
+    async fn resolve_zero_memberships_lands_on_global() {
         let catalog = MemoryCatalog::shared();
         seed_tenant(&catalog, "default", TenantStatus::Active).await;
         let account = UserAccount {
@@ -1307,7 +1392,7 @@ mod login_binding_tests {
             locale: "en-US".into(),
             is_super_admin: false,
         };
-        let err = resolve_login_tenant_binding(
+        let binding = resolve_login_tenant_binding(
             catalog.as_ref(),
             &TenantScope::Multi,
             &account,
@@ -1315,11 +1400,9 @@ mod login_binding_tests {
             false,
         )
         .await
-        .expect_err("zero");
-        assert!(
-            matches!(err, WebError::Forbidden(ref m) if m == "tenant_required"),
-            "{err:?}"
-        );
+        .expect("ok")
+        .expect("bound");
+        assert_eq!(binding, TenantBinding::Global);
     }
 
     #[tokio::test]
@@ -1451,7 +1534,7 @@ mod login_binding_tests {
     }
 
     #[tokio::test]
-    async fn resolve_platform_explicit_tenant() {
+    async fn resolve_platform_ignores_requested_tenant() {
         let catalog = MemoryCatalog::shared();
         seed_tenant(&catalog, "tenant-b", TenantStatus::Active).await;
         let account = UserAccount {
@@ -1477,7 +1560,7 @@ mod login_binding_tests {
         .await
         .expect("ok")
         .expect("bound");
-        assert_eq!(binding, TenantBinding::tenant("tenant-b"));
+        assert_eq!(binding, TenantBinding::Global);
     }
 
     #[tokio::test]
@@ -1498,6 +1581,35 @@ mod login_binding_tests {
             Arc::new(MemoryCaptchaStore::new()),
             false,
         ));
+        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
+            "forge.module.system",
+        )
+        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let surfaces = vec![(
+            "forge.module.system".into(),
+            forge_admin_runtime::ApplicationSurface {
+                title: "platform".into(),
+                title_i18n: Default::default(),
+                icon: None,
+                sort: 0,
+                home_path: "/dashboard".into(),
+                includes: Default::default(),
+            },
+        )];
+        let app_catalog = Arc::new(
+            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
+        );
+        let product_catalog = crate::product_catalog::ProductCatalog::build(
+            vec![crate::product_catalog::Product {
+                id: "platform.console".into(),
+                title: "Platform".into(),
+                apps: vec!["forge.app.platform".into()],
+                home_path: "/dashboard".into(),
+                ..Default::default()
+            }],
+            &app_catalog,
+        )
+        .expect("products");
         let resp = login(
             State(shared_auth(auth)),
             State(catalog),
@@ -1506,17 +1618,11 @@ mod login_binding_tests {
             State(captchas),
             State(mfa),
             State(Arc::new(TenantScope::Multi)),
-            State(Arc::new(crate::app_catalog::AppCatalog::default())),
+            State(app_catalog.clone()),
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::build(
-                        vec![],
-                        &crate::app_catalog::AppCatalog::default(),
-                    )
-                    .expect("products"),
-                ),
+                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),

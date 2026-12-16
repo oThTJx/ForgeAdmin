@@ -612,6 +612,214 @@ pub(super) async fn remove_user_app(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Session product scope resolved at login: one product binds directly,
+/// several go to the picker, none means the account has nothing to enter.
+#[derive(Debug)]
+pub(super) struct ProductBinding {
+    pub product_id: Option<String>,
+    pub products: Vec<Value>,
+    pub selection_required: bool,
+}
+
+fn product_summary(product: &crate::product_catalog::Product) -> Value {
+    json!({
+        "id": product.id,
+        "title": product.title,
+        "title_i18n": product.title_i18n,
+        "icon": product.icon,
+        "sort": product.sort,
+        "home_path": product.home_path,
+        "apps": product.apps,
+    })
+}
+
+/// Candidate products: those whose applications intersect the session's
+/// granted applications (tenant entitlement already applied upstream). Binding
+/// grants nothing; it only narrows the view.
+pub(super) async fn resolve_login_product_binding(
+    catalog: &dyn crate::catalog::CatalogStore,
+    apps: &AppCatalog,
+    products: &crate::product_catalog::ProductCatalog,
+    scope: &crate::tenant::TenantScope,
+    user: &UserAccount,
+    binding: &TenantBinding,
+) -> Result<ProductBinding, WebError> {
+    // Single-tenant deployments may ship without a product catalog; there is
+    // nothing to scope by, so the legacy application scope stays in charge.
+    if products.entries().is_empty() {
+        return Ok(ProductBinding {
+            product_id: None,
+            products: Vec::new(),
+            selection_required: false,
+        });
+    }
+    let granted = match binding {
+        TenantBinding::Global => {
+            granted_app_keys(catalog, apps, products, scope, user, None).await?
+        }
+        TenantBinding::Tenant { tenant_id } => {
+            let tenant_context = forge_kernel::core::TenantId::new(tenant_id.clone())
+                .map(forge_kernel::core::TenantContext::Tenant)
+                .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
+            forge_kernel::core::with_tenant(
+                tenant_context,
+                granted_app_keys(
+                    catalog,
+                    apps,
+                    products,
+                    scope,
+                    user,
+                    Some(tenant_id.as_str()),
+                ),
+            )
+            .await?
+        }
+    };
+    let mut candidates: Vec<crate::product_catalog::Product> = products
+        .entries()
+        .iter()
+        .filter(|product| product.apps.iter().any(|app| granted.contains(app)))
+        .cloned()
+        .collect();
+    candidates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
+    if candidates.is_empty() {
+        return Err(WebError::Forbidden(NO_APP_GRANTED.into()));
+    }
+    let selection_required = candidates.len() > 1;
+    Ok(ProductBinding {
+        product_id: if selection_required {
+            None
+        } else {
+            Some(candidates[0].id.clone())
+        },
+        products: candidates.iter().map(product_summary).collect(),
+        selection_required,
+    })
+}
+
+#[derive(Deserialize)]
+pub(super) struct BindProductIn {
+    product_id: String,
+}
+
+/// `POST /admin/session/product` — bind (and rotate) the session's product.
+pub(super) async fn bind_session_product(
+    user: CurrentUser,
+    headers: http::HeaderMap,
+    State(catalog): State<SharedCatalog>,
+    State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
+    State(scope): State<SharedTenantScope>,
+    State(sessions): State<SharedSessions>,
+    State(cookie): State<super::SecureSessionCookie>,
+    Json(input): Json<BindProductIn>,
+) -> Result<Response, WebError> {
+    super::auth::require_same_origin(&headers)?;
+    products
+        .ensure_fresh(std::time::Duration::from_secs(5))
+        .await
+        .map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
+    let binding = match &user.tenant {
+        TenantBinding::Global => TenantBinding::Global,
+        TenantBinding::Tenant { tenant_id } => TenantBinding::tenant(tenant_id.as_str()),
+    };
+    let outcome = resolve_login_product_binding(
+        catalog.as_ref(),
+        apps.as_ref(),
+        product_catalog.as_ref(),
+        scope.as_ref(),
+        &user.user,
+        &binding,
+    )
+    .await?;
+    let product_id = input.product_id.trim().to_string();
+    let Some(card) = outcome
+        .products
+        .iter()
+        .find(|card| card.get("id").and_then(Value::as_str) == Some(product_id.as_str()))
+    else {
+        return Err(WebError::Forbidden("product_not_granted".into()));
+    };
+    let home_path = card.get("home_path").cloned();
+
+    let current = sessions
+        .get(&user.session_id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or_else(|| WebError::Unauthorized("session missing".into()))?;
+    let now = unix_now();
+    let new_id = new_session_id();
+    let rotated = SessionRecord {
+        session_id: new_id.clone(),
+        user_id: current.user_id,
+        permissions: user.user.permissions.clone(),
+        perm_version: user.user.perm_version,
+        entry_id: current.entry_id,
+        created_at_unix: now,
+        expires_at_unix: current.expires_at_unix,
+        tenant: current.tenant.clone(),
+        app_key: None,
+        product_id: Some(product_id.clone()),
+    };
+    sessions.create(rotated).await.map_err(WebError::from)?;
+    sessions
+        .delete(&user.session_id)
+        .await
+        .map_err(WebError::from)?;
+    let max_age = current
+        .expires_at_unix
+        .map(|exp| exp.saturating_sub(now))
+        .unwrap_or(60 * 60 * 12);
+    json_response_with_cookie(
+        &json!({
+            "ok": true,
+            "product_id": product_id,
+            "home_path": home_path,
+            "expires_at": current.expires_at_unix,
+        }),
+        set_session_cookie(&new_id, max_age, cookie.0),
+    )
+}
+
+/// `GET /admin/products/mine` — products this session may enter.
+pub(super) async fn list_my_products(
+    user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
+    State(apps): State<SharedAppCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
+    State(scope): State<SharedTenantScope>,
+) -> Result<Json<Value>, WebError> {
+    products
+        .ensure_fresh(std::time::Duration::from_secs(5))
+        .await
+        .map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
+    let binding = match &user.tenant {
+        TenantBinding::Global => TenantBinding::Global,
+        TenantBinding::Tenant { tenant_id } => TenantBinding::tenant(tenant_id.as_str()),
+    };
+    let items = match resolve_login_product_binding(
+        catalog.as_ref(),
+        apps.as_ref(),
+        product_catalog.as_ref(),
+        scope.as_ref(),
+        &user.user,
+        &binding,
+    )
+    .await
+    {
+        Ok(outcome) => outcome.products,
+        Err(WebError::Forbidden(_)) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    Ok(Json(json!({
+        "data": items,
+        "product_id": user.product_id,
+        "product_selection_required": user.product_id.is_none() && !items.is_empty(),
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1169,6 +1377,119 @@ mod tests {
         let target = resolve_grant_target(&global_actor, &scope, Some("deployment"), None)
             .expect("platform domain grants deployment scope");
         assert!(matches!(target, (AppGrantScope::Deployment, None)));
+    }
+
+    fn product_apps() -> AppCatalog {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
+        ];
+        let surfaces = vec![
+            ("forge.module.system".into(), surface("platform", "/dashboard", 900)),
+            ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
+            ("forge.module.cms".into(), surface("cms", "/content/cms", 20)),
+        ];
+        AppCatalog::build(&descriptors, &surfaces).expect("catalog")
+    }
+
+    fn two_products(apps: &AppCatalog) -> crate::product_catalog::ProductCatalog {
+        crate::product_catalog::ProductCatalog::build(
+            vec![
+                crate::product_catalog::Product {
+                    id: "commerce".into(),
+                    title: "Commerce".into(),
+                    apps: vec!["forge.app.mall".into()],
+                    home_path: "/biz/mall".into(),
+                    ..Default::default()
+                },
+                crate::product_catalog::Product {
+                    id: "content".into(),
+                    title: "Content".into(),
+                    apps: vec!["forge.app.cms".into()],
+                    home_path: "/content/cms".into(),
+                    ..Default::default()
+                },
+            ],
+            apps,
+        )
+        .expect("products")
+    }
+
+    #[tokio::test]
+    async fn product_binding_single_candidate_binds_directly() {
+        let memory = MemoryCatalog::new();
+        let apps = product_apps();
+        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
+        let binding = resolve_login_product_binding(
+            &memory,
+            &apps,
+            &two_products(&apps),
+            &scope_single(),
+            &account("u1", false),
+            &TenantBinding::tenant("default"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(binding.product_id.as_deref(), Some("commerce"));
+        assert!(!binding.selection_required);
+        assert_eq!(binding.products.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn product_binding_two_candidates_requires_selection() {
+        let memory = MemoryCatalog::new();
+        let apps = product_apps();
+        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
+        grant(&memory, "u1", "forge.app.cms", Some("default")).await;
+        let binding = resolve_login_product_binding(
+            &memory,
+            &apps,
+            &two_products(&apps),
+            &scope_single(),
+            &account("u1", false),
+            &TenantBinding::tenant("default"),
+        )
+        .await
+        .unwrap();
+        assert!(binding.product_id.is_none());
+        assert!(binding.selection_required);
+        assert_eq!(binding.products.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn product_binding_platform_domain_uses_deployment_grants() {
+        let memory = MemoryCatalog::new();
+        let apps = product_apps();
+        grant(&memory, "u1", "forge.app.mall", None).await;
+        let binding = resolve_login_product_binding(
+            &memory,
+            &apps,
+            &two_products(&apps),
+            &scope_single(),
+            &account("u1", false),
+            &TenantBinding::Global,
+        )
+        .await
+        .unwrap();
+        assert_eq!(binding.product_id.as_deref(), Some("commerce"));
+    }
+
+    #[tokio::test]
+    async fn product_binding_without_grants_rejects() {
+        let memory = MemoryCatalog::new();
+        let apps = product_apps();
+        let err = resolve_login_product_binding(
+            &memory,
+            &apps,
+            &two_products(&apps),
+            &scope_single(),
+            &account("u1", false),
+            &TenantBinding::tenant("default"),
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:?}").contains(NO_APP_GRANTED), "{err:?}");
     }
 
 }

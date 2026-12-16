@@ -229,6 +229,16 @@ pub(super) async fn mfa_challenge(
         &tenant,
     )
     .await?;
+    let product_id = super::apps::resolve_login_product_binding(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        product_catalog.as_ref(),
+        tenant_scope.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?
+    .product_id;
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
@@ -239,7 +249,7 @@ pub(super) async fn mfa_challenge(
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
-        product_id: None,
+        product_id,
     };
     sessions
         .create(session.clone())
@@ -593,6 +603,16 @@ pub(super) async fn webauthn_assert_finish(
         &tenant,
     )
     .await?;
+    let product_id = super::apps::resolve_login_product_binding(
+        catalog.as_ref(),
+        app_catalog.as_ref(),
+        product_catalog.as_ref(),
+        tenant_scope.as_ref(),
+        &user,
+        &tenant,
+    )
+    .await?
+    .product_id;
     let session = SessionRecord {
         session_id: new_session_id(),
         user_id: user.id.clone(),
@@ -603,7 +623,7 @@ pub(super) async fn webauthn_assert_finish(
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
         app_key,
-        product_id: None,
+        product_id,
     };
     sessions
         .create(session.clone())

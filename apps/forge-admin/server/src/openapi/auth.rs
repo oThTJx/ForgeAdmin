@@ -660,6 +660,29 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/products/mine",
+            protected(
+                "listMyProducts",
+                "Products the current session may enter (session scope)",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/session/product",
+            protected(
+                "bindSessionProduct",
+                "Bind a granted product to the session (rotates the session token)",
+                "system",
+                "session",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/users/{id}/apps",
             protected(
                 "listUserApps",

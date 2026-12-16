@@ -202,6 +202,7 @@ has_tenant_membership(user) ? domain = tenant : domain = platform
 
 - 所有人绑定默认租户（现状不变），平台域不启用；多租户切换器不出现。
 - 产品选择仍生效（产品来自目录，单租户模式授权全量应用）。
+- 产品目录为空时回退应用作用域（`session.product_id` 为空，菜单/路由按绑定的应用走），保证极简单租户部署可用。
 - `is_super_admin` 与租户内置角色并存时，根权限仍按 `is_super_admin` 判定。
 
 ## 12. 保持不变的约束
