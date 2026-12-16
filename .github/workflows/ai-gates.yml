@@ -14,6 +14,8 @@ on:
       - "scripts/agent-eval/**"
       - "scripts/model-conformance/**"
       - "scripts/check-docs-claims.mjs"
+      - "scripts/check-docs-links.mjs"
+      - "scripts/check-docs-meta.mjs"
       - "docs/ops/DASHBOARDS.md"
       - "docs/ops/RUNBOOKS.md"
       - ".github/workflows/ai-gates.yml"
@@ -29,6 +31,8 @@ on:
       - "scripts/agent-eval/**"
       - "scripts/model-conformance/**"
       - "scripts/check-docs-claims.mjs"
+      - "scripts/check-docs-links.mjs"
+      - "scripts/check-docs-meta.mjs"
       - "docs/ops/DASHBOARDS.md"
       - "docs/ops/RUNBOOKS.md"
       - ".github/workflows/ai-gates.yml"
@@ -91,10 +95,11 @@ jobs:
       - name: Require assistant SLO series
         run: node scripts/check-docs-claims.mjs --require-series
 
-      - name: Docs claims and links
+      - name: Docs claims, links, metadata
         run: |
           node scripts/check-docs-claims.mjs
           node scripts/check-docs-links.mjs
+          node scripts/check-docs-meta.mjs
 
       - name: Assistant eval (fail on regression)
         run: node scripts/ai-eval/run-assistant-eval.mjs --fail-on-regression
