@@ -1208,41 +1208,7 @@ mod navigation_tests {
 
 /// Module-level migration fragments (uniform registry entry point).
 pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
-    let mut fragments = enterprise_auth::migration_fragments();
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        2,
-        "tenant_product",
-        include_str!("migrations/0002_tenant_product.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        3,
-        "tenant_products",
-        include_str!("migrations/0003_tenant_products.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        4,
-        "product_catalog",
-        include_str!("migrations/0004_product_catalog.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        5,
-        "product_features",
-        include_str!("migrations/0005_product_features.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        6,
-        "product_catalog_version",
-        include_str!("migrations/0006_product_catalog_version.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        7,
-        "rbac_domains",
-        include_str!("migrations/0007_rbac_domains.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        8,
-        "product_surface",
-        include_str!("migrations/0008_product_surface.sql"),
-    ));
-    fragments
+    // Frozen at the 2026-12-17 pre-release baseline reset: 0002–0008 were
+    // folded into `0001_baseline.sql`, so the owner ships one baseline.
+    enterprise_auth::migration_fragments()
 }

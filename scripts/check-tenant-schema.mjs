@@ -71,16 +71,20 @@ const REQUIRED_SNIPPETS = [
     re: /CREATE TABLE public\.forge_user_tenants\s*\(/i,
   },
   {
-    name: "forge_user_tenants PK (user_id, tenant_id)",
-    re: /forge_user_tenants_pkey PRIMARY KEY \(user_id, tenant_id\)/i,
+    name: "forge_user_tenants domain key (user_id, scope, tenant_id)",
+    re: /forge_user_tenants_domain_key ON public\.forge_user_tenants USING btree \(user_id, scope, tenant_id\) NULLS NOT DISTINCT/i,
   },
   {
     name: "forge_user_tenants tenant index",
     re: /CREATE INDEX forge_user_tenants_tenant_idx/i,
   },
   {
-    name: "forge_user_tenants nonempty tenant",
-    re: /forge_user_tenants_tenant_nonempty CHECK \(\(tenant_id <> ''/i,
+    name: "forge_user_tenants scope/tenant CHECK",
+    re: /forge_user_tenants_scope_tenant_check CHECK/i,
+  },
+  {
+    name: "forge_roles domain key (scope, tenant_id, name)",
+    re: /forge_roles_domain_name_key ON public\.forge_roles USING btree \(scope, tenant_id, name\) NULLS NOT DISTINCT/i,
   },
   {
     name: "forge_sessions binding_kind",
@@ -91,8 +95,8 @@ const REQUIRED_SNIPPETS = [
     re: /forge_sessions_binding_check CHECK/i,
   },
   {
-    name: "forge_users is_platform_admin",
-    re: /CREATE TABLE public\.forge_users[\s\S]*?is_platform_admin boolean DEFAULT false NOT NULL/i,
+    name: "forge_users is_super_admin",
+    re: /CREATE TABLE public\.forge_users[\s\S]*?is_super_admin boolean DEFAULT false NOT NULL/i,
   },
   {
     name: "forge_login_logs tenant_id",
@@ -111,24 +115,12 @@ function fail(msg) {
 }
 
 /**
- * The frozen baseline still declares `is_platform_admin`; the terminal name
- * `is_super_admin` is reached only through the registered host migration
- * 0002. Assert both halves so a deleted or unregistered 0002 fails closed.
+ * The frozen baseline carries the terminal column name; there is no rename
+ * migration any more, so the plan must register exactly the baseline.
  */
 function checkTerminalColumnName() {
-  if (!existsSync(HOST_RENAME_MIGRATION)) {
-    fail(
-      `missing host rename migration (terminal column name): ${HOST_RENAME_MIGRATION}`,
-    );
-    return;
-  }
-  const renameSql = readFileSync(HOST_RENAME_MIGRATION, "utf8");
-  if (!/RENAME COLUMN is_platform_admin TO is_super_admin/i.test(renameSql)) {
-    fail(
-      "0002_user_super_admin.sql missing: `RENAME COLUMN is_platform_admin TO is_super_admin`",
-    );
-  }
-
+  // Frozen at the 2026-12-17 pre-release reset: the terminal column name is part
+  // of the v1 baseline; there is no rename migration any more.
   if (!existsSync(HOST_SCHEMA_PLAN)) {
     fail(`missing host schema plan: ${HOST_SCHEMA_PLAN}`);
     return;
@@ -139,17 +131,13 @@ function checkTerminalColumnName() {
     fail("host_migrations() not found in database/schema.rs");
     return;
   }
-  const end = plan.indexOf("\n}", start);
+  const end = plan.indexOf(String.fromCharCode(10) + "}", start);
   const body = end === -1 ? plan.slice(start) : plan.slice(start, end);
-  if (!/user-super-admin/.test(body)) {
-    fail(
-      "host_migrations() does not register the user-super-admin migration",
-    );
+  if (!/schema-baseline/.test(body)) {
+    fail("host_migrations() does not register the schema baseline");
   }
-  if (!/migrations\/0002_user_super_admin\.sql/.test(body)) {
-    fail(
-      "host_migrations() does not include migrations/0002_user_super_admin.sql",
-    );
+  if (/user-super-admin|session-product/.test(body)) {
+    fail("host_migrations() still replays a folded host version");
   }
 }
 
@@ -201,11 +189,13 @@ function main() {
     }
   }
 
-  // Membership is tenant-owned: tenant_id must be NOT NULL (no empty sentinel).
+  // Membership is one table for two identity domains: a tenant row keeps a real
+  // tenant id, a deployment row is tenant-less. The scope/tenant CHECK is the
+  // single source of that rule (no sentinel tenant).
   const membership = tables.get("forge_user_tenants");
   if (membership) {
-    if (!/tenant_id text NOT NULL/i.test(membership)) {
-      fail("forge_user_tenants.tenant_id must be NOT NULL");
+    if (/tenant_nonempty/.test(membership) || /tenant_id text NOT NULL/.test(membership)) {
+      fail("forge_user_tenants must carry nullable tenant_id guarded by the domain CHECK");
     }
   }
 
