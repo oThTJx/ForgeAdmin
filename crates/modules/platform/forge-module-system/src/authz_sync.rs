@@ -312,6 +312,26 @@ pub async fn resync_role_holders_after_removal(
     strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
 }
 
+/// Strip a tenant role from its holders and then delete the row.
+///
+/// The pair is always written in this order — strip and re-materialize first,
+/// delete second — so no membership keeps an id pointing at a role that no
+/// longer exists and no session survives with its grants. Every tenant-role
+/// delete path (console delete, product sync, tenant unassignment cascade) goes
+/// through here rather than repeating the two calls.
+pub async fn delete_role_with_holders(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), String> {
+    resync_role_holders_after_removal(catalog, users, inv, tenant_id, role_id).await?;
+    catalog
+        .delete_role(tenant_id.to_string(), role_id.to_string())
+        .await
+}
+
 /// Drop `role_id` from each of `memberships` and re-materialize its holder.
 ///
 /// The strip is persisted **before** the refresh: a role that granted no

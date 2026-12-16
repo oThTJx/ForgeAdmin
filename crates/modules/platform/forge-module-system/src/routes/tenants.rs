@@ -154,22 +154,6 @@ fn span_products(before: &[String], after: &[String]) -> Vec<String> {
     out
 }
 
-/// The products a product edit unassigns: the assignment before the request
-/// minus the one it leaves behind, sorted and free of duplicates.
-///
-/// An assignment that does not actually change yields the empty set, so the
-/// unassignment cascade is a no-op for it.
-fn removed_products(before: &[String], after: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = before
-        .iter()
-        .filter(|id| !after.iter().any(|kept| kept == *id))
-        .cloned()
-        .collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
 /// Stores and side-effect ports the administrator grant path writes through.
 ///
 /// One bundle instead of eight positional arguments: create and update wire the
@@ -435,9 +419,16 @@ async fn reconcile_tenant_admins(
     Ok(())
 }
 
-/// Drop the roles a tenant may no longer hold because the request unassigns
-/// `removed` products, strip and revoke their holders, and audit one removal per
-/// product.
+/// Delete the tenant roles the assignment no longer owns, strip and revoke their
+/// holders, and audit one removal per product that actually lost roles.
+///
+/// The delete set is derived from **state**, not from the request's before/after
+/// diff: every tenant role whose `product_id` is set and is not in
+/// `owned_products` goes. That makes the cascade retryable — a failed edit whose
+/// product write and role deletes stopped halfway leaves unowned roles behind,
+/// and the retried request, whose diff is now empty, still finds and removes them
+/// — and idempotent: a second run deletes nothing, audits nothing and revokes
+/// nobody.
 ///
 /// Both the product's tenant system role (`{tenant}:sys:{product}`) and its
 /// operator-authored **business** roles (`product_id` set, `system` false) are
@@ -445,69 +436,65 @@ async fn reconcile_tenant_admins(
 /// ceiling nobody authorized any more. The system role would be re-derived from
 /// nothing, the business role would linger as a licence the tenant does not own,
 /// so both rows go — the same rule product delete applies to its system roles.
+/// A role without `product_id` (the tenant `builtin` wildcard, hand-written
+/// business roles) belongs to no product and is never touched.
 ///
-/// Per product, and in this order:
-/// 1. memberships holding any of its roles are collected from the snapshot read
+/// In this order:
+/// 1. memberships holding an unowned role are collected from the snapshot read
 ///    before the first strip (the strip rewrites the very rows a later read would
 ///    see, and a swapped or removed administrator would vanish from it);
-/// 2. each role is stripped through [`crate::authz_sync::resync_role_holders_after_removal`]
+/// 2. each role is stripped through [`crate::authz_sync::delete_role_with_holders`]
 ///    — assignments and materialized authority first — and only then deleted;
-/// 3. the unassignment is audited as `tenant.product.remove` (resource
-///    `system.tenants`, target the tenant, payload `product_id`).
-///
-/// After the whole cascade each affected account is revoked once: a membership
-/// may hold roles of several removed products, and the account-level refresh only
-/// revokes when the materialized authority actually changed. Roles of products
-/// the tenant keeps — and their holders — are never touched, and an unchanged
-/// assignment never reaches this function.
+/// 3. each product that lost at least one role is audited once as
+///    `tenant.product.remove` (resource `system.tenants`, target the tenant,
+///    payload `product_id`);
+/// 4. each affected account is revoked once: a membership may hold roles of
+///    several removed products, and the account-level refresh only revokes when
+///    the materialized authority actually changed.
 async fn cascade_unassigned_products(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
     inv: &dyn SessionInvalidation,
     tenant_id: &str,
-    removed: &[String],
+    owned_products: &[String],
     audit: &dyn AuditSink,
     actor_user_id: &str,
 ) -> Result<(), WebError> {
-    if removed.is_empty() {
-        return Ok(());
-    }
-    let roles = catalog
+    let unowned: Vec<(String, String)> = catalog
         .list_roles(tenant_id.to_string())
         .await
-        .map_err(WebError::Internal)?;
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .filter_map(|role| {
+            let product_id = role.product_id?;
+            if owned_products.iter().any(|kept| kept == &product_id) {
+                return None;
+            }
+            Some((product_id, role.id))
+        })
+        .collect();
+    if unowned.is_empty() {
+        return Ok(());
+    }
     // Read once, before the first strip: the cascade rewrites these rows.
     let memberships = catalog
         .list_memberships_for_tenant(tenant_id.to_string())
         .await
         .map_err(WebError::Internal)?;
     let mut affected: BTreeSet<String> = BTreeSet::new();
-    for product_id in removed {
-        let role_ids: Vec<String> = roles
-            .iter()
-            .filter(|role| role.product_id.as_deref() == Some(product_id.as_str()))
-            .map(|role| role.id.clone())
-            .collect();
+    let mut stripped_products: BTreeSet<String> = BTreeSet::new();
+    for (product_id, role_id) in unowned {
         for membership in &memberships {
-            if membership
-                .role_ids
-                .iter()
-                .any(|held| role_ids.iter().any(|role_id| role_id == held))
-            {
+            if membership.role_ids.iter().any(|held| held == &role_id) {
                 affected.insert(membership.user_id.clone());
             }
         }
-        for role_id in &role_ids {
-            crate::authz_sync::resync_role_holders_after_removal(
-                catalog, users, inv, tenant_id, role_id,
-            )
+        crate::authz_sync::delete_role_with_holders(catalog, users, inv, tenant_id, &role_id)
             .await
             .map_err(WebError::Internal)?;
-            catalog
-                .delete_role(tenant_id.to_string(), role_id.clone())
-                .await
-                .map_err(WebError::Internal)?;
-        }
+        stripped_products.insert(product_id);
+    }
+    for product_id in &stripped_products {
         append_audit(
             audit,
             Some(actor_user_id),
@@ -994,13 +981,16 @@ pub(super) async fn update_tenant(
     // product it is losing. The new products' roles exist by then too
     // (`sync_tenant_system_roles` ran in the product write), so no membership is
     // ever stripped before the assignment that replaces its role is in place.
+    // The cascade derives its delete set from the tenant's roles against the
+    // assignment it now owns, so a retried edit removes what a failed run left
+    // behind even when its own diff is already empty.
     if product_edit {
         cascade_unassigned_products(
             catalog.as_ref(),
             users.as_ref(),
             inv.as_ref(),
             &tenant.id,
-            &removed_products(&before_products, &owned_products),
+            &owned_products,
             &*audit,
             &user.user.id,
         )
@@ -1516,6 +1506,17 @@ mod product_tests {
                 Product {
                     id: "content.suite".into(),
                     title: "Content".into(),
+                    title_i18n: Default::default(),
+                    apps: vec!["forge.app.cms".into()],
+                    includes: Vec::new(),
+                    features: Vec::new(),
+                    ..Default::default()
+                },
+                // A third product so an edit can unassign two at once and keep
+                // one, which is how a cascade proves it audits per product.
+                Product {
+                    id: "support.suite".into(),
+                    title: "Support".into(),
                     title_i18n: Default::default(),
                     apps: vec!["forge.app.cms".into()],
                     includes: Vec::new(),
@@ -2732,8 +2733,9 @@ mod product_tests {
         );
 
         // The entitlement propagation already revokes every tenant member on a
-        // product change, so the cascade's own revocation is not isolatable here;
-        // what it must prove is that its holders are among the revoked accounts.
+        // product change, so the route cannot isolate the cascade's own
+        // revocation; `cascade_revokes_each_stripped_account_once` proves that
+        // directly. Here the cascade must at least count its holders as revoked.
         let revoked = h.take_revocations();
         for user in ["a", "b"] {
             assert!(revoked.iter().any(|id| id == user), "{user}: {revoked:?}");
@@ -2829,6 +2831,400 @@ mod product_tests {
             "an unchanged assignment revokes nobody"
         );
         assert!(h.audits("tenant.product.remove").is_empty());
+    }
+
+    /// The cascade on a **pre-written** assignment, with no route in front of it:
+    /// the entitlement propagation a product edit runs already revokes every
+    /// tenant member, so only a direct call can prove the cascade's own
+    /// revocation. Two products are unowned (a system role and a business role
+    /// each), one member holds roles of **both**, one holds only a business role,
+    /// and one holds the kept product's role next to a role that belongs to no
+    /// product.
+    ///
+    /// The cascade deletes every unowned role, strips every holder, audits one
+    /// `tenant.product.remove` per product that lost roles, and revokes each
+    /// stripped account exactly **once** — the member stripped twice still
+    /// appears a single time. Running it again (a retry after a partial failure,
+    /// whose request diff would already be empty) deletes, audits and revokes
+    /// nothing: the delete set is derived from state.
+    #[tokio::test]
+    async fn cascade_revokes_each_stripped_account_once() {
+        let h = Harness::new();
+        h.catalog
+            .save_tenant(TenantRecord {
+                id: "t1".into(),
+                ..tenant()
+            })
+            .await
+            .unwrap();
+        let sys_commerce = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        let sys_content = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        for (id, product_id, system) in [
+            (sys_commerce.as_str(), Some("commerce.suite"), true),
+            ("biz-commerce", Some("commerce.suite"), false),
+            (sys_content.as_str(), Some("content.suite"), true),
+            ("biz-content", Some("content.suite"), false),
+            ("biz-kept", Some("kept.suite"), false),
+            ("biz-plain", None, false),
+        ] {
+            h.catalog
+                .save_role(RoleRecord {
+                    id: id.into(),
+                    tenant_id: Some("t1".into()),
+                    name: id.into(),
+                    product_id: product_id.map(Into::into),
+                    system,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        for (user, roles) in [
+            ("both", vec![sys_commerce.clone(), "biz-content".to_string()]),
+            ("one", vec!["biz-commerce".to_string()]),
+            (
+                "kept",
+                vec!["biz-kept".to_string(), "biz-plain".to_string()],
+            ),
+        ] {
+            h.add_user(tenant_account(user, false)).await;
+            h.catalog
+                .save_membership(crate::catalog::active_membership(
+                    user, "t1", roles, None,
+                ))
+                .await
+                .unwrap();
+        }
+        let owned = vec!["kept.suite".to_string()];
+        // Accounts in service are already materialized. Materialize them here too
+        // (the roles carry no menus, so their authorization does not change when
+        // they are stripped) and drain those revocations, so what the test
+        // observes is the cascade's own revocation, not the refresh's.
+        for user in ["both", "one", "kept"] {
+            assert!(
+                crate::authz_sync::refresh_account_authz(
+                    h.catalog.as_ref(),
+                    h.users.as_ref(),
+                    h.inv.as_ref(),
+                    user,
+                )
+                .await
+                .unwrap(),
+                "{user}: the first materialization writes the account"
+            );
+        }
+        let _ = h.take_revocations();
+
+        cascade_unassigned_products(
+            h.catalog.as_ref(),
+            h.users.as_ref(),
+            h.inv.as_ref(),
+            "t1",
+            &owned,
+            h.audit.as_ref(),
+            "root",
+        )
+        .await
+        .expect("cascade");
+
+        for role in [&sys_commerce, &sys_content] {
+            assert!(
+                h.catalog
+                    .get_role("t1".into(), role.clone())
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "{role}: the unowned product's system role is deleted"
+            );
+        }
+        for role in ["biz-commerce", "biz-content"] {
+            assert!(
+                h.catalog
+                    .get_role("t1".into(), role.into())
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "{role}: the unowned product's business role is deleted"
+            );
+        }
+        for role in ["biz-kept", "biz-plain"] {
+            assert!(
+                h.catalog
+                    .get_role("t1".into(), role.into())
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "{role}: a role of a kept product or of none is never touched"
+            );
+        }
+        assert!(
+            h.membership("both")
+                .await
+                .expect("membership of both")
+                .role_ids
+                .is_empty(),
+            "both holders are stripped from the member holding two unowned roles"
+        );
+        assert!(h
+            .membership("one")
+            .await
+            .expect("membership of one")
+            .role_ids
+            .is_empty());
+        assert_eq!(
+            h.membership("kept").await.expect("membership of kept").role_ids,
+            vec!["biz-kept".to_string(), "biz-plain".to_string()],
+            "the kept holder is untouched"
+        );
+
+        assert_eq!(
+            h.take_revocations(),
+            vec!["both".to_string(), "one".to_string()],
+            "one revocation per stripped account, despite two strips for `both`"
+        );
+        let audits = h.audits("tenant.product.remove");
+        let audited: Vec<&str> = audits
+            .iter()
+            .map(|entry| {
+                entry
+                    .before
+                    .as_ref()
+                    .and_then(|value| value.get("product_id"))
+                    .and_then(Value::as_str)
+                    .expect("product_id")
+            })
+            .collect();
+        assert_eq!(
+            audited,
+            vec!["commerce.suite", "content.suite"],
+            "one entry per product that lost roles: {audits:?}"
+        );
+        for entry in &audits {
+            assert_eq!(entry.record_id.as_deref(), Some("t1"));
+            assert_eq!(entry.actor_user_id.as_deref(), Some("root"));
+            assert!(entry.after.is_none(), "{entry:?}");
+        }
+
+        // The retry of an edit that already wrote the assignment and most of the
+        // cascade: nothing is unowned any more, so nothing happens again.
+        cascade_unassigned_products(
+            h.catalog.as_ref(),
+            h.users.as_ref(),
+            h.inv.as_ref(),
+            "t1",
+            &owned,
+            h.audit.as_ref(),
+            "root",
+        )
+        .await
+        .expect("retry");
+        assert!(
+            h.take_revocations().is_empty(),
+            "a retry revokes nobody: the delete set is derived from state"
+        );
+        assert_eq!(
+            h.audits("tenant.product.remove").len(),
+            2,
+            "a retry audits nothing"
+        );
+    }
+
+    /// The no-op path: every role belongs to an owned product (or to none), so
+    /// the cascade writes nothing at all — no delete, no audit, no revocation.
+    #[tokio::test]
+    async fn cascade_writes_nothing_when_nothing_is_unowned() {
+        let h = Harness::new();
+        h.catalog
+            .save_tenant(TenantRecord {
+                id: "t1".into(),
+                ..tenant()
+            })
+            .await
+            .unwrap();
+        let sys_commerce = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        h.catalog
+            .save_role(RoleRecord {
+                id: sys_commerce.clone(),
+                tenant_id: Some("t1".into()),
+                name: sys_commerce.clone(),
+                product_id: Some("commerce.suite".into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        h.catalog
+            .save_role(RoleRecord {
+                id: "biz-plain".into(),
+                tenant_id: Some("t1".into()),
+                name: "biz-plain".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        h.add_user(tenant_account("a", false)).await;
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "a",
+                "t1",
+                vec![sys_commerce.clone(), "biz-plain".to_string()],
+                None,
+            ))
+            .await
+            .unwrap();
+
+        cascade_unassigned_products(
+            h.catalog.as_ref(),
+            h.users.as_ref(),
+            h.inv.as_ref(),
+            "t1",
+            &["commerce.suite".to_string()],
+            h.audit.as_ref(),
+            "root",
+        )
+        .await
+        .expect("no-op cascade");
+
+        assert_eq!(
+            h.membership("a").await.expect("membership of a").role_ids,
+            vec![sys_commerce.clone(), "biz-plain".to_string()]
+        );
+        assert!(h
+            .catalog
+            .get_role("t1".into(), sys_commerce)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(h.take_revocations().is_empty());
+        assert!(h.audits("tenant.product.remove").is_empty());
+    }
+
+    /// One edit that unassigns **two** products audits one
+    /// `tenant.product.remove` per product and deletes both products' roles while
+    /// the kept product's role — and its holder's — survive.
+    #[tokio::test]
+    async fn unassigning_two_products_audits_each_once() {
+        let h = Harness::new();
+        h.add_user(tenant_account("a", false)).await;
+        let _ = h
+            .create(
+                vec![
+                    "commerce.suite".into(),
+                    "content.suite".into(),
+                    "support.suite".into(),
+                ],
+                vec!["a".into()],
+            )
+            .await
+            .expect("create");
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with(
+                "t1",
+                Some(vec!["support.suite".into()]),
+                Some(vec!["a".into()]),
+            )
+            .await
+            .expect("unassign two products");
+
+        for product in ["commerce.suite", "content.suite"] {
+            let role = crate::role_product::tenant_system_role_id("t1", product);
+            assert!(
+                h.catalog
+                    .get_role("t1".into(), role)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "{product}: the unassigned product's role is deleted"
+            );
+        }
+        let support_role = crate::role_product::tenant_system_role_id("t1", "support.suite");
+        assert!(
+            h.catalog
+                .get_role("t1".into(), support_role.clone())
+                .await
+                .unwrap()
+                .is_some(),
+            "the kept product's role stays"
+        );
+        assert_eq!(
+            h.membership("a").await.expect("membership of a").role_ids,
+            vec![support_role],
+            "the administrator keeps only the kept product's role"
+        );
+
+        let audits = h.audits("tenant.product.remove");
+        let audited: Vec<&str> = audits
+            .iter()
+            .map(|entry| {
+                entry
+                    .before
+                    .as_ref()
+                    .and_then(|value| value.get("product_id"))
+                    .and_then(Value::as_str)
+                    .expect("product_id")
+            })
+            .collect();
+        assert_eq!(
+            audited,
+            vec!["commerce.suite", "content.suite"],
+            "one entry per unassigned product: {audits:?}"
+        );
+        assert!(h.audits("tenant_admin.remove").is_empty());
+        assert!(h.audits("tenant_admin.add").is_empty());
+    }
+
+    /// A product-only edit (`admin_user_ids: None`) reaches the cascade too: the
+    /// current administrators keep the kept product's role and lose the
+    /// unassigned one's, without an administrator audit.
+    #[tokio::test]
+    async fn a_product_only_edit_cascades_the_unassigned_product() {
+        let h = Harness::new();
+        h.add_user(tenant_account("a", false)).await;
+        let _ = h
+            .create(
+                vec!["commerce.suite".into(), "content.suite".into()],
+                vec!["a".into()],
+            )
+            .await
+            .expect("create");
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with("t1", Some(vec!["content.suite".into()]), None)
+            .await
+            .expect("product-only edit");
+
+        let commerce_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        let content_role = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        assert!(
+            h.catalog
+                .get_role("t1".into(), commerce_role)
+                .await
+                .unwrap()
+                .is_none(),
+            "the unassigned product's role is deleted"
+        );
+        assert!(
+            h.catalog
+                .get_role("t1".into(), content_role.clone())
+                .await
+                .unwrap()
+                .is_some(),
+            "the kept product's role stays"
+        );
+        assert_eq!(
+            h.membership("a").await.expect("membership of a").role_ids,
+            vec![content_role],
+            "the current administrator loses only the unassigned product's role"
+        );
+        assert_eq!(h.audits("tenant.product.remove").len(), 1);
+        assert!(
+            h.audits("tenant_admin.remove").is_empty(),
+            "no administrator list was edited"
+        );
+        assert!(h.audits("tenant_admin.add").is_empty());
     }
 
     /// A removal strips the tenant system roles of **every** owned product, not

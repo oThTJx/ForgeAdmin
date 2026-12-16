@@ -18,8 +18,8 @@
 
 use crate::app_catalog::{filter_menu_ids_by_apps, resolve_menu_owner_id, AppCatalog};
 use crate::authz_sync::{
-    resync_platform_role_holders, resync_platform_role_holders_after_removal, resync_role_holders,
-    resync_role_holders_after_removal,
+    delete_role_with_holders, resync_platform_role_holders,
+    resync_platform_role_holders_after_removal, resync_role_holders,
 };
 use crate::catalog::{CatalogStore, MembershipStatus, MenuRecord, RoleRecord, RoleScope};
 use crate::platform_only_menus::is_platform_only_menu;
@@ -341,10 +341,7 @@ pub async fn sync_product_system_roles(
         {
             continue;
         }
-        resync_role_holders_after_removal(catalog, users, inv, tenant_id, &role.id).await?;
-        catalog
-            .delete_role(tenant_id.to_string(), role.id.clone())
-            .await?;
+        delete_role_with_holders(catalog, users, inv, tenant_id, &role.id).await?;
     }
 
     // Business roles keep their operator configuration; only grants the product
@@ -495,9 +492,7 @@ pub async fn delete_product_system_roles(
         }
         match role.tenant_id.clone() {
             Some(tenant_id) => {
-                resync_role_holders_after_removal(catalog, users, inv, &tenant_id, &role.id)
-                    .await?;
-                catalog.delete_role(tenant_id, role.id).await?;
+                delete_role_with_holders(catalog, users, inv, &tenant_id, &role.id).await?;
             }
             None => {
                 resync_platform_role_holders_after_removal(catalog, users, inv, &role.id).await?;

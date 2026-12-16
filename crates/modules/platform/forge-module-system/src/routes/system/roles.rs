@@ -637,7 +637,7 @@ pub(crate) async fn delete_role(
     }
     // Strip the role from memberships and re-materialize their authorization
     // before deleting the row, so no session keeps permissions of a deleted role.
-    crate::authz_sync::resync_role_holders_after_removal(
+    crate::authz_sync::delete_role_with_holders(
         catalog.as_ref(),
         users.as_ref(),
         inv.as_ref(),
@@ -646,10 +646,6 @@ pub(crate) async fn delete_role(
     )
     .await
     .map_err(WebError::Internal)?;
-    catalog
-        .delete_role(tenant_id.clone(), id.clone())
-        .await
-        .map_err(WebError::Internal)?;
     append_audit(
         &*audit,
         Some(&user.user.id),
