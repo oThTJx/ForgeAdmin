@@ -171,6 +171,8 @@ const common = {
     tenantContext: "Tenant context",
     allTenants: "All tenants",
     tenantSwitchFailed: "Could not switch tenant",
+    switchProduct: "Switch system",
+    switchTenant: "Switch tenant",
     profile: "Profile",
     language: "Language",
     notifications: "Notifications",

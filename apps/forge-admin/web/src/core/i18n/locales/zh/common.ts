@@ -170,6 +170,8 @@ const common = {
     tenantContext: "租户上下文",
     allTenants: "全部租户",
     tenantSwitchFailed: "切换租户失败",
+    switchProduct: "切换系统",
+    switchTenant: "切换租户",
     profile: "个人中心",
     language: "语言",
     notifications: "通知",

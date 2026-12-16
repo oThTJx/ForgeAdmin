@@ -1,4 +1,5 @@
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   CompressOutlined,
   ExpandOutlined,
@@ -14,7 +15,8 @@ import {
 } from "@ant-design/icons";
 import { useAuth } from "@/runtime/auth/auth-provider";
 import { useIdentity } from "@/core/auth/identity";
-import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
+import { sessionScopeTenantId } from "@/core/auth/session-scope";
+import { App, Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +27,7 @@ import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
 import { useCompactLayout } from "@/ui/compact";
 import { NotificationBell } from "./NotificationBell";
-import { TenantSwitcher } from "./TenantSwitcher";
+import { shouldShowTenantSwitcher, switchTenant } from "./TenantSwitcher";
 
 export function HeaderActions({
   onOpenCommand,
@@ -41,6 +43,7 @@ export function HeaderActions({
   const { t } = useTranslation();
   const { openTab } = useTabs();
   const { logout } = useAuth();
+  const { message } = App.useApp();
   const { data: identity } = useIdentity();
   const { lock, effectiveDark, update } = useThemeSettings();
   const { compact: compactHook } = useCompactLayout();
@@ -75,6 +78,20 @@ export function HeaderActions({
     }
   }, []);
 
+  const changeTenant = useCallback(
+    async (tenantId: string) => {
+      try {
+        await switchTenant(tenantId);
+      } catch (err) {
+        message.error((err as Error).message);
+      }
+    },
+    [message],
+  );
+
+  const currentTenantId = sessionScopeTenantId(identity);
+  const memberships = identity?.memberships ?? [];
+
   const userMenuItems: MenuProps["items"] = [
     {
       key: "profile",
@@ -97,8 +114,23 @@ export function HeaderActions({
           {
             key: "switch-product",
             icon: <AppstoreOutlined aria-hidden="true" />,
-            label: t("layout.switchProduct", { defaultValue: "切换系统" }),
+            label: t("layout.switchProduct"),
             onClick: () => window.location.assign("/select-product"),
+          },
+        ]
+      : []),
+    ...(shouldShowTenantSwitcher(identity)
+      ? [
+          {
+            key: "switch-tenant",
+            icon: <ApartmentOutlined aria-hidden="true" />,
+            label: t("layout.switchTenant"),
+            children: memberships.map((membership) => ({
+              key: `tenant:${membership.tenant_id}`,
+              label: membership.name ?? membership.tenant_name ?? membership.tenant_id,
+              disabled: membership.tenant_id === currentTenantId,
+              onClick: () => void changeTenant(membership.tenant_id),
+            })),
           },
         ]
       : []),
@@ -160,7 +192,6 @@ export function HeaderActions({
         <span className="fa-command-label">{t("a11y.search")}</span>
         <kbd>Ctrl K</kbd>
       </button>
-      <TenantSwitcher />
       <NotificationBell />
       {assistantPath && !compact ? (
         <Tooltip title={t("assistant.title")}>
@@ -236,7 +267,10 @@ export function HeaderActions({
           />
         </Tooltip>
       ) : null}
-      <Dropdown menu={{ items: userMenuItems }} trigger={["click"]}>
+      <Dropdown
+        menu={{ items: userMenuItems, triggerSubMenuAction: "click" }}
+        trigger={["click"]}
+      >
         <button type="button" className="fa-user-chip" aria-label={t("layout.profile")}>
           <Space size={8}>
             <Avatar size={28} icon={<UserOutlined aria-hidden="true" />} />
