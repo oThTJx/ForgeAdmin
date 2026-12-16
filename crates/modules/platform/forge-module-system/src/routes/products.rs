@@ -76,14 +76,70 @@ async fn sync_system_roles(
     Ok(())
 }
 
+/// Usage counters for the editor's cascade warning: how many tenants hold each
+/// product and how many roles (system and business alike) carry its
+/// `product_id`. Additive list-only fields — neither lives on [`Product`].
+struct ProductUsage {
+    tenant_counts: HashMap<String, u64>,
+    role_counts: HashMap<String, u64>,
+}
+
+impl ProductUsage {
+    async fn load(catalog: &dyn crate::catalog::CatalogStore) -> Result<Self, WebError> {
+        let mut tenants: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (tenant_id, product_id) in catalog
+            .list_all_tenant_products()
+            .await
+            .map_err(WebError::Internal)?
+        {
+            tenants.entry(product_id).or_default().insert(tenant_id);
+        }
+        let mut roles: HashMap<String, u64> = HashMap::new();
+        for role in catalog.list_all_roles().await.map_err(WebError::Internal)? {
+            if let Some(product_id) = role.product_id {
+                *roles.entry(product_id).or_default() += 1;
+            }
+        }
+        Ok(Self {
+            tenant_counts: tenants
+                .into_iter()
+                .map(|(product_id, tenant_ids)| (product_id, tenant_ids.len() as u64))
+                .collect(),
+            role_counts: roles,
+        })
+    }
+
+    fn decorate(&self, product: &Product) -> Value {
+        let mut value = json!(product);
+        if let Value::Object(map) = &mut value {
+            map.insert(
+                "tenant_count".into(),
+                json!(self.tenant_counts.get(&product.id).copied().unwrap_or(0)),
+            );
+            map.insert(
+                "role_count".into(),
+                json!(self.role_counts.get(&product.id).copied().unwrap_or(0)),
+            );
+        }
+        value
+    }
+}
+
 pub(crate) async fn list_products(
     user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
     State(products): State<SharedProductRegistry>,
 ) -> Result<Json<Value>, WebError> {
     require_any_perm(&user, &["system.product.access", "system.tenant.access"])?;
     require_platform_console(&user)?;
-    let catalog = products.snapshot();
-    Ok(Json(json!({ "data": catalog.entries() })))
+    let usage = ProductUsage::load(catalog.as_ref()).await?;
+    let snapshot = products.snapshot();
+    let data: Vec<Value> = snapshot
+        .entries()
+        .iter()
+        .map(|product| usage.decorate(product))
+        .collect();
+    Ok(Json(json!({ "data": data })))
 }
 
 pub(crate) async fn product_options(

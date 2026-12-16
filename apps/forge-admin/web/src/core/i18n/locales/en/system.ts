@@ -198,6 +198,28 @@ const system = {
     emptyApps: "No applications in this deployment",
     emptyHosted: "No hosted modules in this deployment",
   },
+  products: {
+    apps: "Applications",
+    menuMode: "Menu scope",
+    menuAll: "All menus",
+    menuExplicit: "Select per application",
+    menuExplicitCount: "{{count}} selected",
+    menuModeHint:
+      "Applications preselect all menus; switch to per-application selection to narrow the scope.",
+    menuScope: "{{app}}: open menus",
+    menuScopeEmpty: "Select at least one menu per application",
+    features: "Hosted features",
+    includes: "Shell trim",
+    disablePacks: "{{app}}: disabled optional packs",
+    keepAllPacks: "All enabled by default",
+    requiredHint:
+      "Required packs cannot be disabled; with several products a trim applies only when every product disables it.",
+    governanceWarning:
+      "The current menu scope omits {{menus}}: a product offered to tenants should include user/role management, otherwise the tenant has no self-service entry.",
+    cascadeTitle: "Save and refresh grants",
+    cascadeConfirm:
+      "Saving re-derives the grants of {{tenants}} tenants and {{roles}} roles (system roles included) under the new menu scope; affected sessions refresh with the new permissions.",
+  },
 };
 
 export default system;

@@ -3,6 +3,7 @@ import { client } from "@/runtime/forge-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TableColumnsType } from "antd";
 import {
+  Alert,
   App,
   Button,
   Form,
@@ -20,6 +21,11 @@ import {
 import type { TreeDataNode } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  cascadeConfirmText,
+  governanceWarning,
+  type ProductUsage,
+} from "./editor";
 
 type ProductInclude = { app_key: string; disabled: string[] };
 type ProductMenuScope = { app_key: string; menu_ids: string[] };
@@ -37,6 +43,10 @@ type ProductRow = {
   apps: string[];
   includes: ProductInclude[];
   features: string[];
+  /** Tenants holding this product (list-only usage counter). */
+  tenant_count?: number;
+  /** Roles carrying this product, system and business alike (list-only). */
+  role_count?: number;
 };
 
 type AppMenu = {
@@ -84,11 +94,12 @@ function menuTreeData(menus: AppMenu[], locale: string): TreeDataNode[] {
 
 export default function ProductsPage() {
   const { t, i18n } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<ProductForm>();
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingUsage, setEditingUsage] = useState<ProductUsage>({});
   const [disabledByApp, setDisabledByApp] = useState<Record<string, string[]>>({});
   const [menuByApp, setMenuByApp] = useState<Record<string, string[]>>({});
 
@@ -126,6 +137,14 @@ export default function ProductsPage() {
   const appLabel = useCallback(
     (appKey: string) => apps.find((app) => app.app_key === appKey)?.title ?? appKey,
     [apps],
+  );
+
+  // The ceiling the editor would save: every menu of the selected applications
+  // in `all` mode, the checked ids in `explicit` mode. A ceiling without the
+  // user / role management menus leaves the tenant without self-service, so the
+  // editor warns — the warning never blocks the save.
+  const warningText = governanceWarning(menuMode, apps, selectedApps, menuByApp, (key, params) =>
+    String(t(key, params)),
   );
 
   const invalidate = useCallback(async () => {
@@ -173,6 +192,7 @@ export default function ProductsPage() {
       message.success(t("common.saved"));
       setOpen(false);
       setEditingId(null);
+      setEditingUsage({});
       form.resetFields();
       setDisabledByApp({});
       setMenuByApp({});
@@ -191,8 +211,24 @@ export default function ProductsPage() {
     onError: (error: Error) => message.error(error.message),
   });
 
+  /** Create saves straight away; an edit first confirms the cascade. */
+  const submit = (values: ProductForm) => {
+    if (!editingId) {
+      saveMutation.mutate(values);
+      return;
+    }
+    modal.confirm({
+      title: t("products.cascadeTitle", { defaultValue: "保存并级联更新授权" }),
+      content: cascadeConfirmText(editingUsage, (key, params) => String(t(key, params))),
+      okText: t("common.save", { defaultValue: "保存" }),
+      cancelText: t("common.cancel", { defaultValue: "取消" }),
+      onOk: () => saveMutation.mutate(values),
+    });
+  };
+
   const openCreate = () => {
     setEditingId(null);
+    setEditingUsage({});
     form.resetFields();
     form.setFieldsValue({
       id: "",
@@ -213,6 +249,7 @@ export default function ProductsPage() {
 
   const openEdit = (row: ProductRow) => {
     setEditingId(row.id);
+    setEditingUsage({ tenant_count: row.tenant_count, role_count: row.role_count });
     form.setFieldsValue({
       id: row.id,
       title: row.title,
@@ -335,7 +372,7 @@ export default function ProductsPage() {
         width={720}
         destroyOnClose
       >
-        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={submit}>
           <Form.Item name="id" label="ID" rules={[{ required: true }]}>
             <Input disabled={Boolean(editingId)} placeholder="commerce.suite" />
           </Form.Item>
@@ -381,6 +418,14 @@ export default function ProductsPage() {
               }
             />
           </Form.Item>
+          {warningText && (
+            <Alert
+              type="warning"
+              showIcon
+              message={warningText}
+              style={{ marginBottom: 16 }}
+            />
+          )}
           <Form.Item name="apps" label={t("products.apps", { defaultValue: "应用" })} rules={[{ required: true }]}>
             <Select
               mode="multiple"

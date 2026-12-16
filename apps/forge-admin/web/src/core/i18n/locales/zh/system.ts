@@ -197,6 +197,26 @@ const system = {
     emptyApps: "本部署没有应用",
     emptyHosted: "本部署没有宿主模块",
   },
+  products: {
+    apps: "应用",
+    menuMode: "菜单范围",
+    menuAll: "全部菜单",
+    menuExplicit: "按应用勾选",
+    menuExplicitCount: "勾选 {{count}} 项",
+    menuModeHint: "选应用时默认全选；切换为按应用勾选后可收窄到部分菜单。",
+    menuScope: "{{app}}：开放的菜单",
+    menuScopeEmpty: "每个应用至少选择一个菜单",
+    features: "Hosted 插件",
+    includes: "壳裁剪",
+    disablePacks: "{{app}}：禁用的可选切片",
+    keepAllPacks: "默认全部启用",
+    requiredHint: "required 切片不可禁用；多产品时仅当所有产品都禁用才生效。",
+    governanceWarning:
+      "当前菜单范围缺少 {{menus}}：面向租户的产品建议包含用户/角色管理，否则租户没有自助入口。",
+    cascadeTitle: "保存并级联更新授权",
+    cascadeConfirm:
+      "保存后将按新的菜单范围重算 {{tenants}} 个租户与 {{roles}} 个角色（含系统角色）的授权，受影响的会话将按新权限刷新。",
+  },
 };
 
 export default system;
