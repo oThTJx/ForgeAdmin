@@ -318,7 +318,7 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
             forge_module_distribution::MemoryMemberDistribution::new(),
         ));
         merge(
-            forge_module_distribution::DistributionModule::new(network, audit, false, false)
+            forge_module_distribution::DistributionModule::new(network, audit, false, false, None)
                 .contribute()
                 .expect("distribution contributions"),
         );

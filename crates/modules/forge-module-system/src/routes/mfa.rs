@@ -175,7 +175,7 @@ pub(super) async fn mfa_challenge(
     State(catalog): State<SharedCatalog>,
     State(app_catalog): State<SharedAppCatalog>,
     State(app_policy): State<SharedAppAccessPolicy>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
@@ -217,10 +217,12 @@ pub(super) async fn mfa_challenge(
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
     let tenant = binding_from_pending(&ticket);
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),
-        products.as_ref(),
+        product_catalog.as_ref(),
         app_policy.as_ref(),
         tenant_scope.as_ref(),
         &user,
@@ -520,7 +522,7 @@ pub(super) async fn webauthn_assert_finish(
     State(catalog): State<SharedCatalog>,
     State(app_catalog): State<SharedAppCatalog>,
     State(app_policy): State<SharedAppAccessPolicy>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
@@ -578,10 +580,12 @@ pub(super) async fn webauthn_assert_finish(
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
     let tenant = binding_from_pending(&ticket);
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),
-        products.as_ref(),
+        product_catalog.as_ref(),
         app_policy.as_ref(),
         tenant_scope.as_ref(),
         &user,
@@ -823,8 +827,10 @@ mod webauthn_assert_tests {
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductCatalog::build(vec![], app_catalog.as_ref())
-                    .expect("products"),
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::build(vec![], app_catalog.as_ref())
+                        .expect("products"),
+                ),
             )),
             State(Arc::new(crate::tenant::TenantScope::Single)),
             State(SecureSessionCookie(false)),

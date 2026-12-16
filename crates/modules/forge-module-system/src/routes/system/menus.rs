@@ -34,7 +34,7 @@ pub(crate) async fn menus_tree(
     State(scope): State<SharedTenantScope>,
     State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(app_policy): State<crate::app_catalog::SharedAppAccessPolicy>,
-    State(shell_index): State<std::sync::Arc<crate::AppShellIndex>>,
+    State(shell_resolver): State<crate::SharedShellResolver>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
@@ -88,11 +88,27 @@ pub(crate) async fn menus_tree(
         listed
     } else {
         let primary = filter_menus_by_app(listed.clone(), &app_key, app_catalog.as_ref());
-        crate::menu_projection::project_shell_menus(
-            primary,
-            shell_index.get(&app_key),
-            &listed,
-        )
+        let tenant = match &user.tenant {
+            forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
+            forge_auth::TenantBinding::Global => None,
+        };
+        let resolved = shell_resolver
+            .resolve(tenant, &app_key)
+            .await
+            .map_err(WebError::Internal)?;
+        let primary: Vec<_> = primary
+            .into_iter()
+            .filter(|menu| {
+                menu.owner_id
+                    .as_deref()
+                    .map(|owner| {
+                        !shell_resolver.is_hosted_owner(owner)
+                            || resolved.features.contains(owner)
+                    })
+                    .unwrap_or(true)
+            })
+            .collect();
+        crate::menu_projection::project_shell_menus(primary, resolved.view.as_ref(), &listed)
     };
     let mut tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
     crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);

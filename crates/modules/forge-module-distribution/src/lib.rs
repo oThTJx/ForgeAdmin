@@ -22,7 +22,7 @@ pub use network_routes::{member_routes, protected_routes, DistributionHttpState}
 
 use forge_admin_runtime::{
     button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution, SharedAudit,
+    PermissionContribution, SharedAudit, SharedFeatureGate,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -67,6 +67,7 @@ pub struct DistributionModule {
     audit: SharedAudit,
     tenant_scoped: bool,
     member_enabled: bool,
+    feature_gate: Option<SharedFeatureGate>,
 }
 
 impl DistributionModule {
@@ -75,6 +76,7 @@ impl DistributionModule {
         audit: SharedAudit,
         tenant_scoped: bool,
         member_enabled: bool,
+        feature_gate: Option<SharedFeatureGate>,
     ) -> Self {
         let service = network.0;
         service
@@ -85,6 +87,7 @@ impl DistributionModule {
             audit,
             tenant_scoped,
             member_enabled,
+            feature_gate,
         }
     }
 
@@ -95,6 +98,7 @@ impl DistributionModule {
             forge_admin_runtime::MemoryAuditLog::shared(),
             false,
             true,
+            None,
         )
     }
 
@@ -190,12 +194,14 @@ pub fn build(
     audit: SharedAudit,
     tenant_scoped: bool,
     member_enabled: bool,
+    feature_gate: Option<SharedFeatureGate>,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(DistributionModule::new(
         network,
         audit,
         tenant_scoped,
         member_enabled,
+        feature_gate,
     )))
 }
 
@@ -223,16 +229,23 @@ impl ContributedModule for DistributionModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         let mut jobs = JobHandlerContribution::single(
             jobs::AccrueOrderJob::definition(),
-            Arc::new(jobs::AccrueOrderJob::new(self.network.clone())),
+            Arc::new(jobs::AccrueOrderJob::new(
+                self.network.clone(),
+                self.feature_gate.clone(),
+            )),
         );
         jobs.merge(JobHandlerContribution::single(
             jobs::ReverseOrderJob::definition(),
-            Arc::new(jobs::ReverseOrderJob::new(self.network.clone())),
+            Arc::new(jobs::ReverseOrderJob::new(
+                self.network.clone(),
+                self.feature_gate.clone(),
+            )),
         ));
         let state = DistributionHttpState {
             service: self.network.clone(),
             audit: self.audit.clone(),
             tenant_scoped: self.tenant_scoped,
+            feature_gate: self.feature_gate.clone(),
         };
         let mut contributions = ModuleContributions {
             migrations: Self::migration_contribution(),

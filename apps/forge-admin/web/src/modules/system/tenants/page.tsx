@@ -42,7 +42,7 @@ type TenantRow = {
   name: string;
   status: "active" | "disabled";
   description?: string | null;
-  product_id?: string | null;
+  product_ids?: string[];
   created_at: number;
   updated_at: number;
   user_count: number;
@@ -53,7 +53,7 @@ type TenantForm = {
   name: string;
   status: "active" | "disabled";
   description?: string;
-  product_id?: string;
+  product_ids?: string[];
 };
 
 type ProductRow = {
@@ -172,7 +172,7 @@ export default function TenantsPage() {
       name: "",
       status: "active",
       description: "",
-      product_id: undefined,
+      product_ids: [],
     });
     setOpen(true);
   };
@@ -183,7 +183,7 @@ export default function TenantsPage() {
       name: row.name,
       status: row.status,
       description: row.description ?? "",
-      product_id: row.product_id ?? undefined,
+      product_ids: row.product_ids ?? [],
     });
     setOpen(true);
   };
@@ -218,19 +218,22 @@ export default function TenantsPage() {
       ...(policy.mode === "multi"
         ? ([
             {
-              title: t("tenants.product", { defaultValue: "产品" }),
-              dataIndex: "product_id",
+              title: t("tenants.products", { defaultValue: "产品" }),
+              dataIndex: "product_ids",
               search: false,
-              width: 160,
+              width: 200,
               ellipsis: true,
               render: (_, row) => {
-                const product = products.find((item) => item.id === row.product_id);
-                if (!product) return row.product_id || "-";
-                return (
-                  product.title_i18n?.[i18n.language] ??
-                  product.title_i18n?.["zh-CN"] ??
-                  product.title
-                );
+                const titles = (row.product_ids ?? []).map((id) => {
+                  const product = products.find((item) => item.id === id);
+                  if (!product) return id;
+                  return (
+                    product.title_i18n?.[i18n.language] ??
+                    product.title_i18n?.["zh-CN"] ??
+                    product.title
+                  );
+                });
+                return titles.length ? titles.join(" / ") : "-";
               },
             },
           ] as ProColumns<TenantRow>[])
@@ -441,8 +444,8 @@ export default function TenantsPage() {
             </Form.Item>
             {policy.mode === "multi" && (
               <Form.Item
-                name="product_id"
-                label={t("tenants.product", { defaultValue: "产品" })}
+                name="product_ids"
+                label={t("tenants.products", { defaultValue: "产品" })}
                 rules={[
                   {
                     required: true,
@@ -453,6 +456,7 @@ export default function TenantsPage() {
                 ]}
               >
                 <Select
+                  mode="multiple"
                   options={products.map((product) => ({
                     value: product.id,
                     label:

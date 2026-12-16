@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
@@ -25,6 +26,7 @@ pub struct DistributionHttpState {
     pub service: Arc<dyn MemberDistributionService>,
     pub audit: SharedAudit,
     pub tenant_scoped: bool,
+    pub feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1061,6 +1063,21 @@ async fn member_request_withdraw(
     Ok(Json(json!({ "data": row })))
 }
 
+async fn distribution_feature_layer(
+    State(gate): State<forge_admin_runtime::SharedFeatureGate>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use forge_auth::MemberPrincipal;
+    let Some(principal) = request.extensions().get::<MemberPrincipal>().cloned() else {
+        return WebError::Unauthorized("missing member session".into()).into_response();
+    };
+    if !gate.enabled(&principal.tenant_id, crate::MODULE_ID).await {
+        return WebError::Forbidden("feature_disabled".into()).into_response();
+    }
+    next.run(request).await
+}
+
 pub fn member_routes(state: DistributionHttpState) -> MemberRouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/member/distribution")
@@ -1082,6 +1099,14 @@ pub fn member_routes(state: DistributionHttpState) -> MemberRouterContribution {
             "/member/distribution/withdrawals",
             get(member_withdrawals).post(member_request_withdraw),
         )
-        .with_state(state);
+        .with_state(state.clone());
+    let router = if let Some(gate) = state.feature_gate.clone() {
+        router.layer(axum::middleware::from_fn_with_state(
+            gate,
+            distribution_feature_layer,
+        ))
+    } else {
+        router
+    };
     MemberRouterContribution::new(router, catalog)
 }

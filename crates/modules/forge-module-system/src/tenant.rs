@@ -405,7 +405,6 @@ mod repair_tests {
                 name: "default".into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: 0,
                 updated_at: 0,
             })

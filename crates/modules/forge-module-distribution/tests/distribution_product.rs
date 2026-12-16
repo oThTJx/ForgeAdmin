@@ -13,7 +13,7 @@ use forge_module_distribution::{
 fn menu_and_permission_markers() {
     let network = SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new()));
     let audit: SharedAudit = MemoryAuditLog::shared();
-    let contrib = DistributionModule::new(network, audit, true, true)
+    let contrib = DistributionModule::new(network, audit, true, true, None)
         .contribute()
         .expect("contributions");
 

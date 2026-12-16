@@ -309,12 +309,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/product-catalog",
-            protected("listProductCatalog", "List products", "system", "system.tenant.access")
-                .json_response("200", "ListEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/admin/users",
             protected("listUsers", "List users", "system", "system.user.access")
                 .list_query()

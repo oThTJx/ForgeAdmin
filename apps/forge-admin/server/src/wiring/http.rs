@@ -119,6 +119,7 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     openapi_docs = crate::openapi::document_host_ops(openapi_docs, config.expose_docs);
     openapi_docs = crate::openapi::document_system_routes(openapi_docs);
     openapi_docs = crate::openapi::document_system_admin_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_product_routes(openapi_docs);
     if messaging_enabled {
         openapi_docs = crate::openapi::document_messaging_routes(openapi_docs);
     }

@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 import { buildTenantPayload } from "../../src/modules/system/tenants/payload";
 
 describe("tenant product payload", () => {
-  it("sends product_id in multi mode", () => {
+  it("sends product_ids in multi mode", () => {
     expect(
       buildTenantPayload(
-        { name: " T ", status: "active", product_id: "commerce.suite" },
+        { name: " T ", status: "active", product_ids: ["commerce.suite"] },
         "multi",
       ),
-    ).toMatchObject({ name: "T", product_id: "commerce.suite" });
+    ).toMatchObject({ name: "T", product_ids: ["commerce.suite"] });
   });
 
   it("sends null in single mode", () => {
     expect(
       buildTenantPayload({ name: "T", status: "active" }, "single"),
-    ).toMatchObject({ product_id: null });
+    ).toMatchObject({ product_ids: [] });
   });
 });

@@ -22,9 +22,31 @@ impl TenantStore for MemoryCatalog {
             Ok(())
         })
     }
-    fn update_tenant_with_entitlement(
+    fn list_tenant_products(&self, tenant_id: String) -> CatalogFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut ids: Vec<String> = g
+                .tenant_products
+                .iter()
+                .filter(|(tenant, _)| tenant == &tenant_id)
+                .map(|(_, product)| product.clone())
+                .collect();
+            ids.sort();
+            Ok(ids)
+        })
+    }
+    fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut rows = g.tenant_products.clone();
+            rows.sort();
+            Ok(rows)
+        })
+    }
+    fn update_tenant_with_products(
         &self,
         tenant: TenantRecord,
+        product_ids: Vec<String>,
         entitled_apps: Vec<String>,
     ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
         Box::pin(async move {
@@ -33,9 +55,35 @@ impl TenantStore for MemoryCatalog {
             let mut removed = Vec::new();
             let mut g = self.inner.lock().expect("poison");
             g.tenants.insert(tenant.id.clone(), tenant.clone());
+            g.tenant_products.retain(|(tid, _)| tid != &tenant.id);
+            for product in &product_ids {
+                g.tenant_products.push((tenant.id.clone(), product.clone()));
+            }
             g.app_grants.retain(|row| {
                 let drop = row.scope == AppGrantScope::Tenant
                     && row.tenant_id.as_deref() == Some(tenant.id.as_str())
+                    && !entitled.contains(&row.app_key);
+                if drop {
+                    removed.push(row.clone());
+                }
+                !drop
+            });
+            Ok(removed)
+        })
+    }
+    fn prune_tenant_grants(
+        &self,
+        tenant_id: String,
+        entitled_apps: Vec<String>,
+    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
+        Box::pin(async move {
+            let entitled: std::collections::BTreeSet<String> =
+                entitled_apps.into_iter().collect();
+            let mut removed = Vec::new();
+            let mut g = self.inner.lock().expect("poison");
+            g.app_grants.retain(|row| {
+                let drop = row.scope == AppGrantScope::Tenant
+                    && row.tenant_id.as_deref() == Some(tenant_id.as_str())
                     && !entitled.contains(&row.app_key);
                 if drop {
                     removed.push(row.clone());
@@ -54,15 +102,20 @@ impl TenantStore for MemoryCatalog {
     fn provision_tenant(
         &self,
         tenant: TenantRecord,
+        product_ids: Vec<String>,
         bootstrap_user: Option<String>,
     ) -> CatalogFuture<'_, ProvisionedTenant> {
         Box::pin(async move {
-            // One lock: the tenant row, its cloned roles, the root department and
-            // the bootstrap membership land together or not at all.
+            // One lock: the tenant row, its products, its cloned roles, the root
+            // department and the bootstrap membership land together or not at all.
             let mut g = self.inner.lock().expect("poison");
             let tenant_id = tenant.id.clone();
             let now = now_unix_secs();
             g.tenants.insert(tenant_id.clone(), tenant.clone());
+            g.tenant_products.retain(|(tid, _)| tid != &tenant_id);
+            for product in &product_ids {
+                g.tenant_products.push((tenant_id.clone(), product.clone()));
+            }
 
             let mut templates: Vec<RoleTemplateRecord> =
                 g.role_templates.values().cloned().collect();

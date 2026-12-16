@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 pub fn entitled_app_keys(
     products: &ProductCatalog,
     scope: &TenantScope,
-    tenant_product: Option<&str>,
+    tenant_products: &[String],
     apps: &AppCatalog,
 ) -> BTreeSet<String> {
-    products.entitled(tenant_product, scope, apps)
+    products.entitled(tenant_products, scope, apps)
 }

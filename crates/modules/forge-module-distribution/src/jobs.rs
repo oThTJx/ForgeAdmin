@@ -33,11 +33,18 @@ fn map_api(error: ApiError) -> JobError {
 
 pub struct AccrueOrderJob {
     service: Arc<dyn MemberDistributionService>,
+    feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
 }
 
 impl AccrueOrderJob {
-    pub fn new(service: Arc<dyn MemberDistributionService>) -> Self {
-        Self { service }
+    pub fn new(
+        service: Arc<dyn MemberDistributionService>,
+        feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
+    ) -> Self {
+        Self {
+            service,
+            feature_gate,
+        }
     }
 
     pub fn definition() -> JobDefinition {
@@ -52,6 +59,11 @@ impl JobHandler for AccrueOrderJob {
     fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let tenant = tenant_of(&ctx)?;
+            if let Some(gate) = &self.feature_gate {
+                if !gate.enabled(&tenant, crate::MODULE_ID).await {
+                    return Ok(json!({ "skipped": "feature_disabled" }));
+                }
+            }
             let event: OrderSettledV1 = serde_json::from_value(ctx.payload.clone())
                 .map_err(|e| JobError::Message(format!("invalid {EVENT_ORDER_SETTLED_V1}: {e}")))?;
             let lines: Vec<AccrualLine> = event
@@ -92,11 +104,18 @@ impl JobHandler for AccrueOrderJob {
 
 pub struct ReverseOrderJob {
     service: Arc<dyn MemberDistributionService>,
+    feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
 }
 
 impl ReverseOrderJob {
-    pub fn new(service: Arc<dyn MemberDistributionService>) -> Self {
-        Self { service }
+    pub fn new(
+        service: Arc<dyn MemberDistributionService>,
+        feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
+    ) -> Self {
+        Self {
+            service,
+            feature_gate,
+        }
     }
 
     pub fn definition() -> JobDefinition {
@@ -111,6 +130,11 @@ impl JobHandler for ReverseOrderJob {
     fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let tenant = tenant_of(&ctx)?;
+            if let Some(gate) = &self.feature_gate {
+                if !gate.enabled(&tenant, crate::MODULE_ID).await {
+                    return Ok(json!({ "skipped": "feature_disabled" }));
+                }
+            }
             let event: OrderRefundedV1 =
                 serde_json::from_value(ctx.payload.clone()).map_err(|e| {
                     JobError::Message(format!("invalid {EVENT_ORDER_REFUNDED_V1}: {e}"))

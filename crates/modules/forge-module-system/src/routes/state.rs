@@ -48,8 +48,10 @@ pub struct SystemState {
     pub app_policy: SharedAppAccessPolicy,
     /// Pack includes + Admin route allowlists per application.
     pub shell_index: std::sync::Arc<crate::AppShellIndex>,
+    /// Tenant-aware effective shell (product include overrides).
+    pub shell_resolver: crate::SharedShellResolver,
     /// Declarative product catalog for tenant entitlement.
-    pub products: crate::SharedProductCatalog,
+    pub products: crate::SharedProductRegistry,
     pub cookie_secure: bool,
     pub trust_forwarded: bool,
 }
@@ -94,7 +96,8 @@ from_ref_field!(tenant_scope, SharedTenantScope);
 from_ref_field!(app_catalog, SharedAppCatalog);
 from_ref_field!(app_policy, SharedAppAccessPolicy);
 from_ref_field!(shell_index, std::sync::Arc<crate::AppShellIndex>);
-from_ref_field!(products, crate::SharedProductCatalog);
+from_ref_field!(shell_resolver, crate::SharedShellResolver);
+from_ref_field!(products, crate::SharedProductRegistry);
 
 impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
     fn from_ref(state: &SystemState) -> Self {

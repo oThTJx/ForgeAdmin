@@ -20,7 +20,7 @@ use std::pin::Pin;
 fn contributes_network_surface_without_cps_resource() {
     let network = SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new()));
     let audit: SharedAudit = MemoryAuditLog::shared();
-    let module = DistributionModule::new(network, audit, false, true);
+    let module = DistributionModule::new(network, audit, false, true, None);
     let contrib = module.contribute().expect("contributions");
 
     assert!(contrib.resources.resources.is_empty());
@@ -87,7 +87,7 @@ fn typed_build_wires_with_mall_seams() {
     let network = SharedMemberDistribution(Arc::new(MemoryMemberDistribution::new()));
     let audit: SharedAudit = MemoryAuditLog::shared();
     let module =
-        forge_module_distribution::build(network, audit, false, false).expect("typed build");
+        forge_module_distribution::build(network, audit, false, false, None).expect("typed build");
     let _ = ModuleAppBuilder::new()
         .module(CommerceHostStub)
         .module_arc(module)

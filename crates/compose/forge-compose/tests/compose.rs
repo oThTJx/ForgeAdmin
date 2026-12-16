@@ -300,7 +300,7 @@ fn module_kinds_ok_with_enabled_host() {
 }
 
 #[test]
-fn module_kinds_ok_hosted_to_hosted_to_app() {
+fn module_kinds_reject_hosted_to_hosted() {
     let resolved = ResolvedProfile {
         name: "x".into(),
         kind: HostKind::Admin,
@@ -328,7 +328,7 @@ fn module_kinds_ok_hosted_to_hosted_to_app() {
         ),
         _ => None,
     })
-    .expect("hosted chain to app");
+    .expect_err("hosted->hosted is not allowed");
 }
 
 #[test]
@@ -398,7 +398,10 @@ fn module_kinds_reject_cycle() {
     .expect_err("cycle");
     let msg = err.to_string();
     assert!(
-        msg.contains("cycle") || msg.contains("HostedChainBroken") || msg.contains("chain"),
+        msg.contains("cycle")
+            || msg.contains("HostedChainBroken")
+            || msg.contains("chain")
+            || msg.contains("host"),
         "{msg}"
     );
 }

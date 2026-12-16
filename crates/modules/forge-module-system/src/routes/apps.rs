@@ -48,16 +48,14 @@ pub(super) async fn granted_app_keys(
     let keys = effective_app_keys(catalog, &user.id, tenant)
         .await
         .map_err(WebError::Internal)?;
-    let product_id = match tenant {
+    let product_ids = match tenant {
         Some(tenant) => catalog
-            .get_tenant(tenant.to_string())
+            .list_tenant_products(tenant.to_string())
             .await
-            .map_err(WebError::Internal)?
-            .and_then(|record| record.product_id),
-        None => None,
+            .map_err(WebError::Internal)?,
+        None => Vec::new(),
     };
-    let entitled =
-        crate::entitlement::entitled_app_keys(products, scope, product_id.as_deref(), apps);
+    let entitled = crate::entitlement::entitled_app_keys(products, scope, &product_ids, apps);
     Ok(keys
         .into_iter()
         .filter(|key| apps.contains(key) && entitled.contains(key))
@@ -221,15 +219,17 @@ pub(super) async fn list_my_apps(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
     let tenant = effective_grant_tenant(access.as_ref());
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let granted = granted_app_keys(
         catalog.as_ref(),
         apps.as_ref(),
-        products.as_ref(),
+        product_catalog.as_ref(),
         scope.as_ref(),
         &user.user,
         tenant.as_deref(),
@@ -253,7 +253,7 @@ pub(super) async fn bind_session_app(
     headers: http::HeaderMap,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
     State(sessions): State<SharedSessions>,
     State(cookie): State<super::SecureSessionCookie>,
@@ -270,10 +270,12 @@ pub(super) async fn bind_session_app(
             return Err(WebError::Forbidden("global_app_binding_forbidden".into()))
         }
     };
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let granted = granted_app_keys(
         catalog.as_ref(),
         apps.as_ref(),
-        products.as_ref(),
+        product_catalog.as_ref(),
         scope.as_ref(),
         &user.user,
         Some(tenant.as_str()),
@@ -420,7 +422,7 @@ pub(super) async fn list_user_apps(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
 ) -> Result<Json<Value>, WebError> {
@@ -438,27 +440,30 @@ pub(super) async fn list_user_apps(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let effective = granted_app_keys(
         catalog.as_ref(),
         apps.as_ref(),
-        products.as_ref(),
+        product_catalog.as_ref(),
         scope.as_ref(),
         &target,
         tenant.as_deref(),
     )
     .await?;
-    let product_id = match tenant.as_deref() {
+    let product_ids = match tenant.as_deref() {
         Some(tenant) => catalog
-            .get_tenant(tenant.to_string())
+            .list_tenant_products(tenant.to_string())
             .await
-            .map_err(WebError::Internal)?
-            .and_then(|record| record.product_id),
-        None => None,
+            .map_err(WebError::Internal)?,
+        None => Vec::new(),
     };
+    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+    let product_catalog = products.snapshot();
     let available = crate::entitlement::entitled_app_keys(
-        products.as_ref(),
+        product_catalog.as_ref(),
         scope.as_ref(),
-        product_id.as_deref(),
+        &product_ids,
         apps.as_ref(),
     );
     let available = app_summary(apps.as_ref(), &available);
@@ -482,7 +487,7 @@ pub(super) async fn assign_user_app(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
     State(scope): State<SharedTenantScope>,
@@ -515,15 +520,16 @@ pub(super) async fn assign_user_app(
         let tenant_id = tenant_id
             .clone()
             .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
-        let record = catalog
-            .get_tenant(tenant_id)
+        let product_ids = catalog
+            .list_tenant_products(tenant_id)
             .await
-            .map_err(WebError::Internal)?
-            .ok_or(WebError::NotFound)?;
+            .map_err(WebError::Internal)?;
+        products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+        let product_catalog = products.snapshot();
         let entitled = crate::entitlement::entitled_app_keys(
-            products.as_ref(),
+            product_catalog.as_ref(),
             scope.as_ref(),
-            record.product_id.as_deref(),
+            &product_ids,
             apps.as_ref(),
         );
         if !entitled.contains(&app_key) {
@@ -688,7 +694,6 @@ mod tests {
                 name: id.into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: 0,
                 updated_at: 0,
             })
@@ -943,7 +948,9 @@ mod tests {
             headers.clone(),
             State(store.clone()),
             State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
+            )),
             State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
@@ -961,7 +968,9 @@ mod tests {
             headers,
             State(store),
             State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
+            )),
             State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
@@ -995,7 +1004,9 @@ mod tests {
             http::HeaderMap::new(),
             State(memory),
             State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(empty_products(apps.as_ref()))),
+            State(std::sync::Arc::new(
+                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
+            )),
             State(std::sync::Arc::new(scope_single())),
             State(sessions.clone() as SharedSessions),
             State(super::super::SecureSessionCookie(false)),
@@ -1034,21 +1045,26 @@ mod tests {
                 title: "商城".into(),
                 title_i18n: Default::default(),
                 apps: vec!["forge.app.mall".into()],
+                includes: Vec::new(),
+                features: Vec::new(),
             }],
             &apps,
         )
         .unwrap();
         let catalog = MemoryCatalog::default();
         catalog
-            .save_tenant(TenantRecord {
-                id: "t1".into(),
-                name: "T1".into(),
-                status: TenantStatus::Active,
-                description: None,
-                product_id: Some("commerce.suite".into()),
-                created_at: 0,
-                updated_at: 0,
-            })
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: "t1".into(),
+                    name: "T1".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                vec!["commerce.suite".into()],
+                Vec::new(),
+            )
             .await
             .unwrap();
         (catalog, apps, products)
@@ -1063,7 +1079,6 @@ mod tests {
                 name: "T2".into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: 0,
                 updated_at: 0,
             })

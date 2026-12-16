@@ -82,8 +82,9 @@ pub struct RouteMountInput {
     pub admin_route_scopes: Vec<forge_admin_runtime::AdminRouteScope>,
     /// Per-app shell allowlists for the default-deny scope layer.
     pub shell_index: std::sync::Arc<forge_module_system::AppShellIndex>,
+    pub shell_resolver: forge_module_system::SharedShellResolver,
     /// Tenant product entitlement catalog (Plan B).
-    pub products: forge_module_system::SharedProductCatalog,
+    pub products: forge_module_system::SharedProductRegistry,
 }
 
 pub struct MountedRoutes {
@@ -145,6 +146,7 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
         app_catalog: input.app_catalog.clone(),
         app_policy: input.app_policy.clone(),
         shell_index: input.shell_index.clone(),
+        shell_resolver: input.shell_resolver.clone(),
         products: input.products.clone(),
         auth: input.auth.clone(),
         users: input.users.clone(),
@@ -188,7 +190,7 @@ fn app_scope_denied() -> Response {
 /// this layer mirrors the `CurrentUser` extractor so the gate sees the same
 /// principal handlers do.
 async fn app_scope_layer(
-    State(index): State<Arc<forge_module_system::AppShellIndex>>,
+    State(resolver): State<forge_module_system::SharedShellResolver>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -201,20 +203,28 @@ async fn app_scope_layer(
         // an Admin session (fail closed on app-scoped routes).
         return app_selection_required();
     };
-    let user = forge_auth::CurrentUser {
-        session_id: session.session.session_id.clone(),
-        user: session.user,
-        identity: session.identity,
-        tenant: session.session.tenant,
-        app_key: session.session.app_key,
+    let user = forge_auth::CurrentUser::from_auth_session(&session);
+    if user.user.is_platform_admin {
+        return next.run(request).await;
+    }
+    let Some(bound) = user.app_key.as_deref() else {
+        return app_selection_required();
     };
-    let allowed: &[String] = user
-        .app_key
-        .as_deref()
-        .and_then(|key| index.get(key))
-        .map(|view| view.allowed_route_prefixes.as_slice())
-        .unwrap_or(&[]);
-    match forge_auth::evaluate_app_scope(&user, &path, allowed) {
+    let tenant = match &user.tenant {
+        forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
+        forge_auth::TenantBinding::Global => None,
+    };
+    let allowed = match resolver.resolve(tenant, bound).await {
+        Ok(resolved) => resolved
+            .view
+            .map(|view| view.allowed_route_prefixes)
+            .unwrap_or_default(),
+        Err(error) => {
+            tracing::error!(error = %error, app_key = %bound, "shell resolve failed");
+            Vec::new()
+        }
+    };
+    match forge_auth::evaluate_app_scope(&user, &path, &allowed) {
         forge_auth::AppScopeDecision::Allow => next.run(request).await,
         forge_auth::AppScopeDecision::SelectionRequired => app_selection_required(),
         forge_auth::AppScopeDecision::Denied => app_scope_denied(),
@@ -250,7 +260,7 @@ pub fn mount_product_routes(
     protected_catalog.merge(app_catalog_mounted.catalog);
 
     let admin: SharedAdmin<PermissionPolicy> = input.admin.clone();
-    let shell_index = input.shell_index.clone();
+    let shell_resolver = input.shell_resolver.clone();
     let mut crud = axum::Router::new()
         .merge(mount_admin_meta::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
@@ -398,7 +408,7 @@ pub fn mount_product_routes(
         public,
         public_catalog,
         protected: protected.layer(middleware::from_fn_with_state(
-            shell_index,
+            shell_resolver,
             app_scope_layer,
         )),
         protected_catalog,
@@ -414,7 +424,11 @@ mod scope_layer_tests {
     use axum::middleware::Next as AxumNext;
     use forge_auth::{AuthSession, SessionRecord, TenantBinding, UserAccount, UserStatus};
     use forge_kernel::core::{AttrMap, Identity};
-    use forge_module_system::{AppShellIndex, AppShellView};
+    use forge_module_system::{
+        AppShellIndex, AppShellView, CatalogStore, MemoryCatalog, ProductCatalog, ProductRegistry,
+        SharedShellResolver,
+        ShellResolver, TenantScope,
+    };
     use tower::ServiceExt;
 
     fn account(is_platform_admin: bool) -> UserAccount {
@@ -451,17 +465,34 @@ mod scope_layer_tests {
         }
     }
 
-    fn index_with_mall_users() -> Arc<AppShellIndex> {
-        Arc::new(AppShellIndex::from_views([AppShellView {
+    fn resolver(index: AppShellIndex) -> SharedShellResolver {
+        let catalog: Arc<dyn CatalogStore> = Arc::new(MemoryCatalog::default());
+        Arc::new(ShellResolver::new(
+            Arc::new(index),
+            Arc::new(ProductRegistry::from_catalog(ProductCatalog::default())),
+            catalog,
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ))
+    }
+
+    fn empty_resolver() -> SharedShellResolver {
+        resolver(AppShellIndex::default())
+    }
+
+    fn index_with_mall_users() -> SharedShellResolver {
+        resolver(AppShellIndex::from_views([AppShellView {
             app_key: "forge.app.mall".into(),
             packs: vec![],
             projected_menu_ids: vec![],
+            own_route_prefixes: vec![],
+            hosted_route_prefixes: vec![],
             allowed_route_prefixes: vec!["/admin/users".into()],
         }]))
     }
 
     async fn call(
-        index: Arc<AppShellIndex>,
+        index: SharedShellResolver,
         path: &str,
         session: Option<AuthSession>,
     ) -> Response {
@@ -501,7 +532,7 @@ mod scope_layer_tests {
     /// No AuthSession extension at all (pre-auth / broken mount).
     #[tokio::test]
     async fn missing_auth_session_is_rejected() {
-        let response = call(Arc::new(AppShellIndex::default()), "/admin/users", None).await;
+        let response = call(empty_resolver(), "/admin/users", None).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(body_code(response).await, "app_selection_required");
     }
@@ -510,7 +541,7 @@ mod scope_layer_tests {
     #[tokio::test]
     async fn unbound_session_requires_app_selection() {
         let response = call(
-            Arc::new(AppShellIndex::default()),
+            empty_resolver(),
             "/admin/users",
             Some(auth_session(None, false)),
         )
@@ -545,7 +576,7 @@ mod scope_layer_tests {
     #[tokio::test]
     async fn platform_admin_waives_allowlist() {
         let response = call(
-            Arc::new(AppShellIndex::default()),
+            empty_resolver(),
             "/admin/users",
             Some(auth_session(None, true)),
         )

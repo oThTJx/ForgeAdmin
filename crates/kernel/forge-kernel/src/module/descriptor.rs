@@ -117,7 +117,7 @@ impl ModuleDescriptor {
         }
         match self.module_kind {
             ModuleKind::Hosted => {
-                if self.hosts.is_empty() {
+                if self.hosts.len() != 1 {
                     return Err(ModuleError::HostedMissingHosts {
                         module: self.id.clone(),
                     });

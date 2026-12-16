@@ -218,6 +218,7 @@ const SHELL_KEYS = [
   "system.menus",
   "system.depts",
   "system.dicts",
+  "system.products",
   "settings.general",
   "system.infra.mail",
   "system.infra.sms",

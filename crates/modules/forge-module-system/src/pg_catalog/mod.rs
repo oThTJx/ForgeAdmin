@@ -23,6 +23,7 @@ mod pg_dicts;
 mod pg_login_logs;
 mod pg_memberships;
 mod pg_menus;
+mod pg_products;
 mod pg_role_templates;
 mod pg_roles;
 mod pg_tenants;
@@ -106,12 +107,56 @@ CREATE TABLE IF NOT EXISTS forge_tenants (
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     description TEXT,
-    product_id TEXT,
     created_at BIGINT NOT NULL DEFAULT 0,
     updated_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
 );
-ALTER TABLE forge_tenants ADD COLUMN IF NOT EXISTS product_id TEXT;
+CREATE TABLE IF NOT EXISTS forge_tenant_products (
+    tenant_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    assigned_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_tenant_products_pkey PRIMARY KEY (tenant_id, product_id),
+    CONSTRAINT forge_tenant_products_tenant_nonempty CHECK (tenant_id <> ''),
+    CONSTRAINT forge_tenant_products_product_nonempty CHECK (product_id <> '')
+);
+CREATE INDEX IF NOT EXISTS forge_tenant_products_tenant_idx
+    ON forge_tenant_products (tenant_id);
+CREATE TABLE IF NOT EXISTS forge_products (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    title_i18n JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS forge_product_apps (
+    product_id TEXT NOT NULL,
+    app_key TEXT NOT NULL,
+    CONSTRAINT forge_product_apps_pkey PRIMARY KEY (product_id, app_key),
+    CONSTRAINT forge_product_apps_fk FOREIGN KEY (product_id)
+        REFERENCES forge_products(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS forge_product_includes (
+    product_id TEXT NOT NULL,
+    app_key TEXT NOT NULL,
+    disabled JSONB NOT NULL DEFAULT '[]'::jsonb,
+    CONSTRAINT forge_product_includes_pkey PRIMARY KEY (product_id, app_key),
+    CONSTRAINT forge_product_includes_fk FOREIGN KEY (product_id)
+        REFERENCES forge_products(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS forge_product_features (
+    product_id TEXT NOT NULL,
+    feature_id TEXT NOT NULL,
+    CONSTRAINT forge_product_features_pkey PRIMARY KEY (product_id, feature_id),
+    CONSTRAINT forge_product_features_fk FOREIGN KEY (product_id)
+        REFERENCES forge_products(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS forge_product_catalog_version (
+    id INTEGER PRIMARY KEY,
+    version BIGINT NOT NULL DEFAULT 1,
+    CONSTRAINT forge_product_catalog_version_singleton CHECK (id = 1)
+);
+INSERT INTO forge_product_catalog_version (id, version)
+VALUES (1, 1) ON CONFLICT (id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS forge_dict_types (
     id TEXT PRIMARY KEY,
     code TEXT NOT NULL,

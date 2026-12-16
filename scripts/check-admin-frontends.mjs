@@ -114,6 +114,7 @@ const PAGE_OPENAPI_PREFIXES = {
   "system.menus": ["/admin/menus"],
   "system.depts": ["/admin/depts"],
   "system.dicts": ["/admin/dict-types", "/admin/dict-items"],
+  "system.products": ["/admin/product-catalog"],
   "settings.general": ["/admin/settings"],
   "monitor.audit": ["/admin/audit"],
   "monitor.login_logs": ["/admin/login-logs"],

@@ -176,6 +176,10 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::PUT, "/admin/tenants/{id}")
         .route(Method::DELETE, "/admin/tenants/{id}")
         .route(Method::GET, "/admin/product-catalog")
+        .route(Method::POST, "/admin/product-catalog")
+        .route(Method::GET, "/admin/product-catalog/options")
+        .route(Method::PUT, "/admin/product-catalog/{id}")
+        .route(Method::DELETE, "/admin/product-catalog/{id}")
         .route(Method::GET, "/admin/users")
         .route(Method::POST, "/admin/users")
         .route(Method::PUT, "/admin/users/{id}")
@@ -270,7 +274,18 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             "/admin/tenants/{id}",
             put(tenants::update_tenant).delete(tenants::delete_tenant),
         )
-        .route("/admin/product-catalog", get(products::list_products))
+        .route(
+            "/admin/product-catalog",
+            get(products::list_products).post(products::create_product),
+        )
+        .route(
+            "/admin/product-catalog/options",
+            get(products::product_options),
+        )
+        .route(
+            "/admin/product-catalog/{id}",
+            put(products::update_product).delete(products::delete_product),
+        )
         .route(
             "/admin/users",
             get(users::list_users).post(users::create_user),

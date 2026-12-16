@@ -14,6 +14,15 @@ pub struct ShellPackProjection {
     pub sort: i32,
     pub menu_ids: Vec<String>,
     pub route_prefixes: Vec<String>,
+    /// Required packs cannot be disabled by a product.
+    pub required: bool,
+}
+
+/// Route prefixes owned by one Hosted feature attached to this application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedRoutePrefix {
+    pub feature: String,
+    pub prefixes: Vec<String>,
 }
 
 /// Per-application shell view used by menu projection and request allowlists.
@@ -22,7 +31,49 @@ pub struct AppShellView {
     pub app_key: String,
     pub packs: Vec<ShellPackProjection>,
     pub projected_menu_ids: Vec<String>,
+    /// Prefixes owned by the application itself (excluding Hosted features).
+    pub own_route_prefixes: Vec<String>,
+    /// Hosted features attached to this application and their prefixes.
+    pub hosted_route_prefixes: Vec<HostedRoutePrefix>,
     pub allowed_route_prefixes: Vec<String>,
+}
+
+impl AppShellView {
+    /// Narrow this shell by product-disabled packs and tenant features.
+    pub fn effective(&self, disabled: &BTreeSet<String>, features: &BTreeSet<String>) -> Self {
+        let packs: Vec<ShellPackProjection> = self
+            .packs
+            .iter()
+            .filter(|pack| pack.required || !disabled.contains(&pack.pack_id))
+            .cloned()
+            .collect();
+        let mut allowed: BTreeSet<String> = self.own_route_prefixes.iter().cloned().collect();
+        for pack in &packs {
+            allowed.extend(pack.route_prefixes.iter().cloned());
+        }
+        for hosted in &self.hosted_route_prefixes {
+            if features.contains(&hosted.feature) {
+                allowed.extend(hosted.prefixes.iter().cloned());
+            }
+        }
+        let mut projected = Vec::new();
+        let mut seen = BTreeSet::new();
+        for pack in &packs {
+            for id in &pack.menu_ids {
+                if seen.insert(id.clone()) {
+                    projected.push(id.clone());
+                }
+            }
+        }
+        Self {
+            app_key: self.app_key.clone(),
+            packs,
+            projected_menu_ids: projected,
+            own_route_prefixes: self.own_route_prefixes.clone(),
+            hosted_route_prefixes: self.hosted_route_prefixes.clone(),
+            allowed_route_prefixes: allowed.into_iter().collect(),
+        }
+    }
 }
 
 /// Immutable index of shell views keyed by `app_key`.
@@ -91,16 +142,30 @@ impl AppShellIndex {
             menu_seeds.iter().map(|s| (s.id.as_str(), s)).collect();
 
         let mut owned: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut hosted_owned: BTreeMap<String, Vec<HostedRoutePrefix>> = BTreeMap::new();
         for scope in scopes {
             scope.validate()?;
             let owner_app = app_key_for_owner(scope.owner_id.as_str(), &mut describe)?
                 .ok_or_else(|| {
                     format!("admin route scope `{}` resolves no app", scope.owner_id)
                 })?;
-            owned
-                .entry(owner_app)
-                .or_default()
-                .extend(scope.prefixes.iter().cloned());
+            let is_hosted = describe_map
+                .get(scope.owner_id.as_str())
+                .is_some_and(|descriptor| descriptor.module_kind == ModuleKind::Hosted);
+            if is_hosted {
+                hosted_owned
+                    .entry(owner_app)
+                    .or_default()
+                    .push(HostedRoutePrefix {
+                        feature: scope.owner_id.clone(),
+                        prefixes: scope.prefixes.clone(),
+                    });
+            } else {
+                owned
+                    .entry(owner_app)
+                    .or_default()
+                    .extend(scope.prefixes.iter().cloned());
+            }
         }
 
         for pack in packs_by_id.values() {
@@ -156,11 +221,11 @@ impl AppShellIndex {
                         entry.app_key
                     )
                 })?;
-                resolved.push(projection(pack));
+                resolved.push(projection(pack, true));
             }
             for id in surface.includes.optional {
                 if let Some(pack) = packs_by_id.get(id) {
-                    resolved.push(projection(pack));
+                    resolved.push(projection(pack, false));
                 }
             }
             for pack in &resolved {
@@ -179,10 +244,19 @@ impl AppShellIndex {
                     }
                 }
             }
-            let mut allowed: BTreeSet<String> =
-                owned.get(&entry.app_key).cloned().unwrap_or_default();
+            let own_route_prefixes: Vec<String> = owned
+                .get(&entry.app_key)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+            let hosted_route_prefixes = hosted_owned.remove(&entry.app_key).unwrap_or_default();
+            let mut allowed: BTreeSet<String> = own_route_prefixes.iter().cloned().collect();
             for pack in &resolved {
                 allowed.extend(pack.route_prefixes.iter().cloned());
+            }
+            for hosted in &hosted_route_prefixes {
+                allowed.extend(hosted.prefixes.iter().cloned());
             }
             by_app.insert(
                 entry.app_key.clone(),
@@ -190,6 +264,8 @@ impl AppShellIndex {
                     app_key: entry.app_key.clone(),
                     packs: resolved,
                     projected_menu_ids: projected,
+                    own_route_prefixes,
+                    hosted_route_prefixes,
                     allowed_route_prefixes: allowed.into_iter().collect(),
                 },
             );
@@ -198,7 +274,7 @@ impl AppShellIndex {
     }
 }
 
-fn projection(pack: &ShellPack) -> ShellPackProjection {
+fn projection(pack: &ShellPack, required: bool) -> ShellPackProjection {
     ShellPackProjection {
         pack_id: pack.id.clone(),
         title: pack.title.clone(),
@@ -206,6 +282,7 @@ fn projection(pack: &ShellPack) -> ShellPackProjection {
         sort: pack.sort,
         menu_ids: pack.menu_ids.clone(),
         route_prefixes: pack.route_prefixes.clone(),
+        required,
     }
 }
 
@@ -424,5 +501,32 @@ mod tests {
         let mut seeds = seeds;
         seeds.push(seed("shell.embed.identity.staff", "forge.module.system"));
         assert!(AppShellIndex::build(&catalog, &d, &s, &packs, &sc, &seeds).is_err());
+    }
+
+    #[test]
+    fn hosted_prefix_follows_features() {
+        use crate::app_shell_index::{AppShellView, HostedRoutePrefix};
+        let view = AppShellView {
+            app_key: "forge.app.mall".into(),
+            packs: vec![],
+            projected_menu_ids: vec![],
+            own_route_prefixes: vec!["/admin/mall".into()],
+            hosted_route_prefixes: vec![HostedRoutePrefix {
+                feature: "forge.module.distribution".into(),
+                prefixes: vec!["/admin/distribution".into()],
+            }],
+            allowed_route_prefixes: vec!["/admin/mall".into(), "/admin/distribution".into()],
+        };
+        let disabled = BTreeSet::new();
+        let without = view.effective(&disabled, &BTreeSet::new());
+        assert!(!without
+            .allowed_route_prefixes
+            .contains(&"/admin/distribution".to_string()));
+        let mut features = BTreeSet::new();
+        features.insert("forge.module.distribution".to_string());
+        let with = view.effective(&disabled, &features);
+        assert!(with
+            .allowed_route_prefixes
+            .contains(&"/admin/distribution".to_string()));
     }
 }

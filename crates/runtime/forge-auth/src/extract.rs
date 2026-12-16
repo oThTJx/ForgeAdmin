@@ -27,6 +27,19 @@ where
     }
 }
 
+impl CurrentUser {
+    /// Project the authenticated session into the handler-facing principal.
+    pub fn from_auth_session(session: &AuthSession) -> Self {
+        Self {
+            session_id: session.session.session_id.clone(),
+            user: session.user.clone(),
+            identity: session.identity.clone(),
+            tenant: session.session.tenant.clone(),
+            app_key: session.session.app_key.clone(),
+        }
+    }
+}
+
 /// Authenticated principal — requires [`AuthSession`] in request extensions.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
@@ -101,13 +114,7 @@ where
             .get::<AuthSession>()
             .cloned()
             .ok_or_else(|| WebError::Unauthorized("missing authenticated session".into()))?;
-        Ok(CurrentUser {
-            session_id: attached.session.session_id.clone(),
-            user: attached.user,
-            identity: attached.identity,
-            tenant: attached.session.tenant,
-            app_key: attached.session.app_key,
-        })
+        Ok(CurrentUser::from_auth_session(&attached))
     }
 }
 

@@ -2,7 +2,7 @@ export type TenantPayloadInput = {
   name: string;
   status: "active" | "disabled";
   description?: string;
-  product_id?: string;
+  product_ids?: string[];
 };
 
 export function buildTenantPayload(
@@ -13,6 +13,6 @@ export function buildTenantPayload(
     name: values.name.trim(),
     status: values.status,
     description: values.description?.trim() || null,
-    product_id: mode === "multi" ? values.product_id ?? null : null,
+    product_ids: mode === "multi" ? values.product_ids ?? [] : [],
   };
 }

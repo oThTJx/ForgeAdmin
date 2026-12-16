@@ -629,6 +629,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(all(feature = "module-mall", not(feature = "module-payment")))]
     let mall_refund_gateway: Option<Arc<dyn forge_module_mall::RefundGateway>> = None;
 
+    let feature_gate = Arc::new(crate::wiring::feature_gate::HostFeatureGate::new());
     #[cfg(feature = "module-distribution")]
     let distribution_network =
         if resolved.modules.iter().any(|row| {
@@ -641,6 +642,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 audit: audit.clone(),
                 tenant_scoped: config.tenant_mode == TenantMode::Multi,
                 member_enabled,
+                feature_gate: Some(feature_gate.clone()),
             })
         } else {
             None
@@ -1005,16 +1007,38 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let products_path = std::env::var("FORGE_PRODUCTS_FILE")
         .ok()
         .map(std::path::PathBuf::from);
+    let hosted = forge_module_system::HostedFeatures::build(
+        &app_descriptors,
+        app_catalog.as_ref(),
+    )
+    .map_err(|e| format!("hosted features: {e}"))?;
     let products = Arc::new(
-        forge_module_system::ProductCatalog::build(
+        forge_module_system::ProductRegistry::load(
+            catalog.clone(),
+            app_catalog.clone(),
+            shell_index.clone(),
+            hosted,
             crate::products::load_products(products_path.as_deref())?,
-            app_catalog.as_ref(),
         )
+        .await
         .map_err(|e| format!("product catalog: {e}"))?,
     );
-    if config.tenant_mode == TenantMode::Multi && products.entries().is_empty() {
+    if config.tenant_mode == TenantMode::Multi && products.snapshot().entries().is_empty() {
         return Err("product catalog is empty in multi-tenant mode".into());
     }
+    let tenant_scope = match config.tenant_mode {
+        TenantMode::Single => forge_module_system::TenantScope::Single,
+        TenantMode::Multi => forge_module_system::TenantScope::Multi,
+    };
+    feature_gate.configure(products.clone(), catalog.clone(), tenant_scope);
+    let shell_resolver = Arc::new(forge_module_system::ShellResolver::new(
+        shell_index.clone(),
+        products.clone(),
+        catalog.clone(),
+        tenant_scope,
+        std::time::Duration::from_secs(60),
+    ));
+    crate::wiring::product_listener::spawn(db.clone(), products.clone(), shell_resolver.clone());
     // Read-only catalog (ADR-030 §4): compiled registry descriptors + profile
     // enablement + menu seed titles. No second module table.
     let app_catalog_view = Arc::new(crate::catalog::app_catalog_view(
@@ -1189,6 +1213,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             runs: Some(runs_gateway),
             admin_route_scopes: modules.admin_route_scopes.scopes.clone(),
             shell_index: shell_index.clone(),
+            shell_resolver: shell_resolver.clone(),
             products: products.clone(),
         },
     )?;

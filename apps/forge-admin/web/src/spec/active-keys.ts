@@ -53,6 +53,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "system.infra.sms",
   "system.infra.storage",
   "system.menus",
+  "system.products",
   "system.roles",
   "system.tenants",
   "system.users",

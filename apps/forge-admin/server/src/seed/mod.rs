@@ -285,12 +285,16 @@ pub async fn seed_tenant_sample_user(
             name: "Tenant B".into(),
             status: TenantStatus::Active,
             description: None,
-            product_id: None,
             created_at: now_unix(),
             updated_at: now_unix(),
         });
-    let provisioned =
-        provision_new_tenant(catalog, tenant_row, Some(TENANT_B_USER_ID.to_string())).await?;
+    let provisioned = provision_new_tenant(
+        catalog,
+        tenant_row,
+        Vec::new(),
+        Some(TENANT_B_USER_ID.to_string()),
+    )
+    .await?;
     let tenant_admin_roles: Vec<String> = provisioned
         .roles
         .iter()

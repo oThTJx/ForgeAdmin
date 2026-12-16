@@ -179,16 +179,46 @@ Apps may include `ShellPack` slices (`identity.staff`, `dict.shared`,
 stay with the provider. Hosted modules are never pack providers.
 `ApplicationSurface.includes` lists required / optional pack ids; the host
 builds `AppShellIndex` at boot (fail closed on missing required packs, foreign
-menus/prefixes, or synthetic id collisions).
+menus/prefixes, or synthetic id collisions). A product may disable optional
+packs per application (`Product.includes`); required packs cannot be disabled.
+Effective shells are resolved per tenant from its product assignments and cached
+briefly; assignment changes invalidate the cache and revoke sessions.
 
 ### 4.5 Product entitlement (tenant)
 
-A `Product` is a declarative set of business `app_key`s (`products.toml`). Each
-tenant carries one `product_id`; effective app access is
-`user grants ∩ tenant product`. Single-tenant mode entitles every catalog app.
+A `Product` is a set of business `app_key`s. `products.toml` seeds an empty
+store; the DB (`forge_products` / `forge_product_apps` /
+`forge_product_includes` / `forge_product_features`) is the runtime authority,
+managed at `/admin/product-catalog`. A monotonic catalog version is bumped and
+`NOTIFY forge_product_catalog` fired in every product write; instances reload
+their snapshot and derived shell/feature caches immediately. A 5s version poll
+remains as a safety net if LISTEN reconnects. A tenant carries one or more products
+(`forge_tenant_products`, add-ons); effective app access is
+`user grants ∩ ⋃ product apps`. Single-tenant mode entitles every catalog app
+and uses each application's base shell. Deleting an assigned product fails
+closed; changing a product's apps prunes grants and revokes affected sessions.
 Products do not grant permission codes and do not change shell composition.
 Changing a tenant's product deletes grants outside the new product and bumps
 the affected users' `perm_version`.
+
+### 4.6 Hosted features are product-installable
+
+Hosted modules still require deployment enablement (Profile/Bundle), and each
+Hosted module declares exactly one host that must be an App/Platform (no chains).
+Products install Hosted features via `Product.features`; validation requires the
+feature to be enabled and its **host app to be in the same product**. Tenant
+entitlement is the union of product features, intersected with the host app's
+entitlement. One feature source gates every surface:
+
+- Admin menus/routes: Hosted menus and route prefixes are only projected when the
+  feature is installed (shell resolver + hosted prefixes);
+- Member routes: distribution member endpoints are behind a feature layer;
+- Jobs/outbox: distribution accrual/reversal jobs check the feature and no-op
+  when disabled.
+
+Uninstall is soft: removing the feature hides menus/routes, denies member calls,
+skips jobs, and keeps data for reinstall. Removing the host app from a product
+without removing the feature fails product validation (no orphans).
 
 ### 5. Settings surface
 

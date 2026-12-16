@@ -261,6 +261,7 @@ pub struct DistributionNetworkSlots {
     pub audit: forge_admin_runtime::SharedAudit,
     pub tenant_scoped: bool,
     pub member_enabled: bool,
+    pub feature_gate: Option<forge_admin_runtime::SharedFeatureGate>,
 }
 
 #[cfg(feature = "module-cms")]

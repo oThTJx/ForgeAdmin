@@ -18,6 +18,8 @@ pub mod jobs;
 #[cfg(feature = "mcp-http")]
 pub mod mcp_contrib;
 pub mod admin_scope;
+pub mod feature_gate;
+pub mod product_listener;
 pub mod menu_app_validate;
 pub mod menu_owners;
 pub mod menu_seeds_fixture;

@@ -3,7 +3,7 @@
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
 use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::{TenantRecord, TenantStatus};
-use crate::product_catalog::SharedProductCatalog;
+use crate::product_catalog::SharedProductRegistry;
 use crate::tenant::{SharedTenantScope, TenantScope};
 use crate::tenant_provision::provision_new_tenant;
 use axum::extract::{Path, Query, State};
@@ -14,7 +14,7 @@ use forge_kernel::core::{validate_tenant_id, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
     if crate::tenant::is_platform_admin_actor(user) {
@@ -41,73 +41,44 @@ fn validate_shape(tenant: &TenantRecord) -> Result<(), WebError> {
     Ok(())
 }
 
-fn validate_tenant_product_with(
-    tenant: &TenantRecord,
+/// Normalize and validate a tenant's product assignments.
+///
+/// Unknown product ids fail closed; duplicates are dropped. `single` mode
+/// rejects any assignment (`product_mode_single`); `multi` mode requires at
+/// least one when `require` is true.
+fn normalize_product_ids(
+    ids: Vec<String>,
     scope: &TenantScope,
-    known: impl Fn(&str) -> bool,
-) -> Result<(), WebError> {
+    products: &crate::product_catalog::ProductCatalog,
+    require: bool,
+) -> Result<Vec<String>, WebError> {
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if products.get(id).is_none() {
+            return Err(WebError::BadRequest("product_invalid".into()));
+        }
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_string());
+        }
+    }
+    out.sort();
     match scope {
         TenantScope::Single => {
-            if tenant
-                .product_id
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|value| !value.is_empty())
-            {
+            if !out.is_empty() {
                 return Err(WebError::BadRequest("product_mode_single".into()));
             }
         }
         TenantScope::Multi => {
-            let product_id = tenant
-                .product_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| WebError::BadRequest("product_required".into()))?;
-            if !known(product_id) {
-                return Err(WebError::BadRequest("product_invalid".into()));
+            if require && out.is_empty() {
+                return Err(WebError::BadRequest("product_required".into()));
             }
         }
     }
-    Ok(())
-}
-
-fn validate_tenant_product(
-    tenant: &TenantRecord,
-    scope: &TenantScope,
-    products: &crate::product_catalog::ProductCatalog,
-) -> Result<(), WebError> {
-    validate_tenant_product_with(tenant, scope, |id| products.get(id).is_some())
-}
-
-fn normalize_product_id(tenant: &mut TenantRecord, scope: &TenantScope) {
-    match scope {
-        TenantScope::Single => {
-            tenant.product_id = None;
-        }
-        TenantScope::Multi => {
-            tenant.product_id = tenant
-                .product_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-        }
-    }
-}
-
-/// Validate the submitted product against the deploy scope, then normalize it.
-///
-/// Validation runs first so `single` mode rejects a submitted `product_id`
-/// (`product_mode_single`) instead of silently clearing it before the check.
-fn prepare_tenant_product(
-    tenant: &mut TenantRecord,
-    scope: &TenantScope,
-    products: &crate::product_catalog::ProductCatalog,
-) -> Result<(), WebError> {
-    validate_tenant_product(tenant, scope, products)?;
-    normalize_product_id(tenant, scope);
-    Ok(())
+    Ok(out)
 }
 
 fn now_unix() -> u64 {
@@ -154,6 +125,14 @@ pub(super) async fn list_tenants(
             *dept_counts.entry(tenant).or_default() += 1;
         }
     }
+    let mut tenant_products: HashMap<String, Vec<String>> = HashMap::new();
+    for (tenant_id, product_id) in catalog
+        .list_all_tenant_products()
+        .await
+        .map_err(WebError::Internal)?
+    {
+        tenant_products.entry(tenant_id).or_default().push(product_id);
+    }
     let data: Vec<Value> = tenants
         .into_iter()
         .map(|tenant| {
@@ -164,7 +143,7 @@ pub(super) async fn list_tenants(
                 "name": tenant.name,
                 "status": tenant.status.as_str(),
                 "description": tenant.description,
-                "product_id": tenant.product_id,
+                "product_ids": tenant_products.get(&tenant.id).cloned().unwrap_or_default(),
                 "created_at": tenant.created_at,
                 "updated_at": tenant.updated_at,
                 "user_count": users,
@@ -195,6 +174,8 @@ pub(super) struct CreateTenantBody {
     #[serde(flatten)]
     tenant: TenantRecord,
     #[serde(default)]
+    product_ids: Vec<String>,
+    #[serde(default)]
     admin_user_id: Option<String>,
 }
 
@@ -202,16 +183,19 @@ pub(super) async fn create_tenant(
     user: CurrentUser,
     State(users): State<SharedUsers>,
     State(catalog): State<SharedCatalog>,
-    State(products): State<SharedProductCatalog>,
+    State(products): State<SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
     Json(body): Json<CreateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.create")?;
     require_console_admin(&user)?;
-    let mut tenant = body.tenant;
-    let bootstrap_user = body
-        .admin_user_id
+    let CreateTenantBody {
+        mut tenant,
+        product_ids,
+        admin_user_id,
+    } = body;
+    let bootstrap_user = admin_user_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -229,7 +213,13 @@ pub(super) async fn create_tenant(
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
-    prepare_tenant_product(&mut tenant, scope.as_ref(), products.as_ref())?;
+    let product_ids =
+        normalize_product_ids(
+            product_ids,
+            scope.as_ref(),
+            products.snapshot().as_ref(),
+            true,
+        )?;
     if tenant.id.trim().is_empty() {
         for _ in 0..5 {
             let candidate = format!("t-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
@@ -264,7 +254,7 @@ pub(super) async fn create_tenant(
     // No tenant without cloned defaults: roles are cloned from the platform
     // templates in the same transaction. A named bootstrap user also receives the
     // first tenant-administrator membership on those cloned role ids.
-    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, bootstrap_user)
+    let provisioned = provision_new_tenant(catalog.as_ref(), tenant, product_ids, bootstrap_user)
         .await
         .map_err(WebError::Internal)?;
     let tenant = provisioned.tenant;
@@ -281,20 +271,34 @@ pub(super) async fn create_tenant(
     Ok(Json(json!({ "data": tenant })))
 }
 
+#[derive(Deserialize)]
+pub(super) struct UpdateTenantBody {
+    #[serde(flatten)]
+    tenant: TenantRecord,
+    /// `None` leaves the current product assignments untouched.
+    #[serde(default)]
+    product_ids: Option<Vec<String>>,
+}
+
 pub(super) async fn update_tenant(
     user: CurrentUser,
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(users): State<SharedUsers>,
-    State(products): State<SharedProductCatalog>,
+    State(products): State<SharedProductRegistry>,
     State(apps): State<SharedAppCatalog>,
     State(scope): State<SharedTenantScope>,
     State(inv): State<SharedInvalidation>,
+    State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
-    Json(mut tenant): Json<TenantRecord>,
+    Json(body): Json<UpdateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.update")?;
     require_console_admin(&user)?;
+    let UpdateTenantBody {
+        mut tenant,
+        product_ids,
+    } = body;
     let id =
         validate_tenant_id(id.trim()).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     let before = catalog
@@ -306,47 +310,57 @@ pub(super) async fn update_tenant(
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
-    prepare_tenant_product(&mut tenant, scope.as_ref(), products.as_ref())?;
+    let new_products = match product_ids {
+        Some(ids) => Some(normalize_product_ids(
+            ids,
+            scope.as_ref(),
+            products.snapshot().as_ref(),
+            true,
+        )?),
+        None => None,
+    };
     if tenant.status == TenantStatus::Disabled && tenant.id == SINGLE_TENANT_ID {
         return Err(WebError::BadRequest("tenant.default_immutable".into()));
     }
     tenant.created_at = before.created_at;
     tenant.updated_at = now_unix();
-    if before.product_id != tenant.product_id {
+    if let Some(product_ids) = new_products {
+        let before_products = catalog
+            .list_tenant_products(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        let products_changed = before_products != product_ids;
+        products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+        let product_catalog = products.snapshot();
         let entitled = crate::entitlement::entitled_app_keys(
-            products.as_ref(),
+            product_catalog.as_ref(),
             scope.as_ref(),
-            tenant.product_id.as_deref(),
+            &product_ids,
             apps.as_ref(),
         );
-        // Tenant row + out-of-entitlement tenant grants commit together.
+        // Tenant row + product assignments + out-of-entitlement tenant grants
+        // commit together.
         let removed = catalog
-            .update_tenant_with_entitlement(tenant.clone(), entitled.iter().cloned().collect())
+            .update_tenant_with_products(
+                tenant.clone(),
+                product_ids,
+                entitled.iter().cloned().collect(),
+            )
             .await
             .map_err(WebError::Internal)?;
-        // A user may hold only a deployment grant for a removed app; no tenant
-        // grant row exists to prune them. Revoke every tenant member so stale
-        // bindings cannot outlive the product change.
-        let members = catalog
-            .list_memberships_for_tenant(tenant.id.clone())
-            .await
-            .map_err(WebError::Internal)?;
-        let mut affected: BTreeSet<String> = removed
-            .into_iter()
-            .map(|grant| grant.user_id)
-            .collect();
-        affected.extend(members.into_iter().map(|membership| membership.user_id));
-        for user_id in affected {
-            if let Some(account) = users
-                .find_by_id(&user_id)
+        if products_changed {
+            let sync = crate::EntitlementSync {
+                catalog: catalog.as_ref(),
+                apps: apps.as_ref(),
+                products: product_catalog.as_ref(),
+                scope: scope.as_ref(),
+                users: users.as_ref(),
+                inv: inv.as_ref(),
+                shell_resolver: shell_resolver.as_ref(),
+            };
+            sync.revoke_removed(&tenant.id, removed)
                 .await
-                .map_err(WebError::from)?
-            {
-                if !crate::tenant::is_platform_admin(&account) {
-                    let _ = inv.bump_perm_version(&account.id).await;
-                    let _ = inv.revoke_user_sessions(&account.id).await;
-                }
-            }
+                .map_err(WebError::Internal)?;
         }
     } else {
         catalog
@@ -389,6 +403,7 @@ pub(super) async fn delete_tenant(
     Path(id): Path<String>,
     State(catalog): State<SharedCatalog>,
     State(_users): State<SharedUsers>,
+    State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.delete")?;
@@ -455,6 +470,7 @@ pub(super) async fn delete_tenant(
         .delete_tenant(id.clone())
         .await
         .map_err(WebError::Internal)?;
+    shell_resolver.invalidate_tenant(&id);
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -546,24 +562,33 @@ mod tests {
             name: format!("Tenant {id}"),
             status: TenantStatus::Active,
             description: None,
-            product_id: None,
             created_at: 0,
             updated_at: 0,
         }
     }
 
-    fn empty_products() -> SharedProductCatalog {
-        Arc::new(
+    fn empty_products() -> SharedProductRegistry {
+        Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
             crate::product_catalog::ProductCatalog::build(
                 vec![],
                 &crate::app_catalog::AppCatalog::default(),
             )
             .expect("products"),
-        )
+        ))
     }
 
     fn scope_single() -> SharedTenantScope {
         Arc::new(TenantScope::Single)
+    }
+
+    fn shell_resolver(catalog: &SharedCatalog) -> crate::SharedShellResolver {
+        Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            Arc::new(crate::product_catalog::ProductRegistry::from_catalog(crate::product_catalog::ProductCatalog::default())),
+            catalog.clone(),
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ))
     }
 
     fn empty_apps() -> SharedAppCatalog {
@@ -589,6 +614,7 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
+                product_ids: Vec::new(),
                 admin_user_id: None,
             }),
         )
@@ -619,10 +645,10 @@ mod tests {
                     name: "Auto Tenant".into(),
                     status: TenantStatus::Active,
                     description: None,
-                    product_id: None,
                     created_at: 0,
                     updated_at: 0,
                 },
+                product_ids: Vec::new(),
                 admin_user_id: None,
             }),
         )
@@ -654,8 +680,12 @@ mod tests {
             State(apps.clone()),
             State(scope.clone()),
             State(inv.clone()),
+            State(shell_resolver(&catalog)),
             State(audit.clone()),
-            Json(disabled),
+            Json(UpdateTenantBody {
+                tenant: disabled,
+                product_ids: None,
+            }),
         )
         .await
         .unwrap();
@@ -692,6 +722,7 @@ mod tests {
             Path("tenant-c".into()),
             State(catalog.clone()),
             State(users.clone()),
+            State(shell_resolver(&catalog)),
             State(audit.clone()),
         )
         .await
@@ -707,6 +738,7 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
+                product_ids: Vec::new(),
                 admin_user_id: None,
             }),
         )
@@ -717,6 +749,7 @@ mod tests {
             Path("tenant-d".into()),
             State(catalog.clone()),
             State(users.clone()),
+            State(shell_resolver(&catalog)),
             State(audit.clone()),
         )
         .await
@@ -731,16 +764,19 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),
+                product_ids: Vec::new(),
                 admin_user_id: None,
             }),
         )
         .await
         .is_err());
+        let resolver = shell_resolver(&catalog);
         assert!(delete_tenant(
             admin(),
             Path("default".into()),
             State(catalog),
             State(users),
+            State(resolver),
             State(audit),
         )
         .await
@@ -751,80 +787,139 @@ mod tests {
 #[cfg(test)]
 mod product_tests {
     use super::*;
-    use crate::catalog::{AppGrantRecord, AppGrantScope, TenantRecord, TenantStatus};
+    use crate::app_catalog::AppCatalog;
+    use crate::catalog::{AppGrantRecord, AppGrantScope, MemoryCatalog};
+    use crate::product_catalog::{Product, ProductCatalog};
+    use crate::routes::{SharedCatalog, SharedUsers};
+    use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
+    use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
+    use forge_kernel::core::AttrMap;
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+    use std::sync::Arc;
 
-    fn tenant(product_id: Option<&str>) -> TenantRecord {
+    fn fixture_apps() -> AppCatalog {
+        let descriptor =
+            |id: &'static str, kind: ModuleKind| ModuleDescriptor::new(id).module_kind(kind);
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        AppCatalog::build(
+            &[
+                descriptor("forge.module.system", ModuleKind::Platform),
+                descriptor("forge.module.mall", ModuleKind::App),
+                descriptor("forge.module.cms", ModuleKind::App),
+            ],
+            &[
+                surface("forge.module.system"),
+                surface("forge.module.mall"),
+                surface("forge.module.cms"),
+            ],
+        )
+        .expect("apps")
+    }
+
+    fn fixture_products(apps: &AppCatalog) -> ProductCatalog {
+        ProductCatalog::build(
+            vec![
+                Product {
+                    id: "commerce.suite".into(),
+                    title: "Commerce".into(),
+                    title_i18n: Default::default(),
+                    apps: vec!["forge.app.mall".into()],
+                    includes: Vec::new(),
+                    features: Vec::new(),
+                },
+                Product {
+                    id: "content.suite".into(),
+                    title: "Content".into(),
+                    title_i18n: Default::default(),
+                    apps: vec!["forge.app.cms".into()],
+                    includes: Vec::new(),
+                    features: Vec::new(),
+                },
+            ],
+            apps,
+        )
+        .expect("products")
+    }
+
+    fn tenant() -> TenantRecord {
         TenantRecord {
             id: "t1".into(),
             name: "T1".into(),
             status: TenantStatus::Active,
             description: None,
-            product_id: product_id.map(str::to_string),
             created_at: 0,
             updated_at: 0,
         }
     }
 
     #[test]
-    fn multi_requires_product() {
-        let err = validate_tenant_product_with(&tenant(None), &TenantScope::Multi, |_| true)
-            .unwrap_err();
-        assert!(matches!(err, WebError::BadRequest(_)));
-    }
-
-    #[test]
-    fn multi_rejects_unknown_product() {
-        let err = validate_tenant_product_with(
-            &tenant(Some("gone")),
-            &TenantScope::Multi,
-            |id| id == "commerce.suite",
-        )
-        .unwrap_err();
-        assert!(matches!(err, WebError::BadRequest(_)));
-    }
-
-    #[test]
-    fn single_rejects_product() {
-        let err = validate_tenant_product_with(
-            &tenant(Some("commerce.suite")),
+    fn single_mode_rejects_any_product() {
+        let apps = fixture_apps();
+        let products = fixture_products(&apps);
+        let err = normalize_product_ids(
+            vec!["commerce.suite".into()],
             &TenantScope::Single,
-            |_| true,
+            &products,
+            true,
         )
         .unwrap_err();
         assert!(matches!(err, WebError::BadRequest(_)));
     }
 
     #[test]
-    fn single_mode_rejects_before_normalization() {
-        let mut tenant = tenant(Some("commerce.suite"));
-        let products = crate::product_catalog::ProductCatalog::default();
-        let err = prepare_tenant_product(&mut tenant, &TenantScope::Single, &products).unwrap_err();
+    fn multi_mode_requires_at_least_one_product() {
+        let apps = fixture_apps();
+        let products = fixture_products(&apps);
+        let err =
+            normalize_product_ids(Vec::new(), &TenantScope::Multi, &products, true).unwrap_err();
         assert!(matches!(err, WebError::BadRequest(_)));
-        assert_eq!(tenant.product_id.as_deref(), Some("commerce.suite"));
     }
 
     #[test]
-    fn multi_accepts_known_product() {
-        assert!(validate_tenant_product_with(
-            &tenant(Some("commerce.suite")),
+    fn unknown_product_fails() {
+        let apps = fixture_apps();
+        let products = fixture_products(&apps);
+        assert!(normalize_product_ids(
+            vec!["gone".into()],
             &TenantScope::Multi,
-            |id| id == "commerce.suite"
+            &products,
+            true
         )
-        .is_ok());
+        .is_err());
+    }
+
+    #[test]
+    fn multi_mode_dedupes_known_products() {
+        let apps = fixture_apps();
+        let products = fixture_products(&apps);
+        let ids = normalize_product_ids(
+            vec![
+                " commerce.suite ".into(),
+                "content.suite".into(),
+                "commerce.suite".into(),
+            ],
+            &TenantScope::Multi,
+            &products,
+            true,
+        )
+        .unwrap();
+        assert_eq!(ids, vec!["commerce.suite", "content.suite"]);
     }
 
     #[tokio::test]
     async fn product_change_revokes_all_tenant_member_sessions() {
-        use crate::app_catalog::AppCatalog;
-        use crate::catalog::MemoryCatalog;
-        use crate::product_catalog::{Product, ProductCatalog};
-        use crate::routes::{SharedCatalog, SharedUsers};
-        use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
-        use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
-        use forge_kernel::core::AttrMap;
-        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-        use std::sync::Arc;
-
         #[derive(Default)]
         struct Recorder {
             revoked: std::sync::Mutex<Vec<String>>,
@@ -876,64 +971,24 @@ mod product_tests {
             }
         }
 
-        let descriptor =
-            |id: &'static str, kind: ModuleKind| ModuleDescriptor::new(id).module_kind(kind);
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        let apps = Arc::new(
-            AppCatalog::build(
-                &[
-                    descriptor("forge.module.system", ModuleKind::Platform),
-                    descriptor("forge.module.mall", ModuleKind::App),
-                    descriptor("forge.module.cms", ModuleKind::App),
-                ],
-                &[
-                    surface("forge.module.system"),
-                    surface("forge.module.mall"),
-                    surface("forge.module.cms"),
-                ],
-            )
-            .expect("apps"),
-        );
-        let products = Arc::new(
-            ProductCatalog::build(
-                vec![
-                    Product {
-                        id: "commerce".into(),
-                        title: "C".into(),
-                        title_i18n: Default::default(),
-                        apps: vec!["forge.app.mall".into()],
-                    },
-                    Product {
-                        id: "content".into(),
-                        title: "T".into(),
-                        title_i18n: Default::default(),
-                        apps: vec!["forge.app.cms".into()],
-                    },
-                ],
-                &apps,
-            )
-            .expect("products"),
-        );
+        let apps = Arc::new(fixture_apps());
+        let products = Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+            fixture_products(&apps),
+        ));
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         let inv = Arc::new(Recorder::default());
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
         let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
 
-        let before = tenant(Some("commerce"));
-        catalog.save_tenant(before).await.unwrap();
+        catalog
+            .update_tenant_with_products(
+                tenant(),
+                vec!["commerce.suite".into()],
+                vec!["forge.app.mall".into(), "forge.app.cms".into()],
+            )
+            .await
+            .unwrap();
         users
             .save(UserAccount {
                 id: "u1".into(),
@@ -959,8 +1014,7 @@ mod product_tests {
             ))
             .await
             .unwrap();
-        // Deployment grant survives; the tenant grant is pruned by the
-        // entitlement transaction.
+        // Deployment grant survives; the tenant grant is pruned.
         catalog
             .save_app_grant(
                 AppGrantRecord::new(
@@ -988,7 +1042,13 @@ mod product_tests {
             .await
             .unwrap();
 
-        let after = tenant(Some("content"));
+        let shell_resolver = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            Arc::new(crate::product_catalog::ProductRegistry::from_catalog(crate::product_catalog::ProductCatalog::default())),
+            catalog.clone(),
+            TenantScope::Multi,
+            std::time::Duration::from_secs(60),
+        ));
         let _ = update_tenant(
             platform_admin(),
             Path("t1".into()),
@@ -998,8 +1058,12 @@ mod product_tests {
             State(apps),
             State(scope),
             State(inv.clone()),
+            State(shell_resolver),
             State(audit),
-            Json(after),
+            Json(UpdateTenantBody {
+                tenant: tenant(),
+                product_ids: Some(vec!["content.suite".into()]),
+            }),
         )
         .await
         .unwrap();
@@ -1024,6 +1088,9 @@ mod product_tests {
         assert!(grants.iter().any(|grant| {
             grant.scope == AppGrantScope::Deployment && grant.app_key == "forge.app.mall"
         }));
+        assert_eq!(
+            catalog.list_tenant_products("t1".to_string()).await.unwrap(),
+            vec!["content.suite".to_string()]
+        );
     }
-
 }

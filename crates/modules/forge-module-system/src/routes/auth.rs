@@ -215,7 +215,7 @@ pub(super) async fn login(
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(app_catalog): State<SharedAppCatalog>,
     State(app_policy): State<SharedAppAccessPolicy>,
-    State(products): State<crate::SharedProductCatalog>,
+    State(products): State<crate::SharedProductRegistry>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -356,10 +356,12 @@ pub(super) async fn login(
 
             // Resolve the session's application (ADR-030 §6.2): zero grants fail
             // login, a single grant binds directly, several go to the picker.
+            products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+            let product_catalog = products.snapshot();
             let app_binding = match apps::resolve_login_app_binding(
                 catalog.as_ref(),
                 app_catalog.as_ref(),
-                products.as_ref(),
+                product_catalog.as_ref(),
                 app_policy.as_ref(),
                 tenant_scope.as_ref(),
                 &account,
@@ -875,11 +877,13 @@ mod login_mfa_gate_tests {
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductCatalog::build(
-                    vec![],
-                    &crate::app_catalog::AppCatalog::default(),
-                )
-                .expect("products"),
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::build(
+                        vec![],
+                        &crate::app_catalog::AppCatalog::default(),
+                    )
+                    .expect("products"),
+                ),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
@@ -1013,7 +1017,6 @@ mod bind_session_tenant_tests {
                 name: "Default".into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: now,
                 updated_at: now,
             })
@@ -1025,7 +1028,6 @@ mod bind_session_tenant_tests {
                 name: "Tenant B".into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: now,
                 updated_at: now,
             })
@@ -1037,7 +1039,6 @@ mod bind_session_tenant_tests {
                 name: "Disabled".into(),
                 status: TenantStatus::Disabled,
                 description: None,
-                product_id: None,
                 created_at: now,
                 updated_at: now,
             })
@@ -1253,7 +1254,6 @@ mod login_binding_tests {
                 name: id.into(),
                 status,
                 description: None,
-                product_id: None,
                 created_at: now,
                 updated_at: now,
             })
@@ -1496,11 +1496,13 @@ mod login_binding_tests {
             State(Arc::new(crate::app_catalog::SingleAppPolicy)
                 as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
-                crate::product_catalog::ProductCatalog::build(
-                    vec![],
-                    &crate::app_catalog::AppCatalog::default(),
-                )
-                .expect("products"),
+                crate::product_catalog::ProductRegistry::from_catalog(
+                    crate::product_catalog::ProductCatalog::build(
+                        vec![],
+                        &crate::app_catalog::AppCatalog::default(),
+                    )
+                    .expect("products"),
+                ),
             )),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),

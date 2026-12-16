@@ -17,7 +17,7 @@ pub use ops::document_member_routes;
 pub use ops::{
     document_ai_admin_routes, document_cms_routes, document_distribution_routes, document_host_ops,
     document_integrations_routes, document_mall_routes, document_messaging_routes,
-    document_settings_routes, document_storage_routes, document_task_routes,
+    document_product_routes, document_settings_routes, document_storage_routes, document_task_routes,
 };
 pub use system_admin::document_system_admin_routes;
 
@@ -50,6 +50,7 @@ mod tests {
         docs = document_host_ops(docs, expose_docs);
         docs = document_system_routes(docs);
         docs = document_system_admin_routes(docs);
+        docs = document_product_routes(docs);
         docs = document_messaging_routes(docs);
         docs = document_integrations_routes(docs);
         docs = document_ai_admin_routes(docs);

@@ -456,7 +456,6 @@ mod user_route_tests {
                 name: id.into(),
                 status: TenantStatus::Active,
                 description: None,
-                product_id: None,
                 created_at: now,
                 updated_at: now,
             })

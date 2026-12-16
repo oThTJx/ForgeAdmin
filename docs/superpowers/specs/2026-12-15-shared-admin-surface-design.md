@@ -188,6 +188,15 @@ pub struct Product {
     pub title: String,
     pub title_i18n: BTreeMap<String, String>,
     pub apps: Vec<String>,   // 仅业务 App；不得含 platform
+    #[serde(default)]
+    pub includes: Vec<ProductInclude>, // 产品级壳组成覆盖
+    #[serde(default)]
+    pub features: Vec<String>, // Hosted 插件；宿主 app 必须在 apps 内
+}
+pub struct ProductInclude {
+    pub app_key: String,     // 必须是本产品的 app
+    #[serde(default)]
+    pub disabled: Vec<String>, // 禁用的 optional pack；required 不可禁用
 }
 pub struct ProductCatalog { /* by_id；entries 稳定排序 */ }
 
@@ -222,11 +231,13 @@ title_i18n = { zh-CN = "客户", en-US = "CRM" }
 apps = ["forge.app.crm"]
 ```
 
-校验：product id 唯一；`apps` 非空；每个 app 存在于 AppCatalog 且不是 platform；`version == 1`；multi 模式下清单为空 → boot error。
+校验：product id 唯一；`apps` 非空；每个 app 存在于 AppCatalog 且不是 platform；multi 模式下清单为空 → boot error。
+
+**运行时权威**：`products.toml` 只用于**首次种子**（store 为空时写入）；之后 `forge_products` / `forge_product_apps` / `forge_product_includes` 是唯一权威，平台管理员通过 `/admin/product-catalog` CRUD 维护。`ProductRegistry` 持有 `RwLock<ProductCatalog>` 快照，写入后重载并清空壳缓存；另维护单调 catalog 版本，并在写入时 `NOTIFY forge_product_catalog`；各实例 LISTEN 后立即重载快照并丢弃派生壳/feature 缓存（多实例无需重启），5s 版本轮询仅作断线兜底。删除仍被租户引用的产品 fail closed。
 
 ### 3.5 租户绑定（DB）
 
-`forge_tenants` 新增列 `product_id TEXT NULL`（系统模块迁移 `0002_tenant_product.sql`：`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`；同步 `SCHEMA_SQL` 供 bootstrap）。无外键（产品是静态清单）。单租户模式下该列不得使用。
+`forge_tenant_products(tenant_id, product_id, assigned_at)` 承载租户 ↔ 产品（多对多：加购/套餐叠加）。系统模块 `0002_tenant_product.sql` 曾引入单值列，`0003_tenant_products.sql` 建关联表、从旧列回填并删除旧列（`-- contract`，pre-release）；同步 `SCHEMA_SQL` 供 bootstrap。无外键：产品删除由应用层 `product_in_use` 校验；越界引用按空 entitlement fail closed。单租户模式下不得有分配行。
 
 ---
 
@@ -269,7 +280,7 @@ pub fn evaluate_app_scope(
 if platform_admin: 全部定义 ∩ RBAC（不投影，避免重复）
 else:
   primary  = filter_by_app(bound)（含 Hosted→host）
-  embedded = 已解析 pack 的 menu_ids，重挂到合成目录
+  embedded = 有效壳（product includes 过滤后的 packs）的 menu_ids，重挂到合成目录
   tree     = authorized(primary ∪ embedded) ∩ RBAC
 ```
 
@@ -287,9 +298,10 @@ else:
 
 ```text
 entitled(tenant) = single ? all AppCatalog apps
-                   : ProductCatalog[tenant.product_id].apps（缺失/未知 → 空）
+                   : ⋃ ProductCatalog[tenant.product_ids].apps（未知忽略 → 空）
 effective(user, tenant) = grants(user, tenant: deployment ∪ tenant rows) ∩ entitled(tenant)
-platform_admin → 全部（运维台豁免）
+effective_shell(tenant, app) = AppShellIndex[app].effective(disabled_packs(tenant.products, app))
+platform_admin → 全部（运维台豁免；壳用 base）
 ```
 
 - 登录绑定、`GET /admin/apps`、picker、`POST /admin/session/app` 全部走 `effective`。
@@ -299,9 +311,13 @@ platform_admin → 全部（运维台豁免）
 
 ### 6.2 租户与产品
 
-- multi 模式：创建租户必须带 `product_id`（`400 product_required`）；`PUT /admin/tenants/{id}`（现有租户更新，`TenantRecord.product_id`）平台管理员可改。
-- single 模式：`product_id` 必须为空（`400 product_mode_single`），entitlement 全量；与「single 隐藏租户维度」一致。
-- `GET /admin/product-catalog`（平台管理员）：entitlement 产品目录只读（避免与 CRM `/admin/products` 冲突）；`GET /admin/tenants` 返回 `product_id`。
+- multi 模式：创建租户必须带 `product_ids`（≥1，`400 product_required`）；`PUT /admin/tenants/{id}` 可带 `product_ids`（缺省保持不变）平台管理员可改。
+- single 模式：`product_ids` 必须为空（`400 product_mode_single`），entitlement 全量；与「single 隐藏租户维度」一致。
+- `GET /admin/product-catalog`（平台管理员）：产品目录；`GET /admin/product-catalog/options`：应用与可选切片选项（避免与 CRM `/admin/products` 冲突）。
+- `POST /admin/product-catalog`、`PUT /admin/product-catalog/{id}`、`DELETE /admin/product-catalog/{id}`：平台管理员维护产品；删除仍被租户引用 → 409。读权限 `system.product.access`（租户分配页允许 `system.tenant.access` 兜底），写权限 `system.product.update`。
+- 授权变化传播只有一条路径（`EntitlementSync`）：清理越界授权 → 提交后撤销会话 → 失效壳缓存；租户产品变更与产品编辑共用。
+- 产品 `apps` 变更会使已租户丢失应用：清理越界 tenant 授权、撤销成员会话；仅 includes/title 变更只清壳缓存。
+- `GET /admin/tenants` 返回 `product_ids`。
 
 ### 6.3 撤销
 
@@ -322,7 +338,7 @@ platform_admin → 全部（运维台豁免）
 | 路由 | owner 解析到宿主 | 声明 API 前缀，随 include 放行 | 不直接管路由 |
 | 例 | distribution → mall | identity → mall 壳 | commerce.suite → mall |
 
-本迭代不合并。**Hosted 模块不得作为 pack provider**；pack 只做投影，不转移菜品/路由 owner。
+**Hosted 模块不得作为 pack provider**；pack 只做投影，不转移菜品/路由 owner。Hosted 同时是**产品可安装 feature**：`Product.features` 安装/卸载，宿主 App 必须在同一产品内；一个 feature 源同时门禁 admin 菜单/路由（hosted prefixes）、member 路由层与 job（分销入账/冲正 disabled 时 no-op）。Hosted 仍需 Profile/Bundle 启用；软卸载保留数据。
 
 ## 8. 首期目录
 
@@ -370,7 +386,7 @@ platform_admin → 全部（运维台豁免）
 |---|---|---|
 | W0 | 路由作用域贡献 + 默认拒绝 + 完整性校验 | Plan A |
 | W1 | `ShellPack`/includes + surface 收口 + 索引 + 投影 + allowlist | Plan A |
-| W2 | ProductCatalog + 租户 product_id + 求交/撤销 + 入口 | Plan B |
+| W2 | ProductCatalog + 租户多产品（add-on）+ 求交/撤销 + 入口 | Plan B |
 | W3 | ADR-030 / ADR-022 / UPGRADING / README 收口 | Plan B |
 
 ## 12. 决策记录

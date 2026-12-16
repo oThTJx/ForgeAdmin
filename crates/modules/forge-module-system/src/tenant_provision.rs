@@ -101,12 +101,15 @@ pub async fn ensure_role_templates(catalog: &dyn CatalogStore) -> Result<(), Str
 pub async fn provision_new_tenant(
     catalog: &dyn CatalogStore,
     tenant: TenantRecord,
+    product_ids: Vec<String>,
     bootstrap_user: Option<String>,
 ) -> Result<ProvisionedTenant, String> {
     // A tenant created before any blueprint existed still receives the defaults.
     ensure_role_templates(catalog).await?;
     let tenant_id = tenant.id.clone();
-    let provisioned = catalog.provision_tenant(tenant, bootstrap_user).await?;
+    let provisioned = catalog
+        .provision_tenant(tenant, product_ids, bootstrap_user)
+        .await?;
     // Root department is created inside the transaction; make sure it exists for
     // backends that only clone roles.
     ensure_tenant_root_dept(catalog, &tenant_id).await?;
@@ -184,7 +187,6 @@ mod tests {
             name: id.into(),
             status: TenantStatus::Active,
             description: None,
-            product_id: None,
             created_at: 1,
             updated_at: 1,
         }
@@ -193,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn provisioning_clones_templates_with_provenance() {
         let catalog = MemoryCatalog::new();
-        let provisioned = provision_new_tenant(&catalog, tenant("t1"), Some("u1".into()))
+        let provisioned = provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
             .await
             .unwrap();
         assert_eq!(provisioned.roles.len(), 2, "one clone per blueprint");
@@ -219,7 +221,7 @@ mod tests {
     #[tokio::test]
     async fn blueprint_edit_does_not_rewrite_existing_tenant_roles() {
         let catalog = MemoryCatalog::new();
-        provision_new_tenant(&catalog, tenant("t1"), None)
+        provision_new_tenant(&catalog, tenant("t1"), Vec::new(), None)
             .await
             .unwrap();
         let mut template = catalog
@@ -240,10 +242,10 @@ mod tests {
     #[tokio::test]
     async fn tenant_roles_are_isolated_from_each_other() {
         let catalog = MemoryCatalog::new();
-        provision_new_tenant(&catalog, tenant("t1"), None)
+        provision_new_tenant(&catalog, tenant("t1"), Vec::new(), None)
             .await
             .unwrap();
-        provision_new_tenant(&catalog, tenant("t2"), None)
+        provision_new_tenant(&catalog, tenant("t2"), Vec::new(), None)
             .await
             .unwrap();
         assert_eq!(catalog.list_roles("t1".into()).await.unwrap().len(), 2);

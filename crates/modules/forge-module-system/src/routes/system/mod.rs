@@ -981,7 +981,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
-            State(empty_shell_index()),
+            State(empty_shell_resolver()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1014,7 +1014,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
-            State(empty_shell_index()),
+            State(empty_shell_resolver()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1038,7 +1038,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
-            State(empty_shell_index()),
+            State(empty_shell_resolver()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1059,7 +1059,7 @@ mod role_route_tests {
             State(scope()),
             State(platform_app_catalog()),
             State(platform_app_policy()),
-            State(empty_shell_index()),
+            State(empty_shell_resolver()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1152,7 +1152,7 @@ mod role_route_tests {
             State(scope()),
             State(app_catalog),
             State(platform_app_policy()),
-            State(empty_shell_index()),
+            State(empty_shell_resolver()),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1288,6 +1288,13 @@ mod role_route_tests {
             )
             .expect("shell index"),
         );
+        let shell_resolver = Arc::new(crate::ShellResolver::new(
+            shell_index,
+            Arc::new(crate::product_catalog::ProductRegistry::from_catalog(crate::product_catalog::ProductCatalog::default())),
+            catalog.clone(),
+            crate::tenant::TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ));
 
         let mut mall_actor = actor("u1", &["*"], None);
         mall_actor.app_key = Some("forge.app.mall".into());
@@ -1297,7 +1304,7 @@ mod role_route_tests {
             State(scope()),
             State(app_catalog),
             State(platform_app_policy()),
-            State(shell_index),
+            State(shell_resolver),
             Query(BTreeMap::<String, String>::new()),
         )
         .await
@@ -1352,8 +1359,15 @@ mod role_route_tests {
         Arc::new(crate::app_catalog::SingleAppPolicy)
     }
 
-    fn empty_shell_index() -> Arc<crate::AppShellIndex> {
-        Arc::new(crate::AppShellIndex::default())
+    fn empty_shell_resolver() -> crate::SharedShellResolver {
+        let catalog: Arc<dyn crate::catalog::CatalogStore> = crate::catalog::MemoryCatalog::shared();
+        Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            Arc::new(crate::product_catalog::ProductRegistry::from_catalog(crate::product_catalog::ProductCatalog::default())),
+            catalog,
+            crate::tenant::TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ))
     }
 
     /// The permission tree is the full menu forest, buttons included, so the

@@ -92,8 +92,11 @@ mod tests {
                 sort: 10,
                 menu_ids: vec!["system.users".into()],
                 route_prefixes: vec!["/admin/users".into()],
+                required: false,
             }],
             projected_menu_ids: vec!["system.users".into()],
+            own_route_prefixes: vec![],
+            hosted_route_prefixes: vec![],
             allowed_route_prefixes: vec![],
         }
     }
@@ -131,8 +134,11 @@ mod tests {
                 sort: 10,
                 menu_ids: vec!["system.users".into()],
                 route_prefixes: vec!["/admin/users".into()],
+                required: false,
             }],
             projected_menu_ids: vec!["system.users".into()],
+            own_route_prefixes: vec![],
+            hosted_route_prefixes: vec![],
             allowed_route_prefixes: vec![],
         };
         let out = project_shell_menus(all.clone(), Some(&orphan), &all);

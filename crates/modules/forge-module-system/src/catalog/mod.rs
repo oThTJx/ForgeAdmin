@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod app_grants;
+mod memory_products;
+mod product_store;
 mod membership;
 mod memory_config;
 mod memory_dashboard;
@@ -24,6 +26,7 @@ mod memory_role_templates;
 mod memory_roles;
 mod memory_tenants;
 
+pub use product_store::ProductStore;
 pub use app_grants::{
     effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
 };
@@ -432,8 +435,6 @@ pub struct TenantRecord {
     pub status: TenantStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub product_id: Option<String>,
     #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
@@ -593,12 +594,26 @@ pub trait TenantStore: Send + Sync {
 
     fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()>;
 
-    /// Atomically save `tenant` and delete its tenant-scope app grants whose
-    /// `app_key` is outside `entitled_apps`. Returns the removed rows so the
-    /// caller can invalidate their holders' sessions after commit.
-    fn update_tenant_with_entitlement(
+    fn list_tenant_products(&self, tenant_id: String) -> CatalogFuture<'_, Vec<String>>;
+
+    fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>>;
+
+    /// Atomically save `tenant`, replace its product assignments, and delete
+    /// tenant-scope grants whose `app_key` is outside `entitled_apps`. Returns
+    /// the removed rows so the caller can invalidate their holders' sessions
+    /// after commit.
+    fn update_tenant_with_products(
         &self,
         tenant: TenantRecord,
+        product_ids: Vec<String>,
+        entitled_apps: Vec<String>,
+    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
+
+    /// Atomically delete tenant-scope grants outside `entitled_apps`; returns
+    /// the removed rows for post-commit session invalidation.
+    fn prune_tenant_grants(
+        &self,
+        tenant_id: String,
         entitled_apps: Vec<String>,
     ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
 
@@ -613,6 +628,7 @@ pub trait TenantStore: Send + Sync {
     fn provision_tenant(
         &self,
         tenant: TenantRecord,
+        product_ids: Vec<String>,
         bootstrap_user: Option<String>,
     ) -> CatalogFuture<'_, ProvisionedTenant>;
 
@@ -631,7 +647,6 @@ pub trait TenantStore: Send + Sync {
                     name,
                     status: TenantStatus::Active,
                     description: None,
-                    product_id: None,
                     created_at: now,
                     updated_at: now,
                 })
@@ -745,6 +760,7 @@ pub trait CatalogStore:
     + MenuStore
     + DeptStore
     + TenantStore
+    + ProductStore
     + DictionaryStore
     + ConfigStore
     + LoginLogStore
@@ -760,12 +776,15 @@ struct Inner {
     menus: HashMap<String, MenuRecord>,
     depts: HashMap<String, DeptRecord>,
     tenants: HashMap<String, TenantRecord>,
+    tenant_products: Vec<(String, String)>,
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
     login_logs: Vec<LoginLogRecord>,
     role_templates: HashMap<String, RoleTemplateRecord>,
     memberships: HashMap<(String, String), UserTenantMembership>,
     app_grants: Vec<AppGrantRecord>,
+    products: std::collections::BTreeMap<String, crate::product_catalog::Product>,
+    product_version: u64,
 }
 
 /// In-process catalog for examples and unit tests (not durable).

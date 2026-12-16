@@ -78,6 +78,7 @@ pub fn forge_module_distribution(host: &HostServices) -> ModuleResult<Arc<dyn Co
         slots.audit.clone(),
         slots.tenant_scoped,
         slots.member_enabled,
+        slots.feature_gate.clone(),
     )
 }
 

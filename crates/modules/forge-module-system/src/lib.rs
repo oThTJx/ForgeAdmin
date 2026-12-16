@@ -2,6 +2,8 @@
 
 pub mod app_catalog;
 pub mod app_shell_index;
+pub mod entitlement_sync;
+pub mod shell_resolver;
 pub mod entitlement;
 pub mod menu_projection;
 pub mod product_catalog;
@@ -67,9 +69,15 @@ pub use app_catalog::{
     SharedAppCatalog, SingleAppPolicy, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
+pub use entitlement_sync::EntitlementSync;
+pub use shell_resolver::{SharedShellResolver, ShellResolver};
 pub use entitlement::entitled_app_keys;
 pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
-pub use product_catalog::{Product, ProductCatalog, SharedProductCatalog};
+pub use product_catalog::{
+    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
+    SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
+};
+pub use catalog::ProductStore;
 pub use catalog::{
     active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
     AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
@@ -148,6 +156,8 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.dict.access",
         "system.dict.update",
         "system.dict.delete",
+        "system.product.access",
+        "system.product.update",
         "system.login_log.access",
         "system.session.access",
         "system.session.kick",
@@ -285,6 +295,28 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             icon: Some("ri:book-2-line".into()),
             ..MenuSeed::default()
         },
+        MenuSeed {
+            id: "system.products".into(),
+            parent_id: Some("system".into()),
+            title: "产品目录".into(),
+            title_i18n: i18n_map("产品目录", "Products"),
+            path: Some("/system/products".into()),
+            component_key: Some("system.products".into()),
+            permission: Some("system.product.access".into()),
+            menu_type: "menu".into(),
+            sort: 16,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:price-tag-3-line".into()),
+            ..MenuSeed::default()
+        },
+        button_seed(
+            "system.products",
+            "system.product.update",
+            "编辑产品",
+            "Edit products",
+            1,
+            MODULE_ID,
+        ),
         MenuSeed {
             id: "monitor".into(),
             parent_id: None,
@@ -1175,6 +1207,26 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         2,
         "tenant_product",
         include_str!("migrations/0002_tenant_product.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        3,
+        "tenant_products",
+        include_str!("migrations/0003_tenant_products.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        4,
+        "product_catalog",
+        include_str!("migrations/0004_product_catalog.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        5,
+        "product_features",
+        include_str!("migrations/0005_product_features.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        6,
+        "product_catalog_version",
+        include_str!("migrations/0006_product_catalog_version.sql"),
     ));
     fragments
 }

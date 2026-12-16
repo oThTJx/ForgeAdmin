@@ -1,3 +1,4 @@
+# Seeds an empty product store on first boot; afterwards the DB is authoritative.
 version = 1
 
 [[product]]
@@ -5,6 +6,7 @@ id = "commerce.suite"
 title = "商城"
 title_i18n = { zh-CN = "商城", en-US = "Commerce" }
 apps = ["forge.app.mall"]
+features = ["forge.module.distribution"]
 
 [[product]]
 id = "content.suite"
@@ -17,3 +19,8 @@ id = "crm.suite"
 title = "客户"
 title_i18n = { zh-CN = "客户", en-US = "CRM" }
 apps = ["forge.app.crm"]
+
+# Optional per-product shell narrowing (required packs cannot be disabled):
+# [[product.includes]]
+# app_key = "forge.app.mall"
+# disabled = ["content.editorial"]

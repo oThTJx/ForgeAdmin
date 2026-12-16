@@ -5,31 +5,65 @@ historical migrations and it does not dual-read retired formats.
 
 ## 2026-12-15: Tenant products and shell projection
 
-- Multi-tenant deployments now require `product_id` on tenant create; tenants
-  without one cannot bind a business application (`no_app_granted`).
-- System-owner migration `forge.module.system` v2 `tenant_product` adds
-  `forge_tenants.product_id` (not a host migration). The column is nullable
-  with **no automatic backfill** — after `migrate up`, assign every live
-  tenant before operators log in:
+- Multi-tenant deployments now require `product_ids` (≥1) on tenant create;
+  tenants without a product cannot bind a business application (`no_app_granted`).
+- System-owner migrations: v2 `tenant_product` added `forge_tenants.product_id`;
+  v3 `tenant_products` creates `forge_tenant_products`, backfills from the old
+  column, and drops it (`-- contract`, pre-release). Add-on products are rows in
+  the same table. After `migrate up`, ensure every live tenant has at least one
+  row before operators log in:
 
 ```sql
--- Example: pin all active tenants to the commerce suite (adjust id to match products.toml)
-UPDATE forge_tenants
-SET product_id = 'commerce.suite'
-WHERE product_id IS NULL AND status = 'active';
+-- Example: grant the commerce suite to active tenants without products
+INSERT INTO forge_tenant_products (tenant_id, product_id, assigned_at)
+SELECT id, 'commerce.suite', 0
+FROM forge_tenants
+WHERE status = 'active'
+ON CONFLICT DO NOTHING;
 
 -- Audit remaining gaps
-SELECT id, name, status FROM forge_tenants WHERE product_id IS NULL;
+SELECT t.id, t.name, t.status
+FROM forge_tenants t
+WHERE NOT EXISTS (
+    SELECT 1 FROM forge_tenant_products p WHERE p.tenant_id = t.id
+);
 ```
 
-- Platform operators list entitlement products at `GET /admin/product-catalog`
-  (not `/admin/products`, which remains CRM-owned).
+- System-owner migration v4 `product_catalog` adds `forge_products`,
+  `forge_product_apps`, `forge_product_includes`. `products.toml` now **seeds an
+  empty store only**; afterwards the database is authoritative and platform
+  operators manage products at `/admin/product-catalog`
+  (`/admin/products` remains CRM-owned) with `system.product.access/update`.
+  `GET /admin/tenants` returns `product_ids`.
 - `products.toml` is validated against the boot `AppCatalog`: an Admin profile
   that disables an app listed in any product fails closed at boot.
+- Products may add include overrides to disable **optional** shell packs for an
+  app (required packs cannot be disabled):
+
+```toml
+[[product.includes]]
+app_key = "forge.app.mall"
+disabled = ["content.editorial"]
+```
+
+  Effective shells are resolved per tenant (multi-product: a pack is disabled
+  only when every product entitling the app disables it); product assignment
+  changes invalidate the process-local shell cache and revoke sessions.
 - Application sidebars may contain synthetic `shell.embed.<pack>` directories
   (identity / dictionaries / content). They are response DTOs, never DB rows.
 - `/admin/users|roles|depts|dict-*` and `/admin/cms/*` are now application-scoped;
   a bound app only reaches them through its shell allowlist.
+- System-owner migration v6 `product_catalog_version` adds a singleton version
+  row; every product write bumps it and `NOTIFY forge_product_catalog` wakes
+  other instances immediately (5s version poll is a reconnect fallback).
+- System-owner migration v5 `product_features` adds `forge_product_features`.
+  Hosted modules are product-installable via `Product.features` (host App must be
+  in the same product); the default `commerce.suite` seed installs
+  `forge.module.distribution`. Uninstall is soft (data retained). Admin
+  menus/routes, member routes and distribution jobs all read the same feature
+  entitlement; Hosted still requires Profile/Bundle enablement. A product
+  feature whose Hosted module is not enabled in the profile fails boot closed;
+  the v5 backfill assumes the default Admin profile (distribution enabled).
 
 ## 2026-12-15: versioned migrations (ADR-033)
 

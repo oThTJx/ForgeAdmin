@@ -10,6 +10,7 @@ mod action;
 mod audit;
 mod contribution;
 mod error;
+pub mod feature_gate;
 pub mod field_validation;
 mod field_value;
 mod admin_route_scope;
@@ -59,6 +60,7 @@ pub use xlsx::{export_bytes, import_rows};
 pub use action::{visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome};
 pub use audit::{AuditEntry, AuditFilter, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
+pub use feature_gate::{FeatureGate, SharedFeatureGate};
 pub use field_validation::CompiledFieldValidator;
 pub use field_value::FieldValueParser;
 /// Canonical Admin specification DTOs (`forge-contracts::admin`).
