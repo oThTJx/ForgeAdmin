@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useIdentity } from "@/core/auth/identity";
+import { sessionScopeTenantId } from "@/core/auth/session-scope";
 import { useMenus, type FlatMenu } from "@/runtime/menu-context";
 import { prefetchComponent } from "@/runtime/prefetch";
 import { invalidateTabQueries } from "@/runtime/query-cache";
@@ -70,8 +71,16 @@ export const TabActivePathContext = createContext("/dashboard");
 const OPEN_TABS_KEY = "forge_open_tabs";
 const MAX_RESTORED_TABS = 24;
 
-function tabStorageKey(userId?: string, productId?: string | null): string {
-  return `${OPEN_TABS_KEY}:${userId ?? "anon"}:${productId ?? "none"}`;
+/**
+ * Open tabs are session scoped: user + tenant + product. A switch in either
+ * scope dimension gets its own list instead of inheriting stale paths.
+ */
+function tabStorageKey(
+  userId?: string,
+  tenantId?: string,
+  productId?: string | null,
+): string {
+  return `${OPEN_TABS_KEY}:${userId ?? "anon"}:${tenantId ?? "none"}:${productId ?? "none"}`;
 }
 
 function readStoredTabPaths(key: string): string[] {
@@ -167,7 +176,11 @@ function resolveRedirectTarget(
 export function TabProvider({ children }: { children: ReactNode }) {
   const { flat, tree } = useMenus();
   const { data: identity } = useIdentity();
-  const storageKey = tabStorageKey(identity?.id, identity?.product_id);
+  const storageKey = tabStorageKey(
+    identity?.id,
+    sessionScopeTenantId(identity),
+    identity?.product_id,
+  );
   const storageKeyRef = useRef(storageKey);
   storageKeyRef.current = storageKey;
   const location = useLocation();
