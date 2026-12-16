@@ -1,16 +1,16 @@
 //! Tenant registry: platform-operator CRUD for deployment tenants.
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
-use crate::app_catalog::SharedAppCatalog;
-use crate::catalog::{TenantRecord, TenantStatus};
-use crate::product_catalog::SharedProductRegistry;
+use crate::app_catalog::{AppCatalog, SharedAppCatalog};
+use crate::catalog::{CatalogStore, MembershipStatus, TenantRecord, TenantStatus};
+use crate::product_catalog::{ProductCatalog, SharedProductRegistry};
 use crate::tenant::{SharedTenantScope, TenantScope};
-use crate::tenant_provision::provision_new_tenant;
+use crate::tenant_provision::{provision_new_tenant, provisioned_root_dept_id};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::CurrentUser;
-use forge_kernel::core::{validate_tenant_id, SINGLE_TENANT_ID};
+use forge_auth::{CurrentUser, UserDirectory};
+use forge_kernel::core::{validate_tenant_id, SessionInvalidation, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -78,6 +78,141 @@ fn normalize_product_ids(
         }
     }
     Ok(out)
+}
+
+/// Trim, drop blanks and collapse duplicates of an administrator id list.
+///
+/// First occurrence wins, so the operator's order decides which administrator is
+/// the provisioning bootstrap.
+fn normalize_admin_user_ids(ids: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
+/// Validate every named administrator before anything is written.
+///
+/// A tenant administrator is a tenant-domain ordinary account: a platform
+/// operator (`is_super_admin`) holds no membership (ADR-031), so naming one is
+/// refused rather than silently written as a tenant member.
+async fn resolve_admin_accounts(users: &dyn UserDirectory, ids: &[String]) -> Result<(), WebError> {
+    for id in ids {
+        let Some(account) = users.find_by_id(id).await.map_err(WebError::from)? else {
+            return Err(WebError::NotFound);
+        };
+        if crate::tenant::is_super_admin(&account) {
+            return Err(WebError::BadRequest(
+                "platform_admin_membership_exclusive".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Tenant-domain system role id of every assigned product, sorted and unique.
+fn tenant_system_role_ids(tenant_id: &str, product_ids: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = product_ids
+        .iter()
+        .map(|product_id| crate::role_product::tenant_system_role_id(tenant_id, product_id.trim()))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// App keys the assigned products install, restricted to shipped apps.
+fn tenant_app_keys(products: &ProductCatalog, product_ids: &[String]) -> BTreeSet<String> {
+    let mut granted: BTreeSet<String> = BTreeSet::new();
+    for id in product_ids {
+        if let Some(product) = products.get(id) {
+            granted.extend(product.apps.iter().cloned());
+        }
+    }
+    granted
+}
+
+/// Make every named account a tenant administrator of `tenant_id`.
+///
+/// An administrator is an ordinary tenant account: a tenant membership (created
+/// on the tenant root department when the account had none, active) holding the
+/// tenant system role of **every** product the tenant owns, plus the tenant app
+/// grants those products install — without them the product candidates resolve
+/// to nothing and login fails with `no_app_granted`.
+///
+/// Add-only: an existing membership keeps its business roles and only gains the
+/// derived ones; re-running an unchanged set writes nothing new. Each touched
+/// account has its authorization re-materialized and its sessions revoked, so a
+/// new grant never waits for the next login.
+#[allow(clippy::too_many_arguments)]
+async fn grant_tenant_admins(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    apps: &AppCatalog,
+    products: &ProductCatalog,
+    tenant_id: &str,
+    product_ids: &[String],
+    admin_user_ids: &[String],
+) -> Result<(), String> {
+    if admin_user_ids.is_empty() {
+        return Ok(());
+    }
+    let system_role_ids = tenant_system_role_ids(tenant_id, product_ids);
+    let app_keys = tenant_app_keys(products, product_ids);
+    for user_id in admin_user_ids {
+        let mut membership = match catalog
+            .get_membership(user_id.clone(), tenant_id.to_string())
+            .await?
+        {
+            Some(existing) => existing,
+            None => {
+                let mut created = crate::catalog::active_membership(
+                    user_id,
+                    tenant_id,
+                    Vec::new(),
+                    Some(provisioned_root_dept_id(tenant_id)),
+                );
+                created.created_at_unix_ms = crate::catalog::app_grants::now_unix_ms() as i64;
+                created
+            }
+        };
+        // Being named an administrator is the grant: a membership left behind in
+        // a disabled state is reactivated rather than kept blocked.
+        membership.status = MembershipStatus::Active;
+        for role_id in &system_role_ids {
+            if !membership.role_ids.iter().any(|id| id == role_id) {
+                membership.role_ids.push(role_id.clone());
+            }
+        }
+        membership.role_ids.sort();
+        catalog.save_membership(membership.clone()).await?;
+        crate::authz_sync::refresh_membership(catalog, &membership).await?;
+        crate::authz_sync::refresh_account_authz(catalog, users, inv, user_id).await?;
+        for app_key in &app_keys {
+            if apps.get(app_key).is_none() {
+                continue;
+            }
+            catalog
+                .save_app_grant(crate::catalog::app_grants::AppGrantRecord {
+                    user_id: user_id.clone(),
+                    app_key: app_key.clone(),
+                    scope: crate::catalog::app_grants::AppGrantScope::Tenant,
+                    tenant_id: Some(tenant_id.to_string()),
+                    created_at_unix_ms: crate::catalog::app_grants::now_unix_ms(),
+                })
+                .await?;
+        }
+        let _ = inv.revoke_user_sessions(user_id).await;
+    }
+    Ok(())
 }
 
 fn now_unix() -> u64 {
@@ -164,11 +299,11 @@ pub(super) async fn list_tenants(
     ))
 }
 
-/// Create body: the tenant row plus an optional first tenant administrator.
+/// Create body: the tenant row plus its first administrators.
 ///
-/// Platform operators hold no membership (ADR-031), so the first administrator
-/// of a new tenant is named explicitly and receives the tenant membership. Its
-/// authority is the product-derived tenant system role of every assigned
+/// Platform operators hold no membership (ADR-031), so a new tenant's
+/// administrators are named explicitly and each receives a tenant membership.
+/// Their authority is the product-derived tenant system role of every assigned
 /// product, not a cloned blueprint.
 #[derive(Deserialize)]
 pub(super) struct CreateTenantBody {
@@ -177,7 +312,7 @@ pub(super) struct CreateTenantBody {
     #[serde(default)]
     product_ids: Vec<String>,
     #[serde(default)]
-    admin_user_id: Option<String>,
+    admin_user_ids: Vec<String>,
 }
 
 pub(super) async fn create_tenant(
@@ -196,23 +331,13 @@ pub(super) async fn create_tenant(
     let CreateTenantBody {
         mut tenant,
         product_ids,
-        admin_user_id,
+        admin_user_ids,
     } = body;
-    let bootstrap_user = admin_user_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    if let Some(admin_id) = bootstrap_user.as_deref() {
-        let Some(account) = users.find_by_id(admin_id).await.map_err(WebError::from)? else {
-            return Err(WebError::NotFound);
-        };
-        if crate::tenant::is_super_admin(&account) {
-            return Err(WebError::BadRequest(
-                "platform_admin_membership_exclusive".into(),
-            ));
-        }
-    }
+    let admin_user_ids = normalize_admin_user_ids(admin_user_ids);
+    resolve_admin_accounts(users.as_ref(), &admin_user_ids).await?;
+    // The first administrator is the provisioning bootstrap: the tenant create
+    // transaction guarantees a tenant always comes up with one administrator.
+    let bootstrap_user = admin_user_ids.first().cloned();
     tenant.name = tenant.name.trim().to_string();
     tenant.description = tenant.description.map(|value| value.trim().to_string());
     validate_shape(&tenant)?;
@@ -264,9 +389,9 @@ pub(super) async fn create_tenant(
     tenant.updated_at = now;
     // No tenant without its blueprint-derived default roles: the non-builtin
     // blueprints are cloned from the platform templates in the same transaction.
-    // A named bootstrap user also receives the tenant membership, which stays
-    // role-less here: the system-role sync below only derives role rows, and
-    // attaching one to a membership is tenant-access wiring.
+    // The bootstrap user receives the tenant membership there, role-less: the
+    // system-role sync below only derives role rows, and attaching one to a
+    // membership is tenant-access wiring (see `grant_tenant_admins`).
     let provisioned = provision_new_tenant(
         catalog.as_ref(),
         tenant,
@@ -290,32 +415,23 @@ pub(super) async fn create_tenant(
     )
     .await
     .map_err(WebError::Internal)?;
-    // The bootstrap administrator needs app grants, otherwise the product
-    // candidates resolve to nothing and login fails with `no_app_granted`.
-    if let Some(membership) = provisioned.bootstrap_membership.as_ref() {
-        let product_catalog = products.snapshot();
-        let mut granted: BTreeSet<String> = BTreeSet::new();
-        for id in &product_ids {
-            if let Some(product) = product_catalog.get(id) {
-                granted.extend(product.apps.iter().cloned());
-            }
-        }
-        for app_key in granted {
-            if apps.get(&app_key).is_none() {
-                continue;
-            }
-            catalog
-                .save_app_grant(crate::catalog::app_grants::AppGrantRecord {
-                    user_id: membership.user_id.clone(),
-                    app_key,
-                    scope: crate::catalog::app_grants::AppGrantScope::Tenant,
-                    tenant_id: Some(provisioned.tenant.id.clone()),
-                    created_at_unix_ms: crate::catalog::app_grants::now_unix_ms(),
-                })
-                .await
-                .map_err(WebError::Internal)?;
-        }
-    }
+    // Every named administrator — the bootstrap one included — holds the tenant
+    // system role of every assigned product, plus the app grants that make those
+    // products reachable. The bootstrap membership comes from the provisioning
+    // transaction; the rest are upserted through the same path, so an
+    // administrator named later is indistinguishable from the first.
+    grant_tenant_admins(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        apps.as_ref(),
+        products.snapshot().as_ref(),
+        &provisioned.tenant.id,
+        &product_ids,
+        &admin_user_ids,
+    )
+    .await
+    .map_err(WebError::Internal)?;
     let tenant = provisioned.tenant;
     append_audit(
         &*audit,
@@ -337,6 +453,9 @@ pub(super) struct UpdateTenantBody {
     /// `None` leaves the current product assignments untouched.
     #[serde(default)]
     product_ids: Option<Vec<String>>,
+    /// `None` leaves the current administrators untouched.
+    #[serde(default)]
+    admin_user_ids: Option<Vec<String>>,
 }
 
 pub(super) async fn update_tenant(
@@ -357,7 +476,12 @@ pub(super) async fn update_tenant(
     let UpdateTenantBody {
         mut tenant,
         product_ids,
+        admin_user_ids,
     } = body;
+    let admin_user_ids = admin_user_ids.map(normalize_admin_user_ids);
+    if let Some(ids) = admin_user_ids.as_deref() {
+        resolve_admin_accounts(users.as_ref(), ids).await?;
+    }
     let id =
         validate_tenant_id(id.trim()).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     let before = catalog
@@ -441,6 +565,28 @@ pub(super) async fn update_tenant(
             .save_tenant(tenant.clone())
             .await
             .map_err(WebError::Internal)?;
+    }
+    // Administrators are add-only on this path: a named account gains the tenant
+    // system roles of every product the tenant now owns, the membership and the
+    // app grants it needs to use them. Removing an administrator, the
+    // last-administrator guard and their audit trail follow in Task 10.
+    if let Some(admin_user_ids) = admin_user_ids {
+        let owned_products = catalog
+            .list_tenant_products(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        grant_tenant_admins(
+            catalog.as_ref(),
+            users.as_ref(),
+            inv.as_ref(),
+            apps.as_ref(),
+            products.snapshot().as_ref(),
+            &tenant.id,
+            &owned_products,
+            &admin_user_ids,
+        )
+        .await
+        .map_err(WebError::Internal)?;
     }
     if before.status != TenantStatus::Disabled && tenant.status == TenantStatus::Disabled {
         let members = catalog
@@ -715,7 +861,7 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
                 product_ids: Vec::new(),
-                admin_user_id: None,
+                admin_user_ids: Vec::new(),
             }),
         )
         .await
@@ -751,7 +897,7 @@ mod tests {
                     updated_at: 0,
                 },
                 product_ids: Vec::new(),
-                admin_user_id: None,
+                admin_user_ids: Vec::new(),
             }),
         )
         .await
@@ -787,6 +933,7 @@ mod tests {
             Json(UpdateTenantBody {
                 tenant: disabled,
                 product_ids: None,
+                admin_user_ids: None,
             }),
         )
         .await
@@ -843,7 +990,7 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
                 product_ids: Vec::new(),
-                admin_user_id: None,
+                admin_user_ids: Vec::new(),
             }),
         )
         .await
@@ -871,7 +1018,7 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),
                 product_ids: Vec::new(),
-                admin_user_id: None,
+                admin_user_ids: Vec::new(),
             }),
         )
         .await
@@ -894,7 +1041,7 @@ mod tests {
 mod product_tests {
     use super::*;
     use crate::app_catalog::AppCatalog;
-    use crate::catalog::{AppGrantRecord, AppGrantScope, MemoryCatalog};
+    use crate::catalog::{AppGrantRecord, AppGrantScope, MembershipStatus, MemoryCatalog};
     use crate::product_catalog::{Product, ProductCatalog};
     use crate::routes::{SharedCatalog, SharedUsers};
     use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
@@ -997,8 +1144,8 @@ mod product_tests {
     }
 
     /// Create derives the tenant system role of every assigned product — the
-    /// auto-added `tenant.admin` included — and leaves the bootstrap membership
-    /// role-less: the sync writes role rows, it never binds one.
+    /// auto-added `tenant.admin` included — and binds all of them to the named
+    /// administrator's membership.
     #[tokio::test]
     async fn create_tenant_syncs_the_auto_added_tenant_admin_product() {
         let apps = Arc::new(fixture_apps());
@@ -1056,7 +1203,7 @@ mod product_tests {
             Json(CreateTenantBody {
                 tenant: tenant(),
                 product_ids: vec!["commerce.suite".into()],
-                admin_user_id: Some("u1".into()),
+                admin_user_ids: vec!["u1".into()],
             }),
         )
         .await
@@ -1095,15 +1242,19 @@ mod product_tests {
                 .is_some(),
             "the explicitly assigned product is derived too"
         );
-        assert!(
-            catalog
-                .get_membership("u1".into(), "t1".into())
-                .await
-                .unwrap()
-                .expect("bootstrap membership")
-                .role_ids
-                .is_empty(),
-            "create does not bind the derived roles to the bootstrap membership"
+        let membership = catalog
+            .get_membership("u1".into(), "t1".into())
+            .await
+            .unwrap()
+            .expect("bootstrap membership");
+        let mut expected = vec![
+            crate::role_product::tenant_system_role_id("t1", "commerce.suite"),
+            crate::role_product::tenant_system_role_id("t1", TENANT_ADMIN_PRODUCT),
+        ];
+        expected.sort();
+        assert_eq!(
+            membership.role_ids, expected,
+            "the administrator holds the system role of every assigned product"
         );
     }
 
@@ -1307,6 +1458,7 @@ mod product_tests {
             Json(UpdateTenantBody {
                 tenant: tenant(),
                 product_ids: Some(vec!["content.suite".into()]),
+                admin_user_ids: None,
             }),
         )
         .await
@@ -1337,4 +1489,261 @@ mod product_tests {
             vec!["content.suite".to_string()]
         );
     }
-}
+    /// Tenant-domain ordinary account (the shape a tenant administrator has).
+    fn tenant_account(id: &str, is_super_admin: bool) -> UserAccount {
+        UserAccount {
+            id: id.into(),
+            username: id.into(),
+            password: String::new(),
+            status: UserStatus::Active,
+            permissions: vec![],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new().set("tenant", "t1"),
+            allowed_entries: vec![],
+            locale: "en-US".into(),
+            is_super_admin,
+        }
+    }
+
+    #[derive(Default)]
+    struct Revocations {
+        revoked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl forge_kernel::core::SessionInvalidation for Revocations {
+        fn revoke_user_sessions<'a>(
+            &'a self,
+            user_id: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>
+        {
+            self.revoked
+                .lock()
+                .expect("poison")
+                .push(user_id.to_string());
+            Box::pin(async move { Ok(()) })
+        }
+
+        fn bump_perm_version<'a>(
+            &'a self,
+            _user_id: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, String>> + Send + 'a>>
+        {
+            Box::pin(async move { Ok(1) })
+        }
+    }
+
+    /// Handler harness: a shippable product catalog plus a platform session, so
+    /// create/update run exactly as the router wires them.
+    struct Harness {
+        catalog: SharedCatalog,
+        users: SharedUsers,
+        apps: SharedAppCatalog,
+        products: SharedProductRegistry,
+        inv: Arc<Revocations>,
+        shell: crate::SharedShellResolver,
+        audit: SharedAudit,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let apps = Arc::new(fixture_apps());
+            let products = Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+                fixture_products(&apps),
+            ));
+            let catalog: SharedCatalog = MemoryCatalog::shared();
+            let shell = Arc::new(crate::ShellResolver::new(
+                Arc::new(crate::AppShellIndex::default()),
+                Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+                    ProductCatalog::default(),
+                )),
+                catalog.clone(),
+                TenantScope::Multi,
+                std::time::Duration::from_secs(60),
+            ));
+            Self {
+                catalog,
+                users: Arc::new(MemoryUserDirectory::new()),
+                apps,
+                products,
+                inv: Arc::new(Revocations::default()),
+                shell,
+                audit: Arc::new(MemoryAuditLog::new()),
+            }
+        }
+
+        async fn add_user(&self, account: UserAccount) {
+            self.users.save(account).await.unwrap();
+        }
+
+        async fn create(
+            &self,
+            product_ids: Vec<String>,
+            admin_user_ids: Vec<String>,
+        ) -> Result<Json<Value>, WebError> {
+            let inv: SharedInvalidation = self.inv.clone();
+            let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
+            create_tenant(
+                platform_actor(),
+                State(self.users.clone()),
+                State(self.catalog.clone()),
+                State(self.apps.clone()),
+                State(self.products.clone()),
+                State(scope),
+                State(inv),
+                State(self.audit.clone()),
+                Json(CreateTenantBody {
+                    tenant: tenant(),
+                    product_ids,
+                    admin_user_ids,
+                }),
+            )
+            .await
+        }
+
+        async fn update(
+            &self,
+            admin_user_ids: Option<Vec<String>>,
+        ) -> Result<Json<Value>, WebError> {
+            let inv: SharedInvalidation = self.inv.clone();
+            let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
+            update_tenant(
+                platform_actor(),
+                Path("t1".into()),
+                State(self.catalog.clone()),
+                State(self.users.clone()),
+                State(self.products.clone()),
+                State(self.apps.clone()),
+                State(scope),
+                State(inv),
+                State(self.shell.clone()),
+                State(self.audit.clone()),
+                Json(UpdateTenantBody {
+                    tenant: tenant(),
+                    product_ids: None,
+                    admin_user_ids,
+                }),
+            )
+            .await
+        }
+
+        async fn membership(&self, user_id: &str) -> Option<crate::catalog::UserTenantMembership> {
+            self.catalog
+                .get_membership(user_id.to_string(), "t1".to_string())
+                .await
+                .unwrap()
+        }
+    }
+
+    /// Every named administrator — the first/bootstrap one included — ends up
+    /// holding the tenant system role of every assigned product; blank and
+    /// duplicate ids collapse into one membership per account.
+    #[tokio::test]
+    async fn create_tenant_grants_every_named_admin_the_product_system_role() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(
+                vec!["commerce.suite".into()],
+                vec!["a".into(), " b ".into(), "a".into(), "   ".into()],
+            )
+            .await
+            .expect("create");
+
+        let system_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        for user in ["a", "b"] {
+            let membership = h
+                .membership(user)
+                .await
+                .unwrap_or_else(|| panic!("membership of {user}"));
+            assert_eq!(membership.status, MembershipStatus::Active);
+            assert_eq!(membership.dept_id.as_deref(), Some("root-t1"));
+            assert!(
+                membership.role_ids.iter().any(|id| id == &system_role),
+                "{user}: {:?}",
+                membership.role_ids
+            );
+        }
+        assert_eq!(
+            h.catalog
+                .list_memberships_for_tenant("t1".into())
+                .await
+                .unwrap()
+                .len(),
+            2,
+            "blank and duplicate ids collapse into one membership each"
+        );
+        let revoked = h.inv.revoked.lock().expect("poison").clone();
+        for user in ["a", "b"] {
+            assert!(revoked.iter().any(|id| id == user), "{user}: {revoked:?}");
+        }
+    }
+
+    /// Update is add-only in this task: a newly named administrator gains the
+    /// tenant system role and the existing ones keep theirs; an absent field
+    /// changes nothing at all.
+    #[tokio::test]
+    async fn update_tenant_adds_admins_and_leaves_unset_untouched() {
+        let h = Harness::new();
+        for id in ["a", "b", "c"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(vec!["commerce.suite".into()], vec!["a".into()])
+            .await
+            .expect("create");
+
+        let _ = h.update(Some(vec!["b".into()])).await.expect("add b");
+        let _ = h.update(None).await.expect("no administrator change");
+
+        let system_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        for user in ["a", "b"] {
+            let membership = h
+                .membership(user)
+                .await
+                .unwrap_or_else(|| panic!("membership of {user}"));
+            assert!(
+                membership.role_ids.iter().any(|id| id == &system_role),
+                "{user}: {:?}",
+                membership.role_ids
+            );
+        }
+        assert!(
+            h.membership("c").await.is_none(),
+            "an update that names no administrator creates no membership"
+        );
+    }
+
+    /// A platform operator is not a tenant account: naming one as an
+    /// administrator is refused on both paths instead of writing a membership.
+    #[tokio::test]
+    async fn platform_operators_cannot_be_tenant_admins() {
+        let h = Harness::new();
+        h.add_user(tenant_account("root", true)).await;
+
+        let err = h
+            .create(vec!["commerce.suite".into()], vec!["root".into()])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "platform_admin_membership_exclusive"),
+            "{err:?}"
+        );
+        assert!(
+            h.catalog.list_tenants().await.unwrap().is_empty(),
+            "a refused create writes no tenant"
+        );
+
+        let _ = h
+            .create(vec!["commerce.suite".into()], Vec::new())
+            .await
+            .expect("create without administrators");
+        let err = h.update(Some(vec!["root".into()])).await.unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "platform_admin_membership_exclusive"),
+            "{err:?}"
+        );
+        assert!(h.membership("root").await.is_none());
+    }}
