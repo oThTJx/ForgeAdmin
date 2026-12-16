@@ -43,6 +43,10 @@ const system = {
   roles: {
     title: "角色",
     name: "名称",
+    product: "产品",
+    followProduct: "跟随产品",
+    systemBadge: "系统",
+    systemReadOnly: "随产品自动维护",
     remark: "备注",
     status: "状态",
     statusActive: "启用",

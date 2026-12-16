@@ -181,7 +181,6 @@ export {
 
 export {
   usersResource,
-  rolesResource,
   deptsResource,
   dictTypesResource,
   dictItemsResource,

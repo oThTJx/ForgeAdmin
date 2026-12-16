@@ -149,6 +149,42 @@ export type MessagingDeptOption = {
   name: string;
 };
 
+/** `GET /admin/roles` row (server `RoleRecord` wire shape). */
+export type AdminRoleRow = {
+  id: string;
+  name: string;
+  menu_ids: string[];
+  remark?: string | null;
+  data_scope?: string;
+  dept_ids?: string[];
+  status?: string;
+  sort?: number;
+  /** Product the role belongs to; server-owned, `null` outside any product. */
+  product_id?: string | null;
+  /** Derived from a product definition: the console never edits or deletes it. */
+  system?: boolean;
+  /** Legacy wildcard marker; removed with the builtin handover (T22). */
+  builtin?: boolean;
+  created_at?: number;
+  updated_at?: number;
+};
+
+/**
+ * `POST|PUT /admin/roles` body. `tenant_id` / `scope` / `system` stay
+ * server-owned; `product_id` is required on a deployment-domain create and is
+ * ignored on edits (the row's provenance wins).
+ */
+export type AdminRoleWrite = {
+  name: string;
+  data_scope: string;
+  remark: string | null;
+  menu_ids: string[];
+  status?: string;
+  sort?: number;
+  dept_ids?: string[];
+  product_id?: string;
+};
+
 export type RunRow = {
   id: string;
   kind: string;

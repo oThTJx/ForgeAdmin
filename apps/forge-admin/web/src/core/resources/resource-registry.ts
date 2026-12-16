@@ -235,7 +235,6 @@ function lazyResource(
 }
 
 export const usersResource = lazyResource("system.users");
-export const rolesResource = lazyResource("system.roles");
 export const deptsResource = lazyResource("system.depts");
 export const dictTypesResource = lazyResource("system.dict_types");
 export const dictItemsResource = lazyResource("system.dict_items");

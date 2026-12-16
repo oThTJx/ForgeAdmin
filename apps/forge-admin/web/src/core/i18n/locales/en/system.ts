@@ -43,6 +43,10 @@ const system = {
   roles: {
     title: "Roles",
     name: "Name",
+    product: "Product",
+    followProduct: "Follows product",
+    systemBadge: "System",
+    systemReadOnly: "Maintained with the product",
     remark: "Remark",
     status: "Status",
     statusActive: "Active",

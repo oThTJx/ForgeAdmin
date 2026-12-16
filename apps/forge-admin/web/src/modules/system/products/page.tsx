@@ -21,6 +21,7 @@ import {
 import type { TreeDataNode } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "@/ui/AdminPage";
 import {
   cascadeConfirmText,
   governanceWarning,
@@ -368,12 +369,13 @@ export default function ProductsPage() {
   );
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16 }}>
+    <AdminPage
+      extra={
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           {t("common.create", { defaultValue: "新建" })}
         </Button>
-      </Space>
+      }
+    >
       <Table<ProductRow>
         rowKey="id"
         loading={isLoading}
@@ -543,6 +545,6 @@ export default function ProductsPage() {
           </Typography.Text>
         </Form>
       </Modal>
-    </div>
+    </AdminPage>
   );
 }
