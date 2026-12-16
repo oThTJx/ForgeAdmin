@@ -16,6 +16,10 @@ const system = {
     updated_at: "更新时间",
     user_count: "用户数",
     dept_count: "部门数",
+    admins: "管理员",
+    adminsHint: "管理员持有本租户已分配产品的系统角色；保存时未列入的成员会失去该角色。",
+    adminsPlaceholder: "选择管理员",
+    adminRequired: "请至少选择一位管理员",
     deleteConfirm: "确认删除租户“{{name}}”？",
   },
   users: {

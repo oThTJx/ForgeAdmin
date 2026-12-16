@@ -29,6 +29,7 @@ import {
   Select,
   Space,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import dayjs from "dayjs";
@@ -43,6 +44,10 @@ type TenantRow = {
   status: "active" | "disabled";
   description?: string | null;
   product_ids?: string[];
+  /** Members holding the tenant system role of any assigned product. */
+  admin_user_ids?: string[];
+  /** `admin_user_ids` resolved through the users directory, same order. */
+  admin_usernames?: string[];
   created_at: number;
   updated_at: number;
   user_count: number;
@@ -54,6 +59,7 @@ type TenantForm = {
   status: "active" | "disabled";
   description?: string;
   product_ids?: string[];
+  admin_user_ids?: string[];
 };
 
 type ProductRow = {
@@ -61,6 +67,11 @@ type ProductRow = {
   title: string;
   title_i18n?: Record<string, string>;
   apps: string[];
+};
+
+type UserOption = {
+  id: string;
+  username: string;
 };
 
 type TenantListInput = {
@@ -76,10 +87,37 @@ type TenantTableParams = {
 };
 
 const DEFAULT_TENANT = "default";
+/** Administrator tags a list cell shows before it collapses the rest. */
+const ADMIN_TAG_LIMIT = 3;
 
 function formatUnix(seconds: number): string {
   if (!seconds) return "—";
   return dayjs.unix(seconds).format("YYYY-MM-DD HH:mm");
+}
+
+/** Names first (server-resolved usernames), ids as the fallback. */
+function adminLabels(row: TenantRow): string[] {
+  return row.admin_usernames?.length
+    ? row.admin_usernames
+    : row.admin_user_ids ?? [];
+}
+
+function renderAdminTags(names: string[]) {
+  if (!names.length) return "-";
+  const shown = names.slice(0, ADMIN_TAG_LIMIT);
+  const hidden = names.slice(ADMIN_TAG_LIMIT);
+  return (
+    <Space size={4} wrap>
+      {shown.map((name) => (
+        <Tag key={name}>{name}</Tag>
+      ))}
+      {hidden.length > 0 && (
+        <Tooltip title={hidden.join(", ")}>
+          <Tag>+{hidden.length}</Tag>
+        </Tooltip>
+      )}
+    </Space>
+  );
 }
 
 export default function TenantsPage() {
@@ -99,6 +137,19 @@ export default function TenantsPage() {
     queryFn: async () => {
       const body = await client.get<{ data: ProductRow[] }>(
         "/admin/product-catalog",
+      );
+      return body.data ?? [];
+    },
+    enabled: policy.mode === "multi",
+  });
+
+  // Administrator options come from the users directory page — the same listing
+  // the user console reads, no separate picker API.
+  const { data: users = [], isLoading: usersLoading } = useQuery({
+    queryKey: ["admin", "user-options"],
+    queryFn: async () => {
+      const body = await client.get<{ data: UserOption[] }>(
+        "/admin/users?pagination[page]=1&pagination[pageSize]=200",
       );
       return body.data ?? [];
     },
@@ -173,6 +224,7 @@ export default function TenantsPage() {
       status: "active",
       description: "",
       product_ids: [],
+      admin_user_ids: [],
     });
     setOpen(true);
   };
@@ -184,6 +236,7 @@ export default function TenantsPage() {
       status: row.status,
       description: row.description ?? "",
       product_ids: row.product_ids ?? [],
+      admin_user_ids: row.admin_user_ids ?? [],
     });
     setOpen(true);
   };
@@ -235,6 +288,13 @@ export default function TenantsPage() {
                 });
                 return titles.length ? titles.join(" / ") : "-";
               },
+            },
+            {
+              title: t("tenants.admins"),
+              dataIndex: "admin_user_ids",
+              search: false,
+              width: 220,
+              render: (_, row) => renderAdminTags(adminLabels(row)),
             },
           ] as ProColumns<TenantRow>[])
         : []),
@@ -463,6 +523,34 @@ export default function TenantsPage() {
                       product.title_i18n?.[i18n.language] ??
                       product.title_i18n?.["zh-CN"] ??
                       product.title,
+                  }))}
+                  data-testid="tenant-products"
+                />
+              </Form.Item>
+            )}
+            {policy.mode === "multi" && (
+              <Form.Item
+                name="admin_user_ids"
+                label={t("tenants.admins")}
+                extra={t("tenants.adminsHint")}
+                rules={[
+                  {
+                    required: true,
+                    message: t("tenants.adminRequired"),
+                  },
+                ]}
+              >
+                <Select
+                  mode="multiple"
+                  showSearch
+                  optionFilterProp="label"
+                  allowClear
+                  loading={usersLoading}
+                  placeholder={t("tenants.adminsPlaceholder")}
+                  data-testid="tenant-admins"
+                  options={users.map((user) => ({
+                    value: user.id,
+                    label: user.username,
                   }))}
                 />
               </Form.Item>

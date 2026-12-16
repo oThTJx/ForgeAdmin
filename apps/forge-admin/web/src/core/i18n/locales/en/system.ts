@@ -16,6 +16,10 @@ const system = {
     updated_at: "Updated",
     user_count: "Users",
     dept_count: "Departments",
+    admins: "Administrators",
+    adminsHint: "Administrators hold the system role of the tenant's assigned products; a member left out of the list loses it on save.",
+    adminsPlaceholder: "Select administrators",
+    adminRequired: "Select at least one administrator",
     deleteConfirm: "Delete tenant \"{{name}}\"?",
   },
   users: {

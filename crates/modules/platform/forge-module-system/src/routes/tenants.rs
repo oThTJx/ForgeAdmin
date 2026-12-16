@@ -257,34 +257,45 @@ async fn rematerialize(
     Ok(())
 }
 
-/// User ids of the administrators of `tenant_id` **for `product_ids`**: members
-/// holding the tenant system role of any of those products.
+/// The administrators among an already-read membership page: the members holding
+/// the tenant system role of any of `product_ids`, sorted by user id.
 ///
-/// Membership status is not a filter — a disabled membership still carries the
-/// role ids, so it still counts. The predicate proves *a holder exists*, not
-/// that a usable administrator exists; restoring one is a member-management
-/// action.
+/// The one predicate every reader shares — the update guard, the reconciliation
+/// and the list projection — so a row can never report a different administrator
+/// set than the one the writes enforce. Membership status is not a filter: a
+/// disabled membership still carries the role ids, so it still counts. The
+/// predicate proves *a holder exists*, not that a usable administrator exists;
+/// restoring one is a member-management action.
+fn admin_ids_among(
+    memberships: &[crate::catalog::UserTenantMembership],
+    tenant_id: &str,
+    product_ids: &[String],
+) -> BTreeSet<String> {
+    let system_role_ids: BTreeSet<String> =
+        tenant_system_role_ids(tenant_id, product_ids).into_iter().collect();
+    memberships
+        .iter()
+        .filter(|membership| {
+            membership
+                .role_ids
+                .iter()
+                .any(|role_id| system_role_ids.contains(role_id))
+        })
+        .map(|membership| membership.user_id.clone())
+        .collect()
+}
+
+/// User ids of the administrators of `tenant_id` **for `product_ids`**, read
+/// straight from the catalog (the path the update guard uses).
 async fn current_tenant_admin_ids(
     catalog: &dyn CatalogStore,
     tenant_id: &str,
     product_ids: &[String],
 ) -> Result<BTreeSet<String>, String> {
-    let system_role_ids: BTreeSet<String> =
-        tenant_system_role_ids(tenant_id, product_ids).into_iter().collect();
-    let mut admins: BTreeSet<String> = BTreeSet::new();
-    for membership in catalog
+    let memberships = catalog
         .list_memberships_for_tenant(tenant_id.to_string())
-        .await?
-    {
-        if membership
-            .role_ids
-            .iter()
-            .any(|role_id| system_role_ids.contains(role_id))
-        {
-            admins.insert(membership.user_id);
-        }
-    }
-    Ok(admins)
+        .await?;
+    Ok(admin_ids_among(&memberships, tenant_id, product_ids))
 }
 
 /// Take administrator authority away from one member of `tenant_id`.
@@ -425,7 +436,7 @@ fn now_unix() -> u64 {
 pub(super) async fn list_tenants(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    State(_users): State<SharedUsers>,
+    State(users): State<SharedUsers>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.access")?;
@@ -445,23 +456,6 @@ pub(super) async fn list_tenants(
                     .is_some_and(|value| value.to_lowercase().contains(keyword))
         });
     }
-    let mut user_counts: HashMap<String, u64> = HashMap::new();
-    for tenant in &tenants {
-        let n = catalog
-            .list_memberships_for_tenant(tenant.id.clone())
-            .await
-            .map_err(WebError::Internal)?
-            .len() as u64;
-        if n > 0 {
-            user_counts.insert(tenant.id.clone(), n);
-        }
-    }
-    let mut dept_counts: HashMap<String, u64> = HashMap::new();
-    for dept in catalog.list_depts().await.map_err(WebError::Internal)? {
-        if let Some(tenant) = dept.tenant_id {
-            *dept_counts.entry(tenant).or_default() += 1;
-        }
-    }
     let mut tenant_products: HashMap<String, Vec<String>> = HashMap::new();
     for (tenant_id, product_id) in catalog
         .list_all_tenant_products()
@@ -470,17 +464,66 @@ pub(super) async fn list_tenants(
     {
         tenant_products.entry(tenant_id).or_default().push(product_id);
     }
+    // One membership read per tenant answers both row questions — how many
+    // members it has and who administers it — and the administrator predicate is
+    // the very one the update guard enforces (`admin_ids_among`).
+    let mut user_counts: HashMap<String, u64> = HashMap::new();
+    let mut tenant_admins: HashMap<String, Vec<String>> = HashMap::new();
+    for tenant in &tenants {
+        let memberships = catalog
+            .list_memberships_for_tenant(tenant.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        if !memberships.is_empty() {
+            user_counts.insert(tenant.id.clone(), memberships.len() as u64);
+        }
+        let admins: Vec<String> = admin_ids_among(
+            &memberships,
+            &tenant.id,
+            tenant_products
+                .get(&tenant.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
+        .into_iter()
+        .collect();
+        tenant_admins.insert(tenant.id.clone(), admins);
+    }
+    // Usernames resolve through one users-directory read and only when some row
+    // actually has an administrator. An id the directory does not know keeps the
+    // id, so the operator still sees the account that holds the authority.
+    let mut usernames: HashMap<String, String> = HashMap::new();
+    if tenant_admins.values().any(|admins| !admins.is_empty()) {
+        for account in users.list().await.map_err(WebError::from)? {
+            usernames.insert(account.id, account.username);
+        }
+    }
+    let mut dept_counts: HashMap<String, u64> = HashMap::new();
+    for dept in catalog.list_depts().await.map_err(WebError::Internal)? {
+        if let Some(tenant) = dept.tenant_id {
+            *dept_counts.entry(tenant).or_default() += 1;
+        }
+    }
     let data: Vec<Value> = tenants
         .into_iter()
         .map(|tenant| {
             let users = user_counts.get(&tenant.id).copied().unwrap_or(0);
             let depts = dept_counts.get(&tenant.id).copied().unwrap_or(0);
+            let product_ids = tenant_products.get(&tenant.id).cloned().unwrap_or_default();
+            let admin_user_ids: Vec<String> =
+                tenant_admins.get(&tenant.id).cloned().unwrap_or_default();
+            let admin_usernames: Vec<String> = admin_user_ids
+                .iter()
+                .map(|id| usernames.get(id).cloned().unwrap_or_else(|| id.clone()))
+                .collect();
             json!({
                 "id": tenant.id,
                 "name": tenant.name,
                 "status": tenant.status.as_str(),
                 "description": tenant.description,
-                "product_ids": tenant_products.get(&tenant.id).cloned().unwrap_or_default(),
+                "product_ids": product_ids,
+                "admin_user_ids": admin_user_ids,
+                "admin_usernames": admin_usernames,
                 "created_at": tenant.created_at,
                 "updated_at": tenant.updated_at,
                 "user_count": users,
@@ -2581,5 +2624,86 @@ mod product_tests {
                 .is_empty()
         );
         assert_eq!(h.audits("tenant_admin.remove").len(), 1);
+    }
+
+    /// Every list row carries its tenant's administrators: the members holding
+    /// the tenant system role of any assigned product, ordered by id, with
+    /// usernames resolved through the users directory. A holder the directory
+    /// does not know keeps its id; a member without a product system role and a
+    /// tenant without an assignment both report an empty set.
+    #[tokio::test]
+    async fn list_tenants_reports_the_administrators_of_every_row() {
+        let h = Harness::new();
+        let mut alice = tenant_account("a", false);
+        alice.username = "alice".into();
+        let mut bob = tenant_account("b", false);
+        bob.username = "bob".into();
+        h.add_user(alice).await;
+        h.add_user(bob).await;
+        // Naming b before a proves the row orders by id, not by request order.
+        let _ = h
+            .create(
+                vec!["commerce.suite".into()],
+                vec!["b".into(), "a".into()],
+            )
+            .await
+            .expect("create");
+        // A member without a product system role is not an administrator.
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "c",
+                "t1",
+                Vec::new(),
+                None,
+            ))
+            .await
+            .unwrap();
+        // A holder without a directory account keeps its id in both columns.
+        let system_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "ghost",
+                "t1",
+                vec![system_role],
+                None,
+            ))
+            .await
+            .unwrap();
+        // A tenant with no assignment has no product-derived administrator.
+        h.catalog
+            .save_tenant(TenantRecord {
+                id: "t2".into(),
+                name: "T2".into(),
+                ..tenant()
+            })
+            .await
+            .unwrap();
+
+        let listed = list_tenants(
+            platform_actor(),
+            State(h.catalog.clone()),
+            State(h.users.clone()),
+            Query(BTreeMap::new()),
+        )
+        .await
+        .expect("list");
+        let row = |id: &str| -> Value {
+            listed.0["data"]
+                .as_array()
+                .expect("rows")
+                .iter()
+                .find(|row| row["id"] == id)
+                .unwrap_or_else(|| panic!("row {id}"))
+                .clone()
+        };
+        assert_eq!(row("t1")["admin_user_ids"], json!(["a", "b", "ghost"]));
+        assert_eq!(
+            row("t1")["admin_usernames"],
+            json!(["alice", "bob", "ghost"]),
+            "a missing directory account falls back to its id"
+        );
+        assert_eq!(row("t1")["user_count"], 4);
+        assert_eq!(row("t2")["admin_user_ids"], json!([]));
+        assert_eq!(row("t2")["admin_usernames"], json!([]));
     }
 }
