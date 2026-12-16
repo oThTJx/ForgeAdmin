@@ -248,7 +248,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "client".into(),
                 name: "x".into(),
                 ..Default::default()
@@ -393,7 +393,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 name: "ops".into(),
                 menu_ids: vec!["orders.create".into()],
                 data_scope: DataScope::SelfOnly,
@@ -419,7 +419,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 name: "auditor".into(),
                 builtin: true,
                 ..Default::default()
@@ -449,7 +449,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "all-seeing".into(),
                     data_scope: DataScope::All,
                     ..Default::default()
@@ -472,7 +472,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "custom".into(),
                     data_scope: DataScope::Custom,
                     ..Default::default()
@@ -495,7 +495,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "custom".into(),
                     data_scope: DataScope::Custom,
                     dept_ids: vec!["ghost".into()],
@@ -523,7 +523,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "ghost".into(),
                     ..Default::default()
                 }),
@@ -550,7 +550,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "ghost".into(),
                     ..Default::default()
                 }),
@@ -566,7 +566,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -585,7 +585,7 @@ mod role_route_tests {
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     name: "hijacked".into(),
                     ..Default::default()
                 }),
@@ -612,7 +612,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 created_at: 111,
@@ -631,7 +631,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "other".into(),
                 name: "ops-renamed".into(),
                 builtin: true,
@@ -665,7 +665,7 @@ mod role_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -709,7 +709,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -795,7 +795,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -824,7 +824,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into(), "orders.create".into()],
                 data_scope: DataScope::Dept,
@@ -857,7 +857,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -888,7 +888,7 @@ mod role_route_tests {
             State(scope()),
             State(audit()),
             Json(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 name: "ops-renamed".into(),
                 remark: Some("cosmetic".into()),
                 sort: 7,
@@ -922,7 +922,7 @@ mod role_route_tests {
         for (id, sort) in [("b", 2), ("c", 1), ("a", 1)] {
             catalog
                 .save_role(RoleRecord {
-                    tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                    tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                     id: id.into(),
                     name: id.into(),
                     sort,
@@ -955,7 +955,7 @@ mod role_route_tests {
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["dashboard".into()],
@@ -997,7 +997,7 @@ mod role_route_tests {
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -1097,7 +1097,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -1199,7 +1199,7 @@ mod role_route_tests {
         }
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "role-admin".into(),
                 name: "Administrator".into(),
                 builtin: true,
@@ -1436,7 +1436,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -1659,7 +1659,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
                 menu_ids: vec!["orders".into()],
@@ -2040,7 +2040,7 @@ mod role_route_tests {
             .unwrap();
         catalog
             .save_role(RoleRecord {
-                tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r-custom".into(),
                 name: "custom".into(),
                 menu_ids: vec!["orders".into()],

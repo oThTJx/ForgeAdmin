@@ -7,7 +7,7 @@ use super::{
 };
 use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
-use crate::catalog::{LoginLogRecord, TenantStatus};
+use crate::catalog::{LoginLogRecord, TenantStatus, UserTenantMembership};
 use crate::enterprise_auth::SharedTotpStore;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -169,10 +169,15 @@ async fn resolve_login_tenant_binding(
         .list_active_memberships_for_user(account.id.clone())
         .await
         .map_err(WebError::Internal)?;
-    let mut active = Vec::new();
+    // Only tenant-domain rows bind a session: a deployment membership has no
+    // tenant to bind to (platform users land on `Global`).
+    let mut active: Vec<(String, UserTenantMembership, String)> = Vec::new();
     for membership in memberships {
+        let Some(tenant_id) = membership.tenant_id.clone() else {
+            continue;
+        };
         let Some(tenant) = catalog
-            .get_tenant(membership.tenant_id.clone())
+            .get_tenant(tenant_id.clone())
             .await
             .map_err(WebError::Internal)?
         else {
@@ -181,11 +186,11 @@ async fn resolve_login_tenant_binding(
         if tenant.status != TenantStatus::Active {
             continue;
         }
-        active.push((membership, tenant.name));
+        active.push((tenant_id, membership, tenant.name));
     }
 
     if let Some(requested) = requested_tenant.map(str::trim).filter(|s| !s.is_empty()) {
-        let allowed = active.iter().any(|(m, _)| m.tenant_id == requested);
+        let allowed = active.iter().any(|(tenant, _, _)| tenant == requested);
         if !allowed {
             return Err(WebError::Forbidden("tenant_forbidden".into()));
         }
@@ -194,11 +199,11 @@ async fn resolve_login_tenant_binding(
 
     match active.len() {
         0 => Err(WebError::Forbidden("tenant_required".into())),
-        1 => Ok(Ok(TenantBinding::tenant(active[0].0.tenant_id.clone()))),
+        1 => Ok(Ok(TenantBinding::tenant(active[0].0.clone()))),
         _ => Ok(Err(json!({
             "tenant_selection_required": true,
-            "tenants": active.iter().map(|(m, name)| json!({
-                "id": m.tenant_id,
+            "tenants": active.iter().map(|(tenant, _, name)| json!({
+                "id": tenant,
                 "name": name,
             })).collect::<Vec<_>>(),
         }))),
@@ -356,7 +361,10 @@ pub(super) async fn login(
 
             // Resolve the session's application (ADR-030 §6.2): zero grants fail
             // login, a single grant binds directly, several go to the picker.
-            products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+            products
+                .ensure_fresh(std::time::Duration::from_secs(5))
+                .await
+                .map_err(WebError::Internal)?;
             let product_catalog = products.snapshot();
             let app_binding = match apps::resolve_login_app_binding(
                 catalog.as_ref(),
@@ -512,10 +520,7 @@ pub(super) async fn me(
     };
     if let Some(obj) = body.as_object_mut() {
         obj.insert("tenant_mode".into(), json!(tenant_scope.as_str()));
-        obj.insert(
-            "is_super_admin".into(),
-            json!(actor_is_super_admin(&user)),
-        );
+        obj.insert("is_super_admin".into(), json!(actor_is_super_admin(&user)));
         obj.insert("tenant_binding".into(), session_binding_json(&user.tenant));
         obj.insert("tenant_name".into(), json!(tenant_name));
         obj.insert("app_key".into(), json!(user.app_key));
@@ -528,8 +533,12 @@ pub(super) async fn me(
                 .map_err(WebError::Internal)?;
             let mut out = Vec::new();
             for m in rows {
+                // Session-switchable memberships are tenant-domain rows only.
+                let Some(tenant_id) = m.tenant_id.clone() else {
+                    continue;
+                };
                 let name = catalog
-                    .get_tenant(m.tenant_id.clone())
+                    .get_tenant(tenant_id)
                     .await
                     .map_err(WebError::Internal)?
                     .map(|t| t.name);
@@ -1158,8 +1167,9 @@ mod bind_session_tenant_tests {
         let catalog = catalog_with_tenants().await;
         catalog
             .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
                 user_id: "admin".into(),
-                tenant_id: "default".into(),
+                tenant_id: Some("default".into()),
                 role_ids: vec![],
                 dept_id: None,
                 permissions: vec![],
@@ -1264,8 +1274,9 @@ mod login_binding_tests {
     async fn seed_membership(catalog: &MemoryCatalog, user_id: &str, tenant_id: &str) {
         catalog
             .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
                 user_id: user_id.into(),
-                tenant_id: tenant_id.into(),
+                tenant_id: Some(tenant_id.into()),
                 role_ids: vec![],
                 dept_id: None,
                 permissions: vec![],

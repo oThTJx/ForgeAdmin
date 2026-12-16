@@ -23,7 +23,7 @@ use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
 use forge_module_system::tenant_provision::{ensure_tenant_role_clones, provision_new_tenant};
 use forge_module_system::{
-    CatalogStore, DataScope, DeptRecord, MembershipStatus, TenantRecord, TenantStatus,
+    CatalogStore, DataScope, DeptRecord, MembershipStatus, RoleScope, TenantRecord, TenantStatus,
     UserTenantMembership, SCOPE_ATTR,
 };
 
@@ -221,9 +221,18 @@ async fn ensure_admin_user(
                 .list_memberships_for_user(ADMIN_USER_ID.into())
                 .await?
             {
-                catalog
-                    .delete_membership(membership.user_id, membership.tenant_id)
-                    .await?;
+                match membership.tenant_id {
+                    Some(tenant) => {
+                        catalog
+                            .delete_membership(membership.user_id, tenant)
+                            .await?
+                    }
+                    None => {
+                        catalog
+                            .delete_platform_membership(membership.user_id)
+                            .await?
+                    }
+                }
             }
         }
     }
@@ -298,7 +307,7 @@ pub async fn seed_tenant_sample_user(
     let tenant_admin_roles: Vec<String> = provisioned
         .roles
         .iter()
-        .filter(|role| role.tenant_id == TENANT_B && role.builtin)
+        .filter(|role| role.tenant_id.as_deref() == Some(TENANT_B) && role.builtin)
         .map(|role| role.id.clone())
         .collect();
     match users
@@ -359,7 +368,8 @@ pub async fn seed_tenant_sample_user(
         Some(row) => row,
         None => UserTenantMembership {
             user_id: TENANT_B_USER_ID.into(),
-            tenant_id: TENANT_B.into(),
+            scope: RoleScope::Tenant,
+            tenant_id: Some(TENANT_B.into()),
             role_ids: Vec::new(),
             dept_id: None,
             permissions: Vec::new(),
@@ -466,7 +476,7 @@ mod tests {
             admin_role.source_template_id.as_deref(),
             Some(TEMPLATE_ADMIN_ID)
         );
-        assert_eq!(admin_role.tenant_id, DEFAULT_TENANT);
+        assert_eq!(admin_role.tenant_id.as_deref(), Some(DEFAULT_TENANT));
         assert_eq!(admin_role.data_scope, DataScope::All);
         assert!(admin_role.created_at > 0 && admin_role.updated_at > 0);
         assert!(roles
@@ -481,10 +491,7 @@ mod tests {
         assert_eq!(root.tenant_id.as_deref(), Some(DEFAULT_TENANT));
 
         let admin = users.find_by_id(ADMIN_USER_ID).await.unwrap().unwrap();
-        assert!(
-            admin.is_super_admin,
-            "seed operator authority is the flag"
-        );
+        assert!(admin.is_super_admin, "seed operator authority is the flag");
         assert_eq!(admin.attrs.get("tenant"), Some(DEFAULT_TENANT));
         assert_eq!(admin.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(admin.attrs.get(DEPT_ATTR), Some(ROOT_DEPT_ID));
@@ -526,7 +533,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 id: ADMIN_ROLE_ID.into(),
-                tenant_id: DEFAULT_TENANT.into(),
+                tenant_id: Some(DEFAULT_TENANT.into()),
                 name: "Administrator".into(),
                 menu_ids: vec!["orders".into()],
                 remark: Some("operator note".into()),
@@ -892,7 +899,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 id: "ops".into(),
-                tenant_id: DEFAULT_TENANT.into(),
+                tenant_id: Some(DEFAULT_TENANT.into()),
                 name: "Ops".into(),
                 menu_ids: vec!["orders".into()],
                 ..RoleRecord::default()

@@ -124,14 +124,15 @@ pub async fn refresh_membership(
         catalog.save_membership(next.clone()).await?;
         return Ok(next);
     }
-    next.role_ids = crate::tenant::live_membership_role_ids(
-        catalog,
-        &membership.tenant_id,
-        &membership.role_ids,
-    )
-    .await?;
-    let (permissions, _) =
-        resolve_user_authz(catalog, &membership.tenant_id, &next.role_ids).await?;
+    // The tenant domain resolves its grants through tenant roles. A deployment
+    // membership has no tenant to resolve against here; the platform-domain
+    // materialization path owns it (it sums deployment roles, Task 3).
+    let Some(tenant_id) = membership.tenant_id.clone() else {
+        return Ok(next);
+    };
+    next.role_ids =
+        crate::tenant::live_membership_role_ids(catalog, &tenant_id, &next.role_ids).await?;
+    let (permissions, _) = resolve_user_authz(catalog, &tenant_id, &next.role_ids).await?;
     next.permissions = permissions;
     if next.permissions != membership.permissions || next.role_ids != membership.role_ids {
         catalog.save_membership(next.clone()).await?;
@@ -163,11 +164,13 @@ pub async fn refresh_account_authz(
     let mut roles = Vec::new();
     for membership in &memberships {
         permissions.extend(membership.permissions.iter().cloned());
+        // Deployment memberships resolve against deployment roles, which is the
+        // platform-domain path (not a tenant lookup).
+        let Some(tenant_id) = membership.tenant_id.clone() else {
+            continue;
+        };
         for role_id in &membership.role_ids {
-            if let Some(role) = catalog
-                .get_role(membership.tenant_id.clone(), role_id.clone())
-                .await?
-            {
+            if let Some(role) = catalog.get_role(tenant_id.clone(), role_id.clone()).await? {
                 roles.push(role);
             }
         }
@@ -219,7 +222,7 @@ pub async fn resync_menu_holders(
     inv: &dyn SessionInvalidation,
     menu_id: &str,
 ) -> Result<usize, String> {
-    let mut handled: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut handled: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     let mut changed = 0;
     for role in catalog
         .list_all_roles()
@@ -227,8 +230,13 @@ pub async fn resync_menu_holders(
         .into_iter()
         .filter(|role| role.menu_ids.iter().any(|id| id == menu_id))
     {
+        // A deployment role is not held by a tenant membership; its holders are
+        // refreshed by the platform-domain path.
+        let Some(tenant_id) = role.tenant_id.clone() else {
+            continue;
+        };
         for membership in catalog
-            .list_memberships_for_tenant(role.tenant_id.clone())
+            .list_memberships_for_tenant(tenant_id)
             .await?
             .into_iter()
             .filter(|m| m.role_ids.iter().any(|id| id == &role.id))
@@ -349,7 +357,7 @@ mod tests {
     fn role(id: &str, tenant: &str, builtin: bool) -> RoleRecord {
         RoleRecord {
             id: id.into(),
-            tenant_id: tenant.into(),
+            tenant_id: Some(tenant.into()),
             builtin,
             ..RoleRecord::default()
         }

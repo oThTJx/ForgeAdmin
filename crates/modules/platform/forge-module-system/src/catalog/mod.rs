@@ -31,25 +31,72 @@ pub use app_grants::{
     effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
 };
 pub use membership::{
-    active_membership, MembershipStatus, MembershipStore, MemoryMembershipStore,
-    UserTenantMembership,
+    active_membership, ensure_platform_assignment_allowed, validate_membership_domain,
+    MembershipStatus, MembershipStore, MemoryMembershipStore, UserTenantMembership,
+    PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
+
+/// Identity domain of a role or membership row (`forge_roles.scope` /
+/// `forge_user_tenants.scope`).
+///
+/// A user lives in exactly one domain (design §3.1): it holds tenant
+/// memberships (`tenant`, the only domain that may be `builtin`), or it is a
+/// platform user with `deployment` rows and no tenant. Rows written before the
+/// split carry no `scope` and default to [`RoleScope::Tenant`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoleScope {
+    /// No tenant: platform-wide roles / memberships.
+    Deployment,
+    /// Owned by one real tenant (default, and the only `builtin` domain).
+    #[default]
+    Tenant,
+}
+
+impl RoleScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deployment => "deployment",
+            Self::Tenant => "tenant",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "deployment" => Some(Self::Deployment),
+            "tenant" => Some(Self::Tenant),
+            _ => None,
+        }
+    }
+
+    /// Read-side parsing fails closed to the tenant domain: an unrecognised
+    /// value can never widen a row into the deployment domain.
+    pub fn parse_or_tenant(raw: &str) -> Self {
+        Self::parse(raw).unwrap_or(Self::Tenant)
+    }
+}
 
 /// Role v2: authorization is `menu_ids` (nodes grant permissions) plus
 /// `data_scope`; derived permission codes are never stored on the role.
 ///
-/// ADR-031 §5: a role is **always** owned by a real tenant (`tenant_id` is
-/// never empty). Roles are cloned from [`RoleTemplateRecord`] blueprints on
-/// tenant create; `source_template_id` records that provenance (a clone stays
-/// independent of later blueprint edits).
+/// ADR-031 §5 / design §6: a role carries an identity domain. A **tenant** role
+/// is owned by a real tenant (`tenant_id` is `Some`, never empty), is cloned
+/// from a [`RoleTemplateRecord`] blueprint on tenant create and may be
+/// `builtin` (that tenant's wildcard). A **deployment** role has no tenant, is
+/// never `builtin` (platform root authority is the `is_super_admin` flag only),
+/// and is invisible to every tenant-scoped read.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,
-    /// Owning tenant (real id, never empty). Server-owned on write: a console
-    /// payload omits it and the handler stamps the addressed tenant.
+    /// Identity domain of the row (defaults to `tenant` for legacy rows).
     #[serde(default)]
-    pub tenant_id: String,
+    pub scope: RoleScope,
+    /// Owning tenant: `Some(real id)` for a tenant role, `None` for a
+    /// deployment role. Server-owned on write: a console payload omits it and
+    /// the handler stamps the addressed domain.
+    #[serde(default)]
+    pub tenant_id: Option<String>,
     /// Template this role was cloned from, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_template_id: Option<String>,
@@ -76,7 +123,8 @@ impl Default for RoleRecord {
     fn default() -> Self {
         Self {
             id: String::new(),
-            tenant_id: String::new(),
+            scope: RoleScope::Tenant,
+            tenant_id: None,
             source_template_id: None,
             name: String::new(),
             menu_ids: Vec::new(),
@@ -90,6 +138,40 @@ impl Default for RoleRecord {
             updated_at: 0,
         }
     }
+}
+
+/// Write invariant of one role row's domain columns.
+///
+/// - tenant: `tenant_id` must be a real (non-empty) id;
+/// - deployment: no tenant, and **never** `builtin` — the platform domain has
+///   exactly one root, the `is_super_admin` flag (design §6).
+pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
+    match role.scope {
+        RoleScope::Tenant => {
+            if role
+                .tenant_id
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+            {
+                return Err("role.tenant.required".into());
+            }
+        }
+        RoleScope::Deployment => {
+            if role.builtin {
+                return Err("role.scope.builtin_forbidden".into());
+            }
+            if role
+                .tenant_id
+                .as_deref()
+                .is_some_and(|tenant| !tenant.trim().is_empty())
+            {
+                return Err("role.scope.tenant_forbidden".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Platform role blueprint (`forge_role_templates`): no tenant column, managed
@@ -150,7 +232,8 @@ impl RoleTemplateRecord {
     pub fn clone_into_role(&self, tenant_id: &str, now: u64) -> RoleRecord {
         RoleRecord {
             id: cloned_role_id(tenant_id, &self.id),
-            tenant_id: tenant_id.to_string(),
+            scope: RoleScope::Tenant,
+            tenant_id: Some(tenant_id.to_string()),
             source_template_id: Some(self.id.clone()),
             name: self.name.clone(),
             menu_ids: self.menu_ids.clone(),
@@ -486,8 +569,12 @@ pub struct MenuSeedSyncReport {
 /// Persistence contract for roles / menus / org / dicts / login logs /
 /// memberships. Async so a database backend fits; implementations decide storage.
 pub trait RoleStore: Send + Sync {
-    /// Roles owned by `tenant_id` (the store path for every tenant-scoped read).
+    /// Tenant roles owned by `tenant_id` (the store path for every tenant-scoped
+    /// read). Deployment-domain roles are never returned here.
     fn list_roles(&self, tenant_id: String) -> CatalogFuture<'_, Vec<RoleRecord>>;
+
+    /// Deployment-domain roles (no tenant): the platform domain's role set.
+    fn list_platform_roles(&self) -> CatalogFuture<'_, Vec<RoleRecord>>;
 
     /// Deployment-wide scan for platform maintenance (role/menu propagation and
     /// super-admin guards). Not an operator listing path.
@@ -781,7 +868,7 @@ struct Inner {
     dict_items: HashMap<String, DictItemRecord>,
     login_logs: Vec<LoginLogRecord>,
     role_templates: HashMap<String, RoleTemplateRecord>,
-    memberships: HashMap<(String, String), UserTenantMembership>,
+    memberships: membership::MembershipMap,
     app_grants: Vec<AppGrantRecord>,
     products: std::collections::BTreeMap<String, crate::product_catalog::Product>,
     product_version: u64,

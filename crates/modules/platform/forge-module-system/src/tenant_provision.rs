@@ -195,16 +195,16 @@ mod tests {
     #[tokio::test]
     async fn provisioning_clones_templates_with_provenance() {
         let catalog = MemoryCatalog::new();
-        let provisioned = provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
-            .await
-            .unwrap();
+        let provisioned =
+            provision_new_tenant(&catalog, tenant("t1"), Vec::new(), Some("u1".into()))
+                .await
+                .unwrap();
         assert_eq!(provisioned.roles.len(), 2, "one clone per blueprint");
-        assert!(provisioned
-            .roles
-            .iter()
-            .all(|role| role.tenant_id == "t1" && role.source_template_id.is_some()));
+        assert!(provisioned.roles.iter().all(
+            |role| role.tenant_id.as_deref() == Some("t1") && role.source_template_id.is_some()
+        ));
         let membership = provisioned.bootstrap_membership.expect("tenant admin");
-        assert_eq!(membership.tenant_id, "t1");
+        assert_eq!(membership.tenant_id.as_deref(), Some("t1"));
         // The bootstrap membership holds only cloned role ids of its own tenant.
         let admin_clone = format!("t1-{TEMPLATE_ADMIN_ID}");
         assert_eq!(membership.role_ids, vec![admin_clone]);

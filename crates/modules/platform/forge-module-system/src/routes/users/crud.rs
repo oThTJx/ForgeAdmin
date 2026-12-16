@@ -206,7 +206,8 @@ pub(crate) async fn create_user(
             write_user_membership(
                 catalog.as_ref(),
                 &id,
-                tenant,
+                RoleScope::Tenant,
+                Some(tenant.as_str()),
                 role_ids,
                 dept_id,
                 permissions,
@@ -267,7 +268,7 @@ pub(crate) async fn update_user(
             existing_memberships
                 .iter()
                 .find(|m| m.status == MembershipStatus::Active)
-                .map(|m| m.tenant_id.clone())
+                .and_then(|m| m.tenant_id.clone())
         });
     let before_membership = match home_tenant.as_deref() {
         Some(tenant) => catalog
@@ -545,7 +546,8 @@ pub(crate) async fn update_user(
             write_user_membership(
                 catalog.as_ref(),
                 &id,
-                tenant,
+                RoleScope::Tenant,
+                Some(tenant.as_str()),
                 role_ids,
                 dept_id,
                 account.permissions.clone(),

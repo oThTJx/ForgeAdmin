@@ -107,9 +107,11 @@ pub(crate) async fn save_role(
         return Err(WebError::BadRequest("client_id_forbidden".into()));
     }
     role.id = Uuid::new_v4().to_string();
-    // Tenant / provenance are server-owned: a new role is always owned by the
-    // addressed tenant and is never a live template binding.
-    role.tenant_id = tenant_id.clone();
+    // Domain / tenant / provenance are server-owned: a new role is always a
+    // tenant role of the addressed tenant (deployment roles are written by the
+    // platform-domain path, if ever) and is never a live template binding.
+    role.scope = crate::catalog::RoleScope::Tenant;
+    role.tenant_id = Some(tenant_id.clone());
     role.source_template_id = None;
     role.builtin = false;
     role.created_at = forge_auth::unix_now();
@@ -166,7 +168,8 @@ pub(crate) async fn save_role_put(
         return Err(WebError::Forbidden("builtin_role_immutable".into()));
     }
     role.id = id;
-    role.tenant_id = tenant_id.clone();
+    role.scope = crate::catalog::RoleScope::Tenant;
+    role.tenant_id = Some(tenant_id.clone());
     // Provenance survives the edit; a role is never re-bound to a template.
     role.source_template_id = before.source_template_id.clone();
     role.builtin = false;

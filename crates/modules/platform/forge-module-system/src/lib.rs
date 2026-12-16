@@ -79,13 +79,14 @@ pub use product_catalog::{
 };
 pub use catalog::ProductStore;
 pub use catalog::{
-    active_membership, cloned_role_id, effective_app_keys, now_unix_ms, AppGrantRecord,
-    AppGrantScope, AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore,
-    DashboardStore, DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore,
-    LoginLogRecord, LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog,
-    MemoryMembershipStore, MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant,
-    RoleRecord, RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus,
-    TenantStore, UserTenantMembership,
+    active_membership, cloned_role_id, effective_app_keys, ensure_platform_assignment_allowed,
+    now_unix_ms, validate_membership_domain, validate_role_domain, AppGrantRecord, AppGrantScope,
+    AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
+    DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
+    LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
+    MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
+    RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus, TenantStore,
+    UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
@@ -1227,6 +1228,11 @@ pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         6,
         "product_catalog_version",
         include_str!("migrations/0006_product_catalog_version.sql"),
+    ));
+    fragments.push(forge_admin_runtime::MigrationFragment::new(
+        7,
+        "rbac_domains",
+        include_str!("migrations/0007_rbac_domains.sql"),
     ));
     fragments
 }

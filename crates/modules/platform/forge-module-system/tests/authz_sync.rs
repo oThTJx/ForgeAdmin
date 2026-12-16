@@ -173,7 +173,7 @@ async fn resolve_uses_role_nodes_and_scope() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -202,7 +202,7 @@ async fn role_resync_materializes_holders_once() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -265,7 +265,7 @@ async fn menu_resync_reaches_role_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -302,7 +302,7 @@ async fn full_resync_skips_inactive_users() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -352,7 +352,7 @@ async fn full_resync_keeps_direct_grants_of_role_less_accounts() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],
@@ -415,7 +415,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
     let users = Arc::new(MemoryUserDirectory::new());
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "admin".into(),
             name: "admin".into(),
             builtin: true,
@@ -425,7 +425,7 @@ async fn super_admins_are_active_holders_of_active_builtin_roles() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "retired-admin".into(),
             name: "retired".into(),
             builtin: true,
@@ -632,7 +632,7 @@ async fn builtin_role_ids_returns_every_builtin_role() {
     ] {
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: id.into(),
                 name: id.into(),
                 builtin,
@@ -661,7 +661,7 @@ async fn menu_resync_counts_user_with_two_roles_once() {
     for role_id in ["r1", "r2"] {
         catalog
             .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: role_id.into(),
                 name: role_id.into(),
                 menu_ids: vec!["orders".into()],
@@ -698,7 +698,7 @@ async fn role_resync_skips_disabled_holders() {
         .unwrap();
     catalog
         .save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "r1".into(),
             name: "ops".into(),
             menu_ids: vec!["orders".into()],

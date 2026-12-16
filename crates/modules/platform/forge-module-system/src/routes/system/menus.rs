@@ -68,10 +68,7 @@ pub(crate) async fn menus_tree(
                 || roles.iter().filter(held).any(|role| role.builtin);
             (granted, wildcard)
         }
-        None => (
-            BTreeSet::new(),
-            crate::tenant::is_super_admin_actor(&user),
-        ),
+        None => (BTreeSet::new(), crate::tenant::is_super_admin_actor(&user)),
     };
     let app_key = resolve_menu_app(
         &user,
@@ -102,8 +99,7 @@ pub(crate) async fn menus_tree(
                 menu.owner_id
                     .as_deref()
                     .map(|owner| {
-                        !shell_resolver.is_hosted_owner(owner)
-                            || resolved.features.contains(owner)
+                        !shell_resolver.is_hosted_owner(owner) || resolved.features.contains(owner)
                     })
                     .unwrap_or(true)
             })
@@ -290,7 +286,9 @@ pub(crate) async fn delete_menu(
         .map_err(WebError::Internal)?
         .into_iter()
         .filter(|role| role.menu_ids.iter().any(|menu_id| menu_id == &id))
-        .map(|role| (role.tenant_id, role.id))
+        // Deployment roles are not held by tenant memberships; their holders are
+        // refreshed by the platform-domain path.
+        .filter_map(|role| role.tenant_id.clone().map(|tenant| (tenant, role.id)))
         .collect();
     catalog
         .delete_menu(id.clone())

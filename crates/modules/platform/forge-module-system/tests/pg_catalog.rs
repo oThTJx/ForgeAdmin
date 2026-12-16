@@ -66,7 +66,7 @@ async fn pg_catalog_roundtrip() {
     let _ = cat.delete_dict_item("t-ditem".into()).await;
 
     cat.save_role(RoleRecord {
-            tenant_id: forge_kernel::core::SINGLE_TENANT_ID.into(),
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
         id: "t-role".into(),
         name: "T role".into(),
         menu_ids: vec!["t-menu".into()],
