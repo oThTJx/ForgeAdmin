@@ -1,7 +1,14 @@
+---
+audience: security
+status: active
+title: Forge platform threat model
+---
+
 # Forge platform threat model
 
-Living document for Plan 06 security gates. Each section names assets, threats,
-and primary mitigations already owned by platform contracts.
+Living document: each section names assets, threats, and primary mitigations
+owned by platform contracts. Re-review when a mitigation changes or a new
+external boundary is added.
 
 ## Session invalidation
 
@@ -25,9 +32,13 @@ and primary mitigations already owned by platform contracts.
 ## Tenant / row scope
 
 - **Asset:** multi-tenant row data behind Admin resources.
-- **Threats:** IDOR across departments or tenants via list/get/update.
+- **Threats:** IDOR across departments or tenants via list/get/update; a missing
+  tenant predicate or RLS policy silently returning another tenant's rows.
 - **Mitigations:** deny-by-default `RecordScope`; empty dept subtrees fail closed;
-  secured queries attach row constraints before provider I/O.
+  secured queries attach row constraints before provider I/O; `TenantBinding`
+  from the session plus per-tenant pool GUCs; Postgres RLS with
+  `FORCE ROW LEVEL SECURITY`; the RLS installer fails closed when a new
+  `tenant_id` table is unclassified.
 
 ## Field masking
 
@@ -57,9 +68,22 @@ and primary mitigations already owned by platform contracts.
   owner-bound, expiring, and single-use; completion calls `head` and rejects
   oversized objects before `get_bytes`/hashing (best-effort delete on failure);
   S3 credentials come only from the AWS credential chain (never
-  `FORGE_*` secrets); upload and download bytes stream through the Admin API,
-  which re-checks authorization and enforces size limits before writing to the
-  selected backend.
+  `FORGE_*` secrets). Bytes travel either through the Admin API proxy
+  (`UploadDelivery::ApiProxy`, re-checks authorization and size before writing)
+  or directly to the object store (`UploadDelivery::Direct`, signed,
+  owner-bound, expiring reservation with a server-generated key). In both modes
+  the completion call re-checks the owner, size, and declared content type
+  before the file becomes listable/downloadable.
+
+## Rate limiting / resource exhaustion
+
+- **Asset:** login, payment, verification-code, upload, and AI admission paths.
+- **Threats:** credential stuffing, provider retry storms, SMS/email pumping,
+  oversized or concurrent AI requests, queue flooding.
+- **Mitigations:** per-route/per-identity limiters (login, payment webhook,
+  verification codes, AI admission); body and upload size caps; fail-closed
+  limiters (store outage returns 503, never unlimited); domain failure counters
+  (`forge_domain_failures_total`); job unique keys and concurrency caps.
 
 ## Module / profile isolation
 

@@ -17,7 +17,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "..");
 const BASELINE = path.resolve(
   WEB_ROOT,
-  "../../../docs/superpowers/baselines/2026-12-10-frontend-depcruise-baseline.json",
+  "../../../scripts/baselines/2026-12-10-frontend-depcruise-baseline.json",
 );
 
 function depcruiseBinary() {

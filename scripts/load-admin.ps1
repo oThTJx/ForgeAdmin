@@ -19,6 +19,6 @@ Write-Host "== reliability suite =="
 cargo test -p forge-bench --test reliability
 if ($LASTEXITCODE -ne 0) { throw "reliability tests failed" }
 
-Write-Host "Full $Rows-row list profile is documented in docs/superpowers/baselines/2026-12-01-platform-performance.md"
+Write-Host "Full $Rows-row list profile is documented in scripts/baselines/2026-12-01-platform-performance.md"
 Write-Host "Run: cargo bench -p forge-bench --bench admin_query"
 Write-Host "load-admin OK"

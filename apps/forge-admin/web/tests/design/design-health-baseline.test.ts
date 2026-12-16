@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../..");
 const STYLES_DIR = path.join(WEB_ROOT, "src/styles");
-const DOC = path.resolve(WEB_ROOT, "../../../docs/superpowers/baselines/2026-12-10-frontend-design-health.md");
+const DOC = path.resolve(WEB_ROOT, "../../../scripts/baselines/2026-12-10-frontend-design-health.md");
 
 const SPACE_SCALE = new Set(["0", "1", "2", "3", "4", "8", "12", "16", "20", "24", "32"]);
 

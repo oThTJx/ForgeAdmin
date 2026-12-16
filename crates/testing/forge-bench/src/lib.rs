@@ -2,7 +2,7 @@
 //!
 //! CI compiles benches (`cargo bench -p forge-bench --no-run`) and runs
 //! reliability tests. Absolute timings live in
-//! `docs/superpowers/baselines/2026-12-01-platform-performance.md` and are
+//! `scripts/baselines/2026-12-01-platform-performance.md` and are
 //! machine-dependent; gates fail on large functional regressions only.
 
 use forge_admin_runtime::{
