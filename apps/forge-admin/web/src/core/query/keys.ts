@@ -54,6 +54,18 @@ export const adminQueryKeys = {
   monitor: {
     server: () => [admin, "monitor", "server"] as const,
   },
+  roles: {
+    /** Root of the role scope the session reads (deployment or one tenant). */
+    all: () => [admin, "roles"] as const,
+    list: (page: number, pageSize: number, query: string) =>
+      [admin, "roles", page, pageSize, query] as const,
+    /** Full catalog the users product-access report joins `role_ids` against. */
+    productAccess: () => [admin, "roles", "product-access"] as const,
+  },
+  products: {
+    /** Product entries the session itself carries (titles for role products). */
+    mine: () => [admin, "products", "mine"] as const,
+  },
   sessions: {
     list: (filter: Record<string, unknown> = {}) =>
       [admin, "sessions", "list", filter] as const,

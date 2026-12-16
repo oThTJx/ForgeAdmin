@@ -5,7 +5,11 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import UsersPage from "../../src/modules/system/users/page";
-import { productAccessLabels, productIdsForUser } from "../../src/modules/system/users/ProductAccess";
+import {
+  productAccessLabels,
+  productIdsForUser,
+  unresolvedRoleIds,
+} from "../../src/modules/system/users/ProductAccess";
 
 const fixtures = vi.hoisted(() => ({
   identity: { permissions: ["*"], domain: "platform" as const },
@@ -26,6 +30,42 @@ const fixtures = vi.hoisted(() => ({
       role_ids: [],
       is_super_admin: false,
     },
+    {
+      // A deployment-wide session lists tenant users too: their `role_ids`
+      // name tenant roles, which the deployment role list cannot resolve.
+      id: "u-tenant",
+      username: "tenant-role",
+      status: "active",
+      tenant: "t1",
+      role_ids: ["t-tenant-admin"],
+      is_super_admin: false,
+    },
+    {
+      id: "u-mixed",
+      username: "mixed-role",
+      status: "active",
+      tenant: "t1",
+      role_ids: ["r-commerce", "t-tenant-admin"],
+      is_super_admin: false,
+    },
+    {
+      id: "u-plain",
+      username: "product-less",
+      status: "active",
+      tenant: "t1",
+      role_ids: ["r-plain"],
+      is_super_admin: false,
+    },
+    {
+      // Mixed ids cannot come from one membership today, but the 200-role page
+      // can truncate a held role: the report must say so instead of hiding it.
+      id: "u-mixed-plain",
+      username: "mixed-plain",
+      status: "active",
+      tenant: "t1",
+      role_ids: ["r-plain", "t-tenant-admin"],
+      is_super_admin: false,
+    },
   ],
   roles: [
     {
@@ -41,6 +81,14 @@ const fixtures = vi.hoisted(() => ({
       name: "Content Ops",
       product_id: "content.suite",
       system: true,
+      data_scope: "self",
+      menu_ids: [],
+    },
+    {
+      id: "r-plain",
+      name: "Plain Ops",
+      product_id: null,
+      system: false,
       data_scope: "self",
       menu_ids: [],
     },
@@ -116,6 +164,19 @@ describe("product access helpers", () => {
     expect(productIdsForUser([], roles)).toEqual([]);
   });
 
+  it("separates held role ids the role scope cannot resolve", () => {
+    const roles = [
+      { id: "a", product_id: "commerce.suite" },
+      { id: "b", product_id: null },
+    ];
+    expect(unresolvedRoleIds(["a", "b"], roles)).toEqual([]);
+    expect(unresolvedRoleIds(["a", "tenant-x"], roles)).toEqual(["tenant-x"]);
+    expect(unresolvedRoleIds(["tenant-x", "tenant-y"], roles)).toEqual([
+      "tenant-x",
+      "tenant-y",
+    ]);
+  });
+
   it("resolves localized titles and falls back to the id", () => {
     const products = [
       { id: "commerce.suite", title: "Commerce Suite", title_i18n: { "zh-CN": "商城套件" } },
@@ -180,12 +241,17 @@ describe("UsersPage product access", () => {
     return row;
   }
 
-  it("renders no application-grant affordance and never calls the apps endpoint", async () => {
+  it("keeps the report read-only and never calls the apps endpoint", async () => {
     renderPage();
     await screen.findByText("multi-role");
 
-    expect(screen.queryByText("应用授权")).toBeNull();
-    expect(screen.queryByText(/app grants/i)).toBeNull();
+    openAccessFor("multi-role");
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Commerce Suite");
+    expect(within(dialog).queryAllByRole("checkbox")).toHaveLength(0);
+    // `footer={null}`: the modal offers no OK / Save action at all.
+    expect(within(dialog).queryByRole("button", { name: /^(ok|save)$/i })).toBeNull();
     expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
   });
 
@@ -202,12 +268,11 @@ describe("UsersPage product access", () => {
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Commerce Suite");
     expect(within(dialog).getByText("Content Suite")).toBeTruthy();
-    expect(within(dialog).queryAllByRole("checkbox")).toHaveLength(0);
     await waitFor(() => expect(fixtures.calls).toContain(PRODUCT_ACCESS_ROLES));
     expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
   });
 
-  it("shows the empty state for a user without roles", async () => {
+  it("shows the no-roles state for a user without roles", async () => {
     renderPage();
     await screen.findByText("no-role");
 
@@ -215,8 +280,70 @@ describe("UsersPage product access", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(
-      await within(dialog).findByText("This user has no product access."),
+      await within(dialog).findByText(
+        "This user holds no roles; product access follows roles.",
+      ),
     ).toBeTruthy();
     expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
+  });
+
+  it("shows the empty state when the resolved roles carry no product", async () => {
+    renderPage();
+    await screen.findByText("product-less");
+
+    openAccessFor("product-less");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "The roles of this user carry no products.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/identity domain/)).toBeNull();
+  });
+
+  it("reports a tenant user's roles as outside the deployment role scope", async () => {
+    renderPage();
+    await screen.findByText("tenant-role");
+
+    openAccessFor("tenant-role");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(/belong to another identity domain/),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("list")).toBeNull();
+    expect(fixtures.calls.some((path) => path.includes("/apps"))).toBe(false);
+  });
+
+  it("lists the resolvable products and names the roles left out of scope", async () => {
+    renderPage();
+    await screen.findByText("mixed-role");
+
+    openAccessFor("mixed-role");
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Commerce Suite");
+    expect(
+      await within(dialog).findByText(
+        "1 held role(s) are outside the current role scope; their products are not listed.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps the empty state honest when a held role is out of scope", async () => {
+    renderPage();
+    await screen.findByText("mixed-plain");
+
+    openAccessFor("mixed-plain");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "The roles of this user carry no products.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).getByText(/outside the current role scope/)).toBeTruthy();
+    expect(within(dialog).queryByText(/identity domain/)).toBeNull();
   });
 });

@@ -44,10 +44,14 @@ const system = {
     locale: "Interface language",
     permissions: "Permissions",
     productAccess: "Product access",
-    productAccessTitle: "Product access",
     productAccessHint:
       "Access follows the roles this user holds; this view is read-only.",
-    productAccessEmpty: "This user has no product access.",
+    productAccessNoRoles: "This user holds no roles; product access follows roles.",
+    productAccessUnresolved:
+      "Product access is resolved from roles; these roles belong to another identity domain, so the current role scope cannot resolve them.",
+    productAccessOutOfScope:
+      "{{count}} held role(s) are outside the current role scope; their products are not listed.",
+    productAccessEmpty: "The roles of this user carry no products.",
   },
   roles: {
     title: "Roles",

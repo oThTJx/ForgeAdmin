@@ -1,15 +1,14 @@
 import { AppstoreOutlined } from "@ant-design/icons";
 import type { AdminRoleRow } from "@/core/http/admin-api";
 import type { ProductOption } from "@/core/platform/types";
+import { adminQueryKeys } from "@/core/query/keys";
 import { client } from "@/runtime/forge-client";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Modal, Spin, Typography } from "antd";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 const ROLES_PAGE_SIZE = 200;
-const ROLES_QUERY_KEY = ["admin", "roles", "product-access"] as const;
-const PRODUCTS_QUERY_KEY = ["admin", "products", "mine"] as const;
 
 /** One role as the product report reads it: identity + product provenance. */
 export type ProductAccessRole = Pick<AdminRoleRow, "id" | "product_id">;
@@ -53,6 +52,15 @@ export function productAccessLabels(
   });
 }
 
+/** Held role ids the session role list does not know in its own scope. */
+export function unresolvedRoleIds(
+  roleIds: readonly string[],
+  roles: readonly ProductAccessRole[],
+): string[] {
+  const known = new Set(roles.map((role) => role.id));
+  return roleIds.filter((id) => !known.has(id));
+}
+
 /**
  * Read-only "product access" report of one user.
  *
@@ -60,6 +68,11 @@ export function productAccessLabels(
  * row with the session role list and shows the union of their `product_id`s.
  * Titles come from the session product entry list (the roles page reads the
  * same source). Nothing here reads or writes `user_apps`.
+ *
+ * The role list is scoped: a deployment-wide session reads deployment roles
+ * while the users list may carry a tenant user whose `role_ids` are that
+ * tenant's roles. Unresolvable ids are reported as such instead of being
+ * mistaken for "no product access".
  */
 export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
   const { t, i18n } = useTranslation();
@@ -67,7 +80,7 @@ export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
   const holdsRoles = roleIds.length > 0;
 
   const rolesQuery = useQuery({
-    queryKey: ROLES_QUERY_KEY,
+    queryKey: adminQueryKeys.roles.productAccess(),
     queryFn: async () => {
       const body = await client.get<{ data: AdminRoleRow[]; total: number }>(
         `/admin/roles?pagination[page]=1&pagination[pageSize]=${ROLES_PAGE_SIZE}`,
@@ -78,18 +91,12 @@ export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
     retry: false,
     staleTime: 60_000,
   });
-  const roles = useMemo<ProductAccessRole[]>(
-    () => rolesQuery.data ?? [],
-    [rolesQuery.data],
-  );
-
-  const productIds = useMemo(
-    () => productIdsForUser(roleIds, roles),
-    [roleIds, roles],
-  );
+  const roles = rolesQuery.data ?? [];
+  const productIds = productIdsForUser(roleIds, roles);
+  const unresolved = unresolvedRoleIds(roleIds, roles);
 
   const productsQuery = useQuery({
-    queryKey: PRODUCTS_QUERY_KEY,
+    queryKey: adminQueryKeys.products.mine(),
     queryFn: async () => {
       const body = await client.get<{ data: ProductOption[] }>(
         "/admin/products/mine",
@@ -100,23 +107,21 @@ export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
     retry: false,
     staleTime: 60_000,
   });
-  const labels = useMemo(
-    () => productAccessLabels(productIds, productsQuery.data ?? [], i18n.language),
-    [productIds, productsQuery.data, i18n.language],
+  const labels = productAccessLabels(
+    productIds,
+    productsQuery.data ?? [],
+    i18n.language,
   );
 
   const body = (() => {
     if (!holdsRoles) {
       return (
         <Typography.Text type="secondary">
-          {t("users.productAccessEmpty")}
+          {t("users.productAccessNoRoles")}
         </Typography.Text>
       );
     }
     if (rolesQuery.isPending) {
-      return <Spin size="small" />;
-    }
-    if (productIds.length > 0 && productsQuery.isPending) {
       return <Spin size="small" />;
     }
     if (rolesQuery.isError) {
@@ -126,19 +131,43 @@ export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
         </Typography.Text>
       );
     }
-    if (labels.length === 0) {
+    const outOfScope =
+      unresolved.length > 0 ? (
+        <Typography.Text type="secondary">
+          {t("users.productAccessOutOfScope", { count: unresolved.length })}
+        </Typography.Text>
+      ) : null;
+    if (unresolved.length === roleIds.length) {
+      // None of the held roles exists in the role scope this session reads:
+      // the ids name another identity domain's roles.
       return (
         <Typography.Text type="secondary">
-          {t("users.productAccessEmpty")}
+          {t("users.productAccessUnresolved")}
         </Typography.Text>
       );
     }
+    if (productIds.length > 0 && productsQuery.isPending) {
+      return <Spin size="small" />;
+    }
+    if (labels.length === 0) {
+      return (
+        <>
+          <Typography.Text type="secondary">
+            {t("users.productAccessEmpty")}
+          </Typography.Text>
+          {outOfScope}
+        </>
+      );
+    }
     return (
-      <ul>
-        {labels.map((item) => (
-          <li key={item.id}>{item.label}</li>
-        ))}
-      </ul>
+      <>
+        <ul>
+          {labels.map((item) => (
+            <li key={item.id}>{item.label}</li>
+          ))}
+        </ul>
+        {outOfScope}
+      </>
     );
   })();
 
@@ -154,7 +183,7 @@ export function ProductAccess({ roleIds }: { roleIds: readonly string[] }) {
       </Button>
       <Modal
         open={open}
-        title={t("users.productAccessTitle")}
+        title={t("users.productAccess")}
         footer={null}
         onCancel={() => setOpen(false)}
         width={480}

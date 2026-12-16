@@ -4,6 +4,7 @@ import type { AdminRoleRow } from "@/core/http/admin-api";
 import { fetchMenuTree } from "@/core/menu/runtime";
 import type { MenuNode } from "@/core/menu/model";
 import type { ProductOption } from "@/core/platform/types";
+import { adminQueryKeys } from "@/core/query/keys";
 import { hasPermission } from "@/core/resources/resource-registry";
 import { client } from "@/runtime/forge-client";
 import { tableLoading } from "@/runtime/table-loading";
@@ -48,7 +49,6 @@ type RoleFormValues = {
 type RoleListEnvelope = { data: AdminRoleRow[]; total: number };
 
 const PAGE_SIZE = 20;
-const ROLES_QUERY_KEY = ["admin", "roles"] as const;
 const MENU_TREE_QUERY_KEY = ["admin", "menus", "tree"] as const;
 
 export default function RolesPage() {
@@ -70,7 +70,7 @@ export default function RolesPage() {
   const [menuIds, setMenuIds] = useState<string[] | null>(null);
 
   const listQuery = useQuery({
-    queryKey: [...ROLES_QUERY_KEY, page, pageSize, query],
+    queryKey: adminQueryKeys.roles.list(page, pageSize, query),
     queryFn: () => {
       const search = query ? `&q=${encodeURIComponent(query)}` : "";
       return client.get<RoleListEnvelope>(
@@ -92,7 +92,7 @@ export default function RolesPage() {
   // that may not read it (or does not carry the product) keeps the id.
   const productRows = rows.some((row) => !row.system && Boolean(row.product_id));
   const productsQuery = useQuery({
-    queryKey: ["admin", "products", "mine"],
+    queryKey: adminQueryKeys.products.mine(),
     queryFn: async () => {
       const body = await client.get<{ data: ProductOption[] }>("/admin/products/mine");
       return body.data ?? [];
@@ -107,7 +107,7 @@ export default function RolesPage() {
   );
 
   const invalidate = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ROLES_QUERY_KEY }),
+    () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.roles.all() }),
     [queryClient],
   );
 
