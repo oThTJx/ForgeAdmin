@@ -25,13 +25,14 @@ carrier are product-derived
 - A **tenant administrator** is an ordinary tenant member (a
   `forge_user_tenants` row) holding the tenant system role
   `{tenant}:sys:{product}` of every product the tenant is assigned. The platform
-  console names them with `admin_user_ids` (multi-select); an edit that names
-  none is refused with `tenant_admin_required`, and a super-administrator
-  account is refused (`platform_admin_membership_exclusive` — the platform
-  domain holds no membership). Removal strips exactly those system roles and
-  keeps the member's business roles. The list projection, the product-change
-  reconciliation and the guard share one holder predicate, so a disabled
-  membership still counts as a holder.
+  console names them with `admin_user_ids` (multi-select); a tenant is created
+  with at least one administrator, and a create or an edit that names none is
+  refused with `tenant_admin_required`. A super-administrator account is refused
+  (`platform_admin_membership_exclusive` — the platform domain holds no
+  membership). Removal strips exactly those system roles and keeps the member's
+  business roles. The list projection, the product-change reconciliation and the
+  guard share one holder predicate, so a disabled membership still counts as a
+  holder.
 - Tenant create issues **only** product-derived system roles. No role template
   is cloned: `forge_role_templates` (no `builtin` column) is a non-assignable
   blueprint shelf. Unassigning a product deletes the tenant's system role and
@@ -40,6 +41,8 @@ carrier are product-derived
 - `builtin` is removed from `forge_roles` and `forge_role_templates`. The only
   wildcard is the `is_super_admin` account flag, and the
   last-super-administrator guard counts that flag only; no role row grants `*`.
+  The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
+  wildcard: its authority arrives only when a product system role is granted.
 - The session carries `tenant + product`; there is no `app_key` binding (ADR-030
   amendment). A tenant switch clears the product binding.
 

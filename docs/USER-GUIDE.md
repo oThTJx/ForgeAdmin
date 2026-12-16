@@ -121,9 +121,13 @@ The host runs in `FORGE_TENANT_MODE=single` (default) or `multi` (ADR-031).
   no active membership.
 - **Departments and roles** — departments belong to the tenant. A tenant's
   administrator is an ordinary member holding the tenant system role of every
-  assigned product; no platform blueprint is cloned into a tenant. Tenants
-  author their business roles inside a product. Shared menus stay read-only for
-  tenant operators.
+  assigned product; no platform blueprint is cloned into a tenant. A tenant is
+  created with at least one administrator, and a create or edit that names none
+  is refused (`tenant_admin_required`). Tenants author their business roles
+  inside a product. Shared menus stay read-only for tenant operators.
+- **Sample tenant** (`FORGE_SEED_SAMPLES=1`) — `tenant_b_admin` belongs to
+  `tenant-b` and holds no wildcard: the `*` is the `is_super_admin` flag only, so
+  the sample account gains authority only when a product system role is granted.
 - **Data** — tenant-owned tables are filtered in application SQL **and**
   protected by Postgres row-level security; a missing filter cannot leak rows.
   Tenant admins never see the tenant switcher and stay inside their tenant.

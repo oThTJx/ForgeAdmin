@@ -48,10 +48,11 @@ export function buildTenantPayload(
     // uniqueness on its own.
     product_ids: multi ? normalizeIds(values.product_ids) : [],
     // The administrator list is the **full** set: the server reconciles both
-    // directions, so a holder left out loses its tenant system roles. A
-    // single-deployment tenant owns no product, hence no product-derived
-    // administrator, and the server refuses an explicit empty list — the field
-    // is omitted there instead.
-    admin_user_ids: multi && sendsAdmins ? adminIds : undefined,
+    // directions, so a holder left out loses its tenant system roles. A create
+    // always sends it — a tenant is created with at least one administrator, in
+    // both scope modes. An edit whose row has none sends the field only once a
+    // set was picked, so a plain rename of it leaves the server's `None` (an
+    // explicit `[]` would be refused as the last administrator).
+    admin_user_ids: sendsAdmins ? adminIds : undefined,
   };
 }

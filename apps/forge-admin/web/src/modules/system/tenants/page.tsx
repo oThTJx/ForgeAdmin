@@ -148,7 +148,8 @@ export default function TenantsPage() {
 
   // Administrator options come from the users directory — the same listing the
   // user console reads — through its remote search, so an administrator beyond
-  // the first page is still pickable.
+  // the first page is still pickable. A tenant is created with an administrator
+  // in both scope modes, so the picker is never mode-gated.
   const {
     data: adminUsers = [],
     isFetching: adminUsersLoading,
@@ -161,7 +162,7 @@ export default function TenantsPage() {
       // picker never offers one.
       return (body.data ?? []).filter((user) => !user.is_super_admin);
     },
-    enabled: policy.mode === "multi" && open,
+    enabled: open,
   });
   const adminUsersErrorMessage = adminUsersError
     ? (adminUsersError as Error).message
@@ -564,43 +565,42 @@ export default function TenantsPage() {
                 />
               </Form.Item>
             )}
-            {policy.mode === "multi" && (
-              <Form.Item
-                name="admin_user_ids"
-                label={t("tenants.admins")}
-                extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
-                rules={
-                  // A legacy tenant may have no administrator at all; refusing
-                  // an untouched empty set would make it impossible to rename.
-                  // Create still starts with one; a removal of the last
-                  // administrator is refused by the server (`tenant_admin_required`).
-                  editing
-                    ? []
-                    : [{ required: true, message: t("tenants.adminRequired") }]
+            <Form.Item
+              name="admin_user_ids"
+              label={t("tenants.admins")}
+              extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
+              rules={
+                // A create always starts with at least one administrator, in
+                // both scope modes. A legacy tenant may have none at all;
+                // refusing an untouched empty set would make it impossible to
+                // rename. A removal of the last administrator is refused by the
+                // server (`tenant_admin_required`).
+                editing
+                  ? []
+                  : [{ required: true, message: t("tenants.adminRequired") }]
+              }
+            >
+              <Select
+                // Remounting per open clears the (uncontrolled) search box a
+                // previous session left behind.
+                key={open ? "tenant-admins-open" : "tenant-admins-closed"}
+                mode="multiple"
+                showSearch
+                filterOption={false}
+                onSearch={(value) => setAdminSearch(value)}
+                allowClear
+                loading={adminUsersLoading}
+                status={adminUsersErrorMessage ? "error" : undefined}
+                notFoundContent={
+                  adminUsersErrorMessage ? (
+                    <AdminState tone="error" title={adminUsersErrorMessage} />
+                  ) : undefined
                 }
-              >
-                <Select
-                  // Remounting per open clears the (uncontrolled) search box a
-                  // previous session left behind.
-                  key={open ? "tenant-admins-open" : "tenant-admins-closed"}
-                  mode="multiple"
-                  showSearch
-                  filterOption={false}
-                  onSearch={(value) => setAdminSearch(value)}
-                  allowClear
-                  loading={adminUsersLoading}
-                  status={adminUsersErrorMessage ? "error" : undefined}
-                  notFoundContent={
-                    adminUsersErrorMessage ? (
-                      <AdminState tone="error" title={adminUsersErrorMessage} />
-                    ) : undefined
-                  }
-                  placeholder={t("tenants.adminsPlaceholder")}
-                  data-testid="tenant-admins"
-                  options={adminOptions}
-                />
-              </Form.Item>
-            )}
+                placeholder={t("tenants.adminsPlaceholder")}
+                data-testid="tenant-admins"
+                options={adminOptions}
+              />
+            </Form.Item>
             <Form.Item
               name="description"
               label={t("tenants.description")}

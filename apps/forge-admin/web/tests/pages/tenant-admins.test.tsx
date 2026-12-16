@@ -31,6 +31,9 @@ const directory = vi.hoisted(() => ({
   fail: false,
 }));
 
+/** Tenant scope the identity mock reports; tests switch it to `single`. */
+const identity = vi.hoisted(() => ({ mode: "multi" as "single" | "multi" }));
+
 vi.mock("@/runtime/forge-client", () => {
   const tenants = [
     {
@@ -118,7 +121,11 @@ vi.mock("@/runtime/forge-client", () => {
 vi.mock("@/core/auth/identity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/core/auth/identity")>()),
   useIdentity: () => ({
-    data: { tenant_mode: "multi", is_super_admin: true, permissions: ["*"] },
+    data: {
+      tenant_mode: identity.mode,
+      is_super_admin: true,
+      permissions: ["*"],
+    },
   }),
 }));
 
@@ -155,17 +162,31 @@ describe("tenant administrator payload", () => {
     expect(payload.admin_user_ids).toEqual(["b", "a"]);
   });
 
-  it("omits the administrator list in single mode", () => {
+  it("sends the administrator list in single mode too", () => {
     const payload = buildTenantPayload(
       { name: "T", status: "active", admin_user_ids: ["a"] },
       "single",
     );
-    // The server refuses an explicit empty administrator set; a single-mode
-    // tenant owns no product, so the key never travels.
-    expect(payload.admin_user_ids).toBeUndefined();
-    expect(JSON.parse(JSON.stringify(payload))).not.toHaveProperty(
+    // A tenant is created with an administrator in both scope modes, so the key
+    // travels even though a single-deployment tenant owns no product.
+    expect(payload.admin_user_ids).toEqual(["a"]);
+    expect(JSON.parse(JSON.stringify(payload))).toHaveProperty(
       "admin_user_ids",
+      ["a"],
     );
+  });
+
+  it("always sends the administrator key on create, even when empty", () => {
+    for (const mode of ["multi", "single"] as const) {
+      const payload = buildTenantPayload({ name: "T", status: "active" }, mode);
+      // The key is always present so the server's `tenant_admin_required`
+      // answers instead of the field silently never arriving.
+      expect(payload.admin_user_ids).toEqual([]);
+      expect(JSON.parse(JSON.stringify(payload))).toHaveProperty(
+        "admin_user_ids",
+        [],
+      );
+    }
   });
 
   it("always sends the full set for an edited tenant that has administrators", () => {
@@ -229,6 +250,7 @@ describe("TenantsPage administrators", () => {
     writes.put.length = 0;
     directory.calls.length = 0;
     directory.fail = false;
+    identity.mode = "multi";
   });
 
   afterEach(cleanup);
@@ -311,6 +333,53 @@ describe("TenantsPage administrators", () => {
       product_ids: ["commerce.suite"],
       admin_user_ids: ["a", "b"],
     });
+  }, 60_000);
+
+  it("offers and submits administrators in single mode too", async () => {
+    identity.mode = "single";
+    renderPage();
+    await screen.findByText("Alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add tenant/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByTestId("tenant-name"), {
+      target: { value: "Solo" },
+    });
+
+    // The product assignment is multi-only; the administrator picker is not.
+    expect(within(dialog).queryByTestId("tenant-products")).toBeNull();
+    openSelect(within(dialog).getByTestId("tenant-admins"));
+    await pickOption("alice");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save$/ }));
+
+    await waitFor(() => expect(writes.post).toHaveLength(1));
+    expect(writes.post[0].body).toMatchObject({
+      name: "Solo",
+      admin_user_ids: ["a"],
+    });
+    expect(writes.post[0].body.product_ids).toEqual([]);
+  }, 60_000);
+
+  it("refuses to create a tenant without an administrator", async () => {
+    identity.mode = "single";
+    renderPage();
+    await screen.findByText("Alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add tenant/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByTestId("tenant-name"), {
+      target: { value: "Nobody" },
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Save$/ }));
+
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("Select at least one administrator"),
+      ).toBeTruthy(),
+    );
+    expect(writes.post).toHaveLength(0);
   }, 60_000);
 
   it("searches the directory remotely instead of paging it", async () => {

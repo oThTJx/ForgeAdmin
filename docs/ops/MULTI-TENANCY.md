@@ -26,7 +26,7 @@ and fail closed when it is missing. Decisions live in
 | Menu / route scope | The bound product's applications (explicit product menu ceiling + Hosted features). Role `menu_ids` / permission codes narrow it inside the product; route scope is the same application union (`product_scope_denied` outside it). |
 | Product entitlement | In `multi`, each tenant must carry at least one product from the DB catalog (`product_required`); `apps/forge-admin/products.toml` seeds it and the database is the runtime authority. Entitled apps are the product's application set. |
 | RBAC | Platform blueprints in `forge_role_templates` are a non-assignable shelf. Every role belongs to one product: a **system** role (`sys:{product}` / `{tenant}:sys:{product}`) is derived from the product and read-only; a **business** role is operator-authored inside a product with menus ⊆ its ceiling. |
-| Tenant administrator | An ordinary tenant member holding the tenant system role of every assigned product. Chosen with `admin_user_ids` (multi-select); an edit naming none is refused (`tenant_admin_required`). |
+| Tenant administrator | An ordinary tenant member holding the tenant system role of every assigned product. Chosen with `admin_user_ids` (multi-select); a tenant is created with at least one, and a create or edit naming none is refused (`tenant_admin_required`). |
 | Settings | One `forge-settings` surface. `scope=deployment` rows carry no tenant; `scope=tenant` rows always name a real tenant. |
 
 The **effective tenant** flows through a trusted task-local `TenantContext`
@@ -171,7 +171,8 @@ is presentation; the API still enforces scope.
 Two-tenant sample (`FORGE_SEED_SAMPLES=1`): `admin` → `default` (super
 administrator), `tenant_b_admin` → `tenant-b`, each with its own root
 department and tenant membership (roles come from product assignment, and the
-sample tenant carries none). Integration evidence (soft-skips without Postgres):
+sample tenant carries none; `tenant_b_admin` holds no wildcard — `*` is the
+`is_super_admin` flag only). Integration evidence (soft-skips without Postgres):
 
 ```powershell
 $env:FORGE_DATABASE_URL = "postgres://…"

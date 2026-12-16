@@ -600,6 +600,8 @@ pub(super) async fn list_tenants(
 ///
 /// Platform operators hold no membership (ADR-031), so a new tenant's
 /// administrators are named explicitly and each receives a tenant membership.
+/// The list is **required** (an empty one is `tenant_admin_required` in both
+/// scope modes): without an administrator nobody could administer the tenant.
 /// Their authority is the product-derived tenant system role of every assigned
 /// product, not a cloned blueprint.
 #[derive(Deserialize)]
@@ -631,6 +633,12 @@ pub(super) async fn create_tenant(
         admin_user_ids,
     } = body;
     let admin_user_ids = normalize_admin_user_ids(admin_user_ids);
+    // A tenant always comes up with at least one administrator: all tenant
+    // authority is product-derived, so a tenant named without one could never
+    // be administered. Refused in both scope modes, before anything is written.
+    if admin_user_ids.is_empty() {
+        return Err(WebError::BadRequest("tenant_admin_required".into()));
+    }
     resolve_admin_accounts(users.as_ref(), &admin_user_ids).await?;
     // The first administrator is the provisioning bootstrap: the tenant create
     // transaction guarantees a tenant always comes up with one administrator.
@@ -1206,6 +1214,25 @@ mod tests {
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
         let (apps, products) = fixture_apps_and_products();
         let scope = scope_single();
+        // Every create names at least one administrator — also in single mode,
+        // where no product-derived authority exists yet. This tenant-domain
+        // account is the one every create below names.
+        users
+            .save(UserAccount {
+                id: "creator-admin".into(),
+                username: "creator-admin".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+                is_super_admin: false,
+            })
+            .await
+            .unwrap();
         let created = create_tenant(
             admin(),
             State(users.clone()),
@@ -1218,7 +1245,7 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
                 product_ids: Vec::new(),
-                admin_user_ids: Vec::new(),
+                admin_user_ids: vec!["creator-admin".into()],
             }),
         )
         .await
@@ -1254,7 +1281,7 @@ mod tests {
                     updated_at: 0,
                 },
                 product_ids: Vec::new(),
-                admin_user_ids: Vec::new(),
+                admin_user_ids: vec!["creator-admin".into()],
             }),
         )
         .await
@@ -1347,11 +1374,17 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
                 product_ids: Vec::new(),
-                admin_user_ids: Vec::new(),
+                admin_user_ids: vec!["creator-admin".into()],
             }),
         )
         .await
         .unwrap();
+        // The provisioned administrator membership is the only thing standing
+        // between the tenant and deletion; delete refuses a tenant with members.
+        catalog
+            .delete_membership("creator-admin".into(), "tenant-d".into())
+            .await
+            .unwrap();
         let _ = delete_tenant(
             admin(),
             Path("tenant-d".into()),
@@ -1375,7 +1408,7 @@ mod tests {
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),
                 product_ids: Vec::new(),
-                admin_user_ids: Vec::new(),
+                admin_user_ids: vec!["creator-admin".into()],
             }),
         )
         .await
@@ -1391,6 +1424,46 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    /// A single-mode create is refused without an administrator, before anything
+    /// is written: the mode trims the product assignment, never the
+    /// administrator requirement. Blank ids collapse into the same empty set.
+    #[tokio::test]
+    async fn single_mode_create_requires_an_administrator() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        let inv: SharedInvalidation = Arc::new(CountingInv::default());
+        let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        let (apps, products) = fixture_apps_and_products();
+        let scope = scope_single();
+        for target in [Vec::new(), vec!["   ".to_string()]] {
+            let err = create_tenant(
+                admin(),
+                State(users.clone()),
+                State(catalog.clone()),
+                State(apps.clone()),
+                State(products.clone()),
+                State(scope.clone()),
+                State(inv.clone()),
+                State(audit.clone()),
+                Json(CreateTenantBody {
+                    tenant: tenant("tenant-c"),
+                    product_ids: Vec::new(),
+                    admin_user_ids: target,
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(err, WebError::BadRequest(ref code) if code == "tenant_admin_required"),
+                "{err:?}"
+            );
+        }
+        assert!(
+            catalog.list_tenants().await.unwrap().is_empty(),
+            "a refused create writes no tenant"
+        );
     }
 }
 
@@ -2092,6 +2165,45 @@ mod product_tests {
         }
     }
 
+    /// A create that names no administrator is refused before anything is
+    /// written, in multi mode too — blank ids collapse into the same empty set.
+    /// A tenant with no administrator could never be administered, since all of
+    /// its authority is product-derived.
+    #[tokio::test]
+    async fn create_tenant_requires_an_administrator() {
+        let h = Harness::new();
+        for target in [Vec::new(), vec!["   ".to_string()]] {
+            let err = h
+                .create(vec!["commerce.suite".into()], target)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, WebError::BadRequest(ref code) if code == "tenant_admin_required"),
+                "{err:?}"
+            );
+        }
+        assert!(
+            h.catalog.list_tenants().await.unwrap().is_empty(),
+            "a refused create writes no tenant"
+        );
+        assert!(
+            h.catalog
+                .list_tenant_products("t1".into())
+                .await
+                .unwrap()
+                .is_empty(),
+            "nor any product assignment"
+        );
+        assert!(
+            h.catalog
+                .list_memberships_for_tenant("t1".into())
+                .await
+                .unwrap()
+                .is_empty(),
+            "nor any membership"
+        );
+    }
+
     /// Update reconciles against the current set: an extra name gains the tenant
     /// system role and the existing administrator keeps it; an absent field
     /// changes nothing at all.
@@ -2200,10 +2312,11 @@ mod product_tests {
             "a refused create writes no tenant"
         );
 
+        h.add_user(tenant_account("a", false)).await;
         let _ = h
-            .create(vec!["commerce.suite".into()], Vec::new())
+            .create(vec!["commerce.suite".into()], vec!["a".into()])
             .await
-            .expect("create without administrators");
+            .expect("create with an ordinary administrator");
         let err = h.update(Some(vec!["root".into()])).await.unwrap_err();
         assert!(
             matches!(err, WebError::BadRequest(ref code) if code == "platform_admin_membership_exclusive"),

@@ -83,12 +83,16 @@ Behavior changes:
   system role, withdraws the system role of a tenant no longer assigned, and
   clamps the product's business roles to the new ceiling.
 - **Tenants.** Administrators are named with `admin_user_ids` (multi-select) and
-  are the holders of the tenant system roles; an edit naming none is refused
+  are the holders of the tenant system roles; a tenant is created with at least
+  one administrator, and a create or edit naming none is refused
   (`tenant_admin_required`). Tenant create issues only product-derived system
   roles — no blueprint is cloned. Unassigning a product deletes the tenant's
   roles of that product (`tenant.product.remove` audit).
 - **Seeds.** `ProductSeeder` only inserts products `products.toml` gained
   (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.
+  The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
+  wildcard — the `*` is the `is_super_admin` flag only; a sample row that still
+  carried it is repaired on the next sample seed.
 
 Upgrade procedure:
 

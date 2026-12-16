@@ -291,7 +291,10 @@ pub async fn seed_tenant_sample_user(
                     username: TENANT_B_USER_ID.into(),
                     password,
                     status: UserStatus::Active,
-                    permissions: vec!["*".into()],
+                    // The wildcard belongs to the `is_super_admin` flag only. The
+                    // membership is role-less until a product system role is
+                    // granted, and a role-less membership grants no permission.
+                    permissions: Vec::new(),
                     perm_version: 1,
                     deleted: false,
                     attrs,
@@ -317,6 +320,13 @@ pub async fn seed_tenant_sample_user(
                 changed = true;
             }
             account.attrs = attrs;
+            // A legacy sample carried `*` on a non-super account. The wildcard is
+            // the `is_super_admin` flag only, so the repair drops it; the account
+            // stays role-less until a product system role is granted.
+            if account.permissions.iter().any(|perm| perm == "*") {
+                account.permissions.clear();
+                changed = true;
+            }
             if changed {
                 users.save(account).await.map_err(|e| e.to_string())?;
             }
@@ -576,6 +586,11 @@ mod tests {
         assert_eq!(user.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(user.attrs.get(DEPT_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(DEPT_SCOPE_ATTR), Some(TENANT_B_DEPT_ID));
+        assert!(
+            user.permissions.is_empty(),
+            "the sample account carries no wildcard (that flag is `is_super_admin` only): {:?}",
+            user.permissions
+        );
 
         // The first tenant administrator membership starts with no role: its
         // authority is the product-derived tenant system role.
@@ -633,6 +648,11 @@ mod tests {
         assert_eq!(user.attrs.get(DEPT_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(DEPT_SCOPE_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(SCOPE_ATTR), Some("all"));
+        assert!(
+            user.permissions.is_empty(),
+            "a legacy wildcard on the sample account is repaired away: {:?}",
+            user.permissions
+        );
         let membership = catalog
             .get_membership(TENANT_B_USER_ID.into(), TENANT_B.into())
             .await
