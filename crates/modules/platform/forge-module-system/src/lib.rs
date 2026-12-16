@@ -66,9 +66,8 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use app_catalog::{
-    app_key_for_module, app_key_for_owner, filter_menus_by_app, resolve_menu_app_key,
-    AppAccessPolicy, AppCatalog, AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy,
-    SharedAppCatalog, SingleAppPolicy, APP_KEY_PREFIX, PLATFORM_APP_KEY,
+    app_key_for_module, app_key_for_owner, resolve_menu_app_key, AppCatalog, AppEntry,
+    SharedAppCatalog, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
 pub use entitlement_sync::EntitlementSync;
@@ -117,6 +116,7 @@ pub use routes::{
     protected_route_catalog, protected_routes, public_routes, PeerAddr, SharedAdminRuntime,
     SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedPermissionCodes,
     SharedPublisher, SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
+    PRODUCT_SCOPE_DENIED, PRODUCT_SELECTION_REQUIRED,
 };
 
 use forge_admin_runtime::{

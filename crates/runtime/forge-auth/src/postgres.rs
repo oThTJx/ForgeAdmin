@@ -311,8 +311,8 @@ impl SessionStore for PgSessionStore {
             sqlx::query(
                 "INSERT INTO forge_sessions
                     (session_id, user_id, permissions, perm_version, entry_id, created_at_unix,
-                     expires_at_unix, binding_kind, tenant_id, app_key, product_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                     expires_at_unix, binding_kind, tenant_id, product_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  ON CONFLICT (session_id) DO UPDATE SET
                     user_id = EXCLUDED.user_id,
                     permissions = EXCLUDED.permissions,
@@ -322,7 +322,6 @@ impl SessionStore for PgSessionStore {
                     expires_at_unix = EXCLUDED.expires_at_unix,
                     binding_kind = EXCLUDED.binding_kind,
                     tenant_id = EXCLUDED.tenant_id,
-                    app_key = EXCLUDED.app_key,
                     product_id = EXCLUDED.product_id",
             )
             .bind(&stored_id)
@@ -334,7 +333,6 @@ impl SessionStore for PgSessionStore {
             .bind(expires)
             .bind(binding_kind)
             .bind(tenant_id)
-            .bind(&session.app_key)
             .bind(&session.product_id)
             .execute(self.db.pool())
             .await
@@ -360,11 +358,10 @@ impl SessionStore for PgSessionStore {
                     String,
                     Option<String>,
                     Option<String>,
-                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key, product_id
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, product_id
                  FROM forge_sessions WHERE session_id = $1",
             )
             .bind(&stored_id)
@@ -382,7 +379,6 @@ impl SessionStore for PgSessionStore {
                     expires_at_unix,
                     binding_kind,
                     tenant_id,
-                    app_key,
                     product_id,
                 )) => {
                     let permissions: Vec<String> = serde_json::from_value(permissions)
@@ -402,7 +398,6 @@ impl SessionStore for PgSessionStore {
                         created_at_unix: created_at_unix as u64,
                         expires_at_unix: expires_at_unix.map(|v| v as u64),
                         tenant,
-                        app_key,
                         product_id,
                     };
 
@@ -503,11 +498,10 @@ impl SessionStore for PgSessionStore {
                     String,
                     Option<String>,
                     Option<String>,
-                    Option<String>,
                 ),
             >(
                 "SELECT session_id, user_id, permissions, perm_version, entry_id,
-                        created_at_unix, expires_at_unix, binding_kind, tenant_id, app_key, product_id
+                        created_at_unix, expires_at_unix, binding_kind, tenant_id, product_id
                  FROM forge_sessions
                  WHERE expires_at_unix IS NULL OR expires_at_unix > $1
                  ORDER BY created_at_unix DESC",
@@ -527,7 +521,6 @@ impl SessionStore for PgSessionStore {
                 expires_at_unix,
                 binding_kind,
                 tenant_id,
-                app_key,
                 product_id,
             ) in rows
             {
@@ -545,7 +538,6 @@ impl SessionStore for PgSessionStore {
                     created_at_unix: created_at_unix as u64,
                     expires_at_unix: expires_at_unix.map(|v| v as u64),
                     tenant,
-                    app_key,
                     product_id,
                 });
             }

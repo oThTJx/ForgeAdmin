@@ -19,7 +19,7 @@ use forge_module_messaging::{
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
     AppCatalog, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
-    PgSavedViewStore, RedisCaptchaStore, SharedAppAccessPolicy, SharedCatalog, SharedHasher,
+    PgSavedViewStore, RedisCaptchaStore, SharedCatalog, SharedHasher,
     SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_module_system_api::LoginMfaDeps;
@@ -1026,8 +1026,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &crate::catalog::enabled_module_ids(&resolved),
         &menus,
     ));
-    let app_policy: SharedAppAccessPolicy =
-        wiring::app_policy::build(settings_service.clone());
     let active_owner_ids = wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
@@ -1135,7 +1133,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.member_catalog,
         wiring::route_mount::RouteMountInput {
             app_catalog: app_catalog.clone(),
-            app_policy: app_policy.clone(),
             app_catalog_view: app_catalog_view.clone(),
             auth: auth.clone(),
             users: users_dyn.clone(),

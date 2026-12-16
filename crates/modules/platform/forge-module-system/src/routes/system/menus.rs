@@ -1,8 +1,7 @@
 use super::*;
 
-use crate::app_catalog::{filter_menus_by_app, filter_menus_by_apps, resolve_menu_app_key};
+use crate::app_catalog::{filter_menus_by_apps, resolve_menu_app_key};
 use crate::product_catalog::ProductMenuMode;
-use crate::tenant::TenantAccess;
 use std::collections::HashMap;
 
 pub(crate) async fn list_permission_codes(
@@ -28,19 +27,16 @@ pub(crate) async fn list_menus_admin(
 ///
 /// Menu **definitions** stay global; visibility is
 /// `definitions ∩ product applications ∩ bound membership's role menu_ids`
-/// (ADR-030 §4, ADR-031 §4.2). The product branch reads no application grant:
-/// the product's own menu ceiling and the actor's roles decide. Without a product
-/// the legacy bound-application branch applies; an unbound session fails closed,
-/// and a super administrator may request another **granted** application.
+/// (ADR-030 §4, ADR-031 §4.2). The product is the whole navigation scope: its
+/// own menu ceiling and the actor's roles decide. A session without a product
+/// fails closed (`product_selection_required`).
 pub(crate) async fn menus_tree(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
     State(scope): State<SharedTenantScope>,
     State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
-    State(app_policy): State<crate::app_catalog::SharedAppAccessPolicy>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(products): State<crate::SharedProductRegistry>,
-    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     let access = actor_access(&user, &scope)?;
     // Global (unscoped platform operator) sees every definition; a tenant context
@@ -84,97 +80,69 @@ pub(crate) async fn menus_tree(
         .await
         .map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
-    let product = user
+    let Some(product) = user
         .product_id
         .as_deref()
-        .and_then(|id| product_catalog.get(id));
+        .and_then(|id| product_catalog.get(id))
+    else {
+        // A session without a product has no navigation scope; the client must
+        // enter through the product picker.
+        return Err(WebError::Forbidden(
+            crate::routes::PRODUCT_SELECTION_REQUIRED.into(),
+        ));
+    };
     let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
     let by_id: HashMap<String, crate::catalog::MenuRecord> = listed
         .iter()
         .map(|menu| (menu.id.clone(), menu.clone()))
         .collect();
-    let mut legacy_app_key: Option<String> = None;
-    let all = if let Some(product) = product {
-        // The product definition is the whole navigation scope: every
-        // application it ships, shaped by its explicit ceiling and the tenant's
-        // Hosted features. No per-user application grant narrows it — what an
-        // actor sees inside the scope stays a role (`menu_ids` / permission)
-        // decision, applied by `authorized_menu_tree` below.
-        let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
-        let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
-        if product.menu_mode == ProductMenuMode::Explicit {
-            // Leaves are configured in the product; navigation also needs their
-            // ancestor directories or the tree builder drops them.
-            let allowed = product.expanded_menu_ids(&by_id);
-            primary.retain(|menu| allowed.contains(&menu.id));
-        }
-        let mut features_union: BTreeSet<String> = BTreeSet::new();
-        let mut views = Vec::new();
-        for app_key in &app_keys {
-            let resolved = shell_resolver
-                .resolve(tenant, app_key)
-                .await
-                .map_err(WebError::Internal)?;
-            features_union.extend(resolved.features.iter().cloned());
-            views.push(resolved.view);
-        }
-        let primary: Vec<crate::catalog::MenuRecord> = primary
-            .into_iter()
-            .filter(|menu| {
-                menu.owner_id
-                    .as_deref()
-                    .map(|owner| {
-                        !shell_resolver.is_hosted_owner(owner) || features_union.contains(owner)
-                    })
-                    .unwrap_or(true)
-            })
-            .collect();
-        let mut merged: BTreeMap<String, crate::catalog::MenuRecord> = BTreeMap::new();
-        for view in &views {
-            for menu in
-                crate::menu_projection::project_shell_menus(primary.clone(), view.as_ref(), &listed)
-            {
-                merged.insert(menu.id.clone(), menu);
-            }
-        }
-        merged.into_values().collect()
-    } else {
-        // TODO(T21): the no-product fallback still scopes menus by the bound
-        // application and `?app=`. It is a transition shim; once every session
-        // carries a product the product branch above is the only path.
-        let app_key = resolve_menu_app(
-            &user,
-            &app_catalog,
-            app_policy.as_ref(),
-            access.as_ref(),
-            params.get("app").map(String::as_str),
-        )
-        .await?;
-        let primary = filter_menus_by_app(listed.clone(), &app_key, app_catalog.as_ref());
+    // The product definition is the whole navigation scope: every application it
+    // ships, shaped by its explicit ceiling and the tenant's Hosted features. What
+    // an actor sees inside the scope stays a role (`menu_ids` / permission)
+    // decision, applied by `authorized_menu_tree` below.
+    let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
+    let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
+    if product.menu_mode == ProductMenuMode::Explicit {
+        // Leaves are configured in the product; navigation also needs their
+        // ancestor directories or the tree builder drops them.
+        let allowed = product.expanded_menu_ids(&by_id);
+        primary.retain(|menu| allowed.contains(&menu.id));
+    }
+    let mut features_union: BTreeSet<String> = BTreeSet::new();
+    let mut views = Vec::new();
+    for app_key in &app_keys {
         let resolved = shell_resolver
-            .resolve(tenant, &app_key)
+            .resolve(tenant, app_key)
             .await
             .map_err(WebError::Internal)?;
-        let primary: Vec<_> = primary
-            .into_iter()
-            .filter(|menu| {
-                menu.owner_id
-                    .as_deref()
-                    .map(|owner| {
-                        !shell_resolver.is_hosted_owner(owner) || resolved.features.contains(owner)
-                    })
-                    .unwrap_or(true)
-            })
-            .collect();
-        legacy_app_key = Some(app_key);
-        crate::menu_projection::project_shell_menus(primary, resolved.view.as_ref(), &listed)
-    };
+        features_union.extend(resolved.features.iter().cloned());
+        views.push(resolved.view);
+    }
+    let primary: Vec<crate::catalog::MenuRecord> = primary
+        .into_iter()
+        .filter(|menu| {
+            menu.owner_id
+                .as_deref()
+                .map(|owner| {
+                    !shell_resolver.is_hosted_owner(owner) || features_union.contains(owner)
+                })
+                .unwrap_or(true)
+        })
+        .collect();
+    let mut merged: BTreeMap<String, crate::catalog::MenuRecord> = BTreeMap::new();
+    for view in &views {
+        for menu in
+            crate::menu_projection::project_shell_menus(primary.clone(), view.as_ref(), &listed)
+        {
+            merged.insert(menu.id.clone(), menu);
+        }
+    }
+    let all: Vec<crate::catalog::MenuRecord> = merged.into_values().collect();
     let mut tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
     annotate_app_keys(&mut tree, &by_id, app_catalog.as_ref());
     crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);
     Ok(Json(json!({
         "data": tree,
-        "app_key": legacy_app_key,
         "product_id": user.product_id,
     })))
 }
@@ -194,60 +162,6 @@ fn annotate_app_keys(
         );
         annotate_app_keys(&mut node.children, by_id, catalog);
     }
-}
-
-/// Application whose subtree the menu query returns.
-///
-/// Unbound sessions fail closed (`app_selection_required`). An explicit
-/// `?app=<key>` is honoured only when granted for the effective tenant and the
-/// deployment allows multiple applications (a super administrator may target
-/// another granted application, but never silently crosses scope).
-async fn resolve_menu_app(
-    user: &CurrentUser,
-    app_catalog: &crate::app_catalog::AppCatalog,
-    app_policy: &dyn crate::app_catalog::AppAccessPolicy,
-    access: Option<&TenantAccess>,
-    requested: Option<&str>,
-) -> Result<String, WebError> {
-    let bound = match (
-        user.app_key.as_deref(),
-        requested.map(str::trim).filter(|s| !s.is_empty()),
-    ) {
-        (None, _) if crate::tenant::is_super_admin_actor(user) => {
-            // Ops console: unbound platform admins still resolve to the platform
-            // application (e.g. brief window after a tenant switch race).
-            crate::app_catalog::PLATFORM_APP_KEY.to_string()
-        }
-        (None, _) => {
-            return Err(WebError::Forbidden(
-                crate::routes::apps::APP_SELECTION_REQUIRED.into(),
-            ))
-        }
-        (Some(bound), None) => bound.to_string(),
-        (Some(bound), Some(requested)) if requested == bound => bound.to_string(),
-        (Some(_), Some(requested)) => {
-            if !app_catalog.contains(requested) {
-                return Err(WebError::BadRequest("invalid_app".into()));
-            }
-            let tenant = access_filter(access).map(str::to_string);
-            let multi_app = app_policy
-                .multi_app_enabled(tenant.as_deref())
-                .await
-                .map_err(WebError::Internal)?;
-            if !multi_app {
-                return Err(WebError::Forbidden(
-                    crate::routes::apps::APP_SCOPE_DENIED.into(),
-                ));
-            }
-            if !crate::tenant::is_super_admin_actor(user) {
-                return Err(WebError::Forbidden(
-                    crate::routes::apps::APP_SCOPE_DENIED.into(),
-                ));
-            }
-            requested.to_string()
-        }
-    };
-    Ok(bound)
 }
 
 pub(crate) async fn permission_tree(
@@ -429,9 +343,7 @@ pub(crate) async fn reorder_menus(
 #[cfg(test)]
 mod product_scope_tests {
     use super::*;
-    use crate::app_catalog::{
-        AppCatalog, MemoryAppAccessPolicy, SharedAppAccessPolicy, SharedAppCatalog,
-    };
+    use crate::app_catalog::{AppCatalog, SharedAppCatalog};
     use crate::catalog::{active_membership, MemoryCatalog, MenuRecord, RoleRecord};
     use crate::product_catalog::{Product, ProductCatalog, ProductRegistry, SharedProductRegistry};
     use crate::tenant::TenantScope;
@@ -559,7 +471,6 @@ mod product_scope_tests {
                 perm_version: 1,
             },
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: Some("forge.app.mall".into()),
             product_id: Some(PRODUCT.into()),
         }
     }
@@ -579,18 +490,42 @@ mod product_scope_tests {
             State(catalog),
             State(Arc::new(TenantScope::Single) as SharedTenantScope),
             State(Arc::new(apps) as SharedAppCatalog),
-            State(Arc::new(MemoryAppAccessPolicy(false)) as SharedAppAccessPolicy),
             State(shell),
             State(products),
-            Query(BTreeMap::<String, String>::new()),
         )
         .await
         .unwrap();
-        assert!(
-            out.0["app_key"].is_null(),
-            "the product branch must run, not the legacy `?app=` fallback"
-        );
         out.0
+    }
+
+    /// The product is the only session scope: no product means no navigation.
+    #[tokio::test]
+    async fn menus_require_a_product_binding() {
+        let apps = apps();
+        let products = products(&apps);
+        let shell = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            products.clone(),
+            catalog(&["biz.mall"]).await,
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ));
+        let mut unbound = actor();
+        unbound.product_id = None;
+        let err = menus_tree(
+            unbound,
+            State(catalog(&["biz.mall"]).await),
+            State(Arc::new(TenantScope::Single) as SharedTenantScope),
+            State(Arc::new(apps) as SharedAppCatalog),
+            State(shell),
+            State(products),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == crate::routes::PRODUCT_SELECTION_REQUIRED),
+            "{err:?}"
+        );
     }
 
     fn ids(nodes: &[Value]) -> Vec<String> {

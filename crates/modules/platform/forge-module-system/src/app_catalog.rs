@@ -303,8 +303,8 @@ fn menu_index(menus: &[MenuRecord]) -> HashMap<String, MenuRecord> {
         .collect()
 }
 
-/// Single membership predicate shared by [`filter_menus_by_app`],
-/// [`filter_menus_by_apps`] and [`filter_menu_ids_by_apps`].
+/// Single membership predicate shared by [`filter_menus_by_apps`] and
+/// [`filter_menu_ids_by_apps`].
 fn menu_in_apps(
     menu: &MenuRecord,
     by_id: &HashMap<String, MenuRecord>,
@@ -319,17 +319,6 @@ fn menu_in_apps(
         catalog,
     )
     .is_some_and(|key| app_keys.contains(&key))
-}
-
-/// Keep menus whose resolved application equals `app_key`.
-pub fn filter_menus_by_app(
-    menus: Vec<MenuRecord>,
-    app_key: &str,
-    catalog: &AppCatalog,
-) -> Vec<MenuRecord> {
-    let mut keys = BTreeSet::new();
-    keys.insert(app_key.to_string());
-    filter_menus_by_apps(menus, &keys, catalog)
 }
 
 /// Keep menus whose resolved application is in `app_keys` (a product's own
@@ -363,45 +352,6 @@ pub fn filter_menu_ids_by_apps(
         .map(|menu| menu.id.clone())
         .collect();
     ids.into_iter().collect()
-}
-
-/// Host-owned switch consumed by login / menus: `ui.multi_app.enabled`.
-pub trait AppAccessPolicy: Send + Sync {
-    fn multi_app_enabled<'a>(
-        &'a self,
-        tenant: Option<&'a str>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>>;
-}
-
-pub type SharedAppAccessPolicy = std::sync::Arc<dyn AppAccessPolicy>;
-
-/// Deployment switch off (ADR-030 default): single-application binding rules.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SingleAppPolicy;
-
-impl AppAccessPolicy for SingleAppPolicy {
-    fn multi_app_enabled<'a>(
-        &'a self,
-        _tenant: Option<&'a str>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>>
-    {
-        Box::pin(async { Ok(false) })
-    }
-}
-
-/// Fixed-value policy for tests / examples.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct MemoryAppAccessPolicy(pub bool);
-
-impl AppAccessPolicy for MemoryAppAccessPolicy {
-    fn multi_app_enabled<'a>(
-        &'a self,
-        _tenant: Option<&'a str>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>>
-    {
-        let enabled = self.0;
-        Box::pin(async move { Ok(enabled) })
-    }
 }
 
 #[cfg(test)]
@@ -563,12 +513,15 @@ mod tests {
             menu("ops.mcp", None, Some("forge.host.mcp")),
             menu("orphan", None, None),
         ];
-        let mall = filter_menus_by_app(rows.clone(), "forge.app.mall", &catalog);
+        let mall_keys: BTreeSet<String> = ["forge.app.mall".to_string()].into_iter().collect();
+        let mall = filter_menus_by_apps(rows.clone(), &mall_keys, &catalog);
         let mut ids: Vec<_> = mall.iter().map(|m| m.id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, vec!["biz.distribution", "biz.mall"]);
 
-        let platform = filter_menus_by_app(rows, "forge.app.platform", &catalog);
+        let platform_keys: BTreeSet<String> =
+            ["forge.app.platform".to_string()].into_iter().collect();
+        let platform = filter_menus_by_apps(rows, &platform_keys, &catalog);
         let mut ids: Vec<_> = platform.iter().map(|m| m.id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, vec!["dashboard", "hand", "ops.mcp", "system"]);

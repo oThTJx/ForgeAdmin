@@ -74,8 +74,8 @@ pub use webauthn::{
 
 #[cfg(feature = "web")]
 pub use extract::{
-    evaluate_app_scope, has_permission, memory_auth, require_permission, AppScopeDecision,
-    BearerToken, CurrentUser, DefaultAuthService,
+    evaluate_product_scope, has_permission, memory_auth, require_permission, BearerToken,
+    CurrentUser, DefaultAuthService, ProductScopeDecision,
 };
 
 #[cfg(feature = "web")]

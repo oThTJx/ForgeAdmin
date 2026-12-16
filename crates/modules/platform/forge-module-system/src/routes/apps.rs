@@ -1,12 +1,12 @@
-//! Application access (ADR-030 §4): login binding, application list, grants.
+//! Application grants (ADR-030 §4) and session product binding.
 //!
 //! Grants resolve against the **session tenant binding** (ADR-031), never a
 //! request header: deployment rows ∪ tenant rows of the effective tenant, plus
-//! every catalog application for `is_super_admin`. The app is an outer gate;
-//! permission codes stay global.
+//! every catalog application for `is_super_admin`. Grants no longer bind the
+//! session; the session scope is the product (`POST /admin/session/product`).
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedSessions, SharedUsers};
-use crate::app_catalog::{AppAccessPolicy, AppCatalog, AppEntry, SharedAppCatalog};
+use crate::app_catalog::{AppCatalog, AppEntry, SharedAppCatalog};
 use crate::catalog::{effective_app_keys, AppGrantRecord, AppGrantScope};
 use crate::tenant::{
     access_filter, actor_access, is_super_admin, SharedTenantScope,
@@ -25,12 +25,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-/// Machine code: the session holds no application binding yet.
-pub const APP_SELECTION_REQUIRED: &str = "app_selection_required";
-/// Machine code: the bound application is not the one this route belongs to.
-pub const APP_SCOPE_DENIED: &str = "app_scope_denied";
-/// Machine code: no grant at all — login fails closed.
-pub const NO_APP_GRANTED: &str = "no_app_granted";
+/// Machine code: the session holds no product binding — the client must pick one.
+pub const PRODUCT_SELECTION_REQUIRED: &str = "product_selection_required";
+/// Machine code: the bound product's applications do not cover this route.
+pub const PRODUCT_SCOPE_DENIED: &str = "product_scope_denied";
 /// Machine code: no product candidate — the account may not enter any product.
 pub const NO_PRODUCT_GRANTED: &str = "no_product_granted";
 
@@ -64,114 +62,8 @@ pub(super) async fn granted_app_keys(
         .collect())
 }
 
-/// Outcome of the login-time application resolution (ADR-030 §6.2).
-#[derive(Debug)]
-pub(super) struct AppBinding {
-    /// Application bound to the session, if one was chosen without a picker.
-    pub app_key: Option<String>,
-    /// Granted applications (catalog order) for the picker / switcher.
-    pub applications: Vec<Value>,
-    /// True when the client must ask the user to pick an application.
-    pub selection_required: bool,
-}
-
 fn summaries(entries: &[&AppEntry]) -> Vec<Value> {
     entries.iter().map(|entry| entry.summary()).collect()
-}
-
-/// Resolve the session's application at login.
-///
-/// - `Global` session: platform console only, no business application.
-/// - zero grants: reject (`no_app_granted`).
-/// - `ui.multi_app.enabled == false`: bind the single business grant; platform
-///   only when no business grant exists; more than one business grant is a
-///   configuration error.
-/// - `ui.multi_app.enabled == true`: one grant binds directly, several go to the
-///   picker.
-pub(super) async fn resolve_login_app_binding(
-    catalog: &dyn crate::catalog::CatalogStore,
-    apps: &AppCatalog,
-    products: &crate::product_catalog::ProductCatalog,
-    policy: &dyn AppAccessPolicy,
-    scope: &crate::tenant::TenantScope,
-    user: &UserAccount,
-    binding: &TenantBinding,
-) -> Result<AppBinding, WebError> {
-    let tenant = match binding {
-        TenantBinding::Global => {
-            return Ok(AppBinding {
-                app_key: None,
-                applications: Vec::new(),
-                selection_required: false,
-            })
-        }
-        TenantBinding::Tenant { tenant_id } => tenant_id.as_str(),
-    };
-    // Login runs on the unauthenticated public route, before request middleware
-    // has a tenant context. Grant and settings reads are tenant-owned, so scope
-    // them to the session's chosen tenant while resolving the app binding.
-    let tenant_context = forge_kernel::core::TenantId::new(tenant.to_string())
-        .map(forge_kernel::core::TenantContext::Tenant)
-        .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
-    let granted = forge_kernel::core::with_tenant(
-        tenant_context.clone(),
-        granted_app_keys(catalog, apps, products, scope, user, Some(tenant)),
-    )
-    .await?;
-    if granted.is_empty() {
-        return Err(WebError::Forbidden(NO_APP_GRANTED.into()));
-    }
-    let entries = apps.granted_entries(&granted);
-    // Platform operators are an ops console, not another multi-app end user:
-    // always bind the platform application and skip the picker.
-    if is_super_admin(user) {
-        let platform_key = crate::app_catalog::PLATFORM_APP_KEY;
-        if !apps.contains(platform_key) {
-            return Err(WebError::Internal(
-                "platform application missing from catalog".into(),
-            ));
-        }
-        return Ok(AppBinding {
-            app_key: Some(platform_key.to_string()),
-            applications: summaries(&entries),
-            selection_required: false,
-        });
-    }
-    let multi_app =
-        forge_kernel::core::with_tenant(tenant_context, policy.multi_app_enabled(Some(tenant)))
-            .await
-            .map_err(WebError::Internal)?;
-
-    let business: Vec<&AppEntry> = entries
-        .iter()
-        .copied()
-        .filter(|entry| !entry.platform)
-        .collect();
-    let app_key = if multi_app {
-        match entries.len() {
-            1 => Some(entries[0].app_key.clone()),
-            _ => None,
-        }
-    } else {
-        match business.len() {
-            1 => Some(business[0].app_key.clone()),
-            0 => entries
-                .iter()
-                .find(|entry| entry.platform)
-                .map(|entry| entry.app_key.clone()),
-            _ => {
-                return Err(WebError::Forbidden(
-                    "multi_app_disabled_multiple_grants".into(),
-                ))
-            }
-        }
-    };
-    let selection_required = app_key.is_none();
-    Ok(AppBinding {
-        app_key,
-        applications: summaries(&entries),
-        selection_required,
-    })
 }
 
 /// Effective tenant for grant resolution (`None` = Global / no tenant scope).
@@ -179,32 +71,8 @@ pub(super) fn effective_grant_tenant(access: Option<&TenantAccess>) -> Option<St
     access_filter(access).map(str::to_string)
 }
 
-/// Bind the session application after an MFA challenge completes the login.
-///
-/// Same rules as [`resolve_login_app_binding`]; only the bound key is returned
-/// because the factor response has no picker surface yet (an unbound result
-/// simply leaves the session to the app picker).
-pub(super) async fn bind_app_after_mfa(
-    catalog: &dyn crate::catalog::CatalogStore,
-    apps: &AppCatalog,
-    products: &crate::product_catalog::ProductCatalog,
-    policy: &dyn AppAccessPolicy,
-    scope: &crate::tenant::TenantScope,
-    user: &UserAccount,
-    binding: &TenantBinding,
-) -> Result<Option<String>, WebError> {
-    let outcome =
-        resolve_login_app_binding(catalog, apps, products, policy, scope, user, binding).await?;
-    Ok(outcome.app_key)
-}
-
 fn app_summary(apps: &AppCatalog, keys: &BTreeSet<String>) -> Vec<Value> {
     summaries(&apps.granted_entries(keys))
-}
-
-#[derive(Deserialize)]
-pub(super) struct BindAppIn {
-    app_key: String,
 }
 
 fn json_response_with_cookie(
@@ -214,118 +82,6 @@ fn json_response_with_cookie(
     let mut headers = http::HeaderMap::new();
     headers.insert(http::header::SET_COOKIE, cookie);
     Ok((http::StatusCode::OK, headers, axum::Json(value.clone())).into_response())
-}
-
-/// `GET /admin/apps` — granted applications for the effective tenant.
-pub(super) async fn list_my_apps(
-    user: CurrentUser,
-    State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductRegistry>,
-    State(scope): State<SharedTenantScope>,
-) -> Result<Json<Value>, WebError> {
-    let access = actor_access(&user, &scope)?;
-    let tenant = effective_grant_tenant(access.as_ref());
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let granted = granted_app_keys(
-        catalog.as_ref(),
-        apps.as_ref(),
-        product_catalog.as_ref(),
-        scope.as_ref(),
-        &user.user,
-        tenant.as_deref(),
-    )
-    .await?;
-    Ok(Json(json!({
-        "data": app_summary(apps.as_ref(), &granted),
-        "app_key": user.app_key,
-        "app_selection_required": user.app_key.is_none(),
-        "tenant_id": tenant,
-    })))
-}
-
-/// `POST /admin/session/app` — bind (and rotate) the session's application.
-///
-/// Same cookie authentication as every admin write, plus the same-origin check;
-/// the session id is rotated so a cross-site bind or session fixation attempt
-/// cannot succeed. A `Global` session never binds a business application.
-pub(super) async fn bind_session_app(
-    user: CurrentUser,
-    headers: http::HeaderMap,
-    State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductRegistry>,
-    State(scope): State<SharedTenantScope>,
-    State(sessions): State<SharedSessions>,
-    State(cookie): State<super::SecureSessionCookie>,
-    Json(input): Json<BindAppIn>,
-) -> Result<Response, WebError> {
-    super::auth::require_same_origin(&headers)?;
-    let app_key = input.app_key.trim().to_string();
-    if !apps.contains(&app_key) {
-        return Err(WebError::BadRequest("invalid_app".into()));
-    }
-    let tenant = match &user.tenant {
-        TenantBinding::Tenant { tenant_id } => tenant_id.clone(),
-        TenantBinding::Global => {
-            return Err(WebError::Forbidden("global_app_binding_forbidden".into()))
-        }
-    };
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let granted = granted_app_keys(
-        catalog.as_ref(),
-        apps.as_ref(),
-        product_catalog.as_ref(),
-        scope.as_ref(),
-        &user.user,
-        Some(tenant.as_str()),
-    )
-    .await?;
-    if !granted.contains(&app_key) {
-        return Err(WebError::Forbidden("app_not_granted".into()));
-    }
-
-    let current = sessions
-        .get(&user.session_id)
-        .await
-        .map_err(WebError::from)?
-        .ok_or_else(|| WebError::Unauthorized("session missing".into()))?;
-    let now = unix_now();
-    let new_id = new_session_id();
-    let rotated = SessionRecord {
-        session_id: new_id.clone(),
-        user_id: current.user_id,
-        permissions: user.user.permissions.clone(),
-        perm_version: user.user.perm_version,
-        entry_id: current.entry_id,
-        created_at_unix: now,
-        expires_at_unix: current.expires_at_unix,
-        tenant: current.tenant.clone(),
-        app_key: Some(app_key.clone()),
-    product_id: None,
-    };
-    sessions.create(rotated).await.map_err(WebError::from)?;
-    sessions
-        .delete(&user.session_id)
-        .await
-        .map_err(WebError::from)?;
-
-    let max_age = current
-        .expires_at_unix
-        .map(|exp| exp.saturating_sub(now))
-        .unwrap_or(60 * 60 * 12);
-    let home_path = apps.get(&app_key).map(|entry| entry.home_path.clone());
-    json_response_with_cookie(
-        &json!({
-            "ok": true,
-            "app_key": app_key,
-            "home_path": home_path,
-            "expires_at": current.expires_at_unix,
-        }),
-        set_session_cookie(&new_id, max_age, cookie.0),
-    )
 }
 
 #[derive(Deserialize)]
@@ -786,7 +542,6 @@ pub(super) async fn bind_session_product(
         created_at_unix: now,
         expires_at_unix: current.expires_at_unix,
         tenant: current.tenant.clone(),
-        app_key: None,
         product_id: Some(product_id.clone()),
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
@@ -846,14 +601,12 @@ pub(super) async fn list_my_products(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app_catalog::{MemoryAppAccessPolicy, SingleAppPolicy};
     use crate::catalog::app_grants::AppGrantStore;
-    use crate::catalog::{CatalogStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
+    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
     use forge_admin_runtime::i18n_map;
-    use forge_auth::{MemorySessionStore, SessionStore, UserAccount, UserStatus};
+    use forge_auth::{UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-    use std::sync::Arc;
 
     fn account(id: &str, platform: bool) -> UserAccount {
         UserAccount {
@@ -933,197 +686,27 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
-    async fn zero_grants_rejects_login() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        let err = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &SingleAppPolicy,
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .unwrap_err();
-        assert!(format!("{err:?}").contains(NO_APP_GRANTED), "{err:?}");
-    }
-
-    #[tokio::test]
-    async fn single_grant_binds_directly() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
-        let binding = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &SingleAppPolicy,
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .expect("binding");
-        assert_eq!(binding.app_key.as_deref(), Some("forge.app.mall"));
-        assert!(!binding.selection_required);
-        assert_eq!(binding.applications.len(), 1);
-        assert_eq!(binding.applications[0]["home_path"], "/biz/mall");
-    }
-
-    #[tokio::test]
-    async fn multi_app_disabled_multiple_business_grants_fail_login() {
-        let memory = MemoryCatalog::new();
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
-        ];
-        let surfaces = vec![
-            (
-                "forge.module.system".into(),
-                surface("platform", "/dashboard", 1),
-            ),
-            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
-            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
-        ];
-        let apps = AppCatalog::build(&descriptors, &surfaces).expect("catalog");
-        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
-        grant(&memory, "u1", "forge.app.cms", Some("default")).await;
-        grant(&memory, "u1", "forge.app.platform", Some("default")).await;
-        let err = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &SingleAppPolicy,
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            format!("{err:?}").contains("multi_app_disabled_multiple_grants"),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn multi_app_enabled_returns_picker_for_several_grants() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        grant(&memory, "u1", "forge.app.mall", Some("default")).await;
-        grant(&memory, "u1", "forge.app.platform", Some("default")).await;
-        let binding = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &MemoryAppAccessPolicy(true),
-            &scope_single(),
-            &account("u1", false),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .expect("binding");
-        assert!(binding.app_key.is_none());
-        assert!(binding.selection_required);
-        assert_eq!(binding.applications.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn global_session_skips_business_app() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        grant(&memory, "admin", "forge.app.mall", Some("default")).await;
-        let binding = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &MemoryAppAccessPolicy(true),
-            &scope_single(),
-            &account("admin", true),
-            &TenantBinding::Global,
-        )
-        .await
-        .expect("binding");
-        assert!(binding.app_key.is_none());
-        assert!(binding.applications.is_empty());
-    }
-
+    /// Grant resolution (still owned by the app-grant store until the grants
+    /// domain leaves): the platform root implicitly holds every application.
     #[tokio::test]
     async fn platform_admin_implicitly_holds_every_app() {
         let memory = MemoryCatalog::new();
         let apps = catalog();
-        let keys = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("admin", true), Some("default"))
-            .await
-            .unwrap();
+        let keys = granted_app_keys(
+            &memory,
+            &apps,
+            &empty_products(&apps),
+            &scope_single(),
+            &account("admin", true),
+            Some("default"),
+        )
+        .await
+        .unwrap();
         assert_eq!(keys.len(), 2);
     }
 
-    #[tokio::test]
-    async fn platform_admin_binds_platform_without_picker() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        let binding = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &MemoryAppAccessPolicy(true),
-            &scope_single(),
-            &account("admin", true),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .expect("binding");
-        assert_eq!(
-            binding.app_key.as_deref(),
-            Some(crate::app_catalog::PLATFORM_APP_KEY)
-        );
-        assert!(!binding.selection_required);
-        assert_eq!(binding.applications.len(), 2);
-        assert!(binding
-            .applications
-            .iter()
-            .any(|row| row["app_key"] == "forge.app.mall"));
-    }
-
-    #[tokio::test]
-    async fn platform_admin_ignores_multi_app_disabled_multiple_business() {
-        let memory = MemoryCatalog::new();
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
-        ];
-        let surfaces = vec![
-            (
-                "forge.module.system".into(),
-                surface("platform", "/dashboard", 1),
-            ),
-            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
-            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
-        ];
-        let apps = AppCatalog::build(&descriptors, &surfaces).expect("catalog");
-        let binding = resolve_login_app_binding(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &SingleAppPolicy,
-            &scope_single(),
-            &account("admin", true),
-            &TenantBinding::tenant("default"),
-        )
-        .await
-        .expect("platform admin must not hit multi_app_disabled_multiple_grants");
-        assert_eq!(
-            binding.app_key.as_deref(),
-            Some(crate::app_catalog::PLATFORM_APP_KEY)
-        );
-        assert!(!binding.selection_required);
-    }
-
+    /// Grants are tenant-owned: the same account holds nothing in another
+    /// tenant.
     #[tokio::test]
     async fn tenant_switch_drops_the_grant() {
         let memory = MemoryCatalog::new();
@@ -1139,119 +722,6 @@ mod tests {
             .unwrap();
         assert!(in_a.contains("forge.app.mall"));
         assert!(in_b.is_empty());
-    }
-
-    #[tokio::test]
-    async fn bind_rotates_and_requires_a_grant() {
-        let memory = Arc::new(MemoryCatalog::new());
-        let store: Arc<dyn CatalogStore> = memory.clone();
-        let apps = Arc::new(catalog());
-        let sessions = Arc::new(MemorySessionStore::new());
-        sessions
-            .create(SessionRecord {
-                session_id: "s-old".into(),
-                user_id: "u1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: Some("admin".into()),
-                created_at_unix: unix_now(),
-                expires_at_unix: Some(unix_now() + 600),
-                tenant: TenantBinding::tenant("default"),
-                app_key: None,
-            product_id: None,
-            })
-            .await
-            .unwrap();
-        let actor = CurrentUser {
-            session_id: "s-old".into(),
-            user: account("u1", false),
-            identity: Default::default(),
-            tenant: TenantBinding::tenant("default"),
-            app_key: None,
-        product_id: None,
-        };
-        let mut headers = http::HeaderMap::new();
-        headers.insert(http::header::HOST, "localhost:3020".parse().unwrap());
-        headers.insert(
-            http::header::ORIGIN,
-            "http://localhost:3020".parse().unwrap(),
-        );
-
-        let err = bind_session_app(
-            actor.clone(),
-            headers.clone(),
-            State(store.clone()),
-            State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
-            )),
-            State(std::sync::Arc::new(scope_single())),
-            State(sessions.clone() as SharedSessions),
-            State(super::super::SecureSessionCookie(false)),
-            Json(BindAppIn {
-                app_key: "forge.app.mall".into(),
-            }),
-        )
-        .await
-        .expect_err("not granted");
-        assert!(format!("{err:?}").contains("app_not_granted"), "{err:?}");
-
-        grant(memory.as_ref(), "u1", "forge.app.mall", Some("default")).await;
-        let resp = bind_session_app(
-            actor,
-            headers,
-            State(store),
-            State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
-            )),
-            State(std::sync::Arc::new(scope_single())),
-            State(sessions.clone() as SharedSessions),
-            State(super::super::SecureSessionCookie(false)),
-            Json(BindAppIn {
-                app_key: "forge.app.mall".into(),
-            }),
-        )
-        .await
-        .expect("bind");
-        assert_eq!(resp.status(), http::StatusCode::OK);
-        assert!(sessions.get("s-old").await.unwrap().is_none());
-        let list = sessions.list_sessions().await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].app_key.as_deref(), Some("forge.app.mall"));
-    }
-
-    #[tokio::test]
-    async fn bind_rejects_missing_origin_and_global_session() {
-        let memory: Arc<dyn CatalogStore> = Arc::new(MemoryCatalog::new());
-        let apps = Arc::new(catalog());
-        let sessions = Arc::new(MemorySessionStore::new());
-        let actor = CurrentUser {
-            session_id: "s1".into(),
-            user: account("admin", true),
-            identity: Default::default(),
-            tenant: TenantBinding::Global,
-            app_key: None,
-        product_id: None,
-        };
-        let err = bind_session_app(
-            actor,
-            http::HeaderMap::new(),
-            State(memory),
-            State(apps.clone() as SharedAppCatalog),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(empty_products(apps.as_ref())),
-            )),
-            State(std::sync::Arc::new(scope_single())),
-            State(sessions.clone() as SharedSessions),
-            State(super::super::SecureSessionCookie(false)),
-            Json(BindAppIn {
-                app_key: "forge.app.mall".into(),
-            }),
-        )
-        .await
-        .expect_err("origin required");
-        assert!(matches!(err, WebError::Forbidden(_)), "{err:?}");
     }
 
     async fn entitlement_fixture() -> (
@@ -1385,7 +855,6 @@ mod tests {
             user,
             identity: Default::default(),
             tenant: TenantBinding::tenant("t1"),
-            app_key: None,
         product_id: None,
         };
         let scope = crate::tenant::TenantScope::Multi;

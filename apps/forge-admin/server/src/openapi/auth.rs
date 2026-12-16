@@ -627,17 +627,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/apps",
-            protected(
-                "listGrantedApps",
-                "Applications granted to the current session for the effective tenant (ADR-030)",
-                "system",
-                "session",
-            )
-            .json_response("200", "ListEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/admin/app-catalog",
             protected(
                 "getAppCatalog",
@@ -645,18 +634,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "system",
                 "session",
             )
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/session/app",
-            protected(
-                "bindSessionApp",
-                "Bind a granted application to the session (rotates the session token)",
-                "system",
-                "session",
-            )
-            .json_request("RecordEnvelope")
             .json_response("200", "RecordEnvelope"),
         )
         .operation(

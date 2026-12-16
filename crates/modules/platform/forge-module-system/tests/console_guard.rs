@@ -26,7 +26,6 @@ fn actor(tenant: forge_auth::TenantBinding, super_admin: bool) -> CurrentUser {
         },
         identity: Identity::default(),
         tenant,
-        app_key: None,
     product_id: None,
     }
 }

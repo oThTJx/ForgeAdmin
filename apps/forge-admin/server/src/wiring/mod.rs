@@ -5,7 +5,6 @@ pub mod admin;
 pub mod ai_runs;
 #[cfg(feature = "module-ai")]
 pub mod ai_runtime;
-pub mod app_policy;
 #[cfg(feature = "module-assistant")]
 pub mod assistant_telemetry;
 pub mod audience;

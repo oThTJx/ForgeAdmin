@@ -79,9 +79,9 @@ pub struct SessionRecord {
     pub expires_at_unix: Option<u64>,
     /// Effective tenant for this session (ADR-031).
     pub tenant: TenantBinding,
-    /// Bound application key (`forge.app.*`); cleared on Global / tenant switch.
-    pub app_key: Option<String>,
     /// Bound product (session scope); menus/routes derive from its app set.
+    /// The only business scope a session carries — there is no application
+    /// binding.
     pub product_id: Option<String>,
 }
 

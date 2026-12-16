@@ -32,7 +32,6 @@ use std::sync::Arc;
 /// Inputs required to close [`SystemState`] and Admin SharedAdmin mounts.
 pub struct RouteMountInput {
     pub app_catalog: forge_module_system::app_catalog::SharedAppCatalog,
-    pub app_policy: forge_module_system::app_catalog::SharedAppAccessPolicy,
     /// Read-only application / hosted-module catalog served at `/admin/app-catalog`.
     pub app_catalog_view: std::sync::Arc<crate::catalog::AppCatalogView>,
     pub auth: SharedAuth,
@@ -144,7 +143,6 @@ impl MessagePublisher for NoopMessagePublisher {
 pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     SystemState {
         app_catalog: input.app_catalog.clone(),
-        app_policy: input.app_policy.clone(),
         shell_index: input.shell_index.clone(),
         shell_resolver: input.shell_resolver.clone(),
         products: input.products.clone(),
@@ -175,21 +173,29 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     }
 }
 
-fn app_selection_required() -> Response {
-    (StatusCode::FORBIDDEN, axum::Json(json!({ "code": "app_selection_required" })))
+fn product_selection_required() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        axum::Json(json!({ "code": forge_module_system::PRODUCT_SELECTION_REQUIRED })),
+    )
         .into_response()
 }
 
-fn app_scope_denied() -> Response {
-    (StatusCode::FORBIDDEN, axum::Json(json!({ "code": "app_scope_denied" }))).into_response()
+fn product_scope_denied() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        axum::Json(json!({ "code": forge_module_system::PRODUCT_SCOPE_DENIED })),
+    )
+        .into_response()
 }
 
-/// Default-deny Admin route scope gate (ADR-030): GLOBAL exempt; else allowlist.
+/// Default-deny Admin route scope gate (ADR-030 / v7): GLOBAL exempt; else the
+/// session product's application allowlist.
 ///
 /// Auth middleware attaches [`forge_auth::AuthSession`] (not `CurrentUser`);
 /// this layer mirrors the `CurrentUser` extractor so the gate sees the same
 /// principal handlers do.
-async fn app_scope_layer(
+async fn product_scope_layer(
     State(resolver): State<forge_module_system::SharedShellResolver>,
     request: Request,
     next: Next,
@@ -200,45 +206,31 @@ async fn app_scope_layer(
     }
     let Some(session) = request.extensions().get::<forge_auth::AuthSession>().cloned() else {
         // No session extension: unauthenticated or a principal that never bound
-        // an Admin session (fail closed on app-scoped routes).
-        return app_selection_required();
+        // an Admin session (fail closed on scoped routes).
+        return product_selection_required();
     };
     let user = forge_auth::CurrentUser::from_auth_session(&session);
     let tenant = match &user.tenant {
         forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
         forge_auth::TenantBinding::Global => None,
     };
-    // A product scope is the union of its applications' shell prefixes; the
-    // legacy single-application binding remains the fallback for deployments
-    // without a product catalog.
-    let allowed = if let Some(product_id) = user.product_id.as_deref() {
-        match resolver.resolve_product_scope(tenant, product_id).await {
-            Ok(Some(prefixes)) => prefixes,
-            Ok(None) => return app_scope_denied(),
-            Err(error) => {
-                tracing::error!(error = %error, product_id, "product scope resolve failed");
-                Vec::new()
-            }
-        }
-    } else {
-        let Some(bound) = user.app_key.as_deref() else {
-            return app_selection_required();
-        };
-        match resolver.resolve(tenant, bound).await {
-            Ok(resolved) => resolved
-                .view
-                .map(|view| view.allowed_route_prefixes)
-                .unwrap_or_default(),
-            Err(error) => {
-                tracing::error!(error = %error, app_key = %bound, "shell resolve failed");
-                Vec::new()
-            }
+    // The product is the only session scope: the union of its applications'
+    // shell prefixes.
+    let Some(product_id) = user.product_id.as_deref() else {
+        return product_selection_required();
+    };
+    let allowed = match resolver.resolve_product_scope(tenant, product_id).await {
+        Ok(Some(prefixes)) => prefixes,
+        Ok(None) => return product_scope_denied(),
+        Err(error) => {
+            tracing::error!(error = %error, product_id, "product scope resolve failed");
+            Vec::new()
         }
     };
-    match forge_auth::evaluate_app_scope(&user, &path, &allowed) {
-        forge_auth::AppScopeDecision::Allow => next.run(request).await,
-        forge_auth::AppScopeDecision::SelectionRequired => app_selection_required(),
-        forge_auth::AppScopeDecision::Denied => app_scope_denied(),
+    match forge_auth::evaluate_product_scope(&user, &path, &allowed) {
+        forge_auth::ProductScopeDecision::Allow => next.run(request).await,
+        forge_auth::ProductScopeDecision::SelectionRequired => product_selection_required(),
+        forge_auth::ProductScopeDecision::Denied => product_scope_denied(),
     }
 }
 
@@ -420,7 +412,7 @@ pub fn mount_product_routes(
         public_catalog,
         protected: protected.layer(middleware::from_fn_with_state(
             shell_resolver,
-            app_scope_layer,
+            product_scope_layer,
         )),
         protected_catalog,
         member,
@@ -458,7 +450,7 @@ mod scope_layer_tests {
         }
     }
 
-    fn auth_session(app_key: Option<&str>, is_super_admin: bool) -> AuthSession {
+    fn auth_session(product_id: Option<&str>, is_super_admin: bool) -> AuthSession {
         AuthSession {
             session: SessionRecord {
                 session_id: "s1".into(),
@@ -469,8 +461,7 @@ mod scope_layer_tests {
                 created_at_unix: 0,
                 expires_at_unix: None,
                 tenant: TenantBinding::tenant("default"),
-                app_key: app_key.map(str::to_string),
-            product_id: None,
+                product_id: product_id.map(str::to_string),
             },
             user: account(is_super_admin),
             identity: Identity::default(),
@@ -492,17 +483,6 @@ mod scope_layer_tests {
         resolver(AppShellIndex::default())
     }
 
-    fn index_with_mall_users() -> SharedShellResolver {
-        resolver(AppShellIndex::from_views([AppShellView {
-            app_key: "forge.app.mall".into(),
-            packs: vec![],
-            projected_menu_ids: vec![],
-            own_route_prefixes: vec![],
-            hosted_route_prefixes: vec![],
-            allowed_route_prefixes: vec!["/admin/users".into()],
-        }]))
-    }
-
     async fn call(
         index: SharedShellResolver,
         path: &str,
@@ -521,7 +501,7 @@ mod scope_layer_tests {
 
         let app = axum::Router::new()
             .route(path, axum::routing::get(|| async { "ok" }))
-            .layer(middleware::from_fn_with_state(index, app_scope_layer))
+            .layer(middleware::from_fn_with_state(index, product_scope_layer))
             .layer(middleware::from_fn_with_state(session, attach_session));
         app.oneshot(
             Request::builder()
@@ -546,12 +526,12 @@ mod scope_layer_tests {
     async fn missing_auth_session_is_rejected() {
         let response = call(empty_resolver(), "/admin/users", None).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "app_selection_required");
+        assert_eq!(body_code(response).await, "product_selection_required");
     }
 
-    /// Interim API Key / unbound session: AuthSession present, app_key None.
+    /// Interim API Key / unbound session: AuthSession present, no product.
     #[tokio::test]
-    async fn unbound_session_requires_app_selection() {
+    async fn unbound_session_requires_product_selection() {
         let response = call(
             empty_resolver(),
             "/admin/users",
@@ -559,30 +539,44 @@ mod scope_layer_tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "app_selection_required");
+        assert_eq!(body_code(response).await, "product_selection_required");
     }
 
     #[tokio::test]
-    async fn bound_app_allows_listed_prefix() {
+    async fn bound_product_allows_listed_prefix() {
         let response = call(
-            index_with_mall_users(),
-            "/admin/users",
-            Some(auth_session(Some("forge.app.mall"), false)),
+            resolver_with_product(),
+            "/admin/mall",
+            Some(auth_session(Some("commerce.suite"), false)),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[tokio::test]
-    async fn bound_app_denies_unlisted_prefix() {
+    async fn bound_product_denies_unlisted_prefix() {
         let response = call(
-            index_with_mall_users(),
+            resolver_with_product(),
             "/admin/roles",
-            Some(auth_session(Some("forge.app.mall"), false)),
+            Some(auth_session(Some("commerce.suite"), false)),
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "app_scope_denied");
+        assert_eq!(body_code(response).await, "product_scope_denied");
+    }
+
+    /// A product id outside the catalog fails closed instead of falling back to
+    /// an application binding.
+    #[tokio::test]
+    async fn unknown_product_is_denied() {
+        let response = call(
+            resolver_with_product(),
+            "/admin/mall",
+            Some(auth_session(Some("retired.suite"), false)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_code(response).await, "product_scope_denied");
     }
 
     #[tokio::test]
@@ -594,7 +588,7 @@ mod scope_layer_tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "app_selection_required");
+        assert_eq!(body_code(response).await, "product_selection_required");
     }
 
     fn view(app_key: &str, prefix: &str) -> AppShellView {
@@ -680,6 +674,6 @@ mod scope_layer_tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "app_scope_denied");
+        assert_eq!(body_code(response).await, "product_scope_denied");
     }
 }

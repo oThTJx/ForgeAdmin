@@ -224,7 +224,6 @@ impl AuthGateway for CompositeAuth {
                     created_at_unix: unix_now(),
                     expires_at_unix: meta.expires_at,
                     tenant,
-                    app_key: None,
                 product_id: None,
                 };
                 return Ok((session, account, identity));

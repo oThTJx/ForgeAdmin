@@ -339,7 +339,6 @@ mod tests {
             },
 
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
         product_id: None,
         }
     }

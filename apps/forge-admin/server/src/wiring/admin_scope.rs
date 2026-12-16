@@ -7,7 +7,6 @@ use forge_web_axum::RouteCatalog;
 /// `/admin/app-catalog` is NOT global: host-scoped (exposes compiled/profile facts).
 pub const GLOBAL_ADMIN_PREFIXES: &[&str] = &[
     "/auth",
-    "/admin/apps",
     "/admin/products",
     "/admin/session",
     "/admin/menus",
@@ -63,7 +62,6 @@ mod tests {
         RouteCatalog::new()
             .route(Method::GET, "/admin/mall/products")
             .route(Method::GET, "/admin/users")
-            .route(Method::GET, "/admin/apps")
     }
 
     #[test]

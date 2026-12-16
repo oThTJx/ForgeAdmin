@@ -4,7 +4,7 @@ use super::{
     SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions,
     SharedTotpVerifier, SharedUsers, SharedWebAuthn,
 };
-use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
+use crate::app_catalog::SharedAppCatalog;
 use crate::enterprise_auth::{
     SharedApiKeys, SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds,
 };
@@ -42,10 +42,8 @@ pub struct SystemState {
     pub webauthn_creds: SharedWebAuthnCreds,
     pub api_keys: SharedApiKeys,
     pub tenant_scope: SharedTenantScope,
-    /// Boot-derived application catalog (ADR-030): login, grants, menus.
+    /// Boot-derived application catalog (ADR-030): products, menus, shells.
     pub app_catalog: SharedAppCatalog,
-    /// `ui.multi_app.enabled` read through the MT2 settings service.
-    pub app_policy: SharedAppAccessPolicy,
     /// Pack includes + Admin route allowlists per application.
     pub shell_index: std::sync::Arc<crate::AppShellIndex>,
     /// Tenant-aware effective shell (product include overrides).
@@ -94,7 +92,6 @@ from_ref_field!(webauthn_creds, SharedWebAuthnCreds);
 from_ref_field!(api_keys, SharedApiKeys);
 from_ref_field!(tenant_scope, SharedTenantScope);
 from_ref_field!(app_catalog, SharedAppCatalog);
-from_ref_field!(app_policy, SharedAppAccessPolicy);
 from_ref_field!(shell_index, std::sync::Arc<crate::AppShellIndex>);
 from_ref_field!(shell_resolver, crate::SharedShellResolver);
 from_ref_field!(products, crate::SharedProductRegistry);

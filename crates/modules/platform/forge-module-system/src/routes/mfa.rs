@@ -2,7 +2,6 @@
 
 use super::{return_session_token, PeerAddr, SecureSessionCookie, TrustForwarded};
 use super::{SharedCatalog, SharedHasher, SharedSessions, SharedUsers};
-use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::enterprise_auth::{
     SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
 };
@@ -173,10 +172,7 @@ pub(super) async fn mfa_challenge(
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
     State(catalog): State<SharedCatalog>,
-    State(app_catalog): State<SharedAppCatalog>,
-    State(app_policy): State<SharedAppAccessPolicy>,
     State(products): State<crate::SharedProductRegistry>,
-    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -219,18 +215,6 @@ pub(super) async fn mfa_challenge(
     let tenant = binding_from_pending(&ticket);
     products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
-    // Transitional: the app gate is removed in Tasks 20–21; the product binding
-    // below is the v7 authority for the rest of the session.
-    let app_key = super::apps::bind_app_after_mfa(
-        catalog.as_ref(),
-        app_catalog.as_ref(),
-        product_catalog.as_ref(),
-        app_policy.as_ref(),
-        tenant_scope.as_ref(),
-        &user,
-        &tenant,
-    )
-    .await?;
     let product_id = super::apps::resolve_login_product_binding(
         catalog.as_ref(),
         product_catalog.as_ref(),
@@ -259,7 +243,6 @@ pub(super) async fn mfa_challenge(
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
-        app_key,
         product_id,
     };
     sessions
@@ -542,10 +525,7 @@ pub(super) async fn webauthn_assert_finish(
     State(users): State<SharedUsers>,
     State(sessions): State<SharedSessions>,
     State(catalog): State<SharedCatalog>,
-    State(app_catalog): State<SharedAppCatalog>,
-    State(app_policy): State<SharedAppAccessPolicy>,
     State(products): State<crate::SharedProductRegistry>,
-    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
     PeerAddr(peer): PeerAddr,
@@ -604,18 +584,6 @@ pub(super) async fn webauthn_assert_finish(
     let tenant = binding_from_pending(&ticket);
     products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
-    // Transitional: the app gate is removed in Tasks 20–21; the product binding
-    // below is the v7 authority for the rest of the session.
-    let app_key = super::apps::bind_app_after_mfa(
-        catalog.as_ref(),
-        app_catalog.as_ref(),
-        product_catalog.as_ref(),
-        app_policy.as_ref(),
-        tenant_scope.as_ref(),
-        &user,
-        &tenant,
-    )
-    .await?;
     let product_id = super::apps::resolve_login_product_binding(
         catalog.as_ref(),
         product_catalog.as_ref(),
@@ -644,7 +612,6 @@ pub(super) async fn webauthn_assert_finish(
         created_at_unix: now,
         expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
-        app_key,
         product_id,
     };
     sessions
@@ -723,8 +690,7 @@ mod webauthn_assert_tests {
             },
 
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
-        product_id: None,
+            product_id: None,
         };
         let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),
@@ -765,23 +731,8 @@ mod webauthn_assert_tests {
             .expect("user");
         let users: SharedUsers = users_dir;
 
-        // ADR-030: the completed login binds a granted application. This user
-        // holds the platform grant; the catalog declares the platform root.
         let catalog_store: crate::routes::SharedCatalog =
             Arc::new(crate::catalog::MemoryCatalog::new());
-        crate::catalog::AppGrantStore::save_app_grant(
-            catalog_store.as_ref(),
-            crate::catalog::AppGrantRecord::new(
-                user_id,
-                crate::app_catalog::PLATFORM_APP_KEY,
-                crate::catalog::AppGrantScope::Deployment,
-                None,
-                0,
-            )
-            .expect("grant"),
-        )
-        .await
-        .expect("save grant");
         let app_catalog: crate::app_catalog::SharedAppCatalog = Arc::new(
             crate::app_catalog::AppCatalog::build(
                 &[
@@ -868,16 +819,12 @@ mod webauthn_assert_tests {
             State(users),
             State(sessions),
             State(catalog_store),
-            State(app_catalog.clone()),
-            State(Arc::new(crate::app_catalog::SingleAppPolicy)
-                as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
                 crate::product_catalog::ProductRegistry::from_catalog(
                     crate::product_catalog::ProductCatalog::build(vec![], app_catalog.as_ref())
                         .expect("products"),
                 ),
             )),
-            State(Arc::new(crate::tenant::TenantScope::Single)),
             State(SecureSessionCookie(false)),
             State(TrustForwarded(false)),
             PeerAddr(None),

@@ -127,6 +127,8 @@ mod role_route_tests {
     /// Product of the console session: a role write happens inside one product,
     /// and the tenant domain takes the row's `product_id` from there.
     const SESSION_PRODUCT: &str = "commerce.suite";
+    /// Platform console product used by the navigation-tree tests.
+    const PLATFORM_PRODUCT: &str = "platform.console";
 
     fn account(id: &str, permissions: &[&str]) -> UserAccount {
         let mut attrs = AttrMap::new();
@@ -165,7 +167,6 @@ mod role_route_tests {
             },
 
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
             product_id: None,
         }
     }
@@ -1898,21 +1899,15 @@ mod role_route_tests {
             ))
             .await
             .unwrap();
-        let mut actor = actor("u1", &[], None);
-        actor.app_key = Some(forge_module_system_platform_key().to_string());
+        let apps = platform_app_catalog();
+        let products = platform_product_registry(apps.as_ref());
         let out = menus_tree(
-            actor,
+            platform_product_actor("u1", &[]),
             State(catalog),
             State(scope()),
-            State(platform_app_catalog()),
-            State(platform_app_policy()),
+            State(apps),
             State(empty_shell_resolver()),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products),
         )
         .await
         .unwrap();
@@ -1936,21 +1931,15 @@ mod role_route_tests {
             .await
             .unwrap();
 
-        let mut outsider_actor = actor("u1", &[], None);
-        outsider_actor.app_key = Some(forge_module_system_platform_key().to_string());
+        let apps = platform_app_catalog();
+        let products = platform_product_registry(apps.as_ref());
         let outsider = menus_tree(
-            outsider_actor,
+            platform_product_actor("u1", &[]),
             State(catalog.clone()),
             State(scope()),
-            State(platform_app_catalog()),
-            State(platform_app_policy()),
+            State(apps.clone()),
             State(empty_shell_resolver()),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products.clone()),
         )
         .await
         .unwrap();
@@ -1965,21 +1954,13 @@ mod role_route_tests {
             ))
             .await
             .unwrap();
-        let mut holder_actor = actor("u1", &[], None);
-        holder_actor.app_key = Some(forge_module_system_platform_key().to_string());
         let holder = menus_tree(
-            holder_actor,
+            platform_product_actor("u1", &[]),
             State(catalog),
             State(scope()),
-            State(platform_app_catalog()),
-            State(platform_app_policy()),
+            State(apps),
             State(empty_shell_resolver()),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products),
         )
         .await
         .unwrap();
@@ -1988,29 +1969,26 @@ mod role_route_tests {
         assert_eq!(rows[0]["id"], "dashboard");
     }
 
-    /// An unbound session cannot read a navigation tree (ADR-030).
+    /// An unbound session cannot read a navigation tree (v7: the session scope
+    /// is the product, not an application).
     #[tokio::test]
-    async fn menus_tree_requires_a_bound_application() {
+    async fn menus_tree_requires_a_bound_product() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         catalog.save_menu(platform_menu("dashboard")).await.unwrap();
+        let apps = platform_app_catalog();
+        let products = platform_product_registry(apps.as_ref());
         let err = menus_tree(
             actor("u1", &[], None),
             State(catalog),
             State(scope()),
-            State(platform_app_catalog()),
-            State(platform_app_policy()),
+            State(apps),
             State(empty_shell_resolver()),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products),
         )
         .await
         .unwrap_err();
         assert!(
-            format!("{err:?}").contains("app_selection_required"),
+            matches!(err, WebError::Forbidden(ref code) if code == crate::routes::PRODUCT_SELECTION_REQUIRED),
             "{err:?}"
         );
     }
@@ -2087,23 +2065,17 @@ mod role_route_tests {
             crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("catalog"),
         );
 
-        let mut admin_actor = actor("admin", &["*"], None);
+        let products = platform_product_registry(app_catalog.as_ref());
+        let mut admin_actor = platform_product_actor("admin", &["*"]);
         admin_actor.user.is_super_admin = true;
-        admin_actor.app_key = Some(forge_module_system_platform_key().to_string());
 
         let out = menus_tree(
             admin_actor,
             State(catalog),
             State(scope()),
             State(app_catalog),
-            State(platform_app_policy()),
             State(empty_shell_resolver()),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products),
         )
         .await
         .unwrap();
@@ -2249,21 +2221,27 @@ mod role_route_tests {
             std::time::Duration::from_secs(60),
         ));
 
+        let products = Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(
+                vec![Product {
+                    id: "commerce.suite".into(),
+                    title: "Commerce".into(),
+                    apps: vec!["forge.app.mall".into()],
+                    ..Default::default()
+                }],
+                app_catalog.as_ref(),
+            )
+            .expect("products"),
+        ));
         let mut mall_actor = actor("u1", &["*"], None);
-        mall_actor.app_key = Some("forge.app.mall".into());
+        mall_actor.product_id = Some("commerce.suite".into());
         let out = menus_tree(
             mall_actor,
             State(catalog),
             State(scope()),
             State(app_catalog),
-            State(platform_app_policy()),
             State(shell_resolver),
-            State(std::sync::Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::default(),
-                ),
-            )),
-            Query(BTreeMap::<String, String>::new()),
+            State(products),
         )
         .await
         .unwrap();
@@ -2283,8 +2261,30 @@ mod role_route_tests {
         );
     }
 
-    fn forge_module_system_platform_key() -> &'static str {
-        crate::app_catalog::PLATFORM_APP_KEY
+    /// Platform console product: the whole navigation scope is the platform
+    /// application (v7 — no application binding on the session).
+    fn platform_product_registry(
+        apps: &crate::app_catalog::AppCatalog,
+    ) -> SharedProductRegistry {
+        Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(
+                vec![Product {
+                    id: PLATFORM_PRODUCT.into(),
+                    title: "Platform".into(),
+                    apps: vec![crate::app_catalog::PLATFORM_APP_KEY.into()],
+                    home_path: "/dashboard".into(),
+                    ..Default::default()
+                }],
+                apps,
+            )
+            .expect("products"),
+        ))
+    }
+
+    fn platform_product_actor(id: &str, permissions: &[&str]) -> CurrentUser {
+        let mut user = actor(id, permissions, None);
+        user.product_id = Some(PLATFORM_PRODUCT.into());
+        user
     }
 
     fn platform_menu(id: &str) -> MenuRecord {
@@ -2311,10 +2311,6 @@ mod role_route_tests {
         )
         .expect("app catalog");
         Arc::new(apps)
-    }
-
-    fn platform_app_policy() -> crate::app_catalog::SharedAppAccessPolicy {
-        Arc::new(crate::app_catalog::SingleAppPolicy)
     }
 
     fn empty_shell_resolver() -> crate::SharedShellResolver {
@@ -2682,7 +2678,6 @@ mod role_route_tests {
             },
 
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
             product_id: Some(SESSION_PRODUCT.into()),
         }
     }

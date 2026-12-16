@@ -1181,7 +1181,6 @@ mod tests {
             },
 
             tenant: forge_auth::TenantBinding::Global,
-            app_key: None,
         product_id: None,
         }
     }
@@ -1559,7 +1558,6 @@ mod product_tests {
             },
             identity: forge_kernel::core::Identity::default(),
             tenant: forge_auth::TenantBinding::Global,
-            app_key: None,
             product_id: None,
         }
     }
@@ -1782,7 +1780,6 @@ mod product_tests {
                 },
                 identity: forge_kernel::core::Identity::default(),
                 tenant: forge_auth::TenantBinding::Global,
-                app_key: None,
             product_id: None,
             }
         }

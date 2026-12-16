@@ -37,7 +37,6 @@ async fn tenant_session_uses_membership_snapshot() {
             created_at_unix: 0,
             expires_at_unix: None,
             tenant: TenantBinding::tenant("t1"),
-            app_key: None,
             product_id: None,
         })
         .await

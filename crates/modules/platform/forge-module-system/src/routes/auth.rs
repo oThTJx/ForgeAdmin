@@ -5,7 +5,6 @@ use super::{
     mfa, public_user, return_session_token, SecureSessionCookie, SharedCaptchas, SharedCatalog,
     SharedHasher, SharedSessions, SharedUsers, TrustForwarded,
 };
-use crate::app_catalog::{SharedAppAccessPolicy, SharedAppCatalog};
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::{LoginLogRecord, TenantStatus, UserTenantMembership};
 use crate::enterprise_auth::SharedTotpStore;
@@ -211,8 +210,6 @@ pub(super) async fn login(
     State(captchas): State<SharedCaptchas>,
     State(mfa): State<SharedLoginMfa>,
     State(tenant_scope): State<crate::tenant::SharedTenantScope>,
-    State(app_catalog): State<SharedAppCatalog>,
-    State(app_policy): State<SharedAppAccessPolicy>,
     State(products): State<crate::SharedProductRegistry>,
     State(cookie): State<SecureSessionCookie>,
     State(trust): State<TrustForwarded>,
@@ -352,49 +349,14 @@ pub(super) async fn login(
                 );
             }
 
-            // Resolve the session's application (ADR-030 §6.2): zero grants fail
-            // login, a single grant binds directly, several go to the picker.
-            // Transitional: the app gate and the app/product agreement are owned
-            // by Tasks 20–21 — until they land, a role-only user is still stopped
-            // here with `no_app_granted`, and `app_key` may sit outside the bound
-            // product's apps. The product binding below is the v7 authority.
+            // Product scope (design 2026-12-16): one product binds directly,
+            // several send the client to the product picker. There is no
+            // application binding any more — the product is the session scope.
             products
                 .ensure_fresh(std::time::Duration::from_secs(5))
                 .await
                 .map_err(WebError::Internal)?;
             let product_catalog = products.snapshot();
-            let app_binding = match apps::resolve_login_app_binding(
-                catalog.as_ref(),
-                app_catalog.as_ref(),
-                product_catalog.as_ref(),
-                app_policy.as_ref(),
-                tenant_scope.as_ref(),
-                &account,
-                &binding,
-            )
-            .await
-            {
-                Ok(binding) => binding,
-                Err(error) => {
-                    let _ = sessions.delete(&session.session_id).await;
-                    record_domain_failure(DOMAIN_LOGIN);
-                    let _ = catalog
-                        .append_login_log(LoginLogRecord {
-                            id: Uuid::new_v4().to_string(),
-                            username: input.username,
-                            user_id: Some(session.user_id),
-                            success: false,
-                            message: error.to_string(),
-                            at_unix: unix_now(),
-                            entry: input.entry,
-                        })
-                        .await;
-                    return Err(error);
-                }
-            };
-
-            // Product scope (design 2026-12-16): one product binds directly,
-            // several send the client to the product picker.
             let product_binding = match apps::resolve_login_product_binding(
                 catalog.as_ref(),
                 product_catalog.as_ref(),
@@ -425,7 +387,6 @@ pub(super) async fn login(
             // Stamp the binding on the just-created session (login defaults to single).
             let mut bound = session.clone();
             bound.tenant = binding.clone();
-            bound.app_key = app_binding.app_key.clone();
             bound.product_id = product_binding.product_id.clone();
             // Tenant authority = the bound membership. Super admin (root) and
             // legacy single-mode users without a membership keep account codes.
@@ -465,9 +426,6 @@ pub(super) async fn login(
             let mut body = json!({
                 "expires_at": bound.expires_at_unix,
                 "tenant_binding": session_binding_json(&binding),
-                "app_key": bound.app_key.clone(),
-                "applications": app_binding.applications,
-                "app_selection_required": app_binding.selection_required,
                 "product_id": bound.product_id,
                 "products": product_binding.products,
                 "product_selection_required": product_binding.selection_required,
@@ -569,7 +527,6 @@ pub(super) async fn me(
         obj.insert("is_super_admin".into(), json!(actor_is_super_admin(&user)));
         obj.insert("tenant_binding".into(), session_binding_json(&user.tenant));
         obj.insert("tenant_name".into(), json!(tenant_name));
-        obj.insert("app_key".into(), json!(user.app_key));
         obj.insert(
             "domain".into(),
             json!(match user.tenant {
@@ -642,8 +599,9 @@ pub(super) struct BindSessionTenantIn {
 
 /// Rebind the current session to a tenant or Global (ADR-031).
 ///
-/// Rotates the session id, validates Origin/Referer, clears `app_key`, and
-/// reloads membership permissions when a membership store is available (Task 5).
+/// Rotates the session id, validates Origin/Referer, clears the product scope,
+/// and reloads membership permissions when a membership store is available
+/// (Task 5).
 pub(super) async fn bind_session_tenant(
     user: CurrentUser,
     headers: HeaderMap,
@@ -703,7 +661,6 @@ pub(super) async fn bind_session_tenant(
     let expires_at_unix = current.expires_at_unix;
     // The product scope is tenant-specific: clear it so the client re-picks a
     // product in the new tenant (single product binds on the next entry).
-    let next_app_key: Option<String> = None;
     // Re-resolve tenant authority from the target membership, never from the
     // account-level union of every tenant.
     let membership_permissions = membership
@@ -719,8 +676,7 @@ pub(super) async fn bind_session_tenant(
         created_at_unix: now,
         expires_at_unix,
         tenant: next_binding.clone(),
-        app_key: next_app_key.clone(),
-    product_id: None,
+        product_id: None,
     };
     sessions.create(rotated).await.map_err(WebError::from)?;
     sessions
@@ -743,9 +699,7 @@ pub(super) async fn bind_session_tenant(
         "ok": true,
         "tenant_binding": session_binding_json(&next_binding),
         "tenant_name": tenant_name,
-        "app_key": next_app_key,
-        "app_selection_required": matches!(next_binding, TenantBinding::Tenant { .. })
-            && next_app_key.is_none(),
+        "product_selection_required": matches!(next_binding, TenantBinding::Tenant { .. }),
         "expires_at": expires_at_unix,
     });
     json_response_with_cookie(
@@ -982,9 +936,6 @@ mod login_mfa_gate_tests {
             State(captchas),
             State(mfa),
             State(tenant_scope),
-            State(app_catalog.clone()),
-            State(Arc::new(crate::app_catalog::SingleAppPolicy)
-                as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
                 crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
@@ -1090,8 +1041,7 @@ mod bind_session_tenant_tests {
                 perm_version: 1,
             },
             tenant: TenantBinding::single_default(),
-            app_key: Some("forge.app.mall".into()),
-        product_id: None,
+            product_id: Some("commerce.suite".into()),
         }
     }
 
@@ -1101,7 +1051,7 @@ mod bind_session_tenant_tests {
         user
     }
 
-    async fn seed_session(store: &dyn SessionStore, session_id: &str, app_key: Option<&str>) {
+    async fn seed_session(store: &dyn SessionStore, session_id: &str, product: Option<&str>) {
         store
             .create(SessionRecord {
                 session_id: session_id.into(),
@@ -1112,8 +1062,7 @@ mod bind_session_tenant_tests {
                 created_at_unix: unix_now(),
                 expires_at_unix: Some(unix_now() + 3600),
                 tenant: TenantBinding::single_default(),
-                app_key: app_key.map(str::to_string),
-            product_id: None,
+                product_id: product.map(str::to_string),
             })
             .await
             .unwrap();
@@ -1206,7 +1155,7 @@ mod bind_session_tenant_tests {
     async fn bind_global_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
-        seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
+        seed_session(sessions.as_ref(), "s-old", Some("commerce.suite")).await;
         let err = bind_session_tenant(
             global_platform_user("s-old"),
             headers_same_origin(),
@@ -1232,7 +1181,7 @@ mod bind_session_tenant_tests {
     async fn platform_domain_tenant_switch_is_rejected() {
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         let catalog = catalog_with_tenants().await;
-        seed_session(sessions.as_ref(), "s-old", Some("forge.app.mall")).await;
+        seed_session(sessions.as_ref(), "s-old", Some("commerce.suite")).await;
         let err = bind_session_tenant(
             global_platform_user("s-old"),
             headers_same_origin(),
@@ -1292,6 +1241,59 @@ mod bind_session_tenant_tests {
         .expect_err("foreign");
         assert!(format!("{err:?}").contains("tenant_forbidden"), "{err:?}");
     }
+
+    /// A tenant switch is tenant-specific: the product scope is cleared so the
+    /// client re-picks a product, and the response carries no application data.
+    #[tokio::test]
+    async fn switch_tenant_clears_the_product_scope() {
+        use crate::catalog::{MembershipStatus, UserTenantMembership};
+        let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+        let catalog = catalog_with_tenants().await;
+        catalog
+            .save_membership(UserTenantMembership {
+                scope: crate::catalog::RoleScope::Tenant,
+                user_id: "admin".into(),
+                tenant_id: Some("tenant-b".into()),
+                role_ids: vec![],
+                dept_id: None,
+                permissions: vec!["*".into()],
+                status: MembershipStatus::Active,
+                created_at_unix_ms: 0,
+            })
+            .await
+            .unwrap();
+        seed_session(sessions.as_ref(), "s1", Some("commerce.suite")).await;
+
+        let resp = bind_session_tenant(
+            platform_user("s1"),
+            headers_same_origin(),
+            State(sessions.clone()),
+            State(catalog),
+            State(Arc::new(TenantScope::Multi)),
+            State(SecureSessionCookie(false)),
+            Json(BindSessionTenantIn {
+                tenant_id: Some("tenant-b".into()),
+                global: false,
+            }),
+        )
+        .await
+        .expect("switch");
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["product_selection_required"], true);
+        assert!(body.get("app_key").is_none(), "no application field: {body}");
+        assert!(
+            body.get("app_selection_required").is_none(),
+            "old code retired: {body}"
+        );
+
+        assert!(sessions.get("s1").await.unwrap().is_none(), "rotated");
+        let list = sessions.list_sessions().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].tenant, TenantBinding::tenant("tenant-b"));
+        assert!(list[0].product_id.is_none(), "product cleared on switch");
+    }
 }
 
 #[cfg(test)]
@@ -1317,7 +1319,6 @@ mod login_binding_tests {
     };
     use forge_kernel::core::AttrMap;
     use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
-    use forge_web_axum::WebError;
     use std::sync::Arc;
 
     async fn body_json(resp: Response) -> serde_json::Value {
@@ -1623,9 +1624,6 @@ mod login_binding_tests {
             State(captchas),
             State(mfa),
             State(Arc::new(TenantScope::Multi)),
-            State(app_catalog.clone()),
-            State(Arc::new(crate::app_catalog::SingleAppPolicy)
-                as crate::app_catalog::SharedAppAccessPolicy),
             State(Arc::new(
                 crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
             )),
