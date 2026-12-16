@@ -379,7 +379,15 @@ pub(crate) async fn delete_role(
     }
     // Strip the role from memberships and re-materialize their authorization
     // before deleting the row, so no session keeps permissions of a deleted role.
-    resync_role_holders_after_removal(&*catalog, &*users, &*inv, &tenant_id, &id).await?;
+    crate::authz_sync::resync_role_holders_after_removal(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        &tenant_id,
+        &id,
+    )
+    .await
+    .map_err(WebError::Internal)?;
     catalog
         .delete_role(tenant_id.clone(), id.clone())
         .await
@@ -395,37 +403,6 @@ pub(crate) async fn delete_role(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
-}
-
-/// Drop `role_id` from every membership of `tenant_id` and re-materialize.
-async fn resync_role_holders_after_removal(
-    catalog: &dyn crate::catalog::CatalogStore,
-    users: &dyn forge_auth::UserDirectory,
-    inv: &dyn forge_kernel::core::SessionInvalidation,
-    tenant_id: &str,
-    role_id: &str,
-) -> Result<(), WebError> {
-    for mut membership in catalog
-        .list_memberships_for_tenant(tenant_id.to_string())
-        .await
-        .map_err(WebError::Internal)?
-    {
-        if !membership.role_ids.iter().any(|id| id == role_id) {
-            continue;
-        }
-        membership.role_ids.retain(|id| id != role_id);
-        catalog
-            .save_membership(membership.clone())
-            .await
-            .map_err(WebError::Internal)?;
-        crate::authz_sync::refresh_membership(catalog, &membership)
-            .await
-            .map_err(WebError::Internal)?;
-        crate::authz_sync::refresh_account_authz(catalog, users, inv, &membership.user_id)
-            .await
-            .map_err(WebError::Internal)?;
-    }
-    Ok(())
 }
 
 //    role templates (platform blueprints)

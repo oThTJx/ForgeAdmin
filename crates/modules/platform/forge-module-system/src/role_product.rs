@@ -10,9 +10,15 @@
 //! suffix, ids never do).
 
 use crate::app_catalog::{filter_menu_ids_by_apps, resolve_menu_owner_id, AppCatalog};
-use crate::catalog::{MenuRecord, RoleRecord, RoleScope};
+use crate::authz_sync::{
+    resync_platform_role_holders, resync_platform_role_holders_after_removal, resync_role_holders,
+    resync_role_holders_after_removal,
+};
+use crate::catalog::{CatalogStore, MenuRecord, RoleRecord, RoleScope};
 use crate::product_catalog::{HostedFeatures, Product, ProductMenuMode};
 use crate::role_model::{DataScope, RoleStatus};
+use forge_auth::UserDirectory;
+use forge_kernel::core::SessionInvalidation;
 use std::collections::{BTreeSet, HashMap};
 
 /// Name suffix of a product's generated administrator role.
@@ -160,4 +166,184 @@ pub fn build_system_role(
         created_at: now,
         updated_at: now,
     }
+}
+
+/// Re-derive every system role of `product` and clamp its business roles to the
+/// new menu ceiling.
+///
+/// One product save rewrites:
+/// - the deployment role `sys:{product}`, held by platform memberships;
+/// - one `{tenant}:sys:{product}` role per tenant the product is assigned to;
+/// - the grants of the product's **business** roles (`product_id` set, `system`
+///   false, both domains): nodes outside the new ceiling are removed, the rest
+///   keeps its configured order.
+///
+/// The ordering is load-bearing: the ceiling is computed first, the role is
+/// built from it, an existing role keeps its `created_at`, the row is stored,
+/// and only then are its holders re-materialized. A derived role therefore
+/// never carries a menu outside the ceiling, and no session keeps a grant the
+/// product dropped.
+///
+/// Returns the number of system roles written. A re-sync that derives identical
+/// content is not a write (no `updated_at` bump, no holder resync), so saving an
+/// untouched product is a no-op.
+pub async fn sync_product_system_roles(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    apps: &AppCatalog,
+    hosted: &HostedFeatures,
+    product: &Product,
+) -> Result<usize, String> {
+    let menus = catalog.list_menus().await?;
+    let ceiling = product_menus(product, apps, hosted, &menus);
+    let now = forge_auth::unix_now();
+    let mut written = 0;
+
+    let platform_roles = catalog.list_platform_roles().await?;
+    let deployment_id = deployment_system_role_id(&product.id);
+    let mut role = build_system_role(
+        RoleScope::Deployment,
+        None,
+        product,
+        ceiling.clone(),
+        now,
+    );
+    role.name = system_role_display_name(
+        product,
+        platform_roles
+            .iter()
+            .filter(|existing| existing.id != deployment_id)
+            .map(|existing| existing.name.as_str()),
+    );
+    let previous = platform_roles
+        .iter()
+        .find(|existing| existing.id == deployment_id);
+    if store_derived_role(catalog, role, previous).await? {
+        written += 1;
+        resync_platform_role_holders(catalog, users, inv, &deployment_id).await?;
+    }
+
+    let assigned: BTreeSet<String> = catalog
+        .list_all_tenant_products()
+        .await?
+        .into_iter()
+        .filter(|(_, product_id)| product_id == &product.id)
+        .map(|(tenant_id, _)| tenant_id)
+        .collect();
+    for tenant_id in assigned {
+        let tenant_roles = catalog.list_roles(tenant_id.clone()).await?;
+        let role_id = tenant_system_role_id(&tenant_id, &product.id);
+        let mut role = build_system_role(
+            RoleScope::Tenant,
+            Some(&tenant_id),
+            product,
+            ceiling.clone(),
+            now,
+        );
+        role.name = system_role_display_name(
+            product,
+            tenant_roles
+                .iter()
+                .filter(|existing| existing.id != role_id)
+                .map(|existing| existing.name.as_str()),
+        );
+        let previous = tenant_roles.iter().find(|existing| existing.id == role_id);
+        if store_derived_role(catalog, role, previous).await? {
+            written += 1;
+            resync_role_holders(catalog, users, inv, &tenant_id, &role_id).await?;
+        }
+    }
+
+    // Business roles keep their operator configuration; only grants the product
+    // no longer contains are withdrawn.
+    let ceiling: BTreeSet<&str> = ceiling.iter().map(String::as_str).collect();
+    for mut role in catalog.list_all_roles().await? {
+        if role.system || role.product_id.as_deref() != Some(product.id.as_str()) {
+            continue;
+        }
+        let kept: Vec<String> = role
+            .menu_ids
+            .iter()
+            .filter(|menu_id| ceiling.contains(menu_id.as_str()))
+            .cloned()
+            .collect();
+        if kept == role.menu_ids {
+            continue;
+        }
+        role.menu_ids = kept;
+        role.updated_at = now;
+        let role_id = role.id.clone();
+        let tenant_id = role.tenant_id.clone();
+        catalog.save_role(role).await?;
+        match tenant_id {
+            Some(tenant_id) => {
+                resync_role_holders(catalog, users, inv, &tenant_id, &role_id).await?;
+            }
+            None => {
+                resync_platform_role_holders(catalog, users, inv, &role_id).await?;
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// Delete every system role derived from `product` in both identity domains,
+/// stripping it from its holders first.
+///
+/// The product row is already gone when this runs, so nothing re-derives the
+/// roles: a leftover row would keep granting menus of a product that no longer
+/// exists. Business roles are operator configuration and stay for the tenant
+/// unassignment cascade.
+///
+/// Returns the number of deleted roles.
+pub async fn delete_product_system_roles(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    product_id: &str,
+) -> Result<usize, String> {
+    let mut deleted = 0;
+    for role in catalog.list_all_roles().await? {
+        if !role.system || role.product_id.as_deref() != Some(product_id) {
+            continue;
+        }
+        match role.tenant_id.clone() {
+            Some(tenant_id) => {
+                resync_role_holders_after_removal(catalog, users, inv, &tenant_id, &role.id)
+                    .await?;
+                catalog.delete_role(tenant_id, role.id).await?;
+            }
+            None => {
+                resync_platform_role_holders_after_removal(catalog, users, inv, &role.id).await?;
+                catalog.delete_platform_role(role.id).await?;
+            }
+        }
+        deleted += 1;
+    }
+    Ok(deleted)
+}
+
+/// Store a derived system role over `previous` (if any) and report whether the
+/// row was written.
+async fn store_derived_role(
+    catalog: &dyn CatalogStore,
+    mut role: RoleRecord,
+    previous: Option<&RoleRecord>,
+) -> Result<bool, String> {
+    if let Some(previous) = previous {
+        role.created_at = previous.created_at;
+        if unchanged(previous, &role) {
+            return Ok(false);
+        }
+    }
+    catalog.save_role(role).await?;
+    Ok(true)
+}
+
+/// Same row apart from the `updated_at` stamp the caller just derived?
+fn unchanged(previous: &RoleRecord, next: &RoleRecord) -> bool {
+    let mut next = next.clone();
+    next.updated_at = previous.updated_at;
+    next == *previous
 }

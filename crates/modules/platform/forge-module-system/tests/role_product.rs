@@ -27,20 +27,26 @@ async fn system_role_round_trips_product_and_flag() {
     assert!(row.system);
 }
 
-/// Product-derived system roles: menu ceiling, deterministic ids and the
-/// generated administrator role record.
-mod system_role_constructor {
+/// Product-derived system roles: menu ceiling, deterministic ids, the generated
+/// administrator role record, and the save/delete derivation over the catalog.
+mod product_system_roles {
     use forge_admin_runtime::ApplicationSurface;
+    use forge_auth::MemoryUserDirectory;
+    use forge_kernel::core::NoopSessionInvalidation;
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use forge_module_system::app_catalog::AppCatalog;
     use forge_module_system::product_catalog::{
         HostedFeatures, Product, ProductMenuMode, ProductMenuScope,
     };
     use forge_module_system::role_product::{
-        build_system_role, deployment_system_role_id, product_menus, system_role_display_name,
-        tenant_system_role_id,
+        build_system_role, delete_product_system_roles, deployment_system_role_id, product_menus,
+        sync_product_system_roles, system_role_display_name, tenant_system_role_id,
     };
-    use forge_module_system::{DataScope, MenuRecord, RoleScope, RoleStatus};
+    use forge_module_system::{
+        DataScope, MembershipStore, MenuRecord, MenuStore, ProductStore, RoleRecord, RoleScope,
+        RoleStatus, RoleStore, TenantRecord, TenantStatus, TenantStore, UserTenantMembership,
+    };
+    use forge_module_system::MemoryCatalog;
 
     fn surface(title: &str, home: &str, sort: i32) -> ApplicationSurface {
         ApplicationSurface {
@@ -399,5 +405,389 @@ mod system_role_constructor {
             ..Default::default()
         };
         let _ = build_system_role(RoleScope::Tenant, Some("   "), &product, Vec::new(), 0);
+    }
+
+    fn commerce() -> Product {
+        Product {
+            id: "commerce.suite".into(),
+            title: "商城".into(),
+            apps: vec!["forge.app.mall".into()],
+            home_path: "/biz/mall".into(),
+            ..Default::default()
+        }
+    }
+
+    fn tenant(id: &str) -> TenantRecord {
+        TenantRecord {
+            id: id.into(),
+            name: id.into(),
+            status: TenantStatus::Active,
+            description: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    /// Product saved in `catalog`, tenant `t1` assigned to it, with menus of the
+    /// product's own application, a permission-bearing one and an outside menu.
+    async fn saved_product(product: &Product) -> MemoryCatalog {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_menu(menu("biz.mall", "dir", None, Some("forge.module.mall")))
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                permission: Some("mall.order.access".into()),
+                ..menu(
+                    "mall.orders",
+                    "menu",
+                    Some("biz.mall"),
+                    Some("forge.module.mall"),
+                )
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(menu("crm.customers", "menu", None, Some("forge.module.crm")))
+            .await
+            .unwrap();
+        catalog
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .await
+            .unwrap();
+        catalog.upsert_product(product.clone()).await.unwrap();
+        catalog
+    }
+
+    fn platform_membership(user_id: &str, role_ids: Vec<String>) -> UserTenantMembership {
+        UserTenantMembership {
+            user_id: user_id.into(),
+            scope: RoleScope::Deployment,
+            tenant_id: None,
+            role_ids,
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn saving_a_product_materializes_system_roles() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        // A hand-written platform role already owns the generated name.
+        catalog
+            .save_role(RoleRecord {
+                id: "ops".into(),
+                name: "商城管理员".into(),
+                scope: RoleScope::Deployment,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let written = sync_product_system_roles(
+            &catalog,
+            &users,
+            &inv,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            written, 2,
+            "one deployment role plus one role for the assigned tenant"
+        );
+
+        let deployment = catalog
+            .get_platform_role(deployment_system_role_id(&product.id))
+            .await
+            .unwrap()
+            .expect("deployment system role");
+        assert!(deployment.system);
+        assert!(!deployment.builtin, "a system role is not the wildcard");
+        assert_eq!(deployment.product_id.as_deref(), Some(product.id.as_str()));
+        assert_eq!(
+            deployment.menu_ids,
+            vec!["biz.mall".to_string(), "mall.orders".to_string()],
+            "the ceiling is exactly the product application, outside menus never enter"
+        );
+        assert_eq!(
+            deployment.name, "商城管理员 · commerce.suite",
+            "a name collision keeps the readable base and appends the product id"
+        );
+
+        let tenant_role = catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .expect("tenant system role");
+        assert!(tenant_role.system);
+        assert_eq!(tenant_role.tenant_id.as_deref(), Some("t1"));
+        assert_eq!(tenant_role.menu_ids, deployment.menu_ids);
+        assert_eq!(
+            tenant_role.name, "商城管理员",
+            "the tenant domain has no collision, so it keeps the bare name"
+        );
+    }
+
+    #[tokio::test]
+    async fn resync_keeps_created_at_and_follows_the_ceiling() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        let apps = app_catalog();
+        let hosted = HostedFeatures::default();
+        let deployment_id = deployment_system_role_id(&product.id);
+
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        let first = catalog
+            .get_platform_role(deployment_id.clone())
+            .await
+            .unwrap()
+            .unwrap();
+
+        // A new menu of the product application widens the ceiling.
+        catalog
+            .save_menu(menu(
+                "mall.refunds",
+                "menu",
+                Some("biz.mall"),
+                Some("forge.module.mall"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+                .await
+                .unwrap(),
+            2,
+            "the deployment role and the assigned tenant's role both follow the ceiling"
+        );
+        let second = catalog
+            .get_platform_role(deployment_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            second.created_at, first.created_at,
+            "a re-sync must not reset the age of the role"
+        );
+        assert!(second.updated_at >= first.updated_at);
+        assert_eq!(
+            second.menu_ids,
+            vec![
+                "biz.mall".to_string(),
+                "mall.orders".to_string(),
+                "mall.refunds".to_string()
+            ]
+        );
+
+        assert_eq!(
+            sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+                .await
+                .unwrap(),
+            0,
+            "a re-sync that derives identical content is not a write"
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_trims_business_roles_to_the_ceiling() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        for role in [
+            RoleRecord {
+                id: "t1-ops".into(),
+                name: "运营".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                product_id: Some(product.id.clone()),
+                menu_ids: vec![
+                    "biz.mall".into(),
+                    "crm.customers".into(),
+                    "mall.orders".into(),
+                ],
+                ..Default::default()
+            },
+            RoleRecord {
+                id: "platform-ops".into(),
+                name: "平台运营".into(),
+                scope: RoleScope::Deployment,
+                product_id: Some(product.id.clone()),
+                menu_ids: vec!["crm.customers".into()],
+                ..Default::default()
+            },
+            RoleRecord {
+                id: "legacy".into(),
+                name: "历史角色".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                menu_ids: vec!["crm.customers".into()],
+                ..Default::default()
+            },
+        ] {
+            catalog.save_role(role).await.unwrap();
+        }
+
+        sync_product_system_roles(
+            &catalog,
+            &MemoryUserDirectory::new(),
+            &NoopSessionInvalidation,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+
+        let tenant_role = catalog
+            .get_role("t1".into(), "t1-ops".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            tenant_role.menu_ids,
+            vec!["biz.mall".to_string(), "mall.orders".to_string()],
+            "grants outside the ceiling are withdrawn, the rest keeps its order"
+        );
+        assert!(!tenant_role.system);
+        assert_eq!(tenant_role.product_id.as_deref(), Some(product.id.as_str()));
+        assert!(catalog
+            .get_platform_role("platform-ops".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .menu_ids
+            .is_empty(), "a business role that loses every grant is emptied, not deleted");
+        assert_eq!(
+            catalog
+                .get_role("t1".into(), "legacy".into())
+                .await
+                .unwrap()
+                .unwrap()
+                .menu_ids,
+            vec!["crm.customers".to_string()],
+            "a role outside the product is untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn resync_reaches_the_role_holders() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        let apps = app_catalog();
+        let hosted = HostedFeatures::default();
+        let deployment_id = deployment_system_role_id(&product.id);
+
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+        catalog
+            .save_membership(platform_membership("p1", vec![deployment_id.clone()]))
+            .await
+            .unwrap();
+        catalog
+            .save_menu(menu(
+                "mall.orders.refund",
+                "button",
+                Some("mall.orders"),
+                Some("forge.module.mall"),
+            ))
+            .await
+            .unwrap();
+        sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
+            .await
+            .unwrap();
+
+        let membership = catalog
+            .get_platform_membership("p1".into())
+            .await
+            .unwrap()
+            .expect("membership");
+        assert_eq!(membership.role_ids, vec![deployment_id]);
+        assert_eq!(
+            membership.permissions,
+            vec!["mall.order.access".to_string()],
+            "a widened ceiling is materialized onto the holder"
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_a_product_drops_its_system_roles() {
+        let product = commerce();
+        let catalog = saved_product(&product).await;
+        let users = MemoryUserDirectory::new();
+        let inv = NoopSessionInvalidation;
+        let deployment_id = deployment_system_role_id(&product.id);
+
+        sync_product_system_roles(
+            &catalog,
+            &users,
+            &inv,
+            &app_catalog(),
+            &HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+        catalog
+            .save_membership(platform_membership("p1", vec![deployment_id.clone()]))
+            .await
+            .unwrap();
+        catalog
+            .save_role(RoleRecord {
+                id: "t1-ops".into(),
+                name: "运营".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("t1".into()),
+                product_id: Some(product.id.clone()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            delete_product_system_roles(&catalog, &users, &inv, &product.id)
+                .await
+                .unwrap(),
+            2
+        );
+        assert!(catalog
+            .get_platform_role(deployment_id)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(catalog
+            .get_role("t1".into(), tenant_system_role_id("t1", &product.id))
+            .await
+            .unwrap()
+            .is_none());
+        assert!(
+            catalog
+                .get_platform_membership("p1".into())
+                .await
+                .unwrap()
+                .expect("membership")
+                .role_ids
+                .is_empty(),
+            "no dangling assignment survives the deleted role"
+        );
+        assert!(
+            catalog
+                .get_role("t1".into(), "t1-ops".into())
+                .await
+                .unwrap()
+                .is_some(),
+            "business roles are not this path's business"
+        );
     }
 }

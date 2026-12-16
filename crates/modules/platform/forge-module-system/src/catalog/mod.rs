@@ -85,7 +85,7 @@ impl RoleScope {
 /// `builtin` (that tenant's wildcard). A **deployment** role has no tenant, is
 /// never `builtin` (platform root authority is the `is_super_admin` flag only),
 /// and is invisible to every tenant-scoped read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,

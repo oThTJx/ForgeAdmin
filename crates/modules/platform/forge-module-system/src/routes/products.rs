@@ -50,6 +50,32 @@ async fn validate_menu_scope(
     Ok(())
 }
 
+/// Re-derive the product's system roles (deployment + assigned tenants) and
+/// clamp its business roles to the new menu ceiling.
+///
+/// Runs on **every** save, not only when the application set changed: menu and
+/// hosted-feature edits move the ceiling too. The store owns both the write and
+/// the holder resync, so the response never reflects an unsynced product.
+async fn sync_system_roles(
+    catalog: &dyn crate::catalog::CatalogStore,
+    users: &dyn forge_auth::UserDirectory,
+    inv: &dyn forge_kernel::core::SessionInvalidation,
+    products: &crate::product_catalog::ProductRegistry,
+    product: &Product,
+) -> Result<(), WebError> {
+    crate::role_product::sync_product_system_roles(
+        catalog,
+        users,
+        inv,
+        products.apps(),
+        products.hosted(),
+        product,
+    )
+    .await
+    .map_err(WebError::Internal)?;
+    Ok(())
+}
+
 pub(crate) async fn list_products(
     user: CurrentUser,
     State(products): State<SharedProductRegistry>,
@@ -138,6 +164,8 @@ pub(crate) async fn create_product(
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
     Json(product): Json<Product>,
@@ -153,6 +181,14 @@ pub(crate) async fn create_product(
         .await
         .map_err(WebError::BadRequest)?;
     shell_resolver.clear();
+    sync_system_roles(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        &products,
+        &product,
+    )
+    .await?;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -211,6 +247,14 @@ pub(crate) async fn update_product(
     } else {
         shell_resolver.clear();
     }
+    sync_system_roles(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        &products,
+        &product,
+    )
+    .await?;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -227,7 +271,10 @@ pub(crate) async fn update_product(
 pub(crate) async fn delete_product(
     user: CurrentUser,
     Path(id): Path<String>,
+    State(catalog): State<SharedCatalog>,
     State(products): State<SharedProductRegistry>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
@@ -246,6 +293,16 @@ pub(crate) async fn delete_product(
         }
     })?;
     shell_resolver.clear();
+    // The product is gone, so nothing re-derives its roles: drop them (holders
+    // included) or they keep granting menus of a product that no longer exists.
+    crate::role_product::delete_product_system_roles(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        &id,
+    )
+    .await
+    .map_err(WebError::Internal)?;
     append_audit(
         &*audit,
         Some(&user.user.id),

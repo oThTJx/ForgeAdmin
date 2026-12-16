@@ -287,6 +287,55 @@ pub async fn resync_platform_role_holders(
     Ok(changed)
 }
 
+/// Strip a deleted deployment role from platform memberships and
+/// re-materialize their authorization.
+pub async fn resync_platform_role_holders_after_removal(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    role_id: &str,
+) -> Result<(), String> {
+    let memberships = catalog.list_platform_memberships().await?;
+    strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
+}
+
+/// Strip a deleted tenant role from the memberships of `tenant_id` and
+/// re-materialize their authorization.
+pub async fn resync_role_holders_after_removal(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), String> {
+    let memberships = catalog.list_memberships_for_tenant(tenant_id.to_string()).await?;
+    strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
+}
+
+/// Drop `role_id` from each of `memberships` and re-materialize its holder.
+///
+/// The strip is persisted **before** the refresh: a role that granted no
+/// permission would otherwise re-materialize to an identical membership and
+/// leave the deleted id dangling in `role_ids`.
+async fn strip_role_and_refresh(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    memberships: Vec<UserTenantMembership>,
+    role_id: &str,
+) -> Result<(), String> {
+    for mut membership in memberships {
+        if !membership.role_ids.iter().any(|id| id == role_id) {
+            continue;
+        }
+        membership.role_ids.retain(|id| id != role_id);
+        catalog.save_membership(membership.clone()).await?;
+        refresh_membership(catalog, &membership).await?;
+        refresh_account_authz(catalog, users, inv, &membership.user_id).await?;
+    }
+    Ok(())
+}
+
 /// Re-materialize every membership holding a role that carries `menu_id`
 /// (menu definitions are global, so every tenant is affected).
 pub async fn resync_menu_holders(
@@ -476,23 +525,4 @@ mod tests {
             .unwrap();
         assert_eq!(codes, vec!["*".to_string()]);
     }
-}
-
-
-/// Strip a deleted deployment role from platform memberships and re-materialize.
-pub async fn resync_platform_role_holders_after_removal(
-    catalog: &dyn CatalogStore,
-    users: &dyn UserDirectory,
-    inv: &dyn SessionInvalidation,
-    role_id: &str,
-) -> Result<(), String> {
-    for mut membership in catalog.list_platform_memberships().await? {
-        if !membership.role_ids.iter().any(|id| id == role_id) {
-            continue;
-        }
-        membership.role_ids.retain(|id| id != role_id);
-        refresh_membership(catalog, &membership).await?;
-        refresh_account_authz(catalog, users, inv, &membership.user_id).await?;
-    }
-    Ok(())
 }
