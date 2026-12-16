@@ -432,8 +432,8 @@ mod tests {
         let menus = position("forge.module.system.menus");
         let admin = position("forge.host.admin");
         assert!(menus < admin, "menus ({menus}) < admin ({admin})");
-        assert_eq!(ordered[menus].version(), 13);
-        assert_eq!(ordered[menus].checksum(), "v13-flat-app-menus");
+        assert_eq!(ordered[menus].version(), 14);
+        assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
         assert_eq!(ordered[admin].version(), 2);
     }
 

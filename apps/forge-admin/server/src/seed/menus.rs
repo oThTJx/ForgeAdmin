@@ -18,7 +18,8 @@ impl Seeder for MenusSeeder {
         // v11: RBAC v2 menu button nodes (page/button grants per menu).
         // v12: commerce bundle menus (distribution / mall / CMS / affiliate).
         // v13: flat app nav — drop forge.app.* roots.
-        13
+        // v14: runtime product catalog menu (`system.products`).
+        14
     }
 
     fn order(&self) -> i32 {
@@ -26,7 +27,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v13-flat-app-menus"
+        "v14-product-catalog-menu"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

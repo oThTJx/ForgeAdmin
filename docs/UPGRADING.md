@@ -14,6 +14,7 @@ run the matching migration and verification before the next one.
 
 ## Contents
 
+- [product catalog menu (MenusSeeder v14)](#product-catalog-menu-menusseeder-v14)
 - [Tenant products and shell projection](#tenant-products-and-shell-projection)
 - [versioned migrations (ADR-033)](#versioned-migrations-adr-033)
 - [platform admin console navigation](#platform-admin-console-navigation)
@@ -36,6 +37,19 @@ run the matching migration and verification before the next one.
 - [Frontend: Ant Design 6](#frontend-ant-design-6)
 - [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
 - [Verification](#verification)
+
+## 2026-12-16: product catalog menu (MenusSeeder v14)
+
+The runtime product catalog added a `system.products` seed ("产品目录" under
+身份与权限). MenusSeeder **v14** (`v14-product-catalog-menu`) re-runs the menu
+sync so existing databases pick it up; a v13 database would otherwise skip the
+new seed.
+
+- Default Admin `run_seeds=true` inserts the menu on boot.
+- If `FORGE_RUN_SEEDS=false`, run seeds once or create the menu manually
+  (`id = system.products`, parent `system`, path `/system/products`,
+  permission `system.product.access`). No DDL in this step; the product tables
+  come from system migrations v2–v6.
 
 ## 2026-12-15: Tenant products and shell projection
 
