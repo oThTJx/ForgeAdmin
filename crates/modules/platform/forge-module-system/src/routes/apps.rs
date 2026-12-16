@@ -1,21 +1,16 @@
-//! Application grants (ADR-030 §4) and session product binding.
+//! Session product binding: login candidates, the picker and the bound product.
 //!
-//! Grants resolve against the **session tenant binding** (ADR-031), never a
-//! request header: deployment rows ∪ tenant rows of the effective tenant, plus
-//! every catalog application for `is_super_admin`. Grants no longer bind the
-//! session; the session scope is the product (`POST /admin/session/product`).
+//! Entry resolution runs against the **session tenant binding** (ADR-031), never
+//! a request header: the platform root sees the whole catalog, a member sees the
+//! products of the roles its membership lists, capped by the tenant's product
+//! assignment. The session scope is the product
+//! (`POST /admin/session/product`).
 
-use super::{require_perm, SharedCatalog, SharedInvalidation, SharedSessions, SharedUsers};
-use crate::app_catalog::{AppCatalog, AppEntry, SharedAppCatalog};
-use crate::catalog::{effective_app_keys, AppGrantRecord, AppGrantScope};
-use crate::tenant::{
-    access_filter, actor_access, is_super_admin, SharedTenantScope,
-    TenantAccess,
-};
-use axum::extract::{Path, State};
+use super::{SharedCatalog, SharedSessions};
+use crate::tenant::is_super_admin;
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{
     new_session_id, set_session_cookie, unix_now, CurrentUser, SessionRecord, TenantBinding,
     UserAccount,
@@ -32,49 +27,6 @@ pub const PRODUCT_SCOPE_DENIED: &str = "product_scope_denied";
 /// Machine code: no product candidate — the account may not enter any product.
 pub const NO_PRODUCT_GRANTED: &str = "no_product_granted";
 
-/// Granted application keys of `user` for `tenant`, intersected with the
-/// tenant's product entitlement and restricted to the boot catalog.
-pub(super) async fn granted_app_keys(
-    catalog: &dyn crate::catalog::CatalogStore,
-    apps: &AppCatalog,
-    products: &crate::product_catalog::ProductCatalog,
-    scope: &crate::tenant::TenantScope,
-    user: &UserAccount,
-    tenant: Option<&str>,
-) -> Result<BTreeSet<String>, WebError> {
-    if is_super_admin(user) {
-        return Ok(apps.keys().map(str::to_string).collect());
-    }
-    let keys = effective_app_keys(catalog, &user.id, tenant)
-        .await
-        .map_err(WebError::Internal)?;
-    let product_ids = match tenant {
-        Some(tenant) => catalog
-            .list_tenant_products(tenant.to_string())
-            .await
-            .map_err(WebError::Internal)?,
-        None => Vec::new(),
-    };
-    let entitled = crate::entitlement::entitled_app_keys(products, scope, &product_ids, apps);
-    Ok(keys
-        .into_iter()
-        .filter(|key| apps.contains(key) && entitled.contains(key))
-        .collect())
-}
-
-fn summaries(entries: &[&AppEntry]) -> Vec<Value> {
-    entries.iter().map(|entry| entry.summary()).collect()
-}
-
-/// Effective tenant for grant resolution (`None` = Global / no tenant scope).
-pub(super) fn effective_grant_tenant(access: Option<&TenantAccess>) -> Option<String> {
-    access_filter(access).map(str::to_string)
-}
-
-fn app_summary(apps: &AppCatalog, keys: &BTreeSet<String>) -> Vec<Value> {
-    summaries(&apps.granted_entries(keys))
-}
-
 fn json_response_with_cookie(
     value: &Value,
     cookie: http::HeaderValue,
@@ -82,297 +34,6 @@ fn json_response_with_cookie(
     let mut headers = http::HeaderMap::new();
     headers.insert(http::header::SET_COOKIE, cookie);
     Ok((http::StatusCode::OK, headers, axum::Json(value.clone())).into_response())
-}
-
-#[derive(Deserialize)]
-pub(super) struct GrantAppIn {
-    app_key: String,
-    /// `deployment` (platform operators only) or `tenant` (default).
-    #[serde(default)]
-    scope: Option<String>,
-    /// Target tenant for a `tenant` grant (platform operators only).
-    #[serde(default)]
-    tenant_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct GrantQuery {
-    #[serde(default)]
-    scope: Option<String>,
-    #[serde(default)]
-    tenant_id: Option<String>,
-}
-
-/// Resolve the `(scope, tenant)` a grant write targets.
-///
-/// Platform operators may target `deployment` or any tenant; tenant
-/// administrators own their own tenant only.
-fn resolve_grant_target(
-    user: &CurrentUser,
-    scope: &crate::tenant::TenantScope,
-    requested_scope: Option<&str>,
-    requested_tenant: Option<&str>,
-) -> Result<(AppGrantScope, Option<String>), WebError> {
-    let platform = crate::tenant::is_platform_domain_actor(user);
-    let requested_scope = requested_scope.map(str::trim).filter(|s| !s.is_empty());
-    if requested_scope == Some("deployment") {
-        if !platform {
-            return Err(WebError::Forbidden("platform_domain_required".into()));
-        }
-        return Ok((AppGrantScope::Deployment, None));
-    }
-    if let Some(other) = requested_scope {
-        if other != "tenant" {
-            return Err(WebError::BadRequest("invalid_grant_scope".into()));
-        }
-    }
-    let access = actor_access(user, scope)?;
-    let accessible = access_filter(access.as_ref()).map(str::to_string);
-    let tenant = match requested_tenant.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(tenant) => tenant.to_string(),
-        None => match accessible.as_deref() {
-            Some(tenant) => tenant.to_string(),
-            None => return Err(WebError::BadRequest("tenant_id required".into())),
-        },
-    };
-    if !platform {
-        if accessible.as_deref() != Some(tenant.as_str()) {
-            return Err(WebError::Forbidden("tenant_forbidden".into()));
-        }
-    }
-    Ok((AppGrantScope::Tenant, Some(tenant)))
-}
-
-async fn require_known_user(
-    users: &dyn forge_auth::UserDirectory,
-    id: &str,
-) -> Result<(), WebError> {
-    let account = users.find_by_id(id).await.map_err(WebError::from)?;
-    match account {
-        Some(account) if !account.deleted => Ok(()),
-        _ => Err(WebError::NotFound),
-    }
-}
-
-/// Tenant-scoped actors only see users inside their own tenant (fail closed).
-async fn require_user_visible(
-    catalog: &dyn crate::catalog::CatalogStore,
-    access: Option<&TenantAccess>,
-    user_id: &str,
-) -> Result<(), WebError> {
-    match access {
-        None | Some(TenantAccess::All) => Ok(()),
-        Some(TenantAccess::Tenant(tenant)) => {
-            let membership = catalog
-                .get_membership(user_id.to_string(), tenant.clone())
-                .await
-                .map_err(WebError::Internal)?;
-            match membership {
-                Some(row) if row.status == crate::catalog::MembershipStatus::Active => Ok(()),
-                _ => Err(WebError::NotFound),
-            }
-        }
-    }
-}
-
-/// `GET /admin/users/{id}/apps` — grants of one user for the effective tenant.
-pub(super) async fn list_user_apps(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductRegistry>,
-    State(users): State<SharedUsers>,
-    State(scope): State<SharedTenantScope>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.user.access")?;
-    require_known_user(users.as_ref(), &id).await?;
-    let access = actor_access(&user, &scope)?;
-    require_user_visible(catalog.as_ref(), access.as_ref(), &id).await?;
-    let tenant = effective_grant_tenant(access.as_ref());
-    let rows = catalog
-        .list_app_grants(id.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    let target = users
-        .find_by_id(&id)
-        .await
-        .map_err(WebError::from)?
-        .ok_or(WebError::NotFound)?;
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let effective = granted_app_keys(
-        catalog.as_ref(),
-        apps.as_ref(),
-        product_catalog.as_ref(),
-        scope.as_ref(),
-        &target,
-        tenant.as_deref(),
-    )
-    .await?;
-    let product_ids = match tenant.as_deref() {
-        Some(tenant) => catalog
-            .list_tenant_products(tenant.to_string())
-            .await
-            .map_err(WebError::Internal)?,
-        None => Vec::new(),
-    };
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let available = match access.as_ref() {
-        // A deployment-wide operator sees the whole catalog as assignable; a
-        // tenant context narrows to that tenant's product entitlement.
-        Some(crate::tenant::TenantAccess::All) => apps.keys().map(str::to_string).collect(),
-        _ => crate::entitlement::entitled_app_keys(
-            product_catalog.as_ref(),
-            scope.as_ref(),
-            &product_ids,
-            apps.as_ref(),
-        ),
-    };
-    let available = app_summary(apps.as_ref(), &available);
-    Ok(Json(json!({
-        "user_id": id,
-        "tenant_id": tenant,
-        "grants": rows,
-        "granted": effective.iter().cloned().collect::<Vec<_>>(),
-        "apps": app_summary(apps.as_ref(), &effective),
-        "available": available,
-        "is_super_admin": target.is_super_admin,
-    })))
-}
-
-/// `POST /admin/users/{id}/apps` — grant one catalog application.
-///
-/// A grant change bumps the permission version and revokes the user's sessions
-/// through the existing invalidation path (stale sessions re-resolve).
-pub(super) async fn assign_user_app(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(catalog): State<SharedCatalog>,
-    State(apps): State<SharedAppCatalog>,
-    State(products): State<crate::SharedProductRegistry>,
-    State(users): State<SharedUsers>,
-    State(inv): State<SharedInvalidation>,
-    State(scope): State<SharedTenantScope>,
-    State(audit): State<SharedAudit>,
-    Json(input): Json<GrantAppIn>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.user.update")?;
-    require_known_user(users.as_ref(), &id).await?;
-    let access = actor_access(&user, &scope)?;
-    require_user_visible(catalog.as_ref(), access.as_ref(), &id).await?;
-    let app_key = input.app_key.trim().to_string();
-    if !apps.contains(&app_key) {
-        return Err(WebError::BadRequest("invalid_app".into()));
-    }
-    let (grant_scope, tenant_id) = resolve_grant_target(
-        &user,
-        &scope,
-        input.scope.as_deref(),
-        input.tenant_id.as_deref(),
-    )?;
-    if let Some(tenant) = tenant_id.as_deref() {
-        match catalog.get_tenant(tenant.to_string()).await {
-            Ok(Some(record)) if record.status == crate::catalog::TenantStatus::Active => {}
-            Ok(Some(_)) => return Err(WebError::Forbidden("tenant_disabled".into())),
-            Ok(None) => return Err(WebError::NotFound),
-            Err(error) => return Err(WebError::Internal(error)),
-        }
-    }
-    if grant_scope == AppGrantScope::Tenant {
-        let tenant_id = tenant_id
-            .clone()
-            .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
-        let product_ids = catalog
-            .list_tenant_products(tenant_id)
-            .await
-            .map_err(WebError::Internal)?;
-        products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-        let product_catalog = products.snapshot();
-        let entitled = crate::entitlement::entitled_app_keys(
-            product_catalog.as_ref(),
-            scope.as_ref(),
-            &product_ids,
-            apps.as_ref(),
-        );
-        if !entitled.contains(&app_key) {
-            return Err(WebError::BadRequest("app_not_in_product".into()));
-        }
-    }
-    let row = AppGrantRecord::new(
-        id.clone(),
-        app_key.clone(),
-        grant_scope,
-        tenant_id.clone(),
-        crate::catalog::now_unix_ms(),
-    )
-    .map_err(WebError::BadRequest)?;
-    catalog
-        .save_app_grant(row.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    let _ = inv.bump_perm_version(&id).await;
-    inv.revoke_user_sessions(&id)
-        .await
-        .map_err(WebError::Internal)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "system.user_apps",
-        Some(&app_key),
-        "grant",
-        None,
-        serde_json::to_value(&row).ok(),
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true, "data": row })))
-}
-
-/// `DELETE /admin/users/{id}/apps/{app_key}` — remove one grant.
-pub(super) async fn remove_user_app(
-    user: CurrentUser,
-    Path((id, app_key)): Path<(String, String)>,
-    State(catalog): State<SharedCatalog>,
-    State(users): State<SharedUsers>,
-    State(inv): State<SharedInvalidation>,
-    State(scope): State<SharedTenantScope>,
-    axum::extract::Query(query): axum::extract::Query<GrantQuery>,
-    State(audit): State<SharedAudit>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.user.update")?;
-    require_known_user(users.as_ref(), &id).await?;
-    let access = actor_access(&user, &scope)?;
-    require_user_visible(catalog.as_ref(), access.as_ref(), &id).await?;
-    let (grant_scope, tenant_id) = resolve_grant_target(
-        &user,
-        &scope,
-        query.scope.as_deref(),
-        query.tenant_id.as_deref(),
-    )?;
-    catalog
-        .delete_app_grant(id.clone(), grant_scope, tenant_id.clone(), app_key.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    let _ = inv.bump_perm_version(&id).await;
-    inv.revoke_user_sessions(&id)
-        .await
-        .map_err(WebError::Internal)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "system.user_apps",
-        Some(&app_key),
-        "revoke",
-        None,
-        Some(json!({
-            "user_id": id,
-            "scope": grant_scope.as_str(),
-            "tenant_id": tenant_id,
-        })),
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
 }
 
 /// Session product scope resolved at login: one product binds directly,
@@ -399,9 +60,8 @@ fn product_summary(product: &crate::product_catalog::Product) -> Value {
 /// Candidate products of the session, derived from the roles the actor's
 /// membership actually lists (design §9.2).
 ///
-/// - `is_super_admin`: the whole catalog — the single root exception. Neither
-///   grants nor roles are read, and the tenant product assignment does not cap
-///   it.
+/// - `is_super_admin`: the whole catalog — the single root exception. No role is
+///   read, and the tenant product assignment does not cap it.
 /// - otherwise: [`role_product_ids`](crate::role_product::role_product_ids) ∩
 ///   catalog. A tenant binding additionally ∩
 ///   [`CatalogStore::list_tenant_products`] — a role of a product the tenant is
@@ -600,9 +260,7 @@ pub(super) async fn list_my_products(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::catalog::app_grants::AppGrantStore;
-    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
+    use crate::app_catalog::AppCatalog;
     use forge_admin_runtime::i18n_map;
     use forge_auth::{UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
@@ -633,242 +291,6 @@ mod tests {
             home_path: home.into(),
         includes: forge_admin_runtime::ShellIncludes::default(),
         }
-    }
-
-    fn catalog() -> AppCatalog {
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-        ];
-        let surfaces = vec![
-            (
-                "forge.module.system".into(),
-                surface("platform", "/dashboard", 900),
-            ),
-            ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
-        ];
-        AppCatalog::build(&descriptors, &surfaces).expect("catalog")
-    }
-
-    fn empty_products(apps: &AppCatalog) -> crate::product_catalog::ProductCatalog {
-        crate::product_catalog::ProductCatalog::build(vec![], apps).unwrap()
-    }
-
-    fn scope_single() -> crate::tenant::TenantScope {
-        crate::tenant::TenantScope::Single
-    }
-
-    async fn grant(catalog: &MemoryCatalog, user: &str, app: &str, tenant: Option<&str>) {
-        let scope = if tenant.is_some() {
-            AppGrantScope::Tenant
-        } else {
-            AppGrantScope::Deployment
-        };
-        catalog
-            .save_app_grant(
-                AppGrantRecord::new(user, app, scope, tenant.map(str::to_string), 0).unwrap(),
-            )
-            .await
-            .unwrap();
-    }
-
-    async fn seed_tenant(catalog: &MemoryCatalog, id: &str) {
-        catalog
-            .save_tenant(TenantRecord {
-                id: id.into(),
-                name: id.into(),
-                status: TenantStatus::Active,
-                description: None,
-                created_at: 0,
-                updated_at: 0,
-            })
-            .await
-            .unwrap();
-    }
-
-    /// Grant resolution (still owned by the app-grant store until the grants
-    /// domain leaves): the platform root implicitly holds every application.
-    #[tokio::test]
-    async fn platform_admin_implicitly_holds_every_app() {
-        let memory = MemoryCatalog::new();
-        let apps = catalog();
-        let keys = granted_app_keys(
-            &memory,
-            &apps,
-            &empty_products(&apps),
-            &scope_single(),
-            &account("admin", true),
-            Some("default"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(keys.len(), 2);
-    }
-
-    /// Grants are tenant-owned: the same account holds nothing in another
-    /// tenant.
-    #[tokio::test]
-    async fn tenant_switch_drops_the_grant() {
-        let memory = MemoryCatalog::new();
-        seed_tenant(&memory, "a").await;
-        seed_tenant(&memory, "b").await;
-        let apps = catalog();
-        grant(&memory, "u1", "forge.app.mall", Some("a")).await;
-        let in_a = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("u1", false), Some("a"))
-            .await
-            .unwrap();
-        let in_b = granted_app_keys(&memory, &apps, &empty_products(&apps), &scope_single(), &account("u1", false), Some("b"))
-            .await
-            .unwrap();
-        assert!(in_a.contains("forge.app.mall"));
-        assert!(in_b.is_empty());
-    }
-
-    async fn entitlement_fixture() -> (
-        MemoryCatalog,
-        AppCatalog,
-        crate::product_catalog::ProductCatalog,
-    ) {
-        use crate::product_catalog::{Product, ProductCatalog};
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
-        ];
-        let surfaces = vec![
-            (
-                "forge.module.system".into(),
-                surface("platform", "/dashboard", 1),
-            ),
-            ("forge.module.mall".into(), surface("mall", "/biz/mall", 2)),
-            ("forge.module.cms".into(), surface("cms", "/content/cms", 3)),
-        ];
-        let apps = AppCatalog::build(&descriptors, &surfaces).unwrap();
-        let products = ProductCatalog::build(
-            vec![Product {
-                id: "commerce.suite".into(),
-                title: "商城".into(),
-                title_i18n: Default::default(),
-                apps: vec!["forge.app.mall".into()],
-                includes: Vec::new(),
-                features: Vec::new(),
-                ..Default::default()
-            }],
-            &apps,
-        )
-        .unwrap();
-        let catalog = MemoryCatalog::default();
-        catalog
-            .update_tenant_with_products(
-                TenantRecord {
-                    id: "t1".into(),
-                    name: "T1".into(),
-                    status: TenantStatus::Active,
-                    description: None,
-                    created_at: 0,
-                    updated_at: 0,
-                },
-                vec!["commerce.suite".into()],
-                Vec::new(),
-            )
-            .await
-            .unwrap();
-        (catalog, apps, products)
-    }
-
-    #[tokio::test]
-    async fn tenant_without_product_has_no_apps() {
-        let (catalog, apps, products) = entitlement_fixture().await;
-        catalog
-            .save_tenant(TenantRecord {
-                id: "t2".into(),
-                name: "T2".into(),
-                status: TenantStatus::Active,
-                description: None,
-                created_at: 0,
-                updated_at: 0,
-            })
-            .await
-            .unwrap();
-        let keys = granted_app_keys(
-            &catalog,
-            &apps,
-            &products,
-            &crate::tenant::TenantScope::Multi,
-            &account("u1", false),
-            Some("t2"),
-        )
-        .await
-        .unwrap();
-        assert!(keys.is_empty());
-    }
-
-    #[tokio::test]
-    async fn deployment_grant_is_filtered_by_product() {
-        let (catalog, apps, products) = entitlement_fixture().await;
-        catalog
-            .save_app_grant(
-                AppGrantRecord::new(
-                    "u1",
-                    "forge.app.mall",
-                    AppGrantScope::Deployment,
-                    None,
-                    0,
-                )
-                .unwrap(),
-            )
-            .await
-            .unwrap();
-        catalog
-            .save_app_grant(
-                AppGrantRecord::new(
-                    "u1",
-                    "forge.app.cms",
-                    AppGrantScope::Deployment,
-                    None,
-                    0,
-                )
-                .unwrap(),
-            )
-            .await
-            .unwrap();
-        let keys = granted_app_keys(
-            &catalog,
-            &apps,
-            &products,
-            &crate::tenant::TenantScope::Multi,
-            &account("u1", false),
-            Some("t1"),
-        )
-        .await
-        .unwrap();
-        assert!(keys.contains("forge.app.mall"));
-        assert!(!keys.contains("forge.app.cms"));
-    }
-
-    #[test]
-    fn deployment_grant_requires_platform_domain() {
-        let mut user = account("u1", false);
-        user.permissions = vec!["system.user.access".into()];
-        let tenant_actor = CurrentUser {
-            session_id: "s1".into(),
-            user,
-            identity: Default::default(),
-            tenant: TenantBinding::tenant("t1"),
-        product_id: None,
-        };
-        let scope = crate::tenant::TenantScope::Multi;
-        let err = resolve_grant_target(&tenant_actor, &scope, Some("deployment"), None)
-            .expect_err("tenant domain may not grant deployment scope");
-        assert!(matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"));
-
-        let global_actor = CurrentUser {
-            tenant: TenantBinding::Global,
-            ..tenant_actor
-        };
-        let target = resolve_grant_target(&global_actor, &scope, Some("deployment"), None)
-            .expect("platform domain grants deployment scope");
-        assert!(matches!(target, (AppGrantScope::Deployment, None)));
     }
 
     fn product_apps() -> AppCatalog {
@@ -910,11 +332,10 @@ mod tests {
 
     /// Product entry resolution (design §9.2): login candidates are the catalog
     /// products of the roles the actor's membership actually lists, capped by
-    /// the tenant's product assignment. Application grants no longer pick
-    /// products.
+    /// the tenant's product assignment.
     mod product_binding {
         use super::super::{resolve_login_product_binding, ProductBinding, NO_PRODUCT_GRANTED};
-        use super::{account, grant, product_apps, two_products};
+        use super::{account, product_apps, two_products};
         use crate::app_catalog::AppCatalog;
         use crate::catalog::{
             active_membership, MembershipStatus, MembershipStore, MemoryCatalog, RoleRecord,
@@ -950,8 +371,6 @@ mod tests {
             memory.save_role(role).await.unwrap();
         }
 
-        /// Assign the tenant's products; leaves its app grants untouched so a
-        /// grant seeded afterwards survives the call.
         async fn assign_products(memory: &MemoryCatalog, tenant: &str, products: &[&str]) {
             memory
                 .update_tenant_with_products(
@@ -964,7 +383,6 @@ mod tests {
                         updated_at: 0,
                     },
                     products.iter().map(|product| product.to_string()).collect(),
-                    Vec::new(),
                 )
                 .await
                 .unwrap();
@@ -1059,34 +477,9 @@ mod tests {
             assert_eq!(ids(&binding), vec!["commerce", "content"]);
         }
 
-        /// The role decides the entry; an application grant is not a product
-        /// license and must not widen (or create) the candidate set.
-        #[tokio::test]
-        async fn product_candidates_follow_roles_not_app_grants() {
-            let memory = MemoryCatalog::new();
-            let apps = product_apps();
-            assign_products(&memory, "t1", &["content"]).await;
-            store_role(&memory, tenant_role("t1-content", "t1", Some("content"))).await;
-            hold(&memory, "u1", "t1", &["t1-content"]).await;
-            // The mall app belongs to `commerce`, which the member does not hold.
-            grant(&memory, "u1", "forge.app.mall", Some("t1")).await;
-
-            let binding = resolve_login_product_binding(
-                &memory,
-                &two_products(&apps),
-                &account("u1", false),
-                &TenantBinding::tenant("t1"),
-            )
-            .await
-            .unwrap();
-            assert_eq!(ids(&binding), vec!["content"]);
-            assert_eq!(binding.product_id.as_deref(), Some("content"));
-            assert!(!binding.selection_required);
-        }
-
         /// The one root exception: the platform root enters every catalog
-        /// product, ordered by `sort` then `id`, without any role, grant or
-        /// tenant assignment read.
+        /// product, ordered by `sort` then `id`, without any role or tenant
+        /// assignment read.
         #[tokio::test]
         async fn super_admin_sees_all_catalog_products_without_roles() {
             let memory = MemoryCatalog::new();

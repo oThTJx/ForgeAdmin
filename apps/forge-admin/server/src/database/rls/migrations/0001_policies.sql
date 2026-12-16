@@ -29,7 +29,7 @@ BEGIN
         -- audit rows, for example, stay platform-only.
         DECLARE
             shared boolean := tbl.table_name = ANY(ARRAY[
-                'forge_settings', 'forge_user_apps', 'cms_content',
+                'forge_settings', 'cms_content',
                 'forge_ai_route', 'forge_ai_route_target', 'forge_kb_docs'
             ]::text[]);
             -- Audit rows are written by public login/registration flows before a

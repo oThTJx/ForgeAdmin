@@ -219,9 +219,6 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::POST, "/admin/session/tenant")
         .route(Method::GET, "/admin/products/mine")
         .route(Method::POST, "/admin/session/product")
-        .route(Method::GET, "/admin/users/{id}/apps")
-        .route(Method::POST, "/admin/users/{id}/apps")
-        .route(Method::DELETE, "/admin/users/{id}/apps/{app_key}")
 }
 
 /// Protected system routes (state already applied).
@@ -358,14 +355,6 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
         .route("/admin/products/mine", get(apps::list_my_products))
         .route("/admin/session/product", post(apps::bind_session_product))
-        .route(
-            "/admin/users/{id}/apps",
-            get(apps::list_user_apps).post(apps::assign_user_app),
-        )
-        .route(
-            "/admin/users/{id}/apps/{app_key}",
-            delete(apps::remove_user_app),
-        )
         .with_state(state);
     RouterContribution::new(router, catalog)
 }

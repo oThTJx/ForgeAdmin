@@ -456,7 +456,7 @@ mod product_system_roles {
             .await
             .unwrap();
         catalog
-            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()])
             .await
             .unwrap();
         catalog.upsert_product(product.clone()).await.unwrap();
@@ -585,7 +585,7 @@ mod product_system_roles {
                 .unwrap();
         }
         catalog
-            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()])
             .await
             .unwrap();
         catalog.upsert_product(product.clone()).await.unwrap();
@@ -945,7 +945,7 @@ mod product_system_roles {
         let apps = app_catalog();
         let hosted = HostedFeatures::default();
         catalog
-            .update_tenant_with_products(tenant("t2"), vec![product.id.clone()], Vec::new())
+            .update_tenant_with_products(tenant("t2"), vec![product.id.clone()])
             .await
             .unwrap();
         // The holder is planted before the derivation exists, so the first sync
@@ -971,7 +971,7 @@ mod product_system_roles {
 
         // t2 is unassigned from the product; t1 keeps it.
         catalog
-            .update_tenant_with_products(tenant("t2"), Vec::new(), Vec::new())
+            .update_tenant_with_products(tenant("t2"), Vec::new())
             .await
             .unwrap();
         sync_product_system_roles(&catalog, &users, &inv, &apps, &hosted, &product)
@@ -1187,7 +1187,7 @@ mod product_system_roles {
         let catalog = saved_product(&commerce).await;
         let assigned = vec![commerce.id.clone(), content.id.clone()];
         catalog
-            .update_tenant_with_products(tenant("t1"), assigned.clone(), Vec::new())
+            .update_tenant_with_products(tenant("t1"), assigned.clone())
             .await
             .unwrap();
         let products = product_catalog(vec![commerce.clone(), content.clone()]);
@@ -1403,7 +1403,7 @@ mod product_system_roles {
                 .unwrap();
         }
         catalog
-            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()], Vec::new())
+            .update_tenant_with_products(tenant("t1"), vec![product.id.clone()])
             .await
             .unwrap();
         let products = product_catalog(vec![product.clone()]);

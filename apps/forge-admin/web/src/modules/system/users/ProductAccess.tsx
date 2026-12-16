@@ -67,7 +67,7 @@ export function unresolvedRoleIds(
  * Access follows the roles the user holds: the modal joins `role_ids` of the
  * row with the session role list and shows the union of their `product_id`s.
  * Titles come from the session product entry list (the roles page reads the
- * same source). Nothing here reads or writes `user_apps`.
+ * same source). Roles are the only source of product access.
  *
  * The role list is scoped: a deployment-wide session reads deployment roles
  * while the users list may carry a tenant user whose `role_ids` are that

@@ -525,9 +525,9 @@ pub async fn delete_product_system_roles(
 ///
 /// A role without `product_id` contributes nothing — the tenant `builtin`
 /// wildcard included: a wildcard is not a product license. System roles do
-/// contribute (`product_id` is their product). No `user_apps` / `app_grants`
-/// row is read; the tenant assignment intersection and the super-admin catalog
-/// expansion are caller policy, not part of this resolver.
+/// contribute (`product_id` is their product). The tenant assignment
+/// intersection and the super-admin catalog expansion are caller policy, not
+/// part of this resolver.
 pub async fn role_product_ids(
     catalog: &dyn CatalogStore,
     user_id: &str,

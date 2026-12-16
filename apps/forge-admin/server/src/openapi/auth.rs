@@ -638,40 +638,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/users/{id}/apps",
-            protected(
-                "listUserApps",
-                "Application grants of one user for the effective tenant (ADR-030)",
-                "system",
-                "system.user.access",
-            )
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/users/{id}/apps",
-            protected(
-                "assignUserApp",
-                "Grant a catalog application to a user (invalidates their sessions)",
-                "system",
-                "system.user.update",
-            )
-            .json_request("RecordEnvelope")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::DELETE,
-            "/admin/users/{id}/apps/{app_key}",
-            protected(
-                "removeUserApp",
-                "Remove an application grant (invalidates the user's sessions)",
-                "system",
-                "system.user.update",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/admin/audit",
             protected("listAuditLog", "Write audit log", "system", "audit.read")
                 .query_param("resource_id", "Filter by resource id")

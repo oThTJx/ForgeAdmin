@@ -280,7 +280,6 @@ mod role_route_tests {
                     updated_at: 0,
                 },
                 product_ids.iter().map(|id| (*id).to_string()).collect(),
-                Vec::new(),
             )
             .await
             .unwrap();

@@ -12,7 +12,6 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub mod app_grants;
 mod memory_products;
 mod product_store;
 mod membership;
@@ -27,9 +26,6 @@ mod memory_roles;
 mod memory_tenants;
 
 pub use product_store::ProductStore;
-pub use app_grants::{
-    effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
-};
 pub use membership::{
     active_membership, active_membership_at, ensure_platform_assignment_allowed,
     validate_membership_domain,
@@ -679,24 +675,16 @@ pub trait TenantStore: Send + Sync {
 
     fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>>;
 
-    /// Atomically save `tenant`, replace its product assignments, and delete
-    /// tenant-scope grants whose `app_key` is outside `entitled_apps`. Returns
-    /// the removed rows so the caller can invalidate their holders' sessions
-    /// after commit.
+    /// Atomically save `tenant` and replace its product assignments.
+    ///
+    /// Session invalidation after the change is the caller's
+    /// [`crate::EntitlementSync`] concern: the rows written here carry no
+    /// authorization of their own.
     fn update_tenant_with_products(
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
-
-    /// Atomically delete tenant-scope grants outside `entitled_apps`; returns
-    /// the removed rows for post-commit session invalidation.
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
+    ) -> CatalogFuture<'_, ()>;
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
@@ -847,7 +835,6 @@ pub trait CatalogStore:
     + LoginLogStore
     + DashboardStore
     + MembershipStore
-    + AppGrantStore
 {
 }
 
@@ -863,7 +850,6 @@ struct Inner {
     login_logs: Vec<LoginLogRecord>,
     role_templates: HashMap<String, RoleTemplateRecord>,
     memberships: membership::MembershipMap,
-    app_grants: Vec<AppGrantRecord>,
     products: std::collections::BTreeMap<String, crate::product_catalog::Product>,
     product_version: u64,
 }

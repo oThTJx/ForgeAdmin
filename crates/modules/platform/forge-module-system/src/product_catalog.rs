@@ -811,7 +811,6 @@ mod tests {
                     updated_at: 0,
                 },
                 vec!["commerce.suite".into()],
-                Vec::new(),
             )
             .await
             .unwrap();

@@ -1,9 +1,9 @@
 //! Tenant registry: platform-operator CRUD for deployment tenants.
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
-use crate::app_catalog::{AppCatalog, SharedAppCatalog};
+use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::{CatalogStore, TenantRecord, TenantStatus};
-use crate::product_catalog::{ProductCatalog, SharedProductRegistry};
+use crate::product_catalog::SharedProductRegistry;
 use crate::tenant::{SharedTenantScope, TenantScope};
 use crate::tenant_provision::{provision_new_tenant, provisioned_root_dept_id};
 use axum::extract::{Path, Query, State};
@@ -128,17 +128,6 @@ fn tenant_system_role_ids(tenant_id: &str, product_ids: &[String]) -> Vec<String
     out
 }
 
-/// App keys the assigned products install, restricted to shipped apps.
-fn tenant_app_keys(products: &ProductCatalog, product_ids: &[String]) -> BTreeSet<String> {
-    let mut granted: BTreeSet<String> = BTreeSet::new();
-    for id in product_ids {
-        if let Some(product) = products.get(id) {
-            granted.extend(product.apps.iter().cloned());
-        }
-    }
-    granted
-}
-
 /// The products an administrator decision spans: the assignment before the
 /// request plus the one it leaves behind.
 ///
@@ -162,8 +151,6 @@ struct AdminGrantContext<'a> {
     catalog: &'a dyn CatalogStore,
     users: &'a dyn UserDirectory,
     inv: &'a dyn SessionInvalidation,
-    apps: &'a AppCatalog,
-    products: &'a ProductCatalog,
 }
 
 impl AdminGrantContext<'_> {
@@ -171,16 +158,14 @@ impl AdminGrantContext<'_> {
     ///
     /// An administrator is an ordinary tenant account: a tenant membership
     /// (created on the tenant root department when the account had none, active)
-    /// holding the tenant system role of **every** product the tenant owns, plus
-    /// the tenant app grants those products install — until Tasks 20–21 remove the
-    /// application gate, the grants are what keeps login from failing with
-    /// `no_app_granted`; the roles are what bind the product.
+    /// holding the tenant system role of **every** product the tenant owns. The
+    /// role is what binds the product; nothing else is written.
     ///
     /// Add-only: an existing membership keeps its operator-set status and its
     /// business roles and only gains the derived ones; naming a member again is
     /// never an un-disable. Re-running an unchanged set writes nothing new. Each
     /// touched account has its authorization re-materialized and its sessions
-    /// revoked, so a new grant never waits for the next login. This is the
+    /// revoked, so a new role never waits for the next login. This is the
     /// addition half of [`reconcile_tenant_admins`]; the removal half is
     /// [`revoke_tenant_admin`], and both end in [`rematerialize`].
     ///
@@ -197,7 +182,6 @@ impl AdminGrantContext<'_> {
         }
         let catalog = self.catalog;
         let system_role_ids = tenant_system_role_ids(tenant_id, product_ids);
-        let app_keys = tenant_app_keys(self.products, product_ids);
         for user_id in admin_user_ids {
             let mut membership = match catalog
                 .get_membership(user_id.clone(), tenant_id.to_string())
@@ -209,7 +193,7 @@ impl AdminGrantContext<'_> {
                     tenant_id,
                     Vec::new(),
                     Some(provisioned_root_dept_id(tenant_id)),
-                    crate::catalog::app_grants::now_unix_ms() as i64,
+                    (now_unix() * 1000) as i64,
                 ),
             };
             for role_id in &system_role_ids {
@@ -218,22 +202,6 @@ impl AdminGrantContext<'_> {
                 }
             }
             membership.role_ids.sort();
-            // Grants land before the authority refresh: the re-materialized
-            // session must never precede the grant it should see.
-            for app_key in &app_keys {
-                if self.apps.get(app_key).is_none() {
-                    continue;
-                }
-                catalog
-                    .save_app_grant(crate::catalog::app_grants::AppGrantRecord {
-                        user_id: user_id.clone(),
-                        app_key: app_key.clone(),
-                        scope: crate::catalog::app_grants::AppGrantScope::Tenant,
-                        tenant_id: Some(tenant_id.to_string()),
-                        created_at_unix_ms: crate::catalog::app_grants::now_unix_ms(),
-                    })
-                    .await?;
-            }
             rematerialize(self, &membership).await?;
         }
         Ok(())
@@ -720,7 +688,7 @@ pub(super) async fn create_tenant(
     // blueprints are cloned from the platform templates in the same transaction.
     // The bootstrap user receives the tenant membership there, role-less: the
     // system-role sync below only derives role rows, and attaching one to a
-    // membership is tenant-access wiring (see `grant_tenant_admins`).
+    // membership is tenant-access wiring (`AdminGrantContext::apply`).
     let provisioned = provision_new_tenant(
         catalog.as_ref(),
         tenant,
@@ -745,17 +713,13 @@ pub(super) async fn create_tenant(
     .await
     .map_err(WebError::Internal)?;
     // Every named administrator — the bootstrap one included — holds the tenant
-    // system role of every assigned product, plus the app grants that make those
-    // products reachable. The bootstrap membership comes from the provisioning
-    // transaction; the rest are upserted through the same path, so an
-    // administrator named later is indistinguishable from the first.
-    let product_catalog = products.snapshot();
+    // system role of every assigned product. The bootstrap membership comes from
+    // the provisioning transaction; the rest are upserted through the same path,
+    // so an administrator named later is indistinguishable from the first.
     AdminGrantContext {
         catalog: catalog.as_ref(),
         users: users.as_ref(),
         inv: inv.as_ref(),
-        apps: apps.as_ref(),
-        products: product_catalog.as_ref(),
     }
     .apply(&provisioned.tenant.id, &product_ids, &admin_user_ids)
     .await
@@ -860,20 +824,9 @@ pub(super) async fn update_tenant(
             let products_changed = before_products != product_ids;
             products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
             let product_catalog = products.snapshot();
-            let entitled = crate::entitlement::entitled_app_keys(
-                product_catalog.as_ref(),
-                scope.as_ref(),
-                &product_ids,
-                apps.as_ref(),
-            );
-            // Tenant row + product assignments + out-of-entitlement tenant grants
-            // commit together.
-            let removed = catalog
-                .update_tenant_with_products(
-                    tenant.clone(),
-                    product_ids.clone(),
-                    entitled.iter().cloned().collect(),
-                )
+            // Tenant row + product assignments commit together.
+            catalog
+                .update_tenant_with_products(tenant.clone(), product_ids.clone())
                 .await
                 .map_err(WebError::Internal)?;
             // The tenant's system roles follow the assignments it now holds.
@@ -895,14 +848,11 @@ pub(super) async fn update_tenant(
             if products_changed {
                 let sync = crate::EntitlementSync {
                     catalog: catalog.as_ref(),
-                    apps: apps.as_ref(),
-                    products: product_catalog.as_ref(),
-                    scope: scope.as_ref(),
                     users: users.as_ref(),
                     inv: inv.as_ref(),
                     shell_resolver: shell_resolver.as_ref(),
                 };
-                sync.revoke_removed(&tenant.id, removed)
+                sync.revoke_members(&tenant.id)
                     .await
                     .map_err(WebError::Internal)?;
             }
@@ -930,15 +880,12 @@ pub(super) async fn update_tenant(
     if product_edit || admin_user_ids.is_some() {
         // Detection spans the old and the new assignment so a swap still counts
         // — and can still revoke — the sole administrator who only holds the lost
-        // product's system role. Grants stay on the new assignment.
+        // product's system role. Roles land on the new assignment.
         let detect_products = span_products(&before_products, &owned_products);
-        let product_catalog = products.snapshot();
         let ctx = AdminGrantContext {
             catalog: catalog.as_ref(),
             users: users.as_ref(),
             inv: inv.as_ref(),
-            apps: apps.as_ref(),
-            products: product_catalog.as_ref(),
         };
         match admin_user_ids.as_deref() {
             // An explicit list is the full administrator set: a member who
@@ -958,9 +905,9 @@ pub(super) async fn update_tenant(
                 .await?;
             }
             // A product change also reaches the administrators it counts: each
-            // gains the system role (and app grants) of every product the tenant
-            // owns now. The role of a product the tenant lost is withdrawn by the
-            // unassignment cascade, not here.
+            // gains the system role of every product the tenant owns now. The
+            // role of a product the tenant lost is withdrawn by the unassignment
+            // cascade, not here.
             None => {
                 let admins: Vec<String> =
                     current_tenant_admin_ids(catalog.as_ref(), &tenant.id, &detect_products)
@@ -1088,12 +1035,6 @@ pub(super) async fn delete_tenant(
             .await
             .map_err(WebError::Internal)?;
     }
-    // ADR-030: grants never outlive a tenant — cascade its tenant-scoped rows
-    // (deployment grants are unrelated to the tenant and stay).
-    catalog
-        .delete_app_grants_for_tenant(id.clone())
-        .await
-        .map_err(WebError::Internal)?;
     catalog
         .delete_tenant(id.clone())
         .await
@@ -1449,7 +1390,7 @@ mod product_tests {
     use super::*;
     use crate::app_catalog::AppCatalog;
     use crate::catalog::{
-        AppGrantRecord, AppGrantScope, MembershipStatus, MemoryCatalog, RoleRecord,
+        MembershipStatus, MemoryCatalog, RoleRecord,
     };
     use crate::product_catalog::{Product, ProductCatalog};
     use crate::routes::{SharedCatalog, SharedUsers};
@@ -1795,11 +1736,7 @@ mod product_tests {
         let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
 
         catalog
-            .update_tenant_with_products(
-                tenant(),
-                vec!["commerce.suite".into()],
-                vec!["forge.app.mall".into(), "forge.app.cms".into()],
-            )
+            .update_tenant_with_products(tenant(), vec!["commerce.suite".into()])
             .await
             .unwrap();
         users
@@ -1825,33 +1762,6 @@ mod product_tests {
                 Vec::new(),
                 None,
             ))
-            .await
-            .unwrap();
-        // Deployment grant survives; the tenant grant is pruned.
-        catalog
-            .save_app_grant(
-                AppGrantRecord::new(
-                    "u1",
-                    "forge.app.mall",
-                    AppGrantScope::Deployment,
-                    None,
-                    0,
-                )
-                .unwrap(),
-            )
-            .await
-            .unwrap();
-        catalog
-            .save_app_grant(
-                AppGrantRecord::new(
-                    "u1",
-                    "forge.app.mall",
-                    AppGrantScope::Tenant,
-                    Some("t1".into()),
-                    0,
-                )
-                .unwrap(),
-            )
             .await
             .unwrap();
 
@@ -1895,13 +1805,6 @@ mod product_tests {
             .iter()
             .any(|id| id == "u1"));
 
-        let grants = catalog.list_app_grants("u1".to_string()).await.unwrap();
-        assert!(grants.iter().all(|grant| {
-            !(grant.scope == AppGrantScope::Tenant && grant.app_key == "forge.app.mall")
-        }));
-        assert!(grants.iter().any(|grant| {
-            grant.scope == AppGrantScope::Deployment && grant.app_key == "forge.app.mall"
-        }));
         assert_eq!(
             catalog.list_tenant_products("t1".to_string()).await.unwrap(),
             vec!["content.suite".to_string()]
@@ -2116,7 +2019,7 @@ mod product_tests {
         }
 
         /// Drain the recorded revocations, so a test about one update does not
-        /// read the create path's grants.
+        /// read the create path's.
         fn take_revocations(&self) -> Vec<String> {
             std::mem::take(&mut *self.inv.revoked.lock().expect("poison"))
         }
@@ -2131,20 +2034,6 @@ mod product_tests {
                 .collect();
             entries.sort_by_key(|entry| entry.at_unix);
             entries
-        }
-
-        /// Whether `user_id` holds the tenant-scoped grant of `app_key` in `t1`.
-        async fn has_tenant_app_grant(&self, user_id: &str, app_key: &str) -> bool {
-            self.catalog
-                .list_app_grants_for_tenant("t1".into())
-                .await
-                .unwrap()
-                .iter()
-                .any(|grant| {
-                    grant.user_id == user_id
-                        && grant.app_key == app_key
-                        && grant.scope == AppGrantScope::Tenant
-                })
         }
     }
 
@@ -2188,28 +2077,6 @@ mod product_tests {
             2,
             "blank and duplicate ids collapse into one membership each"
         );
-        for user in ["a", "b"] {
-            assert!(
-                h.has_tenant_app_grant(user, "forge.app.mall").await,
-                "{user} needs the tenant-scoped app grant of its product"
-            );
-        }
-        let grants = h
-            .catalog
-            .list_app_grants_for_tenant("t1".into())
-            .await
-            .unwrap();
-        assert_eq!(
-            grants.len(),
-            2,
-            "one tenant app grant per administrator and installed app: {grants:?}"
-        );
-        assert!(
-            grants
-                .iter()
-                .all(|grant| grant.tenant_id.as_deref() == Some("t1")),
-            "{grants:?}"
-        );
         let revoked = h.inv.revoked.lock().expect("poison").clone();
         for user in ["a", "b"] {
             assert!(revoked.iter().any(|id| id == user), "{user}: {revoked:?}");
@@ -2252,12 +2119,6 @@ mod product_tests {
             h.membership("c").await.is_none(),
             "an update that names no administrator creates no membership"
         );
-        for user in ["a", "b"] {
-            assert!(
-                h.has_tenant_app_grant(user, "forge.app.mall").await,
-                "{user} needs the tenant-scoped app grant of the tenant's product"
-            );
-        }
     }
 
     /// Granting the administrator role is add-only: the derived roles merge into
@@ -2503,8 +2364,8 @@ mod product_tests {
     }
 
     /// A product change reaches the current administrators: they gain the new
-    /// product's tenant system role and its app grant without being named again,
-    /// and nothing is audited as an administrator grant.
+    /// product's tenant system role without being named again, and nothing is
+    /// audited as an administrator grant.
     #[tokio::test]
     async fn product_change_extends_current_admins() {
         let h = Harness::new();
@@ -2530,18 +2391,14 @@ mod product_tests {
             "the current administrator gains the new product's system role: {:?}",
             membership.role_ids
         );
-        assert!(
-            h.has_tenant_app_grant("a", "forge.app.cms").await,
-            "the new product's app grant follows its system role"
-        );
         assert!(h.audits("tenant_admin.add").is_empty());
         assert!(h.audits("tenant_admin.remove").is_empty());
     }
 
     /// A product **swap** keeps counting the administrator the old assignment
     /// had: detection spans the products being lost, so the sole holder of the
-    /// lost product's system role still gains the entering product's role and app
-    /// grant — the edit never ends with nobody the tenant counts.
+    /// lost product's system role still gains the entering product's role — the
+    /// edit never ends with nobody the tenant counts.
     #[tokio::test]
     async fn product_swap_extends_the_sole_admin() {
         let h = Harness::new();
@@ -2563,10 +2420,6 @@ mod product_tests {
             membership.role_ids.iter().any(|id| id == &content_role),
             "the sole administrator of the lost product gains the entering one: {:?}",
             membership.role_ids
-        );
-        assert!(
-            h.has_tenant_app_grant("a", "forge.app.cms").await,
-            "the entering product's app grant follows its system role"
         );
         assert_eq!(
             h.catalog.list_tenant_products("t1".into()).await.unwrap(),
@@ -3296,7 +3149,6 @@ mod product_tests {
             "the kept business role stays: {:?}",
             membership.role_ids
         );
-        assert!(h.has_tenant_app_grant("b", "forge.app.mall").await);
         assert_eq!(h.audits("tenant_admin.add").len(), 1);
         assert_eq!(h.audits("tenant_admin.remove").len(), 1);
     }

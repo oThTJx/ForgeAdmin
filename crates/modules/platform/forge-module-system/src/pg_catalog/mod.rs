@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-mod pg_app_grants;
 mod pg_config;
 mod pg_dashboard;
 mod pg_depts;
@@ -211,22 +210,6 @@ CREATE TABLE IF NOT EXISTS forge_user_tenants (
 CREATE UNIQUE INDEX IF NOT EXISTS forge_user_tenants_domain_key
     ON forge_user_tenants (user_id, scope, tenant_id) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_user_tenants_tenant_idx ON forge_user_tenants(tenant_id);
-CREATE TABLE IF NOT EXISTS forge_user_apps (
-    user_id TEXT NOT NULL,
-    app_key TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    tenant_id TEXT,
-    created_at_unix_ms BIGINT NOT NULL,
-    CONSTRAINT forge_user_apps_scope_check CHECK (scope IN ('deployment', 'tenant')),
-    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
-        (scope = 'deployment' AND tenant_id IS NULL)
-        OR (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-    ),
-    CONSTRAINT forge_user_apps_grant_uniq
-        UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key)
-);
-CREATE INDEX IF NOT EXISTS forge_user_apps_user_idx ON forge_user_apps(user_id);
-CREATE INDEX IF NOT EXISTS forge_user_apps_tenant_idx ON forge_user_apps(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_saved_views (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,

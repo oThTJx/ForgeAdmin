@@ -9,7 +9,6 @@ use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::RoleRecord;
 use crate::product_catalog::{Product, SharedProductRegistry};
 use forge_admin_runtime::{append_audit, SharedAudit};
-use crate::tenant::SharedTenantScope;
 use std::collections::{BTreeSet, HashMap};
 use axum::extract::{Path, State};
 use axum::Json;
@@ -275,7 +274,6 @@ pub(crate) async fn update_product(
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
-    State(scope): State<SharedTenantScope>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
     State(shell_resolver): State<crate::SharedShellResolver>,
@@ -298,12 +296,8 @@ pub(crate) async fn update_product(
         .await
         .map_err(WebError::BadRequest)?;
     if apps_changed {
-        let product_catalog = products.snapshot();
         let sync = crate::EntitlementSync {
             catalog: catalog.as_ref(),
-            apps: apps.as_ref(),
-            products: product_catalog.as_ref(),
-            scope: scope.as_ref(),
             users: users.as_ref(),
             inv: inv.as_ref(),
             shell_resolver: shell_resolver.as_ref(),

@@ -81,10 +81,10 @@ pub use product_catalog::{
 };
 pub use catalog::ProductStore;
 pub use catalog::{
-    active_membership, active_membership_at, effective_app_keys,
-    ensure_platform_assignment_allowed, now_unix_ms,
-    validate_membership_domain, validate_role_domain, AppGrantRecord, AppGrantScope,
-    AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
+    active_membership, active_membership_at,
+    ensure_platform_assignment_allowed,
+    validate_membership_domain, validate_role_domain,
+    CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
     DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
     LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
     MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,

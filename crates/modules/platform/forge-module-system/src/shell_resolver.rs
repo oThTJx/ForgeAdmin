@@ -259,7 +259,6 @@ mod tests {
                     updated_at: 0,
                 },
                 vec!["commerce-lite".into()],
-                Vec::new(),
             )
             .await
             .unwrap();

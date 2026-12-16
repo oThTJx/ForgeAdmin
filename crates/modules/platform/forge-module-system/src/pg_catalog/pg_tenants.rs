@@ -101,11 +101,8 @@ impl TenantStore for PgCatalog {
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
+    ) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
             let mut tx = self.db.pool().begin().await.map_err(map)?;
             sqlx::query(
                 "INSERT INTO forge_tenants
@@ -144,89 +141,8 @@ impl TenantStore for PgCatalog {
                 .await
                 .map_err(map)?;
             }
-
-            let rows = sqlx::query(
-                "SELECT user_id, app_key, tenant_id, created_at_unix_ms
-                 FROM forge_user_apps
-                 WHERE scope='tenant' AND tenant_id=$1",
-            )
-            .bind(&tenant.id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let mut removed = Vec::new();
-            for row in rows {
-                let app_key: String = row.get("app_key");
-                if entitled.contains(&app_key) {
-                    continue;
-                }
-                let user_id: String = row.get("user_id");
-                sqlx::query(
-                    "DELETE FROM forge_user_apps
-                     WHERE scope='tenant' AND tenant_id=$1 AND user_id=$2 AND app_key=$3",
-                )
-                .bind(&tenant.id)
-                .bind(&user_id)
-                .bind(&app_key)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                removed.push(AppGrantRecord {
-                    user_id,
-                    app_key,
-                    scope: AppGrantScope::Tenant,
-                    tenant_id: Some(tenant.id.clone()),
-                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
-                });
-            }
             tx.commit().await.map_err(map)?;
-            Ok(removed)
-        })
-    }
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
-        Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut tx = self.db.pool().begin().await.map_err(map)?;
-            let rows = sqlx::query(
-                "SELECT user_id, app_key, created_at_unix_ms
-                 FROM forge_user_apps WHERE scope='tenant' AND tenant_id=$1",
-            )
-            .bind(&tenant_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let mut removed = Vec::new();
-            for row in rows {
-                let app_key: String = row.get("app_key");
-                if entitled.contains(&app_key) {
-                    continue;
-                }
-                let user_id: String = row.get("user_id");
-                sqlx::query(
-                    "DELETE FROM forge_user_apps
-                     WHERE scope='tenant' AND tenant_id=$1 AND user_id=$2 AND app_key=$3",
-                )
-                .bind(&tenant_id)
-                .bind(&user_id)
-                .bind(&app_key)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                removed.push(AppGrantRecord {
-                    user_id,
-                    app_key,
-                    scope: AppGrantScope::Tenant,
-                    tenant_id: Some(tenant_id.clone()),
-                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
-                });
-            }
-            tx.commit().await.map_err(map)?;
-            Ok(removed)
+            Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {

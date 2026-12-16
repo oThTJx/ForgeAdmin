@@ -47,50 +47,15 @@ impl TenantStore for MemoryCatalog {
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
+    ) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut removed = Vec::new();
             let mut g = self.inner.lock().expect("poison");
             g.tenants.insert(tenant.id.clone(), tenant.clone());
             g.tenant_products.retain(|(tid, _)| tid != &tenant.id);
             for product in &product_ids {
                 g.tenant_products.push((tenant.id.clone(), product.clone()));
             }
-            g.app_grants.retain(|row| {
-                let drop = row.scope == AppGrantScope::Tenant
-                    && row.tenant_id.as_deref() == Some(tenant.id.as_str())
-                    && !entitled.contains(&row.app_key);
-                if drop {
-                    removed.push(row.clone());
-                }
-                !drop
-            });
-            Ok(removed)
-        })
-    }
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
-        Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut removed = Vec::new();
-            let mut g = self.inner.lock().expect("poison");
-            g.app_grants.retain(|row| {
-                let drop = row.scope == AppGrantScope::Tenant
-                    && row.tenant_id.as_deref() == Some(tenant_id.as_str())
-                    && !entitled.contains(&row.app_key);
-                if drop {
-                    removed.push(row.clone());
-                }
-                !drop
-            });
-            Ok(removed)
+            Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
