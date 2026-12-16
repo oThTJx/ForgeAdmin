@@ -332,8 +332,8 @@ pub fn filter_menus_by_app(
     filter_menus_by_apps(menus, &keys, catalog)
 }
 
-/// Keep menus whose resolved application is in `app_keys` (a product's app set
-/// intersected with the session's grants).
+/// Keep menus whose resolved application is in `app_keys` (a product's own
+/// application set; no per-user grant participates).
 pub fn filter_menus_by_apps(
     menus: Vec<MenuRecord>,
     app_keys: &BTreeSet<String>,

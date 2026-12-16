@@ -27,9 +27,11 @@ pub(crate) async fn list_menus_admin(
 /// Menu forest visible to the actor.
 ///
 /// Menu **definitions** stay global; visibility is
-/// `definitions ∩ bound application subtree ∩ bound membership's role menu_ids`
-/// (ADR-030 §4, ADR-031 §4.2). An unbound session fails closed; a super
-/// administrator may request another **granted** application explicitly.
+/// `definitions ∩ product applications ∩ bound membership's role menu_ids`
+/// (ADR-030 §4, ADR-031 §4.2). The product branch reads no application grant:
+/// the product's own menu ceiling and the actor's roles decide. Without a product
+/// the legacy bound-application branch applies; an unbound session fails closed,
+/// and a super administrator may request another **granted** application.
 pub(crate) async fn menus_tree(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
@@ -93,21 +95,12 @@ pub(crate) async fn menus_tree(
         .collect();
     let mut legacy_app_key: Option<String> = None;
     let all = if let Some(product) = product {
-        let granted_apps = crate::routes::apps::granted_app_keys(
-            catalog.as_ref(),
-            app_catalog.as_ref(),
-            product_catalog.as_ref(),
-            scope.as_ref(),
-            &user.user,
-            tenant,
-        )
-        .await?;
-        let app_keys: BTreeSet<String> = product
-            .apps
-            .iter()
-            .filter(|app| granted_apps.contains(*app))
-            .cloned()
-            .collect();
+        // The product definition is the whole navigation scope: every
+        // application it ships, shaped by its explicit ceiling and the tenant's
+        // Hosted features. No per-user application grant narrows it — what an
+        // actor sees inside the scope stays a role (`menu_ids` / permission)
+        // decision, applied by `authorized_menu_tree` below.
+        let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
         let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
         if product.menu_mode == ProductMenuMode::Explicit {
             // Leaves are configured in the product; navigation also needs their
@@ -146,6 +139,9 @@ pub(crate) async fn menus_tree(
         }
         merged.into_values().collect()
     } else {
+        // TODO(T21): the no-product fallback still scopes menus by the bound
+        // application and `?app=`. It is a transition shim; once every session
+        // carries a product the product branch above is the only path.
         let app_key = resolve_menu_app(
             &user,
             &app_catalog,
@@ -425,4 +421,209 @@ pub(crate) async fn reorder_menus(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// The product branch of `menus_tree`: the product's applications are the whole
+/// scope, and the actor's roles decide what remains. No application grant is
+/// planted in these fixtures — visibility must not depend on one.
+#[cfg(test)]
+mod product_scope_tests {
+    use super::*;
+    use crate::app_catalog::{
+        AppCatalog, MemoryAppAccessPolicy, SharedAppAccessPolicy, SharedAppCatalog,
+    };
+    use crate::catalog::{active_membership, MemoryCatalog, MenuRecord, RoleRecord};
+    use crate::product_catalog::{Product, ProductCatalog, ProductRegistry, SharedProductRegistry};
+    use crate::tenant::TenantScope;
+    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
+    use forge_auth::{CurrentUser, UserAccount, UserStatus};
+    use forge_kernel::core::{AttrMap, Identity, SINGLE_TENANT_ID};
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+    use std::sync::Arc;
+
+    const PRODUCT: &str = "commerce.suite";
+
+    fn apps() -> AppCatalog {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+        ];
+        let surface = |owner: &str, home: &str, sort: i32| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort,
+                    home_path: home.into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        AppCatalog::build(
+            &descriptors,
+            &[
+                surface("forge.module.system", "/dashboard", 900),
+                surface("forge.module.mall", "/biz/mall", 10),
+            ],
+        )
+        .expect("apps")
+    }
+
+    fn products(apps: &AppCatalog) -> SharedProductRegistry {
+        Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(
+                vec![Product {
+                    id: PRODUCT.into(),
+                    title: "商城".into(),
+                    apps: vec!["forge.app.mall".into()],
+                    ..Default::default()
+                }],
+                apps,
+            )
+            .expect("products"),
+        ))
+    }
+
+    /// Product session of tenant `default` holding one tenant role with
+    /// `role_menu_ids`. The store holds **no** application grant for the user.
+    async fn catalog(role_menu_ids: &[&str]) -> SharedCatalog {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        for (id, menu_type, parent, sort) in [
+            ("biz.mall", "dir", None, 10),
+            ("mall.orders", "menu", Some("biz.mall"), 1),
+            ("crm.customers", "menu", None, 20),
+        ] {
+            catalog
+                .save_menu(MenuRecord {
+                    id: id.into(),
+                    parent_id: parent.map(str::to_string),
+                    title: id.into(),
+                    menu_type: menu_type.into(),
+                    sort,
+                    owner_id: Some(if id.starts_with("crm") {
+                        "forge.module.crm".into()
+                    } else {
+                        "forge.module.mall".to_string()
+                    }),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        catalog
+            .save_role(RoleRecord {
+                id: "t1-ops".into(),
+                tenant_id: Some(SINGLE_TENANT_ID.into()),
+                name: "运营".into(),
+                menu_ids: role_menu_ids.iter().map(|id| (*id).to_string()).collect(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(active_membership(
+                "u1",
+                SINGLE_TENANT_ID,
+                vec!["t1-ops".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+        catalog
+    }
+
+    fn actor() -> CurrentUser {
+        let mut attrs = AttrMap::new();
+        attrs.insert("tenant", SINGLE_TENANT_ID);
+        CurrentUser {
+            session_id: "s1".into(),
+            user: UserAccount {
+                id: "u1".into(),
+                username: "u1".into(),
+                password: "x".into(),
+                status: UserStatus::Active,
+                permissions: Vec::new(),
+                perm_version: 1,
+                deleted: false,
+                attrs: attrs.clone(),
+                allowed_entries: vec![],
+                locale: "zh-CN".into(),
+                is_super_admin: false,
+            },
+            identity: Identity {
+                user_id: Some("u1".into()),
+                entry: None,
+                attrs,
+                perm_version: 1,
+            },
+            tenant: forge_auth::TenantBinding::single_default(),
+            app_key: Some("forge.app.mall".into()),
+            product_id: Some(PRODUCT.into()),
+        }
+    }
+
+    async fn tree(catalog: SharedCatalog) -> Value {
+        let apps = apps();
+        let products = products(&apps);
+        let shell = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            products.clone(),
+            catalog.clone(),
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ));
+        let out = menus_tree(
+            actor(),
+            State(catalog),
+            State(Arc::new(TenantScope::Single) as SharedTenantScope),
+            State(Arc::new(apps) as SharedAppCatalog),
+            State(Arc::new(MemoryAppAccessPolicy(false)) as SharedAppAccessPolicy),
+            State(shell),
+            State(products),
+            Query(BTreeMap::<String, String>::new()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            out.0["app_key"].is_null(),
+            "the product branch must run, not the legacy `?app=` fallback"
+        );
+        out.0
+    }
+
+    fn ids(nodes: &[Value]) -> Vec<String> {
+        nodes
+            .iter()
+            .map(|node| node["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Role-granted mall menus are visible although the account holds no
+    /// application grant; menus of applications outside the product never are.
+    #[tokio::test]
+    async fn product_applications_scope_the_tree_without_any_application_grant() {
+        let out = tree(catalog(&["biz.mall", "mall.orders"]).await).await;
+        let roots = out["data"].as_array().unwrap();
+        assert_eq!(ids(roots), vec!["biz.mall".to_string()], "{out}");
+        assert_eq!(
+            ids(roots[0]["children"].as_array().unwrap()),
+            vec!["mall.orders".to_string()],
+            "{out}"
+        );
+    }
+
+    /// RBAC still narrows the product scope: a role that does not list the node
+    /// hides it, and a grant of a node the product does not ship is invisible.
+    #[tokio::test]
+    async fn roles_still_narrow_the_product_tree() {
+        let out = tree(catalog(&["biz.mall", "crm.customers"]).await).await;
+        let roots = out["data"].as_array().unwrap();
+        assert_eq!(ids(roots), vec!["biz.mall".to_string()], "{out}");
+        assert!(
+            roots[0]["children"].as_array().unwrap().is_empty(),
+            "only the granted directory survives: {out}"
+        );
+    }
 }

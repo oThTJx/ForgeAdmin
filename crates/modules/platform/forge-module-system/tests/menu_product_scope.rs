@@ -1,10 +1,12 @@
-//! Product-scoped menu filtering (design 2026-12-16 §5): the menu set is the
-//! union of the product's granted applications, further bounded by the
-//! product's explicit menu ceiling.
+//! Product-scoped menu filtering (design 2026-12-16 §5): the menu scope is the
+//! product's **own** application set — no per-user application grant narrows it —
+//! further bounded by the product's explicit menu ceiling; roles decide what the
+//! actor sees inside it.
 
 use forge_admin_runtime::ApplicationSurface;
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
 use forge_module_system::app_catalog::{filter_menus_by_apps, AppCatalog};
+use forge_module_system::menu_tree::authorized_menu_tree;
 use forge_module_system::product_catalog::{Product, ProductMenuMode, ProductMenuScope};
 use forge_module_system::MenuRecord;
 use std::collections::BTreeSet;
@@ -92,8 +94,6 @@ fn explicit_menu_ceiling_bounds_the_product() {
 
 #[test]
 fn explicit_scope_expands_ancestor_dirs() {
-    use forge_module_system::menu_tree::authorized_menu_tree;
-    use std::collections::HashMap;
     let dir = MenuRecord {
         id: "system".into(),
         title: "身份与权限".into(),
@@ -144,4 +144,59 @@ fn explicit_scope_expands_ancestor_dirs() {
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].menu.id, "system");
     assert_eq!(tree[0].children[0].menu.id, "system.users");
+}
+
+/// Menus of the product's applications, in the order the menu route composes
+/// them: `app_keys = product.apps` (no application grant participates) through
+/// [`filter_menus_by_apps`].
+fn product_scoped_menus(product: &Product, menus: Vec<MenuRecord>, apps: &AppCatalog) -> Vec<MenuRecord> {
+    let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
+    filter_menus_by_apps(menus, &app_keys, apps)
+}
+
+/// A role-granted menu of the product application is visible although the actor
+/// holds **no** application grant; other applications never enter the scope.
+#[test]
+fn role_granted_menu_is_visible_without_an_application_grant() {
+    let apps = app_catalog();
+    let product = Product {
+        id: "commerce.suite".into(),
+        title: "商城".into(),
+        apps: vec!["forge.app.mall".into()],
+        ..Default::default()
+    };
+    let menus = vec![
+        menu("mall.orders", "forge.module.mall"),
+        menu("content.cms", "forge.module.cms"),
+        menu("crm.customers", "forge.module.crm"),
+    ];
+    let scoped = product_scoped_menus(&product, menus, &apps);
+    let granted: BTreeSet<String> = ["mall.orders".to_string()].into_iter().collect();
+    let tree = authorized_menu_tree(&[], &granted, false, scoped);
+    let ids: BTreeSet<&str> = tree.iter().map(|node| node.menu.id.as_str()).collect();
+    assert_eq!(ids, BTreeSet::from(["mall.orders"]));
+}
+
+/// RBAC still narrows the product scope: a role that does not grant the node —
+/// here it grants one of a foreign application — hides it.
+#[test]
+fn role_without_the_node_hides_it_inside_the_product_scope() {
+    let apps = app_catalog();
+    let product = Product {
+        id: "commerce.suite".into(),
+        title: "商城".into(),
+        apps: vec!["forge.app.mall".into()],
+        ..Default::default()
+    };
+    let menus = vec![
+        menu("mall.orders", "forge.module.mall"),
+        menu("crm.customers", "forge.module.crm"),
+    ];
+    let scoped = product_scoped_menus(&product, menus, &apps);
+    let granted: BTreeSet<String> = ["crm.customers".to_string()].into_iter().collect();
+    let tree = authorized_menu_tree(&[], &granted, false, scoped);
+    assert!(
+        tree.is_empty(),
+        "a grant of a menu the product does not ship grants nothing"
+    );
 }
