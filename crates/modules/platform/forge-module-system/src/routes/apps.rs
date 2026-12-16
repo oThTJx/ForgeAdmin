@@ -9,7 +9,7 @@ use super::{require_perm, SharedCatalog, SharedInvalidation, SharedSessions, Sha
 use crate::app_catalog::{AppAccessPolicy, AppCatalog, AppEntry, SharedAppCatalog};
 use crate::catalog::{effective_app_keys, AppGrantRecord, AppGrantScope};
 use crate::tenant::{
-    access_filter, actor_access, is_super_admin, is_super_admin_actor, SharedTenantScope,
+    access_filter, actor_access, is_super_admin, SharedTenantScope,
     TenantAccess,
 };
 use axum::extract::{Path, State};
@@ -354,11 +354,11 @@ fn resolve_grant_target(
     requested_scope: Option<&str>,
     requested_tenant: Option<&str>,
 ) -> Result<(AppGrantScope, Option<String>), WebError> {
-    let platform = is_super_admin_actor(user);
+    let platform = crate::tenant::is_platform_domain_actor(user);
     let requested_scope = requested_scope.map(str::trim).filter(|s| !s.is_empty());
     if requested_scope == Some("deployment") {
         if !platform {
-            return Err(WebError::Forbidden("platform_admin_required".into()));
+            return Err(WebError::Forbidden("platform_domain_required".into()));
         }
         return Ok((AppGrantScope::Deployment, None));
     }
@@ -1138,6 +1138,31 @@ mod tests {
         .unwrap();
         assert!(keys.contains("forge.app.mall"));
         assert!(!keys.contains("forge.app.cms"));
+    }
+
+    #[test]
+    fn deployment_grant_requires_platform_domain() {
+        let mut user = account("u1", false);
+        user.permissions = vec!["system.user.access".into()];
+        let tenant_actor = CurrentUser {
+            session_id: "s1".into(),
+            user,
+            identity: Default::default(),
+            tenant: TenantBinding::tenant("t1"),
+            app_key: None,
+        };
+        let scope = crate::tenant::TenantScope::Multi;
+        let err = resolve_grant_target(&tenant_actor, &scope, Some("deployment"), None)
+            .expect_err("tenant domain may not grant deployment scope");
+        assert!(matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"));
+
+        let global_actor = CurrentUser {
+            tenant: TenantBinding::Global,
+            ..tenant_actor
+        };
+        let target = resolve_grant_target(&global_actor, &scope, Some("deployment"), None)
+            .expect("platform domain grants deployment scope");
+        assert!(matches!(target, (AppGrantScope::Deployment, None)));
     }
 
 }

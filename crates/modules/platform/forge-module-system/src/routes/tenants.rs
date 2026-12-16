@@ -16,12 +16,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) fn require_console_admin(user: &CurrentUser) -> Result<(), WebError> {
-    if crate::tenant::is_super_admin_actor(user) {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden("platform_admin_required".into()))
-    }
+pub(super) fn require_platform_console(user: &CurrentUser) -> Result<(), WebError> {
+    crate::tenant::require_platform_domain(user)
 }
 
 fn validate_shape(tenant: &TenantRecord) -> Result<(), WebError> {
@@ -92,7 +88,7 @@ pub(super) async fn list_tenants(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.access")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let keyword = params
         .get("q")
         .map(|value| value.trim().to_lowercase())
@@ -189,7 +185,7 @@ pub(super) async fn create_tenant(
     Json(body): Json<CreateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.create")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let CreateTenantBody {
         mut tenant,
         product_ids,
@@ -294,7 +290,7 @@ pub(super) async fn update_tenant(
     Json(body): Json<UpdateTenantBody>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.update")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let UpdateTenantBody {
         mut tenant,
         product_ids,
@@ -407,7 +403,7 @@ pub(super) async fn delete_tenant(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.delete")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let id =
         validate_tenant_id(id.trim()).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     if id == SINGLE_TENANT_ID {

@@ -92,6 +92,22 @@ pub fn is_super_admin_actor(user: &CurrentUser) -> bool {
     is_super_admin(&user.user)
 }
 
+/// Platform-domain principal: the session is bound globally (no tenant).
+pub fn is_platform_domain_actor(user: &CurrentUser) -> bool {
+    matches!(user.tenant, forge_auth::TenantBinding::Global)
+}
+
+/// Deployment console gate. A tenant-domain actor never manages the deployment
+/// itself, even if a permission code leaked into its role; the super admin
+/// passes through the normal permission wildcard, not through this check.
+pub fn require_platform_domain(user: &CurrentUser) -> Result<(), WebError> {
+    if is_platform_domain_actor(user) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("platform_domain_required".into()))
+    }
+}
+
 /// Effective access for the actor under the host tenant mode.
 pub fn actor_access(
     user: &CurrentUser,

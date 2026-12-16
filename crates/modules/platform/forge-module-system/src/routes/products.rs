@@ -3,7 +3,7 @@
 //! `products.toml` seeds an empty store at boot; afterwards the database is the
 //! authority. Edits narrow app entitlements and optional shell packs.
 
-use super::tenants::require_console_admin;
+use super::tenants::require_platform_console;
 use super::*;
 use crate::app_catalog::SharedAppCatalog;
 use crate::product_catalog::{Product, SharedProductRegistry};
@@ -18,7 +18,7 @@ pub(crate) async fn list_products(
     State(products): State<SharedProductRegistry>,
 ) -> Result<Json<Value>, WebError> {
     require_any_perm(&user, &["system.product.access", "system.tenant.access"])?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let catalog = products.snapshot();
     Ok(Json(json!({ "data": catalog.entries() })))
 }
@@ -28,7 +28,7 @@ pub(crate) async fn product_options(
     State(products): State<SharedProductRegistry>,
 ) -> Result<Json<Value>, WebError> {
     require_any_perm(&user, &["system.product.access", "system.tenant.access"])?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let mut apps = Vec::new();
     for entry in products.apps().entries() {
         if entry.platform {
@@ -78,7 +78,7 @@ pub(crate) async fn create_product(
     Json(product): Json<Product>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.product.update")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     if products.snapshot().get(&product.id).is_some() {
         return Err(WebError::Conflict("product already exists".into()));
     }
@@ -114,7 +114,7 @@ pub(crate) async fn update_product(
     Json(mut product): Json<Product>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.product.update")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let before = products
         .snapshot()
         .get(&id)
@@ -165,7 +165,7 @@ pub(crate) async fn delete_product(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.product.update")?;
-    require_console_admin(&user)?;
+    require_platform_console(&user)?;
     let before = products
         .snapshot()
         .get(&id)
