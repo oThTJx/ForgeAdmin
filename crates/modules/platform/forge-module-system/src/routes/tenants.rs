@@ -154,6 +154,22 @@ fn span_products(before: &[String], after: &[String]) -> Vec<String> {
     out
 }
 
+/// The products a product edit unassigns: the assignment before the request
+/// minus the one it leaves behind, sorted and free of duplicates.
+///
+/// An assignment that does not actually change yields the empty set, so the
+/// unassignment cascade is a no-op for it.
+fn removed_products(before: &[String], after: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = before
+        .iter()
+        .filter(|id| !after.iter().any(|kept| kept == *id))
+        .cloned()
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Stores and side-effect ports the administrator grant path writes through.
 ///
 /// One bundle instead of eight positional arguments: create and update wire the
@@ -415,6 +431,96 @@ async fn reconcile_tenant_admins(
             Some(json!({ "user_id": user_id })),
         )
         .await?;
+    }
+    Ok(())
+}
+
+/// Drop the roles a tenant may no longer hold because the request unassigns
+/// `removed` products, strip and revoke their holders, and audit one removal per
+/// product.
+///
+/// Both the product's tenant system role (`{tenant}:sys:{product}`) and its
+/// operator-authored **business** roles (`product_id` set, `system` false) are
+/// derivations of the assignment: once the tenant is unassigned, they carry a
+/// ceiling nobody authorized any more. The system role would be re-derived from
+/// nothing, the business role would linger as a licence the tenant does not own,
+/// so both rows go — the same rule product delete applies to its system roles.
+///
+/// Per product, and in this order:
+/// 1. memberships holding any of its roles are collected from the snapshot read
+///    before the first strip (the strip rewrites the very rows a later read would
+///    see, and a swapped or removed administrator would vanish from it);
+/// 2. each role is stripped through [`crate::authz_sync::resync_role_holders_after_removal`]
+///    — assignments and materialized authority first — and only then deleted;
+/// 3. the unassignment is audited as `tenant.product.remove` (resource
+///    `system.tenants`, target the tenant, payload `product_id`).
+///
+/// After the whole cascade each affected account is revoked once: a membership
+/// may hold roles of several removed products, and the account-level refresh only
+/// revokes when the materialized authority actually changed. Roles of products
+/// the tenant keeps — and their holders — are never touched, and an unchanged
+/// assignment never reaches this function.
+async fn cascade_unassigned_products(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    removed: &[String],
+    audit: &dyn AuditSink,
+    actor_user_id: &str,
+) -> Result<(), WebError> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    let roles = catalog
+        .list_roles(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?;
+    // Read once, before the first strip: the cascade rewrites these rows.
+    let memberships = catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?;
+    let mut affected: BTreeSet<String> = BTreeSet::new();
+    for product_id in removed {
+        let role_ids: Vec<String> = roles
+            .iter()
+            .filter(|role| role.product_id.as_deref() == Some(product_id.as_str()))
+            .map(|role| role.id.clone())
+            .collect();
+        for membership in &memberships {
+            if membership
+                .role_ids
+                .iter()
+                .any(|held| role_ids.iter().any(|role_id| role_id == held))
+            {
+                affected.insert(membership.user_id.clone());
+            }
+        }
+        for role_id in &role_ids {
+            crate::authz_sync::resync_role_holders_after_removal(
+                catalog, users, inv, tenant_id, role_id,
+            )
+            .await
+            .map_err(WebError::Internal)?;
+            catalog
+                .delete_role(tenant_id.to_string(), role_id.clone())
+                .await
+                .map_err(WebError::Internal)?;
+        }
+        append_audit(
+            audit,
+            Some(actor_user_id),
+            "system.tenants",
+            Some(tenant_id),
+            "tenant.product.remove",
+            Some(json!({ "product_id": product_id })),
+            None,
+        )
+        .await?;
+    }
+    for user_id in &affected {
+        let _ = inv.revoke_user_sessions(user_id).await;
     }
     Ok(())
 }
@@ -880,6 +986,25 @@ pub(super) async fn update_tenant(
                     .map_err(WebError::Internal)?;
             }
         }
+    }
+    // The unassignment cascade runs **after** the administrator reconciliation,
+    // deliberately: detection spans the lost and the owned assignment by role id,
+    // so stripping the lost product's roles first would erase the holder a swap
+    // still has to extend (or revoke) and the edit would count nobody holding the
+    // product it is losing. The new products' roles exist by then too
+    // (`sync_tenant_system_roles` ran in the product write), so no membership is
+    // ever stripped before the assignment that replaces its role is in place.
+    if product_edit {
+        cascade_unassigned_products(
+            catalog.as_ref(),
+            users.as_ref(),
+            inv.as_ref(),
+            &tenant.id,
+            &removed_products(&before_products, &owned_products),
+            &*audit,
+            &user.user.id,
+        )
+        .await?;
     }
     if before.status != TenantStatus::Disabled && tenant.status == TenantStatus::Disabled {
         let members = catalog
@@ -1967,6 +2092,31 @@ mod product_tests {
             self.catalog.save_membership(membership).await.unwrap();
         }
 
+        /// Give `user_id` a business role **of** `product_id`: an
+        /// operator-authored row with product provenance, which the unassignment
+        /// cascade has to drop together with its product.
+        async fn add_product_business_role(
+            &self,
+            user_id: &str,
+            role_id: &str,
+            product_id: &str,
+        ) {
+            self.catalog
+                .save_role(RoleRecord {
+                    id: role_id.into(),
+                    tenant_id: Some("t1".into()),
+                    name: role_id.into(),
+                    product_id: Some(product_id.into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            let mut membership = self.membership(user_id).await.expect("membership");
+            membership.role_ids.push(role_id.into());
+            membership.role_ids.sort();
+            self.catalog.save_membership(membership).await.unwrap();
+        }
+
         /// Drain the recorded revocations, so a test about one update does not
         /// read the create path's grants.
         fn take_revocations(&self) -> Vec<String> {
@@ -2483,6 +2633,202 @@ mod product_tests {
             "b was already an administrator: extending it is not a grant"
         );
         assert!(h.take_revocations().iter().any(|id| id == "a"));
+    }
+
+    /// Unassigning a product cascades: the lost product's tenant system role and
+    /// its business roles are deleted, the members holding them are stripped and
+    /// revoked once, and the unassignment is audited per product — while the
+    /// product the tenant keeps, its role and its holders are untouched.
+    #[tokio::test]
+    async fn unassigning_a_product_cascades_its_roles() {
+        let h = Harness::new();
+        for id in ["a", "b", "c"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(
+                vec!["commerce.suite".into(), "content.suite".into()],
+                vec!["a".into()],
+            )
+            .await
+            .expect("create");
+        let commerce_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        let content_role = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        // c administers the tenant through the product that stays; b holds a
+        // business role of the product that goes away.
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "c",
+                "t1",
+                vec![content_role.clone()],
+                None,
+            ))
+            .await
+            .unwrap();
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "b",
+                "t1",
+                Vec::new(),
+                None,
+            ))
+            .await
+            .unwrap();
+        h.add_product_business_role("b", "biz-commerce", "commerce.suite")
+            .await;
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with(
+                "t1",
+                Some(vec!["content.suite".into()]),
+                Some(vec!["a".into(), "c".into()]),
+            )
+            .await
+            .expect("unassign commerce");
+
+        assert_eq!(
+            h.catalog.list_tenant_products("t1".into()).await.unwrap(),
+            vec!["content.suite".to_string()]
+        );
+        assert!(
+            h.catalog
+                .get_role("t1".into(), commerce_role)
+                .await
+                .unwrap()
+                .is_none(),
+            "the lost product's system role is deleted"
+        );
+        assert!(
+            h.catalog
+                .get_role("t1".into(), "biz-commerce".into())
+                .await
+                .unwrap()
+                .is_none(),
+            "its business roles are deleted too"
+        );
+        assert!(
+            h.catalog
+                .get_role("t1".into(), content_role.clone())
+                .await
+                .unwrap()
+                .is_some(),
+            "the kept product's system role stays"
+        );
+
+        assert_eq!(
+            h.membership("a").await.expect("membership of a").role_ids,
+            vec![content_role.clone()],
+            "a keeps only the kept product's system role"
+        );
+        assert_eq!(
+            h.membership("c").await.expect("membership of c").role_ids,
+            vec![content_role],
+            "a holder of the kept product is untouched"
+        );
+        assert!(
+            h.membership("b").await.expect("membership of b").role_ids.is_empty(),
+            "the lost product's business role is stripped from its holder"
+        );
+
+        // The entitlement propagation already revokes every tenant member on a
+        // product change, so the cascade's own revocation is not isolatable here;
+        // what it must prove is that its holders are among the revoked accounts.
+        let revoked = h.take_revocations();
+        for user in ["a", "b"] {
+            assert!(revoked.iter().any(|id| id == user), "{user}: {revoked:?}");
+        }
+
+        let audits = h.audits("tenant.product.remove");
+        assert_eq!(audits.len(), 1, "one entry per unassigned product: {audits:?}");
+        let entry = &audits[0];
+        assert_eq!(entry.record_id.as_deref(), Some("t1"));
+        assert_eq!(entry.actor_user_id.as_deref(), Some("root"));
+        assert_eq!(
+            entry
+                .before
+                .as_ref()
+                .and_then(|value| value.get("product_id"))
+                .and_then(Value::as_str),
+            Some("commerce.suite")
+        );
+        assert!(entry.after.is_none(), "{entry:?}");
+        assert!(
+            h.audits("tenant_admin.remove").is_empty(),
+            "the cascade is not an administrator removal"
+        );
+        assert!(h.audits("tenant_admin.add").is_empty());
+    }
+
+    /// An unchanged assignment cascades nothing: no role is deleted, no holder is
+    /// stripped or revoked, and no `tenant.product.remove` entry is audited.
+    #[tokio::test]
+    async fn an_unchanged_assignment_cascades_nothing() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(
+                vec!["commerce.suite".into(), "content.suite".into()],
+                vec!["a".into()],
+            )
+            .await
+            .expect("create");
+        h.catalog
+            .save_membership(crate::catalog::active_membership(
+                "b",
+                "t1",
+                Vec::new(),
+                None,
+            ))
+            .await
+            .unwrap();
+        h.add_product_business_role("b", "biz-commerce", "commerce.suite")
+            .await;
+        let commerce_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        let admin_roles = h.membership("a").await.expect("membership of a").role_ids;
+        let member_roles = h.membership("b").await.expect("membership of b").role_ids;
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with(
+                "t1",
+                Some(vec!["commerce.suite".into(), "content.suite".into()]),
+                Some(vec!["a".into()]),
+            )
+            .await
+            .expect("re-assign the same set");
+
+        assert!(
+            h.catalog
+                .get_role("t1".into(), commerce_role)
+                .await
+                .unwrap()
+                .is_some(),
+            "a still-assigned product keeps its system role"
+        );
+        assert!(
+            h.catalog
+                .get_role("t1".into(), "biz-commerce".into())
+                .await
+                .unwrap()
+                .is_some(),
+            "and its business roles"
+        );
+        assert_eq!(
+            h.membership("a").await.expect("membership of a").role_ids,
+            admin_roles
+        );
+        assert_eq!(
+            h.membership("b").await.expect("membership of b").role_ids,
+            member_roles
+        );
+        assert!(
+            h.take_revocations().is_empty(),
+            "an unchanged assignment revokes nobody"
+        );
+        assert!(h.audits("tenant.product.remove").is_empty());
     }
 
     /// A removal strips the tenant system roles of **every** owned product, not
