@@ -45,6 +45,26 @@ pub struct BuiltHost {
     pub(crate) module_app: ModuleApp,
 }
 
+/// Boot validation: the product catalog is the only session scope, so a host
+/// without a single product could bind no login in any tenant mode — fail
+/// closed at boot instead of silently serving a product-less deployment.
+fn require_product_catalog(
+    products: &[forge_module_system::Product],
+    tenant_mode: TenantMode,
+) -> Result<(), String> {
+    if products.is_empty() {
+        let mode = match tenant_mode {
+            TenantMode::Single => "single-tenant",
+            TenantMode::Multi => "multi-tenant",
+        };
+        return Err(format!(
+            "product catalog is empty ({mode} mode): ship at least one product in \
+             products.toml (or FORGE_PRODUCTS_FILE)"
+        ));
+    }
+    Ok(())
+}
+
 /// Build services, router, and the sealed ModuleApp lifecycle.
 pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let HostBuildInput {
@@ -1002,9 +1022,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .await
         .map_err(|e| format!("product catalog: {e}"))?,
     );
-    if config.tenant_mode == TenantMode::Multi && products.snapshot().entries().is_empty() {
-        return Err("product catalog is empty in multi-tenant mode".into());
-    }
+    require_product_catalog(products.snapshot().entries(), config.tenant_mode)?;
     let tenant_scope = match config.tenant_mode {
         TenantMode::Single => forge_module_system::TenantScope::Single,
         TenantMode::Multi => forge_module_system::TenantScope::Multi,
@@ -1254,3 +1272,29 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::require_product_catalog;
+    use crate::config::TenantMode;
+
+    #[test]
+    fn empty_product_catalog_fails_closed_in_both_tenant_modes() {
+        for mode in [TenantMode::Single, TenantMode::Multi] {
+            let err = require_product_catalog(&[], mode).unwrap_err();
+            assert!(err.contains("product catalog is empty"), "{err}");
+        }
+    }
+
+    #[test]
+    fn one_product_satisfies_boot_validation() {
+        let products = vec![forge_module_system::Product {
+            id: "platform.console".into(),
+            title: "Platform".into(),
+            apps: vec!["forge.app.platform".into()],
+            ..Default::default()
+        }];
+        for mode in [TenantMode::Single, TenantMode::Multi] {
+            require_product_catalog(&products, mode).unwrap();
+        }
+    }
+}

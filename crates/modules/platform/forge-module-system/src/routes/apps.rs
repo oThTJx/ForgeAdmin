@@ -69,25 +69,16 @@ fn product_summary(product: &crate::product_catalog::Product) -> Value {
 ///   tenant context so Postgres RLS sees the tenant.
 ///
 /// Candidates are ordered by `sort`, then `id`; one binds directly, several go
-/// to the picker, zero is `no_product_granted` — login fails closed. Binding
-/// grants nothing; it only narrows the view.
+/// to the picker, zero is `no_product_granted` — login fails closed. There is no
+/// empty-catalog fallback: boot validation requires a non-empty catalog, and an
+/// empty snapshot yields zero candidates like any other ungranted account.
+/// Binding grants nothing; it only narrows the view.
 pub(super) async fn resolve_login_product_binding(
     catalog: &dyn crate::catalog::CatalogStore,
     products: &crate::product_catalog::ProductCatalog,
     user: &UserAccount,
     binding: &TenantBinding,
 ) -> Result<ProductBinding, WebError> {
-    // TODO(T23): the empty-catalog fallback (single-tenant deployments shipped
-    // without a product catalog) is owned by T23, which removes this branch
-    // together with the remaining application scope. Kept here so T13 does not
-    // overlap R5.
-    if products.entries().is_empty() {
-        return Ok(ProductBinding {
-            product_id: None,
-            products: Vec::new(),
-            selection_required: false,
-        });
-    }
     let allowed: Option<BTreeSet<String>> = if is_super_admin(user) {
         None
     } else {
@@ -593,23 +584,24 @@ mod tests {
             );
         }
 
-        /// The empty catalog branch (T23 owns its removal) still defers to the
-        /// legacy application scope instead of rejecting the login.
+        /// No fallback: an empty catalog yields zero candidates and the login
+        /// fails closed exactly like an ungranted account.
         #[tokio::test]
-        async fn empty_catalog_defers_to_the_legacy_scope() {
+        async fn empty_catalog_denies_login() {
             let memory = MemoryCatalog::new();
             let apps = product_apps();
-            let binding = resolve_login_product_binding(
+            let err = resolve_login_product_binding(
                 &memory,
                 &crate::product_catalog::ProductCatalog::build(vec![], &apps).unwrap(),
                 &account("u1", false),
                 &TenantBinding::tenant("t1"),
             )
             .await
-            .unwrap();
-            assert!(binding.product_id.is_none());
-            assert!(binding.products.is_empty());
-            assert!(!binding.selection_required);
+            .unwrap_err();
+            assert!(
+                matches!(&err, WebError::Forbidden(code) if code == NO_PRODUCT_GRANTED),
+                "{err:?}"
+            );
         }
     }
 }

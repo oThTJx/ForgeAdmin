@@ -1138,14 +1138,28 @@ mod tests {
         }
     }
 
-    fn empty_products() -> SharedProductRegistry {
-        Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+    /// A bootable one-product catalog: tenant CRUD needs a non-empty product
+    /// catalog (an empty one no longer starts), and the test assigns no product.
+    fn fixture_apps_and_products() -> (SharedAppCatalog, SharedProductRegistry) {
+        let apps = crate::app_catalog::AppCatalog::build(
+            &[forge_kernel::module::ModuleDescriptor::new(crate::MODULE_ID)
+                .module_kind(forge_kernel::module::ModuleKind::Platform)],
+            &[(crate::MODULE_ID.into(), crate::platform_application_surface())],
+        )
+        .expect("apps");
+        let products = crate::product_catalog::ProductRegistry::from_catalog(
             crate::product_catalog::ProductCatalog::build(
-                vec![],
-                &crate::app_catalog::AppCatalog::default(),
+                vec![crate::product_catalog::Product {
+                    id: "platform.console".into(),
+                    title: "Platform".into(),
+                    apps: vec![crate::PLATFORM_APP_KEY.into()],
+                    ..Default::default()
+                }],
+                &apps,
             )
             .expect("products"),
-        ))
+        );
+        (Arc::new(apps), Arc::new(products))
     }
 
     fn scope_single() -> SharedTenantScope {
@@ -1160,10 +1174,6 @@ mod tests {
             TenantScope::Single,
             std::time::Duration::from_secs(60),
         ))
-    }
-
-    fn empty_apps() -> SharedAppCatalog {
-        Arc::new(crate::app_catalog::AppCatalog::default())
     }
 
     #[tokio::test]
@@ -1194,10 +1204,8 @@ mod tests {
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         let inv: SharedInvalidation = Arc::new(CountingInv::default());
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
-        let products = empty_products();
+        let (apps, products) = fixture_apps_and_products();
         let scope = scope_single();
-        let apps = empty_apps();
-
         let created = create_tenant(
             admin(),
             State(users.clone()),

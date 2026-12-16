@@ -632,6 +632,10 @@ mod webauthn_assert_tests {
     use crate::enterprise_auth::{
         MemoryMfaPendingStore, MemoryWebAuthnCredStore, MfaPendingStore, WebAuthnCredStore,
     };
+    use crate::catalog::{
+        active_membership, MembershipStore, RoleRecord, RoleScope, RoleStore, TenantRecord,
+        TenantStatus, TenantStore,
+    };
     use axum::body::to_bytes;
     use axum::extract::State;
     use axum::response::Response;
@@ -731,8 +735,45 @@ mod webauthn_assert_tests {
             .expect("user");
         let users: SharedUsers = users_dir;
 
-        let catalog_store: crate::routes::SharedCatalog =
-            Arc::new(crate::catalog::MemoryCatalog::new());
+        // The login binds a product: the account holds the tenant role of one
+        // assigned product (an empty catalog no longer falls back).
+        let memory = crate::catalog::MemoryCatalog::new();
+        memory
+            .save_role(RoleRecord {
+                id: "default-platform".into(),
+                scope: RoleScope::Tenant,
+                tenant_id: Some("default".into()),
+                product_id: Some("platform.console".into()),
+                name: "default-platform".into(),
+                ..Default::default()
+            })
+            .await
+            .expect("role");
+        memory
+            .save_membership(active_membership(
+                user_id,
+                "default",
+                vec!["default-platform".into()],
+                None,
+            ))
+            .await
+            .expect("membership");
+        memory
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: "default".into(),
+                    name: "Default".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                vec!["platform.console".into()],
+            )
+            .await
+            .expect("tenant products");
+
+        let catalog_store: crate::routes::SharedCatalog = Arc::new(memory);
         let app_catalog: crate::app_catalog::SharedAppCatalog = Arc::new(
             crate::app_catalog::AppCatalog::build(
                 &[
@@ -821,8 +862,16 @@ mod webauthn_assert_tests {
             State(catalog_store),
             State(Arc::new(
                 crate::product_catalog::ProductRegistry::from_catalog(
-                    crate::product_catalog::ProductCatalog::build(vec![], app_catalog.as_ref())
-                        .expect("products"),
+                    crate::product_catalog::ProductCatalog::build(
+                        vec![crate::product_catalog::Product {
+                            id: "platform.console".into(),
+                            title: "Platform".into(),
+                            apps: vec![crate::PLATFORM_APP_KEY.into()],
+                            ..Default::default()
+                        }],
+                        app_catalog.as_ref(),
+                    )
+                    .expect("products"),
                 ),
             )),
             State(SecureSessionCookie(false)),
