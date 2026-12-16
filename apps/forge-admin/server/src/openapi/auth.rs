@@ -7,6 +7,7 @@ use super::common::{protected, public_op};
 
 /// System plugin public + protected routes.
 pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    let builder = super::session_products::document_product_session_routes(builder);
     builder
         .operation(
             Method::GET,
@@ -652,29 +653,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             protected(
                 "bindSessionApp",
                 "Bind a granted application to the session (rotates the session token)",
-                "system",
-                "session",
-            )
-            .json_request("RecordEnvelope")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::GET,
-            "/admin/products/mine",
-            protected(
-                "listMyProducts",
-                "Products the current session may enter (session scope)",
-                "system",
-                "session",
-            )
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/session/product",
-            protected(
-                "bindSessionProduct",
-                "Bind a granted product to the session (rotates the session token)",
                 "system",
                 "session",
             )

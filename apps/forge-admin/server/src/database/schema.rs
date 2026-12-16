@@ -134,11 +134,13 @@ mod tests {
     #[test]
     fn host_schema_is_one_clean_baseline_plus_versions() {
         let migrations = host_migrations();
-        assert_eq!(migrations.len(), 2);
+        assert_eq!(migrations.len(), 3);
         assert_eq!(migrations[0].version, 1);
         assert_eq!(migrations[0].name, "schema-baseline");
         assert_eq!(migrations[1].version, 2);
         assert_eq!(migrations[1].name, "user-super-admin");
+        assert_eq!(migrations[2].version, 3);
+        assert_eq!(migrations[2].name, "session-product");
         assert!(HOST_SCHEMA_BASELINE.contains("CREATE TABLE public.forge_users"));
     }
 

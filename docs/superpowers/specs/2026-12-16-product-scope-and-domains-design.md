@@ -1,6 +1,6 @@
 # 产品作用域与身份域设计
 
-**Status:** Draft — awaiting review
+**Status:** Approved (2026-12-16)
 **Date:** 2026-12-16
 **Owner:** Composition / Admin runtime / Authz
 **Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md)（会话作用域、平台例外）、

@@ -8,6 +8,21 @@ Date: 2026-12-14
 that requires an enabled host. It is **not** an installable plugin package and
 must not be confused with the banned `plugins/` packaging worldview.
 
+**Amended 2026-12-16:** the session scope is upgraded from application to
+**product** ([product scope design](../superpowers/specs/2026-12-16-product-scope-and-domains-design.md)):
+
+- `App` keeps its role as the composition unit (menu attribution, shell packs,
+  route prefixes). What a login binds, and what menus/routes resolve against, is
+  the selected **product** (`product_id` on the session).
+- A product may include the **platform application**; tenant self-service (users,
+  roles, departments, settings) ships as an explicit product menu ceiling, not as
+  a special privilege.
+- The super-administrator "see every application's menus" exception is removed:
+  menus are `product apps ∩ granted apps` (further bounded by the product's
+  explicit menu scope). The 2026-12-15 platform-admin console-navigation design
+  is superseded.
+- Route scope is the union of the product applications' shell prefixes.
+
 ## Context
 
 **At decision time (pre-W1b/W2)** Forge composed one product host from a flat

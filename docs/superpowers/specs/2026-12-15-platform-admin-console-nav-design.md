@@ -1,6 +1,6 @@
 # 超管运维控制台导航设计
 
-**Status:** Approved  
+**Status:** Superseded by [2026-12-16 product scope and domains](./2026-12-16-product-scope-and-domains-design.md)  
 
 **Date:** 2026-12-15  
 **Owner:** Admin runtime / system authz  
