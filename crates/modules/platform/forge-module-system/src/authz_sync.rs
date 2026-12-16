@@ -477,3 +477,22 @@ mod tests {
         assert_eq!(codes, vec!["*".to_string()]);
     }
 }
+
+
+/// Strip a deleted deployment role from platform memberships and re-materialize.
+pub async fn resync_platform_role_holders_after_removal(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    role_id: &str,
+) -> Result<(), String> {
+    for mut membership in catalog.list_platform_memberships().await? {
+        if !membership.role_ids.iter().any(|id| id == role_id) {
+            continue;
+        }
+        membership.role_ids.retain(|id| id != role_id);
+        refresh_membership(catalog, &membership).await?;
+        refresh_account_authz(catalog, users, inv, &membership.user_id).await?;
+    }
+    Ok(())
+}

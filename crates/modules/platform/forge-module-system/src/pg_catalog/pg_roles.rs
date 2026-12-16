@@ -96,6 +96,17 @@ impl RoleStore for PgCatalog {
             Ok(())
         })
     }
+    fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query("DELETE FROM forge_roles WHERE id=$1 AND tenant_id IS NULL")
+                .bind(&id)
+                .execute(self.db.pool())
+                .await
+                .map_err(catalog_db)?;
+            Ok(())
+        })
+    }
+
     fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(

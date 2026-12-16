@@ -582,9 +582,23 @@ pub trait RoleStore: Send + Sync {
 
     fn get_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, Option<RoleRecord>>;
 
+    /// Deployment-scope role lookup (platform domain).
+    fn get_platform_role(&self, id: String) -> CatalogFuture<'_, Option<RoleRecord>> {
+        Box::pin(async move {
+            Ok(self
+                .list_platform_roles()
+                .await?
+                .into_iter()
+                .find(|role| role.id == id))
+        })
+    }
+
     fn save_role(&self, role: RoleRecord) -> CatalogFuture<'_, ()>;
 
     fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()>;
+
+    /// Delete a deployment-scope role (tenant_id IS NULL).
+    fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()>;
 
     /// Maintenance grant: give every enabled non-button node to roles that have
     /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only.

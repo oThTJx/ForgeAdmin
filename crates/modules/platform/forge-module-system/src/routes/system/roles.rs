@@ -1,5 +1,65 @@
 use super::*;
 
+
+/// Deployment-console role write (platform domain): no tenant, never builtin.
+async fn save_platform_role(
+    user: &CurrentUser,
+    catalog: &dyn crate::catalog::CatalogStore,
+    published: &[String],
+    audit: &SharedAudit,
+    mut role: RoleRecord,
+    before: Option<RoleRecord>,
+) -> Result<RoleRecord, WebError> {
+    let action = if before.is_some() { "update" } else { "create" };
+    match before.as_ref() {
+        None => {
+            if !role.id.is_empty() {
+                return Err(WebError::BadRequest("client_id_forbidden".into()));
+            }
+            role.id = Uuid::new_v4().to_string();
+            role.created_at = forge_auth::unix_now();
+        }
+        Some(previous) => {
+            role.id = previous.id.clone();
+            role.created_at = previous.created_at;
+        }
+    }
+    role.scope = crate::catalog::RoleScope::Deployment;
+    role.tenant_id = None;
+    role.source_template_id = None;
+    role.builtin = false;
+    role.dept_ids.clear();
+    role.updated_at = forge_auth::unix_now();
+    validate_role_shape(&role).map_err(WebError::BadRequest)?;
+    let taken = catalog
+        .list_platform_roles()
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .any(|existing| existing.name == role.name && existing.id != role.id);
+    if taken {
+        return Err(WebError::Conflict("role.name.duplicate".into()));
+    }
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    validate_role_grants(&user.user.permissions, published, &menus, &role.menu_ids)
+        .map_err(WebError::Forbidden)?;
+    catalog
+        .save_role(role.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.roles",
+        Some(&role.id),
+        action,
+        before.as_ref().and_then(|row| serde_json::to_value(row).ok()),
+        serde_json::to_value(&role).ok(),
+    )
+    .await?;
+    Ok(role)
+}
+
 pub(crate) async fn list_roles(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
@@ -16,7 +76,10 @@ pub(crate) async fn list_roles(
             .list_roles(tenant.to_string())
             .await
             .map_err(WebError::Internal)?,
-        None => catalog.list_all_roles().await.map_err(WebError::Internal)?,
+        None => catalog
+            .list_platform_roles()
+            .await
+            .map_err(WebError::Internal)?,
     };
     // Stable operator-defined order: display sort, then age, then id.
     roles.sort_by(|a, b| {
@@ -102,6 +165,18 @@ pub(crate) async fn save_role(
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
+    if crate::tenant::is_platform_domain_actor(&user) {
+        let role = save_platform_role(
+            &user,
+            catalog.as_ref(),
+            published.as_slice(),
+            &audit,
+            role,
+            None,
+        )
+        .await?;
+        return Ok(Json(json!({ "data": role })));
+    }
     let tenant_id = role_tenant(&user, &scope)?;
     if !role.id.is_empty() {
         return Err(WebError::BadRequest("client_id_forbidden".into()));
@@ -156,6 +231,39 @@ pub(crate) async fn save_role_put(
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
+    if crate::tenant::is_platform_domain_actor(&user) {
+        let before = catalog
+            .get_platform_role(id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if before.builtin {
+            return Err(WebError::Forbidden("builtin_role_immutable".into()));
+        }
+        let resync = before.status != role.status
+            || before.menu_ids != role.menu_ids
+            || before.data_scope != role.data_scope;
+        let role = save_platform_role(
+            &user,
+            catalog.as_ref(),
+            published.as_slice(),
+            &audit,
+            role,
+            Some(before),
+        )
+        .await?;
+        if resync {
+            crate::authz_sync::resync_platform_role_holders(
+                catalog.as_ref(),
+                users.as_ref(),
+                inv.as_ref(),
+                &role.id,
+            )
+            .await
+            .map_err(WebError::Internal)?;
+        }
+        return Ok(Json(json!({ "data": role })));
+    }
     let tenant_id = role_tenant(&user, &scope)?;
     // PUT only updates: authorization runs first, so an unauthorized caller
     // cannot probe which ids exist.
@@ -223,6 +331,39 @@ pub(crate) async fn delete_role(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.delete")?;
+    if crate::tenant::is_platform_domain_actor(&user) {
+        let before = catalog
+            .get_platform_role(id.clone())
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        if before.builtin {
+            return Err(WebError::Forbidden("builtin_role_immutable".into()));
+        }
+        crate::authz_sync::resync_platform_role_holders_after_removal(
+            catalog.as_ref(),
+            users.as_ref(),
+            inv.as_ref(),
+            &id,
+        )
+        .await
+        .map_err(WebError::Internal)?;
+        catalog
+            .delete_platform_role(id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        append_audit(
+            &*audit,
+            Some(&user.user.id),
+            "system.roles",
+            Some(&id),
+            "delete",
+            serde_json::to_value(&before).ok(),
+            None,
+        )
+        .await?;
+        return Ok(Json(json!({ "ok": true })));
+    }
     let tenant_id = role_tenant(&user, &scope)?;
     let before = catalog
         .get_role(tenant_id.clone(), id.clone())

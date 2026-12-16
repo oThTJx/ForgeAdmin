@@ -67,6 +67,14 @@ impl RoleStore for MemoryCatalog {
             Ok(())
         })
     }
+    fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            guard.roles.retain(|_key, role| !(role.id == id && role.tenant_id.is_none()));
+            Ok(())
+        })
+    }
+
     fn delete_role(&self, tenant_id: String, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");

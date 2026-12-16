@@ -48,8 +48,11 @@ export type Identity = {
   app_key?: string | null;
   memberships?: Array<{
     tenant_id: string;
+    name?: string | null;
     tenant_name?: string;
     status?: string;
+    role_ids?: string[];
+    dept_id?: string | null;
   }>;
   allowed_entries?: string[];
   locale?: string;

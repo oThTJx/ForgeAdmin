@@ -180,6 +180,34 @@ mod role_route_tests {
         MemoryAuditLog::shared() as SharedAudit
     }
 
+    #[tokio::test]
+    async fn platform_role_write_is_deployment_scoped() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let mut admin = actor("admin", &["*"], None);
+        admin.tenant = forge_auth::TenantBinding::Global;
+        admin.user.is_super_admin = true;
+        let out = save_role(
+            admin,
+            State(catalog.clone()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                id: String::new(),
+                tenant_id: None,
+                name: "平台运营".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["scope"], "deployment");
+        let roles = catalog.list_platform_roles().await.unwrap();
+        assert_eq!(roles.len(), 1);
+        assert!(roles[0].tenant_id.is_none());
+        assert!(!roles[0].builtin);
+    }
+
     fn users() -> SharedUsers {
         Arc::new(MemoryUserDirectory::new())
     }
