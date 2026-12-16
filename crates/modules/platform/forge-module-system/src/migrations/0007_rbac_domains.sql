@@ -31,6 +31,10 @@ CREATE UNIQUE INDEX forge_roles_domain_name_key
 
 -- Memberships ------------------------------------------------------------
 ALTER TABLE public.forge_user_tenants ADD COLUMN scope text NOT NULL DEFAULT 'tenant';
+-- The primary key spans tenant_id, and PostgreSQL refuses `DROP NOT NULL` on a
+-- key column ("column is a primary key"), so the key goes first: it is replaced
+-- by the domain unique key below once a deployment row (tenant_id NULL) exists.
+ALTER TABLE public.forge_user_tenants DROP CONSTRAINT forge_user_tenants_pkey;
 ALTER TABLE public.forge_user_tenants ALTER COLUMN tenant_id DROP NOT NULL;
 ALTER TABLE public.forge_user_tenants DROP CONSTRAINT forge_user_tenants_tenant_nonempty;
 ALTER TABLE public.forge_user_tenants
@@ -39,8 +43,8 @@ ALTER TABLE public.forge_user_tenants
   ADD CONSTRAINT forge_user_tenants_scope_tenant_check
   CHECK ((scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
       OR (scope = 'deployment' AND tenant_id IS NULL));
--- The primary key spans tenant_id, so a deployment row (tenant_id NULL) cannot
--- exist under it: replace it with the domain unique key.
-ALTER TABLE public.forge_user_tenants DROP CONSTRAINT forge_user_tenants_pkey;
+-- The primary key spanned tenant_id, so a deployment row (tenant_id NULL) could
+-- not exist under it: it was dropped above and is replaced by the domain unique
+-- key here.
 CREATE UNIQUE INDEX forge_user_tenants_domain_key
   ON public.forge_user_tenants (user_id, scope, tenant_id) NULLS NOT DISTINCT;
