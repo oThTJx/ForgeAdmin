@@ -1,4 +1,5 @@
 import {
+  AppstoreOutlined,
   CompressOutlined,
   ExpandOutlined,
   LockOutlined,
@@ -88,6 +89,16 @@ export function HeaderActions({
             icon: <RobotOutlined aria-hidden="true" />,
             label: t("assistant.title"),
             onClick: () => openTab(assistantPath),
+          },
+        ]
+      : []),
+    ...((identity?.products?.length ?? 0) > 1
+      ? [
+          {
+            key: "switch-product",
+            icon: <AppstoreOutlined aria-hidden="true" />,
+            label: t("layout.switchProduct", { defaultValue: "切换系统" }),
+            onClick: () => window.location.assign("/select-product"),
           },
         ]
       : []),

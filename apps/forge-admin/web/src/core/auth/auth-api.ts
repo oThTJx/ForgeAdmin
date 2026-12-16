@@ -56,6 +56,17 @@ export function createAuthApi(client: AuthHttpClient) {
         "/admin/session/app",
         { app_key },
       ),
+    products: () =>
+      client.get<{
+        data: import("@/core/platform/types").ProductOption[];
+        product_id?: string | null;
+        product_selection_required?: boolean;
+      }>("/admin/products/mine"),
+    bindProduct: (product_id: string) =>
+      client.post<{ ok: boolean; product_id: string; home_path?: string | null }>(
+        "/admin/session/product",
+        { product_id },
+      ),
     loginConfig: () => client.get<{ captcha_required: boolean }>("/auth/login-config"),
     captcha: () => client.get<CaptchaChallenge>("/auth/captcha"),
     async login(vars: LoginVars) {

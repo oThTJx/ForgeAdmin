@@ -58,11 +58,16 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   // Starts true: identity resolution has not produced a menu tree yet.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [appTitles, setAppTitles] = useState<Record<string, string>>({});
   const requestSeq = useRef(0);
   const { data: identity, isLoading: identityLoading } = useIdentity();
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;
+  const productId = identity?.product_id ?? null;
+  const productApps =
+    identity?.products?.find((product) => product.id === identity.product_id)?.apps ?? [];
+  const groupApps = productApps.length > 1;
   const unreadQuery = useMessagingUnreadCount(Boolean(userId));
   const unreadCount = unreadQuery.data ?? 0;
 
@@ -82,7 +87,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
       if (seq !== requestSeq.current) return;
       setError(null);
       setTree(next);
-      writeCachedMenuTree(browserMenuStorage(), userId, next);
+      writeCachedMenuTree(browserMenuStorage(), userId, next, productId);
     } catch (reason) {
       if (seq !== requestSeq.current) return;
       // Stale-while-revalidate: keep the last good tree so a background
@@ -91,7 +96,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [userId]);
+  }, [userId, productId]);
 
   useEffect(() => {
     // Only fetch after identity is known — never on the guest/login path.
@@ -105,14 +110,36 @@ export function MenuProvider({ children }: { children: ReactNode }) {
       return;
     }
     // Paint the previous session's menu tree immediately, then refresh.
-    setTree(readCachedMenuTree(browserMenuStorage(), userId) ?? []);
+    setTree(readCachedMenuTree(browserMenuStorage(), userId, productId) ?? []);
     setError(null);
     void reload();
-  }, [userId, identityLoading, reload]);
+  }, [userId, productId, identityLoading, reload]);
 
   useEffect(() => {
     setFlat(flattenMenus(tree, { locale, isKnown }));
   }, [tree, locale]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    client
+      .get<{
+        data: { apps: Array<{ app_key: string; title: string; title_i18n?: Record<string, string> }> };
+      }>("/admin/app-catalog")
+      .then((body) => {
+        if (cancelled) return;
+        const titles: Record<string, string> = {};
+        for (const app of body.data?.apps ?? []) {
+          titles[app.app_key] =
+            app.title_i18n?.["zh-CN"] ?? app.title_i18n?.["en-US"] ?? app.title;
+        }
+        setAppTitles(titles);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const badgeOf = useCallback(
     (node: MenuNode) => {
@@ -127,9 +154,14 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     [unreadCount],
   );
 
+  const appTitleOf = useCallback(
+    (appKey: string) => appTitles[appKey] ?? appKey,
+    [appTitles],
+  );
+
   const nav = useMemo(
-    () => toNavTree(tree, locale, { isKnown, badgeOf }),
-    [tree, locale, badgeOf],
+    () => toNavTree(tree, locale, { isKnown, badgeOf, groupApps, appTitleOf }),
+    [tree, locale, badgeOf, groupApps, appTitleOf],
   );
 
   const value = useMemo(

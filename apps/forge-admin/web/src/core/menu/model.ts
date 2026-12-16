@@ -12,6 +12,8 @@ export type MenuNode = {
   menu_type: MenuType;
   path?: string | null;
   component_key?: string | null;
+  /** Owning application (product nav grouping). */
+  app_key?: string | null;
   permission?: string | null;
   icon?: string | null;
   redirect?: string | null;
@@ -45,6 +47,8 @@ export type MenuWrite = {
   menu_type: MenuType;
   path?: string | null;
   component_key?: string | null;
+  /** Owning application (product nav grouping). */
+  app_key?: string | null;
   permission?: string | null;
   icon?: string | null;
   redirect?: string | null;
