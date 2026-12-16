@@ -219,6 +219,8 @@ pub(super) async fn mfa_challenge(
     let tenant = binding_from_pending(&ticket);
     products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
+    // Transitional: the app gate is removed in Tasks 20–21; the product binding
+    // below is the v7 authority for the rest of the session.
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),
@@ -602,6 +604,8 @@ pub(super) async fn webauthn_assert_finish(
     let tenant = binding_from_pending(&ticket);
     products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
+    // Transitional: the app gate is removed in Tasks 20–21; the product binding
+    // below is the v7 authority for the rest of the session.
     let app_key = super::apps::bind_app_after_mfa(
         catalog.as_ref(),
         app_catalog.as_ref(),

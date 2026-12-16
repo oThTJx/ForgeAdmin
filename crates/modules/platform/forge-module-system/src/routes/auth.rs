@@ -354,6 +354,10 @@ pub(super) async fn login(
 
             // Resolve the session's application (ADR-030 §6.2): zero grants fail
             // login, a single grant binds directly, several go to the picker.
+            // Transitional: the app gate and the app/product agreement are owned
+            // by Tasks 20–21 — until they land, a role-only user is still stopped
+            // here with `no_app_granted`, and `app_key` may sit outside the bound
+            // product's apps. The product binding below is the v7 authority.
             products
                 .ensure_fresh(std::time::Duration::from_secs(5))
                 .await

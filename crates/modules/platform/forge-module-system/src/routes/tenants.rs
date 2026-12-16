@@ -172,8 +172,9 @@ impl AdminGrantContext<'_> {
     /// An administrator is an ordinary tenant account: a tenant membership
     /// (created on the tenant root department when the account had none, active)
     /// holding the tenant system role of **every** product the tenant owns, plus
-    /// the tenant app grants those products install — without them the product
-    /// candidates resolve to nothing and login fails with `no_app_granted`.
+    /// the tenant app grants those products install — until Tasks 20–21 remove the
+    /// application gate, the grants are what keeps login from failing with
+    /// `no_app_granted`; the roles are what bind the product.
     ///
     /// Add-only: an existing membership keeps its operator-set status and its
     /// business roles and only gains the derived ones; naming a member again is
