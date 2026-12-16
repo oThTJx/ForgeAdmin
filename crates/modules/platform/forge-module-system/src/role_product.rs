@@ -106,7 +106,7 @@ pub fn product_menus(
     ids.into_iter().collect()
 }
 
-/// The ceiling a **tenant**-domain system role may carry: the product ceiling
+/// The ceiling a **tenant**-domain role may carry: the product ceiling
 /// without the menus only the platform domain may grant.
 ///
 /// The predicate is [`is_platform_only_menu`] — the same one
@@ -116,7 +116,11 @@ pub fn product_menus(
 /// otherwise a product whose explicit scope names the platform application would
 /// hand its tenants `dashboard` / `system.tenants` / `monitor.*` purely by
 /// derivation. Deployment roles keep the full product ceiling.
-fn tenant_menu_ceiling(ceiling: &[String]) -> Vec<String> {
+///
+/// The role console reuses this function (`pub(crate)`) for its own ceiling, so
+/// a hand-written tenant role and the tenant's system role have exactly one
+/// policy.
+pub(crate) fn tenant_menu_ceiling(ceiling: &[String]) -> Vec<String> {
     ceiling
         .iter()
         .filter(|id| !is_platform_only_menu(id))

@@ -110,13 +110,23 @@ pub(super) struct ReorderMenus {
 #[cfg(test)]
 mod role_route_tests {
     use super::*;
-    use crate::catalog::{MemoryCatalog, MenuRecord, RoleScope};
+    use crate::app_catalog::AppCatalog;
+    use crate::catalog::{MemoryCatalog, MenuRecord, RoleScope, TenantRecord, TenantStatus};
+    use crate::product_catalog::{
+        Product, ProductCatalog, ProductMenuMode, ProductMenuScope, ProductRegistry,
+        SharedProductRegistry,
+    };
     use crate::tenant::{SharedTenantScope, TenantScope};
     use axum::extract::State;
-    use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
+    use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, SharedAudit, ShellIncludes};
     use forge_auth::{CurrentUser, MemoryUserDirectory, UserAccount, UserStatus};
     use forge_kernel::core::{AttrMap, Identity, NoopSessionInvalidation};
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use std::sync::Arc;
+
+    /// Product of the console session: a role write happens inside one product,
+    /// and the tenant domain takes the row's `product_id` from there.
+    const SESSION_PRODUCT: &str = "commerce.suite";
 
     fn account(id: &str, permissions: &[&str]) -> UserAccount {
         let mut attrs = AttrMap::new();
@@ -156,12 +166,19 @@ mod role_route_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
-        product_id: None,
+            product_id: None,
         }
     }
 
+    /// Tenant operator inside the console's product context.
+    fn tenant_operator(id: &str, permissions: &[&str], data_scope: Option<&str>) -> CurrentUser {
+        let mut user = actor(id, permissions, data_scope);
+        user.product_id = Some(SESSION_PRODUCT.into());
+        user
+    }
+
     fn admin() -> CurrentUser {
-        actor("admin", &["*"], Some("all"))
+        tenant_operator("admin", &["*"], Some("all"))
     }
 
     /// Unscoped platform operator: writes land in the deployment role domain.
@@ -188,14 +205,110 @@ mod role_route_tests {
         MemoryAuditLog::shared() as SharedAudit
     }
 
+    fn fixture_apps() -> AppCatalog {
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
+        ];
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        AppCatalog::build(
+            &descriptors,
+            &[
+                surface("forge.module.system"),
+                surface("forge.module.mall"),
+                surface("forge.module.cms"),
+            ],
+        )
+        .expect("apps")
+    }
+
+    /// Two explicit products: their scope names the menu rows the role tests
+    /// grant, so the ceiling is deterministic without an owner on every row.
+    fn products() -> SharedProductRegistry {
+        let product = |id: &str, app: &str, menus: &[&str]| Product {
+            id: id.into(),
+            title: id.into(),
+            apps: vec![app.into()],
+            menu_mode: ProductMenuMode::Explicit,
+            menu_scope: vec![ProductMenuScope {
+                app_key: app.into(),
+                menu_ids: menus.iter().map(|id| (*id).to_string()).collect(),
+            }],
+            ..Default::default()
+        };
+        Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(
+                vec![
+                    product(
+                        SESSION_PRODUCT,
+                        "forge.app.mall",
+                        &["orders", "orders.create", "system.tenants"],
+                    ),
+                    product("content.suite", "forge.app.cms", &["cms.page"]),
+                ],
+                &fixture_apps(),
+            )
+            .expect("products"),
+        ))
+    }
+
+    /// Assign `product_ids` to `tenant_id` (the platform console's own write
+    /// path, minus the entitlement recompute).
+    async fn assign_products(catalog: &SharedCatalog, tenant_id: &str, product_ids: &[&str]) {
+        catalog
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: tenant_id.into(),
+                    name: tenant_id.into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 0,
+                    updated_at: 0,
+                },
+                product_ids.iter().map(|id| (*id).to_string()).collect(),
+                Vec::new(),
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Tenant role-write fixture: the `default` tenant holds the session product.
+    async fn role_write_fixture() -> (SharedCatalog, SharedProductRegistry) {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        assign_products(
+            &catalog,
+            forge_kernel::core::SINGLE_TENANT_ID,
+            &[SESSION_PRODUCT],
+        )
+        .await;
+        (catalog, products())
+    }
+
+    /// A platform-only node is refused by classification, even though it sits in
+    /// the product's explicit scope (the tenant ceiling drops it, the dedicated
+    /// code names the reason).
     #[tokio::test]
     async fn tenant_role_cannot_grant_platform_only_menus() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        let actor = actor("u1", &["*"], Some("t1"));
+        let (catalog, products) = role_write_fixture().await;
+        let actor = tenant_operator("u1", &["*"], Some("t1"));
         let err = save_role(
             actor,
             State(catalog),
             State(published()),
+            State(products),
             State(Arc::new(TenantScope::Multi)),
             State(audit()),
             Json(RoleRecord {
@@ -224,12 +337,14 @@ mod role_route_tests {
             admin,
             State(catalog.clone()),
             State(published()),
+            State(products()),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
                 id: String::new(),
                 tenant_id: None,
                 name: "平台运营".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
                 ..Default::default()
             }),
         )
@@ -240,6 +355,8 @@ mod role_route_tests {
         assert_eq!(roles.len(), 1);
         assert!(roles[0].tenant_id.is_none());
         assert!(!roles[0].builtin);
+        // The deployment payload names the product; it is stored as sent.
+        assert_eq!(roles[0].product_id.as_deref(), Some(SESSION_PRODUCT));
     }
 
     fn users() -> SharedUsers {
@@ -308,6 +425,7 @@ mod role_route_tests {
             admin(),
             State(catalog),
             State(published()),
+            State(products()),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -325,7 +443,7 @@ mod role_route_tests {
     /// A custom scope travels with its department set and is stored as sent.
     #[tokio::test]
     async fn console_payload_carries_custom_departments() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_dept(DeptRecord {
                 id: "d1".into(),
@@ -352,6 +470,7 @@ mod role_route_tests {
             admin(),
             State(catalog.clone()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(role),
@@ -372,7 +491,7 @@ mod role_route_tests {
     /// .toBody`): no `id`, no `permissions`, and the v2 scope/status/sort fields.
     #[tokio::test]
     async fn console_payload_round_trips_scope_status_and_sort() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_menu(MenuRecord {
                 id: "orders".into(),
@@ -397,6 +516,7 @@ mod role_route_tests {
             admin(),
             State(catalog.clone()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(role),
@@ -437,7 +557,7 @@ mod role_route_tests {
     /// A created role gets a server id and derives everything from menu nodes.
     #[tokio::test]
     async fn create_derives_permissions_from_nodes() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_menu(MenuRecord {
                 id: "orders.create".into(),
@@ -453,6 +573,7 @@ mod role_route_tests {
             admin(),
             State(catalog),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -474,11 +595,12 @@ mod role_route_tests {
     /// to `["*"]`, so accepting it would be privilege escalation).
     #[tokio::test]
     async fn post_with_builtin_true_persists_non_builtin_role() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let out = save_role(
             admin(),
             State(catalog.clone()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -503,14 +625,16 @@ mod role_route_tests {
 
     /// `system` marks a role **derived** from a product (the clamp rewrites it,
     /// product delete removes it), so a client may not claim it: a create that
-    /// sends `system: true` stores a plain user-authored role.
+    /// sends `system: true` stores a plain user-authored role. `product_id` is
+    /// server-owned as well — the session product wins, the payload is dropped.
     #[tokio::test]
     async fn post_forces_non_system_and_drops_the_client_product() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let out = save_role(
             admin(),
             State(catalog.clone()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -524,7 +648,7 @@ mod role_route_tests {
         .await
         .unwrap();
         assert_eq!(out.0["data"]["system"], json!(false));
-        assert!(out.0["data"].get("product_id").is_none());
+        assert_eq!(out.0["data"]["product_id"], json!(SESSION_PRODUCT));
         let id = out.0["data"]["id"].as_str().unwrap().to_string();
         let stored = catalog
             .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
@@ -533,12 +657,14 @@ mod role_route_tests {
             .expect("stored");
         assert!(!stored.system);
         assert_eq!(
-            stored.product_id, None,
-            "no session product context yet, so a user-authored role lives outside every product"
+            stored.product_id.as_deref(),
+            Some(SESSION_PRODUCT),
+            "the session product stamps the row; the client value is never persisted"
         );
     }
 
-    /// Same rule on the deployment domain: the payload flag is dropped there too.
+    /// Same rule on the deployment domain: the payload flag is dropped there too,
+    /// and the product is the payload's (a deployment create names it).
     #[tokio::test]
     async fn platform_post_forces_non_system() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
@@ -549,6 +675,7 @@ mod role_route_tests {
             platform_admin,
             State(catalog.clone()),
             State(published()),
+            State(products()),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -556,7 +683,7 @@ mod role_route_tests {
                 tenant_id: None,
                 name: "平台运营".into(),
                 system: true,
-                product_id: Some("ghost.product".into()),
+                product_id: Some(SESSION_PRODUCT.into()),
                 ..Default::default()
             }),
         )
@@ -569,7 +696,7 @@ mod role_route_tests {
             .unwrap()
             .expect("stored");
         assert!(!stored.system);
-        assert_eq!(stored.product_id, None);
+        assert_eq!(stored.product_id.as_deref(), Some(SESSION_PRODUCT));
     }
 
     /// On update both columns come from the stored row: a payload cannot turn an
@@ -577,13 +704,13 @@ mod role_route_tests {
     /// the product that bounds it.
     #[tokio::test]
     async fn put_keeps_the_server_owned_system_flag_and_product() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_role(RoleRecord {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
-                product_id: Some("commerce.suite".into()),
+                product_id: Some(SESSION_PRODUCT.into()),
                 ..Default::default()
             })
             .await
@@ -595,6 +722,7 @@ mod role_route_tests {
             State(users()),
             State(inv()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -613,7 +741,369 @@ mod role_route_tests {
             .unwrap()
             .unwrap();
         assert!(!stored.system, "the payload must not mint a derived role");
-        assert_eq!(stored.product_id.as_deref(), Some("commerce.suite"));
+        assert_eq!(stored.product_id.as_deref(), Some(SESSION_PRODUCT));
+    }
+
+    /// Tenant domain: a role always lives in a product, so a session without one
+    /// cannot write one.
+    #[tokio::test]
+    async fn tenant_create_requires_a_session_product() {
+        let (catalog, products) = role_write_fixture().await;
+        let err = save_role(
+            actor("ops", &["*"], Some("all")),
+            State(catalog),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "ops".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "product_required"),
+            "{err:?}"
+        );
+    }
+
+    /// Tenant domain: the session product must be assigned to the tenant — a
+    /// role can never be written into a product context its tenant lacks.
+    #[tokio::test]
+    async fn tenant_create_rejects_an_unassigned_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let err = save_role(
+            admin(),
+            State(catalog),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "ops".into(),
+                product_id: Some("content.suite".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "product_not_assigned"),
+            "{err:?}"
+        );
+    }
+
+    /// Tenant domain: grants stay inside the tenant ceiling of the product.
+    #[tokio::test]
+    async fn tenant_create_rejects_menus_outside_the_product() {
+        let (catalog, products) = role_write_fixture().await;
+        // A real node — of another product, so the grant itself is legal.
+        catalog.save_menu(menu("cms.page", None)).await.unwrap();
+        let err = save_role(
+            admin(),
+            State(catalog),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "ops".into(),
+                menu_ids: vec!["cms.page".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "role_menu_out_of_product"),
+            "{err:?}"
+        );
+    }
+
+    /// Tenant domain, create: the session product stamps the row.
+    #[tokio::test]
+    async fn tenant_create_stamps_the_session_product() {
+        let (catalog, products) = role_write_fixture().await;
+        let out = save_role(
+            admin(),
+            State(catalog.clone()),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "ops".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["product_id"], json!(SESSION_PRODUCT));
+        let id = out.0["data"]["id"].as_str().unwrap().to_string();
+        let stored = catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.product_id.as_deref(), Some(SESSION_PRODUCT));
+    }
+
+    /// Deployment domain: the payload must name a catalog product.
+    #[tokio::test]
+    async fn platform_create_requires_a_catalog_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let missing = save_role(
+            platform_admin(),
+            State(catalog.clone()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "平台运营".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(missing, WebError::BadRequest(ref code) if code == "product_required"),
+            "{missing:?}"
+        );
+        let unknown = save_role(
+            platform_admin(),
+            State(catalog),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "平台运营".into(),
+                product_id: Some("ghost.product".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(unknown, WebError::BadRequest(ref code) if code == "product_unknown"),
+            "{unknown:?}"
+        );
+    }
+
+    /// Deployment domain: a valid product still bounds the grants (the full
+    /// product ceiling, before any tenant narrowing).
+    #[tokio::test]
+    async fn platform_create_rejects_menus_outside_the_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog.save_menu(menu("cms.page", None)).await.unwrap();
+        let err = save_role(
+            platform_admin(),
+            State(catalog),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "平台运营".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
+                menu_ids: vec!["cms.page".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "role_menu_out_of_product"),
+            "{err:?}"
+        );
+    }
+
+    /// Edit: `product_id` is the row's provenance. The payload value is ignored
+    /// and the menus are revalidated against the **stored** product's ceiling.
+    #[tokio::test]
+    async fn put_ignores_the_payload_product_and_revalidates_the_stored_ceiling() {
+        let (catalog, products) = role_write_fixture().await;
+        catalog
+            .save_menu(menu("orders", Some("orders.access")))
+            .await
+            .unwrap();
+        catalog.save_menu(menu("cms.page", None)).await.unwrap();
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "r1".into(),
+                name: "ops".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = save_role_put(
+            admin(),
+            Path("r1".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products.clone()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "ops".into(),
+                product_id: Some("content.suite".into()),
+                menu_ids: vec!["cms.page".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "role_menu_out_of_product"),
+            "an edit may not import the ceiling of the payload product: {err:?}"
+        );
+
+        let out = save_role_put(
+            admin(),
+            Path("r1".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "ops-renamed".into(),
+                product_id: Some("content.suite".into()),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["product_id"], json!(SESSION_PRODUCT));
+        assert_eq!(
+            catalog
+                .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "r1".into())
+                .await
+                .unwrap()
+                .unwrap()
+                .product_id
+                .as_deref(),
+            Some(SESSION_PRODUCT)
+        );
+    }
+
+    /// Edit: a role bound to another product belongs to another product context,
+    /// which this session cannot edit.
+    #[tokio::test]
+    async fn put_rejects_a_role_of_another_product() {
+        let (catalog, products) = role_write_fixture().await;
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "r1".into(),
+                name: "cms-ops".into(),
+                product_id: Some("content.suite".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = save_role_put(
+            admin(),
+            Path("r1".into()),
+            State(catalog),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                name: "hijacked".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "product_not_assigned"),
+            "{err:?}"
+        );
+    }
+
+    /// Deployment edit: the stored product wins over the payload there too.
+    #[tokio::test]
+    async fn platform_put_keeps_the_stored_product() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        catalog
+            .save_menu(menu("orders", Some("orders.access")))
+            .await
+            .unwrap();
+        catalog.save_menu(menu("cms.page", None)).await.unwrap();
+        catalog
+            .save_role(RoleRecord {
+                id: "platform-r1".into(),
+                scope: RoleScope::Deployment,
+                tenant_id: None,
+                name: "平台运营".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = save_role_put(
+            platform_admin(),
+            Path("platform-r1".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "平台运营".into(),
+                product_id: Some("content.suite".into()),
+                menu_ids: vec!["cms.page".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "role_menu_out_of_product"),
+            "{err:?}"
+        );
+
+        let out = save_role_put(
+            platform_admin(),
+            Path("platform-r1".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "平台运营".into(),
+                product_id: Some("content.suite".into()),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["data"]["product_id"], json!(SESSION_PRODUCT));
     }
 
     /// A derived role is read-only: it is rewritten from the product definition on
@@ -621,13 +1111,13 @@ mod role_route_tests {
     /// its holders would carry menus outside the product ceiling).
     #[tokio::test]
     async fn put_rejects_immutable_system_role() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_role(RoleRecord {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "t1:sys:commerce.suite".into(),
                 name: "商城管理员".into(),
-                product_id: Some("commerce.suite".into()),
+                product_id: Some(SESSION_PRODUCT.into()),
                 system: true,
                 ..Default::default()
             })
@@ -640,6 +1130,7 @@ mod role_route_tests {
             State(users()),
             State(inv()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -693,6 +1184,7 @@ mod role_route_tests {
             State(users()),
             State(inv()),
             State(published()),
+            State(products()),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -790,12 +1282,13 @@ mod role_route_tests {
 
     #[tokio::test]
     async fn create_rejects_scope_escalation() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let err = errors(
             save_role(
-                actor("ops", &["system.role.update"], Some("dept")),
+                tenant_operator("ops", &["system.role.update"], Some("dept")),
                 State(catalog),
                 State(published()),
+                State(products),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -813,12 +1306,13 @@ mod role_route_tests {
 
     #[tokio::test]
     async fn create_rejects_custom_scope_without_depts() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let err = errors(
             save_role(
                 admin(),
                 State(catalog),
                 State(published()),
+                State(products),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -836,12 +1330,13 @@ mod role_route_tests {
 
     #[tokio::test]
     async fn create_rejects_unknown_depts() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let err = errors(
             save_role(
                 admin(),
                 State(catalog),
                 State(published()),
+                State(products),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -870,6 +1365,7 @@ mod role_route_tests {
                 State(users()),
                 State(inv()),
                 State(published()),
+                State(products()),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -897,6 +1393,7 @@ mod role_route_tests {
                 State(users()),
                 State(inv()),
                 State(published()),
+                State(products()),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -932,6 +1429,7 @@ mod role_route_tests {
                 State(users()),
                 State(inv()),
                 State(published()),
+                State(products()),
                 State(scope()),
                 State(audit()),
                 Json(RoleRecord {
@@ -959,12 +1457,13 @@ mod role_route_tests {
     /// try to grant them but the stored semantics win.
     #[tokio::test]
     async fn put_forces_non_builtin_and_preserves_created_at() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         catalog
             .save_role(RoleRecord {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
                 created_at: 111,
                 updated_at: 111,
                 ..Default::default()
@@ -978,6 +1477,7 @@ mod role_route_tests {
             State(users()),
             State(inv()),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -1132,7 +1632,7 @@ mod role_route_tests {
     /// permissions, scope attrs and `perm_version` all move.
     #[tokio::test]
     async fn put_resyncs_holder_authorization() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let users = users();
         let inv = Arc::new(CountingInv::default());
         catalog
@@ -1148,6 +1648,7 @@ mod role_route_tests {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
                 menu_ids: vec!["orders".into()],
                 ..Default::default()
             })
@@ -1171,6 +1672,7 @@ mod role_route_tests {
             State(users.clone()),
             State(inv.clone() as SharedInvalidation),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -1198,7 +1700,7 @@ mod role_route_tests {
     /// the holder keeps its session: no `perm_version` bump, no revocation.
     #[tokio::test]
     async fn put_cosmetic_edit_does_not_touch_holders() {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let (catalog, products) = role_write_fixture().await;
         let users = users();
         let inv = Arc::new(CountingInv::default());
         catalog
@@ -1210,6 +1712,7 @@ mod role_route_tests {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: "r1".into(),
                 name: "ops".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
                 menu_ids: vec!["orders".into()],
                 ..Default::default()
             })
@@ -1235,6 +1738,7 @@ mod role_route_tests {
             State(users.clone()),
             State(inv.clone() as SharedInvalidation),
             State(published()),
+            State(products),
             State(scope()),
             State(audit()),
             Json(RoleRecord {
@@ -2108,7 +2612,7 @@ mod role_route_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             app_key: None,
-        product_id: None,
+            product_id: Some(SESSION_PRODUCT.into()),
         }
     }
 
@@ -2558,10 +3062,12 @@ mod role_route_tests {
         // Roles are tenant-owned (ADR-031 §5): a tenant administrator manages its
         // own tenant's roles without platform authority, and the role lands in
         // that tenant only.
+        assign_products(&catalog, "a", &[SESSION_PRODUCT]).await;
         let created = save_role(
             tenant_actor("ops", &["system.role.update"], "a"),
             State(catalog.clone()),
             State(published()),
+            State(products()),
             State(required_scope()),
             State(audit()),
             Json(RoleRecord {
