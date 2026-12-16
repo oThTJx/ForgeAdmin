@@ -39,6 +39,10 @@ vi.mock("@/runtime/prefetch", () => ({
   prefetchComponent: mocks.prefetchComponent,
 }));
 
+vi.mock("@/core/auth/identity", () => ({
+  useIdentity: () => ({ data: { id: "u1", product_id: "p1" } }),
+}));
+
 function OpenTabButton() {
   const { openTab } = useTabs();
   return (
