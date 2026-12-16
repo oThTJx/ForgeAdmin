@@ -119,7 +119,10 @@ export default function ProductsPage() {
       return body.data ?? { apps: [], features: [] };
     },
   });
-  const apps = options?.apps ?? [];
+  // `?? []` allocates on every render; memoizing keeps the option-derived
+  // callbacks stable (unknown until the options resolve, which the warning
+  // helpers treat as "not known yet", never as "missing").
+  const apps = useMemo(() => options?.apps ?? [], [options]);
   const features = options?.features ?? [];
   const selectedApps = (Form.useWatch("apps", form) as string[] | undefined) ?? [];
   const menuMode = (Form.useWatch("menu_mode", form) as ProductMenuMode | undefined) ?? "all";
@@ -139,12 +142,32 @@ export default function ProductsPage() {
     [apps],
   );
 
+  // Menu ids resolve to the localized titles of the loaded options, so the
+  // warning reads like the tree an operator just edited. An id the options do
+  // not know stays an id (and the warning itself stays silent for unknown
+  // applications, see `governanceWarning`).
+  const menuLabel = useCallback(
+    (id: string) => {
+      for (const app of apps) {
+        const menu = app.menus.find((item) => item.id === id);
+        if (menu) return menuTitle(menu, i18n.language);
+      }
+      return undefined;
+    },
+    [apps, i18n.language],
+  );
+
   // The ceiling the editor would save: every menu of the selected applications
   // in `all` mode, the checked ids in `explicit` mode. A ceiling without the
   // user / role management menus leaves the tenant without self-service, so the
   // editor warns — the warning never blocks the save.
-  const warningText = governanceWarning(menuMode, apps, selectedApps, menuByApp, (key, params) =>
-    String(t(key, params)),
+  const warningText = governanceWarning(
+    menuMode,
+    apps,
+    selectedApps,
+    menuByApp,
+    (key, params) => String(t(key, params)),
+    menuLabel,
   );
 
   const invalidate = useCallback(async () => {
@@ -160,9 +183,7 @@ export default function ProductsPage() {
           ? values.apps.map((app) => ({ app_key: app, menu_ids: menuByApp[app] ?? [] }))
           : [];
       if (mode === "explicit" && menuScope.some((scope) => scope.menu_ids.length === 0)) {
-        throw new Error(
-          t("products.menuScopeEmpty", { defaultValue: "每个应用至少选择一个菜单" }),
-        );
+        throw new Error(t("products.menuScopeEmpty"));
       }
       const product = {
         id: values.id.trim(),
@@ -218,7 +239,7 @@ export default function ProductsPage() {
       return;
     }
     modal.confirm({
-      title: t("products.cascadeTitle", { defaultValue: "保存并级联更新授权" }),
+      title: t("products.cascadeTitle"),
       content: cascadeConfirmText(editingUsage, (key, params) => String(t(key, params))),
       okText: t("common.save", { defaultValue: "保存" }),
       cancelText: t("common.cancel", { defaultValue: "取消" }),
@@ -278,7 +299,7 @@ export default function ProductsPage() {
       { title: "ID", dataIndex: "id", key: "id", width: 180 },
       { title: t("tenants.productTitle", { defaultValue: "名称" }), dataIndex: "title" },
       {
-        title: t("products.apps", { defaultValue: "应用" }),
+        title: t("products.apps"),
         key: "apps",
         render: (_: unknown, row: ProductRow) => (
           <Space size={4} wrap>
@@ -289,7 +310,7 @@ export default function ProductsPage() {
         ),
       },
       {
-        title: t("products.menuMode", { defaultValue: "菜单范围" }),
+        title: t("products.menuMode"),
         key: "menu_mode",
         width: 140,
         render: (_: unknown, row: ProductRow) =>
@@ -300,19 +321,18 @@ export default function ProductsPage() {
                     (total, scope) => total + scope.menu_ids.length,
                     0,
                   ),
-                defaultValue: "勾选 {{count}} 项",
               })
-            : t("products.menuAll", { defaultValue: "全部菜单" }),
+            : t("products.menuAll"),
       },
       {
-        title: t("products.features", { defaultValue: "Hosted 插件" }),
+        title: t("products.features"),
         key: "features",
         width: 220,
         render: (_: unknown, row: ProductRow) =>
           (row.features ?? []).length ? (row.features ?? []).join(", ") : "-",
       },
       {
-        title: t("products.includes", { defaultValue: "壳裁剪" }),
+        title: t("products.includes"),
         key: "includes",
         width: 220,
         render: (_: unknown, row: ProductRow) =>
@@ -400,17 +420,15 @@ export default function ProductsPage() {
           </Space>
           <Form.Item
             name="menu_mode"
-            label={t("products.menuMode", { defaultValue: "菜单范围" })}
-            extra={t("products.menuModeHint", {
-              defaultValue: "选应用时默认全选；切换为按应用勾选后可收窄到部分菜单。",
-            })}
+            label={t("products.menuMode")}
+            extra={t("products.menuModeHint")}
           >
             <Select
               options={[
-                { value: "all", label: t("products.menuAll", { defaultValue: "全部菜单" }) },
+                { value: "all", label: t("products.menuAll") },
                 {
                   value: "explicit",
-                  label: t("products.menuExplicit", { defaultValue: "按应用勾选" }),
+                  label: t("products.menuExplicit"),
                 },
               ]}
               onChange={(mode: ProductMenuMode) =>
@@ -426,7 +444,7 @@ export default function ProductsPage() {
               style={{ marginBottom: 16 }}
             />
           )}
-          <Form.Item name="apps" label={t("products.apps", { defaultValue: "应用" })} rules={[{ required: true }]}>
+          <Form.Item name="apps" label={t("products.apps")} rules={[{ required: true }]}>
             <Select
               mode="multiple"
               options={apps.map((app) => ({ value: app.app_key, label: app.title }))}
@@ -456,10 +474,7 @@ export default function ProductsPage() {
             selectedApps.map((appKey) => (
               <Form.Item
                 key={`menus-${appKey}`}
-                label={t("products.menuScope", {
-                  app: appLabel(appKey),
-                  defaultValue: `{{app}}：开放的菜单`,
-                })}
+                label={t("products.menuScope", { app: appLabel(appKey) })}
               >
                 <Tree
                   checkable
@@ -481,7 +496,7 @@ export default function ProductsPage() {
           {features.length > 0 && (
             <Form.Item
               name="features"
-              label={t("products.features", { defaultValue: "Hosted 插件" })}
+              label={t("products.features")}
             >
               <Select
                 mode="multiple"
@@ -508,15 +523,12 @@ export default function ProductsPage() {
             return (
               <Form.Item
                 key={appKey}
-                label={t("products.disablePacks", {
-                  app: appLabel(appKey),
-                  defaultValue: `{{app}}：禁用的可选切片`,
-                })}
+                label={t("products.disablePacks", { app: appLabel(appKey) })}
               >
                 <Select
                   mode="multiple"
                   allowClear
-                  placeholder={t("products.keepAllPacks", { defaultValue: "默认全部启用" })}
+                  placeholder={t("products.keepAllPacks")}
                   options={packs.map((pack) => ({ value: pack.id, label: pack.title }))}
                   value={disabledByApp[appKey] ?? []}
                   onChange={(next: string[]) =>
@@ -527,9 +539,7 @@ export default function ProductsPage() {
             );
           })}
           <Typography.Text type="secondary">
-            {t("products.requiredHint", {
-              defaultValue: "required 切片不可禁用；多产品时仅当所有产品都禁用才生效。",
-            })}
+            {t("products.requiredHint")}
           </Typography.Text>
         </Form>
       </Modal>

@@ -7,9 +7,10 @@
  * management menus leaves tenant operators with no self-service entry, so the
  * editor warns before saving — a warning, never a hard block (spec L61).
  *
- * The text helpers take an optional translator so the page can localize them
- * with its own `t("products.*")` keys; without one they fall back to the
- * Chinese default text.
+ * The text helpers require a translator: the locale dictionaries own the only
+ * copy of the user-facing strings, so nothing here embeds a second one. Menu
+ * titles come from the caller as well (the loaded options know them), because
+ * the ids alone are not what an operator should read.
  */
 
 export type EditorMenuSource = {
@@ -25,15 +26,8 @@ export type EditorTranslator = (
   params: Record<string, string | number>,
 ) => string;
 
-function interpolate(template: string, params: Record<string, string | number>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (match, name) =>
-    name in params ? String(params[name]) : match,
-  );
-}
-
-/** Default translator: renders the caller's `defaultValue` template. */
-const fallbackTranslator: EditorTranslator = (_key, params) =>
-  interpolate(String(params.defaultValue ?? ""), params);
+/** Menu id → title from the loaded options (undefined when the id is unknown). */
+export type MenuTitleResolver = (id: string) => string | undefined;
 
 /**
  * The menu ids the editor would actually save: every menu of the selected
@@ -63,16 +57,18 @@ export function missingGovernanceMenus(ids: Iterable<string>): string[] {
   return GOVERNANCE_MENU_IDS.filter((id) => !present.has(id));
 }
 
-/** Warning text for a ceiling that omits governance menus, `null` otherwise. */
+/**
+ * Warning text for a ceiling that omits governance menus, `null` otherwise.
+ * The menus are named by title; only an id the options do not know stays an id.
+ */
 export function editorWarning(
   missing: string[],
-  t: EditorTranslator = fallbackTranslator,
+  t: EditorTranslator,
+  menuTitle?: MenuTitleResolver,
 ): string | null {
   if (missing.length === 0) return null;
   return t("products.governanceWarning", {
-    menus: missing.join(", "),
-    defaultValue:
-      "当前菜单范围缺少 {{menus}}：面向租户的产品建议包含用户/角色管理，否则租户没有自助入口。",
+    menus: missing.map((id) => menuTitle?.(id) ?? id).join(", "),
   });
 }
 
@@ -83,17 +79,25 @@ export type ProductUsage = { tenant_count?: number; role_count?: number };
  * application is selected yet, or when the ceiling keeps both governance
  * menus). Cheap enough to compute during render: it is one pass over the
  * selected applications' menus.
+ *
+ * Unknown is not missing: a selected key the loaded options do not carry
+ * (options still in flight, or an application this deployment no longer
+ * ships) has an unknown menu set, so the helper stays silent instead of
+ * claiming the ceiling drops governance menus it cannot see.
  */
 export function governanceWarning(
   mode: "all" | "explicit",
   apps: EditorMenuSource[],
   selectedApps: string[],
   menuByApp: Record<string, string[]>,
-  t?: EditorTranslator,
+  t: EditorTranslator,
+  menuTitle?: MenuTitleResolver,
 ): string | null {
   if (selectedApps.length === 0) return null;
+  const known = new Set(apps.map((app) => app.app_key));
+  if (selectedApps.some((appKey) => !known.has(appKey))) return null;
   const ids = effectiveMenuIds(mode, apps, selectedApps, menuByApp);
-  return editorWarning(missingGovernanceMenus(ids), t);
+  return editorWarning(missingGovernanceMenus(ids), t, menuTitle);
 }
 
 /**
@@ -101,14 +105,9 @@ export function governanceWarning(
  * count, so the dialog states the tenants and roles it will rewrite and says
  * that affected sessions refresh under the new grants (no invented counts).
  */
-export function cascadeConfirmText(
-  usage: ProductUsage,
-  t: EditorTranslator = fallbackTranslator,
-): string {
+export function cascadeConfirmText(usage: ProductUsage, t: EditorTranslator): string {
   return t("products.cascadeConfirm", {
     tenants: usage.tenant_count ?? 0,
     roles: usage.role_count ?? 0,
-    defaultValue:
-      "保存后将按新的菜单范围重算 {{tenants}} 个租户与 {{roles}} 个角色（含系统角色）的授权，受影响的会话将按新权限刷新。",
   });
 }

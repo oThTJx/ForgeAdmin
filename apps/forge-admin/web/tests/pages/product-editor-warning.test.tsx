@@ -1,11 +1,51 @@
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { App, ConfigProvider } from "antd";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import i18n from "@/core/i18n";
+import ProductsPage from "../../src/modules/system/products/page";
 import {
   cascadeConfirmText,
   editorWarning,
   effectiveMenuIds,
   governanceWarning,
   missingGovernanceMenus,
+  type EditorTranslator,
+  type MenuTitleResolver,
 } from "../../src/modules/system/products/editor";
+
+const options = vi.hoisted(() => ({
+  apps: [
+    {
+      app_key: "platform",
+      title: "Platform",
+      packs: [],
+      menus: [
+        { id: "system", title: "System", parent_id: null, menu_type: "dir" },
+        { id: "system.users", title: "Users", parent_id: "system", menu_type: "page" },
+        { id: "system.roles", title: "Roles", parent_id: "system", menu_type: "page" },
+      ],
+    },
+    {
+      app_key: "mall",
+      title: "Mall Store",
+      packs: [],
+      menus: [
+        { id: "mall", title: "Mall", parent_id: null, menu_type: "dir" },
+        { id: "mall.orders", title: "Orders", parent_id: "mall", menu_type: "page" },
+      ],
+    },
+  ],
+  features: [],
+}));
+
+vi.mock("@/runtime/forge-client", () => ({
+  client: {
+    get: async (path: string) =>
+      path === "/admin/product-catalog/options" ? { data: options } : { data: [] },
+  },
+}));
 
 const apps = [
   {
@@ -14,6 +54,34 @@ const apps = [
   },
   { app_key: "mall", menus: [{ id: "mall" }, { id: "mall.orders" }] },
 ];
+
+/** Menu titles as the options endpoint would return them. */
+const titles: Record<string, string> = {
+  system: "System",
+  "system.users": "Users",
+  "system.roles": "Roles",
+  mall: "Mall",
+  "mall.orders": "Orders",
+};
+const menuTitle: MenuTitleResolver = (id) => titles[id];
+
+/** Stub translator: the locale dictionaries own the copy, tests own the keys. */
+const translate: EditorTranslator = (key) => key;
+
+/** Recording translator that exposes the parameters the helper interpolates. */
+function recordingTranslator(): {
+  t: EditorTranslator;
+  calls: { key: string; params: Record<string, string | number> }[];
+} {
+  const calls: { key: string; params: Record<string, string | number> }[] = [];
+  return {
+    calls,
+    t: (key, params) => {
+      calls.push({ key, params });
+      return key;
+    },
+  };
+}
 
 describe("missingGovernanceMenus", () => {
   it("reports nothing when both governance menus are present", () => {
@@ -43,72 +111,106 @@ describe("missingGovernanceMenus", () => {
 
 describe("editorWarning", () => {
   it("stays silent when nothing is missing", () => {
-    expect(editorWarning([])).toBeNull();
+    expect(editorWarning([], translate, menuTitle)).toBeNull();
   });
 
-  it("names the missing menus and the tenant consequence", () => {
-    const text = editorWarning(["system.users", "system.roles"]);
-    expect(text).not.toBeNull();
-    expect(text).toContain("用户/角色管理");
-    expect(text).toContain("租户");
-    expect(text).toContain("system.users");
-    expect(text).toContain("system.roles");
+  it("asks the translator for the warning key and names the menus", () => {
+    const { t, calls } = recordingTranslator();
+    editorWarning(["system.users", "system.roles"], t, menuTitle);
+    expect(calls).toEqual([
+      {
+        key: "products.governanceWarning",
+        params: { menus: "Users, Roles" },
+      },
+    ]);
   });
 
-  it("accepts a translator so the page can localize it", () => {
-    const keys: string[] = [];
-    const text = editorWarning(["system.roles"], (key, params) => {
-      keys.push(key);
-      return `translated:${params.menus}`;
-    });
-    expect(text).toBe("translated:system.roles");
-    expect(keys).toEqual(["products.governanceWarning"]);
+  it("keeps an id the loaded options do not know", () => {
+    const { t, calls } = recordingTranslator();
+    editorWarning(["system.users", "system.retired"], t, menuTitle);
+    expect(calls[0].params.menus).toBe("Users, system.retired");
+  });
+
+  it("keeps every id when no resolver is supplied", () => {
+    const { t, calls } = recordingTranslator();
+    editorWarning(["system.roles"], t);
+    expect(calls[0].params.menus).toBe("system.roles");
   });
 });
 
 describe("cascadeConfirmText", () => {
   it("carries the tenant and role counts", () => {
-    const text = cascadeConfirmText({ tenant_count: 3, role_count: 5 });
-    expect(text).toContain("3");
-    expect(text).toContain("5");
-    expect(text).toContain("租户");
-    expect(text).toContain("角色");
-    expect(text).toContain("会话");
+    const { t, calls } = recordingTranslator();
+    expect(cascadeConfirmText({ tenant_count: 3, role_count: 5 }, t)).toBe(
+      "products.cascadeConfirm",
+    );
+    expect(calls).toEqual([
+      {
+        key: "products.cascadeConfirm",
+        params: { tenants: 3, roles: 5 },
+      },
+    ]);
   });
 
   it("falls back to zero for products without usage", () => {
-    const text = cascadeConfirmText({});
-    expect(text).toContain("0");
-    expect(text).toContain("租户");
-  });
-
-  it("accepts a translator so the page can localize it", () => {
-    const text = cascadeConfirmText({ tenant_count: 2, role_count: 4 }, (key) => `k:${key}`);
-    expect(text).toBe("k:products.cascadeConfirm");
+    const { t, calls } = recordingTranslator();
+    cascadeConfirmText({}, t);
+    expect(calls[0].params).toEqual({ tenants: 0, roles: 0 });
   });
 });
 
 describe("governanceWarning", () => {
   it("stays silent before any application is selected", () => {
-    expect(governanceWarning("all", apps, [], {})).toBeNull();
+    expect(governanceWarning("all", apps, [], {}, translate, menuTitle)).toBeNull();
+  });
+
+  it("stays silent when the options have not loaded (unknown is not missing)", () => {
+    expect(governanceWarning("all", [], ["platform"], {}, translate, menuTitle)).toBeNull();
+    expect(governanceWarning("explicit", [], ["platform"], {}, translate, menuTitle)).toBeNull();
+  });
+
+  it("stays silent for a selected key the options do not carry", () => {
+    expect(governanceWarning("all", apps, ["ghost"], {}, translate, menuTitle)).toBeNull();
+    expect(
+      governanceWarning("all", apps, ["platform", "ghost"], {}, translate, menuTitle),
+    ).toBeNull();
   });
 
   it("warns when a full application set lacks governance menus", () => {
-    expect(governanceWarning("all", apps, ["mall"], {})).toContain("system.users");
+    const text = governanceWarning("all", apps, ["mall"], {}, translate, menuTitle);
+    expect(text).toBe("products.governanceWarning");
+  });
+
+  it("names the missing menus by title", () => {
+    const { t, calls } = recordingTranslator();
+    governanceWarning("all", apps, ["mall"], {}, t, menuTitle);
+    expect(calls[0].params.menus).toBe("Users, Roles");
   });
 
   it("stays silent when the full ceiling keeps governance menus", () => {
-    expect(governanceWarning("all", apps, ["platform"], {})).toBeNull();
+    expect(governanceWarning("all", apps, ["platform"], {}, translate, menuTitle)).toBeNull();
   });
 
   it("follows the checked menus in explicit mode", () => {
     expect(
-      governanceWarning("explicit", apps, ["platform"], { platform: ["system.users"] }),
-    ).toContain("system.roles");
+      governanceWarning(
+        "explicit",
+        apps,
+        ["platform"],
+        { platform: ["system.users"] },
+        translate,
+        menuTitle,
+      ),
+    ).toBe("products.governanceWarning");
     expect(
-      governanceWarning("explicit", apps, ["platform"], {
-        platform: ["system.users", "system.roles"],
-      }),
+      governanceWarning(
+        "explicit",
+        apps,
+        ["platform"],
+        { platform: ["system.users", "system.roles"] },
+        translate,
+        menuTitle,
+      ),
     ).toBeNull();
   });
 });
@@ -139,5 +241,59 @@ describe("effectiveMenuIds", () => {
     ).toEqual([]);
     expect(effectiveMenuIds("all", apps, ["ghost"], {})).toEqual([]);
     expect(effectiveMenuIds("explicit", apps, ["mall"], {})).toEqual([]);
+  });
+});
+
+describe("ProductsPage governance alert", () => {
+  beforeAll(async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+    await i18n.changeLanguage("en-US");
+  });
+
+  afterEach(cleanup);
+
+  it("names the omitted menus by title once the options resolve", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <ProductsPage />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /New/i }));
+    const appField = await screen.findByLabelText("Applications");
+    fireEvent.mouseDown(appField.closest(".ant-select") ?? appField);
+
+    const dropdown = await waitFor(() => {
+      const element = document.querySelector(".ant-select-dropdown");
+      if (!element) throw new Error("application dropdown not open");
+      return element as HTMLElement;
+    });
+    fireEvent.click(within(dropdown).getByText("Mall Store"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Users, Roles");
+    expect(alert.textContent).not.toContain("system.users");
   });
 });

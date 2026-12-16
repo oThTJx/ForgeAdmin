@@ -6,6 +6,7 @@
 use super::tenants::require_platform_console;
 use super::*;
 use crate::app_catalog::SharedAppCatalog;
+use crate::catalog::RoleRecord;
 use crate::product_catalog::{Product, SharedProductRegistry};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use crate::tenant::SharedTenantScope;
@@ -85,28 +86,38 @@ struct ProductUsage {
 }
 
 impl ProductUsage {
-    async fn load(catalog: &dyn crate::catalog::CatalogStore) -> Result<Self, WebError> {
-        let mut tenants: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for (tenant_id, product_id) in catalog
-            .list_all_tenant_products()
-            .await
-            .map_err(WebError::Internal)?
-        {
-            tenants.entry(product_id).or_default().insert(tenant_id);
+    /// Pure aggregation over the two deployment-wide row sets: distinct tenants
+    /// per product and roles per product (system and business alike).
+    fn from_rows(tenant_products: &[(String, String)], roles: &[RoleRecord]) -> Self {
+        let mut tenants: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+        for (tenant_id, product_id) in tenant_products {
+            tenants
+                .entry(product_id.as_str())
+                .or_default()
+                .insert(tenant_id.as_str());
         }
-        let mut roles: HashMap<String, u64> = HashMap::new();
-        for role in catalog.list_all_roles().await.map_err(WebError::Internal)? {
-            if let Some(product_id) = role.product_id {
-                *roles.entry(product_id).or_default() += 1;
+        let mut role_counts: HashMap<String, u64> = HashMap::new();
+        for role in roles {
+            if let Some(product_id) = role.product_id.as_deref() {
+                *role_counts.entry(product_id.to_owned()).or_default() += 1;
             }
         }
-        Ok(Self {
+        Self {
             tenant_counts: tenants
                 .into_iter()
-                .map(|(product_id, tenant_ids)| (product_id, tenant_ids.len() as u64))
+                .map(|(product_id, tenant_ids)| (product_id.to_owned(), tenant_ids.len() as u64))
                 .collect(),
-            role_counts: roles,
-        })
+            role_counts,
+        }
+    }
+
+    async fn load(catalog: &dyn crate::catalog::CatalogStore) -> Result<Self, WebError> {
+        let tenant_products = catalog
+            .list_all_tenant_products()
+            .await
+            .map_err(WebError::Internal)?;
+        let roles = catalog.list_all_roles().await.map_err(WebError::Internal)?;
+        Ok(Self::from_rows(&tenant_products, &roles))
     }
 
     fn decorate(&self, product: &Product) -> Value {
@@ -370,4 +381,46 @@ pub(crate) async fn delete_product(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProductUsage;
+    use crate::catalog::RoleRecord;
+
+    fn role(product_id: Option<&str>, system: bool) -> RoleRecord {
+        RoleRecord {
+            product_id: product_id.map(str::to_owned),
+            system,
+            ..RoleRecord::default()
+        }
+    }
+
+    #[test]
+    fn from_rows_dedups_tenants_and_counts_system_and_business_roles() {
+        let rows = vec![
+            ("tenant-a".to_owned(), "commerce.suite".to_owned()),
+            // The same tenant granted twice still counts once.
+            ("tenant-a".to_owned(), "commerce.suite".to_owned()),
+            ("tenant-b".to_owned(), "commerce.suite".to_owned()),
+            ("tenant-a".to_owned(), "crm.starter".to_owned()),
+        ];
+        let roles = vec![
+            role(Some("commerce.suite"), true),
+            role(Some("commerce.suite"), false),
+            role(Some("commerce.suite"), false),
+            // A role outside any product contributes to no counter.
+            role(None, false),
+            role(Some("crm.starter"), true),
+        ];
+
+        let usage = ProductUsage::from_rows(&rows, &roles);
+
+        assert_eq!(usage.tenant_counts.get("commerce.suite"), Some(&2));
+        assert_eq!(usage.tenant_counts.get("crm.starter"), Some(&1));
+        assert_eq!(usage.tenant_counts.len(), 2);
+        assert_eq!(usage.role_counts.get("commerce.suite"), Some(&3));
+        assert_eq!(usage.role_counts.get("crm.starter"), Some(&1));
+        assert_eq!(usage.role_counts.len(), 2);
+    }
 }
