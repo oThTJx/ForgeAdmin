@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Migrations
+---
+
 # Migrations
 
 Production model: **forward-only, versioned, expand-contract** (ADR-033).

@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Kernel
+---
+
 # Kernel
 
 Process and composition primitives. Must not depend on HTTP, SQL, or product plugins.

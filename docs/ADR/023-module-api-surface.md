@@ -1,7 +1,7 @@
 # ADR-023: Module `-api` surface freeze
 
-**Status:** Accepted  
-**Date:** 2026-12-05  
+Status: Accepted
+Date: 2026-12-05
 **Depends on:** ADR-021, ADR-022
 
 ## Decision

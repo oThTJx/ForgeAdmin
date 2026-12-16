@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Agent guide (Forge)
+---
+
 # Agent guide (Forge)
 
 Normative detail: [`docs/STANDARDS.md`](docs/STANDARDS.md).
@@ -30,6 +36,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Schema changes are versioned migrations only: SQL under `<owner>/src/migrations/` (`0001_baseline.sql` frozen, later `NNNN_*.sql`), never edit applied versions; the host plan/runner lives in `apps/forge-admin/server/src/database/schema.rs` and `apps/forge-admin/server/src/database/runner.rs`. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) and ADR-033.
 - Business domains live in `crates/modules/<kind>/forge-module-*` (Module/App); `apps/*` is thin assembly, never domain logic or business tables.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
+- After docs changes: `node scripts/check-docs-links.mjs`, `node scripts/check-docs-claims.mjs`, `node scripts/check-docs-meta.mjs` (live docs need `audience` + `status: active` + `title`; ADRs need `Status:` + `Date:` and an index row).
 
 ## Product
 
@@ -42,7 +49,8 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | Doc | Use |
 |-----|-----|
 | `docs/STANDARDS.md` | Norms (authoritative “how”) |
-| `docs/DOMAIN-STRUCTURE.md` | Complex-module sub-domain boundaries, audit, migration waves |
+| `docs/ADR/README.md` | Decision index (status, date, one-line decision) |
+| `docs/DOMAIN-STRUCTURE.md` | Complex-module sub-domain boundaries and refactor criteria |
 | `docs/GETTING-STARTED.md` | First boot, local stack, initial verification |
 | `docs/CONFIGURATION.md` | Env vars, Profile/Bundle precedence, feature matrix |
 | `docs/AI-COLLABORATION.md` | AI session protocol, evidence, docs impact, handoff |
@@ -60,6 +68,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | `docs/CMS.md` | Pages, banners, announcements and public/member content reads |
 | `docs/DISTRIBUTION.md` | Member referral tree, 2-tier commission, frozen release, withdrawals |
 | `docs/ARCHITECTURE.md` | One-page map |
+| `PRODUCT.md` | Shared product brief (users, brand, principles) |
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |
 | `docs/UPGRADING.md` | Format / ledger upgrades |

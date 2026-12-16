@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Forge standards（AI + 人类共用）
+---
+
 # Forge standards（AI + 人类共用）
 
 目标：用**可执行的约定**约束实现质量。业务 CRUD 由 AI 按本规范生成即可，不以代码生成器/向导作为主路径。
@@ -341,6 +347,11 @@ registries and downcast access are forbidden.
 - 公开面分级见 [`STABILITY.md`](STABILITY.md)。改 stable-intent API 必须写 CHANGELOG。
 - 格式升级见 [`UPGRADING.md`](UPGRADING.md)。
 - 启动、配置、AI、测试、排障与用户操作分别以 [`GETTING-STARTED.md`](GETTING-STARTED.md)、[`CONFIGURATION.md`](CONFIGURATION.md)、[`AI-PLATFORM.md`](AI-PLATFORM.md)、[`TESTING.md`](TESTING.md)、[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)、[`USER-GUIDE.md`](USER-GUIDE.md) 为可发现入口。
+- 文档分层：L0 入口（README / AGENTS / docs/README）只放指针与硬规则；L1 规范（本文件 / Accepted ADR / PLATFORM-CONTRACTS / DOMAIN-STRUCTURE / MIGRATIONS）只写不变量与判据；L2 操作（how-to / ops / security）写可执行步骤；L3 历史只在 [`archive/`](archive/README.md)。
+- 每篇 live 文档必须带 frontmatter：`audience`（developer / operator / maintainer / security / product / design）、`status: active`、`title`。ADR 用 `Status:` + `Date:` 行，并登记在 [`ADR/README.md`](ADR/README.md)。
+- 单一事实源：模块清单/kind 只来自 `modules.toml`；命令只来自 GETTING-STARTED / scripts；阈值只在 `ops/DASHBOARDS.md`；路由与权限指向 OpenAPI/route catalog。文档不复制易变清单。
+- 计划与设计过程不进入 `docs/` 正文：进行中的计划放 `docs/superpowers/`，完成后移入 `docs/archive/superpowers/`；live 文档与 CI 不得引用历史目录。
+- 文档门禁：`node scripts/check-docs-links.mjs`（自动发现 live docs、模板路径、命令目标）、`node scripts/check-docs-claims.mjs`、`node scripts/check-docs-meta.mjs`。
 - 统一模型网关运维见 [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md) 与 [`ADR-026`](ADR/026-ai-model-gateway.md)：业务只通过 `AiGateway` + RouteKey；禁止硬编码上游模型名；无 Purpose / 旧 policy JSON 兼容路径。
 - 交互式 Assistant 走 `forge-agent::AgentDriver`（turn/run/event），不得另起 chat 引擎或复活 `/admin/assistant/chat`；流式与非流式共用 `AiGateway` 准入/预算/账本。边界门禁：`node scripts/check-agent-runtime-boundaries.mjs`。细则见 [`AI-PLATFORM.md`](AI-PLATFORM.md)。
 - AI/人类协作的会话协议、证据格式和文档更新矩阵见 [`AI-COLLABORATION.md`](AI-COLLABORATION.md)；规范冲突仍以本文件为最高优先级。

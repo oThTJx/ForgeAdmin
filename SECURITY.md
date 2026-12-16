@@ -1,3 +1,9 @@
+---
+audience: security
+status: active
+title: Security policy
+---
+
 # Security policy
 
 Forge handles authentication, authorization, sessions, audit, object storage,
@@ -63,7 +69,8 @@ Important defaults:
 - Serve the Admin UI over HTTPS.
 - Set a real `FORGE_PUBLIC_URL`.
 - Replace all sample secrets.
-- Keep `FORGE_TRUST_FORWARDED=0` until a trusted proxy is verified.
+- Keep `FORGE_TRUST_FORWARDED=0` until a trusted proxy is verified (the bundled
+  compose stack sets `1` only because its nginx overwrites the header).
 - Use explicit CORS and WebSocket origin allowlists.
 - Keep `/docs` closed on public binds unless intentionally published.
 - Use a dedicated least-privilege database role.

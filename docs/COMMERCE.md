@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Commerce (single + multi merchant)
+---
+
 # Commerce (single + multi merchant)
 
 `forge.module.mall` ships a standard commerce core: merchants, catalog, SKU
@@ -137,6 +143,8 @@ merchant + tenant + window.
 
 ## HTTP surfaces
 
+The route catalog in code is authoritative; the tables below are a summary.
+
 Admin (protected, permissions in parentheses):
 
 | Method | Path | Permission |
@@ -233,7 +241,7 @@ rows for their tenant plus global rows. See [`ops/MULTI-TENANCY.md`](ops/MULTI-T
   a Bundle row.
 - Regenerate the Admin schema/active keys for that profile
   (`cargo run -p forge-admin-server --bin export-admin-schema --features module-mall -- <path>`
-  then `node scripts/generate-admin-spec.mjs`) so `biz.mall` activates.
+  then `pnpm -C apps/forge-admin/web generate:admin-spec`) so `biz.mall` activates.
 - Tests: `cargo test -p forge-module-mall --features postgres,payment` exercises
   the in-memory store and payment bridge (lifecycle, idempotency, tenant
   isolation, multi-merchant split, refund limits, inventory guards, cart,

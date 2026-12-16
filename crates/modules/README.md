@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Modules
+---
+
 # Modules
 
 First-class Forge modules (`forge.module.*`). Hosts assemble them via Profile → Bundle → `ModuleApp`.

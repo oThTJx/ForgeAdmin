@@ -1,3 +1,9 @@
+---
+audience: maintainer
+status: active
+title: Changelog
+---
+
 # Changelog
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本遵循 [SemVer](https://semver.org/)（见 [docs/STABILITY.md](docs/STABILITY.md)）。
@@ -56,42 +62,6 @@
 - Admin distribution catalog API (`GET|POST|DELETE /admin/distribution/catalog`)
   and the “分销商品” tab; commission list shows product / SKU and supports
   `source_module` / `source_id_prefix` filters.
-
-### Fixed
-
-- Multi-line refund fallback over-reversal: refunds now allocate across
-  distinct source bases.
-- Postgres withdrawals debit atomically (`available >= amount`); decide/pay are
-  tenant-scoped in the service contract.
-- Member overview no longer auto-creates a distributor; only explicit join does.
-
-### Removed
-
-- Sample `forge.module.orders` / `forge-module-orders` (Admin CRUD, menus,
-  permissions, payment settlement sink, seed sample). Mall owns commerce orders.
-- `forge.module.affiliate` / `forge-module-affiliate` and its Admin surface.
-- Framework `ModuleContributions.distribution_hooks` slot; distribution installs
-  `DefaultCommissionHook` in its own module lifecycle.
-- CPS-era `distribution.plan` AdminResource / Capability
-  (`distribution.plan_for`, `distribution.accrue`) and the `distribution_accrual`
-  table. Mall commission uses outbox jobs + the member-network ledger only.
-- `TenantScope::SingleTenant` and the jobs/outbox `single_tenant` column value.
-  `FORGE_TENANT_MODE=single` stamps `Tenant(default)`; envelopes are
-  `Tenant | Global` only (ADR-031 §7). Job JSON without `tenant` fails closed.
-
-### Changed
-
-- `FORGE_TENANT_MODE` is now `single|multi` (ADR-031 / MT1). Old `off|required`
-  values fail closed at startup. Both modes enforce tenant row scope.
-- Assistant `scope_key` uses `tenant:<id>` (e.g. `tenant:default`); the
-  legacy `single-tenant` bucket string is gone.
-- Admin menus hang under application roots `forge.app.{platform,mall,cms,crm}`;
-  the legacy `business` directory is retired (W1c / ADR-030 R8). Plugin menus
-  (distribution) mount under the host app root; seed sync rejects orphan
-  parents. Frontend menu cache namespace is `forge_menu_tree:v3`.
-
-### Added
-
 - Postgres RLS in the host baseline (ADR-031 / MT3): per-tenant pools set
   `app.tenant_id` / `app.platform`, every tenant-owned table gets force-RLS
   policies, and boot fails closed when a new table is unclassified. Explicit
@@ -152,56 +122,6 @@
   expiring reservations settled to actual cost, deduplicated threshold alerts,
   and Admin `/budget-status` + `/budget-alerts` APIs. Schema v8 replaces the
   legacy tenant-keyed lifetime ledger.
-
-### Changed
-
-- `forge.module.mall` is now independent of `forge.module.distribution`; the
-  `module-mall` host feature enables `forge-module-mall/postgres` instead of
-  pulling distribution. The former toy `mall_order`/accrual projection and the
-  distribution commission tab were removed.
-- Replaced every historical Host/Module migration with a single
-  `schema-baseline` per ledger owner. The canonical ledger is
-  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
-  ledgers are not read. The legacy `forge_roles.permissions` column and its
-  one-shot RBAC data seeder are gone.
-- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
-  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
-  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
-  with HTTP 400.
-- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
-  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
-  5 patch was removed.
-- Hardened the runtime boundary: resolved Profile once per boot, typed the
-  session-cookie Secure flag, trusted forwarded client IP only when configured,
-  made route collisions fail closed, and excluded SSE/WebSocket/file streaming
-  from the generic request timeout.
-- Replaced unmaintained `chrono` with `time` in payment code and adapters.
-- Modernized dependency lines: OpenTelemetry/tonic 0.33/0.14, reqwest 0.13,
-  TOML 1.x, tower-http 0.7, image 0.25, tokio-tungstenite 0.29, and shared
-  workspace base64; removed duplicate axum 0.7 / tower 0.4 / reqwest 0.12 lines.
-- Raised the MSRV to Rust 1.98 to match current adapter floors; CI now runs a
-  full all-target/all-feature check on 1.98.
-- Raised frontend quality gates to strict unused checks, zero lint warnings, and
-  canonical list-query emission; removed the duplicate auth provider and legacy
-  menu-cache cleanup path.
-
-### Removed
-
-- Removed unused host cache configuration, unused direct Cargo dependencies,
-  assistant store compatibility shims, empty OTEL compatibility test, and the
-  request-time customer-secret environment lookup.
-
-### Fixed
-
-- Fixed metrics authentication to use `Authorization: Bearer` only, fixed
-  nginx SSE/file timeouts and upload buffering, fixed MIT-0 license admission,
-  and refreshed stale advisories/ignored dependency entries.
-- Hardened CORS origin parsing (HTTP(S)-only, no wildcard/userinfo/path/query),
-  preflight rejection, `Vary: Origin`, strict forwarded-IP validation, and
-  fail-closed config parsing for malformed session TTL / test-send allowlists.
-
-### Added
-
 - Payment hardening: 30-minute attempt TTL with provider timeouts, close-then-
   expire recovery, order-not-found grace, WeChat refund notify verify/route,
   tenant-scoped operator refunds + Admin attempt/refund detail, shared create/
@@ -256,19 +176,57 @@
   (`scripts/ai-eval/fixtures/assistant-runtime.json`; smoke via `--execute`).
   Full executable matrix remains open. Durable `/admin/runs` stays on RunKind
   executors (not `invoke_capability_tool`).
-
-### Fixed
-
-- Payment refunds: an ABNORMAL WeChat refund keeps its amount reservation until
-  SUCCESS/CLOSED, so a late SUCCESS cannot over-refund; succeeded totals are
-  guarded at the store boundary. Late paid callbacks now record
-  `payment_callback/rejected` with `PAYMENT_LATE_CALLBACK`; refund mismatches
-  emit `payment_refund/rejected`; signature failures emit
-  `payment_callback/verify_failed`; operator refunds audit
-  `idempotency_key`/`reason` and skip the audit row on idempotent replay.
+- Ops runbooks (`docs/ops/RUNBOOKS.md`) and dashboard/alert notes
+  (`docs/ops/DASHBOARDS.md`); `/ready` now reports `checks.db` /
+  `object_store` / `job_queue`, and workers refresh
+  `FORGE_WORKER_PROBE_PATH`.
+- Prometheus `forge_domain_failures_total{kind}` for login / delivery / job /
+  webhook failures.
+- Admin frontend coverage gate: affiliate resource map, optional-module menu
+  seeds, orphan registry keys and orphan `src/pages` detection.
+- `forge_run::RunKindContribution` so Modules can advertise durable run kinds.
+- Module-level tests for `forge-module-orders` (resource shape, soft-delete
+  filter typing, Contribution registration).
 
 ### Changed
 
+- `FORGE_TENANT_MODE` is now `single|multi` (ADR-031 / MT1). Old `off|required`
+  values fail closed at startup. Both modes enforce tenant row scope.
+- Assistant `scope_key` uses `tenant:<id>` (e.g. `tenant:default`); the
+  legacy `single-tenant` bucket string is gone.
+- Admin menus hang under application roots `forge.app.{platform,mall,cms,crm}`;
+  the legacy `business` directory is retired (W1c / ADR-030 R8). Plugin menus
+  (distribution) mount under the host app root; seed sync rejects orphan
+  parents. Frontend menu cache namespace is `forge_menu_tree:v3`.
+- `forge.module.mall` is now independent of `forge.module.distribution`; the
+  `module-mall` host feature enables `forge-module-mall/postgres` instead of
+  pulling distribution. The former toy `mall_order`/accrual projection and the
+  distribution commission tab were removed.
+- Replaced every historical Host/Module migration with a single
+  `schema-baseline` per ledger owner. The canonical ledger is
+  `forge_schema_migrations`; old `forge_migrations` / `forge_plugin_migrations`
+  ledgers are not read. The legacy `forge_roles.permissions` column and its
+  one-shot RBAC data seeder are gone.
+- Admin list endpoints accept only `pagination[page]`, `pagination[pageSize]`,
+  `q`, `filters[i][...]`, and `sorters[i][...]`. `_start` / `_end` / `_limit` /
+  `start` / `offset` / `limit` / `_sort` / `_order` / `sort` / `order` now fail
+  with HTTP 400.
+- Upgraded the Admin web shell to Ant Design 6, `@ant-design/icons` 6,
+  ProComponents 3, Vite 8, Vitest 5, and TypeScript 6. The React 19 Ant Design
+  5 patch was removed.
+- Hardened the runtime boundary: resolved Profile once per boot, typed the
+  session-cookie Secure flag, trusted forwarded client IP only when configured,
+  made route collisions fail closed, and excluded SSE/WebSocket/file streaming
+  from the generic request timeout.
+- Replaced unmaintained `chrono` with `time` in payment code and adapters.
+- Modernized dependency lines: OpenTelemetry/tonic 0.33/0.14, reqwest 0.13,
+  TOML 1.x, tower-http 0.7, image 0.25, tokio-tungstenite 0.29, and shared
+  workspace base64; removed duplicate axum 0.7 / tower 0.4 / reqwest 0.12 lines.
+- Raised the MSRV to Rust 1.98 to match current adapter floors; CI now runs a
+  full all-target/all-feature check on 1.98.
+- Raised frontend quality gates to strict unused checks, zero lint warnings, and
+  canonical list-query emission; removed the duplicate auth provider and legacy
+  menu-cache cleanup path.
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -340,64 +298,6 @@
 - `EnqueueOptions::dedupe_running` (no-op source-compatibility field) and the
   legacy `plugins.{id}` config fallback are removed; `extensions.{id}` is the
   only configuration path validated by `ConfigSnapshot::validate_extension`.
-
-### Fixed
-
-- Job enqueue now preserves envelope-carried `unique_key` / `priority` and
-  dedupes through both `enqueue` and `enqueue_with` on Memory/File/Postgres;
-  Postgres dedupe is serialized with a transaction advisory lock instead of
-  matching unique-index error text, so payment settlement/reconciliation
-  idempotency holds under concurrency. Payment/outbox producers now call
-  `enqueue_with` explicitly.
-- A panicking handler is contained and processed through the normal
-  retry/dead-letter policy instead of unwinding the worker task (which
-  previously stopped the whole worker role). Job success/failure/retry
-  decisions and outcomes are logged and counted as bounded domain events.
-- Workers can run multiple claim loops in one process via
-  `FORGE_JOB_CONCURRENCY` (default `1`), and `JobDefinition::timeout` bounds a
-  handler so a stuck job fails through the normal retry/dead-letter path.
-- Scheduler list/claim/enqueue failures are now visible in the Admin failure
-  list, an enqueue failure releases its fire claim for same-minute retry, the
-  multi-replica fire ledger is pruned, and creating/updating a schedule
-  requires the author to hold the target job's permission.
-- `FORGE_TENANT_MODE=required` preflight now uses an explicit
-  `FORGE_TENANT_UNSCOPED_ALLOW` (plus builtin core prefixes) instead of a
-  hard-coded silent prefix skip; AI provider `base_url` is validated on write
-  and probes use a no-redirect client.
-- OpenAPI catalog covers storage `GET /admin/files/capabilities`,
-  `POST /admin/files/reaper`, and task schedule preview/pause/resume/run-now /
-  dead-letter purge routes so `build_checked` matches the assembled Router.
-- `scripts/check-registry-matrix` expected module lists now match `modules.toml`
-  (distribution / mall / affiliate / case-analysis under the matching features
-  and `--all-features`), so the CI registry gate no longer fails closed on a
-  stale allowlist.
-- Analytics capabilities are included directly in capability preflight instead
-  of mutating the already-frozen Contribution registry during host assembly.
-- Removed descriptor-only `capability.case.*` declarations from the
-  case-analysis module until real `CapabilityBinding`s exist.
-- Durable run executors are wired only for kinds contributed by **enabled**
-  Modules (`RunKindContribution`); compiling `module-case-analysis` without
-  enabling the Module no longer exposes `case.analysis`.
-- HTTP MCP `from_admin` no longer takes a fake empty-perm principal; the
-  stored actor is an explicit deny-all `mcp-unbound` placeholder and request
-  paths must pass the session principal.
-
-### Added
-
-- Ops runbooks (`docs/ops/RUNBOOKS.md`) and dashboard/alert notes
-  (`docs/ops/DASHBOARDS.md`); `/ready` now reports `checks.db` /
-  `object_store` / `job_queue`, and workers refresh
-  `FORGE_WORKER_PROBE_PATH`.
-- Prometheus `forge_domain_failures_total{kind}` for login / delivery / job /
-  webhook failures.
-- Admin frontend coverage gate: affiliate resource map, optional-module menu
-  seeds, orphan registry keys and orphan `src/pages` detection.
-- `forge_run::RunKindContribution` so Modules can advertise durable run kinds.
-- Module-level tests for `forge-module-orders` (resource shape, soft-delete
-  filter typing, Contribution registration).
-
-### Changed
-
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -448,9 +348,137 @@
   artifact references, write bytes to the configured object store, and
   reconstruct pending review checkpoints after restart.
 
+### Removed
+
+- Sample `forge.module.orders` / `forge-module-orders` (Admin CRUD, menus,
+  permissions, payment settlement sink, seed sample). Mall owns commerce orders.
+- `forge.module.affiliate` / `forge-module-affiliate` and its Admin surface.
+- Framework `ModuleContributions.distribution_hooks` slot; distribution installs
+  `DefaultCommissionHook` in its own module lifecycle.
+- CPS-era `distribution.plan` AdminResource / Capability
+  (`distribution.plan_for`, `distribution.accrue`) and the `distribution_accrual`
+  table. Mall commission uses outbox jobs + the member-network ledger only.
+- `TenantScope::SingleTenant` and the jobs/outbox `single_tenant` column value.
+  `FORGE_TENANT_MODE=single` stamps `Tenant(default)`; envelopes are
+  `Tenant | Global` only (ADR-031 §7). Job JSON without `tenant` fails closed.
+- Removed unused host cache configuration, unused direct Cargo dependencies,
+  assistant store compatibility shims, empty OTEL compatibility test, and the
+  request-time customer-secret environment lookup.
+
+### Fixed
+
+- Multi-line refund fallback over-reversal: refunds now allocate across
+  distinct source bases.
+- Postgres withdrawals debit atomically (`available >= amount`); decide/pay are
+  tenant-scoped in the service contract.
+- Member overview no longer auto-creates a distributor; only explicit join does.
+- Fixed metrics authentication to use `Authorization: Bearer` only, fixed
+  nginx SSE/file timeouts and upload buffering, fixed MIT-0 license admission,
+  and refreshed stale advisories/ignored dependency entries.
+- Hardened CORS origin parsing (HTTP(S)-only, no wildcard/userinfo/path/query),
+  preflight rejection, `Vary: Origin`, strict forwarded-IP validation, and
+  fail-closed config parsing for malformed session TTL / test-send allowlists.
+- Payment refunds: an ABNORMAL WeChat refund keeps its amount reservation until
+  SUCCESS/CLOSED, so a late SUCCESS cannot over-refund; succeeded totals are
+  guarded at the store boundary. Late paid callbacks now record
+  `payment_callback/rejected` with `PAYMENT_LATE_CALLBACK`; refund mismatches
+  emit `payment_refund/rejected`; signature failures emit
+  `payment_callback/verify_failed`; operator refunds audit
+  `idempotency_key`/`reason` and skip the audit row on idempotent replay.
+- Job enqueue now preserves envelope-carried `unique_key` / `priority` and
+  dedupes through both `enqueue` and `enqueue_with` on Memory/File/Postgres;
+  Postgres dedupe is serialized with a transaction advisory lock instead of
+  matching unique-index error text, so payment settlement/reconciliation
+  idempotency holds under concurrency. Payment/outbox producers now call
+  `enqueue_with` explicitly.
+- A panicking handler is contained and processed through the normal
+  retry/dead-letter policy instead of unwinding the worker task (which
+  previously stopped the whole worker role). Job success/failure/retry
+  decisions and outcomes are logged and counted as bounded domain events.
+- Workers can run multiple claim loops in one process via
+  `FORGE_JOB_CONCURRENCY` (default `1`), and `JobDefinition::timeout` bounds a
+  handler so a stuck job fails through the normal retry/dead-letter path.
+- Scheduler list/claim/enqueue failures are now visible in the Admin failure
+  list, an enqueue failure releases its fire claim for same-minute retry, the
+  multi-replica fire ledger is pruned, and creating/updating a schedule
+  requires the author to hold the target job's permission.
+- `FORGE_TENANT_MODE=required` preflight now uses an explicit
+  `FORGE_TENANT_UNSCOPED_ALLOW` (plus builtin core prefixes) instead of a
+  hard-coded silent prefix skip; AI provider `base_url` is validated on write
+  and probes use a no-redirect client.
+- OpenAPI catalog covers storage `GET /admin/files/capabilities`,
+  `POST /admin/files/reaper`, and task schedule preview/pause/resume/run-now /
+  dead-letter purge routes so `build_checked` matches the assembled Router.
+- `scripts/check-registry-matrix` expected module lists now match `modules.toml`
+  (distribution / mall / affiliate / case-analysis under the matching features
+  and `--all-features`), so the CI registry gate no longer fails closed on a
+  stale allowlist.
+- Analytics capabilities are included directly in capability preflight instead
+  of mutating the already-frozen Contribution registry during host assembly.
+- Removed descriptor-only `capability.case.*` declarations from the
+  case-analysis module until real `CapabilityBinding`s exist.
+- Durable run executors are wired only for kinds contributed by **enabled**
+  Modules (`RunKindContribution`); compiling `module-case-analysis` without
+  enabling the Module no longer exposes `case.analysis`.
+- HTTP MCP `from_admin` no longer takes a fake empty-perm principal; the
+  stored actor is an explicit deny-all `mcp-unbound` placeholder and request
+  paths must pass the session principal.
 ## [0.1.0] — 2026-12-04
 
 Plan 0 Final Checkpoint: release readiness and contract fidelity.
+
+
+### Added
+
+- Named seeder runtime (`forge-seed`): ordered checksummed seeders, memory +
+  Postgres ledger (advisory lock), host flags `FORGE_RUN_SEEDS` /
+  `FORGE_SEED_FORCE`, migration `13-seed-history`, and product seeds
+  (`forge.host.admin`, menus, orders/crm samples). Umbrella feature `seed`.
+- Object storage path: Admin files use `Arc<dyn ObjectStore>` for bytes with
+  Postgres metadata; `FORGE_STORAGE_DRIVER=local|s3`, host feature `storage-s3`
+  (live AWS SDK presign), upload intents (`POST /admin/files/upload-url` +
+  `POST /admin/files/{intent_id}/complete`), and migration `14-file-upload-intents`.
+  Credentials come only from the AWS credential chain; unsigned URLs are never
+  labeled presigned. Completion verifies object size via `head` before hashing.
+- Realtime transport: SSE (`ResponseBody::Stream` / `WebResponse::sse`) and WebSocket
+  upgrades (`ResponseBody::Upgrade`) via `forge-web` + `forge-web-axum` (compression
+  excluded for event-stream/upgrades; graceful shutdown closes active sockets). Host
+  demo route `GET /realtime/ws` requires session/Bearer auth and `OriginPolicy`
+  (default same-origin; optional `FORGE_WS_ALLOWED_ORIGINS`). WSS TLS terminates at a
+  reverse proxy — see `deploy/README.md` / `docs/ARCHITECTURE.md` (`Upgrade`,
+  `X-Accel-Buffering`).
+- Named routes + `UrlGenerator`: `Router::named`, duplicate-name startup failure, percent-encoded `relative`/`absolute` reverse URLs, optional validated `FORGE_PUBLIC_URL`, and DI `Arc<UrlGenerator>` on the product host (`host.health` / `host.ready` / `host.metrics`).
+- Admin field validation enforcement: declared `FieldValidation` on `FieldSpec` is compiled at registration and applied on create / PATCH / PUT / XLSX import before persistence; failures return HTTP `400` with envelope code `validation_failed` and additive `details.validation[]` (`field` / `code` / `message`). OpenAPI record schemas emit matching `minLength` / `maxLength` / `pattern` / `minimum` / `maximum` / `enum` / `default` / `required`.
+- Host test harness: library-visible `forge-admin-server::{app,host,config}` with `app::run`, `host::build`, and `AppConfig::for_test` for integration tests without binding a public port.
+- Agent/background foundation (Plan 05): wrap-Rig-with-ledger adapter (`forge-agent-rig`), Langfuse via OTLP (`forge-obs-langfuse`), and reusable conformance suites (`forge-conformance` jobs/agent/observability) wired into `scripts/ci.sh`.
+- **Admin resource specification Stable v1** (`AdminResourceSpec` / `ADMIN_SPEC_VERSION`): fields, views, filters, relations, actions; authorized metadata (`GET /admin/meta*`); saved views; deterministic schema export to `apps/forge-admin/web/src/spec/admin-schema.json` with CI drift gate. Evolution policy in `docs/STABILITY.md`.
+- Product frontend layers inside `apps/forge-admin/web`: `src/spec` (schema contract) → `src/admin` (HTTP/auth/resources/i18n + Refine adapters) → UI; `src/shell/manifest.ts` schema checksum wiring.
+- `scripts/check-admin-frontends.mjs` consistency gate (checksum, menu/component keys, resource mapping, i18n parity, single-web layout) plus fixture regression under `scripts/fixtures/admin-frontends-missing-key`.
+- Platform foundation contracts: `forge-contracts`, process roles, verified
+  OpenAPI from route metadata, `forge-config` (typed multi-source config +
+  `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
+- First-class Modules live under `crates/modules/`: core system/task/storage,
+  business orders/CRM, and profile health/worker.
+- Auth adapters and MFA: secure API keys, OIDC+PKCE (`forge-auth-oidc`), TOTP + recovery codes, WebAuthn RP subset, invitations, optional SAML assertion validator (`forge-auth-saml`).
+- `docs/PLATFORM-CONTRACTS.md` — contract levels, extension API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/extension-api bans.
+- Single product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
+- `pnpm` workspace scoped to `apps/forge-admin/web`; root `dev`/`lint`/`typecheck`/`test`/`build`/`check:admin-frontends` scripts.
+- Deploy image `deploy/Dockerfile.web` + `deploy/nginx-spa.conf`; compose service `web` on `:5180`.
+- `scripts/dev-admin-stack.sh` (disposable Postgres + API + Vite `:5180`), `scripts/e2e-admin.sh`, and `scripts/check-frontend-isolation.sh`.
+- `docs/FRONTENDS.md` product frontend layout conventions.
+- `docs/STANDARDS.md` + `AGENTS.md` + `.cursor/rules/forge-standards.mdc` — AI/human norms; `scripts/check-standards.{ps1,sh}` in CI.
+- Audit list filters (`resource_id` / `action` / `actor_user_id`) + CSV/JSON export in UI.
+- Job dead-letter `requeue` / `discard` (queue trait + task plugin routes + Jobs UI).
+- Optional PG integration gate: `scripts/ci-pg.sh` (honors `FORGE_DATABASE_URL`).
+- Welcome notification seed for admin bell.
+- `apps/forge-admin/plugins/forge-plugin-crm`: 5-table CRM business plugin (customers/contacts/opportunities/activities/products) with plugin migrations, menus, UI, host feature `crm`.
+- Deeper OpenAPI catalog (`apps/forge-admin/server/src/openapi_catalog.rs`) with CRM/entity schemas and documented resource CRUD.
+- `examples/golden-path/ui`：Refine 管理后台（登录 + Notes/Orders/Audit，对接 `:3010`）
+- `forge-auth/jobs`：`DirectoryJobActorValidator`（UserDirectory 重校验 JobActor）
+- OpenAPI：`with_bearer_auth` / `with_error_envelope` / `OperationDoc::bearer_auth`
+- CLI：`forge generate resource ... --wire`（按 `// forge:wire-*` 标记接线）
+- CLI：`new app --out` 在仓库外生成独立项目，不再污染 workspace.members
+- 约束重评：解锁 Jobs↔Auth 适配器；CSRF 改为 Bearer 不适用；见 ROADMAP / ADR-028
 
 ### Changed
 
@@ -497,48 +525,6 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
   `apps/*/extensions`, `crates/capabilities`, and duplicate `templates/{minimal-api,worker-service,admin-app}`
   (replaced by `apps/api-minimal` and `apps/worker`). Host assembly consumes
   Contribution slots only; standards/CI gates forbid Extension revival.
-
-### Added
-
-- Named seeder runtime (`forge-seed`): ordered checksummed seeders, memory +
-  Postgres ledger (advisory lock), host flags `FORGE_RUN_SEEDS` /
-  `FORGE_SEED_FORCE`, migration `13-seed-history`, and product seeds
-  (`forge.host.admin`, menus, orders/crm samples). Umbrella feature `seed`.
-- Object storage path: Admin files use `Arc<dyn ObjectStore>` for bytes with
-  Postgres metadata; `FORGE_STORAGE_DRIVER=local|s3`, host feature `storage-s3`
-  (live AWS SDK presign), upload intents (`POST /admin/files/upload-url` +
-  `POST /admin/files/{intent_id}/complete`), and migration `14-file-upload-intents`.
-  Credentials come only from the AWS credential chain; unsigned URLs are never
-  labeled presigned. Completion verifies object size via `head` before hashing.
-- Realtime transport: SSE (`ResponseBody::Stream` / `WebResponse::sse`) and WebSocket
-  upgrades (`ResponseBody::Upgrade`) via `forge-web` + `forge-web-axum` (compression
-  excluded for event-stream/upgrades; graceful shutdown closes active sockets). Host
-  demo route `GET /realtime/ws` requires session/Bearer auth and `OriginPolicy`
-  (default same-origin; optional `FORGE_WS_ALLOWED_ORIGINS`). WSS TLS terminates at a
-  reverse proxy — see `deploy/README.md` / `docs/ARCHITECTURE.md` (`Upgrade`,
-  `X-Accel-Buffering`).
-- Named routes + `UrlGenerator`: `Router::named`, duplicate-name startup failure, percent-encoded `relative`/`absolute` reverse URLs, optional validated `FORGE_PUBLIC_URL`, and DI `Arc<UrlGenerator>` on the product host (`host.health` / `host.ready` / `host.metrics`).
-- Admin field validation enforcement: declared `FieldValidation` on `FieldSpec` is compiled at registration and applied on create / PATCH / PUT / XLSX import before persistence; failures return HTTP `400` with envelope code `validation_failed` and additive `details.validation[]` (`field` / `code` / `message`). OpenAPI record schemas emit matching `minLength` / `maxLength` / `pattern` / `minimum` / `maximum` / `enum` / `default` / `required`.
-- Host test harness: library-visible `forge-admin-server::{app,host,config}` with `app::run`, `host::build`, and `AppConfig::for_test` for integration tests without binding a public port.
-- Agent/background foundation (Plan 05): wrap-Rig-with-ledger adapter (`forge-agent-rig`), Langfuse via OTLP (`forge-obs-langfuse`), and reusable conformance suites (`forge-conformance` jobs/agent/observability) wired into `scripts/ci.sh`.
-- **Admin resource specification Stable v1** (`AdminResourceSpec` / `ADMIN_SPEC_VERSION`): fields, views, filters, relations, actions; authorized metadata (`GET /admin/meta*`); saved views; deterministic schema export to `apps/forge-admin/web/src/spec/admin-schema.json` with CI drift gate. Evolution policy in `docs/STABILITY.md`.
-- Product frontend layers inside `apps/forge-admin/web`: `src/spec` (schema contract) → `src/admin` (HTTP/auth/resources/i18n + Refine adapters) → UI; `src/shell/manifest.ts` schema checksum wiring.
-- `scripts/check-admin-frontends.mjs` consistency gate (checksum, menu/component keys, resource mapping, i18n parity, single-web layout) plus fixture regression under `scripts/fixtures/admin-frontends-missing-key`.
-- Platform foundation contracts: `forge-contracts`, process roles, verified
-  OpenAPI from route metadata, `forge-config` (typed multi-source config +
-  `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
-- First-class Modules live under `crates/modules/`: core system/task/storage,
-  business orders/CRM, and profile health/worker.
-- Auth adapters and MFA: secure API keys, OIDC+PKCE (`forge-auth-oidc`), TOTP + recovery codes, WebAuthn RP subset, invitations, optional SAML assertion validator (`forge-auth-saml`).
-- `docs/PLATFORM-CONTRACTS.md` — contract levels, extension API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/extension-api bans.
-- Single product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
-- `pnpm` workspace scoped to `apps/forge-admin/web`; root `dev`/`lint`/`typecheck`/`test`/`build`/`check:admin-frontends` scripts.
-- Deploy image `deploy/Dockerfile.web` + `deploy/nginx-spa.conf`; compose service `web` on `:5180`.
-- `scripts/dev-admin-stack.sh` (disposable Postgres + API + Vite `:5180`), `scripts/e2e-admin.sh`, and `scripts/check-frontend-isolation.sh`.
-- `docs/FRONTENDS.md` product frontend layout conventions.
-
-### Changed
-
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -563,32 +549,6 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - Ownership clarified: `crates/modules/` = first-class Modules;
   `crates/runtime/` and `crates/adapters/` = capability behavior/drivers;
   `apps/forge-admin/` = Admin Profile (`server` + `web`).
-
-### Fixed
-
-- Workspace `clippy -D warnings` clean-up across contracts/config/web/auth/data/extensions (including WebAuthn finish args as structs, FilterExpr `Not` trait, TomlSource rename).
-- Login captcha no longer depends on the unlicensed `captcha` crate; Forge-owned PNG renderer uses `image`/`rand`/`base64`.
-- PG job-queue integration tests no longer flake under parallel workers (in-test mutex + `ci-pg.sh --test-threads=1`).
-- Regenerated drifted `apps/forge-admin/web/src/spec/admin-schema.json` (+ generated types).
-- `CorsMiddleware::allow_origin("*")` now panics; session cookie `Secure` auto-enables when `FORGE_PUBLIC_URL` is `https://`.
-- `security-audit` secret scan no longer treats AWS documentation access-key fixtures (`…EXAMPLE`) as committed secrets; advisory-DB network fetch failures soft-skip instead of failing the whole gate.
-- Threat-model CSRF section aligned with Cookie SPA reality (`forge_session` + SameSite=Lax); Node engines relaxed to `>=20` while support/CI stay on 20/22.
-- CRM soft-delete list bound `deleted` as TEXT → Postgres `boolean = text` 500; providers now type `deleted`/`version`.
-- Duplicate usernames returned 500; now 409 conflict with a localized message.
-- System resources hid all create/edit/delete buttons because `resource/action` access checks 404; shells now evaluate explicit permission codes.
-- Direct URL loads raced back to the dashboard before menus resolved (TabKeepAlive/TabProvider).
-- Monitor CPU progress text overflow, menu tree column squeeze, duplicate list-view buttons, favicon 404, antd/vue deprecated prop warnings.
-
-
-### Removed
-
-- `forge generate` / `--wire` codegen path (`forge new app` remains).
-- Duplicate Admin SPA `examples/golden-path/ui` and overlapping example `examples/basic-api`.
-- Orders Refine create/edit/show multi-route special cases (`App` resources, `tab-context`, registry keys).
-- Legacy `localStorage.forge_token` cleanup shim.
-
-### Changed
-
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -608,19 +568,6 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 
 - `CrudTable` owns soft-delete / Excel / batch-delete / optimistic version; `orders.tsx` is a thin config like CRM.
 - Completed i18n plans moved to `docs/archive/superpowers/`.
-
-### Added
-
-- `docs/STANDARDS.md` + `AGENTS.md` + `.cursor/rules/forge-standards.mdc` — AI/human norms; `scripts/check-standards.{ps1,sh}` in CI.
-- Audit list filters (`resource_id` / `action` / `actor_user_id`) + CSV/JSON export in UI.
-- Job dead-letter `requeue` / `discard` (queue trait + task plugin routes + Jobs UI).
-- Optional PG integration gate: `scripts/ci-pg.sh` (honors `FORGE_DATABASE_URL`).
-- Welcome notification seed for admin bell.
-- `apps/forge-admin/plugins/forge-plugin-crm`: 5-table CRM business plugin (customers/contacts/opportunities/activities/products) with plugin migrations, menus, UI, host feature `crm`.
-- Deeper OpenAPI catalog (`apps/forge-admin/server/src/openapi_catalog.rs`) with CRM/entity schemas and documented resource CRUD.
-
-### Changed
-
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -643,26 +590,6 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - Rename capability crate `forge-admin` → `forge-admin-runtime` (product host remains `apps/forge-admin`, package `forge-admin-server`).
 - Split plugin ownership: `crates/plugins` keeps only `forge-plugin-api`; product builtins live under `apps/forge-admin/plugins/`; business/sample plugins under repo-root `plugins/` (orders is optional host feature `orders`).
 - Roadmap reframed: standards + AI delivery over codegen wizards as the primary extension model.
-
-### Added
-
-- `examples/golden-path/ui`：Refine 管理后台（登录 + Notes/Orders/Audit，对接 `:3010`）
-- `forge-auth/jobs`：`DirectoryJobActorValidator`（UserDirectory 重校验 JobActor）
-- OpenAPI：`with_bearer_auth` / `with_error_envelope` / `OperationDoc::bearer_auth`
-- CLI：`forge generate resource ... --wire`（按 `// forge:wire-*` 标记接线）
-- CLI：`new app --out` 在仓库外生成独立项目，不再污染 workspace.members
-- 约束重评：解锁 Jobs↔Auth 适配器；CSRF 改为 Bearer 不适用；见 ROADMAP / ADR-028
-
-### Removed
-
-- 死公开面：`BuiltModules` / `into_built`、`ServiceHandle`、`AgentRunContext`、`set_audit`、
-  未接线的 `*Contribution` / `BoundedTrace` / `ObsSpan` 族
-- 冗余脚手架：`scripts/new-app.ps1`、`apps/smoke-demo`、`apps/audit-demo`、`examples/admin-api`
-  （多入口由 `golden-path` 覆盖；脚手架统一 `forge-cli new app`）
-- 伞形 feature `auth-argon2`（Argon2 现为 `forge-auth` 必选依赖）
-
-### Changed
-
 - `forge.module.mall` is now independent of `forge.module.distribution`; the
   `module-mall` host feature enables `forge-module-mall/postgres` instead of
   pulling distribution. The former toy `mall_order`/accrual projection and the
@@ -683,6 +610,39 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - `MemoryNotesStore` 委托 `MemoryJsonStore`，去掉重复 CRUD 实现
 - `basic-api` 用 `Arc<dyn Executor>` 消掉 Memory/Postgres 双份业务逻辑
 - Entry 闸：优先 `ResourceDefinition::entries`；`require_entries` 标明为全局策略
+
+### Removed
+
+- `forge generate` / `--wire` codegen path (`forge new app` remains).
+- Duplicate Admin SPA `examples/golden-path/ui` and overlapping example `examples/basic-api`.
+- Orders Refine create/edit/show multi-route special cases (`App` resources, `tab-context`, registry keys).
+- Legacy `localStorage.forge_token` cleanup shim.
+- 死公开面：`BuiltModules` / `into_built`、`ServiceHandle`、`AgentRunContext`、`set_audit`、
+  未接线的 `*Contribution` / `BoundedTrace` / `ObsSpan` 族
+- 冗余脚手架：`scripts/new-app.ps1`、`apps/smoke-demo`、`apps/audit-demo`、`examples/admin-api`
+  （多入口由 `golden-path` 覆盖；脚手架统一 `forge-cli new app`）
+- 伞形 feature `auth-argon2`（Argon2 现为 `forge-auth` 必选依赖）
+
+### Fixed
+
+- Workspace `clippy -D warnings` clean-up across contracts/config/web/auth/data/extensions (including WebAuthn finish args as structs, FilterExpr `Not` trait, TomlSource rename).
+- Login captcha no longer depends on the unlicensed `captcha` crate; Forge-owned PNG renderer uses `image`/`rand`/`base64`.
+- PG job-queue integration tests no longer flake under parallel workers (in-test mutex + `ci-pg.sh --test-threads=1`).
+- Regenerated drifted `apps/forge-admin/web/src/spec/admin-schema.json` (+ generated types).
+- `CorsMiddleware::allow_origin("*")` now panics; session cookie `Secure` auto-enables when `FORGE_PUBLIC_URL` is `https://`.
+- `security-audit` secret scan no longer treats AWS documentation access-key fixtures (`…EXAMPLE`) as committed secrets; advisory-DB network fetch failures soft-skip instead of failing the whole gate.
+- Threat-model CSRF section aligned with Cookie SPA reality (`forge_session` + SameSite=Lax); Node engines relaxed to `>=20` while support/CI stay on 20/22.
+- CRM soft-delete list bound `deleted` as TEXT → Postgres `boolean = text` 500; providers now type `deleted`/`version`.
+- Duplicate usernames returned 500; now 409 conflict with a localized message.
+- System resources hid all create/edit/delete buttons because `resource/action` access checks 404; shells now evaluate explicit permission codes.
+- Direct URL loads raced back to the dashboard before menus resolved (TabKeepAlive/TabProvider).
+- Monitor CPU progress text overflow, menu tree column squeeze, duplicate list-view buttons, favicon 404, antd/vue deprecated prop warnings.
+- Query `?limit=20` 数值/布尔强制转换；百分号解码
+- golden-path 默认监听 `3010`（与 README 一致）
+- CI：clippy `-D warnings`、dep-edges、`--all-features`
+- CI：golden-path HTTP smoke（登录 / 数据范围 / 审计 403 / 入口越权 403）
+- Admin 过滤按列类型绑定（BOOLEAN/BIGINT），NULL 使用 SQL 字面量
+- CLI 复数修正（`category` → `categories`）
 
 ### Security
 
@@ -711,15 +671,6 @@ Plan 0 Final Checkpoint: release readiness and contract fidelity.
 - 静态路由优先于 `{param}` 路由；`Query<T>` 支持 bool/int/百分号解码
 - 审计 ID 改为 UUID；PG 审计写入失败改为 `tracing::error!`
 - CLI 资源/字段名拒绝路径穿越与元字符；`new app` 无 workspace 时生成独立项目
-
-### Fixed
-
-- Query `?limit=20` 数值/布尔强制转换；百分号解码
-- golden-path 默认监听 `3010`（与 README 一致）
-- CI：clippy `-D warnings`、dep-edges、`--all-features`
-- CI：golden-path HTTP smoke（登录 / 数据范围 / 审计 403 / 入口越权 403）
-- Admin 过滤按列类型绑定（BOOLEAN/BIGINT），NULL 使用 SQL 字面量
-- CLI 复数修正（`category` → `categories`）
 
 ### Historical notes (pre-tag; not a released `v0.1.0`)
 

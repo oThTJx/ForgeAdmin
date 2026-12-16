@@ -1,3 +1,9 @@
+---
+audience: operator
+status: active
+title: Observability dashboards and alerts
+---
+
 # Observability dashboards and alerts
 
 Scrape `GET /metrics` with `Authorization: Bearer $FORGE_METRICS_TOKEN` (required

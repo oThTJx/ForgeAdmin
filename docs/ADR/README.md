@@ -1,0 +1,36 @@
+---
+audience: developer
+status: active
+title: ADR index
+---
+
+# ADR index
+
+Decision records. Only `docs/STANDARDS.md` outranks an Accepted ADR; when an ADR
+and a how-to doc disagree, the ADR wins and the how-to is corrected.
+
+| ADR | Decision | Status | Date |
+|-----|----------|--------|------|
+| [021](021-module-bundle-profile.md) | Five-noun composition: Module / Bundle / Profile / Seam / Contribution | Accepted; amended by ADR-030 | 2026-12-03 |
+| [022](022-contribution-contract-metadata.md) | Capability contract metadata is Contribution-carried and subordinate | Accepted | 2026-12-05 |
+| [023](023-module-api-surface.md) | Freeze the Module `-api` surface | Accepted | 2026-12-05 |
+| [024](024-host-thinness-budget.md) | Host thinness budget and OpenAPI shard rules | Accepted | 2026-12-07 |
+| [025](025-rust-native-runtime-boundaries.md) | Axum owns routing; typed services; TanStack Query owns page cache | Accepted | 2026-12-08 |
+| [026](026-ai-model-gateway.md) | Unified AI model gateway via `AiGateway` + RouteKey | Accepted | 2026-12-09 |
+| [027](027-payment-architecture.md) | Payment architecture and integration ownership | Accepted | 2026-12-09 |
+| [028](028-rbac-role-model.md) | RBAC role model; menu/button authority; `data_scope` attributes | Accepted; D5 superseded by ADR-031 | 2026-12-10 |
+| [029](029-member-authenticated-route-class.md) | Member routes use Bearer-only `MemberPrincipal` | Accepted | 2026-12-11 |
+| [030](030-module-kind-and-app-scope.md) | ModuleKind, host-bound modules, application access scope | Accepted; amends ADR-021 | 2026-12-14 |
+| [031](031-foundational-multi-tenancy.md) | Multi-tenancy is a mandatory persistence dimension (RLS + tenant binding) | Accepted | 2026-12-16 |
+| [032](032-distribution-commission-policy.md) | Distribution commission levels, modes, and kinds | Accepted | 2026-12-15 |
+| [033](033-versioned-migrations.md) | Versioned migrations and expand-contract releases | Accepted | 2026-12-15 |
+
+## Conventions
+
+- `Status:` is one of `Proposed` / `Accepted` / `Superseded`; put the date on the
+  `Date:` line.
+- An ADR records context, decision, and consequences. Procedures, thresholds,
+  route tables, and field lists live in `docs/ops/`, `docs/*.md`, or code.
+- Superseded text stays in place with an explicit pointer; do not rewrite history.
+- New ADR: next number, add a row here, and link it from the doc whose rule it
+  changes.

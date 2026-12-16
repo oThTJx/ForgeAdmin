@@ -1,8 +1,16 @@
+---
+audience: developer
+status: active
+title: Forge documentation
+---
+
 # Forge documentation
 
-Live docs only. Historical research and completed plans live under `archive/`.
-Use the root [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the contribution workflow
-and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
+Live docs only. Historical research and completed work live under
+[`archive/`](archive/README.md); active design/plan pairs live under
+[`superpowers/`](superpowers/README.md). Contribution workflow:
+[`CONTRIBUTING.md`](../CONTRIBUTING.md); vulnerability reporting:
+[`SECURITY.md`](../SECURITY.md).
 
 ## Module author reading path
 
@@ -21,6 +29,8 @@ and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 | [USER-GUIDE.md](USER-GUIDE.md) | Operator workflows for identity, resources, files, messaging, AI, jobs |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Symptom-to-cause guide for boot, DB, frontend, AI, HTTP, realtime |
 | [FRONTENDS.md](FRONTENDS.md) | Single Admin SPA layout, ports, schema generation, e2e |
+| [PRODUCT.md](../PRODUCT.md) | Shared product brief (users, brand, principles) |
+| [design system](../apps/forge-admin/web/DESIGN.md) | Admin SPA visual/interaction system |
 | [apps/forge-admin/README.md](../apps/forge-admin/README.md) | Product host quick reference |
 | [deploy/README.md](../deploy/README.md) | Compose, containers, reverse proxy, WS/SSE requirements |
 
@@ -29,6 +39,7 @@ and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 | Path | Content |
 |------|---------|
 | [STANDARDS.md](STANDARDS.md) | **Normative norms for AI + humans** |
+| [ADR/README.md](ADR/README.md) | Decision index (status, date, one-line decision) |
 | [AUTHORING.md](AUTHORING.md) | Choose CRUD, command, job, event, adapter, or projection |
 | [MODULE-AUTHORING.md](MODULE-AUTHORING.md) | Module implementation checklist |
 | [AI-COLLABORATION.md](AI-COLLABORATION.md) | AI session protocol, evidence, docs matrix, handoff |
@@ -39,13 +50,24 @@ and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 | [CONTRACT-EVOLUTION.md](CONTRACT-EVOLUTION.md) | Seam and Capability evolution rules |
 | [scripts/ai-authoring/README.md](../scripts/ai-authoring/README.md) | Structural AI-authoring fixtures |
 
+## Domain docs
+
+| Path | Content |
+|------|---------|
+| [DOMAIN-STRUCTURE.md](DOMAIN-STRUCTURE.md) | Sub-domain boundaries and refactor criteria |
+| [MIGRATIONS.md](MIGRATIONS.md) | Versioned migrations, expand-contract, modes |
+| [COMMERCE.md](COMMERCE.md) | Mall: merchants, catalog, orders, refunds, settlement |
+| [CMS.md](CMS.md) | Pages, banners, announcements, public/member reads |
+| [DISTRIBUTION.md](DISTRIBUTION.md) | Referral tree, two-tier commission, withdrawals |
+
 ## AI product surfaces
 
 | Path | Content |
 |------|---------|
 | [AI-PLATFORM.md](AI-PLATFORM.md) | Model gateway, assistant, customer scope, KB, MCP, runs, safety |
+| [ops/AI-MODEL-GATEWAY.md](ops/AI-MODEL-GATEWAY.md) | Gateway operations |
 | [ops/SEARCH.md](ops/SEARCH.md) | Search grades L0 filter / L1 FTS / L2 external |
-| [superpowers/specs/2026-12-04-ai-native-foundation-design.md](superpowers/specs/2026-12-04-ai-native-foundation-design.md) | Historical design context; current code and live docs win |
+| [ADR/026](ADR/026-ai-model-gateway.md) | Gateway decision record |
 
 ## Operations and security
 
@@ -69,12 +91,12 @@ and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 
 | Path | Content |
 |------|---------|
-| [ROADMAP.md](ROADMAP.md) | Evidence-linked priorities |
+| [ROADMAP.md](ROADMAP.md) | Status snapshot (not normative) |
 | [STABILITY.md](STABILITY.md) | API stability grades |
 | [RELEASE.md](RELEASE.md) | Release checklist |
 | [UPGRADING.md](UPGRADING.md) | Format, MSRV, and dependency upgrades |
 | [SUPPORTED-VERSIONS.md](SUPPORTED-VERSIONS.md) | Toolchain and infrastructure floors |
-| [superpowers/README.md](superpowers/README.md) | Program index and evidence links |
-| [archive/README.md](archive/README.md) | Historical research only; never a current authority |
+| [superpowers/README.md](superpowers/README.md) | Active programs only; completed work is archived |
+| [archive/README.md](archive/README.md) | Historical only; never a current authority |
 
 Agent entry: [`AGENTS.md`](../AGENTS.md).

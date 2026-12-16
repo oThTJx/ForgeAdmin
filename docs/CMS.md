@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Content (pages, banners, announcements)
+---
+
 # Content (pages, banners, announcements)
 
 `forge.module.cms` provides lightweight, tenant-scoped content with a single
@@ -21,6 +27,8 @@ Publication requires `status = published` **and** the current time inside the
 optional window.
 
 ## HTTP
+
+The route catalog in code is authoritative; the list below is a summary.
 
 Admin (permissions `cms.access` / `cms.manage`):
 
@@ -59,3 +67,6 @@ Enabled for the default Admin profile through `bundles/commerce.bundle.toml`
 (`module-cms` is a default server feature). Other profiles need the Cargo
 feature plus a Bundle row. Regenerate Admin schema/active keys for the profile
 so `content.cms` activates.
+
+Verify: `cargo test -p forge-module-cms` and
+`node scripts/check-admin-frontends.mjs`.

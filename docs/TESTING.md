@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Testing and evidence
+---
+
 # Testing and evidence
 
 Forge uses layered verification because a change can affect contracts, runtime
@@ -13,7 +19,7 @@ document explains how to prove that a change satisfies them.
 |-------|-----------------|---------|
 | Format and lint | `cargo fmt --all --check`; `cargo clippy ...` | Mechanical correctness |
 | Unit / contract | `cargo test -p <crate>` | Typed behavior and edge cases |
-| Host integration | `cargo test -p forge-admin-server --tests` | Profile, DI, and request wiring |
+| Host integration | `cargo test -p forge-admin-server --tests` | Profile, assembly, and request wiring |
 | PostgreSQL integration | ignored suites with `FORGE_DATABASE_URL` | Real migrations, locks, rows, jobs, runs |
 | Frontend | `pnpm lint typecheck test build` | Spec, UI, accessibility, and packaging |
 | Structural gates | standards, dependency, registry, strip matrix | Composition and ownership honesty |
@@ -49,7 +55,7 @@ Use the relevant rows rather than waiting for the full CI pipeline:
 
 | Change | Focused evidence |
 |--------|------------------|
-| Kernel lifecycle / DI | `cargo test -p forge-kernel` |
+| Kernel lifecycle | `cargo test -p forge-kernel` |
 | Contracts / query plans | `cargo test -p forge-contracts` |
 | Bundle / Profile / seams | `cargo test -p forge-compose`; `--check-profile` |
 | Auth / sessions / MFA | `cargo test -p forge-auth` and targeted auth tests |
@@ -99,8 +105,10 @@ cargo test -p forge-jobs --test pg_job_queue -- --ignored
 ```
 
 Some suites soft-skip when the connection string is absent, while CI's
-PostgreSQL job treats the connection as required. Read the summary; a skipped
-suite is not integration evidence.
+PostgreSQL job treats the connection as required. Module-level cross-backend
+contract tests use `FORGE_TEST_DATABASE_URL`; host suites use
+`FORGE_DATABASE_URL`. Read the summary; a skipped suite is not integration
+evidence.
 
 ## Frontend and schema drift
 
@@ -115,10 +123,10 @@ node scripts/check-admin-frontends.mjs
 powershell -File scripts/check-frontend-isolation.ps1
 ```
 
-Use the same Cargo features as the running host (Docker defaults to
-`module-ai`, which keeps `crm`/`member`). The schema checksum in
-`apps/forge-admin/web/src/runtime/manifest.ts` must match the exported schema
-and `/admin/meta` `artifact_checksum`.
+Use the same Cargo features as the running host (keep the default feature set;
+`--no-default-features` must list the modules you actually export). The schema
+checksum in `apps/forge-admin/web/src/runtime/manifest.ts` must match the
+exported schema and `/admin/meta` `artifact_checksum`.
 
 ## AI evaluation
 
@@ -290,7 +298,6 @@ cargo test -p forge-module-crm
 cargo test -p forge-module-integrations
 cargo test -p forge-module-payment --test native_flow
 cargo test -p forge-admin-server --test payment_operations
-cargo test -p forge-admin-server --test obsolete_payment_removed
 pnpm --filter forge-admin-web test -- payment
 pnpm --filter forge-admin-web typecheck
 node scripts/check-admin-frontends.mjs

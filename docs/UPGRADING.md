@@ -1,7 +1,41 @@
+---
+audience: maintainer
+status: active
+title: Upgrading Forge
+---
+
 # Upgrading Forge
 
 Forge now upgrades through explicit breaking baselines. It does not replay
 historical migrations and it does not dual-read retired formats.
+
+Newest first. Each section is a breaking upgrade step;
+run the matching migration and verification before the next one.
+
+## Contents
+
+- [Tenant products and shell projection](#tenant-products-and-shell-projection)
+- [versioned migrations (ADR-033)](#versioned-migrations-adr-033)
+- [platform admin console navigation](#platform-admin-console-navigation)
+- [flat application menus (no forge.app.* roots)](#flat-application-menus-no-forgeapp-roots)
+- [ModuleKind Hosted + app-catalog wire](#modulekind-hosted-app-catalog-wire)
+- [remove distribution CPS accrual surface](#remove-distribution-cps-accrual-surface)
+- [TenantScope is Tenant | Global only (ADR-031 §7)](#tenantscope-is-tenant-global-only-adr-031-7)
+- [distribution levels and commission modes](#distribution-levels-and-commission-modes)
+- [distribution catalog + line accrual](#distribution-catalog-line-accrual)
+- [`FORGE_TENANT_MODE=single|multi` (MT1)](#forge_tenant_modesinglemulti-mt1)
+- [RLS + tenanted envelopes in the same baseline (MT3)](#rls-tenanted-envelopes-in-the-same-baseline-mt3)
+- [application menu roots (W1c)](#application-menu-roots-w1c)
+- [remove orders + affiliate modules (W1b)](#remove-orders-affiliate-modules-w1b)
+- [commerce phase 2 + CMS](#commerce-phase-2-cms)
+- [commerce module rewrite](#commerce-module-rewrite)
+- [single baseline per owner (no schema_vN fragments)](#single-baseline-per-owner-no-schema_vn-fragments)
+- [schema baseline reset (fresh database required)](#schema-baseline-reset-fresh-database-required)
+- [List query contract](#list-query-contract)
+- [Rust 1.98](#rust-198)
+- [Frontend: Ant Design 6](#frontend-ant-design-6)
+- [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
+- [Verification](#verification)
 
 ## 2026-12-15: Tenant products and shell projection
 
@@ -80,41 +114,6 @@ later changes append `src/migrations/NNNN_*.sql` fragments.
 - Development databases are recreated once now; afterwards use `migrate up`.
 - See `docs/MIGRATIONS.md` for authoring, rollout and rollback.
 
-## 2026-12-14: `FORGE_TENANT_MODE=single|multi` (MT1)
-
-`FORGE_TENANT_MODE` no longer accepts `off|required` (or aliases such as
-`0|1|true|false|on|none`). Valid values are:
-
-- `single` (default when unset) — always stamps/filters the reserved tenant
-  `default`; no tenant picker.
-- `multi` — resolve an effective tenant from trusted request context; missing
-  tenant fails closed with `tenant_required`.
-
-There is no compatibility alias. Both modes enforce tenant row scope (there is
-no “off”). Update deployment env and **recreate development databases**: the
-host baseline adds `forge_user_tenants`, session `binding_kind`/`tenant_id`/
-`app_key`, `forge_users.is_platform_admin`, and login-log tenant columns.
-
-## 2026-12-14: RLS + tenanted envelopes in the same baseline (MT3)
-
-The baseline now folds in Postgres row-level security and the remaining tenant
-columns. Recreate any pre-baseline database (there is no `ALTER` replay):
-
-- `forge_outbox` and `forge_jobs` / `forge_jobs_dead` store
-  `tenant_scope` + `tenant_id` (CHECK rejects empty-string sentinels).
-- AI routes/targets and assistant KB documents use nullable `tenant_id`
-  (`NULL` = deployment row, real id = tenant override) with
-  `UNIQUE NULLS NOT DISTINCT`; the legacy empty-string sentinel is gone.
-- `forge_saved_views` carries `tenant_id`; saved views are per tenant.
-- `forge_audit` and `forge_notifications` are tenant-filtered on write and read.
-- Storage object keys are `tenant/{tenant_id}/uploads/...`.
-- Boot installs `FORCE ROW LEVEL SECURITY` policies on every tenant-owned table
-  and fails closed when a new table is unclassified. Exemptions are documented
-  in `docs/ops/MULTI-TENANCY.md`.
-- Serve the app with a role that is **not** superuser and does **not** have
-  `BYPASSRLS`; use a privileged role only for migrations, then a limited request
-  role. The host logs a warning when the request role bypasses RLS.
-
 ## 2026-12-15: platform admin console navigation
 
 Platform administrators no longer enter the application picker when multiple
@@ -165,13 +164,6 @@ Supersedes W1c application menu roots
   roots. Hosted menus (e.g. distribution) may be top-level directories scoped by
   owner → host app_key.
 
-## 2026-12-14: application menu roots (W1c)
-
-> **Superseded** by the 2026-12-15 flat application menus section above.
-
-Admin menus previously hung under `forge.app.*` roots. The legacy `business`
-directory remains retired. Older caches used `forge_menu_tree:v3`.
-
 ## 2026-12-15: ModuleKind Hosted + app-catalog wire
 
 `ModuleKind::Plugin` is now `Hosted` (JSON `"hosted"`). `/admin/app-catalog`
@@ -214,6 +206,48 @@ fallback now allocates by distinct source base.
 recreate development databases (there is no `ALTER` replay). New commissions
 from settled lines use `source_id = order_id#sku_id`; existing whole-order rows
 keep `source_id = order_id` and still reverse through the lines-empty fallback.
+
+## 2026-12-14: `FORGE_TENANT_MODE=single|multi` (MT1)
+
+`FORGE_TENANT_MODE` no longer accepts `off|required` (or aliases such as
+`0|1|true|false|on|none`). Valid values are:
+
+- `single` (default when unset) — always stamps/filters the reserved tenant
+  `default`; no tenant picker.
+- `multi` — resolve an effective tenant from trusted request context; missing
+  tenant fails closed with `tenant_required`.
+
+There is no compatibility alias. Both modes enforce tenant row scope (there is
+no “off”). Update deployment env and **recreate development databases**: the
+host baseline adds `forge_user_tenants`, session `binding_kind`/`tenant_id`/
+`app_key`, `forge_users.is_platform_admin`, and login-log tenant columns.
+
+## 2026-12-14: RLS + tenanted envelopes in the same baseline (MT3)
+
+The baseline now folds in Postgres row-level security and the remaining tenant
+columns. Recreate any pre-baseline database (there is no `ALTER` replay):
+
+- `forge_outbox` and `forge_jobs` / `forge_jobs_dead` store
+  `tenant_scope` + `tenant_id` (CHECK rejects empty-string sentinels).
+- AI routes/targets and assistant KB documents use nullable `tenant_id`
+  (`NULL` = deployment row, real id = tenant override) with
+  `UNIQUE NULLS NOT DISTINCT`; the legacy empty-string sentinel is gone.
+- `forge_saved_views` carries `tenant_id`; saved views are per tenant.
+- `forge_audit` and `forge_notifications` are tenant-filtered on write and read.
+- Storage object keys are `tenant/{tenant_id}/uploads/...`.
+- Boot installs `FORCE ROW LEVEL SECURITY` policies on every tenant-owned table
+  and fails closed when a new table is unclassified. Exemptions are documented
+  in `docs/ops/MULTI-TENANCY.md`.
+- Serve the app with a role that is **not** superuser and does **not** have
+  `BYPASSRLS`; use a privileged role only for migrations, then a limited request
+  role. The host logs a warning when the request role bypasses RLS.
+
+## 2026-12-14: application menu roots (W1c)
+
+> **Superseded** by the 2026-12-15 flat application menus section above.
+
+Admin menus previously hung under `forge.app.*` roots. The legacy `business`
+directory remains retired. Older caches used `forge_menu_tree:v3`.
 
 ## 2026-12-14: remove orders + affiliate modules (W1b)
 
@@ -340,3 +374,4 @@ powershell -File scripts/check-standards.ps1
 powershell -File scripts/check-dep-edges.ps1
 node scripts/check-admin-frontends.mjs
 ```
+

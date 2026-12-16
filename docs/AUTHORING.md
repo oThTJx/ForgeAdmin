@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: AI authoring decision guide
+---
+
 # AI authoring decision guide
 
 Use this when adding product behavior. Prefer conventions + typed Contributions

@@ -1,9 +1,9 @@
 # ADR-026: Unified AI model gateway
 
-**Status:** Accepted  
-**Date:** 2026-12-09  
-**Depends on:** ADR-021, ADR-022, ADR-025  
-**Spec:** [`docs/superpowers/specs/2026-12-09-unified-ai-model-gateway-design.md`](../superpowers/specs/2026-12-09-unified-ai-model-gateway-design.md)
+Status: Accepted
+Date: 2026-12-09
+**Depends on:** ADR-021, ADR-022, ADR-025
+**Spec (historical, non-normative):** [`archive design`](../archive/superpowers/specs/2026-12-09-unified-ai-model-gateway-design.md)
 
 ## Context
 

@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Runtime capabilities
+---
+
 # Runtime capabilities
 
 Framework features used by hosts and modules. Prefer depending on these over

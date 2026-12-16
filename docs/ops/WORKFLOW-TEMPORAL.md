@@ -1,8 +1,14 @@
+---
+audience: operator
+status: active
+title: Workflow / Temporal ops
+---
+
 # Workflow / Temporal ops
 
 Forge keeps an **engine-neutral** workflow contract (`forge-contracts::workflow` +
 `forge-workflow`). Temporal is an **adapter**, not an embedded History UI
-(ADR-028 freeze).
+(see `docs/STANDARDS.md` §0 and the hard rules in `AGENTS.md`).
 
 ## What ships
 

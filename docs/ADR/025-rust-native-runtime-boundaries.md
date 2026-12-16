@@ -1,8 +1,8 @@
 # ADR-025: Rust-native runtime boundaries
 
-**Status:** Accepted  
-**Date:** 2026-12-08  
-**Supersedes:** ADR-021 §8 runtime-container wording only  
+Status: Accepted
+Date: 2026-12-08
+**Supersedes:** ADR-021 §8 runtime-container wording only
 **Depends on:** ADR-021, ADR-022, ADR-023, ADR-024
 
 ## Context

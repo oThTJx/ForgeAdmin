@@ -1,3 +1,9 @@
+---
+audience: developer
+status: active
+title: Module authoring guide
+---
+
 # Module authoring guide
 
 Normative vocabulary and ownership: [`STANDARDS.md`](STANDARDS.md) §0–2.
@@ -53,16 +59,13 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
    permissions* below); expose `contributed_permission_codes()` and
    `contributed_menu_seeds()` so the host fixtures and the cross-module coverage
    test can see them.
-9. **UI** — pages under `apps/forge-admin/web/src/admin/modules/<name>/`;
-   `component_key` enters the generated `registry.tsx` only when the active
+9. **UI** — pages under `apps/forge-admin/web/src/modules/<name>/`;
+   `component_key` enters the generated `registry.ts` only when the active
    schema lists the resource. Slots via `<SlotRenderer slot="…" />`.
-10. **Tests** — unit tests for contract/idempotency/hooks; strip markers for
-    resource/route/table/component; slot presence gated by feature.
+10. **Tests** — unit tests for contract/idempotency/side effects; strip markers
+    for resource/route/table/component; slot presence gated by feature.
 11. **Strip** — `modules.toml` feature row; host Cargo feature; profile enable
     fail-closed; run `scripts/check-strip-matrix.ps1`.
-12. **Capability matrix** — declare which platform surfaces you need:
-    identity / org / authz / audit / files / jobs / events / workflow /
-    search / analytics / observability.
 
 `modules.toml` lists inventory only (`id`, `crate`, `api`, `descriptor`,
 `contract_version`, `feature`, optional `build`). Do **not** put runtime

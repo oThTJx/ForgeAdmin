@@ -1,4 +1,5 @@
 ---
+status: active
 audience: operator
 title: Forge troubleshooting guide
 ---
