@@ -14,11 +14,18 @@ const HOST_SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 pub(crate) const RLS_OWNER_ID: &str = "forge.host.rls";
 
 pub(crate) fn rls_migrations() -> Vec<Migration> {
-    vec![Migration::new(
-        1,
-        "rls-policies",
-        include_str!("rls/migrations/0001_policies.sql").to_string(),
-    )]
+    vec![
+        Migration::new(
+            1,
+            "rls-policies",
+            include_str!("rls/migrations/0001_policies.sql").to_string(),
+        ),
+        Migration::new(
+            2,
+            "tenant-products-policies",
+            include_str!("rls/migrations/0002_tenant_products_policies.sql").to_string(),
+        ),
+    ]
 }
 
 pub(crate) fn host_migrations() -> Vec<Migration> {

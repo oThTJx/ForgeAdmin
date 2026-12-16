@@ -1,8 +1,9 @@
 //! Row-level-security verification (ADR-031 §9, ADR-033).
 //!
 //! Policies are installed by the versioned post-migration owner
-//! `forge.host.rls` (`rls/migrations/0001_policies.sql`). Boot only verifies
-//! that every tenant-owned table is classified. Every `public` table that
+//! `forge.host.rls` (`rls/migrations/0001_policies.sql` installs the generic
+//! set; later versions cover tenant tables created after v1 ran). Boot only
+//! verifies that every tenant-owned table is classified. Every `public` table that
 //! carries a `tenant_id` column is either:
 //!
 //! * enforced with `FORCE ROW LEVEL SECURITY` + four policies, or

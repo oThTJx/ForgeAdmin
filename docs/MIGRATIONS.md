@@ -48,8 +48,10 @@ Production model: **forward-only, versioned, expand-contract** (ADR-033).
 ## RLS post-migration owner
 
 Tenant row-level-security policies are a **versioned post-migration owner**
-`forge.host.rls` (`database/rls/migrations/0001_policies.sql`), applied after
-host + Modules in the same locked run. Boot only verifies classification:
+`forge.host.rls` (`database/rls/migrations/NNNN_*.sql`; `0001_policies.sql`
+installs the generic set, later versions cover tenant tables created after v1
+ran), applied after host + Modules in the same locked run. Boot only verifies
+classification:
 
 - A new tenant-owned table must ship its `ENABLE/FORCE ROW LEVEL SECURITY` +
   `forge_tenant_*` policies in the migration that creates it, or append a new
