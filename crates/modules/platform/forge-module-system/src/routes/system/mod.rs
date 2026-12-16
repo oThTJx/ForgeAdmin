@@ -785,11 +785,7 @@ mod role_route_tests {
             matches!(err, WebError::Forbidden(ref code) if code == "system_role_immutable"),
             "{err:?}"
         );
-        assert!(catalog
-            .get_platform_role(id)
-            .await
-            .unwrap()
-            .is_some());
+        assert!(catalog.get_platform_role(id).await.unwrap().is_some());
     }
 
     #[tokio::test]
