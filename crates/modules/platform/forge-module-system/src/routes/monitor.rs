@@ -6,7 +6,7 @@ use super::{
 use crate::tenant::{access_filter, access_visible, actor_access, SharedTenantScope};
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use forge_admin_runtime::AdminPrincipal;
+use forge_admin_runtime::{AdminPrincipal, SharedAudit};
 use forge_auth::{CurrentUser, SessionRecord, UserAccount};
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::WebError;
@@ -76,11 +76,26 @@ pub(super) async fn list_sessions(
     State(sessions): State<SharedSessions>,
     State(users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
+    State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.session.access")?;
     let access = actor_access(&user, &scope)?;
     let tenant_filter = crate::tenant::tenant_filter(&user, &params)?;
+    if let Some(tenant) = tenant_filter.as_deref() {
+        // Cross-tenant reads are audited: the platform domain may narrow any
+        // tenant, but the access stays attributable.
+        forge_admin_runtime::append_audit(
+            &*audit,
+            Some(&user.user.id),
+            "system.sessions",
+            Some(tenant),
+            "read",
+            None,
+            Some(json!({ "tenant_id": tenant })),
+        )
+        .await?;
+    }
     let data = sessions.list_sessions().await.map_err(WebError::from)?;
     let allowed_users: Option<HashSet<String>> = match access_filter(access.as_ref()) {
         None => None,
@@ -210,6 +225,7 @@ pub(super) async fn access_check_handler(
 mod monitor_tenant_tests {
     use super::SharedSessions;
     use super::*;
+use forge_admin_runtime::SharedAudit;
     use crate::catalog::{LoginLogRecord, MemoryCatalog};
     use crate::routes::SharedCatalog;
     use axum::extract::{Path, Query, State};
@@ -328,6 +344,7 @@ mod monitor_tenant_tests {
             State(sessions.clone()),
             State(users.clone()),
             State(on()),
+            State(audit()),
             Query(BTreeMap::new()),
         )
         .await
@@ -492,4 +509,52 @@ mod monitor_tenant_tests {
         assert_eq!(out.0["data"]["users"], json!(1));
         assert_eq!(out.0["data"]["sessions"], json!(1));
     }
+    fn audit() -> SharedAudit {
+        forge_admin_runtime::MemoryAuditLog::shared() as SharedAudit
+    }
+
+    #[tokio::test]
+    async fn platform_tenant_filter_read_is_audited() {
+        let sessions = Arc::new(MemorySessionStore::new());
+        let users = Arc::new(MemoryUserDirectory::new());
+        users.upsert(account("u1", None)).await.unwrap();
+        sessions
+            .create(SessionRecord {
+                session_id: "s1".into(),
+                user_id: "u1".into(),
+                permissions: vec![],
+                perm_version: 1,
+                entry_id: None,
+                created_at_unix: 1,
+                expires_at_unix: None,
+                tenant: forge_auth::TenantBinding::tenant("t1"),
+                app_key: None,
+                product_id: None,
+            })
+            .await
+            .unwrap();
+        let mut admin = actor("root", None, &["system.session.access"]);
+        admin.tenant = forge_auth::TenantBinding::Global;
+        let log = forge_admin_runtime::MemoryAuditLog::shared();
+        let mut params = BTreeMap::new();
+        params.insert("tenant_id".to_string(), "t1".to_string());
+        let out = list_sessions(
+            admin,
+            State(sessions.clone()),
+            State(users.clone()),
+            State(Arc::new(crate::tenant::TenantScope::Multi) as SharedTenantScope),
+            State(log.clone() as SharedAudit),
+            Query(params),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0["total"], 1);
+        let entries = log.entries();
+        assert!(entries.iter().any(|entry| {
+            entry.resource_id == "system.sessions"
+                && entry.action == "read"
+                && entry.record_id.as_deref() == Some("t1")
+        }));
+    }
+
 }
