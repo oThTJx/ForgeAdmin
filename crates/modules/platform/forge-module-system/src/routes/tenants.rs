@@ -139,6 +139,21 @@ fn tenant_app_keys(products: &ProductCatalog, product_ids: &[String]) -> BTreeSe
     granted
 }
 
+/// The products an administrator decision spans: the assignment before the
+/// request plus the one it leaves behind.
+///
+/// Detection has to span both sides. A product swap (`{commerce}` →
+/// `{content}`) would otherwise stop counting the administrator who only holds
+/// the lost product's system role the moment the assignment is written — such a
+/// tenant would end the edit with no administrator at all, and a removal could
+/// not revoke the one the operator just dropped.
+fn span_products(before: &[String], after: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = before.iter().chain(after.iter()).cloned().collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Stores and side-effect ports the administrator grant path writes through.
 ///
 /// One bundle instead of eight positional arguments: create and update wire the
@@ -166,7 +181,10 @@ impl AdminGrantContext<'_> {
     /// touched account has its authorization re-materialized and its sessions
     /// revoked, so a new grant never waits for the next login. This is the
     /// addition half of [`reconcile_tenant_admins`]; the removal half is
-    /// [`revoke_tenant_admin`].
+    /// [`revoke_tenant_admin`], and both end in [`rematerialize`].
+    ///
+    /// `product_ids` is the assignment the tenant owns **now**: a target is
+    /// never granted the system role of a product the tenant is losing.
     async fn apply(
         &self,
         tenant_id: &str,
@@ -199,10 +217,8 @@ impl AdminGrantContext<'_> {
                 }
             }
             membership.role_ids.sort();
-            catalog.save_membership(membership.clone()).await?;
-            crate::authz_sync::refresh_membership(catalog, &membership).await?;
-            crate::authz_sync::refresh_account_authz(catalog, self.users, self.inv, user_id)
-                .await?;
+            // Grants land before the authority refresh: the re-materialized
+            // session must never precede the grant it should see.
             for app_key in &app_keys {
                 if self.apps.get(app_key).is_none() {
                     continue;
@@ -217,17 +233,37 @@ impl AdminGrantContext<'_> {
                     })
                     .await?;
             }
-            self.inv.revoke_user_sessions(user_id).await?;
+            rematerialize(self, &membership).await?;
         }
         Ok(())
     }
 }
 
-/// User ids of `tenant_id`'s current administrators: members holding the tenant
-/// system role of **any** product the tenant owns.
+/// Persist one membership, re-materialize the authority it resolves to and drop
+/// the account's sessions.
+///
+/// The one tail both halves of the administrator reconciliation share: a grant
+/// and a revocation differ only in the role list they write, never in how the
+/// result lands on the account.
+async fn rematerialize(
+    ctx: &AdminGrantContext<'_>,
+    membership: &crate::catalog::UserTenantMembership,
+) -> Result<(), String> {
+    let user_id = membership.user_id.as_str();
+    ctx.catalog.save_membership(membership.clone()).await?;
+    crate::authz_sync::refresh_membership(ctx.catalog, membership).await?;
+    crate::authz_sync::refresh_account_authz(ctx.catalog, ctx.users, ctx.inv, user_id).await?;
+    ctx.inv.revoke_user_sessions(user_id).await?;
+    Ok(())
+}
+
+/// User ids of the administrators of `tenant_id` **for `product_ids`**: members
+/// holding the tenant system role of any of those products.
 ///
 /// Membership status is not a filter — a disabled membership still carries the
-/// role ids, so it still counts against the last-administrator guard.
+/// role ids, so it still counts. The predicate proves *a holder exists*, not
+/// that a usable administrator exists; restoring one is a member-management
+/// action.
 async fn current_tenant_admin_ids(
     catalog: &dyn CatalogStore,
     tenant_id: &str,
@@ -253,80 +289,100 @@ async fn current_tenant_admin_ids(
 
 /// Take administrator authority away from one member of `tenant_id`.
 ///
-/// Every **system** role of the tenant is stripped from the membership — the
-/// business roles and the membership row itself stay, so the account keeps
-/// working in the tenant with the authority the operator granted by hand. The
-/// membership and the account are re-materialized and the sessions revoked, so
-/// no validated session survives with the removed authority.
+/// Every role of `system_role_ids` — the tenant system roles of the products the
+/// request spans — is stripped from the membership; the business roles and the
+/// membership row itself stay, so the account keeps working in the tenant with
+/// the authority the operator granted by hand. The stripped membership is
+/// re-materialized through [`rematerialize`], so no validated session survives
+/// with the removed authority. Returns whether anything was stripped: a member
+/// without a spanned system role (or without a membership) is left untouched and
+/// must not be audited as a removal.
 async fn revoke_tenant_admin(
     ctx: &AdminGrantContext<'_>,
     tenant_id: &str,
     user_id: &str,
-) -> Result<(), String> {
+    system_role_ids: &BTreeSet<String>,
+) -> Result<bool, String> {
     let Some(mut membership) = ctx
         .catalog
         .get_membership(user_id.to_string(), tenant_id.to_string())
         .await?
     else {
-        return Ok(());
+        return Ok(false);
     };
-    let mut kept: Vec<String> = Vec::new();
-    let mut stripped = false;
-    for role_id in &membership.role_ids {
-        let system = ctx
-            .catalog
-            .get_role(tenant_id.to_string(), role_id.clone())
-            .await?
-            .is_some_and(|role| role.system);
-        if system {
-            stripped = true;
-        } else {
-            kept.push(role_id.clone());
-        }
+    let before = membership.role_ids.len();
+    membership
+        .role_ids
+        .retain(|role_id| !system_role_ids.contains(role_id));
+    if membership.role_ids.len() == before {
+        return Ok(false);
     }
-    if !stripped {
-        return Ok(());
-    }
-    membership.role_ids = kept;
-    ctx.catalog.save_membership(membership.clone()).await?;
-    crate::authz_sync::refresh_membership(ctx.catalog, &membership).await?;
-    crate::authz_sync::refresh_account_authz(ctx.catalog, ctx.users, ctx.inv, user_id).await?;
-    ctx.inv.revoke_user_sessions(user_id).await?;
-    Ok(())
+    rematerialize(ctx, &membership).await?;
+    Ok(true)
 }
 
 /// Reconcile the administrators of `tenant_id` to `target`.
 ///
-/// The target set is enforced in both directions:
-/// - a current administrator outside `target` loses this tenant's system roles
-///   ([`revoke_tenant_admin`]) and keeps the membership with its business roles;
-/// - a target account outside the current administrators is granted through
-///   [`AdminGrantContext::apply`] — the same add-only path tenant create uses.
+/// The target set is enforced in both directions, and the two directions read
+/// different product sets on purpose:
+/// - a member who administers the tenant under `detect_products` — the old
+///   **or** the new assignment — and is outside `target` loses the tenant system
+///   roles of that span ([`revoke_tenant_admin`]): an administrator holding only
+///   the role of a product the tenant is losing is still revoked;
+/// - a target that does not yet hold a system role of the new assignment
+///   (`owned_products`) is granted through [`AdminGrantContext::apply`] — the
+///   same add-only path tenant create uses — and audited as `tenant_admin.add`
+///   only when it was no administrator before at all: a product change extending
+///   an existing administrator is not a new grant.
 ///
-/// Each loss and each gain is audited on its own (`tenant_admin.remove` /
-/// `tenant_admin.add`, payload `user_id`), because the tenant-level `update`
-/// entry only records the tenant row. A target that already matches the current
-/// set writes nothing. `target` must be non-empty; the last-administrator guard
-/// itself sits in the caller, before any write.
+/// One membership read decides both directions. Each loss and each gain is
+/// audited on its own (`tenant_admin.remove` / `tenant_admin.add`, payload
+/// `user_id`), because the tenant-level `update` entry only records the tenant
+/// row. A target that already matches both sets writes nothing. `target` must be
+/// non-empty; the last-administrator guard itself sits in the caller, before any
+/// write.
 async fn reconcile_tenant_admins(
     ctx: &AdminGrantContext<'_>,
     tenant_id: &str,
-    product_ids: &[String],
+    detect_products: &[String],
+    owned_products: &[String],
     target: &[String],
     audit: &dyn AuditSink,
     actor_user_id: &str,
 ) -> Result<(), WebError> {
-    let current = current_tenant_admin_ids(ctx.catalog, tenant_id, product_ids)
-        .await
-        .map_err(WebError::Internal)?;
+    let detect_roles: BTreeSet<String> =
+        tenant_system_role_ids(tenant_id, detect_products).into_iter().collect();
+    let owned_roles: BTreeSet<String> =
+        tenant_system_role_ids(tenant_id, owned_products).into_iter().collect();
     let target_set: BTreeSet<&str> = target.iter().map(String::as_str).collect();
+    let mut current: BTreeSet<String> = BTreeSet::new();
+    let mut on_owned_assignment: BTreeSet<String> = BTreeSet::new();
+    for membership in ctx
+        .catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        let holds =
+            |roles: &BTreeSet<String>| membership.role_ids.iter().any(|id| roles.contains(id));
+        let user_id = membership.user_id;
+        if holds(&detect_roles) {
+            current.insert(user_id.clone());
+        }
+        if holds(&owned_roles) {
+            on_owned_assignment.insert(user_id);
+        }
+    }
     for user_id in current
         .iter()
         .filter(|user_id| !target_set.contains(user_id.as_str()))
     {
-        revoke_tenant_admin(ctx, tenant_id, user_id)
+        let stripped = revoke_tenant_admin(ctx, tenant_id, user_id, &detect_roles)
             .await
             .map_err(WebError::Internal)?;
+        if !stripped {
+            continue;
+        }
         append_audit(
             audit,
             Some(actor_user_id),
@@ -338,10 +394,16 @@ async fn reconcile_tenant_admins(
         )
         .await?;
     }
-    for user_id in target.iter().filter(|user_id| !current.contains(*user_id)) {
-        ctx.apply(tenant_id, product_ids, std::slice::from_ref(user_id))
+    for user_id in target
+        .iter()
+        .filter(|user_id| !on_owned_assignment.contains(*user_id))
+    {
+        ctx.apply(tenant_id, owned_products, std::slice::from_ref(user_id))
             .await
             .map_err(WebError::Internal)?;
+        if current.contains(user_id) {
+            continue;
+        }
         append_audit(
             audit,
             Some(actor_user_id),
@@ -632,6 +694,10 @@ pub(super) async fn update_tenant(
         resolve_admin_accounts(users.as_ref(), ids).await?;
         // Last-administrator guard: an explicit empty set would leave the tenant
         // with nobody able to administer it. Refused before anything is written.
+        // It proves *a holder exists*, not that a usable active administrator
+        // exists: membership status is deliberately not a filter (a disabled
+        // membership still carries the role ids), so restoring usability stays a
+        // member-management action.
         if ids.is_empty() {
             return Err(WebError::BadRequest("tenant_admin_required".into()));
         }
@@ -649,118 +715,138 @@ pub(super) async fn update_tenant(
         )?),
         None => None,
     };
-    let product_edit = new_products.is_some();
     if tenant.status == TenantStatus::Disabled && tenant.id == SINGLE_TENANT_ID {
         return Err(WebError::BadRequest("tenant.default_immutable".into()));
     }
     tenant.created_at = before.created_at;
     tenant.updated_at = now_unix();
-    if let Some(product_ids) = new_products {
-        let before_products = catalog
-            .list_tenant_products(tenant.id.clone())
-            .await
-            .map_err(WebError::Internal)?;
-        let products_changed = before_products != product_ids;
-        products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-        let product_catalog = products.snapshot();
-        let entitled = crate::entitlement::entitled_app_keys(
-            product_catalog.as_ref(),
-            scope.as_ref(),
-            &product_ids,
-            apps.as_ref(),
-        );
-        // Tenant row + product assignments + out-of-entitlement tenant grants
-        // commit together.
-        let removed = catalog
-            .update_tenant_with_products(
-                tenant.clone(),
-                product_ids.clone(),
-                entitled.iter().cloned().collect(),
+    // The assignments on both sides of the write, each read at most once and only
+    // by an edit that needs it: `owned_products` is what administrators are
+    // granted, `before_products` the assignment they are losing — either one only
+    // when the assignment or the administrator list changes. A plain rename reads
+    // neither and snapshots no catalog.
+    let (product_edit, before_products, owned_products) = match new_products {
+        Some(product_ids) => {
+            let before_products = catalog
+                .list_tenant_products(tenant.id.clone())
+                .await
+                .map_err(WebError::Internal)?;
+            let products_changed = before_products != product_ids;
+            products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+            let product_catalog = products.snapshot();
+            let entitled = crate::entitlement::entitled_app_keys(
+                product_catalog.as_ref(),
+                scope.as_ref(),
+                &product_ids,
+                apps.as_ref(),
+            );
+            // Tenant row + product assignments + out-of-entitlement tenant grants
+            // commit together.
+            let removed = catalog
+                .update_tenant_with_products(
+                    tenant.clone(),
+                    product_ids.clone(),
+                    entitled.iter().cloned().collect(),
+                )
+                .await
+                .map_err(WebError::Internal)?;
+            // The tenant's system roles follow the assignments it now holds.
+            // Add-only: a product the tenant lost keeps its role until the
+            // unassignment cascade removes it, and an unchanged assignment writes
+            // nothing.
+            crate::role_product::sync_tenant_system_roles(
+                catalog.as_ref(),
+                users.as_ref(),
+                inv.as_ref(),
+                apps.as_ref(),
+                products.hosted(),
+                product_catalog.as_ref(),
+                &tenant.id,
+                &product_ids,
             )
             .await
             .map_err(WebError::Internal)?;
-        // The tenant's system roles follow the assignments it now holds. Add-only:
-        // a product the tenant lost keeps its role until the unassignment cascade
-        // removes it, and an unchanged assignment writes nothing.
-        crate::role_product::sync_tenant_system_roles(
-            catalog.as_ref(),
-            users.as_ref(),
-            inv.as_ref(),
-            apps.as_ref(),
-            products.hosted(),
-            product_catalog.as_ref(),
-            &tenant.id,
-            &product_ids,
-        )
-        .await
-        .map_err(WebError::Internal)?;
-        if products_changed {
-            let sync = crate::EntitlementSync {
-                catalog: catalog.as_ref(),
-                apps: apps.as_ref(),
-                products: product_catalog.as_ref(),
-                scope: scope.as_ref(),
-                users: users.as_ref(),
-                inv: inv.as_ref(),
-                shell_resolver: shell_resolver.as_ref(),
-            };
-            sync.revoke_removed(&tenant.id, removed)
+            if products_changed {
+                let sync = crate::EntitlementSync {
+                    catalog: catalog.as_ref(),
+                    apps: apps.as_ref(),
+                    products: product_catalog.as_ref(),
+                    scope: scope.as_ref(),
+                    users: users.as_ref(),
+                    inv: inv.as_ref(),
+                    shell_resolver: shell_resolver.as_ref(),
+                };
+                sync.revoke_removed(&tenant.id, removed)
+                    .await
+                    .map_err(WebError::Internal)?;
+            }
+            (true, before_products, product_ids)
+        }
+        None => {
+            catalog
+                .save_tenant(tenant.clone())
                 .await
                 .map_err(WebError::Internal)?;
+            let owned = if admin_user_ids.is_some() {
+                catalog
+                    .list_tenant_products(tenant.id.clone())
+                    .await
+                    .map_err(WebError::Internal)?
+            } else {
+                Vec::new()
+            };
+            (false, Vec::new(), owned)
         }
-    } else {
-        catalog
-            .save_tenant(tenant.clone())
-            .await
-            .map_err(WebError::Internal)?;
-    }
+    };
     // Administrators are reconciled only after the product writes: the tenant
     // system roles the target accounts need already exist (`sync_tenant_system_roles`
     // ran above for this very assignment) and the tenant's assignments are final.
-    let owned_products = catalog
-        .list_tenant_products(tenant.id.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let ctx = AdminGrantContext {
-        catalog: catalog.as_ref(),
-        users: users.as_ref(),
-        inv: inv.as_ref(),
-        apps: apps.as_ref(),
-        products: product_catalog.as_ref(),
-    };
-    match admin_user_ids.as_deref() {
-        // An explicit list is the full administrator set: a current
-        // administrator outside it loses this tenant's system roles, a newcomer
-        // gains them.
-        Some(target) => {
-            reconcile_tenant_admins(
-                &ctx,
-                &tenant.id,
-                &owned_products,
-                target,
-                &*audit,
-                &user.user.id,
-            )
-            .await?;
-        }
-        // A product change also reaches the current administrators: each gains
-        // the system role (and app grants) of every product the tenant owns now.
-        // The role of a product the tenant lost is withdrawn by the unassignment
-        // cascade, not here.
-        None if product_edit => {
-            let admins: Vec<String> =
-                current_tenant_admin_ids(catalog.as_ref(), &tenant.id, &owned_products)
+    if product_edit || admin_user_ids.is_some() {
+        // Detection spans the old and the new assignment so a swap still counts
+        // — and can still revoke — the sole administrator who only holds the lost
+        // product's system role. Grants stay on the new assignment.
+        let detect_products = span_products(&before_products, &owned_products);
+        let product_catalog = products.snapshot();
+        let ctx = AdminGrantContext {
+            catalog: catalog.as_ref(),
+            users: users.as_ref(),
+            inv: inv.as_ref(),
+            apps: apps.as_ref(),
+            products: product_catalog.as_ref(),
+        };
+        match admin_user_ids.as_deref() {
+            // An explicit list is the full administrator set: a member who
+            // administers the tenant under either assignment and is outside it
+            // loses this tenant's system roles, a target gains the new
+            // assignment's.
+            Some(target) => {
+                reconcile_tenant_admins(
+                    &ctx,
+                    &tenant.id,
+                    &detect_products,
+                    &owned_products,
+                    target,
+                    &*audit,
+                    &user.user.id,
+                )
+                .await?;
+            }
+            // A product change also reaches the administrators it counts: each
+            // gains the system role (and app grants) of every product the tenant
+            // owns now. The role of a product the tenant lost is withdrawn by the
+            // unassignment cascade, not here.
+            None => {
+                let admins: Vec<String> =
+                    current_tenant_admin_ids(catalog.as_ref(), &tenant.id, &detect_products)
+                        .await
+                        .map_err(WebError::Internal)?
+                        .into_iter()
+                        .collect();
+                ctx.apply(&tenant.id, &owned_products, &admins)
                     .await
-                    .map_err(WebError::Internal)?
-                    .into_iter()
-                    .collect();
-            ctx.apply(&tenant.id, &owned_products, &admins)
-                .await
-                .map_err(WebError::Internal)?;
+                    .map_err(WebError::Internal)?;
+            }
         }
-        // No administrator field and no product change: untouched.
-        None => {}
     }
     if before.status != TenantStatus::Disabled && tenant.status == TenantStatus::Disabled {
         let members = catalog
@@ -2269,5 +2355,231 @@ mod product_tests {
         );
         assert!(h.audits("tenant_admin.add").is_empty());
         assert!(h.audits("tenant_admin.remove").is_empty());
+    }
+
+    /// A product **swap** keeps counting the administrator the old assignment
+    /// had: detection spans the products being lost, so the sole holder of the
+    /// lost product's system role still gains the entering product's role and app
+    /// grant — the edit never ends with nobody the tenant counts.
+    #[tokio::test]
+    async fn product_swap_extends_the_sole_admin() {
+        let h = Harness::new();
+        h.add_user(tenant_account("a", false)).await;
+        let _ = h
+            .create(vec!["commerce.suite".into()], vec!["a".into()])
+            .await
+            .expect("create");
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with("t1", Some(vec!["content.suite".into()]), None)
+            .await
+            .expect("swap the product");
+
+        let content_role = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        let membership = h.membership("a").await.expect("membership of a");
+        assert!(
+            membership.role_ids.iter().any(|id| id == &content_role),
+            "the sole administrator of the lost product gains the entering one: {:?}",
+            membership.role_ids
+        );
+        assert!(
+            h.has_tenant_app_grant("a", "forge.app.cms").await,
+            "the entering product's app grant follows its system role"
+        );
+        assert_eq!(
+            h.catalog.list_tenant_products("t1".into()).await.unwrap(),
+            vec!["content.suite".to_string()]
+        );
+        assert!(h.audits("tenant_admin.add").is_empty());
+        assert!(h.audits("tenant_admin.remove").is_empty());
+    }
+
+    /// On a swap the administrator who only holds the **lost** product's system
+    /// role is still counted, so dropping it from the target revokes it — and the
+    /// kept administrator gains the entering product without a false add audit.
+    #[tokio::test]
+    async fn product_swap_revokes_the_admin_that_only_held_the_lost_product() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(vec!["commerce.suite".into()], vec!["a".into(), "b".into()])
+            .await
+            .expect("create");
+        let _ = h.take_revocations();
+
+        let _ = h
+            .update_with(
+                "t1",
+                Some(vec!["content.suite".into()]),
+                Some(vec!["b".into()]),
+            )
+            .await
+            .expect("swap and remove a");
+
+        let left = h.membership("a").await.expect("a keeps the membership row");
+        assert!(
+            left.role_ids.is_empty(),
+            "the removed administrator loses the lost product's system role: {:?}",
+            left.role_ids
+        );
+        let content_role = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        assert!(
+            h.membership("b")
+                .await
+                .expect("membership of b")
+                .role_ids
+                .iter()
+                .any(|id| id == &content_role),
+            "the kept administrator gains the entering product's system role"
+        );
+        let removed = h.audits("tenant_admin.remove");
+        assert_eq!(removed.len(), 1, "{removed:?}");
+        assert_eq!(
+            removed[0]
+                .before
+                .as_ref()
+                .and_then(|value| value.get("user_id"))
+                .and_then(Value::as_str),
+            Some("a")
+        );
+        assert!(
+            h.audits("tenant_admin.add").is_empty(),
+            "b was already an administrator: extending it is not a grant"
+        );
+        assert!(h.take_revocations().iter().any(|id| id == "a"));
+    }
+
+    /// A removal strips the tenant system roles of **every** owned product, not
+    /// just the first one.
+    #[tokio::test]
+    async fn removal_strips_the_system_roles_of_every_product() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(
+                vec!["commerce.suite".into(), "content.suite".into()],
+                vec!["a".into(), "b".into()],
+            )
+            .await
+            .expect("create");
+
+        let _ = h.update(Some(vec!["a".into()])).await.expect("remove b");
+
+        assert!(
+            h.membership("b")
+                .await
+                .expect("membership of b")
+                .role_ids
+                .is_empty(),
+            "no system role of any owned product survives"
+        );
+        let kept = h.membership("a").await.expect("membership of a").role_ids;
+        for product in ["commerce.suite", "content.suite"] {
+            let role = crate::role_product::tenant_system_role_id("t1", product);
+            assert!(kept.iter().any(|id| id == &role), "{product}: {kept:?}");
+        }
+        assert_eq!(h.audits("tenant_admin.remove").len(), 1);
+    }
+
+    /// A removed administrator keeps the membership row and its business role, so
+    /// naming it again is an ordinary grant: it regains the system roles next to
+    /// what it kept.
+    #[tokio::test]
+    async fn a_removed_admin_can_be_granted_again() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(vec!["commerce.suite".into()], vec!["a".into(), "b".into()])
+            .await
+            .expect("create");
+        h.add_business_role("b", "biz-b").await;
+        let _ = h.update(Some(vec!["a".into()])).await.expect("remove b");
+        assert_eq!(
+            h.membership("b").await.expect("membership of b").role_ids,
+            vec!["biz-b".to_string()]
+        );
+
+        let _ = h
+            .update(Some(vec!["a".into(), "b".into()]))
+            .await
+            .expect("grant b again");
+
+        let system_role = crate::role_product::tenant_system_role_id("t1", "commerce.suite");
+        let membership = h.membership("b").await.expect("membership of b");
+        assert_eq!(membership.status, MembershipStatus::Active);
+        assert!(
+            membership.role_ids.iter().any(|id| id == &system_role),
+            "{:?}",
+            membership.role_ids
+        );
+        assert!(
+            membership.role_ids.iter().any(|id| id == "biz-b"),
+            "the kept business role stays: {:?}",
+            membership.role_ids
+        );
+        assert!(h.has_tenant_app_grant("b", "forge.app.mall").await);
+        assert_eq!(h.audits("tenant_admin.add").len(), 1);
+        assert_eq!(h.audits("tenant_admin.remove").len(), 1);
+    }
+
+    /// Membership status is not a filter: a disabled administrator still counts
+    /// as a holder — a product change extends it and a removal revokes and audits
+    /// it. The guard and the reconciliation prove *a holder exists*, never that
+    /// it is usable (report §3).
+    #[tokio::test]
+    async fn a_disabled_admin_still_counts() {
+        let h = Harness::new();
+        for id in ["a", "b"] {
+            h.add_user(tenant_account(id, false)).await;
+        }
+        let _ = h
+            .create(vec!["commerce.suite".into()], vec!["a".into()])
+            .await
+            .expect("create");
+        let mut membership = h.membership("a").await.expect("membership of a");
+        membership.status = MembershipStatus::Disabled;
+        h.catalog.save_membership(membership).await.unwrap();
+        let _ = h.take_revocations();
+
+        // A product-only edit still reaches the disabled administrator.
+        let _ = h
+            .update_with(
+                "t1",
+                Some(vec!["commerce.suite".into(), "content.suite".into()]),
+                None,
+            )
+            .await
+            .expect("extend the current administrator");
+
+        let content_role = crate::role_product::tenant_system_role_id("t1", "content.suite");
+        let membership = h.membership("a").await.expect("membership of a");
+        assert_eq!(
+            membership.status,
+            MembershipStatus::Disabled,
+            "extending a holder never re-enables it"
+        );
+        assert!(
+            membership.role_ids.iter().any(|id| id == &content_role),
+            "the disabled holder is counted and extended: {:?}",
+            membership.role_ids
+        );
+
+        // Naming it away revokes it: a disabled holder is still a holder.
+        let _ = h.update(Some(vec!["b".into()])).await.expect("remove a");
+        assert!(
+            h.membership("a")
+                .await
+                .expect("membership of a")
+                .role_ids
+                .is_empty()
+        );
+        assert_eq!(h.audits("tenant_admin.remove").len(), 1);
     }
 }
