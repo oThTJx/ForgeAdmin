@@ -4,8 +4,6 @@ use forge_data_postgres::PgDatabase;
 use serde::Deserialize;
 use std::sync::Arc;
 
-const PROFILE_TOML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
-
 #[derive(Debug, Deserialize)]
 struct ProfileAgentRunsFile {
     #[serde(default)]
@@ -27,7 +25,7 @@ struct AgentRunsTable {
 }
 
 fn agent_runs_section() -> Option<AgentRunsTable> {
-    toml::from_str::<ProfileAgentRunsFile>(PROFILE_TOML)
+    toml::from_str::<ProfileAgentRunsFile>(crate::embedded::PROFILE_TOML)
         .ok()
         .and_then(|p| p.agent)
         .and_then(|a| a.runs)

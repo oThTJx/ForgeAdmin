@@ -8,6 +8,7 @@ pub mod assistant_host;
 pub mod catalog;
 pub mod config;
 pub mod database;
+pub(crate) mod embedded;
 pub mod events;
 pub mod host;
 pub mod host_services;
