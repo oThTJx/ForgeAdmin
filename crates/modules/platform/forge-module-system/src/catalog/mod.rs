@@ -31,7 +31,8 @@ pub use app_grants::{
     effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
 };
 pub use membership::{
-    active_membership, ensure_platform_assignment_allowed, validate_membership_domain,
+    active_membership, active_membership_at, ensure_platform_assignment_allowed,
+    validate_membership_domain,
     MembershipStatus, MembershipStore, MemoryMembershipStore, UserTenantMembership,
     PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
