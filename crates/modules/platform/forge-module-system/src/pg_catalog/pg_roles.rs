@@ -151,7 +151,8 @@ impl RoleStore for PgCatalog {
                 UPDATE forge_roles r
                 SET menu_ids = enabled.ids
                 FROM enabled
-                WHERE jsonb_array_length(r.menu_ids) = 0
+                WHERE r.scope = 'deployment'
+                  AND jsonb_array_length(r.menu_ids) = 0
                 "#,
             )
             .execute(self.db.pool())

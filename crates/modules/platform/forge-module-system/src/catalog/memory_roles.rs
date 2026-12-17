@@ -98,7 +98,9 @@ impl RoleStore for MemoryCatalog {
                 .collect();
             let mut touched = 0u64;
             for role in g.roles.values_mut() {
-                if !role.menu_ids.is_empty() {
+                // Deployment-scope roles only: tenant roles receive their grants
+                // from system-role sync, never from this maintenance backfill.
+                if role.scope != RoleScope::Deployment || !role.menu_ids.is_empty() {
                     continue;
                 }
                 // Maintenance write: grants only, not an operator edit, so the

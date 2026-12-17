@@ -109,7 +109,6 @@ async fn empty_database_baseline_parity_and_upgrade_gate() {
 
     reset_database(&admin, &fresh).await;
     reset_database(&admin, &baseline).await;
-    reset_database(&admin, &previous).await;
 
     let db_fresh = PgDatabase::connect(&with_database(&url, &fresh))
         .await
@@ -127,47 +126,57 @@ async fn empty_database_baseline_parity_and_upgrade_gate() {
         .expect("baseline only");
     database::rls::verify(&db_base).await.expect("baseline rls");
 
-    let db_prev = PgDatabase::connect(&with_database(&url, &previous))
-        .await
-        .expect("connect previous");
-    database::apply_at_host(
-        &db_prev,
-        previous_release_fragments(),
-        database::previous_host_version(),
-    )
-    .await
-    .expect("previous release");
-    database::rls::verify(&db_prev).await.expect("previous rls");
-    database::apply(&db_prev, database::all_module_fragments())
-        .await
-        .expect("upgrade to current");
-    database::rls::verify(&db_prev).await.expect("upgrade rls");
-
     database::verify(&db_fresh, database::all_module_fragments())
         .await
         .expect("fresh verify");
-    database::verify(&db_prev, database::all_module_fragments())
-        .await
-        .expect("upgrade verify");
 
     let facts_fresh = schema_facts(&db_fresh).await;
     let facts_base = schema_facts(&db_base).await;
-    let facts_prev = schema_facts(&db_prev).await;
     assert_eq!(
         facts_base, facts_fresh,
         "baseline shortcut drifted from the migration chain"
     );
-    assert_eq!(
-        facts_prev, facts_fresh,
-        "upgrade from N-1 produced a different schema"
-    );
-    assert_eq!(
-        ledger(&db_prev).await,
-        ledger(&db_fresh).await,
-        "upgrade ledger differs from a fresh install"
-    );
 
-    for database in [&fresh, &baseline, &previous] {
+    // N-1 upgrade half: only meaningful once a second host version exists.
+    // With one release `previous_host_version()` is `None`; rerunning the
+    // current chain would be an N-0 no-op, so the half is skipped.
+    match database::previous_host_version() {
+        Some(limit) => {
+            reset_database(&admin, &previous).await;
+            let db_prev = PgDatabase::connect(&with_database(&url, &previous))
+                .await
+                .expect("connect previous");
+            database::apply_at_host(&db_prev, previous_release_fragments(), Some(limit))
+                .await
+                .expect("previous release");
+            database::rls::verify(&db_prev).await.expect("previous rls");
+            database::apply(&db_prev, database::all_module_fragments())
+                .await
+                .expect("upgrade to current");
+            database::rls::verify(&db_prev).await.expect("upgrade rls");
+            database::verify(&db_prev, database::all_module_fragments())
+                .await
+                .expect("upgrade verify");
+            let facts_prev = schema_facts(&db_prev).await;
+            assert_eq!(
+                facts_prev, facts_fresh,
+                "upgrade from N-1 produced a different schema"
+            );
+            assert_eq!(
+                ledger(&db_prev).await,
+                ledger(&db_fresh).await,
+                "upgrade ledger differs from a fresh install"
+            );
+            let drop = format!("DROP DATABASE IF EXISTS \"{previous}\" WITH (FORCE)");
+            let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
+        }
+        None => eprintln!(
+            "note: no previous host release (single host version N); \
+             skipping the N-1 previous-database half of the gate"
+        ),
+    }
+
+    for database in [&fresh, &baseline] {
         let drop = format!("DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
         let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
     }

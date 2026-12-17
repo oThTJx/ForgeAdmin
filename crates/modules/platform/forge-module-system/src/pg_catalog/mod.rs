@@ -132,8 +132,21 @@ CREATE TABLE IF NOT EXISTS forge_products (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     title_i18n JSONB NOT NULL DEFAULT '{}'::jsonb,
+    icon TEXT,
+    sort INT NOT NULL DEFAULT 0,
+    home_path TEXT NOT NULL DEFAULT '',
+    menu_mode TEXT NOT NULL DEFAULT 'all',
     created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_products_menu_mode_check CHECK (menu_mode IN ('all', 'explicit'))
+);
+CREATE TABLE IF NOT EXISTS forge_product_menu_scope (
+    product_id TEXT NOT NULL,
+    app_key TEXT NOT NULL,
+    menu_id TEXT NOT NULL,
+    CONSTRAINT forge_product_menu_scope_pkey PRIMARY KEY (product_id, app_key, menu_id),
+    CONSTRAINT forge_product_menu_scope_fk FOREIGN KEY (product_id)
+        REFERENCES forge_products(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS forge_product_apps (
     product_id TEXT NOT NULL,
@@ -186,7 +199,13 @@ CREATE TABLE IF NOT EXISTS forge_login_logs (
     message TEXT NOT NULL,
     at_unix BIGINT NOT NULL,
     entry TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    tenant_id TEXT,
+    attempted_tenant_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT forge_login_logs_tenant_nonempty CHECK (tenant_id IS NULL OR tenant_id <> ''),
+    CONSTRAINT forge_login_logs_attempted_tenant_nonempty CHECK (
+        attempted_tenant_id IS NULL OR attempted_tenant_id <> ''
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_login_logs_created_idx ON forge_login_logs(created_at DESC);
 CREATE TABLE IF NOT EXISTS forge_user_tenants (
@@ -352,3 +371,41 @@ fn menu_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<MenuRecord> {
 }
 
 impl CatalogStore for PgCatalog {}
+
+#[cfg(test)]
+mod tests {
+    use super::SCHEMA_SQL;
+
+    fn table_block(table: &str) -> &'static str {
+        let start = SCHEMA_SQL
+            .find(&format!("CREATE TABLE IF NOT EXISTS {table} ("))
+            .unwrap_or_else(|| panic!("SCHEMA_SQL lacks `{table}`"));
+        let end = SCHEMA_SQL[start..]
+            .find("\n);")
+            .map(|offset| start + offset)
+            .unwrap_or(SCHEMA_SQL.len());
+        &SCHEMA_SQL[start..end]
+    }
+
+    #[test]
+    fn schema_sql_covers_the_product_surface() {
+        let products = table_block("forge_products");
+        for column in ["icon TEXT", "sort INT", "home_path TEXT", "menu_mode TEXT"] {
+            assert!(
+                products.contains(column),
+                "runtime SCHEMA_SQL must declare `forge_products.{column}`"
+            );
+        }
+        assert!(products.contains("forge_products_menu_mode_check"));
+        table_block("forge_product_menu_scope");
+    }
+
+    #[test]
+    fn schema_sql_carries_the_login_log_tenant_columns() {
+        let logs = table_block("forge_login_logs");
+        assert!(logs.contains("tenant_id TEXT"));
+        assert!(logs.contains("attempted_tenant_id TEXT"));
+        assert!(logs.contains("forge_login_logs_tenant_nonempty"));
+        assert!(logs.contains("forge_login_logs_attempted_tenant_nonempty"));
+    }
+}

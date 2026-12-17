@@ -567,8 +567,10 @@ pub trait RoleStore: Send + Sync {
     /// Delete a deployment-scope role (tenant_id IS NULL).
     fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// Maintenance grant: give every enabled non-button node to roles that have
-    /// no grants yet (`menu_ids = '[]'`). Writes `menu_ids` only.
+    /// Maintenance grant: give every enabled non-button node to deployment-scope
+    /// roles that have no grants yet (`menu_ids = '[]'`). Tenant roles are never
+    /// auto-granted (their grants come from system-role sync). Writes `menu_ids`
+    /// only.
     fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64>;
 
     /// Union of the permission codes carried by the menu nodes granted to

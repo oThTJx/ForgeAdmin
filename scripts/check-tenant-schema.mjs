@@ -6,10 +6,8 @@
  * login-log tenant columns, reject empty-string tenant sentinels on those
  * tables, and keep the global-table allowlist explicit.
  *
- * The frozen baseline still spells the column `is_platform_admin`; the terminal
- * name `is_super_admin` only exists after the registered host migration
- * `0002_user_super_admin.sql`. Both halves are asserted so deleting or
- * unregistering that migration fails this gate.
+ * The frozen baseline carries the terminal `is_super_admin` column name; there
+ * is no rename migration any more, so the plan must register the baseline only.
  *
  * MT3 extends this to module baselines + RLS. Fail closed on drift.
  */
@@ -21,10 +19,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOST_BASELINE = join(
   ROOT,
   "apps/forge-admin/server/src/database/migrations/0001_baseline.sql",
-);
-const HOST_RENAME_MIGRATION = join(
-  ROOT,
-  "apps/forge-admin/server/src/database/migrations/0002_user_super_admin.sql",
 );
 const HOST_SCHEMA_PLAN = join(
   ROOT,
