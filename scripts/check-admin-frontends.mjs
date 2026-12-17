@@ -174,6 +174,8 @@ const OPENAPI_DIR = "apps/forge-admin/server/src/openapi";
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
+const ACTIVE_KEYS = "apps/forge-admin/web/src/spec/active-keys.ts";
+const BUNDLED_PAGES = "apps/forge-admin/web/src/spec/bundled-pages.ts";
 const I18N_EN_DIR = "apps/forge-admin/web/src/core/i18n/locales/en";
 const I18N_ZH_DIR = "apps/forge-admin/web/src/core/i18n/locales/zh";
 
@@ -382,6 +384,34 @@ function checkProductLayout() {
   ]) {
     if (existsSync(join(ROOT, legacy)) && hasTrackedContent(legacy)) {
       fail(`tracked legacy multi-shell path must not exist: ${legacy}`);
+    }
+  }
+}
+
+function checkBundledPages() {
+  const bundledSrc = read(BUNDLED_PAGES);
+  const activeKeysSrc = read(ACTIVE_KEYS);
+  if (!bundledSrc || !activeKeysSrc) return;
+
+  if (!bundledSrc.includes("GENERATED")) {
+    fail(`${BUNDLED_PAGES} missing GENERATED header`);
+  }
+
+  const bundledKeys = extractQuotedKeys(bundledSrc, [
+    /^\s*"([a-z][a-z0-9_.]*)"\s*:/gm,
+  ]);
+  const activeKeys = extractQuotedKeys(activeKeysSrc, [
+    /^\s*"([a-z][a-z0-9_.]*)",/gm,
+  ]);
+
+  for (const key of activeKeys) {
+    if (!bundledKeys.has(key)) {
+      fail(`bundled-pages missing active key "${key}"`);
+    }
+  }
+  for (const key of bundledKeys) {
+    if (!activeKeys.has(key)) {
+      fail(`bundled-pages has unexpected key "${key}" (not in active-keys)`);
     }
   }
 }
@@ -752,6 +782,7 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
 
 checkProductLayout();
 const schema = checkSchemaChecksum();
+checkBundledPages();
 const webResult = checkWeb(schema);
 checkPageOpenApiMatrix(
   schema,

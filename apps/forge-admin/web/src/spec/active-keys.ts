@@ -3,8 +3,8 @@
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
  * SHA-256: 00d71ccc09ee1c88cf4cdf106b4fac20a5768f908093265b38f86f59518b6d98
  *
- * Component keys this deployment may render. runtime/registry.ts filters the
- * discovered page modules against this list.
+ * Component keys this SKU binary activates. bundled-pages.ts imports only
+ * these pages' meta modules; inactive pages stay out of the dependency graph.
  */
 export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "biz.crm.activities",

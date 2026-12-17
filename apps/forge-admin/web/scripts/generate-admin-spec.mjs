@@ -3,8 +3,8 @@
  * Emit src/spec/generated.ts from the committed Admin Stable v1 schema artifact.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeArtifactBytes } from "./artifact-bytes.mjs";
 
@@ -278,10 +278,9 @@ for (const slot of doc.slots ?? []) {
   }
 }
 
-// The generator no longer writes a page registry. Pages live under
-// src/modules/** and runtime/registry.ts discovers them with import.meta.glob;
-// what the build still needs from the schema is the set of component keys that
-// are active for this profile, so unreferenced page modules are never bundled.
+// Active keys come from the schema exported by the binary built for this SKU.
+// bundled-pages.ts statically imports only those pages' meta modules so
+// inactive pages never enter the dependency graph.
 const activeKeyList = [...activeKeys].sort((a, b) => a.localeCompare(b));
 
 const activeKeysPath = join(root, "src", "spec", "active-keys.ts");
@@ -290,8 +289,8 @@ const activeKeysBody = `/**
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
  * SHA-256: ${sha256}
  *
- * Component keys this deployment may render. runtime/registry.ts filters the
- * discovered page modules against this list.
+ * Component keys this SKU binary activates. bundled-pages.ts imports only
+ * these pages' meta modules; inactive pages stay out of the dependency graph.
  */
 export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
 ${activeKeyList.map((key) => `  ${JSON.stringify(key)},`).join("\n")}
@@ -299,3 +298,56 @@ ${activeKeyList.map((key) => `  ${JSON.stringify(key)},`).join("\n")}
 `;
 writeFileSync(activeKeysPath, activeKeysBody);
 console.log(`generated ${activeKeysPath} (${activeKeyList.length} active keys)`);
+
+function* walkMeta(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) yield* walkMeta(full);
+    else if (entry.name === "meta.ts") yield full;
+  }
+}
+
+const modulesDir = join(root, "src", "modules");
+const keyByFile = new Map();
+const missingKey = [];
+for (const file of walkMeta(modulesDir)) {
+  const key = readFileSync(file, "utf8").match(/key:\s*"([^"]+)"/)?.[1];
+  if (!key) {
+    missingKey.push(file);
+    continue;
+  }
+  keyByFile.set(key, relative(join(root, "src"), file).replace(/\\/g, "/").replace(/\.ts$/, ""));
+}
+// fail-fast：任一 meta.ts 缺字面量 key 即构建失败（防页面静默掉出清单）。
+if (missingKey.length) {
+  throw new Error(`meta.ts missing literal key: ${missingKey.join(", ")}`);
+}
+
+const imports = [];
+const entries = [];
+let i = 0;
+for (const key of activeKeyList) {
+  const rel = keyByFile.get(key);
+  if (!rel) continue;
+  const name = `meta${i++}`;
+  imports.push(`import ${name} from "../${rel}";`);
+  entries.push(`  ${JSON.stringify(key)}: ${name},`);
+}
+const bundledPagesBody = `/* eslint-disable */
+/**
+ * GENERATED FILE — do not edit by hand.
+ * Source: admin-schema.json + modules/**\\/meta.ts.
+ * Only active page metas are imported; inactive pages never enter the
+ * dependency graph, so their lazy page chunks are not bundled.
+ */
+import type { PageMeta } from "@/core/page-meta";
+${imports.join("\n")}
+
+export const BUNDLED_PAGES: Record<string, PageMeta> = {
+${entries.join("\n")}
+};
+`;
+writeFileSync(join(root, "src", "spec", "bundled-pages.ts"), bundledPagesBody);
+console.log(
+  `generated ${join(root, "src", "spec", "bundled-pages.ts")} (${entries.length} pages)`,
+);
