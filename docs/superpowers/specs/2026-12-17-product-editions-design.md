@@ -50,20 +50,24 @@
 
 ## 3. 目标架构
 
-### 3.1 后端：控制面拆为独立平台模块
+### 3.1 后端：控制面为 system 内的 feature 门控子域
 
-新增 `crates/modules/platform/forge-module-console`（id `forge.module.console`，kind = platform，feature `module-console`，默认进入 default features）：
+控制面不新建模块 crate。ADR-023 规定「模块间编译期依赖只走 `-api`，实现 crate 永不被其他模块导入」，`check-dep-edges` 强制该规则；而产品/租户/菜单管理是 system 自身管理域，其 handler 消费 system 的 10 个内部 store trait（`CatalogStore = RoleStore + MenuStore + DeptStore + TenantStore + ProductStore + DictionaryStore + ConfigStore + LoginLogStore + DashboardStore + MembershipStore`）与 `tenant_provision` / `app_catalog` / `role_product` 等内部实现（合计约 3.8k 行），把它们抽进 `forge-module-system-api` 会污染契约面。因此采用与仓库规则兼容的机制：
 
-- 贡献：产品/租户/菜单管理的路由（`/admin/products*`、`/admin/tenants*`、`/admin/menus*` 管理端）与对应按钮权限码、菜单种子（`system.products / system.tenants / system.apps / system.menus`）。**应用目录 `/admin/app-catalog` 是 host 挂载的只读目录（owner `forge.host.admin`），不进 console**；console 只接管前端 `system.apps` 页与对应菜单种子。
-- **自有状态（ConsoleState）**：console 路由只接收它实际需要的端口——catalog、product catalog、sessions、invalidation、audit、permission codes——由 host 在挂载点显式构造。**不复用 `SystemState`**（login/MFA/captcha/webauthn/api_keys 等控制面无关的状态不得越界进入 console），这是模块边界成立的判据。
-- 依赖方向：**console → system（单向）**。console 复用 `forge-module-system` 导出的 `CatalogStore`、`ProductCatalog`、会话与失效端口；system 不感知 console。
-- 无迁移：产品/租户/应用等表属于 Kernel 地基，随 system 迁移发布。console 只贡献路由与菜单。
+- `forge-module-system` 增加 Cargo feature `platform-console`；host feature `module-console = ["forge-module-system/platform-console"]`（默认 features 含它，进入 platform SKU 的 `[compile].features`）。
+- 门控点（全部 `#[cfg(feature = "platform-console")]`，仅此四处）：
+  1. `routes/mod.rs`：`protected_route_catalog()` 与 `protected_routes()` 中产品/租户/产品目录/菜单管理端路由的注册；
+  2. `lib.rs`：`ADMIN_ROUTE_PREFIXES`（或等价的前缀函数）中控制面 scope 前缀；
+  3. `lib.rs`：`default_menu_seeds()` 中 `system.products / system.tenants / system.apps / system.menus` 种子与对应按钮种子；
+  4. `lib.rs`：`system_permission_codes()` 中上述按钮的权限码。
+- **Kernel 保留**：登录/会话、身份域、RBAC、菜单解析、`routes/apps.rs` 的会话产品绑定（`/admin/products/mine`、`/admin/session/product`）、`routes/auth.rs` 的 `resolve_login_tenant_binding`、`/admin/menus/tree` 等运行必需处理器无条件编译。
+- **无迁移、无 crate 移动、无状态拆分**：产品/租户/菜单表属于 Kernel 地基，随 system 迁移发布；handler 留在原文件；不引入 `ConsoleState`/`FromRef`；host `route_mount.rs` 不改。
 - **URL、resource id、权限码、菜单 id 全部不变**（与「模块拆分不改 URL/id」原则一致）。
-- **决策依据（拆模块 vs 模块内 cfg 门控）**：仓库的一等公民是 Module（system/settings/task 均为独立 crate，ADR-021/030），Cargo feature 的既有语义是「模块是否链接」，不用于模块内功能开关；控制面具备独立变更边界与生命周期（仅 platform SKU），依赖可收敛为 console → system 单向。因此拆独立 platform 模块是体系同构的最佳实践，而非特例。
-- **刻意不做的（避免过度复杂）**：不拆库、不删 `tenant_id`、不做租户数据清理；不做 per-customer feature 组合；不新增发行版配置文件或第六个名词（SKU 就是 Profile）；console 不再细拆子 crate；域名能力不进本次。
-- **路由归属单一来源**：scope 归属只经模块 `AdminRouteScopeContribution`；host 的 `GLOBAL_ADMIN_PREFIXES`（`/admin/products`、`/admin/menus` 等全局豁免，属 host 政策）不在迁移范围，不得为迁就模块而改动。迁移只动 `ADMIN_ROUTE_PREFIXES` 与模块贡献。
+- **路由归属单一来源**：scope 归属只经模块 `AdminRouteScopeContribution`；host `GLOBAL_ADMIN_PREFIXES`（`/admin/products`、`/admin/menus` 等全局豁免，属 host 政策）不得为迁就门控而改动。
+- **决策依据（为何不是独立模块 crate）**：仓库 Module 体系是变更边界的一等公民（ADR-021/030），但 ADR-023 的契约冻结优先：跨模块依赖必须经 `-api`；控制面是 system 自己表/域的后台界面，强行跨 crate 需要把内部 store 契约化，收益不抵契约面膨胀。feature 门控子域同样满足「编译期缺席」的最小性目标。
+- **刻意不做的（避免过度复杂）**：不拆库、不删 `tenant_id`、不做租户数据清理；不做 per-customer feature 组合；不新增发行版配置文件或第六个名词（SKU 就是 Profile）；不做独立 console crate；域名能力不进本次。
 
-`forge-module-system` 保留：登录/会话、身份域、RBAC、菜单解析、`tenants.rs` 中的租户解析逻辑（`resolve_login_tenant_binding`）、`apps.rs` 中的会话产品绑定（`/admin/products/mine`、`/admin/session/product`）等运行必需处理器。管理端 CRUD 处理器移入 console。
+`forge-module-system` 保留：登录/会话、身份域、RBAC、菜单解析、`resolve_login_tenant_binding`、`apps.rs` 的会话产品绑定（`/admin/products/mine`、`/admin/session/product`）等运行必需处理器；管理端 handler（`routes/tenants.rs`、`routes/products.rs`、`routes/system/menus.rs` 管理端）原位保留，仅其路由/种子/权限码注册按 `platform-console` 门控。
 
 ### 3.2 后端：SKU 配置（Profile `[compile]`）与 fail-closed
 
@@ -118,7 +122,7 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 
 | 层 | 判据 | 验证 |
 |---|---|---|
-| 后端模块 | `module_registry::entry("forge.module.console")` 为 `None` | `strip_matrix` 测试 |
+| 后端编译期缺席 | `platform-console` 关闭时无产品/租户/产品目录/菜单管理端路由，无对应菜单种子与权限码 | `strip_matrix` 测试 |
 | 后端路由 | `/admin/tenants`、`/admin/products`、`/admin/menus`（管理端）路由不在 route catalog（`/admin/product-catalog` 由 host 只读目录决定，`/admin/products/mine`、`/admin/session/product`、`/admin/menus/tree` 属内核，始终存在） | route catalog 快照断言 |
 | 菜单种子 | 无 `system.tenants / system.products / system.apps / system.menus` 种子 | 菜单种子快照断言 |
 | 前端 keys | `active-keys.ts` 不含上述 key | 生成产物断言 |
@@ -129,7 +133,7 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 ## 5. 边界纪律（本次一并固化）
 
 0. **裁剪边界准则（核心）**：SKU 只裁「管理面」——控制台的路由、菜单种子、前端页面与资源页；**不裁「机制与数据模型」**——租户/产品/身份域/RBAC/会话/菜单解析/RLS 及其列。单租户、单产品部署**不追求把租户或产品彻底去掉**：数据模型、绑定、切换器/选择页代码、运维面（monitor/ops/AI/支付配置）全部保留，单租户/单产品下自然不触发或只读。无法干净细分的功能保留，运行期由菜单与授权约束；不为「彻底干净」做额外裁剪工作。
-1. 新增**平台控制面**功能（产品/租户/应用/菜单管理类）必须进 `forge-module-console`；禁止再往 `forge-module-system` 恒链接部分添加管理端路由或菜单。
+1. 新增**平台控制面**功能（产品/租户/应用/菜单管理类）必须在 `forge-module-system` 的 `platform-console` feature 下编写/门控；禁止往无 feature 门控的恒链接部分添加管理端路由或菜单。
 2. 新增功能必须能回答归属：Kernel / Console / Product module。新增 bundle/SKU 属于产品决策：SKU 必须登记 profile 的 `[compile]` 并纳入 strip matrix。
 3. 前端新页面必须经 `generate-admin-spec.mjs` 的清单产出路径接入；禁止恢复 `import.meta.glob` 全量发现或任何依赖「运行时看到全部页面」的代码。
 4. SKU 数量受控：新增 SKU 是一次架构评审（ADR 修订），不是每次交付的配置项。
@@ -157,7 +161,7 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 
 | 风险 | 处理 |
 |---|---|
-| console 拆出后 system 端口暴露面扩大 | console 只消费既有 `CatalogStore`/`ProductCatalog`/会话端口；不新增公共 trait；依赖方向由 `check-dep-edges` 校验 |
+| 控制面留在 system 内（非独立 crate）被误认为「没拆」 | 门控集中在四处注册点（路由/前缀/种子/权限码）；strip matrix 断言产品构建编译期缺席；ADR-034 记录 ADR-023 约束下的取舍 |
 | 前端清单生成与 schema 漂移 | `check-admin-frontends.mjs` 校验 `bundled-pages.ts` 的 key 集 == `active-keys.ts` 的 key 集，且 checksum 跟随 schema |
 | 菜单/路由迁移导致存量部署回归 | URL/菜单 id/权限码不变；种子同步按 id 幂等；platform SKU 全量回归测试 |
 | edition 数量膨胀 | 纪律 §5.4：新增 edition 需评审 |

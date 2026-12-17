@@ -31,16 +31,21 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    every module enabled by the profile's bundles to have its feature in
    `[compile].features` (always-linked modules excepted), so `modules.toml`,
    bundles and the profile cannot drift silently.
-2. **The console is a separate platform module.** `forge.module.console`
-   (feature `module-console`, admin bundle only) owns the product / tenant /
-   menu management routes, menu seeds and permission codes. It depends on
-   `forge-module-system` one way and receives its own `ConsoleState` (catalog,
-   products, sessions, invalidation, audit) from the host — it never borrows
-   `SystemState`, so login/MFA/captcha/webauthn state cannot leak into the
-   console boundary. URLs, resource ids, permission codes and menu ids are
-   unchanged. System keeps the data model, binding, entitlement and
-   role-product mechanics — these are the kernel, not the console. Route-scope
-   ownership is single-sourced in module contributions; the host's
+2. **The console is a feature-gated subdomain of system.**
+   `forge-module-system` carries a Cargo feature `platform-console`; the host
+   feature `module-console` forwards to it and is part of the platform SKU's
+   `[compile].features`. The control surface — product / tenant /
+   product-catalog / menu management route registrations,
+   `ADMIN_ROUTE_PREFIXES`, the four platform menu seeds, and their permission
+   codes — compiles only under that feature. No separate console crate:
+   ADR-023 freezes module-to-module imports to `-api` crates, and the console
+   operates on system's own 10-store catalog contract and internal
+   provisioning helpers — exporting that would pollute the contract. The
+   kernel routes (`/admin/products/mine`, `/admin/session/product`,
+   `/admin/menus/tree`, tenant/product resolution at login) stay
+   unconditional. No ConsoleState or route-mount changes; URLs, resource ids,
+   permission codes and menu ids are unchanged. Route-scope ownership is
+   single-sourced in module contributions; the host's
    `GLOBAL_ADMIN_PREFIXES` exemptions are host policy and do not move.
 3. **Frontend bundles are generated per SKU.** The SKU binary exports
    `admin-schema.json`; the generator emits `active-keys.ts` and
@@ -58,8 +63,8 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    runtime by menus and authorization; no effort is spent on cosmetic
    deletion.
 5. **Minimality is verified on both ends.** strip matrix asserts, for a
-   non-platform SKU: no console module entry, no console route catalog
-   entries, no console menu seeds, no console frontend chunks, and kernel
+   non-platform SKU: no console route catalog entries, no console menu
+   seeds or permission codes, no console frontend chunks, and kernel
    behavior (login, session product binding, `default` tenant, RBAC, menus)
    intact.
 
