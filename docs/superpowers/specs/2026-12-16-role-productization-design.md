@@ -1,7 +1,13 @@
 # 角色产品化设计（产品管理员与业务角色）
 
-**Status:** Draft — ready for approval（审查修订）
+**Status:** Approved
 **Date:** 2026-12-16
+**Implementation note (2026-12-17):** implemented on `feat/role-productization`
+and closed by the baseline reset (fresh database required). The app-grant table
+was deleted outright, not retained (superseding §0's "keep the table for API
+keys" and §14's "immediate physical deletion is a non-goal"); ADR-030 / ADR-031
+carry the 2026-12-17 implementation revisions and `docs/UPGRADING.md` the
+rebuild procedure.
 **Owner:** Admin runtime / Authz
 **Amends:** [ADR-030](../../ADR/030-module-kind-and-app-scope.md)（产品=能力包、入口来源）、
 [ADR-031](../../ADR/031-foundational-multi-tenancy.md)（角色载体与委派）

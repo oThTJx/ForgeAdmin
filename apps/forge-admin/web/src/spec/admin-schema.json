@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "2896ff63c6dfb934",
+  "checksum": "4cba36495de55faf",
   "resources": [
     {
       "id": "activities",
@@ -8416,33 +8416,6 @@
       },
       "fields": [
         {
-          "key": "builtin",
-          "kind": "bool",
-          "nullable": true,
-          "default": null,
-          "validation": {
-            "min_length": null,
-            "max_length": null,
-            "min": null,
-            "max": null,
-            "pattern": null,
-            "enum_values": []
-          },
-          "list": "read_only",
-          "form": "read_only",
-          "detail": "read_only",
-          "filterable": true,
-          "sortable": true,
-          "searchable": false,
-          "exportable": true,
-          "importable": true,
-          "read_permission": null,
-          "write_permission": null,
-          "filter_operators": [],
-          "editor": null,
-          "labels": null
-        },
-        {
           "key": "data_scope",
           "kind": "text",
           "nullable": true,
@@ -8578,6 +8551,33 @@
           "labels": null
         },
         {
+          "key": "product_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
           "key": "remark",
           "kind": "text",
           "nullable": true,
@@ -8647,6 +8647,33 @@
           "list": "read_write",
           "form": "read_write",
           "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "system",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
           "filterable": true,
           "sortable": true,
           "searchable": false,

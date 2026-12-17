@@ -3,14 +3,13 @@
 use forge_auth::{AuthResult, MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
 use forge_kernel::core::{AttrMap, NoopSessionInvalidation, SessionInvalidation};
 use forge_module_system::authz_sync::{
-    apply_user_authz, builtin_role_ids, resolve_user_authz, resync_all_users, resync_menu_holders,
+    apply_user_authz, resolve_user_authz, resync_all_users, resync_menu_holders,
     resync_role_holders, super_admin_ids, ScopeAttrs,
 };
 use forge_module_system::{
-    DataScope, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord,
-    RoleStatus, RoleStore, SCOPE_ATTR, SCOPE_DEPTS_ATTR,
+    DataScope, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord, RoleStore,
+    SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
-use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -408,45 +407,54 @@ async fn full_resync_clears_derived_grants_of_role_less_accounts() {
     );
 }
 
+/// The `is_super_admin` flag is the only source: a membership holding any role
+/// (even one granting every node) is not a super administrator.
 #[tokio::test]
-async fn super_admins_are_active_holders_of_active_builtin_roles() {
+async fn super_admins_are_flagged_active_accounts_only() {
     let catalog = MemoryCatalog::shared();
     let users = Arc::new(MemoryUserDirectory::new());
+    catalog
+        .save_menu(menu("orders", Some("orders.access")))
+        .await
+        .unwrap();
     catalog
         .save_role(RoleRecord {
             tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "admin".into(),
             name: "admin".into(),
-            builtin: true,
+            menu_ids: vec!["orders".into()],
             ..Default::default()
         })
         .await
         .unwrap();
+    let mut root = user("root", UserStatus::Active);
+    root.is_super_admin = true;
+    let mut retired_root = user("retired-root", UserStatus::Disabled);
+    retired_root.is_super_admin = true;
+    let mut deleted_root = user("deleted-root", UserStatus::Active);
+    deleted_root.is_super_admin = true;
+    deleted_root.deleted = true;
+    for account in [
+        root,
+        retired_root,
+        deleted_root,
+        user("role-holder", UserStatus::Active),
+        user("plain", UserStatus::Active),
+    ] {
+        users.upsert(account).await.unwrap();
+    }
     catalog
-        .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-            id: "retired-admin".into(),
-            name: "retired".into(),
-            builtin: true,
-            status: RoleStatus::Disabled,
-            ..Default::default()
-        })
+        .save_membership(forge_module_system::active_membership(
+            "role-holder",
+            forge_kernel::core::SINGLE_TENANT_ID,
+            vec!["admin".into()],
+            None,
+        ))
         .await
         .unwrap();
-    for id in ["root", "retired-holder", "plain"] {
-        users.upsert(user(id, UserStatus::Active)).await.unwrap();
-    }
-    for (user_id, role_id) in [("root", "admin"), ("retired-holder", "retired-admin")] {
-        catalog
-            .save_membership(forge_module_system::active_membership(user_id, forge_kernel::core::SINGLE_TENANT_ID, vec![role_id.into()], None))
-            .await
-            .unwrap();
-    }
 
     assert_eq!(
-        super_admin_ids(catalog.as_ref(), users.as_ref())
-            .await
-            .unwrap(),
+        super_admin_ids(users.as_ref()).await.unwrap(),
         vec!["root".to_string()]
     );
 }
@@ -619,33 +627,6 @@ async fn missing_user_is_a_noop() {
     .unwrap());
     assert_eq!(users.saves(), 0);
     assert_eq!(inv.revokes(), 0);
-}
-
-#[tokio::test]
-async fn builtin_role_ids_returns_every_builtin_role() {
-    let catalog = MemoryCatalog::shared();
-    for (id, builtin, status) in [
-        ("admin", true, RoleStatus::Active),
-        ("retired-admin", true, RoleStatus::Disabled),
-        ("ops", false, RoleStatus::Active),
-    ] {
-        catalog
-            .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-                id: id.into(),
-                name: id.into(),
-                builtin,
-                status,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-    }
-
-    let expected: BTreeSet<String> = ["admin".to_string(), "retired-admin".to_string()]
-        .into_iter()
-        .collect();
-    assert_eq!(builtin_role_ids(catalog.as_ref()).await.unwrap(), expected);
 }
 
 #[tokio::test]

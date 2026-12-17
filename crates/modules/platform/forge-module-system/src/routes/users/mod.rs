@@ -20,10 +20,12 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod access;
 mod crud;
 mod guards;
 mod password;
 
+pub(super) use access::*;
 pub(super) use crud::*;
 pub(super) use guards::*;
 pub(super) use password::*;
@@ -235,11 +237,6 @@ fn scope_matches(
         && attrs.get(crate::SCOPE_DEPTS_ATTR).unwrap_or("") == normalized_depts(scope).join(",")
 }
 
-/// Whether the new role set still makes the account a super administrator: it
-/// must hold a **builtin** role ([`crate::authz_sync::builtin_role_ids`]) *and*
-/// the materialized permissions must be the wildcard — a disabled builtin role
-/// grants nothing, mirroring [`crate::authz_sync::super_admin_ids`].
-
 /// Mirror the user's dept and its inclusive subtree into identity attrs so
 /// `PermissionPolicy::scope_by_dept` can filter without async lookups.
 
@@ -299,6 +296,14 @@ mod user_route_tests {
         }
     }
 
+    /// Account holding the platform flag: the only source of super-admin
+    /// authority (no role row grants it any more).
+    fn super_account(id: &str, permissions: &[&str]) -> UserAccount {
+        let mut account = account(id, permissions);
+        account.is_super_admin = true;
+        account
+    }
+
     fn actor(id: &str, permissions: &[&str]) -> CurrentUser {
         actor_of(account(id, permissions))
     }
@@ -314,6 +319,16 @@ mod user_route_tests {
         actor_of(user)
     }
 
+    /// Platform-domain operator in multi mode (no tenant context, no tenant
+    /// attr): a write of a flagged account resolves to no tenant at all.
+    fn global_platform_actor(id: &str, permissions: &[&str]) -> CurrentUser {
+        let mut current = platform_with(id, permissions);
+        current.tenant = forge_auth::TenantBinding::Global;
+        current.user.attrs.remove("tenant");
+        current.identity.attrs.remove("tenant");
+        current
+    }
+
     fn actor_of(user: UserAccount) -> CurrentUser {
         let attrs = user.attrs.clone();
         CurrentUser {
@@ -327,7 +342,6 @@ mod user_route_tests {
             user,
 
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
         product_id: None,
         }
     }
@@ -375,13 +389,12 @@ mod user_route_tests {
         }
     }
 
-    async fn add_role(catalog: &MemoryCatalog, id: &str, builtin: bool, scope: DataScope) {
+    async fn add_role(catalog: &MemoryCatalog, id: &str, scope: DataScope) {
         catalog
             .save_role(RoleRecord {
                 tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
                 id: id.into(),
                 name: id.into(),
-                builtin,
                 data_scope: scope,
                 status: RoleStatus::Active,
                 ..Default::default()
@@ -685,17 +698,14 @@ mod user_route_tests {
 
     #[tokio::test]
     async fn delete_last_super_admin_is_rejected() {
-        let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
         let users = users();
-        add_user(&*users, account("ops", &["*"])).await;
+        add_user(&*users, super_account("ops", &["*"])).await;
         add_user(&*users, account("alice", &["system.user.delete"])).await;
-        assign(&memory, "ops", &["role-admin"]).await;
         let err = delete_user(
             actor("alice", &["system.user.delete"]),
             Path("ops".into()),
             State(users),
-            State(Arc::new(memory) as SharedCatalog),
+            State(MemoryCatalog::shared()),
             State(inv()),
             State(audit()),
             State(off()),
@@ -705,20 +715,18 @@ mod user_route_tests {
         assert!(format!("{err:?}").contains("last_super_admin"));
     }
 
+    /// A role set no longer confers platform authority, so a flagged account
+    /// deleted while another flagged account remains is not the last one.
     #[tokio::test]
     async fn delete_one_of_two_super_admins_succeeds() {
-        let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
         let users = users();
-        add_user(&*users, account("ops", &["*"])).await;
-        add_user(&*users, account("boss", &["*"])).await;
-        assign(&memory, "ops", &["role-admin"]).await;
-        assign(&memory, "boss", &["role-admin"]).await;
+        add_user(&*users, super_account("ops", &["*"])).await;
+        add_user(&*users, super_account("boss", &["*"])).await;
         let out = delete_user(
             actor("boss", &["*"]),
             Path("ops".into()),
             State(users.clone()),
-            State(Arc::new(memory) as SharedCatalog),
+            State(MemoryCatalog::shared()),
             State(inv()),
             State(audit()),
             State(off()),
@@ -729,6 +737,12 @@ mod user_route_tests {
         let stored = users.find_by_id("ops").await.unwrap().unwrap();
         assert!(stored.deleted);
         assert_eq!(stored.status, UserStatus::Disabled);
+        assert!(users
+            .find_by_id("boss")
+            .await
+            .unwrap()
+            .unwrap()
+            .is_super_admin);
     }
 
     #[tokio::test]
@@ -768,11 +782,8 @@ mod user_route_tests {
 
     #[tokio::test]
     async fn disabling_the_last_super_admin_is_rejected() {
-        let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
         let users = users();
-        add_user(&*users, account("ops", &["*"])).await;
-        assign(&memory, "ops", &["role-admin"]).await;
+        add_user(&*users, super_account("ops", &["*"])).await;
         let mut input = write("ops");
         input.status = Some("disabled".into());
         let err = update_user(
@@ -780,7 +791,7 @@ mod user_route_tests {
             Path("ops".into()),
             State(users),
             State(hasher()),
-            State(Arc::new(memory) as SharedCatalog),
+            State(MemoryCatalog::shared()),
             State(inv()),
             State(audit()),
             State(off()),
@@ -791,30 +802,36 @@ mod user_route_tests {
         assert!(format!("{err:?}").contains("last_super_admin"));
     }
 
+    /// Roles are not platform authority: replacing a flagged account's role set
+    /// leaves the flag (and the account) intact — the last-super guard does not
+    /// fire on a role edit.
     #[tokio::test]
-    async fn demoting_the_last_super_admin_is_rejected() {
+    async fn role_change_keeps_the_platform_flag() {
         let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
-        add_role(&memory, "role-viewer", false, DataScope::SelfOnly).await;
+        add_role(&memory, "role-admin", DataScope::All).await;
+        add_role(&memory, "role-viewer", DataScope::SelfOnly).await;
         let users = users();
-        add_user(&*users, account("ops", &["*"])).await;
-        assign(&memory, "ops", &["role-admin"]).await;
+        // A platform operator holds no tenant membership (ADR-031): its
+        // authority is the flag, so a role edit has nothing to attach to.
+        add_user(&*users, super_account("ops", &["*"])).await;
         let mut input = write("ops");
         input.role_ids = Some(vec!["role-viewer".into()]);
-        let err = update_user(
-            actor("root", &["*"]),
+        let out = update_user(
+            global_platform_actor("root", &["*"]),
             Path("ops".into()),
-            State(users),
+            State(users.clone()),
             State(hasher()),
             State(Arc::new(memory) as SharedCatalog),
             State(inv()),
             State(audit()),
-            State(off()),
+            State(on()),
             Json(input),
         )
         .await
-        .unwrap_err();
-        assert!(format!("{err:?}").contains("last_super_admin"));
+        .unwrap();
+        assert_eq!(out.0["data"]["is_super_admin"], json!(true));
+        let stored = users.find_by_id("ops").await.unwrap().unwrap();
+        assert!(stored.is_super_admin);
     }
 
     #[tokio::test]
@@ -1011,33 +1028,31 @@ mod user_route_tests {
 
     #[tokio::test]
     async fn last_super_guard_does_not_fire_for_second_super_admin() {
-        let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
-        add_role(&memory, "role-viewer", false, DataScope::SelfOnly).await;
         let users = users();
-        add_user(&*users, account("ops", &["*"])).await;
-        add_user(&*users, account("boss", &["*"])).await;
-        assign(&memory, "ops", &["role-admin"]).await;
-        assign(&memory, "boss", &["role-admin"]).await;
+        add_user(&*users, super_account("ops", &["*"])).await;
+        add_user(&*users, super_account("boss", &["*"])).await;
         let mut input = write("ops");
-        input.role_ids = Some(vec!["role-viewer".into()]);
+        input.status = Some("disabled".into());
         let out = update_user(
-            actor("boss", &["*"]),
+            global_platform_actor("boss", &["*"]),
             Path("ops".into()),
             State(users.clone()),
             State(hasher()),
-            State(Arc::new(memory) as SharedCatalog),
+            State(MemoryCatalog::shared()),
             State(inv()),
             State(audit()),
-            State(off()),
+            State(on()),
             Json(input),
         )
         .await
         .unwrap();
-        assert_eq!(out.0["data"]["permissions"], json!([]));
-        let stored = users.find_by_id("ops").await.unwrap().unwrap();
-        assert!(stored.permissions.is_empty());
-        assert_eq!(stored.attrs.get(crate::SCOPE_ATTR), Some("self"));
+        assert_eq!(out.0["data"]["status"], json!("disabled"));
+        assert!(users
+            .find_by_id("boss")
+            .await
+            .unwrap()
+            .unwrap()
+            .is_super_admin);
     }
 
     #[tokio::test]
@@ -1732,19 +1747,18 @@ mod user_route_tests {
     #[tokio::test]
     async fn last_super_guard_counts_supers_across_tenants() {
         let memory = MemoryCatalog::new();
-        add_role(&memory, "role-admin", true, DataScope::All).await;
         let users = users();
-        add_user(&*users, tenant_user("ops_a", &["*"], "a")).await;
-        seed_membership(&memory, "ops_a", "a").await;
-        add_user(&*users, tenant_user("ops_b", &["*"], "b")).await;
-        seed_membership(&memory, "ops_b", "b").await;
-        assign(&memory, "ops_a", &["role-admin"]).await;
-        assign(&memory, "ops_b", &["role-admin"]).await;
+        let mut ops_a = tenant_user("ops_a", &["*"], "a");
+        ops_a.is_super_admin = true;
+        add_user(&*users, ops_a).await;
+        let mut ops_b = tenant_user("ops_b", &["*"], "b");
+        ops_b.is_super_admin = true;
+        add_user(&*users, ops_b).await;
 
         let mut input = write("ops_a");
         input.status = Some("disabled".into());
         let out = update_user(
-            tenant_actor("root", &["*"], "a"),
+            global_platform_actor("root", &["*"]),
             Path("ops_a".into()),
             State(users.clone()),
             State(hasher()),
@@ -1757,6 +1771,10 @@ mod user_route_tests {
         .await
         .unwrap();
         assert_eq!(out.0["data"]["status"], json!("disabled"));
+        // The other tenant's flagged account was counted: the guard is
+        // deployment-wide, not scoped to the target's tenant.
+        let stored = users.find_by_id("ops_a").await.unwrap().unwrap();
+        assert_eq!(stored.status, UserStatus::Disabled);
     }
 
     /// A user may only be filed under a department of its own tenant: the dept
@@ -1808,5 +1826,354 @@ mod user_route_tests {
                 "`{key}` is not client writable yet not preserved on edit"
             );
         }
+    }
+
+    /// Product registry over `(id, title)` pairs: the report's title source.
+    fn access_products(entries: &[(&str, &str)]) -> crate::product_catalog::SharedProductRegistry {
+        use crate::app_catalog::{AppCatalog, PLATFORM_APP_KEY};
+        use crate::product_catalog::{Product, ProductCatalog, ProductRegistry};
+        use forge_admin_runtime::ApplicationSurface;
+        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+
+        let descriptors =
+            vec![ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform)];
+        let apps = AppCatalog::build(
+            &descriptors,
+            &[(
+                "forge.module.system".to_string(),
+                ApplicationSurface {
+                    title: "System".into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/".into(),
+                    includes: Default::default(),
+                },
+            )],
+        )
+        .expect("apps");
+        let products = entries
+            .iter()
+            .map(|(id, title)| Product {
+                id: (*id).into(),
+                title: (*title).into(),
+                apps: vec![PLATFORM_APP_KEY.into()],
+                ..Default::default()
+            })
+            .collect();
+        Arc::new(ProductRegistry::from_catalog(
+            ProductCatalog::build(products, &apps).expect("products"),
+        ))
+    }
+
+    /// One role of either identity domain, `product_id` optional.
+    async fn add_product_role(
+        catalog: &dyn crate::catalog::CatalogStore,
+        tenant: Option<&str>,
+        id: &str,
+        product_id: Option<&str>,
+        status: RoleStatus,
+    ) {
+        catalog
+            .save_role(RoleRecord {
+                id: id.into(),
+                scope: match tenant {
+                    Some(_) => RoleScope::Tenant,
+                    None => RoleScope::Deployment,
+                },
+                tenant_id: tenant.map(str::to_string),
+                product_id: product_id.map(str::to_string),
+                name: id.into(),
+                status,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Membership rows of either domain, as the report reads them.
+    async fn seed_memberships(
+        catalog: &dyn crate::catalog::CatalogStore,
+        user_id: &str,
+        rows: &[(Option<&str>, &[&str])],
+    ) {
+        for (tenant, role_ids) in rows {
+            catalog
+                .save_membership(crate::catalog::UserTenantMembership {
+                    user_id: user_id.into(),
+                    scope: match tenant {
+                        Some(_) => RoleScope::Tenant,
+                        None => RoleScope::Deployment,
+                    },
+                    tenant_id: tenant.map(|id| (*id).to_string()),
+                    role_ids: role_ids.iter().map(|id| (*id).to_string()).collect(),
+                    dept_id: None,
+                    permissions: vec![],
+                    status: MembershipStatus::Active,
+                    created_at_unix_ms: 0,
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    fn report_products(body: &Value) -> Vec<String> {
+        body["data"]["products"]
+            .as_array()
+            .expect("products array")
+            .iter()
+            .map(|row| row["id"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn report_unresolved(body: &Value) -> Vec<String> {
+        body["data"]["unresolved_role_ids"]
+            .as_array()
+            .expect("unresolved array")
+            .iter()
+            .map(|id| id.as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    /// A deployment-wide caller resolves a tenant member's roles in **that**
+    /// tenant's domain: the products are the tenant roles' products.
+    #[tokio::test]
+    async fn platform_admin_reports_a_tenant_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t27").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t27"),
+            "t27-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t27"),
+            "t27-plain",
+            None,
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("tuser", &[], "t27")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "tuser",
+            &[(Some("t27"), &["t27-ops", "t27-plain"])],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("tuser".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["commerce.suite"]);
+        assert_eq!(
+            out.0["data"]["products"][0]["title"],
+            json!("Commerce Suite")
+        );
+        assert!(report_unresolved(&out.0).is_empty());
+    }
+
+    /// A tenant-domain caller reports a member of its own tenant.
+    #[tokio::test]
+    async fn tenant_admin_reports_its_own_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "a").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("a"),
+            "a-ops",
+            Some("content.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("alice", &[], "a")).await;
+        seed_memberships(catalog.as_ref(), "alice", &[(Some("a"), &["a-ops"])]).await;
+
+        let out = product_access(
+            tenant_actor("root", &["system.user.access"], "a"),
+            Path("alice".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("content.suite", "Content Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["content.suite"]);
+    }
+
+    /// A foreign tenant's member is not addressable: the probe gets the same
+    /// `NotFound` an unknown id does.
+    #[tokio::test]
+    async fn tenant_admin_cannot_probe_a_foreign_members_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "b").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("b"),
+            "b-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("bob", &[], "b")).await;
+        seed_memberships(catalog.as_ref(), "bob", &[(Some("b"), &["b-ops"])]).await;
+
+        let err = product_access(
+            tenant_actor("root", &["system.user.access"], "a"),
+            Path("bob".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:?}").contains("NotFound"), "{err:?}");
+    }
+
+    /// A disabled role grants nothing, and an id its domain does not list is
+    /// reported as unresolved instead of silently dropped.
+    #[tokio::test]
+    async fn disabled_and_unknown_roles_are_not_products() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-off",
+            Some("commerce.suite"),
+            RoleStatus::Disabled,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("carol", &[], "t1")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "carol",
+            &[(Some("t1"), &["t1-off", "t1-ghost"])],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("carol".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert!(report_products(&out.0).is_empty());
+        assert_eq!(report_unresolved(&out.0), vec!["t1-ghost"]);
+    }
+
+    /// Deployment and tenant memberships both contribute; the same product is
+    /// listed once.
+    #[tokio::test]
+    async fn deployment_and_tenant_products_are_unioned_once() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            None,
+            "ops-console",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-ops",
+            Some("commerce.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-content",
+            Some("content.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("dave", &[], "t1")).await;
+        seed_memberships(
+            catalog.as_ref(),
+            "dave",
+            &[
+                (None, &["ops-console"]),
+                (Some("t1"), &["t1-ops", "t1-content"]),
+            ],
+        )
+        .await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("dave".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[
+                ("commerce.suite", "Commerce Suite"),
+                ("content.suite", "Content Suite"),
+            ])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        // Catalog order, each product once.
+        assert_eq!(
+            report_products(&out.0),
+            vec!["commerce.suite", "content.suite"]
+        );
+    }
+
+    /// A role may still point at a deleted product: the id is the title and the
+    /// row is marked `unknown`, so the dangling grant stays visible.
+    #[tokio::test]
+    async fn dangling_product_ids_fall_back_to_the_id() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        seed_tenant(catalog.as_ref(), "t1").await;
+        add_product_role(
+            catalog.as_ref(),
+            Some("t1"),
+            "t1-legacy",
+            Some("legacy.suite"),
+            RoleStatus::Active,
+        )
+        .await;
+        let users = users();
+        add_user(&*users, tenant_user("erin", &[], "t1")).await;
+        seed_memberships(catalog.as_ref(), "erin", &[(Some("t1"), &["t1-legacy"])]).await;
+
+        let out = product_access(
+            platform_actor("root"),
+            Path("erin".into()),
+            State(users),
+            State(catalog),
+            State(access_products(&[("commerce.suite", "Commerce Suite")])),
+            State(on()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report_products(&out.0), vec!["legacy.suite"]);
+        assert_eq!(out.0["data"]["products"][0]["title"], json!("legacy.suite"));
+        assert_eq!(out.0["data"]["products"][0]["unknown"], json!(true));
     }
 }

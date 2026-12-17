@@ -37,6 +37,7 @@ mod tenants;
 mod users;
 
 pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
+pub use apps::{PRODUCT_SCOPE_DENIED, PRODUCT_SELECTION_REQUIRED};
 pub use state::{
     PeerAddr, SecureSessionCookie, SharedAdminRuntime, SharedPermissionCodes, SharedPublisher,
     SystemState, TrustForwarded,
@@ -185,14 +186,11 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::PUT, "/admin/users/{id}")
         .route(Method::DELETE, "/admin/users/{id}")
         .route(Method::POST, "/admin/users/{id}/reset-password")
+        .route(Method::GET, "/admin/users/{id}/product-access")
         .route(Method::GET, "/admin/roles")
         .route(Method::POST, "/admin/roles")
         .route(Method::PUT, "/admin/roles/{id}")
         .route(Method::DELETE, "/admin/roles/{id}")
-        .route(Method::GET, "/admin/role-templates")
-        .route(Method::POST, "/admin/role-templates")
-        .route(Method::PUT, "/admin/role-templates/{id}")
-        .route(Method::DELETE, "/admin/role-templates/{id}")
         .route(Method::GET, "/admin/permission-codes")
         .route(Method::GET, "/admin/permission-tree")
         .route(Method::GET, "/admin/menus")
@@ -216,13 +214,8 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::GET, "/admin/sessions")
         .route(Method::DELETE, "/admin/sessions/{id}")
         .route(Method::POST, "/admin/session/tenant")
-        .route(Method::GET, "/admin/apps")
         .route(Method::GET, "/admin/products/mine")
-        .route(Method::POST, "/admin/session/app")
         .route(Method::POST, "/admin/session/product")
-        .route(Method::GET, "/admin/users/{id}/apps")
-        .route(Method::POST, "/admin/users/{id}/apps")
-        .route(Method::DELETE, "/admin/users/{id}/apps/{app_key}")
 }
 
 /// Protected system routes (state already applied).
@@ -301,20 +294,16 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             post(users::reset_password),
         )
         .route(
+            "/admin/users/{id}/product-access",
+            get(users::product_access),
+        )
+        .route(
             "/admin/roles",
             get(system::list_roles).post(system::save_role),
         )
         .route(
             "/admin/roles/{id}",
             put(system::save_role_put).delete(system::delete_role),
-        )
-        .route(
-            "/admin/role-templates",
-            get(system::list_role_templates).post(system::save_role_template),
-        )
-        .route(
-            "/admin/role-templates/{id}",
-            put(system::save_role_template_put).delete(system::delete_role_template),
         )
         .route(
             "/admin/permission-codes",
@@ -357,18 +346,8 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/login-logs", get(monitor::list_login_logs))
         .route("/admin/sessions", get(monitor::list_sessions))
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
-        .route("/admin/apps", get(apps::list_my_apps))
         .route("/admin/products/mine", get(apps::list_my_products))
-        .route("/admin/session/app", post(apps::bind_session_app))
         .route("/admin/session/product", post(apps::bind_session_product))
-        .route(
-            "/admin/users/{id}/apps",
-            get(apps::list_user_apps).post(apps::assign_user_app),
-        )
-        .route(
-            "/admin/users/{id}/apps/{app_key}",
-            delete(apps::remove_user_app),
-        )
         .with_state(state);
     RouterContribution::new(router, catalog)
 }

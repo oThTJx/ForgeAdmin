@@ -14,34 +14,19 @@ const HOST_SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 pub(crate) const RLS_OWNER_ID: &str = "forge.host.rls";
 
 pub(crate) fn rls_migrations() -> Vec<Migration> {
-    vec![
-        Migration::new(
-            1,
-            "rls-policies",
-            include_str!("rls/migrations/0001_policies.sql").to_string(),
-        ),
-        Migration::new(
-            2,
-            "tenant-products-policies",
-            include_str!("rls/migrations/0002_tenant_products_policies.sql").to_string(),
-        ),
-    ]
+    vec![Migration::new(
+        1,
+        "rls-policies",
+        include_str!("rls/migrations/0001_policies.sql").to_string(),
+    )]
 }
 
 pub(crate) fn host_migrations() -> Vec<Migration> {
-    vec![
-        Migration::new(1, "schema-baseline", HOST_SCHEMA_BASELINE.to_string()),
-        Migration::new(
-            2,
-            "user-super-admin",
-            include_str!("migrations/0002_user_super_admin.sql").to_string(),
-        ),
-        Migration::new(
-            3,
-            "session-product",
-            include_str!("migrations/0003_session_product.sql").to_string(),
-        ),
-    ]
+    vec![Migration::new(
+        1,
+        "schema-baseline",
+        HOST_SCHEMA_BASELINE.to_string(),
+    )]
 }
 
 /// Host v1 baseline SQL (the fresh-install shortcut).
@@ -57,14 +42,15 @@ pub fn host_versions() -> Vec<i64> {
         .collect()
 }
 
-/// Host max version for the "previous release" fixture (N-1 when possible).
+/// Host version of the previous release (N-1), or `None` when this binary is
+/// the only release: with a single host version there is no previous database
+/// to upgrade from, and rerunning the current chain would prove nothing.
 pub fn previous_host_version() -> Option<i64> {
     let versions = host_versions();
-    match versions.len() {
-        0 => None,
-        1 => versions.first().copied(),
-        _ => versions.get(versions.len() - 2).copied(),
+    if versions.len() < 2 {
+        return None;
     }
+    versions.get(versions.len() - 2).copied()
 }
 
 /// Module fragments compiled into this binary (generated from `modules.toml`).
@@ -132,27 +118,22 @@ mod tests {
     use forge_admin_runtime::{MigrationContribution, MigrationFragment};
 
     #[test]
-    fn host_schema_is_one_clean_baseline_plus_versions() {
+    fn host_schema_is_one_frozen_baseline() {
         let migrations = host_migrations();
-        assert_eq!(migrations.len(), 3);
+        assert_eq!(migrations.len(), 1);
         assert_eq!(migrations[0].version, 1);
         assert_eq!(migrations[0].name, "schema-baseline");
-        assert_eq!(migrations[1].version, 2);
-        assert_eq!(migrations[1].name, "user-super-admin");
-        assert_eq!(migrations[2].version, 3);
-        assert_eq!(migrations[2].name, "session-product");
         assert!(HOST_SCHEMA_BASELINE.contains("CREATE TABLE public.forge_users"));
+        assert!(HOST_SCHEMA_BASELINE.contains("is_super_admin"));
+        assert!(HOST_SCHEMA_BASELINE.contains("product_id text"));
     }
 
     #[test]
-    fn baseline_keeps_the_frozen_platform_admin_column_name() {
-        // The rename lives in 0002; 0001 stays byte-for-byte historical.
-        assert!(HOST_SCHEMA_BASELINE.contains("is_platform_admin boolean"));
-        assert!(!HOST_SCHEMA_BASELINE.contains("is_super_admin"));
-        let migrations = super::host_migrations();
-        assert!(migrations[1]
-            .up_sql
-            .contains("RENAME COLUMN is_platform_admin TO is_super_admin"));
+    fn baseline_carries_the_frozen_super_admin_column_name() {
+        // Frozen at the 2026-12-17 pre-release reset: the historical rename was
+        // folded into the baseline, which now carries the final column name.
+        assert!(HOST_SCHEMA_BASELINE.contains("is_super_admin boolean"));
+        assert!(!HOST_SCHEMA_BASELINE.contains("is_platform_admin boolean"));
     }
 
     #[test]

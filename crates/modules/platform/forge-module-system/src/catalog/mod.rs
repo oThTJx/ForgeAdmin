@@ -12,7 +12,6 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub mod app_grants;
 mod memory_products;
 mod product_store;
 mod membership;
@@ -22,16 +21,13 @@ mod memory_depts;
 mod memory_dicts;
 mod memory_login_logs;
 mod memory_menus;
-mod memory_role_templates;
 mod memory_roles;
 mod memory_tenants;
 
 pub use product_store::ProductStore;
-pub use app_grants::{
-    effective_app_keys, now_unix_ms, AppGrantRecord, AppGrantScope, AppGrantStore,
-};
 pub use membership::{
-    active_membership, ensure_platform_assignment_allowed, validate_membership_domain,
+    active_membership, active_membership_at, ensure_platform_assignment_allowed,
+    validate_membership_domain,
     MembershipStatus, MembershipStore, MemoryMembershipStore, UserTenantMembership,
     PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
@@ -40,15 +36,15 @@ pub use membership::{
 /// `forge_user_tenants.scope`).
 ///
 /// A user lives in exactly one domain (design §3.1): it holds tenant
-/// memberships (`tenant`, the only domain that may be `builtin`), or it is a
-/// platform user with `deployment` rows and no tenant. Rows written before the
-/// split carry no `scope` and default to [`RoleScope::Tenant`].
+/// memberships (`tenant`), or it is a platform user with `deployment` rows and
+/// no tenant. Rows written before the split carry no `scope` and default to
+/// [`RoleScope::Tenant`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum RoleScope {
     /// No tenant: platform-wide roles / memberships.
     Deployment,
-    /// Owned by one real tenant (default, and the only `builtin` domain).
+    /// Owned by one real tenant (the default domain).
     #[default]
     Tenant,
 }
@@ -80,12 +76,12 @@ impl RoleScope {
 /// `data_scope`; derived permission codes are never stored on the role.
 ///
 /// ADR-031 §5 / design §6: a role carries an identity domain. A **tenant** role
-/// is owned by a real tenant (`tenant_id` is `Some`, never empty), is cloned
-/// from a [`RoleTemplateRecord`] blueprint on tenant create and may be
-/// `builtin` (that tenant's wildcard). A **deployment** role has no tenant, is
-/// never `builtin` (platform root authority is the `is_super_admin` flag only),
-/// and is invisible to every tenant-scoped read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// is owned by a real tenant (`tenant_id` is `Some`, never empty) and is either
+/// derived from a product (`system`) or operator-authored inside one product; a
+/// tenant create issues no role row. A **deployment** role has no tenant and is
+/// invisible to every tenant-scoped read; platform root authority is the
+/// `is_super_admin` flag only — no role row grants the wildcard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,
@@ -97,9 +93,12 @@ pub struct RoleRecord {
     /// the handler stamps the addressed domain.
     #[serde(default)]
     pub tenant_id: Option<String>,
-    /// Template this role was cloned from, if any.
+    /// Product this role belongs to; `None` for roles outside any product.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_template_id: Option<String>,
+    pub product_id: Option<String>,
+    /// Platform-seeded role flag: the product-derived system role.
+    #[serde(default)]
+    pub system: bool,
     pub name: String,
     pub menu_ids: Vec<String>,
     pub remark: Option<String>,
@@ -112,8 +111,6 @@ pub struct RoleRecord {
     #[serde(default)]
     pub sort: i32,
     #[serde(default)]
-    pub builtin: bool,
-    #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
     pub updated_at: u64,
@@ -125,7 +122,8 @@ impl Default for RoleRecord {
             id: String::new(),
             scope: RoleScope::Tenant,
             tenant_id: None,
-            source_template_id: None,
+            product_id: None,
+            system: false,
             name: String::new(),
             menu_ids: Vec::new(),
             remark: None,
@@ -133,7 +131,6 @@ impl Default for RoleRecord {
             dept_ids: Vec::new(),
             status: RoleStatus::Active,
             sort: 0,
-            builtin: false,
             created_at: 0,
             updated_at: 0,
         }
@@ -143,8 +140,8 @@ impl Default for RoleRecord {
 /// Write invariant of one role row's domain columns.
 ///
 /// - tenant: `tenant_id` must be a real (non-empty) id;
-/// - deployment: no tenant, and **never** `builtin` — the platform domain has
-///   exactly one root, the `is_super_admin` flag (design §6).
+/// - deployment: no tenant (the platform domain has exactly one root, the
+///   `is_super_admin` flag, design §6).
 pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
     match role.scope {
         RoleScope::Tenant => {
@@ -159,9 +156,6 @@ pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
             }
         }
         RoleScope::Deployment => {
-            if role.builtin {
-                return Err("role.scope.builtin_forbidden".into());
-            }
             if role
                 .tenant_id
                 .as_deref()
@@ -172,81 +166,6 @@ pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
         }
     }
     Ok(())
-}
-
-/// Platform role blueprint (`forge_role_templates`): no tenant column, managed
-/// by platform operators only, and **never assignable to a membership**.
-///
-/// Like [`RoleRecord`] it stores grants as `menu_ids` (+ `data_scope` /
-/// `dept_ids`); derived permission codes are materialized on the membership,
-/// never on the blueprint (ADR-031 §5, ADR-028 D1/D2).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RoleTemplateRecord {
-    #[serde(default)]
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub menu_ids: Vec<String>,
-    #[serde(default)]
-    pub data_scope: DataScope,
-    #[serde(default)]
-    pub dept_ids: Vec<String>,
-    /// System blueprint: non-deletable, and the role cloned from it stays
-    /// non-deletable for tenant administrators.
-    #[serde(default)]
-    pub builtin: bool,
-    #[serde(default)]
-    pub sort: i32,
-    pub remark: Option<String>,
-    #[serde(default)]
-    pub created_at: u64,
-    #[serde(default)]
-    pub updated_at: u64,
-}
-
-impl Default for RoleTemplateRecord {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            menu_ids: Vec::new(),
-            data_scope: DataScope::SelfOnly,
-            dept_ids: Vec::new(),
-            builtin: false,
-            sort: 0,
-            remark: None,
-            created_at: 0,
-            updated_at: 0,
-        }
-    }
-}
-
-/// Deterministic id of the role a tenant receives for `template_id`: tenants
-/// clone once, so a re-run must not create a second copy.
-pub fn cloned_role_id(tenant_id: &str, template_id: &str) -> String {
-    format!("{tenant_id}-{template_id}")
-}
-
-impl RoleTemplateRecord {
-    /// Clone the blueprint into `tenant_id` as an independent role row.
-    pub fn clone_into_role(&self, tenant_id: &str, now: u64) -> RoleRecord {
-        RoleRecord {
-            id: cloned_role_id(tenant_id, &self.id),
-            scope: RoleScope::Tenant,
-            tenant_id: Some(tenant_id.to_string()),
-            source_template_id: Some(self.id.clone()),
-            name: self.name.clone(),
-            menu_ids: self.menu_ids.clone(),
-            remark: self.remark.clone(),
-            data_scope: self.data_scope,
-            dept_ids: self.dept_ids.clone(),
-            status: RoleStatus::Active,
-            sort: self.sort,
-            builtin: self.builtin,
-            created_at: now,
-            updated_at: now,
-        }
-    }
 }
 
 fn default_true() -> bool {
@@ -600,13 +519,15 @@ pub trait RoleStore: Send + Sync {
     /// Delete a deployment-scope role (tenant_id IS NULL).
     fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// Maintenance grant: give every enabled non-button node to roles that have
-    /// no grants yet (`menu_ids = '[]'`, non-`builtin`). Writes `menu_ids` only.
-    fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64>;
+    /// Maintenance grant: give every enabled non-button node to deployment-scope
+    /// roles that have no grants yet (`menu_ids = '[]'`). Tenant roles are never
+    /// auto-granted (their grants come from system-role sync). Writes `menu_ids`
+    /// only.
+    fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64>;
 
     /// Union of the permission codes carried by the menu nodes granted to
-    /// `role_ids` (active roles **of `tenant_id`** only; a builtin role yields
-    /// `*`). Role ids of another tenant are ignored (fail closed).
+    /// `role_ids` (active roles **of `tenant_id`** only). Role ids of another
+    /// tenant are ignored (fail closed); no role row yields the wildcard.
     fn permissions_for_roles(
         &self,
         tenant_id: String,
@@ -615,18 +536,6 @@ pub trait RoleStore: Send + Sync {
 
     /// Role ids of `tenant_id` whose `menu_ids` contain `menu_id` (sorted).
     fn roles_for_menu(&self, tenant_id: String, menu_id: String) -> CatalogFuture<'_, Vec<String>>;
-}
-
-/// Platform role blueprints (`forge_role_templates`). No tenant scope: the
-/// table is a deployment-global allowlist entry (ADR-031 §1).
-pub trait RoleTemplateStore: Send + Sync {
-    fn list_role_templates(&self) -> CatalogFuture<'_, Vec<RoleTemplateRecord>>;
-
-    fn get_role_template(&self, id: String) -> CatalogFuture<'_, Option<RoleTemplateRecord>>;
-
-    fn save_role_template(&self, template: RoleTemplateRecord) -> CatalogFuture<'_, ()>;
-
-    fn delete_role_template(&self, id: String) -> CatalogFuture<'_, ()>;
 }
 
 pub trait MenuStore: Send + Sync {
@@ -681,8 +590,6 @@ pub trait DeptStore: Send + Sync {
 #[derive(Debug, Clone, Serialize)]
 pub struct ProvisionedTenant {
     pub tenant: TenantRecord,
-    /// Roles cloned from the platform templates (with `source_template_id`).
-    pub roles: Vec<RoleRecord>,
     pub root_dept_id: String,
     /// First tenant-administrator membership, when a bootstrap user was named.
     pub bootstrap_membership: Option<UserTenantMembership>,
@@ -699,33 +606,25 @@ pub trait TenantStore: Send + Sync {
 
     fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>>;
 
-    /// Atomically save `tenant`, replace its product assignments, and delete
-    /// tenant-scope grants whose `app_key` is outside `entitled_apps`. Returns
-    /// the removed rows so the caller can invalidate their holders' sessions
-    /// after commit.
+    /// Atomically save `tenant` and replace its product assignments.
+    ///
+    /// Session invalidation after the change is the caller's
+    /// [`crate::EntitlementSync`] concern: the rows written here carry no
+    /// authorization of their own.
     fn update_tenant_with_products(
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
-
-    /// Atomically delete tenant-scope grants outside `entitled_apps`; returns
-    /// the removed rows for post-commit session invalidation.
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>>;
+    ) -> CatalogFuture<'_, ()>;
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// One transaction: tenant row + root department + a clone of **every**
-    /// platform role template + (optionally) the first tenant-admin membership
-    /// on the cloned builtin role ids.
+    /// One transaction: tenant row + product assignments + root department +
+    /// (optionally) the first tenant membership, which starts with no role id —
+    /// the tenant administrator is a product-derived system role.
     ///
-    /// Cloning is idempotent per template (`source_template_id`), so a tenant
-    /// can never exist without its cloned defaults.
+    /// Provisioning issues **no** role template rows: a tenant's roles come from
+    /// the product system-role sync and from in-product business roles.
     fn provision_tenant(
         &self,
         tenant: TenantRecord,
@@ -857,7 +756,6 @@ pub trait DashboardStore: Send + Sync {
 /// Aggregate catalog facade over the system sub-domain ports.
 pub trait CatalogStore:
     RoleStore
-    + RoleTemplateStore
     + MenuStore
     + DeptStore
     + TenantStore
@@ -867,7 +765,6 @@ pub trait CatalogStore:
     + LoginLogStore
     + DashboardStore
     + MembershipStore
-    + AppGrantStore
 {
 }
 
@@ -881,9 +778,7 @@ struct Inner {
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
     login_logs: Vec<LoginLogRecord>,
-    role_templates: HashMap<String, RoleTemplateRecord>,
     memberships: membership::MembershipMap,
-    app_grants: Vec<AppGrantRecord>,
     products: std::collections::BTreeMap<String, crate::product_catalog::Product>,
     product_version: u64,
 }

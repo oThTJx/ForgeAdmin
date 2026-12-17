@@ -63,8 +63,19 @@ Recommended practice:
 ### Roles and data scope
 
 A role grants **menu and button nodes**; the permission codes come from those
-nodes, so the role editor and the navigation tree can no longer disagree. The
-role form carries:
+nodes, so the role editor and the navigation tree can no longer disagree. Every
+role belongs to one **product**:
+
+- **System roles** — `sys:{product}` for the deployment and
+  `{tenant}:sys:{product}` for a tenant — are derived from the product
+  definition (its applications, menu ceiling and Hosted features). They are
+  read-only: saving the product recomputes them, and unassigning a product
+  withdraws its roles and sessions.
+- **Business roles** are created inside the current product. Their grants must
+  stay inside that product's menu ceiling; the product field is fixed to the
+  bound product (a deployment role names its product when created).
+
+The role form carries:
 
 - **Status** — `active` / `disabled`. A disabled role contributes neither
   permissions nor data scope; disabling re-materializes every holder immediately
@@ -82,11 +93,12 @@ removed. A resource that does not declare the column a scope needs (for example
 `dept_id` for a department scope, `owner_id` for `self`) falls back to **no
 records** rather than to everything.
 
-`role-admin` is the builtin super administrator: it is equivalent to `*`, cannot
-be edited, disabled, or deleted (`403 builtin_role_immutable`), and the seeded
-`admin` user is protected the same way (`403 builtin_user_protected`). You can
-never remove, disable, or demote the last active super administrator
-(`403 last_super_admin`) or delete yourself (`403 self_delete`).
+The seeded `admin` account is the super administrator: its `is_super_admin` flag
+is the only source of the `*` wildcard. It cannot be deleted, disabled, or have
+its privileged fields changed (`403 builtin_user_protected`), and you can never
+remove, disable, or demote the last active super administrator
+(`403 last_super_admin`) or delete yourself (`403 self_delete`). No role grants
+`*`.
 
 Enterprise deployments can expose TOTP MFA, WebAuthn passkeys as an Admin login MFA
 factor (scoped Stable: ES256, origin-bound; loopback soft enroll for demos), API keys,
@@ -99,25 +111,33 @@ The host runs in `FORGE_TENANT_MODE=single` (default) or `multi` (ADR-031).
 `default` tenant; the shell hides every tenant control. In `multi`:
 
 - **Login** selects a tenant from your memberships (`forge_user_tenants`), then
-  an application from your grants. One membership and one app enter directly;
-  several show pickers. Platform administrators (`is_platform_admin`) log in to
-  `Global` and may switch tenants.
+  a **product** from the products your roles carry. One membership and one
+  product enter directly; several show pickers. Super administrators
+  (`is_super_admin`) log in to `Global`, may switch tenants and see the whole
+  product catalog.
 - **Users** — membership is the authority. New accounts are stamped with the
   selected tenant; a user of another tenant answers `404`, exactly like an
   unknown id (update, delete, password reset), and login refuses accounts with
   no active membership.
-- **Departments and roles** — departments belong to the tenant. Platform role
-  blueprints are cloned into tenant-owned roles on tenant creation; tenants
-  customize their copies. Shared menus stay read-only for tenant operators.
+- **Departments and roles** — departments belong to the tenant. A tenant's
+  administrator is an ordinary member holding the tenant system role of every
+  assigned product; no role blueprint exists, so nothing is cloned into a
+  tenant. A tenant is
+  created with at least one administrator, and a create or edit that names none
+  is refused (`tenant_admin_required`). Tenants author their business roles
+  inside a product. Shared menus stay read-only for tenant operators.
+- **Sample tenant** (`FORGE_SEED_SAMPLES=1`) — `tenant_b_admin` belongs to
+  `tenant-b` and holds no wildcard: the `*` is the `is_super_admin` flag only, so
+  the sample account gains authority only when a product system role is granted.
 - **Data** — tenant-owned tables are filtered in application SQL **and**
   protected by Postgres row-level security; a missing filter cannot leak rows.
   Tenant admins never see the tenant switcher and stay inside their tenant.
 - **Settings** — deployment-scoped settings are shared reads owned by platform
   administrators; tenant-scoped settings are per-tenant overrides.
 - The `tenant` attribute itself is required only by the **user and department**
-  handlers: a session without it is refused there (`403 tenant_required`). Role
-  and menu writes check only `*`, so a platform administrator without a tenant
-  attribute can still edit shared configuration.
+  handlers: a session without it is refused there (`403 tenant_required`). Menu
+  writes are platform-only; role writes need a concrete domain and stay inside
+  the product ceiling.
 - **AI routes / budgets / resolve / usage** — tenant operators do not hand-type
   a tenant id; the server stamps the session tenant. Platform administrators
   (`*`) may still set tenant overrides or leave a route global.

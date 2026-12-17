@@ -250,7 +250,8 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
     let store: &dyn CatalogStore = cat.as_ref();
     store
         .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+            scope: forge_module_system::RoleScope::Deployment,
+            tenant_id: None,
             id: "ops".into(),
             name: "Ops".into(),
             menu_ids: vec![],
@@ -259,19 +260,6 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         })
         .await
         .unwrap();
-    store
-        .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
-            id: "admin".into(),
-            name: "Admin".into(),
-            builtin: true,
-            menu_ids: vec![],
-            remark: None,
-            ..RoleRecord::default()
-        })
-        .await
-        .unwrap();
-
     let mut seed = page_menu("biz.new", None, 0);
     seed.owner_id = Some("forge.module.test".into());
     seed.permission = Some("biz.new.access".into());
@@ -280,18 +268,17 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
         .await
         .unwrap();
     let granted = store
-        .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+        .grant_all_enabled_menus_to_empty_roles()
         .await
         .unwrap();
     assert!(granted >= 1);
 
-    let ops = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "ops".into()).await.unwrap().unwrap();
+    let ops = store
+        .get_platform_role("ops".into())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(ops.menu_ids.iter().any(|id| id == "biz.new"));
-    let admin = store.get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "admin".into()).await.unwrap().unwrap();
-    assert!(
-        admin.menu_ids.is_empty(),
-        "wildcard roles must not receive menu_ids backfill"
-    );
 }
 
 #[tokio::test]
@@ -301,7 +288,8 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
     let store = MemoryCatalog::new();
     store
         .save_role(RoleRecord {
-            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+            scope: forge_module_system::RoleScope::Deployment,
+            tenant_id: None,
             id: "ops-without-grants".into(),
             name: "Ops without grants".into(),
             menu_ids: Vec::new(),
@@ -321,13 +309,13 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
 
     assert_eq!(
         store
-            .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+            .grant_all_enabled_menus_to_empty_roles()
             .await
             .unwrap(),
         1
     );
     let role = store
-        .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "ops-without-grants".into())
+        .get_platform_role("ops-without-grants".into())
         .await
         .unwrap()
         .unwrap();
@@ -336,6 +324,52 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
     assert_eq!(
         role.updated_at, 0,
         "the maintenance grant must not stamp `updated_at`"
+    );
+}
+
+#[tokio::test]
+async fn menu_grant_never_touches_tenant_roles() {
+    // Tenant roles receive grants from system-role sync; the maintenance
+    // backfill is deployment-scope only.
+    let store = MemoryCatalog::new();
+    store
+        .save_role(RoleRecord {
+            scope: forge_module_system::RoleScope::Tenant,
+            tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+            id: "tenant-role".into(),
+            name: "Tenant role".into(),
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        })
+        .await
+        .unwrap();
+    let mut seed = page_menu("biz.new", None, 0);
+    seed.owner_id = Some("forge.module.test".into());
+    seed.permission = Some("biz.new.access".into());
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![seed])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store
+            .grant_all_enabled_menus_to_empty_roles()
+            .await
+            .unwrap(),
+        0,
+        "no deployment role exists, so nothing is granted"
+    );
+    let role = store
+        .get_role(
+            forge_kernel::core::SINGLE_TENANT_ID.into(),
+            "tenant-role".into(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        role.menu_ids.is_empty(),
+        "tenant roles are never auto-granted"
     );
 }
 

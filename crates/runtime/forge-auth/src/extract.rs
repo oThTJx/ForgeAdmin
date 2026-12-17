@@ -35,7 +35,6 @@ impl CurrentUser {
             user: session.user.clone(),
             identity: session.identity.clone(),
             tenant: session.session.tenant.clone(),
-            app_key: session.session.app_key.clone(),
             product_id: session.session.product_id.clone(),
         }
     }
@@ -49,39 +48,37 @@ pub struct CurrentUser {
     pub identity: Identity,
     /// Effective tenant binding for this session (ADR-031).
     pub tenant: crate::session::TenantBinding,
-    /// Bound application key, if any.
-    pub app_key: Option<String>,
     /// Bound product (session scope), if any.
     pub product_id: Option<String>,
 }
 
-/// Outcome of the Admin route application-scope gate.
+/// Outcome of the Admin route product-scope gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppScopeDecision {
+pub enum ProductScopeDecision {
     Allow,
     SelectionRequired,
     Denied,
 }
 
-/// Decide whether a principal may call `path` given the bound app's allowlist.
+/// Decide whether a principal may call `path` given its product's allowlist.
 ///
-/// Platform administrators waive the prefix check (ops console). Ordinary users
-/// must be bound to an application whose shell allowlist covers `path`.
-pub fn evaluate_app_scope(
+/// A session without a bound product must be sent to the product picker; a bound
+/// product allows exactly the route prefixes its applications declare.
+pub fn evaluate_product_scope(
     user: &CurrentUser,
     path: &str,
     allowed_prefixes: &[String],
-) -> AppScopeDecision {
-    if user.app_key.is_none() && user.product_id.is_none() {
-        return AppScopeDecision::SelectionRequired;
+) -> ProductScopeDecision {
+    if user.product_id.is_none() {
+        return ProductScopeDecision::SelectionRequired;
     }
     let allowed = allowed_prefixes
         .iter()
         .any(|prefix| path == prefix || path.starts_with(&format!("{prefix}/")));
     if allowed {
-        AppScopeDecision::Allow
+        ProductScopeDecision::Allow
     } else {
-        AppScopeDecision::Denied
+        ProductScopeDecision::Denied
     }
 }
 
@@ -157,51 +154,50 @@ mod tests {
             },
             identity: Identity::default(),
             tenant: crate::session::TenantBinding::single_default(),
-            app_key: None,
             product_id: None,
         }
     }
 
-    fn user(bound: Option<&str>, admin: bool) -> CurrentUser {
+    fn user(product: Option<&str>) -> CurrentUser {
         let mut u = principal(&[]);
-        u.user.is_super_admin = admin;
-        u.app_key = bound.map(str::to_string);
+        u.product_id = product.map(str::to_string);
         u
     }
 
     #[test]
-    fn platform_admin_still_needs_a_scope_binding() {
+    fn platform_admin_still_needs_a_product_binding() {
+        let mut admin = user(None);
+        admin.user.is_super_admin = true;
         assert_eq!(
-            evaluate_app_scope(&user(None, true), "/admin/tenants", &[]),
-            AppScopeDecision::SelectionRequired
+            evaluate_product_scope(&admin, "/admin/tenants", &[]),
+            ProductScopeDecision::SelectionRequired
         );
         let allowed = vec!["/admin/tenants".to_string()];
         assert_eq!(
-            evaluate_app_scope(&user(Some("forge.app.platform"), true), "/admin/tenants", &allowed),
-            AppScopeDecision::Allow
+            evaluate_product_scope(&user(Some("platform.console")), "/admin/tenants", &allowed),
+            ProductScopeDecision::Allow
         );
     }
 
     #[test]
-    fn product_scope_does_not_need_app_key() {
-        let mut u = user(None, false);
-        u.product_id = Some("commerce.suite".into());
+    fn product_scope_uses_the_allowed_prefixes() {
+        let u = user(Some("commerce.suite"));
         let allowed = vec!["/admin/cms".to_string()];
         assert_eq!(
-            evaluate_app_scope(&u, "/admin/cms", &allowed),
-            AppScopeDecision::Allow
+            evaluate_product_scope(&u, "/admin/cms", &allowed),
+            ProductScopeDecision::Allow
         );
         assert_eq!(
-            evaluate_app_scope(&u, "/admin/tenants", &allowed),
-            AppScopeDecision::Denied
+            evaluate_product_scope(&u, "/admin/tenants", &allowed),
+            ProductScopeDecision::Denied
         );
     }
 
     #[test]
     fn unbound_requires_selection() {
         assert_eq!(
-            evaluate_app_scope(&user(None, false), "/admin/users", &[]),
-            AppScopeDecision::SelectionRequired
+            evaluate_product_scope(&user(None), "/admin/users", &[]),
+            ProductScopeDecision::SelectionRequired
         );
     }
 
@@ -209,12 +205,8 @@ mod tests {
     fn bound_prefix_is_allowed() {
         let allowed = vec!["/admin/users".to_string()];
         assert_eq!(
-            evaluate_app_scope(
-                &user(Some("forge.app.mall"), false),
-                "/admin/users/42",
-                &allowed
-            ),
-            AppScopeDecision::Allow
+            evaluate_product_scope(&user(Some("commerce.suite")), "/admin/users/42", &allowed),
+            ProductScopeDecision::Allow
         );
     }
 
@@ -222,12 +214,8 @@ mod tests {
     fn segment_boundary_is_respected() {
         let allowed = vec!["/admin/users".to_string()];
         assert_eq!(
-            evaluate_app_scope(
-                &user(Some("forge.app.mall"), false),
-                "/admin/users-archive",
-                &allowed
-            ),
-            AppScopeDecision::Denied
+            evaluate_product_scope(&user(Some("commerce.suite")), "/admin/users-archive", &allowed),
+            ProductScopeDecision::Denied
         );
     }
 
@@ -235,12 +223,8 @@ mod tests {
     fn missing_prefix_denied() {
         let allowed = vec!["/admin/users".to_string()];
         assert_eq!(
-            evaluate_app_scope(
-                &user(Some("forge.app.mall"), false),
-                "/admin/tenants",
-                &allowed
-            ),
-            AppScopeDecision::Denied
+            evaluate_product_scope(&user(Some("commerce.suite")), "/admin/tenants", &allowed),
+            ProductScopeDecision::Denied
         );
     }
 

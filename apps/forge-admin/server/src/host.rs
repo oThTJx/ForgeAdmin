@@ -19,7 +19,7 @@ use forge_module_messaging::{
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
     AppCatalog, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
-    PgSavedViewStore, RedisCaptchaStore, SharedAppAccessPolicy, SharedCatalog, SharedHasher,
+    PgSavedViewStore, RedisCaptchaStore, SharedCatalog, SharedHasher,
     SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_module_system_api::LoginMfaDeps;
@@ -43,6 +43,26 @@ pub struct BuiltHost {
     pub runtime_roles: crate::runtime::RoleRuntime,
     /// Owned module lifecycle for graceful shutdown in `app::run`.
     pub(crate) module_app: ModuleApp,
+}
+
+/// Boot validation: the product catalog is the only session scope, so a host
+/// without a single product could bind no login in any tenant mode — fail
+/// closed at boot instead of silently serving a product-less deployment.
+fn require_product_catalog(
+    products: &[forge_module_system::Product],
+    tenant_mode: TenantMode,
+) -> Result<(), String> {
+    if products.is_empty() {
+        let mode = match tenant_mode {
+            TenantMode::Single => "single-tenant",
+            TenantMode::Multi => "multi-tenant",
+        };
+        return Err(format!(
+            "product catalog is empty ({mode} mode): ship at least one product in \
+             products.toml (or FORGE_PRODUCTS_FILE)"
+        ));
+    }
+    Ok(())
 }
 
 /// Build services, router, and the sealed ModuleApp lifecycle.
@@ -1002,9 +1022,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .await
         .map_err(|e| format!("product catalog: {e}"))?,
     );
-    if config.tenant_mode == TenantMode::Multi && products.snapshot().entries().is_empty() {
-        return Err("product catalog is empty in multi-tenant mode".into());
-    }
+    require_product_catalog(products.snapshot().entries(), config.tenant_mode)?;
     let tenant_scope = match config.tenant_mode {
         TenantMode::Single => forge_module_system::TenantScope::Single,
         TenantMode::Multi => forge_module_system::TenantScope::Multi,
@@ -1026,8 +1044,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &crate::catalog::enabled_module_ids(&resolved),
         &menus,
     ));
-    let app_policy: SharedAppAccessPolicy =
-        wiring::app_policy::build(settings_service.clone());
     let active_owner_ids = wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
@@ -1135,7 +1151,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.member_catalog,
         wiring::route_mount::RouteMountInput {
             app_catalog: app_catalog.clone(),
-            app_policy: app_policy.clone(),
             app_catalog_view: app_catalog_view.clone(),
             auth: auth.clone(),
             users: users_dyn.clone(),
@@ -1237,8 +1252,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 admin_password,
                 seed_force,
                 seed_samples,
-                catalog,
-                users: users_dyn,
+                catalog: catalog.clone(),
+                users: users_dyn.clone(),
                 hasher: hasher_bind,
                 invalidation: invalidation.clone(),
                 inbox: seed_inbox,
@@ -1249,6 +1264,32 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .await?;
     }
 
+    // Boot product bootstrap, after the seeds and on the platform pool: single
+    // mode keeps `default` assigned to the whole catalog, and every catalog
+    // product derives its system roles (deployment always, tenant for each
+    // tenant assigned to it). Both steps are idempotent — an unchanged boot
+    // writes nothing, so a restart is a no-op. The catalog gate above already
+    // refused an empty catalog, so there is always something to derive.
+    let boot_products = products.snapshot();
+    let system_roles = with_tenant(
+        TenantContext::Global,
+        wiring::product_bootstrap::run(wiring::product_bootstrap::ProductBootstrapInput {
+            tenant_mode: config.tenant_mode,
+            catalog: catalog.as_ref(),
+            users: users_dyn.as_ref(),
+            invalidation: invalidation.as_ref(),
+            apps: app_catalog.as_ref(),
+            hosted: products.hosted(),
+            products: boot_products.as_ref(),
+        }),
+    )
+    .await?;
+    tracing::info!(
+        tenant_mode = ?config.tenant_mode,
+        system_roles,
+        "boot product bootstrap"
+    );
+
     Ok(BuiltHost {
         router: http.router,
         admin,
@@ -1257,3 +1298,29 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::require_product_catalog;
+    use crate::config::TenantMode;
+
+    #[test]
+    fn empty_product_catalog_fails_closed_in_both_tenant_modes() {
+        for mode in [TenantMode::Single, TenantMode::Multi] {
+            let err = require_product_catalog(&[], mode).unwrap_err();
+            assert!(err.contains("product catalog is empty"), "{err}");
+        }
+    }
+
+    #[test]
+    fn one_product_satisfies_boot_validation() {
+        let products = vec![forge_module_system::Product {
+            id: "platform.console".into(),
+            title: "Platform".into(),
+            apps: vec!["forge.app.platform".into()],
+            ..Default::default()
+        }];
+        for mode in [TenantMode::Single, TenantMode::Multi] {
+            require_product_catalog(&products, mode).unwrap();
+        }
+    }
+}

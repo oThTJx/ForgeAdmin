@@ -15,7 +15,7 @@
 //! that combination is the atomic unit session validation depends on.
 
 use crate::catalog::{CatalogStore, MembershipStatus, UserTenantMembership};
-use crate::role_model::{effective_scope, DataScope, RoleStatus, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
+use crate::role_model::{effective_scope, DataScope, SCOPE_ATTR, SCOPE_DEPTS_ATTR};
 use forge_auth::{UserDirectory, UserStatus};
 use forge_kernel::core::SessionInvalidation;
 use std::collections::{BTreeMap, BTreeSet};
@@ -287,6 +287,75 @@ pub async fn resync_platform_role_holders(
     Ok(changed)
 }
 
+/// Strip a deleted deployment role from platform memberships and
+/// re-materialize their authorization.
+pub async fn resync_platform_role_holders_after_removal(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    role_id: &str,
+) -> Result<(), String> {
+    let memberships = catalog.list_platform_memberships().await?;
+    strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
+}
+
+/// Strip a deleted tenant role from the memberships of `tenant_id` and
+/// re-materialize their authorization.
+pub async fn resync_role_holders_after_removal(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), String> {
+    let memberships = catalog.list_memberships_for_tenant(tenant_id.to_string()).await?;
+    strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
+}
+
+/// Strip a tenant role from its holders and then delete the row.
+///
+/// The pair is always written in this order — strip and re-materialize first,
+/// delete second — so no membership keeps an id pointing at a role that no
+/// longer exists and no session survives with its grants. Every tenant-role
+/// delete path (console delete, product sync, tenant unassignment cascade) goes
+/// through here rather than repeating the two calls.
+pub async fn delete_role_with_holders(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), String> {
+    resync_role_holders_after_removal(catalog, users, inv, tenant_id, role_id).await?;
+    catalog
+        .delete_role(tenant_id.to_string(), role_id.to_string())
+        .await
+}
+
+/// Drop `role_id` from each of `memberships` and re-materialize its holder.
+///
+/// The strip is persisted **before** the refresh: a role that granted no
+/// permission would otherwise re-materialize to an identical membership and
+/// leave the deleted id dangling in `role_ids`.
+async fn strip_role_and_refresh(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    memberships: Vec<UserTenantMembership>,
+    role_id: &str,
+) -> Result<(), String> {
+    for mut membership in memberships {
+        if !membership.role_ids.iter().any(|id| id == role_id) {
+            continue;
+        }
+        membership.role_ids.retain(|id| id != role_id);
+        catalog.save_membership(membership.clone()).await?;
+        refresh_membership(catalog, &membership).await?;
+        refresh_account_authz(catalog, users, inv, &membership.user_id).await?;
+    }
+    Ok(())
+}
+
 /// Re-materialize every membership holding a role that carries `menu_id`
 /// (menu definitions are global, so every tenant is affected).
 pub async fn resync_menu_holders(
@@ -373,48 +442,18 @@ pub async fn resync_all_users(
     Ok(changed)
 }
 
-/// Ids of every builtin role, deployment-wide (tenant copies included).
-pub async fn builtin_role_ids(catalog: &dyn CatalogStore) -> Result<BTreeSet<String>, String> {
-    Ok(catalog
-        .list_all_roles()
-        .await?
-        .into_iter()
-        .filter(|r| r.builtin)
-        .map(|r| r.id)
-        .collect())
-}
-
-/// Ids of active users that are super administrators: the platform flag, or a
-/// membership holding an **active builtin tenant role** (that tenant's admin).
+/// Ids of active super administrators: the `is_super_admin` flag is the only
+/// source (no role row grants platform authority).
 ///
 /// The answer is deployment-wide by ruling R12: removing a tenant's last super
 /// is only refused when it is also the deployment's last one.
-pub async fn super_admin_ids(
-    catalog: &dyn CatalogStore,
-    users: &dyn UserDirectory,
-) -> Result<Vec<String>, String> {
-    let builtin: BTreeSet<String> = catalog
-        .list_all_roles()
-        .await?
-        .into_iter()
-        .filter(|r| r.builtin && r.status == RoleStatus::Active)
-        .map(|r| r.id)
-        .collect();
-    let mut holders: BTreeSet<String> = BTreeSet::new();
-    for membership in catalog.list_all_memberships().await? {
-        if membership.status != MembershipStatus::Active {
-            continue;
-        }
-        if membership.role_ids.iter().any(|id| builtin.contains(id)) {
-            holders.insert(membership.user_id);
-        }
-    }
+pub async fn super_admin_ids(users: &dyn UserDirectory) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for account in users.list().await.map_err(|e| e.to_string())? {
         if account.deleted || account.status != UserStatus::Active {
             continue;
         }
-        if account.is_super_admin || holders.contains(&account.id) {
+        if account.is_super_admin {
             out.push(account.id);
         }
     }
@@ -426,11 +465,10 @@ mod tests {
     use super::*;
     use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
 
-    fn role(id: &str, tenant: &str, builtin: bool) -> RoleRecord {
+    fn role(id: &str, tenant: &str) -> RoleRecord {
         RoleRecord {
             id: id.into(),
             tenant_id: Some(tenant.into()),
-            builtin,
             ..RoleRecord::default()
         }
     }
@@ -441,7 +479,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 data_scope: DataScope::Dept,
-                ..role("r1", "t1", false)
+                ..role("r1", "t1")
             })
             .await
             .unwrap();
@@ -459,8 +497,7 @@ mod tests {
         catalog
             .save_role(RoleRecord {
                 data_scope: DataScope::All,
-                builtin: true,
-                ..role("r1", "t1", true)
+                ..role("r1", "t1")
             })
             .await
             .unwrap();
@@ -470,29 +507,12 @@ mod tests {
             .unwrap();
         assert!(codes.is_empty());
         assert_eq!(scope.data_scope, DataScope::SelfOnly);
-        // In its own tenant the builtin role is the tenant wildcard.
-        let (codes, _) = resolve_user_authz(&catalog, "t1", &["r1".into()])
+        // In its own tenant the role contributes its own scope, never the
+        // wildcard: platform authority is the `is_super_admin` flag only.
+        let (codes, scope) = resolve_user_authz(&catalog, "t1", &["r1".into()])
             .await
             .unwrap();
-        assert_eq!(codes, vec!["*".to_string()]);
+        assert!(codes.is_empty());
+        assert_eq!(scope.data_scope, DataScope::All);
     }
-}
-
-
-/// Strip a deleted deployment role from platform memberships and re-materialize.
-pub async fn resync_platform_role_holders_after_removal(
-    catalog: &dyn CatalogStore,
-    users: &dyn UserDirectory,
-    inv: &dyn SessionInvalidation,
-    role_id: &str,
-) -> Result<(), String> {
-    for mut membership in catalog.list_platform_memberships().await? {
-        if !membership.role_ids.iter().any(|id| id == role_id) {
-            continue;
-        }
-        membership.role_ids.retain(|id| id != role_id);
-        refresh_membership(catalog, &membership).await?;
-        refresh_account_authz(catalog, users, inv, &membership.user_id).await?;
-    }
-    Ok(())
 }

@@ -169,7 +169,10 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
         display: (row) => `${asArray(row.menu_ids).length}`,
         editor: { type: "permissionTree" },
       },
-      builtin: { labelKey: "roles.builtin", hideInForm: true, format: "boolean" },
+      // Server-owned provenance and derivation flag: the dedicated page shows
+      // them, a generic form never writes them.
+      product_id: { labelKey: "roles.product", hideInForm: true },
+      system: { labelKey: "roles.systemBadge", hideInForm: true, format: "boolean" },
     },
   },
   // Dedicated MenusPage owns the editor; keep schema resource for authz only.

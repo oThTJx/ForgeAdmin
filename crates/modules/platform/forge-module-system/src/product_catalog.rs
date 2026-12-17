@@ -154,21 +154,57 @@ impl Product {
         }
     }
 
-    /// Explicit menu ids plus their ancestor directories. The product ceiling is
-    /// configured with leaves; navigation needs the parent dirs or the tree
-    /// builder drops the leaves (structural ancestors must be present).
+    /// Explicit menu ids plus their whole subtree and their ancestor
+    /// directories.
+    ///
+    /// The ceiling is configured with pages/leaves, but a node is only a
+    /// navigation entry: the **buttons** below it carry the write permission
+    /// codes (`system.user.create`, `system.role.update`, …). Selecting a page
+    /// therefore selects its button subtree too, or a derived role could grant
+    /// the page and none of its actions. Navigation is unaffected: buttons are
+    /// grant targets, and the tree builder never renders them.
+    ///
+    /// The ancestors are structural as well — the tree builder drops a leaf
+    /// whose parent dirs are missing.
+    ///
+    /// A configured id absent from `by_id` contributes nothing (dropped, never
+    /// fatal); a malformed parent cycle stops at the first repeat. The result is
+    /// a `BTreeSet`, so it is sorted and duplicate-free.
     pub fn expanded_menu_ids(
         &self,
         by_id: &std::collections::HashMap<String, crate::catalog::MenuRecord>,
     ) -> BTreeSet<String> {
-        let mut out: BTreeSet<String> = self
+        // One child index for the subtree walks: the map arrives flat.
+        let mut children: std::collections::HashMap<&str, Vec<&str>> =
+            std::collections::HashMap::new();
+        for menu in by_id.values() {
+            if let Some(parent) = menu.parent_id.as_deref() {
+                children.entry(parent).or_default().push(menu.id.as_str());
+            }
+        }
+        let mut out: BTreeSet<String> = BTreeSet::new();
+        for start in self
             .menu_scope
             .iter()
-            .flat_map(|scope| scope.menu_ids.iter().cloned())
-            .collect();
-        for start in out.clone() {
+            .flat_map(|scope| scope.menu_ids.iter())
+        {
+            if !by_id.contains_key(start.as_str()) {
+                continue;
+            }
+            // Subtree: the node and every descendant. `out.insert` doubles as the
+            // visited set, so a malformed cycle cannot spin.
+            let mut queue = vec![start.as_str()];
+            while let Some(id) = queue.pop() {
+                if !out.insert(id.to_string()) {
+                    continue;
+                }
+                if let Some(kids) = children.get(id) {
+                    queue.extend(kids.iter().copied());
+                }
+            }
+            // Ancestors: the structural dirs the tree builder needs.
             let mut seen = BTreeSet::new();
-            let mut cursor = by_id.get(&start).and_then(|menu| menu.parent_id.clone());
+            let mut cursor = by_id.get(start).and_then(|menu| menu.parent_id.clone());
             while let Some(parent) = cursor {
                 if !seen.insert(parent.clone()) {
                     break;
@@ -811,7 +847,6 @@ mod tests {
                     updated_at: 0,
                 },
                 vec!["commerce.suite".into()],
-                Vec::new(),
             )
             .await
             .unwrap();

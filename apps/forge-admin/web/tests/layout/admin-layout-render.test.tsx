@@ -34,6 +34,20 @@ vi.mock("@/runtime/prefetch", () => ({
   prefetchComponent: vi.fn(),
 }));
 
+// The tab store scopes its keys by session identity; this layout probe needs
+// no live query client, so the identity hook is stubbed with a tenant session.
+vi.mock("@/core/auth/identity", () => ({
+  useIdentity: () => ({
+    data: {
+      id: "u1",
+      tenant_binding: { kind: "tenant", tenant_id: "t1" },
+      domain: "tenant",
+      product_id: "commerce.suite",
+      permissions: [],
+    },
+  }),
+}));
+
 function ShellProbe({ onRender }: { onRender: ProfilerOnRenderCallback }) {
   const tabs = useTabs();
   return (

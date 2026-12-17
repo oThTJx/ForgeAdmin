@@ -16,6 +16,12 @@ const system = {
     updated_at: "Updated",
     user_count: "Users",
     dept_count: "Departments",
+    admins: "Administrators",
+    adminsHint: "Administrators hold the system role of the tenant's assigned products; a member left out of the list loses it on save.",
+    adminsPlaceholder: "Select administrators",
+    adminRequired: "Select at least one administrator",
+    products: "Products",
+    productRequired: "Select at least one product",
     deleteConfirm: "Delete tenant \"{{name}}\"?",
   },
   users: {
@@ -39,10 +45,22 @@ const system = {
     usernameExists: "Username already exists",
     locale: "Interface language",
     permissions: "Permissions",
+    productAccess: "Product access",
+    productAccessHint:
+      "Access follows the roles this user holds; this view is read-only.",
+    productAccessUnresolved:
+      "{{count}} held role id(s) could not be resolved in their identity domain; the products listed may be incomplete.",
+    productAccessEmpty: "The roles of this user carry no products.",
   },
   roles: {
     title: "Roles",
     name: "Name",
+    product: "Product",
+    followProduct: "Follows product",
+    systemBadge: "System",
+    systemReadOnly: "Maintained with the product",
+    switchProductToEdit: "Switch product to edit",
+    editProduct: "Edit product",
     remark: "Remark",
     status: "Status",
     statusActive: "Active",
@@ -57,7 +75,6 @@ const system = {
     scopeDepts: "Custom departments",
     scopeDeptsHint: "Only used by the custom scope; exact match, no descendants",
     grants: "Granted nodes",
-    builtin: "Builtin super admin",
     permissionHint: "Search menus, buttons, or permission codes",
     permissionSelected: "{{count}} permission(s) selected",
     permissionSelectVisible: "Select visible",
@@ -197,6 +214,28 @@ const system = {
     readOnly: "Read-only facts. Enabling is decided by the Profile / Bundle / Cargo features; this page has no toggle.",
     emptyApps: "No applications in this deployment",
     emptyHosted: "No hosted modules in this deployment",
+  },
+  products: {
+    apps: "Applications",
+    menuMode: "Menu scope",
+    menuAll: "All menus",
+    menuExplicit: "Select per application",
+    menuExplicitCount: "{{count}} selected",
+    menuModeHint:
+      "Applications preselect all menus; switch to per-application selection to narrow the scope.",
+    menuScope: "{{app}}: open menus",
+    menuScopeEmpty: "Select at least one menu per application",
+    features: "Hosted features",
+    includes: "Shell trim",
+    disablePacks: "{{app}}: disabled optional packs",
+    keepAllPacks: "All enabled by default",
+    requiredHint:
+      "Required packs cannot be disabled; with several products a trim applies only when every product disables it.",
+    governanceWarning:
+      "The current menu scope omits {{menus}}: a product offered to tenants should include user/role management, otherwise the tenant has no self-service entry.",
+    cascadeTitle: "Save and refresh grants",
+    cascadeConfirm:
+      "Saving re-derives the grants of {{tenants}} tenants and {{roles}} roles (system roles included) under the new menu scope; affected sessions refresh with the new permissions.",
   },
 };
 

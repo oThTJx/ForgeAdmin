@@ -300,7 +300,6 @@ use forge_admin_runtime::SharedAudit;
                 perm_version: 1,
             },
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
         product_id: None,
         }
     }
@@ -334,7 +333,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 1,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
-                app_key: None,
             product_id: None,
             },
         )
@@ -350,7 +348,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 2,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
-                app_key: None,
             product_id: None,
             },
         )
@@ -386,7 +383,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 2,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
-                app_key: None,
             product_id: None,
             },
         )
@@ -494,7 +490,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 1,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
-                app_key: None,
             product_id: None,
             },
         )
@@ -510,7 +505,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 2,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::single_default(),
-                app_key: None,
             product_id: None,
             },
         )
@@ -547,7 +541,6 @@ use forge_admin_runtime::SharedAudit;
                 created_at_unix: 1,
                 expires_at_unix: None,
                 tenant: forge_auth::TenantBinding::tenant("t1"),
-                app_key: None,
                 product_id: None,
             })
             .await

@@ -87,7 +87,7 @@ impl RoleStore for MemoryCatalog {
             Ok(())
         })
     }
-    fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64> {
+    fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
             let enabled_ids: Vec<String> = g
@@ -98,7 +98,9 @@ impl RoleStore for MemoryCatalog {
                 .collect();
             let mut touched = 0u64;
             for role in g.roles.values_mut() {
-                if role.builtin || !role.menu_ids.is_empty() {
+                // Deployment-scope roles only: tenant roles receive their grants
+                // from system-role sync, never from this maintenance backfill.
+                if role.scope != RoleScope::Deployment || !role.menu_ids.is_empty() {
                     continue;
                 }
                 // Maintenance write: grants only, not an operator edit, so the

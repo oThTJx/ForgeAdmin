@@ -310,23 +310,12 @@ CREATE TABLE public.forge_outbox (
     )
 );
 
-CREATE TABLE public.forge_role_templates (
-    id text NOT NULL,
-    name text NOT NULL,
-    menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    data_scope text DEFAULT 'self'::text NOT NULL,
-    dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    builtin boolean DEFAULT false NOT NULL,
-    sort integer DEFAULT 0 NOT NULL,
-    remark text,
-    created_at bigint DEFAULT 0 NOT NULL,
-    updated_at bigint DEFAULT 0 NOT NULL
-);
-
 CREATE TABLE public.forge_roles (
     id text NOT NULL,
-    tenant_id text NOT NULL,
-    source_template_id text,
+    scope text DEFAULT 'tenant'::text NOT NULL,
+    tenant_id text,
+    product_id text,
+    system boolean DEFAULT false NOT NULL,
     name text NOT NULL,
     menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
     remark text,
@@ -334,10 +323,10 @@ CREATE TABLE public.forge_roles (
     sort integer DEFAULT 0 NOT NULL,
     data_scope text DEFAULT 'self'::text NOT NULL,
     dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    builtin boolean DEFAULT false NOT NULL,
     created_at bigint DEFAULT 0 NOT NULL,
     updated_at bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT forge_roles_tenant_nonempty CHECK ((tenant_id <> ''::text))
+    CONSTRAINT forge_roles_scope_check CHECK ((scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_roles_scope_tenant_check CHECK ((((scope = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((scope = 'deployment'::text) AND (tenant_id IS NULL))))
 );
 
 CREATE TABLE public.forge_saved_views (
@@ -373,21 +362,22 @@ CREATE TABLE public.forge_sessions (
     expires_at_unix bigint,
     binding_kind text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
-    app_key text,
-    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL)))),
-    CONSTRAINT forge_sessions_app_key_nonempty CHECK (((app_key IS NULL) OR (app_key <> ''::text)))
+    product_id text,
+    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL))))
 );
 
 CREATE TABLE public.forge_user_tenants (
     user_id text NOT NULL,
-    tenant_id text NOT NULL,
+    scope text DEFAULT 'tenant'::text NOT NULL,
+    tenant_id text,
     role_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
     dept_id text,
     permissions jsonb DEFAULT '[]'::jsonb NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
     created_at_unix_ms bigint NOT NULL,
-    CONSTRAINT forge_user_tenants_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text]))),
-    CONSTRAINT forge_user_tenants_tenant_nonempty CHECK ((tenant_id <> ''::text))
+    CONSTRAINT forge_user_tenants_scope_check CHECK ((scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_user_tenants_scope_tenant_check CHECK ((((scope = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((scope = 'deployment'::text) AND (tenant_id IS NULL)))),
+    CONSTRAINT forge_user_tenants_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
 );
 
 CREATE TABLE public.forge_users (
@@ -401,7 +391,7 @@ CREATE TABLE public.forge_users (
     attrs jsonb DEFAULT '{}'::jsonb NOT NULL,
     allowed_entries jsonb DEFAULT '[]'::jsonb NOT NULL,
     locale text DEFAULT 'zh-CN'::text NOT NULL,
-    is_platform_admin boolean DEFAULT false NOT NULL
+    is_super_admin boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.agent_run
@@ -470,14 +460,8 @@ ALTER TABLE ONLY public.forge_notifications
 ALTER TABLE ONLY public.forge_outbox
     ADD CONSTRAINT forge_outbox_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.forge_role_templates
-    ADD CONSTRAINT forge_role_templates_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.forge_roles
     ADD CONSTRAINT forge_roles_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.forge_roles
-    ADD CONSTRAINT forge_roles_tenant_name_key UNIQUE (tenant_id, name);
 
 ALTER TABLE ONLY public.forge_saved_views
     ADD CONSTRAINT forge_saved_views_pkey PRIMARY KEY (id);
@@ -487,9 +471,6 @@ ALTER TABLE ONLY public.forge_seed_history
 
 ALTER TABLE ONLY public.forge_sessions
     ADD CONSTRAINT forge_sessions_pkey PRIMARY KEY (session_id);
-
-ALTER TABLE ONLY public.forge_user_tenants
-    ADD CONSTRAINT forge_user_tenants_pkey PRIMARY KEY (user_id, tenant_id);
 
 ALTER TABLE ONLY public.forge_users
     ADD CONSTRAINT forge_users_pkey PRIMARY KEY (id);
@@ -511,9 +492,6 @@ ALTER TABLE ONLY public.forge_user_tenants
 
 ALTER TABLE ONLY public.forge_roles
     ADD CONSTRAINT forge_roles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.forge_roles
-    ADD CONSTRAINT forge_roles_source_template_id_fkey FOREIGN KEY (source_template_id) REFERENCES public.forge_role_templates(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.forge_depts
     ADD CONSTRAINT forge_depts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
@@ -570,6 +548,8 @@ CREATE INDEX forge_login_logs_created_idx ON public.forge_login_logs USING btree
 
 CREATE INDEX forge_user_tenants_tenant_idx ON public.forge_user_tenants USING btree (tenant_id);
 
+CREATE UNIQUE INDEX forge_user_tenants_domain_key ON public.forge_user_tenants USING btree (user_id, scope, tenant_id) NULLS NOT DISTINCT;
+
 CREATE INDEX forge_sessions_tenant_idx ON public.forge_sessions USING btree (tenant_id) WHERE (tenant_id IS NOT NULL);
 
 CREATE UNIQUE INDEX forge_menus_enabled_path_uidx ON public.forge_menus USING btree (path) WHERE (enabled AND (path IS NOT NULL));
@@ -593,6 +573,10 @@ CREATE INDEX forge_outbox_claim_idx ON public.forge_outbox USING btree (created_
 CREATE INDEX forge_roles_menu_ids_gin ON public.forge_roles USING gin (menu_ids);
 
 CREATE INDEX forge_roles_tenant_idx ON public.forge_roles USING btree (tenant_id);
+
+CREATE UNIQUE INDEX forge_roles_domain_name_key ON public.forge_roles USING btree (scope, tenant_id, name) NULLS NOT DISTINCT;
+
+CREATE INDEX forge_roles_product_idx ON public.forge_roles USING btree (tenant_id, product_id);
 
 CREATE INDEX forge_saved_views_resource_idx ON public.forge_saved_views USING btree (resource_id, name);
 

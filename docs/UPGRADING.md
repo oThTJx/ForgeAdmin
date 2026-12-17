@@ -6,14 +6,19 @@ title: Upgrading Forge
 
 # Upgrading Forge
 
-Forge now upgrades through explicit breaking baselines. It does not replay
-historical migrations and it does not dual-read retired formats.
+**Until the first production release, an "upgrade" is a rebuild**: drop the
+database and let the current baselines recreate it. Development databases hold
+no data that must survive, baselines may be rewritten or folded, and no data
+migration or N-1 compatibility work is expected. The forward-only rules below
+(breaking baselines, no historical replay, no dual-read of retired formats)
+apply from the first production release onward.
 
 Newest first. Each section is a breaking upgrade step;
 run the matching migration and verification before the next one.
 
 ## Contents
 
+- [role productization baseline reset (fresh database required)](#2026-12-17-role-productization-baseline-reset-fresh-database-required)
 - [product session scope and identity domains](#product-session-scope-and-identity-domains)
 - [product catalog menu (MenusSeeder v14)](#product-catalog-menu-menusseeder-v14)
 - [Tenant products and shell projection](#tenant-products-and-shell-projection)
@@ -39,13 +44,91 @@ run the matching migration and verification before the next one.
 - [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
 - [Verification](#verification)
 
+## 2026-12-17: role productization baseline reset (fresh database required)
+
+Roles now own their product. `forge_roles` gains `product_id` (the product the
+role belongs to) and `system` (a role derived from a product); the app-grant
+model is gone. This is a pre-release breaking reset folded into the owner
+baselines, with the same policy as the
+[schema baseline reset](#schema-baseline-reset-fresh-database-required): there is
+**no in-place upgrade**, a database created by an earlier build must be rebuilt.
+
+Schema changes:
+
+- Host baseline: `forge_roles` carries `product_id` / `system` and no longer
+  `builtin` or `source_template_id`; the `forge_role_templates` table and its
+  foreign key are removed; `forge_sessions` no longer carries `app_key`.
+- System baseline: the `forge_user_apps` table (user application grants) and its
+  constraints/indexes are removed.
+
+Behavior changes:
+
+- **Session.** The session scope is `tenant + product`; there is no application
+  binding. `POST /admin/session/product` binds a product and rotates the
+  session; a tenant switch clears the product binding.
+- **Product entry.** Login candidates are the `product_id` of the active roles
+  the bound membership lists (tenant domain ∩ the tenant's assigned products).
+  The super administrator (`is_super_admin`) sees the whole catalog. Zero
+  candidates fails login with `no_product_granted`; several leave the session
+  unbound and the client binds one through the picker
+  (`product_selection_required`). The old `no_app_granted` /
+  `app_selection_required` codes and `/admin/session/app` are gone.
+- **Menus and routes.** Navigation and Admin route scope are the union of the
+  bound product's applications (explicit product menu ceiling + Hosted
+  features); role `menu_ids` / permission codes still narrow it. A route outside
+  the product's applications answers `product_scope_denied`.
+- **Roles.** Every role belongs to a product: system roles (`sys:{product}` and
+  `{tenant}:sys:{product}`) are immutable through the console
+  (`system_role_immutable`); business roles must keep `menu_ids` inside the
+  product ceiling (`role_menu_out_of_product`). A tenant role is bound to the
+  session product (`product_required` / `product_not_assigned`), a deployment
+  role to a named catalog product (`product_required` / `product_unknown`).
+- **Role templates removed.** `/admin/role-templates` (list, create, update,
+  delete) is gone with the `tpl-operator` seed and `source_template_id`: a role
+  is never derived from a blueprint, only from a product or from operator input.
+- **Product save.** It re-derives the deployment and every assigned tenant's
+  system role, withdraws the system role of a tenant no longer assigned, and
+  clamps the product's business roles to the new ceiling.
+- **Tenants.** Administrators are named with `admin_user_ids` (multi-select) and
+  are the holders of the tenant system roles; a tenant is created with at least
+  one administrator, and a create or edit naming none is refused
+  (`tenant_admin_required`). Tenant create issues only product-derived system
+  roles. Unassigning a product deletes the tenant's
+  roles of that product (`tenant.product.remove` audit).
+- **Seeds.** `ProductSeeder` only inserts products `products.toml` gained
+  (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.
+  The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
+  wildcard — the `*` is the `is_super_admin` flag only; a sample row that still
+  carried it is repaired once by the sample seeder v3
+  (`forge.host.tenant-sample`).
+
+Upgrade procedure:
+
+1. Back up application data using your normal database backup process.
+2. Create a new empty PostgreSQL database.
+3. Point `FORGE_DATABASE_URL` at the new database and boot the new build once
+   so the Host and enabled Module baselines apply.
+4. Import only the application data you intend to keep: users, tenants and
+   memberships, products, and roles with their `product_id` / `system` values.
+   Drop `app_key`, `builtin` and any `forge_user_apps` rows from the import.
+5. Verify `/ready`, then retire the old database.
+
+Do not run the `forge_user_apps` backfill quoted in the next section: the table
+and the `builtin` role flag it reads no longer exist in this baseline.
+
 ## 2026-12-16: product session scope and identity domains
+
+> **Superseded** by the 2026-12-17 role productization baseline reset above: its
+> application grants, `builtin` role flag, `ProductSeeder` v2 backfill and
+> `no_app_granted` remediation no longer apply. Keep this section as history
+> only and follow the reset procedure instead.
 
 Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product-scope-and-domains-design.md)); applications remain composition units.
 
-- Migrations: host `0002_user_super_admin`, `0003_session_product`; system
-  `0007_rbac_domains` (role/member `scope`, membership PK → domain unique),
-  `0008_product_surface` (`icon/sort/home_path/menu_mode` + `forge_product_menu_scope`).
+- Migrations: the versions this section named were folded into one v1 baseline
+  per owner on 2026-12-17, so none of them exists as a separate file any more.
+  A database created by an earlier build cannot be upgraded in place — rebuild
+  it per the reset above.
 - Existing sessions carry no `product_id`: **re-login** after upgrading; the
   product picker appears when more than one product is available.
 - `is_platform_admin` is renamed to `is_super_admin`; a user with **no tenant

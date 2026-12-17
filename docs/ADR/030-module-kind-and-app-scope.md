@@ -23,6 +23,40 @@ must not be confused with the banned `plugins/` packaging worldview.
   is superseded.
 - Route scope is the union of the product applications' shell prefixes.
 
+**Amended 2026-12-17 (role productization implementation revision):** the
+session product is **resolved from roles**, not from application grants
+([design](../superpowers/specs/2026-12-16-role-productization-design.md)).
+This supersedes §4's grant model; §4.4 shell packs and §4.6 hosted features
+stand unchanged.
+
+- The session carries `tenant` (ADR-031) and one `product_id`, nothing else.
+  There is no application binding: `forge_sessions.app_key` and the
+  `forge_user_apps` grant table are deleted (baseline reset), together with
+  `/admin/session/app` and `app_selection_required`. Scoped Admin routes refuse
+  an unbound session with `product_selection_required`; a bound product whose
+  applications do not cover the path answers `product_scope_denied`. `POST
+  /admin/session/product` binds the product and rotates the session id/token.
+- Login candidates are the `product_id` of the active roles the actor's bound
+  membership lists — tenant domain ∩ the tenant's assigned products, deployment
+  domain from the platform membership — intersected with the catalog. The super
+  administrator (`is_super_admin`) is the single exception: the whole catalog,
+  no role read and no tenant cap. Zero candidates is `no_product_granted`
+  (login fails closed); several leave the session unbound until the picker
+  binds one.
+- Menus and routes are the union of the bound product's applications (its
+  explicit menu ceiling + Hosted features). There is no user-application grant
+  dimension: the product is the outer scope, and role `menu_ids` / permission
+  codes still narrow what the actor sees inside it.
+- A product save re-derives its system roles: the deployment role
+  `sys:{product}` (full ceiling) and, for every assigned tenant,
+  `{tenant}:sys:{product}` (ceiling minus platform-only menus); the role of a
+  tenant no longer assigned to the product is withdrawn. The product's
+  **business** roles keep their operator configuration and only lose menu ids
+  outside the new ceiling.
+- `apps/forge-admin/products.toml` ships `platform.console`, `tenant.admin` and
+  `commerce.suite`; the registry inserts them into an empty store and
+  `ProductSeeder` adds only missing ids, so operator edits survive.
+
 ## Context
 
 **At decision time (pre-W1b/W2)** Forge composed one product host from a flat
@@ -125,6 +159,13 @@ aggregate. No compatibility shim is kept.
 
 ### 4. Application access scope
 
+> **Partially superseded 2026-12-17** (see the amendment above): the
+> `forge_user_apps` grant model, the application picker, the platform-operator
+> exception and the `app_selection_required` contract below describe the
+> previous session scope. Still current: `forge.app.*` keys are derived from the
+> boot catalog, menus associate to an application through
+> `resolve_menu_app_key`, and permission codes stay global.
+
 - `app_key` uses the `forge.app.*` namespace. Real applications derive it from
   their module id (`forge.module.mall` to `forge.app.mall`); the built-in
   platform application is `forge.app.platform`. Keys are derived from the boot
@@ -136,14 +177,16 @@ aggregate. No compatibility shim is kept.
   `resolve_menu_app_key` (owner → app_key, with ancestor fallback for
   admin-created rows that have no owner). `forge.host.*` owners map to the
   platform application. The legacy `business` directory is retired.
-- Grants live in the system module as `forge_user_apps` with explicit `scope`
+- **Superseded 2026-12-17:** grants lived in the system module as
+  `forge_user_apps` with explicit `scope`
   (`deployment | tenant`) and nullable `tenant_id` (NULL iff deployment; never
   an empty-string sentinel), unique on `(scope, tenant_id, user_id, app_key)`.
   Effective tenant comes from the ADR-031 session binding, not a request
   header. Resolution is deployment grants ∪ tenant grants for the bound
   tenant. `is_platform_admin` implicitly holds every enabled application
   (no separate “super role” grant row).
-- App binding is validated against the effective tenant on every request. A
+- **Superseded 2026-12-17:** app binding was validated against the effective
+  tenant on every request. A
   tenant switch that drops the grant returns `app_selection_required` with the
   application list for the new tenant and the client re-picks.
   `POST /admin/session/app` rotates the session id/token and requires the same
@@ -153,31 +196,39 @@ aggregate. No compatibility shim is kept.
   boundaries through `ModuleContext.tenant` / `RecordScope`, and grants/settings
   resolve against the effective tenant with global rows as the fallback. This
   ADR does not restate the tenant model.
-- After login the client receives the granted applications and each
+- **Superseded 2026-12-17:** after login the client received the granted
+  applications and each
   application's home path from `ApplicationSurface`. If `ui.multi_app.enabled`
   is false, the session binds the single business application grant;
   platform-only users bind the platform application; more than one business
   grant fails login loudly. If it is true, one grant binds directly and
   multiple grants show the picker. Zero grants always reject login.
+  Today the picker lists **products** and carries their `ApplicationSurface`
+  home paths.
 - Login, the picker and the switcher navigate to the surface `home_path`, never
   to the platform-only `/dashboard` unless the platform application is bound.
-- Menu queries are filtered by the bound application via
+- Menu queries are filtered by the bound product's applications via
   `resolve_menu_app_key`. Pack includes project foreign menus under synthetic
   `shell.embed.*` directories (see §4.4); empty synthetic dirs are dropped after
   RBAC. Admin route ownership is default-deny (see §4.3).
-- **Platform operator exception:** when `is_platform_admin` is true, login
+- **Superseded 2026-12-17:** the platform operator exception — when
+  `is_platform_admin` is true, login
   binds `forge.app.platform` without a picker; menu trees skip application
   filtering (RBAC / role `menu_ids` still apply); Admin `app_scope` checks are
   waived. Ordinary users keep picker + per-app menus + route scope. See
   [platform-admin console nav](../superpowers/specs/2026-12-15-platform-admin-console-nav-design.md).
-- Permission codes stay global. The application is an outer gate, not a
-  replacement for RBAC. Grant changes bump the existing permission version so
-  stale sessions re-resolve.
-- Deep links carry an application hint; a mismatch redirects to the picker.
-- Unbound-session behavior is explicit: application-scoped APIs return
-  `403 app_selection_required` with the application list.
-- Migration default for existing users: platform application only; business
-  applications are granted explicitly (W3).
+  Now every actor, super administrator included, enters through a product; the
+  super administrator's candidate set is simply the whole catalog.
+- Permission codes stay global. The product (its application set) is an outer
+  gate, not a replacement for RBAC. Grant changes bump the existing permission
+  version so stale sessions re-resolve.
+- **Superseded 2026-12-17:** deep links carried an application hint and a
+  mismatch redirected to the picker; unbound application-scoped APIs returned
+  `403 app_selection_required` with the application list. Today the hint is the
+  product (`product_selection_required` / `product_scope_denied`).
+- **Superseded 2026-12-17:** the migration default for existing users was the
+  platform application only, with business applications granted explicitly
+  (W3). There is no grant row to migrate; the entry set is derived from roles.
 
 ### 4.3 Admin route scope (default deny)
 
@@ -201,20 +252,23 @@ briefly; assignment changes invalidate the cache and revoke sessions.
 
 ### 4.5 Product entitlement (tenant)
 
-A `Product` is a set of business `app_key`s. `apps/forge-admin/products.toml` seeds an empty
-store; the DB (`forge_products` / `forge_product_apps` /
+A `Product` is a set of business `app_key`s plus an optional menu ceiling and
+Hosted features. `apps/forge-admin/products.toml` ships the seed products
+(insert-missing only); the DB (`forge_products` / `forge_product_apps` /
 `forge_product_includes` / `forge_product_features`) is the runtime authority,
 managed at `/admin/product-catalog`. A monotonic catalog version is bumped and
 `NOTIFY forge_product_catalog` fired in every product write; instances reload
 their snapshot and derived shell/feature caches immediately. A 5s version poll
 remains as a safety net if LISTEN reconnects. A tenant carries one or more products
-(`forge_tenant_products`, add-ons); effective app access is
-`user grants ∩ ⋃ product apps`. Single-tenant mode entitles every catalog app
+(`forge_tenant_products`, add-ons); effective app access is the tenant's product
+application set (the 2026-12-17 amendment removed the user-grant intersection).
+Single-tenant mode entitles every catalog app
 and uses each application's base shell. Deleting an assigned product fails
-closed; changing a product's apps prunes grants and revokes affected sessions.
-Products do not grant permission codes and do not change shell composition.
-Changing a tenant's product deletes grants outside the new product and bumps
-the affected users' `perm_version`.
+closed; changing a product's ceiling re-derives its system roles, clamps its
+business roles and revokes affected sessions. Products do not grant permission
+codes and do not change shell composition. Changing a tenant's product deletes
+the roles of the lost product (system and business) and bumps the affected
+users' `perm_version`.
 
 ### 4.6 Hosted features are product-installable
 
@@ -300,10 +354,15 @@ shims were kept.
   from the `Hosted` module kind. ADR-021 is amended.
 - A single grant skips the picker; with the switch off each user must hold at
   most one business application grant.
+- **2026-12-17:** the product, not the application, is the only new
+  authorization dimension; a single candidate product skips the picker, several
+  require one, and zero fail login. `ui.multi_app.enabled` no longer selects the
+  binding.
 
 ## References
 
 - Design: `docs/superpowers/specs/2026-12-14-module-kind-app-scope-design.md`
+- Role productization implementation: `docs/superpowers/specs/2026-12-16-role-productization-design.md`
 - Multi-tenancy design: `docs/superpowers/specs/2026-12-14-multi-tenancy-foundation-design.md`
 - ADR-031 Foundational multi-tenancy
 - ADR-021 Module / Bundle / Profile

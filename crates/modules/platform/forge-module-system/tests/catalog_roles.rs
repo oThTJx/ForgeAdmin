@@ -70,8 +70,11 @@ async fn disabled_role_contributes_nothing() {
         .is_empty());
 }
 
+/// Permissions come from granted nodes only: a grant-less role resolves nothing
+/// (the platform wildcard is the `is_super_admin` flag), and `roles_for_menu`
+/// finds the carriers of a node.
 #[tokio::test]
-async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
+async fn grant_less_role_is_not_the_wildcard_and_roles_for_menu_works() {
     let catalog = MemoryCatalog::new();
     catalog
         .save_menu(menu("orders", Some("orders.access")))
@@ -82,7 +85,6 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
             tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "admin".into(),
             name: "Administrator".into(),
-            builtin: true,
             ..Default::default()
         })
         .await
@@ -98,12 +100,17 @@ async fn builtin_role_is_wildcard_and_roles_for_menu_works() {
         })
         .await
         .unwrap();
+    assert!(catalog
+        .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["admin".into()])
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(
         catalog
-            .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["admin".into()])
+            .permissions_for_roles(forge_kernel::core::SINGLE_TENANT_ID.into(), vec!["r1".into()])
             .await
             .unwrap(),
-        vec!["*".to_string()]
+        vec!["orders.access".to_string()]
     );
     assert_eq!(
         catalog.roles_for_menu(forge_kernel::core::SINGLE_TENANT_ID.into(), "orders".into()).await.unwrap(),

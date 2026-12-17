@@ -18,6 +18,35 @@ Date: 2026-12-14
 - Tenant self-service still uses the same RBAC: tenant roles carry the
   tenant-admin menus, and platform-only menus are rejected at save time.
 
+**Amended 2026-12-17 (role productization):** tenant administration and the role
+carrier are product-derived
+([design](../superpowers/specs/2026-12-16-role-productization-design.md)):
+
+- A **tenant administrator** is an ordinary tenant member (a
+  `forge_user_tenants` row) holding the tenant system role
+  `{tenant}:sys:{product}` of every product the tenant is assigned. The platform
+  console names them with `admin_user_ids` (multi-select); a tenant is created
+  with at least one administrator, and a create or an edit that names none is
+  refused with `tenant_admin_required`. A super-administrator account is refused
+  (`platform_admin_membership_exclusive` — the platform domain holds no
+  membership). Removal strips exactly those system roles and keeps the member's
+  business roles. The list projection, the product-change reconciliation and the
+  guard share one holder predicate, so a disabled membership still counts as a
+  holder.
+- Tenant create issues **only** product-derived system roles. There is no role
+  blueprint: the role-template store, its CRUD routes and the
+  `forge_role_templates` table are deleted, and nothing is ever cloned or
+  assignable. Unassigning a product deletes the tenant's system role and
+  the operator-authored business roles of that product (`tenant.product.remove`
+  audit) and revokes the affected sessions.
+- `builtin` is removed from `forge_roles`. The only
+  wildcard is the `is_super_admin` account flag, and the
+  last-super-administrator guard counts that flag only; no role row grants `*`.
+  The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
+  wildcard: its authority arrives only when a product system role is granted.
+- The session carries `tenant + product`; there is no `app_key` binding (ADR-030
+  amendment). A tenant switch clears the product binding.
+
 ## Context
 
 Tenancy exists in Forge but is opt-in and uneven:
@@ -65,7 +94,7 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
 1. **Tenant is mandatory.** Every tenant-owned entity carries a real
    `tenant_id` (`text not null`, never empty). Global entities are an explicit
    allowlist of tables that omit `tenant_id` (tenant registry, menu
-   definitions, module catalog, migration ledger, role templates). Do not
+   definitions, module catalog, migration ledger). Do not
    overload `tenant_id = ''` as a “global” sentinel.
 2. **Mode is `single | multi`.** `single` pins the reserved tenant `default`
    and still stamps/filters by tenant; `multi` resolves an effective tenant and
@@ -74,34 +103,45 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
 3. **Membership is the authority.** `forge_user_tenants` maps a user to a
    tenant with `role_ids`, `dept_id`, and status. `forge_users.attrs.tenant` is
    not an authority. Non-platform users need at least one active membership;
-   multiple memberships produce a tenant picker. Platform operators are
-   `forge_users.is_platform_admin` (not a permission string), hold **no**
-   memberships, and may select a tenant context explicitly.
-   `is_platform_admin` and memberships are mutually exclusive.
-4. **Sessions carry `TenantBinding` and `app_key`.** Persist binding as an
-   explicit discriminant (`Global` | `Tenant(id)`), not an empty `tenant_id`.
-   `single` always binds `Tenant(default)`. `Global` is only for platform
-   admins in `multi`, and may only reach a global-route allowlist. Binding a
-   business `app_key` or calling a tenant-owned API under `Global` returns
-   `403 tenant_required`. `POST /admin/session/tenant` and
-   `POST /admin/session/app` rotate the session token and require Origin checks.
-5. **RBAC is hybrid templates + tenant roles (WorkOS-style).**
-   - `forge_role_templates` — platform blueprints only (no `tenant_id`).
-   - `forge_roles` — always tenant-owned (`tenant_id` real); optional
-     `source_template_id` for provenance.
-   - Both store `menu_ids` + `data_scope` (+ `dept_ids`); **no** `permissions`
-     column on role/template rows (ADR-028 D1/D2). Derived codes and scope
+   multiple memberships produce a tenant picker. **Superseded 2026-12-17:**
+   platform operators are `forge_users.is_super_admin` (renamed from
+   `is_platform_admin`, not a permission string), hold **no** memberships, and
+   may select a tenant context explicitly. The flag and memberships are mutually
+   exclusive.
+4. **Sessions carry `TenantBinding` and the product, never an app.** **Superseded
+   2026-12-17:** persist the binding as an explicit discriminant (`Global` |
+   `Tenant(id)`), not an empty `tenant_id`.
+   `single` always binds `Tenant(default)`. `Global` is only for super
+   administrators in `multi`, and may only reach a global-route allowlist.
+   Calling a tenant-owned API under `Global` returns `403 tenant_required`. The
+   session's business scope is one `product_id` (ADR-030 amendment), not an
+   `app_key`; `POST /admin/session/tenant` and `POST /admin/session/product`
+   rotate the session token and require Origin checks.
+5. **RBAC is one domain-scoped role model.** **Amended 2026-12-17:** the
+   template arm and `forge_role_templates` are deleted — there is no blueprint
+   shelf, no template CRUD route and no `source_template_id` provenance.
+   - `forge_roles` — **Superseded 2026-12-16:** always tenant-owned in this
+     baseline, now domain-scoped (`scope = deployment | tenant`); a deployment
+     role carries no tenant.
+   - Roles store `menu_ids` + `data_scope` (+ `dept_ids`); **no** `permissions`
+     column on role rows (ADR-028 D1/D2). Derived codes and scope
      attrs are materialized onto the **membership** (and session), not the role.
-   - On tenant create, **clone** the default templates into that tenant’s
-     `forge_roles`. Memberships assign **tenant role ids only**, never template
-     ids. Tenants customize their copies; a later explicit “re-sync from
-     template” may be added, but live cross-tenant binding is forbidden.
-   - Platform wildcard authority is `is_platform_admin` only — not a membership
-     holding `*` and not a globally assigned builtin role row.
+   - **Superseded 2026-12-17:** on tenant create, non-builtin blueprints were
+     cloned into that tenant's `forge_roles`. Tenant create now issues only the
+     product-derived system roles (`{tenant}:sys:{product}`); no blueprint
+     exists to clone or assign. The administrator identity is the tenant system
+     role, bound when the platform console names the member in
+     `admin_user_ids`. Memberships assign **role ids only**.
+   - Platform wildcard authority is the `is_super_admin` flag only — not a
+     membership holding `*` and not a role row (the `builtin` column is gone).
    - Menu definitions stay global; visibility = definitions ∩ role `menu_ids`
-     ∩ application scope. Permission codes stay global.
-   - `forge_users.permissions` is removed. This supersedes ADR-028 D5 (and
-     relocates D6 materialization onto memberships).
+     ∩ the bound product's applications. Permission codes stay global.
+   - `forge_users.permissions` is **not** removed: the account row keeps a
+     materialized `permissions` cache because the framework reads it on every
+     authenticated request. Roles and memberships are the source of truth;
+     `authz_sync` re-materializes the account cache (and the membership cache)
+     on every role, menu or membership change. This supersedes ADR-028 D5 and
+     relocates D6 materialization onto memberships plus the account cache.
 6. **Settings are a first-class Platform module.** `forge-module-settings`
    owns `forge_settings` with an explicit `scope` (`deployment | tenant`) and
    a CHECK: deployment rows have `tenant_id IS NULL`; tenant rows have a real
@@ -127,11 +167,12 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
    audited path with a constrained role/policy, not silent bypass on the
    request path. Missing application `WHERE` must not leak rows.
 10. **Baseline cutover, no ALTER migrations.** Pre-1.0 recreates the database;
-    tenant columns, role-template split, settings scope model, and RLS policies
-    fold into host/module baselines. `docs/UPGRADING.md` records the break.
+    tenant columns, the identity-domain split, settings scope model, and RLS
+    policies fold into host/module baselines. `docs/UPGRADING.md` records the
+    break.
 11. **Tenant UI is mode × actor projection.** Schema and enforcement never
     change. `single` hides tenant controls and stamps `default`; `multi` shows
-    controls only to platform admins. Hiding is presentation, never authz.
+    controls only to super administrators. Hiding is presentation, never authz.
 12. **Store APIs take a concrete tenant for tenant-owned data.** No
     `Option<TenantId>` “maybe filter” on tenant stores; platform-global
     operations use separate APIs over allowlisted tables.
@@ -145,16 +186,17 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
 
 ### Application grants (consumed by ADR-030)
 
-`forge_user_apps` uses the same scope model as settings: `scope` + nullable
-`tenant_id` with CHECK (no empty-string global). Grants resolve against the
-session’s effective tenant plus deployment-scoped grants.
+**Removed 2026-12-17:** `forge_user_apps` and its scope model are deleted; the
+product is the session scope and the entry set derives from role `product_id`
+(ADR-030 amendment, role productization design).
 
 ## Consequences
 
-- Roles become tenant-owned clones of platform templates; editing a template
-  does not silently rewrite every tenant’s live grants.
-- Login selects tenant before application; `Global` stays on the platform
-  console path.
+- Roles become tenant-owned rows (product system roles and in-product business
+  roles); the blueprint shelf is gone, so no shared row can silently rewrite a
+  tenant's live grants.
+- Login selects tenant before product; `Global` stays on the platform console
+  path.
 - Shared-schema isolation is enforced in the database as well as the app,
   matching mainstream Postgres SaaS practice.
 - Empty-string “global tenant” hacks are gone; scope + null / separate template

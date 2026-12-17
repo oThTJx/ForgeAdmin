@@ -162,7 +162,6 @@ fn session_validator_checks_active_version_and_entry() {
         created_at_unix: 1,
         expires_at_unix: None,
             tenant: forge_auth::TenantBinding::single_default(),
-            app_key: None,
 
     product_id: None,
 

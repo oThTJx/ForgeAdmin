@@ -6,7 +6,6 @@
 
 use crate::catalog::{
     CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord, RoleScope,
-    RoleTemplateRecord,
 };
 use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
@@ -16,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-mod pg_app_grants;
 mod pg_config;
 mod pg_dashboard;
 mod pg_depts;
@@ -25,28 +23,39 @@ mod pg_login_logs;
 mod pg_memberships;
 mod pg_menus;
 mod pg_products;
-mod pg_role_templates;
 mod pg_roles;
 mod pg_tenants;
 
 pub const SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS forge_role_templates (
+CREATE TABLE IF NOT EXISTS forge_tenants (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    data_scope TEXT NOT NULL DEFAULT 'self',
-    dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    builtin BOOLEAN NOT NULL DEFAULT FALSE,
-    sort INT NOT NULL DEFAULT 0,
-    remark TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    description TEXT,
     created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
+);
+CREATE TABLE IF NOT EXISTS forge_users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    password TEXT NOT NULL,
+    status INT NOT NULL,
+    permissions JSONB NOT NULL,
+    perm_version BIGINT NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
+    allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
+    locale TEXT NOT NULL DEFAULT 'zh-CN',
+    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT forge_users_username_key UNIQUE (username)
 );
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
-    source_template_id TEXT,
+    product_id TEXT,
+    system BOOLEAN NOT NULL DEFAULT FALSE,
     name TEXT NOT NULL,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     remark TEXT,
@@ -54,18 +63,20 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     sort INT NOT NULL DEFAULT 0,
     data_scope TEXT NOT NULL DEFAULT 'self',
     dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    builtin BOOLEAN NOT NULL DEFAULT FALSE,
     created_at BIGINT NOT NULL DEFAULT 0,
     updated_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT forge_roles_scope_check CHECK (scope IN ('deployment', 'tenant')),
     CONSTRAINT forge_roles_scope_tenant_check CHECK (
         (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
         OR (scope = 'deployment' AND tenant_id IS NULL)
-    )
+    ),
+    CONSTRAINT forge_roles_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS forge_roles_domain_name_key
     ON forge_roles (scope, tenant_id, name) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_roles_tenant_idx ON forge_roles(tenant_id);
+CREATE INDEX IF NOT EXISTS forge_roles_product_idx ON forge_roles(tenant_id, product_id);
 CREATE INDEX IF NOT EXISTS forge_roles_menu_ids_gin ON forge_roles USING GIN (menu_ids);
 CREATE TABLE IF NOT EXISTS forge_menus (
     id TEXT PRIMARY KEY,
@@ -106,18 +117,11 @@ CREATE TABLE IF NOT EXISTS forge_depts (
     sort INT NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active',
     tenant_id TEXT NOT NULL,
-    CONSTRAINT forge_depts_tenant_nonempty CHECK (tenant_id <> '')
+    CONSTRAINT forge_depts_tenant_nonempty CHECK (tenant_id <> ''),
+    CONSTRAINT forge_depts_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
-CREATE TABLE IF NOT EXISTS forge_tenants (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active',
-    description TEXT,
-    created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0,
-    CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
-);
 CREATE TABLE IF NOT EXISTS forge_tenant_products (
     tenant_id TEXT NOT NULL,
     product_id TEXT NOT NULL,
@@ -132,8 +136,21 @@ CREATE TABLE IF NOT EXISTS forge_products (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     title_i18n JSONB NOT NULL DEFAULT '{}'::jsonb,
+    icon TEXT,
+    sort INT NOT NULL DEFAULT 0,
+    home_path TEXT NOT NULL DEFAULT '',
+    menu_mode TEXT NOT NULL DEFAULT 'all',
     created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_products_menu_mode_check CHECK (menu_mode IN ('all', 'explicit'))
+);
+CREATE TABLE IF NOT EXISTS forge_product_menu_scope (
+    product_id TEXT NOT NULL,
+    app_key TEXT NOT NULL,
+    menu_id TEXT NOT NULL,
+    CONSTRAINT forge_product_menu_scope_pkey PRIMARY KEY (product_id, app_key, menu_id),
+    CONSTRAINT forge_product_menu_scope_product_id_fkey FOREIGN KEY (product_id)
+        REFERENCES forge_products(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS forge_product_apps (
     product_id TEXT NOT NULL,
@@ -186,7 +203,13 @@ CREATE TABLE IF NOT EXISTS forge_login_logs (
     message TEXT NOT NULL,
     at_unix BIGINT NOT NULL,
     entry TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    tenant_id TEXT,
+    attempted_tenant_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT forge_login_logs_tenant_nonempty CHECK (tenant_id IS NULL OR tenant_id <> ''),
+    CONSTRAINT forge_login_logs_attempted_tenant_nonempty CHECK (
+        attempted_tenant_id IS NULL OR attempted_tenant_id <> ''
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_login_logs_created_idx ON forge_login_logs(created_at DESC);
 CREATE TABLE IF NOT EXISTS forge_user_tenants (
@@ -203,27 +226,15 @@ CREATE TABLE IF NOT EXISTS forge_user_tenants (
     CONSTRAINT forge_user_tenants_scope_tenant_check CHECK (
         (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
         OR (scope = 'deployment' AND tenant_id IS NULL)
-    )
+    ),
+    CONSTRAINT forge_user_tenants_user_id_fkey FOREIGN KEY (user_id)
+        REFERENCES forge_users(id) ON DELETE CASCADE,
+    CONSTRAINT forge_user_tenants_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS forge_user_tenants_domain_key
     ON forge_user_tenants (user_id, scope, tenant_id) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS forge_user_tenants_tenant_idx ON forge_user_tenants(tenant_id);
-CREATE TABLE IF NOT EXISTS forge_user_apps (
-    user_id TEXT NOT NULL,
-    app_key TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    tenant_id TEXT,
-    created_at_unix_ms BIGINT NOT NULL,
-    CONSTRAINT forge_user_apps_scope_check CHECK (scope IN ('deployment', 'tenant')),
-    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
-        (scope = 'deployment' AND tenant_id IS NULL)
-        OR (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-    ),
-    CONSTRAINT forge_user_apps_grant_uniq
-        UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key)
-);
-CREATE INDEX IF NOT EXISTS forge_user_apps_user_idx ON forge_user_apps(user_id);
-CREATE INDEX IF NOT EXISTS forge_user_apps_tenant_idx ON forge_user_apps(tenant_id);
 CREATE TABLE IF NOT EXISTS forge_saved_views (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
@@ -236,10 +247,11 @@ CREATE TABLE IF NOT EXISTS forge_saved_views (
     sort JSONB NOT NULL DEFAULT '[]'::jsonb,
     schema_version INT NOT NULL,
     created_at_unix BIGINT NOT NULL,
-    updated_at_unix BIGINT NOT NULL
+    updated_at_unix BIGINT NOT NULL,
+    CONSTRAINT forge_saved_views_tenant_nonempty CHECK (tenant_id <> '')
 );
 CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
-    ON forge_saved_views(tenant_id, resource_id, name);
+    ON forge_saved_views(resource_id, name);
 "#;
 
 #[derive(Clone)]
@@ -274,14 +286,11 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";
 
-const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, name, menu_ids, remark,
-    status, sort, data_scope, dept_ids, builtin, created_at, updated_at";
+const ROLE_COLUMNS: &str = "id, scope, tenant_id, product_id, system, name,
+    menu_ids, remark, status, sort, data_scope, dept_ids, created_at, updated_at";
 
 const MEMBERSHIP_COLUMNS: &str =
     "user_id, scope, tenant_id, role_ids, dept_id, permissions, status, created_at_unix_ms";
-
-const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, builtin, sort,
-    remark, created_at, updated_at";
 
 fn catalog_db(err: sqlx::Error) -> String {
     err.to_string()
@@ -298,7 +307,8 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         id: row.try_get("id").map_err(map)?,
         scope: RoleScope::parse_or_tenant(&domain_raw),
         tenant_id: row.try_get("tenant_id").map_err(map)?,
-        source_template_id: row.try_get("source_template_id").map_err(map)?,
+        product_id: row.try_get("product_id").map_err(map)?,
+        system: row.try_get("system").map_err(map)?,
         name: row.try_get("name").map_err(map)?,
         menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
         remark: row.try_get("remark").map_err(map)?,
@@ -308,26 +318,6 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
         status: RoleStatus::parse_or_disabled(&status_raw),
         sort: row.try_get("sort").map_err(map)?,
-        builtin: row.try_get("builtin").map_err(map)?,
-        created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
-        updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
-    })
-}
-
-fn role_template_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleTemplateRecord> {
-    use sqlx::Row;
-    let menu_ids: JsonValue = row.try_get("menu_ids").map_err(map)?;
-    let dept_ids: JsonValue = row.try_get("dept_ids").map_err(map)?;
-    let scope_raw: String = row.try_get("data_scope").map_err(map)?;
-    Ok(RoleTemplateRecord {
-        id: row.try_get("id").map_err(map)?,
-        name: row.try_get("name").map_err(map)?,
-        menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
-        data_scope: DataScope::parse_or_self(&scope_raw),
-        dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
-        builtin: row.try_get("builtin").map_err(map)?,
-        sort: row.try_get("sort").map_err(map)?,
-        remark: row.try_get("remark").map_err(map)?,
         created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
         updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
     })
@@ -368,3 +358,41 @@ fn menu_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<MenuRecord> {
 }
 
 impl CatalogStore for PgCatalog {}
+
+#[cfg(test)]
+mod tests {
+    use super::SCHEMA_SQL;
+
+    fn table_block(table: &str) -> &'static str {
+        let start = SCHEMA_SQL
+            .find(&format!("CREATE TABLE IF NOT EXISTS {table} ("))
+            .unwrap_or_else(|| panic!("SCHEMA_SQL lacks `{table}`"));
+        let end = SCHEMA_SQL[start..]
+            .find("\n);")
+            .map(|offset| start + offset)
+            .unwrap_or(SCHEMA_SQL.len());
+        &SCHEMA_SQL[start..end]
+    }
+
+    #[test]
+    fn schema_sql_covers_the_product_surface() {
+        let products = table_block("forge_products");
+        for column in ["icon TEXT", "sort INT", "home_path TEXT", "menu_mode TEXT"] {
+            assert!(
+                products.contains(column),
+                "runtime SCHEMA_SQL must declare `forge_products.{column}`"
+            );
+        }
+        assert!(products.contains("forge_products_menu_mode_check"));
+        table_block("forge_product_menu_scope");
+    }
+
+    #[test]
+    fn schema_sql_carries_the_login_log_tenant_columns() {
+        let logs = table_block("forge_login_logs");
+        assert!(logs.contains("tenant_id TEXT"));
+        assert!(logs.contains("attempted_tenant_id TEXT"));
+        assert!(logs.contains("forge_login_logs_tenant_nonempty"));
+        assert!(logs.contains("forge_login_logs_attempted_tenant_nonempty"));
+    }
+}

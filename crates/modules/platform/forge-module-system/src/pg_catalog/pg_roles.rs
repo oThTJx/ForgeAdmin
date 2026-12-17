@@ -60,12 +60,14 @@ impl RoleStore for PgCatalog {
             validate_role_domain(&role)?;
             sqlx::query(
                 "INSERT INTO forge_roles
-                    (id, scope, tenant_id, source_template_id, name, menu_ids, remark, status, sort,
-                     data_scope, dept_ids, builtin, created_at, updated_at)
+                    (id, scope, tenant_id, product_id, system, name, menu_ids,
+                     remark, status, sort, data_scope, dept_ids, created_at, updated_at)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                  ON CONFLICT (id) DO UPDATE SET
                     scope = EXCLUDED.scope,
                     tenant_id = EXCLUDED.tenant_id,
+                    product_id = EXCLUDED.product_id,
+                    system = EXCLUDED.system,
                     name = EXCLUDED.name,
                     menu_ids = EXCLUDED.menu_ids,
                     remark = EXCLUDED.remark,
@@ -73,13 +75,13 @@ impl RoleStore for PgCatalog {
                     sort = EXCLUDED.sort,
                     data_scope = EXCLUDED.data_scope,
                     dept_ids = EXCLUDED.dept_ids,
-                    builtin = EXCLUDED.builtin,
                     updated_at = EXCLUDED.updated_at",
             )
             .bind(&role.id)
             .bind(role.scope.as_str())
             .bind(role.tenant_id.clone())
-            .bind(&role.source_template_id)
+            .bind(&role.product_id)
+            .bind(role.system)
             .bind(&role.name)
             .bind(json!(role.menu_ids))
             .bind(&role.remark)
@@ -87,7 +89,6 @@ impl RoleStore for PgCatalog {
             .bind(role.sort)
             .bind(role.data_scope.as_str())
             .bind(json!(role.dept_ids))
-            .bind(role.builtin)
             .bind(role.created_at as i64)
             .bind(role.updated_at as i64)
             .execute(self.db.pool())
@@ -136,7 +137,7 @@ impl RoleStore for PgCatalog {
             Ok(rows)
         })
     }
-    fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64> {
+    fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
             // Maintenance write: grants only, not an operator edit, so timestamps
             // stay untouched.
@@ -149,8 +150,8 @@ impl RoleStore for PgCatalog {
                 UPDATE forge_roles r
                 SET menu_ids = enabled.ids
                 FROM enabled
-                WHERE jsonb_array_length(r.menu_ids) = 0
-                  AND r.builtin = FALSE
+                WHERE r.scope = 'deployment'
+                  AND jsonb_array_length(r.menu_ids) = 0
                 "#,
             )
             .execute(self.db.pool())

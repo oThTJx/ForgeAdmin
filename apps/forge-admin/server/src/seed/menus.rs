@@ -40,7 +40,7 @@ impl Seeder for MenusSeeder {
                 })?;
             let granted = self
                 .catalog
-                .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+                .grant_all_enabled_menus_to_empty_roles()
                 .await
                 .map_err(|e| forge_seed::SeedError::RunFailed {
                     id: self.id().into(),

@@ -1,20 +1,5 @@
 use super::*;
 
-pub(crate) async fn retains_super_admin(
-    catalog: &dyn crate::catalog::CatalogStore,
-    role_ids: &[String],
-    permissions: &[String],
-) -> Result<bool, WebError> {
-    if role_ids.is_empty() {
-        return Ok(false);
-    }
-    let builtin = crate::authz_sync::builtin_role_ids(catalog)
-        .await
-        .map_err(WebError::Internal)?;
-    Ok(role_ids.iter().any(|id| builtin.contains(id))
-        && forge_kernel::core::permissions_grant(permissions.iter().map(String::as_str), "*"))
-}
-
 pub(crate) async fn sync_dept_scope(
     attrs: &mut forge_kernel::core::AttrMap,
     catalog: &dyn crate::catalog::CatalogStore,

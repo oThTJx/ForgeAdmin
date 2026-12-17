@@ -43,29 +43,6 @@ CREATE TABLE public.forge_webauthn_credentials (
     created_at_unix bigint NOT NULL
 );
 
--- ADR-030 §4.2: application grants. `deployment` rows carry no tenant
--- (NULL), `tenant` rows always name a real id (never an empty-string sentinel).
-CREATE TABLE public.forge_user_apps (
-    user_id text NOT NULL,
-    app_key text NOT NULL,
-    scope text NOT NULL,
-    tenant_id text,
-    created_at_unix_ms bigint NOT NULL,
-    CONSTRAINT forge_user_apps_scope_check CHECK ((scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
-    CONSTRAINT forge_user_apps_scope_tenant_check CHECK (
-        ((scope = 'deployment'::text) AND (tenant_id IS NULL))
-        OR ((scope = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text))
-    )
-);
-
-ALTER TABLE ONLY public.forge_user_apps
-    ADD CONSTRAINT forge_user_apps_grant_uniq
-    UNIQUE NULLS NOT DISTINCT (scope, tenant_id, user_id, app_key);
-
-CREATE INDEX forge_user_apps_user_idx ON public.forge_user_apps USING btree (user_id);
-
-CREATE INDEX forge_user_apps_tenant_idx ON public.forge_user_apps USING btree (tenant_id);
-
 ALTER TABLE ONLY public.forge_api_keys
     ADD CONSTRAINT forge_api_keys_pkey PRIMARY KEY (id);
 
@@ -87,3 +64,73 @@ CREATE INDEX forge_api_keys_tenant_idx ON public.forge_api_keys USING btree (ten
     WHERE tenant_id IS NOT NULL;
 
 CREATE INDEX forge_webauthn_user_idx ON public.forge_webauthn_credentials USING btree (user_id);
+
+CREATE TABLE public.forge_tenant_products (
+    tenant_id text NOT NULL,
+    product_id text NOT NULL,
+    assigned_at bigint NOT NULL DEFAULT 0,
+    CONSTRAINT forge_tenant_products_pkey PRIMARY KEY (tenant_id, product_id),
+    CONSTRAINT forge_tenant_products_tenant_nonempty CHECK (tenant_id <> ''),
+    CONSTRAINT forge_tenant_products_product_nonempty CHECK (product_id <> '')
+);
+
+CREATE INDEX forge_tenant_products_tenant_idx ON public.forge_tenant_products USING btree (tenant_id);
+
+CREATE TABLE public.forge_products (
+    id text NOT NULL,
+    title text NOT NULL,
+    title_i18n jsonb NOT NULL DEFAULT '{}'::jsonb,
+    icon text,
+    sort integer NOT NULL DEFAULT 0,
+    home_path text NOT NULL DEFAULT '',
+    menu_mode text NOT NULL DEFAULT 'all',
+    created_at bigint NOT NULL DEFAULT 0,
+    updated_at bigint NOT NULL DEFAULT 0,
+    CONSTRAINT forge_products_pkey PRIMARY KEY (id),
+    CONSTRAINT forge_products_menu_mode_check CHECK (menu_mode = ANY (ARRAY['all'::text, 'explicit'::text]))
+);
+
+CREATE TABLE public.forge_product_apps (
+    product_id text NOT NULL,
+    app_key text NOT NULL,
+    CONSTRAINT forge_product_apps_pkey PRIMARY KEY (product_id, app_key),
+    CONSTRAINT forge_product_apps_fk FOREIGN KEY (product_id)
+        REFERENCES public.forge_products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.forge_product_includes (
+    product_id text NOT NULL,
+    app_key text NOT NULL,
+    disabled jsonb NOT NULL DEFAULT '[]'::jsonb,
+    CONSTRAINT forge_product_includes_pkey PRIMARY KEY (product_id, app_key),
+    CONSTRAINT forge_product_includes_fk FOREIGN KEY (product_id)
+        REFERENCES public.forge_products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.forge_product_features (
+    product_id text NOT NULL,
+    feature_id text NOT NULL,
+    CONSTRAINT forge_product_features_pkey PRIMARY KEY (product_id, feature_id),
+    CONSTRAINT forge_product_features_fk FOREIGN KEY (product_id)
+        REFERENCES public.forge_products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.forge_product_catalog_version (
+    id integer NOT NULL,
+    version bigint NOT NULL DEFAULT 1,
+    CONSTRAINT forge_product_catalog_version_pkey PRIMARY KEY (id),
+    CONSTRAINT forge_product_catalog_version_singleton CHECK (id = 1)
+);
+
+INSERT INTO public.forge_product_catalog_version (id, version)
+VALUES (1, 1)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE public.forge_product_menu_scope (
+    product_id text NOT NULL,
+    app_key text NOT NULL,
+    menu_id text NOT NULL,
+    CONSTRAINT forge_product_menu_scope_pkey PRIMARY KEY (product_id, app_key, menu_id),
+    CONSTRAINT forge_product_menu_scope_product_id_fkey FOREIGN KEY (product_id)
+        REFERENCES public.forge_products(id) ON DELETE CASCADE
+);

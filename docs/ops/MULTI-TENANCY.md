@@ -20,11 +20,13 @@ and fail closed when it is missing. Decisions live in
 | Mode | `FORGE_TENANT_MODE=single` (default) or `multi`. Legacy `off\|required` is rejected at boot. |
 | Tenant id | 1–64 lowercase ASCII letters/digits/`-`/`_` (`validate_tenant_id`). Never an empty-string sentinel for “global”. |
 | Membership | `forge_user_tenants` maps user → tenant with `role_ids`, `dept_id`, status. It is the authority; `forge_users.attrs.tenant` is not. |
-| Platform admin | `forge_users.is_platform_admin`; holds no membership in `multi` and may select a tenant context. |
-| Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) and optional `app_key`. Login in `single` binds `default`. |
-| Application scope | Grants live in `forge_user_apps` with the same `scope` + nullable `tenant_id` model. Login binds an app (single grant) or asks the picker. |
-| Product entitlement | In `multi`, each tenant must carry a `product_id` from `apps/forge-admin/products.toml`. Effective apps are `user grants ∩ product apps`. Missing/unknown product → empty entitlement (`no_app_granted`). After migrate v2, backfill `forge_tenants.product_id` (see [UPGRADING](../UPGRADING.md)). |
-| RBAC | Platform blueprints in `forge_role_templates`; every live role is a tenant-owned clone in `forge_roles` (`source_template_id` for provenance). |
+| Super administrator | `forge_users.is_super_admin` (the only wildcard source); holds no membership in `multi` and may select a tenant context (`Global`). |
+| Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) plus the bound `product_id`. Login in `single` binds `default`. There is no application binding. |
+| Product entry | Candidates are the `product_id` of the active roles the bound membership lists, intersected with the catalog (tenant domain: ∩ the tenant's assigned products). Super administrator: whole catalog. None → `no_product_granted`; several → `product_selection_required` until `POST /admin/session/product` binds one. |
+| Menu / route scope | The bound product's applications (explicit product menu ceiling + Hosted features). Role `menu_ids` / permission codes narrow it inside the product; route scope is the same application union (`product_scope_denied` outside it). |
+| Product entitlement | In `multi`, each tenant must carry at least one product from the DB catalog (`product_required`); `apps/forge-admin/products.toml` seeds it and the database is the runtime authority. Entitled apps are the product's application set. |
+| RBAC | Every role belongs to one product: a **system** role (`sys:{product}` / `{tenant}:sys:{product}`) is derived from the product and read-only; a **business** role is operator-authored inside a product with menus ⊆ its ceiling. There is no platform blueprint shelf: nothing is cloned into a tenant. |
+| Tenant administrator | An ordinary tenant member holding the tenant system role of every assigned product. Chosen with `admin_user_ids` (multi-select); a tenant is created with at least one, and a create or edit naming none is refused (`tenant_admin_required`). |
 | Settings | One `forge-settings` surface. `scope=deployment` rows carry no tenant; `scope=tenant` rows always name a real tenant. |
 
 The **effective tenant** flows through a trusted task-local `TenantContext`
@@ -71,7 +73,7 @@ SECURITY` and four policies:
 | DELETE | platform or own tenant only |
 
 Shared tables (`tenant_id IS NULL` means “deployment-wide read”):
-`forge_settings`, `forge_user_apps`, `cms_content`, `forge_ai_route`,
+`forge_settings`, `cms_content`, `forge_ai_route`,
 `forge_ai_route_target`, `forge_kb_docs`. All other nullable rows
 (platform audit entries, sessions, login logs) stay platform-only. Public
 login/registration may **insert** a NULL-tenant audit row from the no-tenant
@@ -132,8 +134,8 @@ Existing databases from the pre-baseline schema must be recreated; there is no
 | Mode / actor | Shell |
 |--------------|-------|
 | `single` | no tenant column, form, or switcher; new rows are stamped `default` |
-| `multi`, tenant admin | own tenant only; tenant controls hidden |
-| `multi`, platform admin | tenant switcher; picker after login when memberships/apps are multiple |
+| `multi`, tenant member | own tenant only; tenant controls hidden |
+| `multi`, super administrator | tenant switcher; tenant picker after login when memberships are multiple, product picker when products are multiple |
 
 The underlying schema and enforcement never change with the UI. Hiding a control
 is presentation; the API still enforces scope.
@@ -142,10 +144,13 @@ is presentation; the API still enforces scope.
 
 1. Choose mode. `single` is safe for existing single-org installs; `multi`
    requires memberships for every non-platform user.
-2. Provision tenants through **System → Tenants**. Creation clones platform role
-   templates into tenant roles and seeds the tenant root department.
-3. Assign memberships (tenant role ids only) and, when multi-app is enabled,
-   application grants.
+2. Provision tenants through **System → Tenants**. In `multi`, creating a tenant
+   requires at least one product; it derives the tenant system role of every
+   assigned product, seeds the tenant root department and issues no other role
+   row. Name the administrators (`admin_user_ids`, multi-select): each becomes
+   an ordinary member holding the tenant system roles.
+3. Assign memberships (tenant role ids only). Members inside a product get that
+   product's business roles; there is no application grant to assign.
 4. Run the host as a non-superuser, non-`BYPASSRLS` role; boot applies
    migrations and then the RLS installer.
 5. Verify:
@@ -163,9 +168,11 @@ is presentation; the API still enforces scope.
 
 ## Samples and evidence
 
-Two-tenant sample (`FORGE_SEED_SAMPLES=1`): `admin` → `default`,
-`tenant_b_admin` → `tenant-b`, each with its own cloned roles, root department,
-and business rows. Integration evidence (soft-skips without Postgres):
+Two-tenant sample (`FORGE_SEED_SAMPLES=1`): `admin` → `default` (super
+administrator), `tenant_b_admin` → `tenant-b`, each with its own root
+department and tenant membership (roles come from product assignment, and the
+sample tenant carries none; `tenant_b_admin` holds no wildcard — `*` is the
+`is_super_admin` flag only). Integration evidence (soft-skips without Postgres):
 
 ```powershell
 $env:FORGE_DATABASE_URL = "postgres://…"

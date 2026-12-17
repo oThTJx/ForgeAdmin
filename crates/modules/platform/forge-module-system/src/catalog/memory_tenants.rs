@@ -47,50 +47,15 @@ impl TenantStore for MemoryCatalog {
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
+    ) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut removed = Vec::new();
             let mut g = self.inner.lock().expect("poison");
             g.tenants.insert(tenant.id.clone(), tenant.clone());
             g.tenant_products.retain(|(tid, _)| tid != &tenant.id);
             for product in &product_ids {
                 g.tenant_products.push((tenant.id.clone(), product.clone()));
             }
-            g.app_grants.retain(|row| {
-                let drop = row.scope == AppGrantScope::Tenant
-                    && row.tenant_id.as_deref() == Some(tenant.id.as_str())
-                    && !entitled.contains(&row.app_key);
-                if drop {
-                    removed.push(row.clone());
-                }
-                !drop
-            });
-            Ok(removed)
-        })
-    }
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
-        Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut removed = Vec::new();
-            let mut g = self.inner.lock().expect("poison");
-            g.app_grants.retain(|row| {
-                let drop = row.scope == AppGrantScope::Tenant
-                    && row.tenant_id.as_deref() == Some(tenant_id.as_str())
-                    && !entitled.contains(&row.app_key);
-                if drop {
-                    removed.push(row.clone());
-                }
-                !drop
-            });
-            Ok(removed)
+            Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
@@ -106,8 +71,10 @@ impl TenantStore for MemoryCatalog {
         bootstrap_user: Option<String>,
     ) -> CatalogFuture<'_, ProvisionedTenant> {
         Box::pin(async move {
-            // One lock: the tenant row, its products, its cloned roles, the root
-            // department and the bootstrap membership land together or not at all.
+            // One lock: the tenant row, its products, the root department and
+            // the bootstrap membership land together or not at all. No role row
+            // is issued: a tenant's roles come from the product system-role sync
+            // and from in-product business roles.
             let mut g = self.inner.lock().expect("poison");
             let tenant_id = tenant.id.clone();
             let now = now_unix_secs();
@@ -115,16 +82,6 @@ impl TenantStore for MemoryCatalog {
             g.tenant_products.retain(|(tid, _)| tid != &tenant_id);
             for product in &product_ids {
                 g.tenant_products.push((tenant_id.clone(), product.clone()));
-            }
-
-            let mut templates: Vec<RoleTemplateRecord> =
-                g.role_templates.values().cloned().collect();
-            templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
-            let mut roles = Vec::new();
-            for template in &templates {
-                let role = template.clone_into_role(&tenant_id, now);
-                g.roles.insert(role.id.clone(), role.clone());
-                roles.push(role);
             }
 
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
@@ -141,28 +98,18 @@ impl TenantStore for MemoryCatalog {
                 tenant_id: Some(tenant_id.clone()),
             });
 
+            // The bootstrap administrator starts with no role and no grant and
+            // stays role-less here: its authority is the product-derived tenant
+            // system role, which the tenant role sync derives but never attaches
+            // — binding it to a membership is tenant-access wiring.
             let bootstrap_membership = bootstrap_user.map(|user_id| {
-                let role_ids: Vec<String> = roles
-                    .iter()
-                    .filter(|role| role.builtin)
-                    .map(|role| role.id.clone())
-                    .collect();
-                let role_ids = if role_ids.is_empty() {
-                    roles.iter().map(|role| role.id.clone()).collect()
-                } else {
-                    role_ids
-                };
-                let permissions = crate::role_model::permissions_from_roles(
-                    &roles,
-                    &g.menus.values().cloned().collect::<Vec<_>>(),
-                );
                 let row = UserTenantMembership {
                     user_id,
                     scope: RoleScope::Tenant,
                     tenant_id: Some(tenant_id.clone()),
-                    role_ids,
+                    role_ids: Vec::new(),
                     dept_id: Some(root_dept_id.clone()),
-                    permissions,
+                    permissions: Vec::new(),
                     status: MembershipStatus::Active,
                     created_at_unix_ms: (now as i64).saturating_mul(1000),
                 };
@@ -179,7 +126,6 @@ impl TenantStore for MemoryCatalog {
 
             Ok(ProvisionedTenant {
                 tenant,
-                roles,
                 root_dept_id,
                 bootstrap_membership,
             })

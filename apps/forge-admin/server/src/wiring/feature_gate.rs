@@ -139,7 +139,6 @@ mod tests {
                     updated_at: 0,
                 },
                 vec!["commerce".into()],
-                Vec::new(),
             )
             .await
             .expect("tenant");
@@ -196,7 +195,6 @@ mod tests {
                     updated_at: 0,
                 },
                 vec!["content".into()],
-                Vec::new(),
             )
             .await
             .expect("switch product");

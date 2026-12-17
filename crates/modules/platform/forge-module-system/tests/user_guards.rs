@@ -1,4 +1,4 @@
-//! Builtin user / last-super-admin protection + scope escalation guards (Task 9).
+//! Bootstrap-account / last-super-admin protection + scope escalation guards.
 
 use forge_kernel::core::AttrMap;
 use forge_module_system::{
@@ -6,8 +6,10 @@ use forge_module_system::{
     would_remove_last_super_admin, DataScope, PROTECTED_ATTR_KEYS, SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
 
+/// `builtin_user_protected` is an account-level rule for the seeded bootstrap
+/// account — it is unrelated to the removed `builtin` role column.
 #[test]
-fn admin_user_is_builtin() {
+fn admin_user_is_the_bootstrap_account() {
     assert!(is_builtin_user("admin"));
     assert!(!is_builtin_user("alice"));
 }

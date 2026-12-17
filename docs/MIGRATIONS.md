@@ -6,7 +6,13 @@ title: Migrations
 
 # Migrations
 
-Production model: **forward-only, versioned, expand-contract** (ADR-033).
+Two phases. **During development (before the first production release) the
+schema and every database are disposable**: baselines may be rewritten or
+folded, version files may be deleted, the lock is refreshed, and a database is
+simply rebuilt — there is no upgrade path or data retention to preserve.
+**From the first production release onward** the model is forward-only,
+versioned, expand-contract (ADR-033): baselines are immutable and every change
+ships as a new version.
 
 ## Layout
 
@@ -14,14 +20,13 @@ Production model: **forward-only, versioned, expand-contract** (ADR-033).
   next to it in `apps/forge-admin/server/src/database/{schema,runner}.rs`
   (`database::apply / verify / status`).
 - v1 baseline: `<owner>/src/migrations/0001_baseline.sql` (host:
-  `apps/forge-admin/server/src/database/migrations/0001_baseline.sql`). It is
-  frozen by `scripts/migrations.lock.json`: once the lock exists,
-  `node scripts/check-migrations.mjs` fails on any edited baseline.
-  Refresh intentionally with `node scripts/check-migrations.mjs --update-lock`
-  only before the first production release.
-  Pure path moves of a baseline file (no SQL content change) may refresh lock
-  **keys** the same way; hashes must stay identical. SQL content edits still
-  require a new versioned migration (ADR-033).
+  `apps/forge-admin/server/src/database/migrations/0001_baseline.sql`).
+  During development, edit it directly and refresh the lock with
+  `node scripts/check-migrations.mjs --update-lock`; the lock exists so a
+  reproducible schema is pinned between refreshes, not to freeze the schema.
+  After the first production release the baseline is immutable: edits require a
+  new versioned migration (ADR-033), and the lock moves only for a pure path
+  move (keys refreshed, hashes identical).
 - Later changes: additional `<owner>/src/migrations/NNNN_snake_name.sql` files,
   registered in
   that owner's `migration_fragments()` as
@@ -31,6 +36,23 @@ Production model: **forward-only, versioned, expand-contract** (ADR-033).
 - Statements that cannot run in a transaction (for example
   `CREATE INDEX CONCURRENTLY`) use `MigrationFragment::non_transactional(...)`
   and must not be combined with other DDL in the same fragment.
+
+## Development phase: rebuildable baselines
+
+While the product is pre-release, any development database may be dropped and
+recreated at any time, and an owner's v1 baseline may be rewritten by folding
+the `NNNN_*` versions it already carries, deleting the folded files and
+refreshing the lock (`node scripts/check-migrations.mjs --update-lock`). No
+backup, data migration or N-1 compatibility work is required. The
+baseline-shortcut parity gate (`cargo test -p forge-admin-server --test
+migrations_gate`) requires a folded baseline to be a complete snapshot of the
+chain it replaces: a fresh chain, the v1-only shortcut and the N-1 fixture must
+produce identical schema facts, ledger and RLS policies.
+
+This repository folded host versions `0002`–`0003` and module-system versions
+`0002`–`0008` into their v1 baselines on 2026-12-17. From the first production
+release onward baselines are immutable (ADR-033); the fold above is a
+development action, not a frozen production contract.
 
 ## Authoring rules
 

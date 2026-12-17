@@ -20,7 +20,9 @@ impl Seeder for TenantHostSampleSeeder {
 
     fn version(&self) -> u64 {
         // v2: the sample lives in its own tenant root (`root-tenant-b`).
-        2
+        // v3: the legacy `*` on the sample account is repaired away once (the
+        // wildcard is the `is_super_admin` flag only).
+        3
     }
 
     fn order(&self) -> i32 {
@@ -28,7 +30,7 @@ impl Seeder for TenantHostSampleSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v2-tenant-b-root-dept"
+        "v3-single-admin-no-wildcard"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

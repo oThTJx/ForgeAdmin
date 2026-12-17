@@ -20,6 +20,7 @@ pub mod menu_validate;
 mod notifications;
 mod paging;
 pub mod role_model;
+pub mod role_product;
 mod routes;
 mod saved_views;
 mod sys_monitor;
@@ -65,9 +66,8 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use app_catalog::{
-    app_key_for_module, app_key_for_owner, filter_menus_by_app, resolve_menu_app_key,
-    AppAccessPolicy, AppCatalog, AppEntry, MemoryAppAccessPolicy, SharedAppAccessPolicy,
-    SharedAppCatalog, SingleAppPolicy, APP_KEY_PREFIX, PLATFORM_APP_KEY,
+    app_key_for_module, app_key_for_owner, resolve_menu_app_key, AppCatalog, AppEntry,
+    SharedAppCatalog, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
 pub use entitlement_sync::EntitlementSync;
@@ -81,13 +81,14 @@ pub use product_catalog::{
 };
 pub use catalog::ProductStore;
 pub use catalog::{
-    active_membership, cloned_role_id, effective_app_keys, ensure_platform_assignment_allowed,
-    now_unix_ms, validate_membership_domain, validate_role_domain, AppGrantRecord, AppGrantScope,
-    AppGrantStore, CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
+    active_membership, active_membership_at,
+    ensure_platform_assignment_allowed,
+    validate_membership_domain, validate_role_domain,
+    CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
     DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
     LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
     MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
-    RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus, TenantStore,
+    RoleStore, TenantRecord, TenantStatus, TenantStore,
     UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
@@ -115,6 +116,7 @@ pub use routes::{
     protected_route_catalog, protected_routes, public_routes, PeerAddr, SharedAdminRuntime,
     SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedPermissionCodes,
     SharedPublisher, SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
+    PRODUCT_SCOPE_DENIED, PRODUCT_SELECTION_REQUIRED,
 };
 
 use forge_admin_runtime::{
@@ -781,7 +783,8 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("data_scope"))
     .field(AdminFieldSpec::json("dept_ids"))
-    .field(AdminFieldSpec::bool("builtin").read_only());
+    .field(AdminFieldSpec::text("product_id").read_only())
+    .field(AdminFieldSpec::bool("system").read_only());
     let mut roles = roles;
     roles.views = system_views(
         &["id", "name", "status", "data_scope", "sort", "remark"],
@@ -1077,7 +1080,6 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/login-logs",
     "/admin/permission-codes",
     "/admin/permission-tree",
-    "/admin/role-templates",
     "/admin/roles",
     "/admin/security",
     "/admin/sessions",
@@ -1205,41 +1207,7 @@ mod navigation_tests {
 
 /// Module-level migration fragments (uniform registry entry point).
 pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
-    let mut fragments = enterprise_auth::migration_fragments();
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        2,
-        "tenant_product",
-        include_str!("migrations/0002_tenant_product.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        3,
-        "tenant_products",
-        include_str!("migrations/0003_tenant_products.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        4,
-        "product_catalog",
-        include_str!("migrations/0004_product_catalog.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        5,
-        "product_features",
-        include_str!("migrations/0005_product_features.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        6,
-        "product_catalog_version",
-        include_str!("migrations/0006_product_catalog_version.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        7,
-        "rbac_domains",
-        include_str!("migrations/0007_rbac_domains.sql"),
-    ));
-    fragments.push(forge_admin_runtime::MigrationFragment::new(
-        8,
-        "product_surface",
-        include_str!("migrations/0008_product_surface.sql"),
-    ));
-    fragments
+    // Frozen at the 2026-12-17 pre-release baseline reset: 0002–0008 were
+    // folded into `0001_baseline.sql`, so the owner ships one baseline.
+    enterprise_auth::migration_fragments()
 }

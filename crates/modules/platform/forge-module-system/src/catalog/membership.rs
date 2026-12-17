@@ -46,6 +46,21 @@ pub fn active_membership(
     role_ids: Vec<String>,
     dept_id: Option<String>,
 ) -> UserTenantMembership {
+    active_membership_at(user_id, tenant_id, role_ids, dept_id, 0)
+}
+
+/// [`active_membership`] stamped with the instant the row is minted.
+///
+/// Production write paths pass the current time instead of patching
+/// `created_at_unix_ms` onto the constructor result; fixtures keep the
+/// deterministic `0` of [`active_membership`].
+pub fn active_membership_at(
+    user_id: &str,
+    tenant_id: &str,
+    role_ids: Vec<String>,
+    dept_id: Option<String>,
+    created_at_unix_ms: i64,
+) -> UserTenantMembership {
     UserTenantMembership {
         user_id: user_id.to_string(),
         scope: RoleScope::Tenant,
@@ -54,7 +69,7 @@ pub fn active_membership(
         dept_id,
         permissions: Vec::new(),
         status: MembershipStatus::Active,
-        created_at_unix_ms: 0,
+        created_at_unix_ms,
     }
 }
 

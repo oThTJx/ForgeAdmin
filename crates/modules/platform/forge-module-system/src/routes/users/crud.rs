@@ -252,8 +252,8 @@ pub(crate) async fn update_user(
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
     // Tenant isolation runs first: a cross-tenant target is reported as missing
-    // (404), so probing cannot even confirm the account exists — and the builtin
-    // guard below never hints at it either.
+    // (404), so probing cannot even confirm the account exists — and the
+    // bootstrap-account guard below never hints at it either.
     let access = actor_access(&user, &scope)?;
     if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
         return Err(WebError::NotFound);
@@ -408,28 +408,17 @@ pub(crate) async fn update_user(
     })
     .map_err(WebError::Forbidden)?;
 
-    // Guard the deployment's last super administrator: disabling the account or
-    // leaving it without an active builtin role would lock everyone out. The
-    // guard is deployment-wide (R12), and it is skipped outright for a target
-    // that is not currently a super administrator — the common case, and one that
+    // Guard the deployment's last super administrator: disabling the account
+    // would lock everyone out. The `is_super_admin` flag is the only source of
+    // platform authority, the guard is deployment-wide (R12), and it is skipped
+    // outright for a target without the flag — the common case, and one that
     // must not pay for a full super-admin scan.
-    let drops_super = if input.status.as_deref() == Some("disabled") {
-        true
-    } else if let Some(roles) = &input.role_ids {
-        !retains_super_admin(&*catalog, roles, &pending_permissions).await?
-    } else {
-        false
-    };
-    if drops_super {
-        let target_is_super =
-            retains_super_admin(&*catalog, &before_role_ids, &account.permissions).await?;
-        if target_is_super {
-            let supers = crate::authz_sync::super_admin_ids(&*catalog, &*users)
-                .await
-                .map_err(WebError::Internal)?;
-            if crate::would_remove_last_super_admin(&supers, &id, false) {
-                return Err(WebError::Forbidden("last_super_admin".into()));
-            }
+    if input.status.as_deref() == Some("disabled") && account.is_super_admin {
+        let supers = crate::authz_sync::super_admin_ids(&*users)
+            .await
+            .map_err(WebError::Internal)?;
+        if crate::would_remove_last_super_admin(&supers, &id, false) {
+            return Err(WebError::Forbidden("last_super_admin".into()));
         }
     }
 
@@ -589,8 +578,9 @@ pub(crate) async fn delete_user(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
-    // Tenant isolation before the self/builtin guards: a cross-tenant target is
-    // simply missing (404) and must not be distinguishable from an unknown id.
+    // Tenant isolation before the self/bootstrap-account guards: a cross-tenant
+    // target is simply missing (404) and must not be distinguishable from an
+    // unknown id.
     let access = actor_access(&user, &scope)?;
     if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
         return Err(WebError::NotFound);
@@ -601,16 +591,9 @@ pub(crate) async fn delete_user(
     if crate::is_builtin_user(&id) {
         return Err(WebError::Forbidden("builtin_user_protected".into()));
     }
-    // Deployment-wide (R12), and only scanned when the target is a super admin.
-    let role_ids: Vec<String> = catalog
-        .list_memberships_for_user(id.clone())
-        .await
-        .map_err(WebError::Internal)?
-        .into_iter()
-        .flat_map(|m| m.role_ids)
-        .collect();
-    if retains_super_admin(&*catalog, &role_ids, &account.permissions).await? {
-        let supers = crate::authz_sync::super_admin_ids(&*catalog, &*users)
+    // Deployment-wide (R12), and only scanned when the target holds the flag.
+    if account.is_super_admin {
+        let supers = crate::authz_sync::super_admin_ids(&*users)
             .await
             .map_err(WebError::Internal)?;
         if crate::would_remove_last_super_admin(&supers, &id, false) {

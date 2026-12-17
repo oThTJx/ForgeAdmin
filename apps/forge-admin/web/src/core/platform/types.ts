@@ -44,8 +44,12 @@ export type Identity = {
   product_selection_required?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
+  /**
+   * Legacy flat tenant id projection. `/admin/session` does not emit it, so it
+   * is never a scope authority: use `tenant_binding` (see `session-scope.ts`).
+   */
+  tenant_id?: string | null;
   tenant_name?: string | null;
-  app_key?: string | null;
   memberships?: Array<{
     tenant_id: string;
     name?: string | null;
@@ -81,13 +85,6 @@ export type LoginTenantOption = {
   name: string;
 };
 
-export type LoginAppOption = {
-  app_key: string;
-  title: string;
-  icon?: string | null;
-  home_path: string;
-};
-
 export type ProductOption = {
   id: string;
   title: string;
@@ -107,9 +104,6 @@ export type LoginResponse = {
   tenant_selection_required?: boolean;
   tenants?: LoginTenantOption[];
   tenant_binding?: { kind: string; tenant_id?: string | null };
-  app_key?: string | null;
-  applications?: LoginAppOption[];
-  app_selection_required?: boolean;
   product_id?: string | null;
   products?: ProductOption[];
   product_selection_required?: boolean;

@@ -6,7 +6,6 @@ import type { AdminApiClient } from "@/core/http/client";
 import type {
   CaptchaChallenge,
   Identity,
-  LoginAppOption,
   LoginResponse,
   LoginVars,
   MfaChallengeVars,
@@ -45,17 +44,6 @@ export function createAuthApi(client: AuthHttpClient) {
   }
 
   return {
-    apps: () =>
-      client.get<{
-        data: LoginAppOption[];
-        app_key?: string | null;
-        app_selection_required?: boolean;
-      }>("/admin/apps"),
-    bindApp: (app_key: string) =>
-      client.post<{ ok: boolean; app_key: string; home_path?: string | null }>(
-        "/admin/session/app",
-        { app_key },
-      ),
     products: () =>
       client.get<{
         data: import("@/core/platform/types").ProductOption[];

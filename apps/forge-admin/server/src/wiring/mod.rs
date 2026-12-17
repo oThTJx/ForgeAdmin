@@ -5,7 +5,6 @@ pub mod admin;
 pub mod ai_runs;
 #[cfg(feature = "module-ai")]
 pub mod ai_runtime;
-pub mod app_policy;
 #[cfg(feature = "module-assistant")]
 pub mod assistant_telemetry;
 pub mod audience;
@@ -37,6 +36,7 @@ pub mod payment_config;
 pub mod payment_support;
 #[cfg(feature = "payment-wechat")]
 pub mod payment_wechat;
+pub mod product_bootstrap;
 pub mod providers;
 pub mod route_mount;
 #[cfg(feature = "agent-run")]

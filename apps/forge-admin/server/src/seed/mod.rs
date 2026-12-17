@@ -1,11 +1,10 @@
-//! Idempotent product seed: role blueprints, tenant role clones, root dept and
-//! the platform administrator.
+//! Idempotent product seed: root dept, tenant and the platform administrator.
 //!
 //! Every row is created only when missing, and an existing row is merely
-//! **repaired**: the RBAC v2 marks the runtime depends on (`builtin`,
-//! `data_scope`, tenant / department attrs) are filled in when absent, never
-//! overwritten. An operator edit therefore survives every restart, and a second
-//! run writes nothing.
+//! **repaired**: the RBAC v2 marks the runtime depends on (`data_scope`, tenant
+//! / department attrs) are filled in when absent, never overwritten. An
+//! operator edit therefore survives every restart, and a second run writes
+//! nothing.
 mod admin;
 mod menus;
 mod products;
@@ -23,7 +22,7 @@ use forge_kernel::core::AttrMap;
 use forge_module_messaging::{InboxFilter, InboxRecord, InboxStore};
 use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
-use forge_module_system::tenant_provision::{ensure_tenant_role_clones, provision_new_tenant};
+use forge_module_system::tenant_provision::provision_new_tenant;
 use forge_module_system::{
     CatalogStore, DataScope, DeptRecord, MembershipStatus, RoleScope, TenantRecord, TenantStatus,
     UserTenantMembership, SCOPE_ATTR,
@@ -31,10 +30,9 @@ use forge_module_system::{
 
 /// Seeded ids: the runtime, host tests and the docs reference these literally.
 ///
-/// `ADMIN_ROLE_ID` is the **default tenant's clone** of the `tpl-admin`
-/// blueprint (`{tenant}-{template}`), not a deployment-global role row: ADR-031
-/// makes every role tenant-owned.
-const ADMIN_ROLE_ID: &str = "default-tpl-admin";
+/// No seeded role row exists: ADR-031 makes every role tenant-owned, and a
+/// tenant administrator is a product-derived system role. Platform authority is
+/// the `is_super_admin` flag of the seeded account.
 const ROOT_DEPT_ID: &str = "root";
 const DEFAULT_TENANT: &str = "default";
 const ADMIN_USER_ID: &str = "admin";
@@ -90,47 +88,11 @@ pub async fn seed_admin(
     inbox: Option<&dyn InboxStore>,
 ) -> Result<(), String> {
     catalog.ensure_tenant(DEFAULT_TENANT.into()).await?;
-    // Platform blueprints + the default tenant's role clones: no tenant exists
-    // without its cloned defaults (ADR-031 §3.3).
-    ensure_tenant_role_clones(catalog, DEFAULT_TENANT).await?;
-    ensure_admin_role(catalog).await?;
+    // A tenant create issues no role rows (roles come from the product
+    // system-role sync and from in-product business roles).
     ensure_root_dept(catalog).await?;
     ensure_admin_user(users, catalog, hasher, seed_password).await?;
     ensure_welcome_message(inbox).await?;
-    Ok(())
-}
-
-/// The default tenant's clone of the `tpl-admin` blueprint is that tenant's
-/// super administrator: `builtin` (a builtin role materializes `*` **inside its
-/// tenant**), scope `all`, seeded once with timestamps.
-///
-/// The row itself is created by [`ensure_tenant_role_clones`]; this repair only
-/// restores the structural marks of an existing clone.
-async fn ensure_admin_role(catalog: &dyn CatalogStore) -> Result<(), String> {
-    let now = now_unix();
-    let existing = catalog
-        .get_role(DEFAULT_TENANT.to_string(), ADMIN_ROLE_ID.to_string())
-        .await?;
-    if let Some(mut role) = existing {
-        // Repairs only: name / menu grants / remark stay the operator's.
-        let mut changed = false;
-        if !role.builtin {
-            role.builtin = true;
-            changed = true;
-        }
-        if role.data_scope != DataScope::All {
-            role.data_scope = DataScope::All;
-            changed = true;
-        }
-        if role.created_at == 0 {
-            role.created_at = now;
-            changed = true;
-        }
-        if changed {
-            role.updated_at = now;
-            catalog.save_role(role).await?;
-        }
-    }
     Ok(())
 }
 
@@ -285,9 +247,9 @@ pub async fn seed_tenant_sample_user(
     hasher: &dyn PasswordHasher,
     seed_password: &str,
 ) -> Result<(), String> {
-    // Provisioning clones the platform blueprints into the tenant and seeds the
-    // first tenant-administrator membership on the cloned role ids (one
-    // transaction in the database backend).
+    // Provisioning writes the tenant row, its products, the root department and
+    // the first tenant-administrator membership in one transaction, and issues
+    // no role row.
     let tenant_row = catalog
         .get_tenant(TENANT_B.into())
         .await?
@@ -299,19 +261,16 @@ pub async fn seed_tenant_sample_user(
             created_at: now_unix(),
             updated_at: now_unix(),
         });
-    let provisioned = provision_new_tenant(
+    // The tenant create transaction also seeds the first tenant-administrator
+    // membership. That membership carries no role id: the administrator identity
+    // is a product-derived tenant system role.
+    provision_new_tenant(
         catalog,
         tenant_row,
         Vec::new(),
         Some(TENANT_B_USER_ID.to_string()),
     )
     .await?;
-    let tenant_admin_roles: Vec<String> = provisioned
-        .roles
-        .iter()
-        .filter(|role| role.tenant_id.as_deref() == Some(TENANT_B) && role.builtin)
-        .map(|role| role.id.clone())
-        .collect();
     match users
         .find_by_id(TENANT_B_USER_ID)
         .await
@@ -330,7 +289,10 @@ pub async fn seed_tenant_sample_user(
                     username: TENANT_B_USER_ID.into(),
                     password,
                     status: UserStatus::Active,
-                    permissions: vec!["*".into()],
+                    // The wildcard belongs to the `is_super_admin` flag only. The
+                    // membership is role-less until a product system role is
+                    // granted, and a role-less membership grants no permission.
+                    permissions: Vec::new(),
                     perm_version: 1,
                     deleted: false,
                     attrs,
@@ -356,13 +318,20 @@ pub async fn seed_tenant_sample_user(
                 changed = true;
             }
             account.attrs = attrs;
+            // A legacy sample carried `*` on a non-super account. The wildcard is
+            // the `is_super_admin` flag only, so the repair drops it; the account
+            // stays role-less until a product system role is granted.
+            if account.permissions.iter().any(|perm| perm == "*") {
+                account.permissions.clear();
+                changed = true;
+            }
             if changed {
                 users.save(account).await.map_err(|e| e.to_string())?;
             }
         }
     }
     // Repair the sample membership without clobbering operator edits: only a
-    // stale `root` placeholder or an empty role set is rewritten.
+    // stale `root` placeholder is rewritten.
     let mut membership = match catalog
         .get_membership(TENANT_B_USER_ID.into(), TENANT_B.into())
         .await?
@@ -387,10 +356,6 @@ pub async fn seed_tenant_sample_user(
         }
         Some(_) => {}
     }
-    if membership.role_ids.is_empty() {
-        membership.role_ids = tenant_admin_roles;
-        changed = true;
-    }
     if changed {
         catalog.save_membership(membership).await?;
     }
@@ -404,15 +369,13 @@ mod tests {
     use forge_auth::{default_hasher, MemoryUserDirectory, PlaintextPasswordHasher};
     use forge_data::{Executor, MemoryDatabase};
     use forge_kernel::core::NoopSessionInvalidation;
-    use forge_module_system::tenant_provision::{TEMPLATE_ADMIN_ID, TEMPLATE_OPERATOR_ID};
     use forge_module_system::{
         DeptStore, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord, RoleStore,
-        RoleTemplateStore, SCOPE_DEPTS_ATTR,
+        SCOPE_DEPTS_ATTR,
     };
     use std::sync::Arc;
 
     const PASSWORD: &str = "secret";
-    const TENANT_B_ADMIN_ROLE: &str = "tenant-b-tpl-admin";
 
     async fn seed(catalog: &dyn CatalogStore, users: &dyn UserDirectory) {
         seed_admin(users, catalog, &PlaintextPasswordHasher, PASSWORD, None)
@@ -444,50 +407,36 @@ mod tests {
         let menus = position("forge.module.system.menus");
         let products = position("forge.host.products");
         let admin = position("forge.host.admin");
+        let sample = position("forge.host.tenant-sample");
         assert!(menus < products, "menus ({menus}) < products ({products})");
         assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 14);
         assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
-        assert_eq!(ordered[products].version(), 2);
-        assert_eq!(ordered[products].checksum(), "v2-product-surface-backfill");
+        assert_eq!(ordered[products].version(), 1);
+        assert_eq!(
+            ordered[products].checksum(),
+            "v1-product-surface-and-menu-ceiling"
+        );
         assert_eq!(ordered[admin].version(), 2);
+        // v3 is the wildcard repair: a v2 ledger row would skip it, so a
+        // downgrade of this version or checksum is a regression.
+        assert_eq!(ordered[sample].version(), 3);
+        assert_eq!(
+            ordered[sample].checksum(),
+            "v3-single-admin-no-wildcard"
+        );
     }
 
     #[tokio::test]
-    async fn fresh_seed_clones_templates_and_seeds_no_membership_for_the_operator() {
+    async fn fresh_seed_writes_no_tenant_roles() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
         seed(&catalog, &users).await;
 
-        // Platform blueprints exist once.
-        let templates = catalog.list_role_templates().await.unwrap();
-        assert_eq!(templates.len(), 2);
-        assert!(templates
-            .iter()
-            .any(|t| t.id == TEMPLATE_ADMIN_ID && t.builtin));
-
-        // The default tenant owns a clone of every blueprint, with provenance.
+        // A tenant created by the seed carries no role row at all: roles come
+        // from the product system-role sync and from in-product business roles.
         let roles = catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap();
-        assert_eq!(roles.len(), 2);
-        let admin_role = catalog
-            .get_role(DEFAULT_TENANT.into(), ADMIN_ROLE_ID.into())
-            .await
-            .unwrap()
-            .expect("default tenant admin clone");
-        assert!(
-            admin_role.builtin,
-            "clone of the admin blueprint is builtin"
-        );
-        assert_eq!(
-            admin_role.source_template_id.as_deref(),
-            Some(TEMPLATE_ADMIN_ID)
-        );
-        assert_eq!(admin_role.tenant_id.as_deref(), Some(DEFAULT_TENANT));
-        assert_eq!(admin_role.data_scope, DataScope::All);
-        assert!(admin_role.created_at > 0 && admin_role.updated_at > 0);
-        assert!(roles
-            .iter()
-            .any(|role| role.id == format!("{DEFAULT_TENANT}-{TEMPLATE_OPERATOR_ID}")));
+        assert!(roles.is_empty(), "the seed issues no role: {roles:?}");
 
         let root = catalog
             .get_dept(ROOT_DEPT_ID.into())
@@ -509,40 +458,29 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        // Second run is a no-op: the creation stamps are not rewritten.
+        // Second run is a no-op: no role appears.
         seed(&catalog, &users).await;
-        let again = catalog
-            .get_role(DEFAULT_TENANT.into(), ADMIN_ROLE_ID.into())
+        assert!(catalog
+            .list_roles(DEFAULT_TENANT.into())
             .await
             .unwrap()
-            .unwrap();
-        assert_eq!(
-            again.updated_at, admin_role.updated_at,
-            "repair must not rewrite"
-        );
-        assert_eq!(again.created_at, admin_role.created_at);
-        assert_eq!(
-            catalog
-                .list_roles(DEFAULT_TENANT.into())
-                .await
-                .unwrap()
-                .len(),
-            2,
-            "clones are never duplicated"
-        );
+            .is_empty());
     }
 
     #[tokio::test]
     async fn rerun_repairs_seeded_rows_without_clobbering_operator_edits() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
+        // An operator-authored role row: the seed never issues, repairs or
+        // rewrites a role any more.
         catalog
             .save_role(RoleRecord {
-                id: ADMIN_ROLE_ID.into(),
+                id: "ops".into(),
                 tenant_id: Some(DEFAULT_TENANT.into()),
-                name: "Administrator".into(),
+                name: "Ops".into(),
                 menu_ids: vec!["orders".into()],
                 remark: Some("operator note".into()),
+                data_scope: DataScope::Dept,
                 ..RoleRecord::default()
             })
             .await
@@ -581,16 +519,13 @@ mod tests {
 
         seed(&catalog, &users).await;
 
-        let role = catalog
-            .get_role(DEFAULT_TENANT.into(), ADMIN_ROLE_ID.into())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(role.builtin, "existing admin clone must be repaired");
-        assert_eq!(role.data_scope, DataScope::All);
-        // Operator-owned fields survive.
-        assert_eq!(role.menu_ids, vec!["orders".to_string()]);
-        assert_eq!(role.remark.as_deref(), Some("operator note"));
+        let roles = catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap();
+        assert_eq!(roles.len(), 1, "the seed issues no role row: {roles:?}");
+        assert_eq!(roles[0].id, "ops");
+        assert_eq!(roles[0].data_scope, DataScope::Dept);
+        // Every operator-owned field survives.
+        assert_eq!(roles[0].menu_ids, vec!["orders".to_string()]);
+        assert_eq!(roles[0].remark.as_deref(), Some("operator note"));
 
         let root = catalog
             .get_dept(ROOT_DEPT_ID.into())
@@ -610,7 +545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tenant_sample_gets_its_own_root_department_and_cloned_admin() {
+    async fn tenant_sample_gets_its_own_root_department_and_no_roles() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
         seed(&catalog, &users).await;
@@ -629,13 +564,12 @@ mod tests {
             .expect("tenant B root dept");
         assert_eq!(dept.tenant_id.as_deref(), Some(TENANT_B));
 
-        // The tenant owns its own clones; the default tenant's rows stay put.
-        assert_eq!(catalog.list_roles(TENANT_B.into()).await.unwrap().len(), 2);
+        // Provisioning issues no role row for the sample tenant either.
         assert!(catalog
-            .get_role(TENANT_B.into(), ADMIN_ROLE_ID.into())
+            .list_roles(TENANT_B.into())
             .await
             .unwrap()
-            .is_none());
+            .is_empty());
 
         let user = users
             .find_by_id(TENANT_B_USER_ID)
@@ -646,16 +580,22 @@ mod tests {
         assert_eq!(user.attrs.get(SCOPE_ATTR), Some("all"));
         assert_eq!(user.attrs.get(DEPT_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(DEPT_SCOPE_ATTR), Some(TENANT_B_DEPT_ID));
+        assert!(
+            user.permissions.is_empty(),
+            "the sample account carries no wildcard (that flag is `is_super_admin` only): {:?}",
+            user.permissions
+        );
 
-        // The first tenant administrator is a membership on the cloned role.
+        // The first tenant administrator membership starts with no role: its
+        // authority is the product-derived tenant system role.
         let membership = catalog
             .get_membership(TENANT_B_USER_ID.into(), TENANT_B.into())
             .await
             .unwrap()
             .expect("tenant B membership");
         assert_eq!(membership.dept_id.as_deref(), Some(TENANT_B_DEPT_ID));
-        assert_eq!(membership.role_ids, vec![TENANT_B_ADMIN_ROLE.to_string()]);
-        assert_eq!(membership.permissions, vec!["*".to_string()]);
+        assert!(membership.role_ids.is_empty());
+        assert!(membership.permissions.is_empty());
     }
 
     #[tokio::test]
@@ -702,6 +642,11 @@ mod tests {
         assert_eq!(user.attrs.get(DEPT_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(DEPT_SCOPE_ATTR), Some(TENANT_B_DEPT_ID));
         assert_eq!(user.attrs.get(SCOPE_ATTR), Some("all"));
+        assert!(
+            user.permissions.is_empty(),
+            "a legacy wildcard on the sample account is repaired away: {:?}",
+            user.permissions
+        );
         let membership = catalog
             .get_membership(TENANT_B_USER_ID.into(), TENANT_B.into())
             .await
@@ -863,7 +808,7 @@ mod tests {
             .save_membership(forge_module_system::active_membership(
                 TENANT_B_USER_ID,
                 TENANT_B,
-                vec![TENANT_B_ADMIN_ROLE.into()],
+                vec!["tenant-b-ops-role".into()],
                 Some("tenant-b-ops".into()),
             ))
             .await

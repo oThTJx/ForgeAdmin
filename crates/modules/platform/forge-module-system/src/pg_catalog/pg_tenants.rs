@@ -101,11 +101,8 @@ impl TenantStore for PgCatalog {
         &self,
         tenant: TenantRecord,
         product_ids: Vec<String>,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
+    ) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
             let mut tx = self.db.pool().begin().await.map_err(map)?;
             sqlx::query(
                 "INSERT INTO forge_tenants
@@ -144,89 +141,8 @@ impl TenantStore for PgCatalog {
                 .await
                 .map_err(map)?;
             }
-
-            let rows = sqlx::query(
-                "SELECT user_id, app_key, tenant_id, created_at_unix_ms
-                 FROM forge_user_apps
-                 WHERE scope='tenant' AND tenant_id=$1",
-            )
-            .bind(&tenant.id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let mut removed = Vec::new();
-            for row in rows {
-                let app_key: String = row.get("app_key");
-                if entitled.contains(&app_key) {
-                    continue;
-                }
-                let user_id: String = row.get("user_id");
-                sqlx::query(
-                    "DELETE FROM forge_user_apps
-                     WHERE scope='tenant' AND tenant_id=$1 AND user_id=$2 AND app_key=$3",
-                )
-                .bind(&tenant.id)
-                .bind(&user_id)
-                .bind(&app_key)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                removed.push(AppGrantRecord {
-                    user_id,
-                    app_key,
-                    scope: AppGrantScope::Tenant,
-                    tenant_id: Some(tenant.id.clone()),
-                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
-                });
-            }
             tx.commit().await.map_err(map)?;
-            Ok(removed)
-        })
-    }
-    fn prune_tenant_grants(
-        &self,
-        tenant_id: String,
-        entitled_apps: Vec<String>,
-    ) -> CatalogFuture<'_, Vec<AppGrantRecord>> {
-        Box::pin(async move {
-            let entitled: std::collections::BTreeSet<String> =
-                entitled_apps.into_iter().collect();
-            let mut tx = self.db.pool().begin().await.map_err(map)?;
-            let rows = sqlx::query(
-                "SELECT user_id, app_key, created_at_unix_ms
-                 FROM forge_user_apps WHERE scope='tenant' AND tenant_id=$1",
-            )
-            .bind(&tenant_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let mut removed = Vec::new();
-            for row in rows {
-                let app_key: String = row.get("app_key");
-                if entitled.contains(&app_key) {
-                    continue;
-                }
-                let user_id: String = row.get("user_id");
-                sqlx::query(
-                    "DELETE FROM forge_user_apps
-                     WHERE scope='tenant' AND tenant_id=$1 AND user_id=$2 AND app_key=$3",
-                )
-                .bind(&tenant_id)
-                .bind(&user_id)
-                .bind(&app_key)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                removed.push(AppGrantRecord {
-                    user_id,
-                    app_key,
-                    scope: AppGrantScope::Tenant,
-                    tenant_id: Some(tenant_id.clone()),
-                    created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
-                });
-            }
-            tx.commit().await.map_err(map)?;
-            Ok(removed)
+            Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
@@ -249,8 +165,10 @@ impl TenantStore for PgCatalog {
         Box::pin(async move {
             let tenant_id = tenant.id.clone();
             let now = forge_auth::unix_now();
-            // One transaction: tenant row, products, role clones, root department
-            // and the bootstrap membership commit together.
+            // One transaction: tenant row, products, root department and the
+            // bootstrap membership commit together. No role row is issued: a
+            // tenant's roles come from the product system-role sync and from
+            // in-product business roles.
             let mut tx = self.db.pool().begin().await.map_err(map)?;
 
             sqlx::query(
@@ -291,47 +209,6 @@ impl TenantStore for PgCatalog {
                 .map_err(map)?;
             }
 
-            let template_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_TEMPLATE_COLUMNS} FROM forge_role_templates ORDER BY sort, id"
-            )))
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map)?;
-            let templates: Vec<RoleTemplateRecord> = template_rows
-                .iter()
-                .map(role_template_from_row)
-                .collect::<CatalogResult<Vec<_>>>()?;
-
-            let mut roles = Vec::with_capacity(templates.len());
-            for template in &templates {
-                let role = template.clone_into_role(&tenant_id, now);
-                sqlx::query(
-                    "INSERT INTO forge_roles
-                        (id, scope, tenant_id, source_template_id, name, menu_ids, remark, status,
-                         sort, data_scope, dept_ids, builtin, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-                     ON CONFLICT (id) DO NOTHING",
-                )
-                .bind(&role.id)
-                .bind(role.scope.as_str())
-                .bind(role.tenant_id.clone())
-                .bind(&role.source_template_id)
-                .bind(&role.name)
-                .bind(json!(role.menu_ids))
-                .bind(&role.remark)
-                .bind(role.status.as_str())
-                .bind(role.sort)
-                .bind(role.data_scope.as_str())
-                .bind(json!(role.dept_ids))
-                .bind(role.builtin)
-                .bind(role.created_at as i64)
-                .bind(role.updated_at as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-                roles.push(role);
-            }
-
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
                 "root".to_string()
             } else {
@@ -351,37 +228,18 @@ impl TenantStore for PgCatalog {
             let bootstrap_membership = match bootstrap_user {
                 None => None,
                 Some(user_id) => {
-                    let mut role_ids: Vec<String> = roles
-                        .iter()
-                        .filter(|role| role.builtin)
-                        .map(|role| role.id.clone())
-                        .collect();
-                    if role_ids.is_empty() {
-                        role_ids = roles.iter().map(|role| role.id.clone()).collect();
-                    }
-                    let menu_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                        "SELECT {MENU_COLUMNS} FROM forge_menus"
-                    )))
-                    .fetch_all(&mut *tx)
-                    .await
-                    .map_err(map)?;
-                    let menus: Vec<MenuRecord> = menu_rows
-                        .iter()
-                        .map(menu_from_row)
-                        .collect::<CatalogResult<Vec<_>>>()?;
-                    let granted: Vec<RoleRecord> = roles
-                        .iter()
-                        .filter(|role| role_ids.contains(&role.id))
-                        .cloned()
-                        .collect();
-                    let permissions = permissions_from_roles(&granted, &menus);
+                    // The bootstrap administrator starts with no role and no
+                    // grant and stays role-less here: its authority is the
+                    // product-derived tenant system role, which the tenant role
+                    // sync derives but never attaches — binding it to a
+                    // membership is tenant-access wiring.
                     let row = UserTenantMembership {
                         user_id,
                         scope: RoleScope::Tenant,
                         tenant_id: Some(tenant_id.clone()),
-                        role_ids,
+                        role_ids: Vec::new(),
                         dept_id: Some(root_dept_id.clone()),
-                        permissions,
+                        permissions: Vec::new(),
                         status: MembershipStatus::Active,
                         created_at_unix_ms: (now as i64).saturating_mul(1000),
                     };
@@ -410,7 +268,6 @@ impl TenantStore for PgCatalog {
             tx.commit().await.map_err(map)?;
             Ok(ProvisionedTenant {
                 tenant,
-                roles,
                 root_dept_id,
                 bootstrap_membership,
             })

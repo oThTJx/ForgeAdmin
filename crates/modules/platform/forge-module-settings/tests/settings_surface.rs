@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
-use forge_contracts::settings::{SettingsScope, SettingsWriteAuthority};
+use forge_contracts::settings::{SettingsKey, SettingsScope, SettingsWriteAuthority};
 use forge_kernel::core::TenantId;
 use forge_module_settings::{
     contributed_menu_seeds, contributed_permission_codes, settings_keys, MemorySettingsStore,
@@ -17,7 +17,9 @@ fn service() -> (Arc<SettingsService>, Arc<MemoryAuditLog>) {
     let audit = MemoryAuditLog::shared();
     let sink: Arc<dyn AuditSink> = audit.clone();
     let service = Arc::new(SettingsService::new(MemorySettingsStore::shared(), sink));
-    service.set_keys(settings_keys()).expect("registry");
+    service
+        .set_keys(vec![deployment_switch()])
+        .expect("registry");
     (service, audit)
 }
 
@@ -25,7 +27,12 @@ fn tenant(id: &str) -> TenantId {
     TenantId::new(id).expect("tenant id")
 }
 
-const KEY: &str = "ui.multi_app.enabled";
+/// Test-only deployment-scoped key: the module itself owns no typed key.
+fn deployment_switch() -> SettingsKey {
+    SettingsKey::bool(KEY, SettingsScope::Deployment, false).group("ui")
+}
+
+const KEY: &str = "ui.test.deployment_switch";
 
 #[test]
 fn contribution_declares_platform_module_and_carried_permissions() {
@@ -71,11 +78,12 @@ fn contribution_declares_platform_module_and_carried_permissions() {
     }
 
     let keys = settings_keys();
-    assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].key, KEY);
-    assert_eq!(keys[0].scope, SettingsScope::Deployment);
-    assert_eq!(keys[0].group, "ui");
-    assert_eq!(keys[0].default, json!(false));
+    assert!(
+        keys.is_empty(),
+        "the settings module owns no typed key after the multi-app consumer was removed"
+    );
+    assert_eq!(deployment_switch().scope, SettingsScope::Deployment);
+    assert_eq!(deployment_switch().default, json!(false));
 }
 
 #[tokio::test]
@@ -264,7 +272,7 @@ async fn tenant_scoped_keys_require_a_tenant() {
 #[tokio::test]
 async fn duplicate_key_registration_is_rejected() {
     let (service, _audit) = service();
-    let duplicated = vec![settings_keys()[0].clone(), settings_keys()[0].clone()];
+    let duplicated = vec![deployment_switch(), deployment_switch()];
     let err = service.set_keys(duplicated).unwrap_err();
     assert!(matches!(err, SettingsError::DuplicateKey(_)));
 }

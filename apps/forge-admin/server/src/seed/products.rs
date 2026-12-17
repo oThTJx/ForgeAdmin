@@ -17,8 +17,7 @@ impl Seeder for ProductSeeder {
 
     fn version(&self) -> u64 {
         // v1: product surface (icon/sort/home_path) + menu_mode/menu_scope.
-        // v2: backfill empty home_path/icon on existing product rows.
-        2
+        1
     }
 
     fn order(&self) -> i32 {
@@ -26,7 +25,7 @@ impl Seeder for ProductSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v2-product-surface-backfill"
+        "v1-product-surface-and-menu-ceiling"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
@@ -48,34 +47,19 @@ pub(crate) async fn upsert_missing(
     catalog: &SharedCatalog,
     products: &[forge_module_system::Product],
 ) -> Result<usize, String> {
-    let existing: std::collections::BTreeMap<String, forge_module_system::Product> = catalog
+    let existing: std::collections::BTreeSet<String> = catalog
         .list_products()
         .await?
         .into_iter()
-        .map(|product| (product.id.clone(), product))
+        .map(|product| product.id)
         .collect();
     let mut upserted = 0;
     for product in products {
-        match existing.get(&product.id) {
-            None => {
-                catalog.upsert_product(product.clone()).await?;
-                upserted += 1;
-            }
-            // Surface backfill only: an empty home_path was never operator-set
-            // (migration default); apps/menu scope stay operator-owned.
-            Some(current)
-                if current.home_path.trim().is_empty() && !product.home_path.trim().is_empty() =>
-            {
-                let mut patched = current.clone();
-                patched.home_path = product.home_path.clone();
-                if patched.icon.is_none() {
-                    patched.icon = product.icon.clone();
-                }
-                catalog.upsert_product(patched).await?;
-                upserted += 1;
-            }
-            Some(_) => {}
+        if existing.contains(&product.id) {
+            continue;
         }
+        catalog.upsert_product(product.clone()).await?;
+        upserted += 1;
     }
     Ok(upserted)
 }
@@ -101,7 +85,7 @@ mod tests {
         let before = catalog.product_catalog_version().await.unwrap();
 
         let upserted = upsert_missing(&catalog, &seed).await.unwrap();
-        assert_eq!(upserted, seed.len(), "two inserts plus one surface backfill");
+        assert_eq!(upserted, seed.len() - 1, "existing product is skipped");
         let products = catalog.list_products().await.unwrap();
         let ids: std::collections::BTreeSet<_> =
             products.iter().map(|product| product.id.as_str()).collect();
@@ -112,7 +96,10 @@ mod tests {
             .find(|product| product.id == "commerce.suite")
             .unwrap();
         assert_eq!(commerce.title, "Operator commerce");
-        assert!(!commerce.home_path.is_empty(), "empty surface is backfilled");
+        assert!(
+            commerce.home_path.is_empty(),
+            "operator row is never backfilled or overwritten"
+        );
         assert!(catalog.product_catalog_version().await.unwrap() > before);
     }
 }
