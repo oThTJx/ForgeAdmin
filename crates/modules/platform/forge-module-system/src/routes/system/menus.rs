@@ -134,6 +134,10 @@ pub(crate) async fn menus_tree(
                 .unwrap_or(true)
         })
         .collect();
+    // The role editor grants **stored** menu rows: the shell projection below
+    // adds display-only synthetic embed nodes that no role can reference, so the
+    // role ceiling is captured before projection.
+    let role_ceiling = primary.clone();
     let mut merged: BTreeMap<String, crate::catalog::MenuRecord> = BTreeMap::new();
     for view in &views {
         for menu in
@@ -151,7 +155,7 @@ pub(crate) async fn menus_tree(
             crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);
             tree
         }
-        MenuTreePurpose::Role => grantable_menu_tree(&user, all),
+        MenuTreePurpose::Role => grantable_menu_tree(&user, role_ceiling),
     };
     Ok(Json(json!({
         "data": data,
@@ -915,6 +919,58 @@ mod product_scope_tests {
         .await
         .unwrap();
         assert!(id_set(&platform).contains("system.tenants"), "{platform}");
+    }
+
+    /// The shell projection adds display-only `shell.embed.*` directories. No
+    /// role may reference them (they are not stored menu rows), so the role
+    /// editor's ceiling is the pre-projection set.
+    #[tokio::test]
+    async fn role_tree_excludes_projection_synthetic_nodes() {
+        let apps = apps();
+        let products = operator_products(&apps);
+        let view = crate::AppShellView {
+            app_key: "forge.app.platform".into(),
+            packs: vec![crate::ShellPackProjection {
+                pack_id: "staff".into(),
+                title: "Staff".into(),
+                title_i18n: Default::default(),
+                sort: 0,
+                menu_ids: vec!["system.users".into()],
+                route_prefixes: vec!["/admin/users".into()],
+                required: false,
+            }],
+            projected_menu_ids: vec!["system.users".into()],
+            own_route_prefixes: vec!["/admin".into()],
+            hosted_route_prefixes: Vec::new(),
+            allowed_route_prefixes: vec!["/admin".into(), "/admin/users".into()],
+        };
+        let shell = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::from_views(vec![view])),
+            products.clone(),
+            role_catalog().await,
+            TenantScope::Single,
+            std::time::Duration::from_secs(60),
+        ));
+        let role_params: BTreeMap<String, String> =
+            [("purpose".to_string(), "role".to_string())].into_iter().collect();
+        let out = menus_tree(
+            tenant_admin(),
+            State(role_catalog().await),
+            State(Arc::new(TenantScope::Single) as SharedTenantScope),
+            State(Arc::new(apps) as SharedAppCatalog),
+            State(shell),
+            State(products),
+            Query(role_params),
+        )
+        .await
+        .unwrap();
+        let role_ids = id_set(&out.0);
+        assert!(
+            !role_ids.iter().any(|id| id.starts_with("shell.embed.")),
+            "synthetic projection dirs are not grant targets: {out:?}"
+        );
+        assert!(role_ids.contains("system.users"), "{out:?}");
+        assert!(role_ids.contains("button:system.user.create"), "{out:?}");
     }
 
     /// Navigation is untouched: no `purpose` and `purpose=nav` agree, buttons are
