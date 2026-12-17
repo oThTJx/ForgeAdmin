@@ -60,9 +60,9 @@ impl RoleStore for PgCatalog {
             validate_role_domain(&role)?;
             sqlx::query(
                 "INSERT INTO forge_roles
-                    (id, scope, tenant_id, source_template_id, product_id, system, name, menu_ids,
+                    (id, scope, tenant_id, product_id, system, name, menu_ids,
                      remark, status, sort, data_scope, dept_ids, created_at, updated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                  ON CONFLICT (id) DO UPDATE SET
                     scope = EXCLUDED.scope,
                     tenant_id = EXCLUDED.tenant_id,
@@ -80,7 +80,6 @@ impl RoleStore for PgCatalog {
             .bind(&role.id)
             .bind(role.scope.as_str())
             .bind(role.tenant_id.clone())
-            .bind(&role.source_template_id)
             .bind(&role.product_id)
             .bind(role.system)
             .bind(&role.name)

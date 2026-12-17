@@ -7,7 +7,6 @@ use super::{
 use crate::authz_sync::{resync_menu_holders, resync_role_holders};
 use crate::catalog::{
     DeptRecord, DictItemRecord, DictTypeRecord, MenuRecord, MenuWrite, RoleRecord,
-    RoleTemplateRecord,
 };
 use crate::menu_tree::{authorized_menu_tree, build_menu_tree};
 use crate::menu_validate::{validate_menu, validate_menu_app_domain, validate_menu_delete};

@@ -1328,16 +1328,8 @@ mod product_system_roles {
                 .await
                 .unwrap();
         assert!(
-            catalog
-                .get_role("t1".into(), "t1-tpl-admin".into())
-                .await
-                .unwrap()
-                .is_none(),
-            "no blueprint is materialized into a tenant"
-        );
-        assert!(
             catalog.list_roles("t1".into()).await.unwrap().is_empty(),
-            "a tenant create clones no role template"
+            "a tenant create issues no role row"
         );
         let membership = provisioned
             .bootstrap_membership

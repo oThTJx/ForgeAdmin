@@ -21,7 +21,6 @@ mod memory_depts;
 mod memory_dicts;
 mod memory_login_logs;
 mod memory_menus;
-mod memory_role_templates;
 mod memory_roles;
 mod memory_tenants;
 
@@ -79,7 +78,7 @@ impl RoleScope {
 /// ADR-031 §5 / design §6: a role carries an identity domain. A **tenant** role
 /// is owned by a real tenant (`tenant_id` is `Some`, never empty) and is either
 /// derived from a product (`system`) or operator-authored inside one product; a
-/// tenant create clones no blueprint. A **deployment** role has no tenant and is
+/// tenant create issues no role row. A **deployment** role has no tenant and is
 /// invisible to every tenant-scoped read; platform root authority is the
 /// `is_super_admin` flag only — no role row grants the wildcard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,10 +93,6 @@ pub struct RoleRecord {
     /// the handler stamps the addressed domain.
     #[serde(default)]
     pub tenant_id: Option<String>,
-    /// Blueprint provenance of the row. No provisioning path clones a blueprint
-    /// any more; the column survives while the template CRUD surface does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_template_id: Option<String>,
     /// Product this role belongs to; `None` for roles outside any product.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_id: Option<String>,
@@ -127,7 +122,6 @@ impl Default for RoleRecord {
             id: String::new(),
             scope: RoleScope::Tenant,
             tenant_id: None,
-            source_template_id: None,
             product_id: None,
             system: false,
             name: String::new(),
@@ -172,48 +166,6 @@ pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
         }
     }
     Ok(())
-}
-
-/// Platform role blueprint (`forge_role_templates`): no tenant column, managed
-/// by platform operators only, and **never assignable to a membership**.
-///
-/// Like [`RoleRecord`] it stores grants as `menu_ids` (+ `data_scope` /
-/// `dept_ids`); derived permission codes are materialized on the membership,
-/// never on the blueprint (ADR-031 §5, ADR-028 D1/D2).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RoleTemplateRecord {
-    #[serde(default)]
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub menu_ids: Vec<String>,
-    #[serde(default)]
-    pub data_scope: DataScope,
-    #[serde(default)]
-    pub dept_ids: Vec<String>,
-    #[serde(default)]
-    pub sort: i32,
-    pub remark: Option<String>,
-    #[serde(default)]
-    pub created_at: u64,
-    #[serde(default)]
-    pub updated_at: u64,
-}
-
-impl Default for RoleTemplateRecord {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            menu_ids: Vec::new(),
-            data_scope: DataScope::SelfOnly,
-            dept_ids: Vec::new(),
-            sort: 0,
-            remark: None,
-            created_at: 0,
-            updated_at: 0,
-        }
-    }
 }
 
 fn default_true() -> bool {
@@ -586,18 +538,6 @@ pub trait RoleStore: Send + Sync {
     fn roles_for_menu(&self, tenant_id: String, menu_id: String) -> CatalogFuture<'_, Vec<String>>;
 }
 
-/// Platform role blueprints (`forge_role_templates`). No tenant scope: the
-/// table is a deployment-global allowlist entry (ADR-031 §1).
-pub trait RoleTemplateStore: Send + Sync {
-    fn list_role_templates(&self) -> CatalogFuture<'_, Vec<RoleTemplateRecord>>;
-
-    fn get_role_template(&self, id: String) -> CatalogFuture<'_, Option<RoleTemplateRecord>>;
-
-    fn save_role_template(&self, template: RoleTemplateRecord) -> CatalogFuture<'_, ()>;
-
-    fn delete_role_template(&self, id: String) -> CatalogFuture<'_, ()>;
-}
-
 pub trait MenuStore: Send + Sync {
     fn list_menus(&self) -> CatalogFuture<'_, Vec<MenuRecord>>;
 
@@ -816,7 +756,6 @@ pub trait DashboardStore: Send + Sync {
 /// Aggregate catalog facade over the system sub-domain ports.
 pub trait CatalogStore:
     RoleStore
-    + RoleTemplateStore
     + MenuStore
     + DeptStore
     + TenantStore
@@ -839,7 +778,6 @@ struct Inner {
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
     login_logs: Vec<LoginLogRecord>,
-    role_templates: HashMap<String, RoleTemplateRecord>,
     memberships: membership::MembershipMap,
     products: std::collections::BTreeMap<String, crate::product_catalog::Product>,
     product_version: u64,

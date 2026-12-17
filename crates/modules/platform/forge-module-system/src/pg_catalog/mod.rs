@@ -6,7 +6,6 @@
 
 use crate::catalog::{
     CatalogFuture, CatalogResult, CatalogStore, MenuRecord, RoleRecord, RoleScope,
-    RoleTemplateRecord,
 };
 use crate::role_model::{permissions_from_roles, DataScope, RoleStatus};
 use forge_data_postgres::PgDatabase;
@@ -24,27 +23,14 @@ mod pg_login_logs;
 mod pg_memberships;
 mod pg_menus;
 mod pg_products;
-mod pg_role_templates;
 mod pg_roles;
 mod pg_tenants;
 
 pub const SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS forge_role_templates (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    data_scope TEXT NOT NULL DEFAULT 'self',
-    dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    sort INT NOT NULL DEFAULT 0,
-    remark TEXT,
-    created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0
-);
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
-    source_template_id TEXT,
     product_id TEXT,
     system BOOLEAN NOT NULL DEFAULT FALSE,
     name TEXT NOT NULL,
@@ -277,14 +263,11 @@ const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, path, c
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";
 
-const ROLE_COLUMNS: &str = "id, scope, tenant_id, source_template_id, product_id, system, name,
+const ROLE_COLUMNS: &str = "id, scope, tenant_id, product_id, system, name,
     menu_ids, remark, status, sort, data_scope, dept_ids, created_at, updated_at";
 
 const MEMBERSHIP_COLUMNS: &str =
     "user_id, scope, tenant_id, role_ids, dept_id, permissions, status, created_at_unix_ms";
-
-const ROLE_TEMPLATE_COLUMNS: &str = "id, name, menu_ids, data_scope, dept_ids, sort,
-    remark, created_at, updated_at";
 
 fn catalog_db(err: sqlx::Error) -> String {
     err.to_string()
@@ -301,7 +284,6 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         id: row.try_get("id").map_err(map)?,
         scope: RoleScope::parse_or_tenant(&domain_raw),
         tenant_id: row.try_get("tenant_id").map_err(map)?,
-        source_template_id: row.try_get("source_template_id").map_err(map)?,
         product_id: row.try_get("product_id").map_err(map)?,
         system: row.try_get("system").map_err(map)?,
         name: row.try_get("name").map_err(map)?,
@@ -313,24 +295,6 @@ fn role_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleRecord> {
         dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
         status: RoleStatus::parse_or_disabled(&status_raw),
         sort: row.try_get("sort").map_err(map)?,
-        created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
-        updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
-    })
-}
-
-fn role_template_from_row(row: &sqlx::postgres::PgRow) -> CatalogResult<RoleTemplateRecord> {
-    use sqlx::Row;
-    let menu_ids: JsonValue = row.try_get("menu_ids").map_err(map)?;
-    let dept_ids: JsonValue = row.try_get("dept_ids").map_err(map)?;
-    let scope_raw: String = row.try_get("data_scope").map_err(map)?;
-    Ok(RoleTemplateRecord {
-        id: row.try_get("id").map_err(map)?,
-        name: row.try_get("name").map_err(map)?,
-        menu_ids: serde_json::from_value(menu_ids).unwrap_or_default(),
-        data_scope: DataScope::parse_or_self(&scope_raw),
-        dept_ids: serde_json::from_value(dept_ids).unwrap_or_default(),
-        sort: row.try_get("sort").map_err(map)?,
-        remark: row.try_get("remark").map_err(map)?,
         created_at: row.try_get::<i64, _>("created_at").map_err(map)? as u64,
         updated_at: row.try_get::<i64, _>("updated_at").map_err(map)? as u64,
     })

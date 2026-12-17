@@ -56,8 +56,8 @@ baselines, with the same policy as the
 Schema changes:
 
 - Host baseline: `forge_roles` carries `product_id` / `system` and no longer
-  `builtin`; `forge_role_templates` no longer carries `builtin`;
-  `forge_sessions` no longer carries `app_key`.
+  `builtin` or `source_template_id`; the `forge_role_templates` table and its
+  foreign key are removed; `forge_sessions` no longer carries `app_key`.
 - System baseline: the `forge_user_apps` table (user application grants) and its
   constraints/indexes are removed.
 
@@ -83,6 +83,9 @@ Behavior changes:
   product ceiling (`role_menu_out_of_product`). A tenant role is bound to the
   session product (`product_required` / `product_not_assigned`), a deployment
   role to a named catalog product (`product_required` / `product_unknown`).
+- **Role templates removed.** `/admin/role-templates` (list, create, update,
+  delete) is gone with the `tpl-operator` seed and `source_template_id`: a role
+  is never derived from a blueprint, only from a product or from operator input.
 - **Product save.** It re-derives the deployment and every assigned tenant's
   system role, withdraws the system role of a tenant no longer assigned, and
   clamps the product's business roles to the new ceiling.
@@ -90,7 +93,7 @@ Behavior changes:
   are the holders of the tenant system roles; a tenant is created with at least
   one administrator, and a create or edit naming none is refused
   (`tenant_admin_required`). Tenant create issues only product-derived system
-  roles — no blueprint is cloned. Unassigning a product deletes the tenant's
+  roles. Unassigning a product deletes the tenant's
   roles of that product (`tenant.product.remove` audit).
 - **Seeds.** `ProductSeeder` only inserts products `products.toml` gained
   (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.

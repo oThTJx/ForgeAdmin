@@ -14,8 +14,9 @@ Date: 2026-12-10
 ([role productization design](../superpowers/specs/2026-12-16-role-productization-design.md),
 ADR-030 / ADR-031 amendments). Each role carries `product_id` (server-owned) and
 `system` (a derivation from the product, read-only through the console); menu
-grants must stay inside the product's ceiling. `forge_roles.builtin` and
-`forge_role_templates.builtin` are removed, the seeded `role-admin` role no
+grants must stay inside the product's ceiling. `forge_roles.builtin` is removed,
+the role-template shelf (`forge_role_templates` and its `builtin` column) is
+deleted with its CRUD routes, the seeded `role-admin` role no
 longer exists, and the only wildcard source is the `is_super_admin` account flag.
 D3 below is therefore superseded; D1's `builtin` arm of the derivation formula
 does not apply, and the seeded `admin` account stays protected as an account
@@ -93,13 +94,14 @@ a subtree). The frontend `hasPermission` implements the same rule.
 ### D5 — Tenants isolate users and departments; roles and menus are global
 
 **Superseded by [ADR-031](031-foundational-multi-tenancy.md) (2026-12-14):**
-`forge_role_templates` (platform blueprints) + tenant-owned `forge_roles`
-cloned on tenant create; memberships assign tenant role ids only; menu
+tenant-owned `forge_roles` per identity domain; the `forge_role_templates`
+blueprint shelf and its clone-on-create step were later deleted outright
+(ADR-031 amendment, 2026-12-17); memberships assign tenant role ids only; menu
 definitions and permission codes stay global; platform operator authority is
 `is_platform_admin`. D1–D4 (menu_ids as authz source, data_scope attribute,
-builtin template protection, permission patterns) remain in force under the new
-tables. Historical wording used `FORGE_TENANT_MODE=required` (now `multi`); the
-current tables and runtime rules live in ADR-031.
+permission patterns; D1's builtin-template arm is void with the shelf) remain in
+force under the new tables. Historical wording used `FORGE_TENANT_MODE=required`
+(now `multi`); the current tables and runtime rules live in ADR-031.
 
 ### D6 — Permission changes are one atomic write per holder
 

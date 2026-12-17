@@ -191,10 +191,6 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::POST, "/admin/roles")
         .route(Method::PUT, "/admin/roles/{id}")
         .route(Method::DELETE, "/admin/roles/{id}")
-        .route(Method::GET, "/admin/role-templates")
-        .route(Method::POST, "/admin/role-templates")
-        .route(Method::PUT, "/admin/role-templates/{id}")
-        .route(Method::DELETE, "/admin/role-templates/{id}")
         .route(Method::GET, "/admin/permission-codes")
         .route(Method::GET, "/admin/permission-tree")
         .route(Method::GET, "/admin/menus")
@@ -308,14 +304,6 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route(
             "/admin/roles/{id}",
             put(system::save_role_put).delete(system::delete_role),
-        )
-        .route(
-            "/admin/role-templates",
-            get(system::list_role_templates).post(system::save_role_template),
-        )
-        .route(
-            "/admin/role-templates/{id}",
-            put(system::save_role_template_put).delete(system::delete_role_template),
         )
         .route(
             "/admin/permission-codes",

@@ -217,7 +217,6 @@ async fn save_platform_role(
     }
     role.scope = crate::catalog::RoleScope::Deployment;
     role.tenant_id = None;
-    role.source_template_id = None;
     // A payload may claim `system`; the row's derivation is not something the
     // console gets to write.
     clamp_user_authored_role(&mut role, before.as_ref())?;
@@ -403,12 +402,11 @@ pub(crate) async fn save_role(
         return Err(WebError::BadRequest("client_id_forbidden".into()));
     }
     role.id = Uuid::new_v4().to_string();
-    // Domain / tenant / provenance are server-owned: a new role is always a
-    // tenant role of the addressed tenant (deployment roles are written by the
-    // platform-domain path, if ever) and is never a live template binding.
+    // Domain / tenant are server-owned: a new role is always a tenant role of
+    // the addressed tenant (deployment roles are written by the
+    // platform-domain path, if ever).
     role.scope = crate::catalog::RoleScope::Tenant;
     role.tenant_id = Some(tenant_id.clone());
-    role.source_template_id = None;
     // A console payload cannot mint a role the product clamp or the product
     // delete cascade treats as derived.
     clamp_user_authored_role(&mut role, None)?;
@@ -524,8 +522,6 @@ pub(crate) async fn save_role_put(
     role.id = id;
     role.scope = crate::catalog::RoleScope::Tenant;
     role.tenant_id = Some(tenant_id.clone());
-    // Provenance survives the edit; a role is never re-bound to a template.
-    role.source_template_id = before.source_template_id.clone();
     // `system` comes from the stored row, never from the payload.
     clamp_user_authored_role(&mut role, Some(&before))?;
     // `product_id` is the row's provenance: a role belongs to the product it was
@@ -672,164 +668,6 @@ pub(crate) async fn delete_role(
         &*audit,
         Some(&user.user.id),
         "system.roles",
-        Some(&id),
-        "delete",
-        serde_json::to_value(&before).ok(),
-        None,
-    )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
-}
-
-//    role templates (platform blueprints)
-
-pub(crate) async fn list_role_templates(
-    user: CurrentUser,
-    State(catalog): State<SharedCatalog>,
-    State(scope): State<SharedTenantScope>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.role.access")?;
-    require_platform_admin(&user, &scope)?;
-    let mut templates = catalog
-        .list_role_templates()
-        .await
-        .map_err(WebError::Internal)?;
-    templates.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
-    let total = templates.len();
-    Ok(Json(json!({ "data": templates, "total": total })))
-}
-
-/// Template shape: like a role, but with no tenant and no status.
-fn validate_template_shape(template: &RoleTemplateRecord) -> Result<(), String> {
-    if template.name.trim().is_empty() {
-        return Err("template.name.required".into());
-    }
-    if template.name.chars().count() > 64 {
-        return Err("template.name.too_long".into());
-    }
-    if template.sort < 0 {
-        return Err("template.sort.invalid".into());
-    }
-    if template.data_scope == DataScope::Custom && template.dept_ids.is_empty() {
-        return Err("template.scope_depts.required".into());
-    }
-    if template.data_scope != DataScope::Custom && !template.dept_ids.is_empty() {
-        return Err("template.scope_depts.unexpected".into());
-    }
-    Ok(())
-}
-
-pub(crate) async fn save_role_template(
-    user: CurrentUser,
-    State(catalog): State<SharedCatalog>,
-    State(published): State<SharedPermissionCodes>,
-    State(scope): State<SharedTenantScope>,
-    State(audit): State<SharedAudit>,
-    Json(mut template): Json<RoleTemplateRecord>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.role.update")?;
-    require_platform_admin(&user, &scope)?;
-    if !template.id.is_empty() {
-        return Err(WebError::BadRequest("client_id_forbidden".into()));
-    }
-    template.id = Uuid::new_v4().to_string();
-    template.created_at = forge_auth::unix_now();
-    template.updated_at = template.created_at;
-    validate_template_shape(&template).map_err(WebError::BadRequest)?;
-    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    validate_role_grants(
-        &user.user.permissions,
-        published.as_slice(),
-        &menus,
-        &template.menu_ids,
-    )
-    .map_err(WebError::Forbidden)?;
-    catalog
-        .save_role_template(template.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "system.role_templates",
-        Some(&template.id),
-        "create",
-        None,
-        serde_json::to_value(&template).ok(),
-    )
-    .await?;
-    Ok(Json(json!({ "data": template })))
-}
-
-pub(crate) async fn save_role_template_put(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(catalog): State<SharedCatalog>,
-    State(published): State<SharedPermissionCodes>,
-    State(scope): State<SharedTenantScope>,
-    State(audit): State<SharedAudit>,
-    Json(mut template): Json<RoleTemplateRecord>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.role.update")?;
-    require_platform_admin(&user, &scope)?;
-    let before = catalog
-        .get_role_template(id.clone())
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    template.id = id;
-    template.created_at = before.created_at;
-    template.updated_at = forge_auth::unix_now();
-    validate_template_shape(&template).map_err(WebError::BadRequest)?;
-    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    validate_role_grants(
-        &user.user.permissions,
-        published.as_slice(),
-        &menus,
-        &template.menu_ids,
-    )
-    .map_err(WebError::Forbidden)?;
-    catalog
-        .save_role_template(template.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    // Deliberately no holder resync: a blueprint edit never rewrites an existing
-    // tenant's cloned roles (ADR-031 §4.1).
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "system.role_templates",
-        Some(&template.id),
-        "update",
-        serde_json::to_value(&before).ok(),
-        serde_json::to_value(&template).ok(),
-    )
-    .await?;
-    Ok(Json(json!({ "data": template })))
-}
-
-pub(crate) async fn delete_role_template(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(catalog): State<SharedCatalog>,
-    State(scope): State<SharedTenantScope>,
-    State(audit): State<SharedAudit>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.role.delete")?;
-    require_platform_admin(&user, &scope)?;
-    let before = catalog
-        .get_role_template(id.clone())
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    catalog
-        .delete_role_template(id.clone())
-        .await
-        .map_err(WebError::Internal)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "system.role_templates",
         Some(&id),
         "delete",
         serde_json::to_value(&before).ok(),

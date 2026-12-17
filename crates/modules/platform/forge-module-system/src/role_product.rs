@@ -183,7 +183,6 @@ pub fn build_system_role(
         id,
         scope,
         tenant_id,
-        source_template_id: None,
         product_id: Some(product.id.clone()),
         system: true,
         name: system_role_display_name(product, std::iter::empty()),

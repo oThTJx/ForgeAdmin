@@ -88,7 +88,7 @@ pub use catalog::{
     DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
     LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
     MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
-    RoleStore, RoleTemplateRecord, RoleTemplateStore, TenantRecord, TenantStatus, TenantStore,
+    RoleStore, TenantRecord, TenantStatus, TenantStore,
     UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
@@ -1080,7 +1080,6 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/login-logs",
     "/admin/permission-codes",
     "/admin/permission-tree",
-    "/admin/role-templates",
     "/admin/roles",
     "/admin/security",
     "/admin/sessions",

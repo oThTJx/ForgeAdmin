@@ -1,5 +1,4 @@
-//! Idempotent product seed: role blueprints, root dept and the platform
-//! administrator.
+//! Idempotent product seed: root dept, tenant and the platform administrator.
 //!
 //! Every row is created only when missing, and an existing row is merely
 //! **repaired**: the RBAC v2 marks the runtime depends on (`data_scope`, tenant
@@ -23,7 +22,7 @@ use forge_kernel::core::AttrMap;
 use forge_module_messaging::{InboxFilter, InboxRecord, InboxStore};
 use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
-use forge_module_system::tenant_provision::{ensure_role_templates, provision_new_tenant};
+use forge_module_system::tenant_provision::provision_new_tenant;
 use forge_module_system::{
     CatalogStore, DataScope, DeptRecord, MembershipStatus, RoleScope, TenantRecord, TenantStatus,
     UserTenantMembership, SCOPE_ATTR,
@@ -89,9 +88,8 @@ pub async fn seed_admin(
     inbox: Option<&dyn InboxStore>,
 ) -> Result<(), String> {
     catalog.ensure_tenant(DEFAULT_TENANT.into()).await?;
-    // Platform blueprints only: a tenant create issues no role rows (roles come
-    // from the product system-role sync and from in-product business roles).
-    ensure_role_templates(catalog).await?;
+    // A tenant create issues no role rows (roles come from the product
+    // system-role sync and from in-product business roles).
     ensure_root_dept(catalog).await?;
     ensure_admin_user(users, catalog, hasher, seed_password).await?;
     ensure_welcome_message(inbox).await?;
@@ -371,10 +369,9 @@ mod tests {
     use forge_auth::{default_hasher, MemoryUserDirectory, PlaintextPasswordHasher};
     use forge_data::{Executor, MemoryDatabase};
     use forge_kernel::core::NoopSessionInvalidation;
-    use forge_module_system::tenant_provision::TEMPLATE_OPERATOR_ID;
     use forge_module_system::{
         DeptStore, MembershipStore, MemoryCatalog, MenuRecord, MenuStore, RoleRecord, RoleStore,
-        RoleTemplateStore, SCOPE_DEPTS_ATTR,
+        SCOPE_DEPTS_ATTR,
     };
     use std::sync::Arc;
 
@@ -431,21 +428,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fresh_seed_writes_blueprints_and_no_tenant_roles() {
+    async fn fresh_seed_writes_no_tenant_roles() {
         let catalog = MemoryCatalog::new();
         let users = MemoryUserDirectory::new();
         seed(&catalog, &users).await;
 
-        // The operator blueprint is seeded once; no administrator blueprint
-        // exists (platform authority is the flag, tenant admins are system roles).
-        let templates = catalog.list_role_templates().await.unwrap();
-        assert_eq!(templates.len(), 1);
-        assert_eq!(templates[0].id, TEMPLATE_OPERATOR_ID);
-
         // A tenant created by the seed carries no role row at all: roles come
         // from the product system-role sync and from in-product business roles.
         let roles = catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap();
-        assert!(roles.is_empty(), "the seed clones no blueprint: {roles:?}");
+        assert!(roles.is_empty(), "the seed issues no role: {roles:?}");
 
         let root = catalog
             .get_dept(ROOT_DEPT_ID.into())
@@ -467,13 +458,8 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        // Second run is a no-op: no blueprint is duplicated and no role appears.
+        // Second run is a no-op: no role appears.
         seed(&catalog, &users).await;
-        assert_eq!(
-            catalog.list_role_templates().await.unwrap().len(),
-            1,
-            "blueprints are seeded once"
-        );
         assert!(catalog
             .list_roles(DEFAULT_TENANT.into())
             .await
