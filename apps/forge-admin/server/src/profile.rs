@@ -2,7 +2,7 @@
 
 use forge_compose::{
     dump_profile, load_resolved_with_catalog, select_profile_source, EmbeddedProfile,
-    ResolvedProfile,
+    ProfileManifest, ProfileSource, ResolvedProfile,
 };
 use forge_model::load_ai_profile_value;
 use std::path::PathBuf;
@@ -28,21 +28,36 @@ pub fn parse_profile_manifest(raw: &str) -> Result<forge_compose::ProfileManifes
 
 /// Fail closed: a profile declaring the platform console must run a binary
 /// that compiled it (profile is authoritative; features only trim the binary).
-///
-/// Until the `module-console` Cargo feature exists the binary never compiles
-/// it, so any profile declaring it is rejected unconditionally.
-pub fn validate_profile(profile: &ResolvedProfile) -> Result<(), String> {
-    if profile
-        .compile_features
-        .iter()
-        .any(|f| f == "module-console")
-    {
+pub fn validate_compile_features(profile_name: &str, features: &[String]) -> Result<(), String> {
+    if features.iter().any(|f| f == "module-console") && !cfg!(feature = "module-console") {
         return Err(format!(
-            "profile {:?} declares module-console but the binary was built without it",
-            profile.name
+            "profile {profile_name:?} declares module-console but the binary was built without it"
         ));
     }
     Ok(())
+}
+
+/// Fail closed on a resolved profile's compile declaration.
+pub fn validate_profile(profile: &ResolvedProfile) -> Result<(), String> {
+    validate_compile_features(&profile.name, &profile.compile_features)
+}
+
+/// Read the selected profile manifest (name + `[compile]`) without resolving bundles.
+fn selected_profile_manifest(source: &ProfileSource) -> Result<ProfileManifest, String> {
+    match source {
+        ProfileSource::Embedded => parse_profile_manifest(crate::embedded::PROFILE_TOML),
+        ProfileSource::Dir(dir) => {
+            let path = dir.join("profile.toml");
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("load profile {}: {e}", path.display()))?;
+            parse_profile_manifest(&raw)
+        }
+        ProfileSource::File { profile, .. } => {
+            let raw = std::fs::read_to_string(profile)
+                .map_err(|e| format!("load profile {}: {e}", profile.display()))?;
+            parse_profile_manifest(&raw)
+        }
+    }
 }
 
 /// Resolve the boot profile: `--profile` > `FORGE_PROFILE_DIR` > embedded admin.
@@ -51,6 +66,16 @@ pub fn load_boot_profile(
     bundles_cli: Option<PathBuf>,
 ) -> Result<ResolvedProfile, String> {
     let source = select_profile_source(profile_cli, bundles_cli);
+    // Check the compile declaration before module resolution: when the binary
+    // lacks `module-console`, an enabled console row would otherwise fail first
+    // with a generic unknown-module error instead of the SKU mismatch.
+    let manifest = selected_profile_manifest(&source)?;
+    let declared = manifest
+        .compile
+        .as_ref()
+        .map(|c| c.features.as_slice())
+        .unwrap_or_default();
+    validate_compile_features(&manifest.name, declared)?;
     let resolved = load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
     validate_ai_section(resolved.ai.as_ref())?;
     validate_profile(&resolved)?;

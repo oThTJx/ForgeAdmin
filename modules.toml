@@ -7,6 +7,14 @@
 # duplicate them here.
 
 [[module]]
+id = "forge.module.console"
+crate = "forge-module-console"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-console"
+
+[[module]]
 id = "forge.module.system"
 migrations = "migration_fragments"
 crate = "forge-module-system"

@@ -14,10 +14,12 @@ fn profile_with(features: &[&str]) -> ResolvedProfile {
 
 #[test]
 fn console_declared_but_not_compiled_fails_closed() {
-    // module-console feature 在 Task 2 才创建；本任务阶段必然被拒绝
-    //（避免在 feature 未声明时写 cfg(feature = "module-console")）。
-    let err = validate_profile(&profile_with(&["module-console"])).unwrap_err();
-    assert!(err.contains("module-console"), "{err}");
+    let result = validate_profile(&profile_with(&["module-console"]));
+    if cfg!(feature = "module-console") {
+        assert!(result.is_ok());
+    } else {
+        assert!(result.unwrap_err().contains("module-console"));
+    }
 }
 
 #[test]
@@ -34,4 +36,25 @@ fn embedded_platform_profile_declares_kernel_features() {
         features.iter().any(|f| f == "profile-health"),
         "[compile].features must parse from the embedded profile"
     );
+}
+
+#[test]
+fn platform_profile_declares_console() {
+    let raw = forge_admin_server::profile::embedded_profile_toml();
+    let manifest = forge_admin_server::profile::parse_profile_manifest(raw).expect("parse");
+    let features = manifest.compile.map(|c| c.features).unwrap_or_default();
+    assert!(features.iter().any(|f| f == "module-console"));
+}
+
+#[cfg(feature = "module-console")]
+#[test]
+fn platform_profile_valid_with_console_compiled() {
+    assert!(forge_admin_server::profile::load_boot_profile(None, None).is_ok());
+}
+
+#[cfg(not(feature = "module-console"))]
+#[test]
+fn platform_profile_rejected_without_console_feature() {
+    let err = forge_admin_server::profile::load_boot_profile(None, None).unwrap_err();
+    assert!(err.contains("module-console"), "{err}");
 }

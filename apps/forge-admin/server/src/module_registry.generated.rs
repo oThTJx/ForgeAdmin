@@ -4,6 +4,12 @@
 use crate::module_registry::{ModuleBuild, ModuleEntry};
 
 pub(crate) const ENTRIES: &[ModuleEntry] = &[
+    #[cfg(feature = "module-console")]
+    ModuleEntry {
+        id: "forge.module.console",
+        descriptor: forge_module_console::catalog_descriptor,
+        build: ModuleBuild::Host(crate::module_builds::forge_module_console),
+    },
     ModuleEntry {
         id: "forge.module.system",
         descriptor: forge_module_system::catalog_descriptor,

@@ -137,3 +137,8 @@ pub fn forge_module_assistant(host: &HostServices) -> ModuleResult<Arc<dyn Contr
     let slots = host.require_assistant()?;
     forge_module_assistant::build(slots.runtime.clone())
 }
+
+#[cfg(feature = "module-console")]
+pub fn forge_module_console(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_console::build()
+}

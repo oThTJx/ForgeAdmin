@@ -1579,6 +1579,7 @@ dependencies = [
  "forge-module-assistant",
  "forge-module-case-analysis",
  "forge-module-cms",
+ "forge-module-console",
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",
@@ -2141,6 +2142,14 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-console"
+version = "0.1.0"
+dependencies = [
+ "forge-assembly",
+ "forge-kernel",
 ]
 
 [[package]]

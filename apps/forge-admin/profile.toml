@@ -25,4 +25,5 @@ features = [
   "module-payment", "payment-wechat", "payment-alipay",
   "module-distribution", "module-mall", "module-cms",
   "profile-health", "profile-worker",
+  "module-console",
 ]
