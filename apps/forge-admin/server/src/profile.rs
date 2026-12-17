@@ -26,12 +26,30 @@ pub fn parse_profile_manifest(raw: &str) -> Result<forge_compose::ProfileManifes
     toml::from_str(raw).map_err(|e| format!("profile.toml: {e}"))
 }
 
-/// Fail closed: a profile declaring the platform console must run a binary
-/// that compiled it (profile is authoritative; features only trim the binary).
-pub fn validate_compile_features(profile_name: &str, features: &[String]) -> Result<(), String> {
-    if features.iter().any(|f| f == "module-console") && !cfg!(feature = "module-console") {
+/// Fail closed on the profile's compile declaration.
+///
+/// `[compile]` is the SKU authority. A profile that declares `[compile]` must
+/// match this binary in both directions:
+/// - declares `module-console` while the binary was built without it → reject;
+/// - omits `module-console` while the binary compiled it → reject.
+///
+/// Profiles without a `[compile]` section keep the legacy validation (only a
+/// declared console feature is checked).
+pub fn validate_compile_features(
+    profile_name: &str,
+    features: &[String],
+    compile_declared: bool,
+) -> Result<(), String> {
+    let declares_console = features.iter().any(|f| f == "module-console");
+    let compiled_console = cfg!(feature = "module-console");
+    if declares_console && !compiled_console {
         return Err(format!(
-            "profile {profile_name:?} declares module-console but the binary was built without it"
+            "profile {profile_name:?} declares module-console in [compile].features but the binary was built without it"
+        ));
+    }
+    if compile_declared && !declares_console && compiled_console {
+        return Err(format!(
+            "profile {profile_name:?} [compile] omits module-console but the binary was built with it; rebuild with the profile's [compile].features or declare module-console"
         ));
     }
     Ok(())
@@ -39,7 +57,11 @@ pub fn validate_compile_features(profile_name: &str, features: &[String]) -> Res
 
 /// Fail closed on a resolved profile's compile declaration.
 pub fn validate_profile(profile: &ResolvedProfile) -> Result<(), String> {
-    validate_compile_features(&profile.name, &profile.compile_features)
+    validate_compile_features(
+        &profile.name,
+        &profile.compile_features,
+        profile.compile_declared,
+    )
 }
 
 /// Read the selected profile manifest (name + `[compile]`) without resolving bundles.
@@ -70,12 +92,13 @@ pub fn load_boot_profile(
     // lacks `module-console`, an enabled console row would otherwise fail first
     // with a generic unknown-module error instead of the SKU mismatch.
     let manifest = selected_profile_manifest(&source)?;
+    let compile_declared = manifest.compile.is_some();
     let declared = manifest
         .compile
         .as_ref()
         .map(|c| c.features.as_slice())
         .unwrap_or_default();
-    validate_compile_features(&manifest.name, declared)?;
+    validate_compile_features(&manifest.name, declared, compile_declared)?;
     let resolved = load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
     validate_ai_section(resolved.ai.as_ref())?;
     validate_profile(&resolved)?;

@@ -2,6 +2,7 @@
 //!
 //! `products.toml` seeds an empty store at boot; afterwards the database is the
 //! authority. Edits narrow app entitlements and optional shell packs.
+#![cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 
 use super::tenants::require_platform_console;
 use super::*;

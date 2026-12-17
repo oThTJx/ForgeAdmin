@@ -99,6 +99,7 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         ai: None,
         assistant: None,
         compile_features: Vec::new(),
+        compile_declared: false,
     };
     let _ = dump_profile(&resolved);
     match preflight_seams(&resolved, |module_id| {

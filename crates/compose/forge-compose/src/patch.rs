@@ -64,6 +64,7 @@ pub fn resolve_from_parts(
         rows = apply_patches(&rows, &bundle.modules);
     }
     rows = apply_patches(&rows, &profile.modules);
+    let compile_declared = profile.compile.is_some();
     Ok(ResolvedProfile {
         name: profile.name,
         kind: profile.kind,
@@ -71,6 +72,7 @@ pub fn resolve_from_parts(
         ai: profile.ai,
         assistant: profile.assistant,
         compile_features: profile.compile.map(|c| c.features).unwrap_or_default(),
+        compile_declared,
     })
 }
 
@@ -208,6 +210,7 @@ pub fn resolve_with_catalog(
         ordered.push(row);
     }
 
+    let compile_declared = profile.compile.is_some();
     Ok(ResolvedProfile {
         name: profile.name.clone(),
         kind: profile.kind,
@@ -219,6 +222,7 @@ pub fn resolve_with_catalog(
             .as_ref()
             .map(|c| c.features.clone())
             .unwrap_or_default(),
+        compile_declared,
     })
 }
 

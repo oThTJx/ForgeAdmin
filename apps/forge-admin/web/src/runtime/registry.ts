@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 import type { PageMeta } from "@/core/page-meta";
-import { BUNDLED_PAGES } from "@/spec/bundled-pages";
+import { BUNDLED_PAGES } from "@/runtime/bundled-pages";
 import { createLazyPage, type LazyPage } from "@/runtime/lazy-page";
 import { installRegistry } from "@/runtime/registry-handle";
 
@@ -15,7 +15,7 @@ import { installRegistry } from "@/runtime/registry-handle";
  * dependency graph, so inactive page chunks stay out of the bundle.
  *
  * Responsibilities:
- *   - which keys/metas are bundled -> src/spec/bundled-pages.ts
+ *   - which keys/metas are bundled -> src/runtime/bundled-pages.ts
  *   - which module backs a key -> the directory tree under src/modules/
  */
 export type DiscoveredPages = Record<string, { default: PageMeta }>;

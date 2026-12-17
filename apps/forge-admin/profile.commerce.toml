@@ -3,6 +3,13 @@ kind = "admin"
 # payments bundle activates forge.module.payment; features below must cover it.
 bundles = ["base", "commerce", "payments"]
 
+# forge.module.payment requires the payer.auth seam; forge.module.member
+# provides it, so the commerce SKU enables member locally (bundles unchanged).
+[[modules]]
+id = "member"
+module = "forge.module.member"
+enable = true
+
 [compile]
 # 恒链接模块不列。构建：--no-default-features --features "<本列表>"
 # 无 module-console：平台控制面编译期缺席。
@@ -10,4 +17,5 @@ features = [
   "profile-health", "profile-worker",
   "module-mall", "module-cms", "module-distribution",
   "module-payment", "payment-wechat", "payment-alipay",
+  "member",
 ]

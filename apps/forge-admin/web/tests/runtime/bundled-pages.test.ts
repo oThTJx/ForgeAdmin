@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUNDLED_PAGES } from "@/spec/bundled-pages";
+import { BUNDLED_PAGES } from "@/runtime/bundled-pages";
 import { ACTIVE_COMPONENT_KEYS } from "@/spec/active-keys";
 
 describe("bundled-pages", () => {

@@ -103,4 +103,7 @@ pub struct ResolvedProfile {
     pub assistant: Option<toml::Value>,
     /// Cargo feature set declared by the source profile `[compile]` (if any).
     pub compile_features: Vec<String>,
+    /// True when the source profile carried a `[compile]` section (even empty).
+    /// Distinguishes an explicit SKU declaration from legacy profiles.
+    pub compile_declared: bool,
 }

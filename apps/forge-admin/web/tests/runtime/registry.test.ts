@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PageMeta } from "@/core/page-meta";
 import { buildPages } from "@/runtime/registry";
+import { BUNDLED_PAGES } from "@/runtime/bundled-pages";
 
 /**
  * Registry builds from the build-time BUNDLED_PAGES inventory and filters by
@@ -56,7 +57,7 @@ describe("buildPages", () => {
 describe("registry module", () => {
   it("activates every key from the bundled-pages inventory", async () => {
     const registry = await import("@/runtime/registry");
-    expect(registry.declared.size).toBe(50);
+    expect(registry.declared.size).toBe(Object.keys(BUNDLED_PAGES).length);
     expect(registry.pages.size).toBe(registry.declared.size);
   });
 

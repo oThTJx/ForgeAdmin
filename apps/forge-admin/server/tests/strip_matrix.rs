@@ -1,5 +1,17 @@
 //! Plan 2 Task 9: mall strip surface (resource / route / table / component).
 
+fn admin_route_prefixes() -> Vec<String> {
+    use forge_assembly::ContributedModule;
+    forge_module_system::SystemModule
+        .contribute()
+        .expect("system contributions")
+        .admin_route_scopes
+        .scopes
+        .into_iter()
+        .flat_map(|scope| scope.prefixes)
+        .collect()
+}
+
 #[cfg(feature = "module-mall")]
 mod with_mall {
     use forge_module_mall::{
@@ -102,6 +114,7 @@ mod without_cms {
 
 #[cfg(feature = "module-console")]
 mod with_console {
+    use super::admin_route_prefixes;
     #[test]
     fn tenant_and_product_admin_routes_present_with_console() {
         let catalog = forge_module_system::routes::protected_route_catalog();
@@ -191,7 +204,7 @@ mod with_console {
             .expect("system.menus resource spec must exist with module-console");
         assert_eq!(menus.admin_route_prefix(), "/admin/system.menus");
         assert!(
-            forge_module_system::console_route_prefixes().contains(&"/admin/system.menus"),
+            admin_route_prefixes().contains(&"/admin/system.menus".to_string()),
             "the /admin/system.menus CRUD mount prefix must be declared with module-console"
         );
     }
@@ -199,6 +212,7 @@ mod with_console {
 
 #[cfg(not(feature = "module-console"))]
 mod without_console {
+    use super::admin_route_prefixes;
     #[test]
     fn tenant_and_product_admin_routes_absent_without_console() {
         // RouteCatalog 不是匹配器；routes() 的 key 形如 "GET /admin/tenants"。
@@ -320,9 +334,20 @@ mod without_console {
         assert!(
             forge_module_system::ADMIN_ROUTE_PREFIXES
                 .iter()
-                .chain(forge_module_system::console_route_prefixes().iter())
                 .all(|prefix| *prefix != "/admin/system.menus"),
-            "/admin/system.menus must not be a declared route-scope prefix without module-console"
+            "console AdminResource mount prefix must not be in kernel ADMIN_ROUTE_PREFIXES"
         );
+        let declared_prefixes = admin_route_prefixes();
+        for prefix in [
+            "/admin/tenants",
+            "/admin/product-catalog",
+            "/admin/system.tenants",
+            "/admin/system.menus",
+        ] {
+            assert!(
+                !declared_prefixes.iter().any(|p| p == prefix),
+                "{prefix} must not be a declared route-scope prefix without module-console"
+            );
+        }
     }
 }

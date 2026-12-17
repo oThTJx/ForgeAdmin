@@ -1,7 +1,7 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 00d71ccc09ee1c88cf4cdf106b4fac20a5768f908093265b38f86f59518b6d98
+ * SHA-256: 54ce2ff5695c2ca9b76e554575f6509eda1965962ab9bc30af01fd002e183214
  *
  * Component keys this SKU binary activates. bundled-pages.ts imports only
  * these pages' meta modules; inactive pages stay out of the dependency graph.

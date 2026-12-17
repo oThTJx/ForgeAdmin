@@ -17,6 +17,16 @@ pub struct AdminSchemaArtifact {
     /// Additive UI slots (empty when no Module contributed mounts).
     #[serde(default)]
     pub slots: Vec<UiSlotSpec>,
+    /// Compiled Module ids of the SKU binary that exported this artifact
+    /// (host module registry single source). Build metadata for frontend page
+    /// activation (ADR-034); not part of the resource contract `checksum`.
+    #[serde(default)]
+    pub compiled_modules: Vec<String>,
+    /// Host Cargo features compiled into the SKU binary (`CARGO_FEATURE_*`).
+    /// Build metadata for frontend page activation (ADR-034); not part of the
+    /// resource contract `checksum`.
+    #[serde(default)]
+    pub compiled_features: Vec<String>,
 }
 
 /// Build a sorted, checksummed schema artifact from resource specs.
@@ -28,6 +38,16 @@ pub fn build_admin_schema(resources: &[AdminResourceSpec]) -> AdminSchemaArtifac
 pub fn build_admin_schema_with_slots(
     resources: &[AdminResourceSpec],
     slots: &[UiSlotSpec],
+) -> AdminSchemaArtifact {
+    build_admin_schema_for_sku(resources, slots, &[], &[])
+}
+
+/// Build schema carrying the exporting SKU's compiled module/feature signal.
+pub fn build_admin_schema_for_sku(
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+    compiled_modules: &[String],
+    compiled_features: &[String],
 ) -> AdminSchemaArtifact {
     let mut resources: Vec<AdminResourceSpec> = resources.to_vec();
     resources.sort_by(|a, b| a.id.cmp(&b.id));
@@ -62,7 +82,16 @@ pub fn build_admin_schema_with_slots(
         checksum,
         resources,
         slots,
+        compiled_modules: sorted_unique(compiled_modules),
+        compiled_features: sorted_unique(compiled_features),
     }
+}
+
+fn sorted_unique(values: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = values.to_vec();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// Serialize the artifact as pretty JSON.
@@ -75,6 +104,18 @@ pub fn admin_schema_json_with_slots(
     slots: &[UiSlotSpec],
 ) -> AdminSpecResult<String> {
     let artifact = build_admin_schema_with_slots(resources, slots);
+    serde_json::to_string_pretty(&artifact).map_err(|e| AdminSpecError::Io(e.to_string()))
+}
+
+/// Serialize a SKU artifact carrying compiled module/feature metadata.
+pub fn admin_schema_json_for_sku(
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+    compiled_modules: &[String],
+    compiled_features: &[String],
+) -> AdminSpecResult<String> {
+    let artifact =
+        build_admin_schema_for_sku(resources, slots, compiled_modules, compiled_features);
     serde_json::to_string_pretty(&artifact).map_err(|e| AdminSpecError::Io(e.to_string()))
 }
 
@@ -92,6 +133,22 @@ pub fn export_admin_schema_with_slots(
     slots: &[UiSlotSpec],
 ) -> AdminSpecResult<()> {
     let json = admin_schema_json_with_slots(resources, slots)?;
+    write_json(path, json)
+}
+
+/// Write a SKU schema artifact carrying compiled module/feature metadata.
+pub fn export_admin_schema_for_sku(
+    path: impl AsRef<Path>,
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+    compiled_modules: &[String],
+    compiled_features: &[String],
+) -> AdminSpecResult<()> {
+    let json = admin_schema_json_for_sku(resources, slots, compiled_modules, compiled_features)?;
+    write_json(path, json)
+}
+
+fn write_json(path: impl AsRef<Path>, json: String) -> AdminSpecResult<()> {
     if let Some(parent) = path.as_ref().parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| AdminSpecError::Io(e.to_string()))?;

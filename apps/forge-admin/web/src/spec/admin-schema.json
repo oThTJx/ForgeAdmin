@@ -10418,5 +10418,36 @@
       "slots": []
     }
   ],
-  "slots": []
+  "slots": [],
+  "compiled_modules": [
+    "forge.module.ai",
+    "forge.module.cms",
+    "forge.module.crm",
+    "forge.module.distribution",
+    "forge.module.health",
+    "forge.module.integrations",
+    "forge.module.mall",
+    "forge.module.member",
+    "forge.module.messaging",
+    "forge.module.payment",
+    "forge.module.settings",
+    "forge.module.storage",
+    "forge.module.system",
+    "forge.module.task",
+    "forge.module.worker"
+  ],
+  "compiled_features": [
+    "crm",
+    "member",
+    "module-ai",
+    "module-cms",
+    "module-console",
+    "module-distribution",
+    "module-mall",
+    "module-payment",
+    "payment-alipay",
+    "payment-wechat",
+    "profile-health",
+    "profile-worker"
+  ]
 }

@@ -153,8 +153,8 @@ foreach ($cap in $coreModules) {
 }
 
 # 7) Product web must declare the sample module pages and keep layered frontend.
-# The registry discovers pages with import.meta.glob, so the contract is checked
-# against the page modules themselves rather than a generated key list.
+# The registry imports the generated runtime/bundled-pages manifest (no full
+# import.meta.glob discovery); page contracts are checked against the module metas.
 $modulesPath = "apps/forge-admin/web/src/modules"
 if (-not (Has-TrackedContent $modulesPath)) {
     Add-Violation "missing tracked frontend page modules: $modulesPath"

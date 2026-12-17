@@ -175,6 +175,7 @@ fn preflight_rejects_unknown_module() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_seams(&resolved, |_| None).expect_err("unknown");
     assert!(err.to_string().contains("unknown") || err.to_string().contains("missing"));
@@ -189,6 +190,7 @@ fn preflight_rejects_missing_seam() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_seams(&resolved, |id| match id {
         "forge.module.task" => {
@@ -213,6 +215,7 @@ fn preflight_rejects_duplicate_seam_provider() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_seams(&resolved, |id| match id {
         "forge.module.a" => Some(ModuleDescriptor::new("forge.module.a").provides("auth")),
@@ -237,6 +240,7 @@ fn preflight_ok_when_requires_satisfied() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     preflight_seams(&resolved, |id| match id {
         "forge.module.system" => {
@@ -261,6 +265,7 @@ fn module_kinds_reject_hosted_without_enabled_host() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_module_kinds(&resolved, |id| match id {
         "forge.module.distribution" => Some(
@@ -292,6 +297,7 @@ fn module_kinds_ok_with_enabled_host() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     preflight_module_kinds(&resolved, |id| match id {
         "forge.module.mall" => {
@@ -320,6 +326,7 @@ fn module_kinds_reject_hosted_to_hosted() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     preflight_module_kinds(&resolved, |id| match id {
         "forge.module.mall" => {
@@ -358,6 +365,7 @@ fn module_kinds_reject_chain_ending_at_disabled_host() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_module_kinds(&resolved, |id| match id {
         "forge.module.mall" => {
@@ -392,6 +400,7 @@ fn module_kinds_reject_cycle() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     let err = preflight_module_kinds(&resolved, |id| match id {
         "forge.module.a" => Some(

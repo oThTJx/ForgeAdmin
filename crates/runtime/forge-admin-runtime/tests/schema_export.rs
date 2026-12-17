@@ -1,5 +1,6 @@
 use forge_admin_runtime::{
-    build_admin_schema, export_admin_schema, AdminFieldSpec, AdminResourceSpec,
+    build_admin_schema, build_admin_schema_for_sku, export_admin_schema, AdminFieldSpec,
+    AdminResourceSpec,
 };
 use forge_contracts::admin::LocalizedText;
 
@@ -35,6 +36,17 @@ fn export_is_sorted_and_checksum_stable() {
 }
 
 #[test]
+fn sku_metadata_is_carried_without_changing_contract_checksum() {
+    let base = build_admin_schema(&base_specs());
+    let modules = vec!["forge.module.system".to_string()];
+    let features = vec!["module-console".to_string()];
+    let sku = build_admin_schema_for_sku(&base_specs(), &[], &modules, &features);
+    assert_eq!(base.checksum, sku.checksum);
+    assert_eq!(sku.compiled_modules, modules);
+    assert_eq!(sku.compiled_features, features);
+}
+
+#[test]
 fn checksum_changes_when_field_label_changes() {
     let mut specs = base_specs();
     let before = build_admin_schema(&specs).checksum;
@@ -54,6 +66,13 @@ fn export_admin_schema_writes_json_file() {
     let text = std::fs::read_to_string(&path).expect("read");
     let value: serde_json::Value = serde_json::from_str(&text).expect("json");
     assert!(value.get("checksum").and_then(|v| v.as_str()).is_some());
+    assert_eq!(
+        value
+            .get("compiled_modules")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len()),
+        Some(0)
+    );
     assert_eq!(
         value
             .get("resources")

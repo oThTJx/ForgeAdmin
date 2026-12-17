@@ -1145,10 +1145,10 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
 ];
 
 /// Platform-console Admin prefixes (empty without `platform-console`).
-pub fn console_route_prefixes() -> Vec<&'static str> {
+pub(crate) fn console_route_prefixes() -> &'static [&'static str] {
     #[cfg(feature = "platform-console")]
     {
-        vec![
+        &[
             "/admin/tenants",
             "/admin/product-catalog",
             // Host-mounted AdminResource CRUD prefixes for the console resources.
@@ -1158,7 +1158,7 @@ pub fn console_route_prefixes() -> Vec<&'static str> {
     }
     #[cfg(not(feature = "platform-console"))]
     {
-        Vec::new()
+        &[]
     }
 }
 
@@ -1172,7 +1172,7 @@ impl ContributedModule for SystemModule {
         let admin_prefixes: Vec<String> = ADMIN_ROUTE_PREFIXES
             .iter()
             .copied()
-            .chain(console_route_prefixes())
+            .chain(console_route_prefixes().iter().copied())
             .map(str::to_string)
             .collect();
 
@@ -1235,6 +1235,22 @@ impl ContributedModule for SystemModule {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn console_route_prefixes_follow_platform_console_feature() {
+        let prefixes = console_route_prefixes();
+        #[cfg(feature = "platform-console")]
+        {
+            assert!(prefixes.contains(&"/admin/system.menus"));
+            assert!(prefixes.contains(&"/admin/system.tenants"));
+            assert!(prefixes.contains(&"/admin/product-catalog"));
+            assert!(prefixes.contains(&"/admin/tenants"));
+        }
+        #[cfg(not(feature = "platform-console"))]
+        {
+            assert!(prefixes.is_empty());
+        }
+    }
 
     #[test]
     fn product_navigation_uses_operator_domains() {

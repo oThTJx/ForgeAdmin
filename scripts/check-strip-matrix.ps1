@@ -126,4 +126,11 @@ Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms"
 # commerce SKU: product private-delivery feature set (console absent)
 Invoke-CargoStripTest -Label "commerce-sku" -NoDefaultFeatures -ExtraFeatures $commerceFeatures
 
+# profile_compile: no-console fail-closed Err arms under the commerce SKU feature set.
+Write-Host "=== profile_compile: commerce-sku ===" -ForegroundColor Cyan
+& cargo test -p forge-admin-server --test profile_compile --no-default-features --features ($commerceFeatures -join ",")
+if ($LASTEXITCODE -ne 0) {
+    throw "profile_compile failed under commerce SKU features"
+}
+
 Write-Host "check-strip-matrix OK (base-strip + mall + full + commerce-sku)." -ForegroundColor Green

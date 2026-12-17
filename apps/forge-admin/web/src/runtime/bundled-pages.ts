@@ -1,4 +1,3 @@
-/* eslint-disable */
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: admin-schema.json + modules/**\/meta.ts.

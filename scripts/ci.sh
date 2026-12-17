@@ -173,6 +173,7 @@ pnpm --filter "./apps/forge-admin/**" run lint
 pnpm --filter "./apps/forge-admin/**" run typecheck
 pnpm --filter "./apps/forge-admin/**" run test
 pnpm --filter "./apps/forge-admin/**" run build
+pnpm --filter forge-admin-web run check:layers
 node scripts/check-admin-frontends.mjs
 # Missing menu component_key must fail closed (fixture exits 0 under --expect-fail).
 node scripts/check-admin-frontends.mjs --expect-fail --root scripts/fixtures/admin-frontends-missing-key

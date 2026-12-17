@@ -214,6 +214,7 @@ fn valid_non_crud_module_passes() {
         ai: None,
         assistant: None,
         compile_features: vec![],
+        compile_declared: false,
     };
     check_module_conformance(ModuleConformanceInput {
         modules: vec![Arc::new(OkModule)],

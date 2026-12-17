@@ -110,8 +110,9 @@ pub use saved_view::{
     SAVED_VIEW_SHARE_PERMISSION,
 };
 pub use schema_export::{
-    admin_schema_json, admin_schema_json_with_slots, build_admin_schema,
-    build_admin_schema_with_slots, export_admin_schema, export_admin_schema_with_slots,
+    admin_schema_json, admin_schema_json_for_sku, admin_schema_json_with_slots,
+    build_admin_schema, build_admin_schema_for_sku, build_admin_schema_with_slots,
+    export_admin_schema, export_admin_schema_for_sku, export_admin_schema_with_slots,
     AdminSchemaArtifact,
 };
 pub use sql::{ColumnType, TableResourceProvider};

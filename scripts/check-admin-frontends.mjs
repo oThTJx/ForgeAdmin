@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeArtifactBytes } from "../apps/forge-admin/web/scripts/artifact-bytes.mjs";
+import { stripCfgFeatureItems } from "../apps/forge-admin/web/scripts/rust-cfg-strip.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -71,21 +72,38 @@ const RESOURCE_COMPONENT_MAP = {
   ai_rate_limit_policy: "system.infra.ai.routes",
 };
 
-const MENU_SEED_GLOBS = [
-  "crates/modules/platform/forge-module-system/src/lib.rs",
-  "crates/modules/platform/forge-module-task/src/lib.rs",
-  "crates/modules/platform/forge-module-storage/src/lib.rs",
-  "crates/modules/platform/forge-module-messaging/src/lib.rs",
-  "crates/modules/app/forge-module-crm/src/lib.rs",
-  "crates/modules/platform/forge-module-integrations/src/lib.rs",
-  "crates/modules/platform/forge-module-payment/src/lib.rs",
-  "crates/modules/hosted/forge-module-distribution/src/lib.rs",
-  "crates/modules/app/forge-module-mall/src/lib.rs",
-  "crates/modules/app/forge-module-cms/src/lib.rs",
-  "crates/modules/internal/forge-module-case-analysis/src/lib.rs",
-  "crates/modules/platform/forge-module-member/src/lib.rs",
-  "crates/modules/platform/forge-module-ai/src/catalog.rs",
-  "crates/modules/platform/forge-module-settings/src/lib.rs",
+/** Menu seed sources: `feature` gates sources compiled only in that SKU feature set. */
+const MENU_SEED_SOURCES = [
+  {
+    path: "crates/modules/platform/forge-module-system/src/lib.rs",
+    feature: "module-console",
+    cfgFeature: "platform-console",
+  },
+  { path: "crates/modules/platform/forge-module-task/src/lib.rs" },
+  { path: "crates/modules/platform/forge-module-storage/src/lib.rs" },
+  { path: "crates/modules/platform/forge-module-messaging/src/lib.rs" },
+  { path: "crates/modules/app/forge-module-crm/src/lib.rs", feature: "crm" },
+  { path: "crates/modules/platform/forge-module-integrations/src/lib.rs" },
+  {
+    path: "crates/modules/platform/forge-module-payment/src/lib.rs",
+    feature: "module-payment",
+  },
+  {
+    path: "crates/modules/hosted/forge-module-distribution/src/lib.rs",
+    feature: "module-distribution",
+  },
+  { path: "crates/modules/app/forge-module-mall/src/lib.rs", feature: "module-mall" },
+  { path: "crates/modules/app/forge-module-cms/src/lib.rs", feature: "module-cms" },
+  {
+    path: "crates/modules/internal/forge-module-case-analysis/src/lib.rs",
+    feature: "module-case-analysis",
+  },
+  { path: "crates/modules/platform/forge-module-member/src/lib.rs", feature: "member" },
+  {
+    path: "crates/modules/platform/forge-module-ai/src/catalog.rs",
+    feature: "module-ai",
+  },
+  { path: "crates/modules/platform/forge-module-settings/src/lib.rs" },
 ];
 
 /** Registry keys that are shell-owned (not MenuContribution seeds). */
@@ -175,7 +193,7 @@ const OPENAPI_DIR = "apps/forge-admin/server/src/openapi";
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
 const ACTIVE_KEYS = "apps/forge-admin/web/src/spec/active-keys.ts";
-const BUNDLED_PAGES = "apps/forge-admin/web/src/spec/bundled-pages.ts";
+const BUNDLED_PAGES = "apps/forge-admin/web/src/runtime/bundled-pages.ts";
 const I18N_EN_DIR = "apps/forge-admin/web/src/core/i18n/locales/en";
 const I18N_ZH_DIR = "apps/forge-admin/web/src/core/i18n/locales/zh";
 
@@ -219,6 +237,13 @@ function walkFiles(dir, out = []) {
   }
   return out;
 }
+
+const CONSOLE_KEYS = [
+  "system.apps",
+  "system.menus",
+  "system.products",
+  "system.tenants",
+];
 
 function extractQuotedKeys(source, patterns) {
   const keys = new Set();
@@ -454,14 +479,43 @@ function checkSchemaChecksum() {
   const resourceIds = Array.isArray(schema.resources)
     ? schema.resources.map((r) => r.id)
     : [];
-  return { checksum: schema.checksum, resourceIds };
+  const compiledFeatures = Array.isArray(schema.compiled_features)
+    ? schema.compiled_features
+    : null;
+  const compiledModules = Array.isArray(schema.compiled_modules)
+    ? schema.compiled_modules
+    : null;
+  if (!compiledFeatures || !compiledModules) {
+    fail(
+      "admin-schema.json missing compiled_features/compiled_modules SKU signal (export with export-admin-schema)",
+    );
+  }
+  return {
+    checksum: schema.checksum,
+    resourceIds,
+    compiledFeatures,
+    compiledModules,
+  };
 }
 
 function checkWeb(schema) {
+  const compiledFeatures = schema?.compiledFeatures ?? null;
   const menuKeys = new Set();
-  for (const rel of MENU_SEED_GLOBS) {
-    const src = read(rel);
+  for (const source of MENU_SEED_SOURCES) {
+    const featureEnabled =
+      !source.feature ||
+      !compiledFeatures ||
+      compiledFeatures.includes(source.feature);
+    // Whole-file feature sources are compiled out of the SKU; cfg-gated items
+    // (system console seeds) keep scanning the file with the gated blocks removed.
+    if (!featureEnabled && !source.cfgFeature) {
+      continue;
+    }
+    let src = read(source.path);
     if (!src) continue;
+    if (source.cfgFeature && compiledFeatures && !featureEnabled) {
+      src = stripCfgFeatureItems(src, source.cfgFeature);
+    }
     for (const key of extractQuotedKeys(src, [
       /component_key:\s*Some\(\s*"([^"]+)"/g,
       /COMPONENT_KEY\s*(?::\s*&(?:'static\s+)?str)?\s*=\s*"([^"]+)"/g,
@@ -511,9 +565,9 @@ function checkWeb(schema) {
 
   const registrySrc = read(`${base}/${WEB.registry}`);
   if (!registrySrc) return;
-  // The registry discovers pages with import.meta.glob, so the keys are no
-  // longer literal in that file. `active-keys.ts` is the generated truth for
-  // what this profile activates; the module tree says what is declared.
+  // The registry imports the generated bundled-pages manifest (no
+  // import.meta.glob discovery). `active-keys.ts` is the generated truth for
+  // what this SKU activates; the module tree says what is declared.
   const activeKeysSrc = read(`${base}/src/spec/active-keys.ts`) ?? "";
   const activeComponentKeys = extractQuotedKeys(activeKeysSrc, [/^\s*"([a-z][a-z0-9_.]*)",/gm]);
   const declaredComponentKeys = new Set();
@@ -780,28 +834,54 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
   void schema;
 }
 
-/** Product SKU builds omit console pages; dist must not embed system.tenants. */
-function checkConsoleAbsentFromProductDist(componentKeys) {
-  const keys = [...(componentKeys ?? [])];
-  // Platform builds still activate system.tenants — assertion stays inactive.
-  if (keys.includes("system.tenants")) return;
+/**
+ * Product SKU builds compile the console out: no console keys in active-keys
+ * and no modules/console/** meta import in the generated bundled-pages
+ * manifest. Platform builds keep all four console keys.
+ */
+function checkConsoleSkuMinimality(componentKeys, schema) {
+  const active = new Set(componentKeys ?? []);
+  let consoleEnabled;
+  if (Array.isArray(schema?.compiledFeatures)) {
+    consoleEnabled = schema.compiledFeatures.includes("module-console");
+  } else if (Array.isArray(schema?.resourceIds)) {
+    consoleEnabled =
+      schema.resourceIds.includes("system.tenants") &&
+      schema.resourceIds.includes("system.menus");
+  } else {
+    return;
+  }
 
-  const distAssets = join(ROOT, WEB.dir, "dist", "assets");
-  if (!existsSync(distAssets)) return;
-  const assets = walkFiles(distAssets);
-  const hits = assets.filter((f) => {
-    try {
-      return readFileSync(f, "utf8").includes("system.tenants");
-    } catch {
-      return false;
+  if (consoleEnabled) {
+    for (const key of CONSOLE_KEYS) {
+      if (!active.has(key)) {
+        fail(`console build active-keys missing console key "${key}"`);
+      }
     }
-  });
-  if (hits.length) {
-    fail(
-      `console pages bundled into a product build: ${hits
-        .map((f) => relative(ROOT, f).replace(/\\/g, "/"))
-        .join(", ")}`,
-    );
+    return;
+  }
+
+  for (const key of CONSOLE_KEYS) {
+    if (active.has(key)) {
+      fail(`product SKU active-keys includes console key "${key}"`);
+    }
+  }
+  const bundledSrc = read(BUNDLED_PAGES);
+  if (bundledSrc) {
+    const consoleImports = [
+      ...bundledSrc.matchAll(/from\s+"(\.\.\/modules\/console\/[^"]+)"/g),
+    ].map((m) => m[1]);
+    const consoleKeys = extractQuotedKeys(bundledSrc, [
+      /^\s*"(system\.(?:apps|menus|products|tenants))"\s*:/gm,
+    ]);
+    if (consoleImports.length || consoleKeys.size) {
+      fail(
+        `product SKU bundled-pages bundles console pages: ${[
+          ...consoleImports,
+          ...consoleKeys,
+        ].join(", ")}`,
+      );
+    }
   }
 }
 
@@ -814,7 +894,7 @@ checkPageOpenApiMatrix(
   webResult?.componentKeys ?? new Set(),
   webResult?.schemaMappedKeys ?? new Set(),
 );
-checkConsoleAbsentFromProductDist(webResult?.componentKeys);
+checkConsoleSkuMinimality(webResult?.componentKeys, schema);
 checkI18nParity();
 
 if (!expectFail) {

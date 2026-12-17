@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeArtifactBytes } from "./artifact-bytes.mjs";
+import { deriveActiveKeys } from "./sku-active-keys.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const schemaPath = join(root, "src", "spec", "admin-schema.json");
@@ -179,109 +180,12 @@ console.log(
 
 // --- registry.tsx from active schema (Task 9) ---
 
-/** component_key → { importPath, exportName } */
-
-/** resource id → shell component key (null = no page). */
-const RESOURCE_COMPONENT_MAP = {
-  activities: "biz.crm.activities",
-  contacts: "biz.crm.contacts",
-  customers: "biz.crm.customers",
-  opportunities: "biz.crm.opportunities",
-  products: "biz.crm.products",
-  "mall.order": "biz.mall",
-  "cms.content": "content.cms",
-  "storage.files": "ops.files",
-  "system.audit": "monitor.audit",
-  "system.depts": "system.depts",
-  "system.dict_items": "system.dicts",
-  "system.dict_types": "system.dicts",
-  "system.login_logs": "monitor.login_logs",
-  "system.menus": "system.menus",
-  "system.monitor": "monitor.server",
-  "system.roles": "system.roles",
-  "system.sessions": "monitor.sessions",
-  "system.tenants": "system.tenants",
-  "system.users": "system.users",
-  "task.jobs": "ops.jobs",
-  "task.schedules": "ops.jobs",
-  "messaging.inbox": "ops.messaging.inbox",
-  "messaging.campaigns": "ops.messaging.campaigns",
-  "messaging.deliveries": "ops.messaging.deliveries",
-  "messaging.templates": "ops.messaging.templates",
-};
-
-const SHELL_KEYS = [
-  "dashboard",
-  "system.apps",
-  "system.users",
-  "system.roles",
-  "system.menus",
-  "system.depts",
-  "system.dicts",
-  "system.products",
-  "settings.general",
-  "system.infra.mail",
-  "system.infra.sms",
-  "system.infra.storage",
-  "system.infra.channels",
-  "system.infra.payment",
-  "system.infra.payment.operations",
-  "system.infra.ai.overview",
-  "system.infra.ai.connections",
-  "system.infra.ai.models",
-  "system.infra.ai.routes",
-  "system.infra.ai.budgets",
-  "system.infra.ai.prompts",
-  "system.infra.ai.invocations",
-  "system.infra.ai.usage",
-
-  "biz.crm.workbench",
-  "biz.distribution",
-  "member.users",
-  "monitor.sessions",
-  "monitor.login_logs",
-  "monitor.audit",
-  "monitor.server",
-  "ops.jobs",
-  "ops.files",
-  "ops.messaging.inbox",
-  "ops.messaging.campaigns",
-  "ops.messaging.deliveries",
-  "ops.messaging.suppressions",
-  "ops.messaging.templates",
-  "ops.assistant",
-  "ops.kb",
-  "ops.mcp",
-  "ops.runs",
-  "profile",
-];
-
-const activeKeys = new Set(SHELL_KEYS);
-for (const resource of doc.resources) {
-  for (const key of collectComponentKeys(resource)) {
-    activeKeys.add(key);
-  }
-  const mapped = RESOURCE_COMPONENT_MAP[resource.id];
-  if (typeof mapped === "string") {
-    activeKeys.add(mapped);
-  }
-  for (const slot of resource.slots ?? []) {
-    if (slot && typeof slot.component_key === "string" && slot.component_key) {
-      activeKeys.add(slot.component_key);
-    }
-  }
-}
-// Top-level additive UI slots (UiSlotContribution projection).
-for (const slot of doc.slots ?? []) {
-  if (slot && typeof slot.component_key === "string" && slot.component_key) {
-    activeKeys.add(slot.component_key);
-  }
-}
-
-// Active keys come from the schema exported by the binary built for this SKU.
+// Active keys are derived from the schema exported by the binary built for
+// this SKU (see sku-active-keys.mjs): schema resources/slots plus shell keys
+// gated by the artifact's compiled_modules / compiled_features signal.
 // bundled-pages.ts statically imports only those pages' meta modules so
 // inactive pages never enter the dependency graph.
-const activeKeyList = [...activeKeys].sort((a, b) => a.localeCompare(b));
+const activeKeyList = deriveActiveKeys(doc);
 
 const activeKeysPath = join(root, "src", "spec", "active-keys.ts");
 const activeKeysBody = `/**
@@ -333,8 +237,7 @@ for (const key of activeKeyList) {
   imports.push(`import ${name} from "../${rel}";`);
   entries.push(`  ${JSON.stringify(key)}: ${name},`);
 }
-const bundledPagesBody = `/* eslint-disable */
-/**
+const bundledPagesBody = `/**
  * GENERATED FILE — do not edit by hand.
  * Source: admin-schema.json + modules/**\\/meta.ts.
  * Only active page metas are imported; inactive pages never enter the
@@ -347,7 +250,6 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 ${entries.join("\n")}
 };
 `;
-writeFileSync(join(root, "src", "spec", "bundled-pages.ts"), bundledPagesBody);
-console.log(
-  `generated ${join(root, "src", "spec", "bundled-pages.ts")} (${entries.length} pages)`,
-);
+const bundledPagesPath = join(root, "src", "runtime", "bundled-pages.ts");
+writeFileSync(bundledPagesPath, bundledPagesBody);
+console.log(`generated ${bundledPagesPath} (${entries.length} pages)`);
