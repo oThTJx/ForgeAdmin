@@ -6,8 +6,12 @@ title: Upgrading Forge
 
 # Upgrading Forge
 
-Forge now upgrades through explicit breaking baselines. It does not replay
-historical migrations and it does not dual-read retired formats.
+**Until the first production release, an "upgrade" is a rebuild**: drop the
+database and let the current baselines recreate it. Development databases hold
+no data that must survive, baselines may be rewritten or folded, and no data
+migration or N-1 compatibility work is expected. The forward-only rules below
+(breaking baselines, no historical replay, no dual-read of retired formats)
+apply from the first production release onward.
 
 Newest first. Each section is a breaking upgrade step;
 run the matching migration and verification before the next one.
