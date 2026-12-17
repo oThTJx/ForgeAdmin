@@ -1,4 +1,4 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { ApartmentOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { useIdentity } from "@/core/auth/identity";
 import type { AdminRoleRow } from "@/core/http/admin-api";
 import { fetchMenuTree } from "@/core/menu/runtime";
@@ -8,6 +8,7 @@ import { adminQueryKeys } from "@/core/query/keys";
 import { hasPermission } from "@/core/resources/resource-registry";
 import { client } from "@/runtime/forge-client";
 import { tableLoading } from "@/runtime/table-loading";
+import { useTabs } from "@/runtime/tab-context";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
 import { ListSurfacePending } from "@/ui/list-surface";
@@ -61,9 +62,13 @@ export default function RolesPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const { data: identity } = useIdentity();
+  const { openTab } = useTabs();
   const permissions = identity?.permissions ?? [];
   const canUpdate = hasPermission(permissions, "system.role", "update");
   const canDelete = hasPermission(permissions, "system.role", "delete");
+  // System roles are maintained by the product itself, so the row links to the
+  // product surface that owns them instead of offering an edit form.
+  const canEditProduct = hasPermission(permissions, "system.product", "update");
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -229,7 +234,7 @@ export default function RolesPage() {
       {
         title: t("common.operations"),
         key: "actions",
-        width: 120,
+        width: 150,
         render: (_: unknown, row: AdminRoleRow) => {
           const readOnly = isSystemRole(row);
           const edit = (
@@ -251,6 +256,17 @@ export default function RolesPage() {
               aria-label={t("common.delete")}
               disabled={readOnly}
             />
+          );
+          const editProduct = (
+            <Tooltip title={t("roles.editProduct")}>
+              <Button
+                type="link"
+                size="small"
+                icon={<ApartmentOutlined />}
+                aria-label={t("roles.editProduct")}
+                onClick={() => openTab("/system/products")}
+              />
+            </Tooltip>
           );
           return (
             <Space size={4}>
@@ -281,12 +297,13 @@ export default function RolesPage() {
                       </Popconfirm>
                     )
                 : null}
+              {readOnly && canEditProduct ? editProduct : null}
             </Space>
           );
         },
       },
     ],
-    [canDelete, canUpdate, deleteMutation, openEdit, productLabel, t],
+    [canDelete, canEditProduct, canUpdate, deleteMutation, openEdit, openTab, productLabel, t],
   );
 
   const hasRows = rows.length > 0;

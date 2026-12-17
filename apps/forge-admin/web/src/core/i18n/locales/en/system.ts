@@ -57,6 +57,7 @@ const system = {
     followProduct: "Follows product",
     systemBadge: "System",
     systemReadOnly: "Maintained with the product",
+    editProduct: "Edit product",
     remark: "Remark",
     status: "Status",
     statusActive: "Active",

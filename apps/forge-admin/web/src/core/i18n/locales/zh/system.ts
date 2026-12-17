@@ -56,6 +56,7 @@ const system = {
     followProduct: "跟随产品",
     systemBadge: "系统",
     systemReadOnly: "随产品自动维护",
+    editProduct: "编辑产品",
     remark: "备注",
     status: "状态",
     statusActive: "启用",

@@ -429,6 +429,16 @@ const common = {
     platform_admin_membership_exclusive:
       "Platform operators cannot administer a tenant; pick a tenant account",
     tenant_admin_required: "A tenant keeps at least one administrator",
+    product_selection_required: "Select a product first",
+    no_product_granted: "No product is available for this account",
+    product_required: "A product is required",
+    product_unknown: "Unknown product",
+    product_not_assigned: "This product is not assigned to the tenant",
+    product_invalid: "Invalid product",
+    product_mode_single: "Single-tenant mode does not assign products",
+    role_menu_out_of_product: "Menus exceed the product ceiling",
+    system_role_immutable: "System roles follow their product and are read-only",
+    menu_tree_purpose_invalid: "Invalid menu-tree purpose",
   },
   states: {
     renderErrorTitle: "This page could not be displayed",

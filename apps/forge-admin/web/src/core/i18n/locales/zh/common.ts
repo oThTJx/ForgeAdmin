@@ -424,6 +424,16 @@ const common = {
     platform_admin_membership_exclusive:
       "平台运营账号不能担任租户管理员，请选择租户账号",
     tenant_admin_required: "租户至少保留一名管理员",
+    product_selection_required: "请先选择产品",
+    no_product_granted: "当前账号没有可进入的产品",
+    product_required: "必须指定产品",
+    product_unknown: "产品不存在",
+    product_not_assigned: "当前产品未分配给该租户",
+    product_invalid: "产品无效",
+    product_mode_single: "单租户模式不允许产品分配",
+    role_menu_out_of_product: "菜单超出产品上限",
+    system_role_immutable: "系统角色随产品维护，只读",
+    menu_tree_purpose_invalid: "无效的菜单树用途",
   },
   states: {
     renderErrorTitle: "当前页面无法显示",

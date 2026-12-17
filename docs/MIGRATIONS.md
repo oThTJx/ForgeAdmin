@@ -32,6 +32,23 @@ Production model: **forward-only, versioned, expand-contract** (ADR-033).
   `CREATE INDEX CONCURRENTLY`) use `MigrationFragment::non_transactional(...)`
   and must not be combined with other DDL in the same fragment.
 
+## Pre-release baseline reset
+
+The freeze is `scripts/migrations.lock.json`. **Before the first production
+freeze only**, a declared reset may rebuild each owner's v1 baseline
+(`0001_baseline.sql`) by folding every `NNNN_*` version that owner already
+carried, delete the folded files and refresh the lock with
+`node scripts/check-migrations.mjs --update-lock`. The baseline-shortcut parity
+gate (`cargo test -p forge-admin-server --test migrations_gate`) requires
+folded snapshots: a fresh chain, the v1-only shortcut and the N-1 upgrade must
+produce identical schema facts, ledger and RLS policies, so a folded baseline
+must be a complete snapshot of the chain it replaces. This repository performed
+that reset at the 2026-12-17 freeze: host versions `0002`–`0003` and
+module-system versions `0002`–`0008` were folded into their v1 baselines and
+the folded files deleted. **After the freeze baselines are immutable**
+(ADR-033): every later change is a new `NNNN_*` version, and the lock moves
+only for a pure path move (keys refreshed, hashes identical).
+
 ## Authoring rules
 
 1. Same-release DDL is additive: new nullable columns, new tables, new

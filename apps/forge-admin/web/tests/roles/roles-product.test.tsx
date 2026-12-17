@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import type { MenuNode } from "@/core/menu/model";
 import RolesPage from "../../src/modules/system/roles/page";
@@ -18,7 +18,12 @@ import {
 
 const fixtures = vi.hoisted(() => ({
   identity: {
-    permissions: ["system.role.access", "system.role.update", "system.role.delete"],
+    permissions: [
+      "system.role.access",
+      "system.role.update",
+      "system.role.delete",
+      "system.product.update",
+    ],
     domain: "tenant" as const,
     product_id: "commerce.suite",
   },
@@ -109,6 +114,12 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("@/core/auth/identity", () => ({
   useIdentity: () => ({ data: fixtures.identity }),
+}));
+
+/** The shell owns navigation; the page only asks for the product tab. */
+const openTab = vi.hoisted(() => vi.fn());
+vi.mock("@/runtime/tab-context", () => ({
+  useTabs: () => ({ openTab }),
 }));
 
 vi.mock("@/runtime/forge-client", () => ({
@@ -313,6 +324,10 @@ describe("RolesPage", () => {
 
   afterEach(cleanup);
 
+  beforeEach(() => {
+    openTab.mockClear();
+  });
+
   function renderPage() {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -356,6 +371,46 @@ describe("RolesPage", () => {
         within(businessRow as HTMLElement).getByText("Commerce Suite"),
       ).toBeTruthy();
     });
+  });
+
+  it("offers system rows a shortcut to the product that owns them", async () => {
+    renderPage();
+
+    const systemRow = (await screen.findByText("Commerce Admin")).closest("tr");
+    expect(systemRow).not.toBeNull();
+    const productLink = within(systemRow as HTMLElement).getByRole("button", {
+      name: "Edit product",
+    });
+    fireEvent.click(productLink);
+    expect(openTab).toHaveBeenCalledWith("/system/products");
+
+    // Business roles are edited in place; they do not link to the product page.
+    const businessRow = screen.getByText("Support").closest("tr");
+    expect(
+      within(businessRow as HTMLElement).queryByRole("button", {
+        name: "Edit product",
+      }),
+    ).toBeNull();
+  });
+
+  it("hides the product shortcut without system.product.update", async () => {
+    const granted = fixtures.identity.permissions;
+    fixtures.identity.permissions = granted.filter(
+      (permission) => permission !== "system.product.update",
+    );
+    try {
+      renderPage();
+
+      const systemRow = (await screen.findByText("Commerce Admin")).closest("tr");
+      expect(systemRow).not.toBeNull();
+      expect(
+        within(systemRow as HTMLElement).queryByRole("button", {
+          name: "Edit product",
+        }),
+      ).toBeNull();
+    } finally {
+      fixtures.identity.permissions = granted;
+    }
   });
 
   it("checks every product menu node on create", async () => {
