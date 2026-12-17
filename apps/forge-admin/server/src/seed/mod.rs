@@ -410,6 +410,7 @@ mod tests {
         let menus = position("forge.module.system.menus");
         let products = position("forge.host.products");
         let admin = position("forge.host.admin");
+        let sample = position("forge.host.tenant-sample");
         assert!(menus < products, "menus ({menus}) < products ({products})");
         assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 14);
@@ -420,6 +421,13 @@ mod tests {
             "v1-product-surface-and-menu-ceiling"
         );
         assert_eq!(ordered[admin].version(), 2);
+        // v3 is the wildcard repair: a v2 ledger row would skip it, so a
+        // downgrade of this version or checksum is a regression.
+        assert_eq!(ordered[sample].version(), 3);
+        assert_eq!(
+            ordered[sample].checksum(),
+            "v3-single-admin-no-wildcard"
+        );
     }
 
     #[tokio::test]

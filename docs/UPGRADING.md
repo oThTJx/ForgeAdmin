@@ -18,7 +18,7 @@ run the matching migration and verification before the next one.
 
 ## Contents
 
-- [role productization baseline reset (fresh database required)](#role-productization-baseline-reset-fresh-database-required)
+- [role productization baseline reset (fresh database required)](#2026-12-17-role-productization-baseline-reset-fresh-database-required)
 - [product session scope and identity domains](#product-session-scope-and-identity-domains)
 - [product catalog menu (MenusSeeder v14)](#product-catalog-menu-menusseeder-v14)
 - [Tenant products and shell projection](#tenant-products-and-shell-projection)
@@ -44,7 +44,7 @@ run the matching migration and verification before the next one.
 - [Auth token, metrics, and cache changes](#auth-token-metrics-and-cache-changes)
 - [Verification](#verification)
 
-## 2026-12-16: role productization baseline reset (fresh database required)
+## 2026-12-17: role productization baseline reset (fresh database required)
 
 Roles now own their product. `forge_roles` gains `product_id` (the product the
 role belongs to) and `system` (a role derived from a product); the app-grant
@@ -96,7 +96,8 @@ Behavior changes:
   (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.
   The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
   wildcard — the `*` is the `is_super_admin` flag only; a sample row that still
-  carried it is repaired on the next sample seed.
+  carried it is repaired once by the sample seeder v3
+  (`forge.host.tenant-sample`).
 
 Upgrade procedure:
 
@@ -114,16 +115,17 @@ and the `builtin` role flag it reads no longer exist in this baseline.
 
 ## 2026-12-16: product session scope and identity domains
 
-> **Superseded** by the 2026-12-16 role productization baseline reset above: its
+> **Superseded** by the 2026-12-17 role productization baseline reset above: its
 > application grants, `builtin` role flag, `ProductSeeder` v2 backfill and
 > `no_app_granted` remediation no longer apply. Keep this section as history
 > only and follow the reset procedure instead.
 
 Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product-scope-and-domains-design.md)); applications remain composition units.
 
-- Migrations: host `0002_user_super_admin`, `0003_session_product`; system
-  `0007_rbac_domains` (role/member `scope`, membership PK → domain unique),
-  `0008_product_surface` (`icon/sort/home_path/menu_mode` + `forge_product_menu_scope`).
+- Migrations: the versions this section named were folded into one v1 baseline
+  per owner on 2026-12-17, so none of them exists as a separate file any more.
+  A database created by an earlier build cannot be upgraded in place — rebuild
+  it per the reset above.
 - Existing sessions carry no `product_id`: **re-login** after upgrading; the
   product picker appears when more than one product is available.
 - `is_platform_admin` is renamed to `is_super_admin`; a user with **no tenant

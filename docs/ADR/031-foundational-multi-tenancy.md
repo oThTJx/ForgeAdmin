@@ -136,8 +136,12 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
      membership holding `*` and not a role row (the `builtin` column is gone).
    - Menu definitions stay global; visibility = definitions ∩ role `menu_ids`
      ∩ the bound product's applications. Permission codes stay global.
-   - `forge_users.permissions` is removed. This supersedes ADR-028 D5 (and
-     relocates D6 materialization onto memberships).
+   - `forge_users.permissions` is **not** removed: the account row keeps a
+     materialized `permissions` cache because the framework reads it on every
+     authenticated request. Roles and memberships are the source of truth;
+     `authz_sync` re-materializes the account cache (and the membership cache)
+     on every role, menu or membership change. This supersedes ADR-028 D5 and
+     relocates D6 materialization onto memberships plus the account cache.
 6. **Settings are a first-class Platform module.** `forge-module-settings`
    owns `forge_settings` with an explicit `scope` (`deployment | tenant`) and
    a CHECK: deployment rows have `tenant_id IS NULL`; tenant rows have a real
