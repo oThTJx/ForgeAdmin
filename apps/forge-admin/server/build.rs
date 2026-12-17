@@ -3,7 +3,8 @@
 //! `profile.rs` / `products.rs` compile the app `profile.toml`, `products.toml`
 //! and workspace `bundles/*.bundle.toml` into the binary. This script is the
 //! single place that locates those files, so sources never hard-code
-//! repository-relative paths.
+//! repository-relative paths. Override the products seed with
+//! `FORGE_PRODUCTS_FILE` (workspace-relative or absolute) for private SKUs.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,20 @@ fn main() {
     let app_dir = manifest_dir.parent().expect("apps/forge-admin directory");
     let workspace = workspace_root(&manifest_dir);
     let profile = app_dir.join("profile.toml");
-    let products = app_dir.join("products.toml");
+    // Private SKUs may embed an alternate product seed via FORGE_PRODUCTS_FILE
+    // (workspace-relative or absolute). Default stays products.toml.
+    println!("cargo:rerun-if-env-changed=FORGE_PRODUCTS_FILE");
+    let products = match env::var("FORGE_PRODUCTS_FILE") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let candidate = PathBuf::from(&raw);
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                workspace.join(candidate)
+            }
+        }
+        _ => app_dir.join("products.toml"),
+    };
     let bundles: Vec<(&str, PathBuf)> = BUNDLE_NAMES
         .iter()
         .map(|name| {

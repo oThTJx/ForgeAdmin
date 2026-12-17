@@ -1,0 +1,12 @@
+name = "commerce"
+kind = "admin"
+bundles = ["base", "commerce"]
+
+[compile]
+# 恒链接模块不列。构建：--no-default-features --features "<本列表>"
+# 无 module-console：平台控制面编译期缺席。
+features = [
+  "profile-health", "profile-worker",
+  "module-mall", "module-cms", "module-distribution",
+  "module-payment", "payment-wechat", "payment-alipay",
+]

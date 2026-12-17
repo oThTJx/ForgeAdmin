@@ -58,3 +58,13 @@ fn platform_profile_rejected_without_console_feature() {
     let err = forge_admin_server::profile::load_boot_profile(None, None).unwrap_err();
     assert!(err.contains("module-console"), "{err}");
 }
+
+#[test]
+fn commerce_profile_omits_console_and_includes_commerce_features() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../profile.commerce.toml");
+    let raw = std::fs::read_to_string(&path).expect("profile.commerce.toml");
+    let manifest = forge_admin_server::profile::parse_profile_manifest(&raw).expect("parse");
+    let features = manifest.compile.map(|c| c.features).unwrap_or_default();
+    assert!(!features.iter().any(|f| f == "module-console"));
+    assert!(features.iter().any(|f| f == "module-mall"));
+}
