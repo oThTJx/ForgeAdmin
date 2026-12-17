@@ -27,4 +27,6 @@ pub use patch::{
     preflight_module_kinds, preflight_profile, preflight_seams, resolve_from_parts, resolve_profile,
     resolve_with_catalog,
 };
-pub use types::{BundleManifest, HostKind, ModuleRow, PatchOp, ProfileManifest, ResolvedProfile};
+pub use types::{
+    BundleManifest, CompileSection, HostKind, ModuleRow, PatchOp, ProfileManifest, ResolvedProfile,
+};

@@ -21,6 +21,30 @@ pub fn validate_ai_section(raw: Option<&toml::Value>) -> Result<(), String> {
     Ok(())
 }
 
+/// Parse a profile TOML into its manifest (tests / tooling; no runtime validation).
+pub fn parse_profile_manifest(raw: &str) -> Result<forge_compose::ProfileManifest, String> {
+    toml::from_str(raw).map_err(|e| format!("profile.toml: {e}"))
+}
+
+/// Fail closed: a profile declaring the platform console must run a binary
+/// that compiled it (profile is authoritative; features only trim the binary).
+///
+/// Until the `module-console` Cargo feature exists the binary never compiles
+/// it, so any profile declaring it is rejected unconditionally.
+pub fn validate_profile(profile: &ResolvedProfile) -> Result<(), String> {
+    if profile
+        .compile_features
+        .iter()
+        .any(|f| f == "module-console")
+    {
+        return Err(format!(
+            "profile {:?} declares module-console but the binary was built without it",
+            profile.name
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve the boot profile: `--profile` > `FORGE_PROFILE_DIR` > embedded admin.
 pub fn load_boot_profile(
     profile_cli: Option<PathBuf>,
@@ -29,6 +53,7 @@ pub fn load_boot_profile(
     let source = select_profile_source(profile_cli, bundles_cli);
     let resolved = load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
     validate_ai_section(resolved.ai.as_ref())?;
+    validate_profile(&resolved)?;
     Ok(resolved)
 }
 

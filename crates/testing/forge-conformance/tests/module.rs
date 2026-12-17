@@ -213,6 +213,7 @@ fn valid_non_crud_module_passes() {
         modules: vec![row("forge.module.ok")],
         ai: None,
         assistant: None,
+        compile_features: vec![],
     };
     check_module_conformance(ModuleConformanceInput {
         modules: vec![Arc::new(OkModule)],

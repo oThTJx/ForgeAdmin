@@ -38,6 +38,16 @@ pub struct BundleManifest {
     pub modules: Vec<ModuleRow>,
 }
 
+/// `[compile]` section: Cargo feature set this profile's SKU builds with.
+///
+/// The profile is the single authority for the compiled feature set; the
+/// binary feature flags only trim what is linked into it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompileSection {
+    #[serde(default)]
+    pub features: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileManifest {
     pub name: String,
@@ -55,6 +65,9 @@ pub struct ProfileManifest {
     /// Optional `[assistant]` profiles (Plan 3B). Parsed by `forge-assistant`.
     #[serde(default)]
     pub assistant: Option<toml::Value>,
+    /// Optional `[compile]` SKU feature set. Consumed by host fail-closed validation.
+    #[serde(default)]
+    pub compile: Option<CompileSection>,
 }
 
 impl ProfileManifest {
@@ -67,6 +80,7 @@ impl ProfileManifest {
             modules: Vec::new(),
             ai: None,
             assistant: None,
+            compile: None,
         }
     }
 }
@@ -87,4 +101,6 @@ pub struct ResolvedProfile {
     pub ai: Option<toml::Value>,
     /// Retained `[assistant]` section from the source profile (if any).
     pub assistant: Option<toml::Value>,
+    /// Cargo feature set declared by the source profile `[compile]` (if any).
+    pub compile_features: Vec<String>,
 }
