@@ -310,23 +310,10 @@ CREATE TABLE public.forge_outbox (
     )
 );
 
-CREATE TABLE public.forge_role_templates (
-    id text NOT NULL,
-    name text NOT NULL,
-    menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    data_scope text DEFAULT 'self'::text NOT NULL,
-    dept_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
-    sort integer DEFAULT 0 NOT NULL,
-    remark text,
-    created_at bigint DEFAULT 0 NOT NULL,
-    updated_at bigint DEFAULT 0 NOT NULL
-);
-
 CREATE TABLE public.forge_roles (
     id text NOT NULL,
     scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
-    source_template_id text,
     product_id text,
     system boolean DEFAULT false NOT NULL,
     name text NOT NULL,
@@ -473,9 +460,6 @@ ALTER TABLE ONLY public.forge_notifications
 ALTER TABLE ONLY public.forge_outbox
     ADD CONSTRAINT forge_outbox_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.forge_role_templates
-    ADD CONSTRAINT forge_role_templates_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.forge_roles
     ADD CONSTRAINT forge_roles_pkey PRIMARY KEY (id);
 
@@ -508,9 +492,6 @@ ALTER TABLE ONLY public.forge_user_tenants
 
 ALTER TABLE ONLY public.forge_roles
     ADD CONSTRAINT forge_roles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.forge_roles
-    ADD CONSTRAINT forge_roles_source_template_id_fkey FOREIGN KEY (source_template_id) REFERENCES public.forge_role_templates(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.forge_depts
     ADD CONSTRAINT forge_depts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;

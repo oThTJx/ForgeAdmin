@@ -6,6 +6,7 @@
 
 use forge_admin_server::database;
 use forge_data_postgres::PgDatabase;
+use forge_module_system::PgCatalog;
 use sqlx::{PgPool, Row};
 
 fn base_url() -> Option<String> {
@@ -208,6 +209,126 @@ fn previous_release_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
         out.extend(fragments);
     }
     out
+}
+
+/// Facts for one table: columns, constraints and indexes. Schema qualification
+/// is stripped by the caller so the migrated `public` copy and the runtime
+/// `SCHEMA_SQL` copy (created in a scratch schema) are comparable; nothing else
+/// is normalised.
+async fn table_facts(db: &PgDatabase, schema: &str, table: &str) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT fact FROM (
+            SELECT 'col:'||column_name||':'||data_type||':'||is_nullable
+                   ||':'||COALESCE(column_default,'') AS fact
+              FROM information_schema.columns
+             WHERE table_schema = $1 AND table_name = $2
+            UNION ALL
+            SELECT 'con:'||c.conname||':'||c.contype::text||':'||pg_get_constraintdef(c.oid)
+              FROM pg_constraint c
+              JOIN pg_class r ON r.oid = c.conrelid
+              JOIN pg_namespace n ON n.oid = r.relnamespace
+             WHERE n.nspname = $1 AND r.relname = $2
+            UNION ALL
+            SELECT 'idx:'||indexname||':'||indexdef
+              FROM pg_indexes WHERE schemaname = $1 AND tablename = $2
+         ) facts
+         ORDER BY fact",
+    )
+    .bind(schema)
+    .bind(table)
+    .fetch_all(db.pool())
+    .await
+    .expect("table facts")
+}
+
+fn strip_schema(facts: Vec<String>, schema: &str) -> Vec<String> {
+    let prefix = format!("{schema}.");
+    facts
+        .into_iter()
+        .map(|fact| fact.replace(&prefix, ""))
+        .collect()
+}
+
+/// Runtime `pg_catalog::SCHEMA_SQL` must equal the migrated schema for every
+/// table it declares: the baseline is the authority, the scratch skeleton is
+/// only a bootstrap shortcut. Drift here means a `PgCatalog::ensure_schema`
+/// (test/bootstrap) database is not a faithful subset of a migrated one.
+#[tokio::test]
+async fn scratch_schema_sql_matches_baseline() {
+    let Some(url) = base_url() else {
+        eprintln!("skipping: no test database url");
+        return;
+    };
+    let admin = PgPool::connect(&with_database(&url, "postgres"))
+        .await
+        .expect("connect admin database");
+    let suffix = format!("{}_{}", std::process::id(), time_nanos());
+    let database = format!("forge_gate_scratch_{suffix}");
+    let schema = format!("scratch_{suffix}");
+    reset_database(&admin, &database).await;
+
+    let db = PgDatabase::connect(&with_database(&url, &database))
+        .await
+        .expect("connect scratch database");
+    database::apply(&db, database::all_module_fragments())
+        .await
+        .expect("migrated schema");
+
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA \"{schema}\"")))
+        .execute(db.pool())
+        .await
+        .expect("create scratch schema");
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let scoped = format!(
+        "{}{sep}options=-csearch_path%3D{schema}",
+        with_database(&url, &database)
+    );
+    let scratch = PgDatabase::connect(&scoped)
+        .await
+        .expect("connect scratch schema");
+    PgCatalog::new(scratch.clone())
+        .ensure_schema()
+        .await
+        .expect("runtime SCHEMA_SQL");
+
+    let tables = sqlx::query_scalar::<_, String>(
+        "SELECT table_name::text FROM information_schema.tables
+          WHERE table_schema = $1 AND table_type = 'BASE TABLE'
+          ORDER BY table_name",
+    )
+    .bind(&schema)
+    .fetch_all(scratch.pool())
+    .await
+    .expect("SCHEMA_SQL tables");
+    assert!(!tables.is_empty(), "runtime SCHEMA_SQL declared no tables");
+
+    let mut drift = Vec::new();
+    for table in &tables {
+        let baseline = strip_schema(table_facts(&db, "public", table).await, "public");
+        let runtime = strip_schema(table_facts(&scratch, &schema, table).await, &schema);
+        if baseline != runtime {
+            let baseline_only: Vec<&String> =
+                baseline.iter().filter(|fact| !runtime.contains(fact)).collect();
+            let runtime_only: Vec<&String> =
+                runtime.iter().filter(|fact| !baseline.contains(fact)).collect();
+            drift.push(format!(
+                "{table}\n  migrated-only: {baseline_only:?}\n  SCHEMA_SQL-only: {runtime_only:?}"
+            ));
+        }
+    }
+
+    let drop = format!("DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+    let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
+
+    assert!(
+        drift.is_empty(),
+        "runtime SCHEMA_SQL drifted from the migrated baseline:\n{}",
+        drift.join("\n")
+    );
+    eprintln!(
+        "note: runtime SCHEMA_SQL matches the migrated baseline for {} declared table(s)",
+        tables.len()
+    );
 }
 
 fn time_nanos() -> u128 {

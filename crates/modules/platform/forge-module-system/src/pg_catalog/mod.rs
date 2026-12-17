@@ -27,6 +27,29 @@ mod pg_roles;
 mod pg_tenants;
 
 pub const SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_tenants (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    description TEXT,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
+);
+CREATE TABLE IF NOT EXISTS forge_users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    password TEXT NOT NULL,
+    status INT NOT NULL,
+    permissions JSONB NOT NULL,
+    perm_version BIGINT NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
+    allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb,
+    locale TEXT NOT NULL DEFAULT 'zh-CN',
+    is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT forge_users_username_key UNIQUE (username)
+);
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL DEFAULT 'tenant',
@@ -46,7 +69,9 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     CONSTRAINT forge_roles_scope_tenant_check CHECK (
         (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
         OR (scope = 'deployment' AND tenant_id IS NULL)
-    )
+    ),
+    CONSTRAINT forge_roles_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS forge_roles_domain_name_key
     ON forge_roles (scope, tenant_id, name) NULLS NOT DISTINCT;
@@ -92,18 +117,11 @@ CREATE TABLE IF NOT EXISTS forge_depts (
     sort INT NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active',
     tenant_id TEXT NOT NULL,
-    CONSTRAINT forge_depts_tenant_nonempty CHECK (tenant_id <> '')
+    CONSTRAINT forge_depts_tenant_nonempty CHECK (tenant_id <> ''),
+    CONSTRAINT forge_depts_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS forge_depts_tenant_idx ON forge_depts(tenant_id);
-CREATE TABLE IF NOT EXISTS forge_tenants (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active',
-    description TEXT,
-    created_at BIGINT NOT NULL DEFAULT 0,
-    updated_at BIGINT NOT NULL DEFAULT 0,
-    CONSTRAINT forge_tenants_status_check CHECK (status IN ('active', 'disabled'))
-);
 CREATE TABLE IF NOT EXISTS forge_tenant_products (
     tenant_id TEXT NOT NULL,
     product_id TEXT NOT NULL,
@@ -131,7 +149,7 @@ CREATE TABLE IF NOT EXISTS forge_product_menu_scope (
     app_key TEXT NOT NULL,
     menu_id TEXT NOT NULL,
     CONSTRAINT forge_product_menu_scope_pkey PRIMARY KEY (product_id, app_key, menu_id),
-    CONSTRAINT forge_product_menu_scope_fk FOREIGN KEY (product_id)
+    CONSTRAINT forge_product_menu_scope_product_id_fkey FOREIGN KEY (product_id)
         REFERENCES forge_products(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS forge_product_apps (
@@ -208,7 +226,11 @@ CREATE TABLE IF NOT EXISTS forge_user_tenants (
     CONSTRAINT forge_user_tenants_scope_tenant_check CHECK (
         (scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
         OR (scope = 'deployment' AND tenant_id IS NULL)
-    )
+    ),
+    CONSTRAINT forge_user_tenants_user_id_fkey FOREIGN KEY (user_id)
+        REFERENCES forge_users(id) ON DELETE CASCADE,
+    CONSTRAINT forge_user_tenants_tenant_id_fkey FOREIGN KEY (tenant_id)
+        REFERENCES forge_tenants(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS forge_user_tenants_domain_key
     ON forge_user_tenants (user_id, scope, tenant_id) NULLS NOT DISTINCT;
@@ -225,10 +247,11 @@ CREATE TABLE IF NOT EXISTS forge_saved_views (
     sort JSONB NOT NULL DEFAULT '[]'::jsonb,
     schema_version INT NOT NULL,
     created_at_unix BIGINT NOT NULL,
-    updated_at_unix BIGINT NOT NULL
+    updated_at_unix BIGINT NOT NULL,
+    CONSTRAINT forge_saved_views_tenant_nonempty CHECK (tenant_id <> '')
 );
 CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
-    ON forge_saved_views(tenant_id, resource_id, name);
+    ON forge_saved_views(resource_id, name);
 "#;
 
 #[derive(Clone)]
