@@ -154,6 +154,7 @@ pub fn public_routes(state: SystemState) -> PublicRouterContribution {
 /// compiled only with the `platform-console` feature; kernel routes such as
 /// `/admin/products/mine` and `/admin/session/product` are always present.
 pub fn protected_route_catalog() -> RouteCatalog {
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
     let mut catalog = RouteCatalog::new()
         .route(Method::GET, "/auth/me")
         .route(Method::POST, "/auth/logout")
@@ -233,6 +234,7 @@ pub fn protected_route_catalog() -> RouteCatalog {
 pub fn protected_routes(state: SystemState) -> RouterContribution {
     let catalog = protected_route_catalog();
 
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
     let mut router = Router::new()
         .route("/auth/me", get(auth::me))
         .route("/auth/logout", post(auth::logout))

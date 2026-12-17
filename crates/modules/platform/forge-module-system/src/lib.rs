@@ -1020,6 +1020,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.create.enabled = false;
     monitor.views.edit.enabled = false;
 
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
     let mut resources = vec![
         users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit, monitor,
     ];
