@@ -48,7 +48,6 @@ members = [
     "crates/modules/platform/forge-module-ai",
     "crates/modules/platform/forge-module-assistant",
     "crates/modules/platform/forge-module-system",
-    "crates/modules/platform/forge-module-console",
     "crates/modules/platform/forge-module-settings",
     "crates/modules/platform/forge-module-task",
     "crates/modules/platform/forge-module-storage",

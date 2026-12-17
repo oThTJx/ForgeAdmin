@@ -99,25 +99,3 @@ mod without_cms {
         );
     }
 }
-
-#[cfg(feature = "module-console")]
-mod with_console {
-    #[test]
-    fn console_compiled_in_platform_sku() {
-        assert!(
-            forge_admin_server::module_registry::entry("forge.module.console").is_some(),
-            "console must be linked when module-console is on"
-        );
-    }
-}
-
-#[cfg(not(feature = "module-console"))]
-mod without_console {
-    #[test]
-    fn console_absent_in_product_sku() {
-        assert!(
-            forge_admin_server::module_registry::entry("forge.module.console").is_none(),
-            "console must not be linked without module-console"
-        );
-    }
-}

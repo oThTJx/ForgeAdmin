@@ -56,9 +56,10 @@ module-assistant = ["dep:forge-module-assistant", "module-ai"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
-# Platform console Module (product / tenant / menu management); only in the
-# platform SKU. Profile `[compile]` declares it; missing feature fails closed.
-module-console = ["dep:forge-module-console"]
+# Platform console sub-domain inside forge-module-system (product / tenant /
+# menu management); only in the platform SKU. Profile `[compile]` declares it;
+# missing feature fails closed.
+module-console = ["forge-module-system/platform-console"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
@@ -116,7 +117,6 @@ forge-module-assistant = { workspace = true, optional = true }
 forge-model-providers = { workspace = true, optional = true }
 forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
-forge-module-console = { path = "../../../crates/modules/platform/forge-module-console", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }

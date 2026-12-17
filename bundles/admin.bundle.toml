@@ -21,8 +21,3 @@ enable = true
 id = "payment"
 module = "forge.module.payment"
 enable = true
-
-[[modules]]
-id = "console"
-module = "forge.module.console"
-enable = true
