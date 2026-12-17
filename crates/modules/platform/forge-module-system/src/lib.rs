@@ -751,6 +751,84 @@ fn tenant_audit_resource() -> AdminResourceSpec {
     tenants
 }
 
+/// Platform-console menu management resource CRUD metadata (compiled only with
+/// `platform-console`; the mount prefix `/admin/system.menus` is gated with it).
+#[cfg(feature = "platform-console")]
+fn menu_audit_resource() -> AdminResourceSpec {
+    let mut menus = system_crud(
+        "system.menus",
+        "system.menu.access",
+        "system.menu.update",
+        "system.menu.update",
+        "system.menu.delete",
+    )
+    .field(AdminFieldSpec::text("id").required().read_only())
+    .field(AdminFieldSpec::text("parent_id"))
+    .field(AdminFieldSpec::text("title").required())
+    .field(AdminFieldSpec::json("title_i18n"))
+    .field(AdminFieldSpec::text("menu_type"))
+    .field(AdminFieldSpec::text("path"))
+    .field(AdminFieldSpec::text("component_key"))
+    .field(AdminFieldSpec::text("permission"))
+    .field(AdminFieldSpec::text("icon"))
+    .field(AdminFieldSpec::text("redirect"))
+    .field(AdminFieldSpec::text("active_path"))
+    .field(AdminFieldSpec::text("link_url"))
+    .field(AdminFieldSpec::bool("iframe"))
+    .field(AdminFieldSpec::bool("enabled"))
+    .field(AdminFieldSpec::bool("visible"))
+    .field(AdminFieldSpec::bool("keep_alive"))
+    .field(AdminFieldSpec::bool("fixed_tab"))
+    .field(AdminFieldSpec::bool("hide_tab"))
+    .field(AdminFieldSpec::bool("always_show"))
+    .field(AdminFieldSpec::bool("badge_dot"))
+    .field(AdminFieldSpec::text("badge_text"))
+    .field(AdminFieldSpec::json("query_params"))
+    .field(AdminFieldSpec::text("description"))
+    .field(AdminFieldSpec::int("sort"))
+    .field(AdminFieldSpec::text("owner_id").read_only())
+    .relation(RelationSpec::belongs_to("parent_id", "system.menus", "id"));
+    menus.views = system_views(
+        &[
+            "id",
+            "parent_id",
+            "title",
+            "menu_type",
+            "path",
+            "icon",
+            "enabled",
+            "visible",
+            "sort",
+        ],
+        &[
+            "parent_id",
+            "title",
+            "title_i18n",
+            "menu_type",
+            "path",
+            "component_key",
+            "permission",
+            "icon",
+            "redirect",
+            "active_path",
+            "link_url",
+            "iframe",
+            "enabled",
+            "visible",
+            "keep_alive",
+            "fixed_tab",
+            "hide_tab",
+            "always_show",
+            "badge_dot",
+            "badge_text",
+            "query_params",
+            "description",
+            "sort",
+        ],
+    );
+    menus
+}
+
 /// Audit metadata for routes that write system config directly (no AdminRuntime
 /// resource). Reads are authorized by the entity's own access permission.
 fn system_audit_resources() -> Vec<AdminResourceSpec> {
@@ -827,79 +905,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
             "data_scope",
             "dept_ids",
             "menu_ids",
-        ],
-    );
-
-    let menus = system_crud(
-        "system.menus",
-        "system.menu.access",
-        "system.menu.update",
-        "system.menu.update",
-        "system.menu.delete",
-    )
-    .field(AdminFieldSpec::text("id").required().read_only())
-    .field(AdminFieldSpec::text("parent_id"))
-    .field(AdminFieldSpec::text("title").required())
-    .field(AdminFieldSpec::json("title_i18n"))
-    .field(AdminFieldSpec::text("menu_type"))
-    .field(AdminFieldSpec::text("path"))
-    .field(AdminFieldSpec::text("component_key"))
-    .field(AdminFieldSpec::text("permission"))
-    .field(AdminFieldSpec::text("icon"))
-    .field(AdminFieldSpec::text("redirect"))
-    .field(AdminFieldSpec::text("active_path"))
-    .field(AdminFieldSpec::text("link_url"))
-    .field(AdminFieldSpec::bool("iframe"))
-    .field(AdminFieldSpec::bool("enabled"))
-    .field(AdminFieldSpec::bool("visible"))
-    .field(AdminFieldSpec::bool("keep_alive"))
-    .field(AdminFieldSpec::bool("fixed_tab"))
-    .field(AdminFieldSpec::bool("hide_tab"))
-    .field(AdminFieldSpec::bool("always_show"))
-    .field(AdminFieldSpec::bool("badge_dot"))
-    .field(AdminFieldSpec::text("badge_text"))
-    .field(AdminFieldSpec::json("query_params"))
-    .field(AdminFieldSpec::text("description"))
-    .field(AdminFieldSpec::int("sort"))
-    .field(AdminFieldSpec::text("owner_id").read_only())
-    .relation(RelationSpec::belongs_to("parent_id", "system.menus", "id"));
-    let mut menus = menus;
-    menus.views = system_views(
-        &[
-            "id",
-            "parent_id",
-            "title",
-            "menu_type",
-            "path",
-            "icon",
-            "enabled",
-            "visible",
-            "sort",
-        ],
-        &[
-            "parent_id",
-            "title",
-            "title_i18n",
-            "menu_type",
-            "path",
-            "component_key",
-            "permission",
-            "icon",
-            "redirect",
-            "active_path",
-            "link_url",
-            "iframe",
-            "enabled",
-            "visible",
-            "keep_alive",
-            "fixed_tab",
-            "hide_tab",
-            "always_show",
-            "badge_dot",
-            "badge_text",
-            "query_params",
-            "description",
-            "sort",
         ],
     );
 
@@ -1047,10 +1052,13 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
 
     #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
     let mut resources = vec![
-        users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit, monitor,
+        users, roles, depts, dict_types, dict_items, sessions, login_logs, audit, monitor,
     ];
     #[cfg(feature = "platform-console")]
-    resources.push(tenant_audit_resource());
+    {
+        resources.push(tenant_audit_resource());
+        resources.push(menu_audit_resource());
+    }
     resources
 }
 
@@ -1108,8 +1116,9 @@ impl Module for SystemModule {
 /// Root Admin prefixes owned by the system module (hand routes + CRUD mounts).
 ///
 /// Platform-console prefixes (`/admin/tenants`, `/admin/product-catalog` and
-/// the `system.tenants` CRUD mount) are contributed separately by
-/// [`console_route_prefixes`] so they are absent without `platform-console`.
+/// the `system.tenants` / `system.menus` CRUD mounts) are contributed
+/// separately by [`console_route_prefixes`] so they are absent without
+/// `platform-console`.
 pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/dashboard",
     "/admin/depts",
@@ -1126,7 +1135,6 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     // Host-mounted AdminResource CRUD prefixes (`/admin/{resource.id}`).
     "/admin/system.users",
     "/admin/system.roles",
-    "/admin/system.menus",
     "/admin/system.depts",
     "/admin/system.dict_types",
     "/admin/system.dict_items",
@@ -1143,8 +1151,9 @@ pub fn console_route_prefixes() -> Vec<&'static str> {
         vec![
             "/admin/tenants",
             "/admin/product-catalog",
-            // Host-mounted AdminResource CRUD prefix for the tenant resource.
+            // Host-mounted AdminResource CRUD prefixes for the console resources.
             "/admin/system.tenants",
+            "/admin/system.menus",
         ]
     }
     #[cfg(not(feature = "platform-console"))]

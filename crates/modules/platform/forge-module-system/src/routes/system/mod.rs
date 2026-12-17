@@ -74,6 +74,7 @@ fn validate_role_shape(role: &RoleRecord) -> Result<(), String> {
 /// every account holding a role that carries the node, outside
 /// `validate_role_grants`. So a node may only publish a code from the catalog;
 /// `*` is the `is_super_admin` flag only and is never spelled on a node.
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 fn validate_menu_permission(menu: &MenuRecord, published: &[String]) -> Result<(), WebError> {
     let Some(code) = menu.permission.as_deref() else {
         return Ok(());
@@ -89,6 +90,7 @@ fn validate_menu_permission(menu: &MenuRecord, published: &[String]) -> Result<(
     Ok(())
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 #[derive(Deserialize, Serialize)]
 pub(super) struct ReorderMenus {
     pub parent_id: Option<String>,

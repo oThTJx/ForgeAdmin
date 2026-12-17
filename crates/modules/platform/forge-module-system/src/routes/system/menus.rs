@@ -13,6 +13,7 @@ pub(crate) async fn list_permission_codes(
     Ok(Json(json!({ "data": codes.as_slice() })))
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(crate) async fn list_menus_admin(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
@@ -281,6 +282,7 @@ pub(crate) async fn permission_tree(
     Ok(Json(json!({ "data": build_menu_tree(&menus) })))
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(crate) async fn save_menu(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
@@ -318,6 +320,7 @@ pub(crate) async fn save_menu(
     Ok(Json(json!({ "data": menu })))
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(crate) async fn save_menu_put(
     user: CurrentUser,
     Path(id): Path<String>,
@@ -373,6 +376,7 @@ pub(crate) async fn save_menu_put(
     Ok(Json(json!({ "data": menu })))
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(crate) async fn delete_menu(
     user: CurrentUser,
     Path(id): Path<String>,
@@ -457,6 +461,7 @@ pub(crate) async fn delete_menu(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(crate) async fn reorder_menus(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,

@@ -182,6 +182,18 @@ mod with_console {
                 "{code} must be published with module-console"
             );
         }
+        // `/admin/system.menus` CRUD is mounted from the resource spec; both
+        // the spec and its route-scope prefix are console-gated together.
+        let resources = forge_admin_server::collect_host_admin_resources();
+        let menus = resources
+            .iter()
+            .find(|r| r.id == "system.menus")
+            .expect("system.menus resource spec must exist with module-console");
+        assert_eq!(menus.admin_route_prefix(), "/admin/system.menus");
+        assert!(
+            forge_module_system::console_route_prefixes().contains(&"/admin/system.menus"),
+            "the /admin/system.menus CRUD mount prefix must be declared with module-console"
+        );
     }
 }
 
@@ -300,5 +312,17 @@ mod without_console {
                 "{code} stays in the kernel without module-console"
             );
         }
+        // The mounted `/admin/system.menus` CRUD comes from this resource
+        // spec; it must vanish together with its route-scope prefix.
+        assert!(forge_admin_server::collect_host_admin_resources()
+            .iter()
+            .all(|r| r.id != "system.menus"));
+        assert!(
+            forge_module_system::ADMIN_ROUTE_PREFIXES
+                .iter()
+                .chain(forge_module_system::console_route_prefixes().iter())
+                .all(|prefix| *prefix != "/admin/system.menus"),
+            "/admin/system.menus must not be a declared route-scope prefix without module-console"
+        );
     }
 }

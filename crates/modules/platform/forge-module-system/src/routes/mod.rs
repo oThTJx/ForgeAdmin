@@ -86,6 +86,7 @@ pub(super) fn page_records<T: serde::Serialize>(
 
 pub(super) use forge_auth::require_permission as require_perm;
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(), WebError> {
     let allowed = codes
         .iter()
