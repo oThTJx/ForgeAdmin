@@ -24,6 +24,7 @@ and a how-to doc disagree, the ADR wins and the how-to is corrected.
 | [031](031-foundational-multi-tenancy.md) | Multi-tenancy is a mandatory persistence dimension (RLS + tenant binding) | Accepted; amended 2026-12-17 (product system roles, no template clones) | 2026-12-16 |
 | [032](032-distribution-commission-policy.md) | Distribution commission levels, modes, and kinds | Accepted | 2026-12-15 |
 | [033](033-versioned-migrations.md) | Versioned migrations and expand-contract releases | Accepted | 2026-12-15 |
+| [034](034-product-editions.md) | Product SKUs are profiles: platform console compiled out; frontend bundles generated per SKU | Accepted | 2026-12-17 |
 
 ## Conventions
 
