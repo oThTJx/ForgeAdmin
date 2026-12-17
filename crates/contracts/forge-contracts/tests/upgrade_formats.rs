@@ -42,8 +42,8 @@ fn agent_unknown_major_format_is_rejected() {
 
 #[test]
 fn agent_v2_missing_additive_fields_defaults_and_resumes() {
-    // Older v2 envelopes may omit system / history_len / run_deadline / tool_calls_used.
-    let state = AgentRunState::new("r-legacy-v2", "c1", "hi", Vec::new());
+    // Sparse v2 envelopes may omit system / history_len / run_deadline / tool_calls_used.
+    let state = AgentRunState::new("r-v2-sparse", "c1", "hi", Vec::new());
     let mut value: serde_json::Value =
         serde_json::from_slice(&state.to_json().expect("ser")).expect("json");
     for key in [
@@ -63,7 +63,7 @@ fn agent_v2_missing_additive_fields_defaults_and_resumes() {
     assert!(restored.run_deadline_unix.is_none());
     assert_eq!(restored.tool_calls_used, 0);
     assert_eq!(restored.store_version, 0);
-    assert_eq!(restored.run_id, "r-legacy-v2");
+    assert_eq!(restored.run_id, "r-v2-sparse");
 }
 
 #[test]

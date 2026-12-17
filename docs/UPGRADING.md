@@ -55,9 +55,9 @@ baselines, with the same policy as the
 
 Schema changes:
 
-- Host baseline: `forge_roles` carries `product_id` / `system` and no longer
-  `builtin` or `source_template_id`; the `forge_role_templates` table and its
-  foreign key are removed; `forge_sessions` no longer carries `app_key`.
+- Host baseline: `forge_roles` carries `product_id text NOT NULL` / `system` and
+  no longer `builtin` or `source_template_id`; the `forge_role_templates` table
+  and its foreign key are removed; `forge_sessions` no longer carries `app_key`.
 - System baseline: the `forge_user_apps` table (user application grants) and its
   constraints/indexes are removed.
 
@@ -96,7 +96,9 @@ Behavior changes:
   roles. Unassigning a product deletes the tenant's
   roles of that product (`tenant.product.remove` audit).
 - **Seeds.** `ProductSeeder` only inserts products `products.toml` gained
-  (missing ids, never overwriting operator edits); `MenusSeeder` stays at v14.
+  (missing ids, never overwriting operator edits); `MenusSeeder` v15 caps the
+  empty-deployment-role maintenance grant to explicit product ceilings (never
+  a blanket all-menus write; system roles stay owned by product sync).
   The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
   wildcard — the `*` is the `is_super_admin` flag only; a sample row that still
   carried it is repaired once by the sample seeder v3
@@ -142,24 +144,12 @@ Sessions now bind a **product** ([design](./superpowers/specs/2026-12-16-product
   `home_path`/`icon`; titles, apps and menu scope remain operator-owned.
   Existing products keep their app composition: to sell the mall+CMS suite,
   edit `commerce.suite.apps` in the product catalog after upgrading.
-- Multi-tenant deployments: grant the product applications to existing users
-  (otherwise login reports `no_app_granted`). Minimal backfill for tenant builtin
-  admins — review before running:
+- Multi-tenant deployments (historical): product entry is role-derived after the
+  2026-12-17 reset. Do **not** insert into `forge_user_apps` — the table is gone.
+  Rebuild per the reset procedure above instead of any in-place backfill.
 
-```sql
-INSERT INTO forge_user_apps (user_id, app_key, scope, tenant_id, created_at_unix_ms)
-SELECT m.user_id, a.app_key, 'tenant', m.tenant_id, 0
-FROM forge_user_tenants m
-JOIN forge_roles r ON r.id = ANY(
-  SELECT jsonb_array_elements_text(m.role_ids)::text
-) AND r.tenant_id = m.tenant_id AND r.builtin
-JOIN forge_tenant_products tp ON tp.tenant_id = m.tenant_id
-JOIN forge_product_apps a ON a.product_id = tp.product_id
-ON CONFLICT DO NOTHING;
-```
-
-- `FORGE_RUN_SEEDS=false`: run seeds once (or insert the two products and the
-  `system.products` menu manually) and apply the backfill above.
+- `FORGE_RUN_SEEDS=false` (historical): after a rebuild, run seeds once (or
+  insert the shipped products and the `system.products` menu manually).
 
 ## 2026-12-16: product catalog menu (MenusSeeder v14)
 

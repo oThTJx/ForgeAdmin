@@ -96,7 +96,8 @@ pub use provider::{
     MemoryNotesStore, ResourceDataProvider, BATCH_LIMIT,
 };
 pub use query_params::{
-    parse_list_query, parse_page_request, reject_legacy_list_aliases, PageRequest, QueryParseError,
+    parse_list_query, parse_page_request, reject_unsupported_list_aliases, PageRequest,
+    QueryParseError,
     UnsecuredQueryRequest, PAGE_PARAM, PAGE_SIZE_PARAM,
 };
 pub use relation::{belongs_to_labeled, has_many_writable, RelationDataProvider, RelationLoadPlan};

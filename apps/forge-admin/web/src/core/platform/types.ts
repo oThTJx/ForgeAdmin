@@ -38,15 +38,15 @@ export type Identity = {
   is_super_admin?: boolean;
   /** Identity domain: tenant membership vs deployment console. */
   domain?: "tenant" | "platform";
-  /** Session product scope (null = legacy application scope). */
+  /** Bound session product; null/absent until the user selects one. */
   product_id?: string | null;
   products?: ProductOption[];
   product_selection_required?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
   /**
-   * Legacy flat tenant id projection. `/admin/session` does not emit it, so it
-   * is never a scope authority: use `tenant_binding` (see `session-scope.ts`).
+   * Flat tenant id if a projection still emits it. Never a cache/scope
+   * authority — use `tenant_binding` (see `session-scope.ts`).
    */
   tenant_id?: string | null;
   tenant_name?: string | null;

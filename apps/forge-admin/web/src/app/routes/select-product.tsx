@@ -1,7 +1,7 @@
 import { RequireAuth } from "@/app/auth/require-auth";
 import { client } from "@/runtime/forge-client";
 import type { ProductOption } from "@/core/platform/types";
-import { Button, Card, Spin, Typography } from "antd";
+import { Button, Card, Flex, Spin, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -46,9 +46,11 @@ export default function SelectProductPage() {
 
   return (
     <RequireAuth>
-      <div className="fa-select-app">
-        <Typography.Title level={4}>{t("selectProduct.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">
+      <Flex vertical gap={16} style={{ maxWidth: 720, margin: "48px auto", padding: 24 }}>
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          {t("selectProduct.title")}
+        </Typography.Title>
+        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
           {t("selectProduct.subtitle")}
         </Typography.Paragraph>
         {error ? <Typography.Text type="danger">{error}</Typography.Text> : null}
@@ -59,11 +61,11 @@ export default function SelectProductPage() {
             {t("selectProduct.empty")}
           </Typography.Text>
         ) : (
-          <div className="fa-select-app-grid">
+          <Flex wrap gap={16}>
             {products.map((product) => (
-              <Card key={product.id} size="small">
-                <Typography.Text strong>{label(product)}</Typography.Text>
-                <div style={{ marginTop: 12 }}>
+              <Card key={product.id} size="small" style={{ minWidth: 220 }}>
+                <Flex vertical gap={12}>
+                  <Typography.Text strong>{label(product)}</Typography.Text>
                   <Button
                     type="primary"
                     loading={busy === product.id}
@@ -71,12 +73,12 @@ export default function SelectProductPage() {
                   >
                     {t("selectProduct.enter")}
                   </Button>
-                </div>
+                </Flex>
               </Card>
             ))}
-          </div>
+          </Flex>
         )}
-      </div>
+      </Flex>
     </RequireAuth>
   );
 }

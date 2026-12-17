@@ -318,7 +318,7 @@ pub async fn seed_tenant_sample_user(
                 changed = true;
             }
             account.attrs = attrs;
-            // A legacy sample carried `*` on a non-super account. The wildcard is
+            // A sample may still carry `*` on a non-super account. The wildcard is
             // the `is_super_admin` flag only, so the repair drops it; the account
             // stays role-less until a product system role is granted.
             if account.permissions.iter().any(|perm| perm == "*") {
@@ -410,8 +410,8 @@ mod tests {
         let sample = position("forge.host.tenant-sample");
         assert!(menus < products, "menus ({menus}) < products ({products})");
         assert!(products < admin, "products ({products}) < admin ({admin})");
-        assert_eq!(ordered[menus].version(), 14);
-        assert_eq!(ordered[menus].checksum(), "v14-product-catalog-menu");
+        assert_eq!(ordered[menus].version(), 15);
+        assert_eq!(ordered[menus].checksum(), "v15-product-capped-empty-role-grant");
         assert_eq!(ordered[products].version(), 1);
         assert_eq!(
             ordered[products].checksum(),
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(user.attrs.get(SCOPE_ATTR), Some("all"));
         assert!(
             user.permissions.is_empty(),
-            "a legacy wildcard on the sample account is repaired away: {:?}",
+            "a stray wildcard on the sample account is repaired away: {:?}",
             user.permissions
         );
         let membership = catalog

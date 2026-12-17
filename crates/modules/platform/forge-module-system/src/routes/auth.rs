@@ -389,7 +389,7 @@ pub(super) async fn login(
             bound.tenant = binding.clone();
             bound.product_id = product_binding.product_id.clone();
             // Tenant authority = the bound membership. Super admin (root) and
-            // legacy single-mode users without a membership keep account codes.
+            // users without an active membership keep account-level codes.
             bound.permissions = match (&binding, account.is_super_admin) {
                 (_, true) => account.permissions.clone(),
                 (TenantBinding::Tenant { tenant_id }, false) => catalog

@@ -35,14 +35,14 @@ impl PageRequest {
 pub const PAGE_PARAM: &str = "pagination[page]";
 pub const PAGE_SIZE_PARAM: &str = "pagination[pageSize]";
 
-const LEGACY_PAGE_KEYS: &[&str] = &["_start", "_end", "_limit", "offset", "limit", "start"];
-const LEGACY_SORT_KEYS: &[&str] = &["_sort", "_order", "sort", "order"];
+const REJECTED_PAGE_KEYS: &[&str] = &["_start", "_end", "_limit", "offset", "limit", "start"];
+const REJECTED_SORT_KEYS: &[&str] = &["_sort", "_order", "sort", "order"];
 
-/// Reject legacy pagination and sort aliases (canonical keys only).
-pub fn reject_legacy_list_aliases(
+/// Reject non-canonical pagination and sort aliases (canonical keys only).
+pub fn reject_unsupported_list_aliases(
     params: &BTreeMap<String, String>,
 ) -> Result<(), QueryParseError> {
-    for key in LEGACY_PAGE_KEYS.iter().chain(LEGACY_SORT_KEYS.iter()) {
+    for key in REJECTED_PAGE_KEYS.iter().chain(REJECTED_SORT_KEYS.iter()) {
         if params.contains_key(*key) {
             return Err(QueryParseError::UnsupportedParameter((*key).to_string()));
         }
@@ -56,7 +56,7 @@ pub fn parse_page_request(
     default_page_size: u64,
     max_page_size: u64,
 ) -> Result<PageRequest, QueryParseError> {
-    reject_legacy_list_aliases(params)?;
+    reject_unsupported_list_aliases(params)?;
     let default_page_size = default_page_size.clamp(1, max_page_size.max(1));
     let page = parse_u64_opt(params.get(PAGE_PARAM))?.unwrap_or(1).max(1);
     let page_size = parse_u64_opt(params.get(PAGE_SIZE_PARAM))?.unwrap_or(default_page_size);
@@ -144,7 +144,7 @@ pub fn parse_list_query(
     params: &BTreeMap<String, String>,
 ) -> Result<UnsecuredQueryRequest, QueryParseError> {
     reject_unknown_parameters(params)?;
-    reject_legacy_list_aliases(params)?;
+    reject_unsupported_list_aliases(params)?;
 
     let nested_filters = collect_indexed(params, "filters")?;
     let nested_sorters = collect_indexed(params, "sorters")?;

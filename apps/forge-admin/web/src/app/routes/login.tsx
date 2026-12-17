@@ -19,6 +19,7 @@ import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
 } from "@/core/auth/webauthn-browser";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import type { LoginTenantOption } from "@/core/platform/types";
 import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
@@ -431,7 +432,7 @@ export function LoginPage() {
         destroyOnHidden
         mask={{ closable: !isPending }}
         keyboard={!isPending}
-        width={400}
+        width={DIALOG_WIDTHS.compactDetail}
         className="fa-slider-captcha-modal"
         onCancel={closeCaptchaModal}
       >

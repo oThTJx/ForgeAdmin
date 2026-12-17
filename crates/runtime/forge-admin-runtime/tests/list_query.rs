@@ -40,7 +40,7 @@ fn unknown_operator_is_an_error() {
 }
 
 #[test]
-fn legacy_pagination_and_flat_filters_are_rejected() {
+fn noncanonical_pagination_and_flat_filters_are_rejected() {
     for (key, value) in [
         ("_start", "0"),
         ("_end", "10"),

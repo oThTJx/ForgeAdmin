@@ -569,7 +569,7 @@ export default function TenantsPage() {
               extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
               rules={
                 // A create always starts with at least one administrator, in
-                // both scope modes. A legacy tenant may have none at all;
+                // both scope modes. An existing tenant may still have none;
                 // refusing an untouched empty set would make it impossible to
                 // rename. A removal of the last administrator is refused by the
                 // server (`tenant_admin_required`).

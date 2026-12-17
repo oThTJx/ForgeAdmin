@@ -2153,14 +2153,14 @@ mod user_route_tests {
         add_product_role(
             catalog.as_ref(),
             Some("t1"),
-            "t1-legacy",
-            Some("legacy.suite"),
+            "t1-dangling",
+            Some("retired.suite"),
             RoleStatus::Active,
         )
         .await;
         let users = users();
         add_user(&*users, tenant_user("erin", &[], "t1")).await;
-        seed_memberships(catalog.as_ref(), "erin", &[(Some("t1"), &["t1-legacy"])]).await;
+        seed_memberships(catalog.as_ref(), "erin", &[(Some("t1"), &["t1-dangling"])]).await;
 
         let out = product_access(
             platform_actor("root"),
@@ -2172,8 +2172,8 @@ mod user_route_tests {
         )
         .await
         .unwrap();
-        assert_eq!(report_products(&out.0), vec!["legacy.suite"]);
-        assert_eq!(out.0["data"]["products"][0]["title"], json!("legacy.suite"));
+        assert_eq!(report_products(&out.0), vec!["retired.suite"]);
+        assert_eq!(out.0["data"]["products"][0]["title"], json!("retired.suite"));
         assert_eq!(out.0["data"]["products"][0]["unknown"], json!(true));
     }
 }

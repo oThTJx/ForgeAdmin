@@ -18,7 +18,7 @@ and a how-to doc disagree, the ADR wins and the how-to is corrected.
 | [025](025-rust-native-runtime-boundaries.md) | Axum owns routing; typed services; TanStack Query owns page cache | Accepted | 2026-12-08 |
 | [026](026-ai-model-gateway.md) | Unified AI model gateway via `AiGateway` + RouteKey | Accepted | 2026-12-09 |
 | [027](027-payment-architecture.md) | Payment architecture and integration ownership | Accepted | 2026-12-09 |
-| [028](028-rbac-role-model.md) | RBAC role model; menu/button authority; `data_scope` attributes | Accepted; D3 (builtin wildcard) and D5 superseded, roles now product-scoped | 2026-12-10 |
+| [028](028-rbac-role-model.md) | RBAC role model; menu/button authority; product-scoped roles; `data_scope` | Accepted; D3/D5 superseded; wildcard is `is_super_admin` only | 2026-12-10 |
 | [029](029-member-authenticated-route-class.md) | Member routes use Bearer-only `MemberPrincipal` | Accepted | 2026-12-11 |
 | [030](030-module-kind-and-app-scope.md) | ModuleKind, host-bound modules, application access scope | Accepted; amends ADR-021; amended 2026-12-17 (product entry from roles, no app grants) | 2026-12-14 |
 | [031](031-foundational-multi-tenancy.md) | Multi-tenancy is a mandatory persistence dimension (RLS + tenant binding) | Accepted; amended 2026-12-17 (product system roles, no template clones) | 2026-12-16 |

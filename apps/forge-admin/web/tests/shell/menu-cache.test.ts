@@ -62,7 +62,7 @@ describe("menu-cache", () => {
 
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
     expect(readCachedMenuTree(storage, "user-a", undefined, "commerce.suite")).toBeNull();
-    // No compat migration: the old keys stay untouched but unread.
+    // Old key prefixes are ignored; only the current cache prefix is read.
     expect(storage.getItem("forge_menu_tree:v5:user-a:none")).toBe(v5Value);
   });
 

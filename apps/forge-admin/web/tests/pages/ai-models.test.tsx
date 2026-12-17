@@ -139,11 +139,11 @@ describe("AI ModelsPage helpers", () => {
     ]);
     expect(adaptersForOperation("embedding")).toEqual(["openai_embeddings"]);
     expect(adaptersForOperation("image_generation")).toEqual(["openai_media"]);
-    expect(adaptersForOperation("chat", "legacy_adapter")).toEqual([
+    expect(adaptersForOperation("chat", "custom_adapter")).toEqual([
       "openai_chat",
       "openai_responses",
       "anthropic_messages",
-      "legacy_adapter",
+      "custom_adapter",
     ]);
     expect(endpointPathForAdapter("openai_responses", "chat")).toBe("/responses");
     expect(endpointPathForAdapter("anthropic_messages", "chat")).toBe("/v1/messages");

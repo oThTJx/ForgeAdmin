@@ -24,8 +24,8 @@ describe("buildListQuery", () => {
     expect(qs.get("filters[2][value]")).toBe('["a","b"]');
     expect(qs.get("sorters[0][field]")).toBe("title");
     expect(qs.get("sorters[0][order]")).toBe("desc");
-    for (const legacy of ["_start", "_end", "_limit", "_sort", "_order", "expand", "meta"]) {
-      expect(qs.has(legacy)).toBe(false);
+    for (const rejected of ["_start", "_end", "_limit", "_sort", "_order", "expand", "meta"]) {
+      expect(qs.has(rejected)).toBe(false);
     }
   });
 

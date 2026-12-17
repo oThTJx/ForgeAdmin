@@ -523,9 +523,9 @@ mod tests {
             let apps = product_apps();
             assign_products(&memory, "t1", &["commerce", "content"]).await;
             store_role(&memory, tenant_role("no-product", "t1", None)).await;
-            store_role(&memory, tenant_role("t1-legacy", "t1", None)).await;
+            store_role(&memory, tenant_role("t1-bare", "t1", None)).await;
             store_role(&memory, tenant_role("t1-ghost", "t1", Some("retired"))).await;
-            hold(&memory, "u1", "t1", &["no-product", "t1-legacy", "t1-ghost"]).await;
+            hold(&memory, "u1", "t1", &["no-product", "t1-bare", "t1-ghost"]).await;
 
             let err = resolve_login_product_binding(
                 &memory,

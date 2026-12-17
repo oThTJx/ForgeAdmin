@@ -224,7 +224,7 @@ export default function RoutesPage() {
     (watchedDisplayName
       ? nextRouteKey(watchedDisplayName, selectedTenantKeys)
       : undefined);
-  const compatibleBudgets = budgets.filter((budget) => {
+  const matchingBudgets = budgets.filter((budget) => {
     const tenantMatches = selectedTenant
       ? !budget.tenant_id || budget.tenant_id === selectedTenant
       : !budget.tenant_id;
@@ -836,7 +836,7 @@ export default function RoutesPage() {
                 optionFilterProp="label"
                 data-testid="route-budget-policy"
                 placeholder={t("ai.selectExistingBudget")}
-                options={compatibleBudgets.map((budget) => ({
+                options={matchingBudgets.map((budget) => ({
                   value: budget.id,
                   label: `${budget.name} · ${formatUsdFromMicros(budget.limit_micros)}`,
                 }))}

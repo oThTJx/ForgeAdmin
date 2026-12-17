@@ -66,10 +66,10 @@ describe("checkRuntimeSchemaDrift", () => {
     const status = await checkRuntimeSchemaDrift(
       metaClient({
         schema_version: 1,
-        checksum: "legacy",
+        checksum: "projected-only",
         resources: [],
       }),
-      "legacy",
+      "projected-only",
     );
     expect(status.matched).toBe(true);
   });

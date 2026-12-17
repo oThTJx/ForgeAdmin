@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT,
-    product_id TEXT,
+    product_id TEXT NOT NULL,
     system BOOLEAN NOT NULL DEFAULT FALSE,
     name TEXT NOT NULL,
     menu_ids JSONB NOT NULL DEFAULT '[]'::jsonb,

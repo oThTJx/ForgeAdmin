@@ -84,25 +84,16 @@ export function parseExtraJson(
 function normalizeReasoning(
   raw: AiParameterOverrides["reasoning"],
 ): AiReasoningConfig | undefined {
-  if (raw == null) return undefined;
-  if (typeof raw === "string") {
-    const effort = raw as AiReasoningConfig["effort"];
-    return { enabled: true, effort };
+  if (raw == null || typeof raw !== "object") return undefined;
+  if (typeof raw.enabled !== "boolean") return undefined;
+  const config: AiReasoningConfig = { enabled: raw.enabled };
+  if (raw.effort === "low" || raw.effort === "medium" || raw.effort === "high") {
+    config.effort = raw.effort;
   }
-  if (typeof raw === "object" && !Array.isArray(raw)) {
-    const obj = raw as Record<string, unknown>;
-    if (typeof obj.enabled === "boolean") {
-      const config: AiReasoningConfig = { enabled: obj.enabled };
-      if (obj.effort === "low" || obj.effort === "medium" || obj.effort === "high") {
-        config.effort = obj.effort;
-      }
-      if (typeof obj.budget_tokens === "number") {
-        config.budget_tokens = obj.budget_tokens;
-      }
-      return config;
-    }
+  if (typeof raw.budget_tokens === "number") {
+    config.budget_tokens = raw.budget_tokens;
   }
-  return undefined;
+  return config;
 }
 
 export function decodeParamForm(

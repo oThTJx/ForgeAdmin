@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn refunded_lines_default_empty_for_legacy_payloads() {
+    fn refunded_lines_default_empty_when_omitted() {
         let back: OrderRefundedV1 = serde_json::from_value(serde_json::json!({
             "order_id": "o1",
             "buyer_id": "b1",

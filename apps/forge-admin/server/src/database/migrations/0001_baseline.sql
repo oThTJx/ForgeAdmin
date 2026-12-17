@@ -314,7 +314,7 @@ CREATE TABLE public.forge_roles (
     id text NOT NULL,
     scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
-    product_id text,
+    product_id text NOT NULL,
     system boolean DEFAULT false NOT NULL,
     name text NOT NULL,
     menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,

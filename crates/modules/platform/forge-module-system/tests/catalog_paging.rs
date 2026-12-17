@@ -1,9 +1,24 @@
 //! Default CatalogStore::login_logs_page slices + searches (newest first).
 
 use forge_module_system::{
-    CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, RoleRecord,
+    CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, Product, ProductMenuMode,
+    ProductMenuScope, ProductStore, RoleRecord, RoleScope,
 };
 use std::sync::Arc;
+
+fn explicit_product(id: &str, menu_ids: &[&str]) -> Product {
+    Product {
+        id: id.into(),
+        title: id.into(),
+        apps: vec!["forge.app.test".into()],
+        menu_mode: ProductMenuMode::Explicit,
+        menu_scope: vec![ProductMenuScope {
+            app_key: "forge.app.test".into(),
+            menu_ids: menu_ids.iter().map(|id| (*id).into()).collect(),
+        }],
+        ..Product::default()
+    }
+}
 
 fn log(id: &str, username: &str, message: &str) -> LoginLogRecord {
     LoginLogRecord {
@@ -249,11 +264,16 @@ async fn v9_backfill_runs_after_new_seeds_exist() {
     let cat = Arc::new(MemoryCatalog::new());
     let store: &dyn CatalogStore = cat.as_ref();
     store
+        .upsert_product(explicit_product("suite", &["biz.new"]))
+        .await
+        .unwrap();
+    store
         .save_role(RoleRecord {
-            scope: forge_module_system::RoleScope::Deployment,
+            scope: RoleScope::Deployment,
             tenant_id: None,
             id: "ops".into(),
             name: "Ops".into(),
+            product_id: Some("suite".into()),
             menu_ids: vec![],
             remark: None,
             ..RoleRecord::default()
@@ -287,11 +307,16 @@ async fn menu_grant_leaves_role_timestamps_untouched() {
     // so role timestamps stay untouched.
     let store = MemoryCatalog::new();
     store
+        .upsert_product(explicit_product("suite", &["biz.new"]))
+        .await
+        .unwrap();
+    store
         .save_role(RoleRecord {
-            scope: forge_module_system::RoleScope::Deployment,
+            scope: RoleScope::Deployment,
             tenant_id: None,
             id: "ops-without-grants".into(),
             name: "Ops without grants".into(),
+            product_id: Some("suite".into()),
             menu_ids: Vec::new(),
             created_at: 7,
             updated_at: 0,
@@ -333,11 +358,16 @@ async fn menu_grant_never_touches_tenant_roles() {
     // backfill is deployment-scope only.
     let store = MemoryCatalog::new();
     store
+        .upsert_product(explicit_product("suite", &["biz.new"]))
+        .await
+        .unwrap();
+    store
         .save_role(RoleRecord {
-            scope: forge_module_system::RoleScope::Tenant,
+            scope: RoleScope::Tenant,
             tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
             id: "tenant-role".into(),
             name: "Tenant role".into(),
+            product_id: Some("suite".into()),
             menu_ids: Vec::new(),
             ..RoleRecord::default()
         })
@@ -357,7 +387,7 @@ async fn menu_grant_never_touches_tenant_roles() {
             .await
             .unwrap(),
         0,
-        "no deployment role exists, so nothing is granted"
+        "no eligible deployment role exists, so nothing is granted"
     );
     let role = store
         .get_role(
@@ -371,6 +401,67 @@ async fn menu_grant_never_touches_tenant_roles() {
         role.menu_ids.is_empty(),
         "tenant roles are never auto-granted"
     );
+}
+
+#[tokio::test]
+async fn menu_grant_skips_system_roles_and_roles_without_product() {
+    let store = MemoryCatalog::new();
+    store
+        .upsert_product(explicit_product("suite", &["biz.new"]))
+        .await
+        .unwrap();
+    let mut seed = page_menu("biz.new", None, 0);
+    seed.owner_id = Some("forge.module.test".into());
+    seed.permission = Some("biz.new.access".into());
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![seed])
+        .await
+        .unwrap();
+    store
+        .save_role(RoleRecord {
+            scope: RoleScope::Deployment,
+            id: "sys:suite".into(),
+            name: "System".into(),
+            product_id: Some("suite".into()),
+            system: true,
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        })
+        .await
+        .unwrap();
+    store
+        .save_role(RoleRecord {
+            scope: RoleScope::Deployment,
+            id: "orphan".into(),
+            name: "Orphan".into(),
+            product_id: None,
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store
+            .grant_all_enabled_menus_to_empty_roles()
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(store
+        .get_platform_role("sys:suite".into())
+        .await
+        .unwrap()
+        .unwrap()
+        .menu_ids
+        .is_empty());
+    assert!(store
+        .get_platform_role("orphan".into())
+        .await
+        .unwrap()
+        .unwrap()
+        .menu_ids
+        .is_empty());
 }
 
 #[tokio::test]

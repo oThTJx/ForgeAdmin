@@ -807,8 +807,8 @@ pub fn parse_migration_mode(raw: Option<&str>) -> Result<MigrationMode, String> 
 
 /// Parse `FORGE_TENANT_MODE` (`single` default, or `multi`).
 ///
-/// Old values `off|required` (and aliases) are rejected with no compatibility
-/// alias — see `docs/UPGRADING.md`.
+/// Retired values (`off|required` and aliases) fail closed — see
+/// `docs/UPGRADING.md`.
 pub fn parse_tenant_mode(raw: Option<&str>) -> Result<TenantMode, String> {
     let raw = raw
         .map(str::trim)
@@ -1157,15 +1157,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_tenant_mode_single_multi_and_rejects_legacy() {
+    fn parse_tenant_mode_single_multi_and_rejects_retired_values() {
         assert_eq!(parse_tenant_mode(None).unwrap(), TenantMode::Single);
         assert_eq!(
             parse_tenant_mode(Some("single")).unwrap(),
             TenantMode::Single
         );
         assert_eq!(parse_tenant_mode(Some("MULTI")).unwrap(), TenantMode::Multi);
-        for legacy in ["off", "required", "0", "1", "true", "false", "on", "none"] {
-            let err = parse_tenant_mode(Some(legacy)).unwrap_err();
+        for retired in ["off", "required", "0", "1", "true", "false", "on", "none"] {
+            let err = parse_tenant_mode(Some(retired)).unwrap_err();
             assert!(err.contains("single|multi"), "{err}");
             assert!(err.contains("UPGRADING"), "{err}");
         }

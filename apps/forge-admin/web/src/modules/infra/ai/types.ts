@@ -225,7 +225,7 @@ export type AiParameterOverrides = {
   seed?: number | null;
   max_output_tokens?: number | null;
   stop?: string[];
-  reasoning?: AiReasoningConfig | string | Record<string, unknown> | null;
+  reasoning?: AiReasoningConfig | null;
   extra?: unknown;
 };
 

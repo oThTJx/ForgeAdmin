@@ -427,7 +427,7 @@ export function ProductsTab() {
   ];
 
   return (
-    <Space direction="vertical" size="large" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="large" style={{ width: "100%" }}>
       <Card className="fa-card"
         title={t("mall.products")}
         extra={
@@ -608,7 +608,7 @@ export function ProductsTab() {
 
           <Form.List name="skus">
             {(fields, { add, remove }) => (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 {fields.map((field) => (
                   <Card
                     key={field.key}

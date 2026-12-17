@@ -770,14 +770,12 @@ export default function ModelsPage() {
               rules={[{ required: true }]}
             >
               <AutoComplete
-                allowClear
                 options={catalogModels.map((model) => ({
                   value: model.upstream_model,
                   label: model.label
                     ? `${model.label} (${model.upstream_model})`
                     : model.upstream_model,
                 }))}
-                placeholder={t("ai.selectUpstreamModel")}
                 filterOption={(input, option) => {
                   const value = String(option?.value ?? "").toLowerCase();
                   const label = String(option?.label ?? "").toLowerCase();
@@ -791,7 +789,11 @@ export default function ModelsPage() {
                   if (hit) applyCatalogModel(hit);
                 }}
               >
-                <Input data-testid="model-upstream" />
+                <Input
+                  allowClear
+                  data-testid="model-upstream"
+                  placeholder={t("ai.selectUpstreamModel")}
+                />
               </AutoComplete>
             </Form.Item>
             <div className="fa-ai-filter-actions" style={{ marginTop: -8, marginBottom: 16 }}>

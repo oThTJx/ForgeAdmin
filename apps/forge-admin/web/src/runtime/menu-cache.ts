@@ -2,19 +2,15 @@ import type { MenuNode } from "@/core/menu/model";
 
 type MenuStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/**
- * v6 keys the tree by user + session tenant + session product. v5 entries are
- * deliberately unread (no cross-tenant fallback); stale v5 keys are left for
- * the browser to evict.
- */
-const V6_PREFIX = "forge_menu_tree:v6:";
+/** Cache key: user + session tenant + session product. */
+const CACHE_PREFIX = "forge_menu_tree:v6:";
 const MENU_TYPES: ReadonlySet<string> = new Set(["dir", "menu", "link"]);
 
 const cacheKey = (
   userId: string,
   tenantId?: string | null,
   productId?: string | null,
-) => `${V6_PREFIX}${userId}:${tenantId ?? "none"}:${productId ?? "none"}`;
+) => `${CACHE_PREFIX}${userId}:${tenantId ?? "none"}:${productId ?? "none"}`;
 
 function isBool(value: unknown): value is boolean {
   return typeof value === "boolean";

@@ -82,7 +82,7 @@ pub fn active_membership_at(
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UserTenantMembership {
     pub user_id: String,
-    /// Identity domain of the row (defaults to `tenant` for legacy rows).
+    /// Identity domain of the row (`Tenant` when omitted on deserialize).
     #[serde(default)]
     pub scope: RoleScope,
     /// Owning tenant: `Some` for the tenant domain, `None` for the platform one.

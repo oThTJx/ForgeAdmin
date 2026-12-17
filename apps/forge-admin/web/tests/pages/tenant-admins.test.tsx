@@ -70,7 +70,7 @@ vi.mock("@/runtime/forge-client", () => {
       status: "active",
       description: null,
       product_ids: ["commerce.suite"],
-      // A legacy tenant created before administrators were named.
+      // A tenant row that still has no administrators named.
       admin_user_ids: [],
       admin_usernames: [],
       created_at: 0,
@@ -205,7 +205,7 @@ describe("tenant administrator payload", () => {
     expect(emptied.admin_user_ids).toEqual([]);
   });
 
-  it("omits an untouched empty set, so a legacy tenant stays renamable", () => {
+  it("omits an untouched empty set, so a tenant without admins stays renamable", () => {
     const payload = buildTenantPayload(
       { name: "T", status: "active", admin_user_ids: [] },
       "multi",
@@ -216,7 +216,7 @@ describe("tenant administrator payload", () => {
     );
   });
 
-  it("sends a freshly picked set for a legacy tenant that had none", () => {
+  it("sends a freshly picked set for a tenant that had no admins", () => {
     const payload = buildTenantPayload(
       { name: "T", status: "active", admin_user_ids: [" a "] },
       "multi",
@@ -441,7 +441,7 @@ describe("TenantsPage administrators", () => {
     });
   }, 60_000);
 
-  it("renames a legacy tenant without administrators", async () => {
+  it("renames a tenant without administrators", async () => {
     renderPage();
     await screen.findByText("Gamma");
 

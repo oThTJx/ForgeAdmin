@@ -19,7 +19,8 @@ impl Seeder for MenusSeeder {
         // v12: commerce bundle menus (distribution / mall / CMS / affiliate).
         // v13: flat app nav — drop forge.app.* roots.
         // v14: runtime product catalog menu (`system.products`).
-        14
+        // v15: empty-role grant is product-capped (no blanket all-menus write).
+        15
     }
 
     fn order(&self) -> i32 {
@@ -27,7 +28,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v14-product-catalog-menu"
+        "v15-product-capped-empty-role-grant"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

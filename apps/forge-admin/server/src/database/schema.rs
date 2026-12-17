@@ -125,7 +125,7 @@ mod tests {
         assert_eq!(migrations[0].name, "schema-baseline");
         assert!(HOST_SCHEMA_BASELINE.contains("CREATE TABLE public.forge_users"));
         assert!(HOST_SCHEMA_BASELINE.contains("is_super_admin"));
-        assert!(HOST_SCHEMA_BASELINE.contains("product_id text"));
+        assert!(HOST_SCHEMA_BASELINE.contains("product_id text NOT NULL"));
     }
 
     #[test]

@@ -21,6 +21,7 @@ import {
 import type { TreeDataNode } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { AdminPage } from "@/ui/AdminPage";
 import {
   cascadeConfirmText,
@@ -395,8 +396,8 @@ export default function ProductsPage() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={saveMutation.isPending}
-        width={720}
-        destroyOnClose
+        width={DIALOG_WIDTHS.formDrawerWide}
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={submit}>
           <Form.Item name="id" label="ID" rules={[{ required: true }]}>

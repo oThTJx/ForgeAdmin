@@ -327,9 +327,6 @@ if ($env:REQUIRE_E2E -eq "1") {
 $hostWiringBudget = 400
 $hostOpenapiBudget = 800
 $hostLocAllowlist = @{}
-# Mount table carries the ADR-030 application-scope prefix map plus the ADR-031
-# tenant/app layers; keep it explicit rather than splitting the routing source.
-$hostLocAllowlist["apps/forge-admin/server/src/wiring/route_mount.rs"] = "ADR-030 app scope + ADR-031 mount layers"
 $wiringDir = "apps/forge-admin/server/src/wiring"
 if (Test-Path $wiringDir) {
     Get-ChildItem $wiringDir -Filter "*.rs" -File | ForEach-Object {

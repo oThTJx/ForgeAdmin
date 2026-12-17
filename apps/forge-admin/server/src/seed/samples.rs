@@ -20,8 +20,8 @@ impl Seeder for TenantHostSampleSeeder {
 
     fn version(&self) -> u64 {
         // v2: the sample lives in its own tenant root (`root-tenant-b`).
-        // v3: the legacy `*` on the sample account is repaired away once (the
-        // wildcard is the `is_super_admin` flag only).
+        // v3: drop a stray `*` permission on the sample account once (wildcard
+        // belongs to `is_super_admin` only).
         3
     }
 

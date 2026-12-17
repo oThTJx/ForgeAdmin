@@ -1,6 +1,9 @@
 # 角色产品化 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Historical.** Completed 2026-12-17 on `master` (`feat/role-productization` merge).
+> Archived from `docs/superpowers/plans/`. Checkboxes are execution history, not
+> a live backlog. Current authority: `docs/STANDARDS.md`, ADR-028/030/031,
+> and the role-productization design under `docs/superpowers/specs/`.
 
 **Goal:** 把授权收敛为"角色属于产品"：产品自动派生系统角色，租户多管理员持有系统角色，业务角色在产品内选菜单；产品入口由角色推导，下线用户-应用授权。
 

@@ -8,16 +8,17 @@ import {
   SettingOutlined,
 } from "@ant-design/icons";
 import { useAuth } from "@/runtime/auth/auth-provider";
-import type { MenuItem } from "@/core/menu/runtime";
-import { Input, Modal, type InputRef } from "antd";
-import { AdminState } from "@/ui/AdminState";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
-import { useMenus } from "@/runtime/menu-context";
 import { resolveI18n } from "@/core/i18n";
+import type { MenuItem } from "@/core/menu/runtime";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import { useMenus } from "@/runtime/menu-context";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
+import { AdminState } from "@/ui/AdminState";
 import { useCompactLayout } from "@/ui/compact";
+import { Input, Modal, type InputRef } from "antd";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
 type PaletteGroup = "actions" | "open" | "pages";
 
@@ -201,7 +202,7 @@ export function CommandPalette({
       open={open}
       onCancel={onClose}
       footer={null}
-      width={compact ? "calc(100vw - 24px)" : 560}
+      width={compact ? "calc(100vw - 24px)" : DIALOG_WIDTHS.formDrawer}
       centered
       destroyOnHidden
       afterOpenChange={(visible) => {

@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_legacy_aliases() {
+    fn rejects_noncanonical_aliases() {
         for key in [
             "_start", "_end", "_limit", "_sort", "_order", "offset", "limit",
         ] {

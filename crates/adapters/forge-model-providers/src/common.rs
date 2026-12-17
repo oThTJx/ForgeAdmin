@@ -276,7 +276,7 @@ fn resolved_reasoning<'a>(chat: &'a ChatRequest, call: &'a AdapterCall<'_>) -> O
         .or(call.deployment.default_params.reasoning.as_ref())
 }
 
-/// OpenAI-style: `reasoning_effort` from normalized `{enabled, effort}` or legacy string/object.
+/// OpenAI-style: `reasoning_effort` from `{enabled, effort}`.
 pub fn apply_reasoning_openai(
     obj: &mut Map<String, Value>,
     chat: &ChatRequest,
@@ -286,83 +286,52 @@ pub fn apply_reasoning_openai(
         Some(call) => resolved_reasoning(chat, call),
         None => chat.params.reasoning.as_ref(),
     };
-    let Some(reasoning) = reasoning else {
+    let Some(Value::Object(map)) = reasoning else {
         return;
     };
-    match reasoning {
-        Value::String(s) => {
-            obj.insert("reasoning_effort".into(), json!(s));
-        }
-        Value::Object(map) => {
-            if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
-                return;
-            }
-            if let Some(effort) = map.get("effort") {
-                obj.insert("reasoning_effort".into(), effort.clone());
-                return;
-            }
-            if map.get("enabled").and_then(|v| v.as_bool()) == Some(true) {
-                return;
-            }
-            // Legacy raw object passthrough (excluding control keys already handled).
-            for (k, v) in map {
-                if k == "enabled" || k == "effort" || k == "budget_tokens" {
-                    continue;
-                }
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-        other => {
-            obj.insert("reasoning".into(), other.clone());
-        }
+    if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+        return;
+    }
+    if let Some(effort) = map.get("effort") {
+        obj.insert("reasoning_effort".into(), effort.clone());
     }
 }
 
-/// Anthropic extended thinking from normalized reasoning or legacy object.
+/// Anthropic extended thinking from `{enabled, effort?, budget_tokens?}`.
 pub fn apply_reasoning_anthropic(
     obj: &mut Map<String, Value>,
     chat: &ChatRequest,
     call: &AdapterCall<'_>,
 ) {
-    let Some(reasoning) = resolved_reasoning(chat, call) else {
+    let Some(Value::Object(map)) = resolved_reasoning(chat, call) else {
         return;
     };
-    match reasoning {
-        Value::Object(map) => {
-            if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
-                return;
-            }
-            if map.get("enabled").and_then(|v| v.as_bool()) == Some(true)
-                || map.contains_key("budget_tokens")
-                || map.contains_key("effort")
-            {
-                let budget = map
-                    .get("budget_tokens")
-                    .and_then(|v| v.as_u64())
-                    .or_else(|| match map.get("effort").and_then(|v| v.as_str()) {
-                        Some("low") => Some(1024),
-                        Some("high") => Some(16_384),
-                        Some("medium") | Some(_) => Some(8192),
-                        None => Some(8192),
-                    })
-                    .unwrap_or(8192);
-                obj.insert(
-                    "thinking".into(),
-                    json!({
-                        "type": "enabled",
-                        "budget_tokens": budget,
-                    }),
-                );
-                return;
-            }
-            for (k, v) in map {
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-        other => {
-            obj.insert("thinking".into(), other.clone());
-        }
+    if map.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+        return;
     }
+    if map.get("enabled").and_then(|v| v.as_bool()) != Some(true)
+        && !map.contains_key("budget_tokens")
+        && !map.contains_key("effort")
+    {
+        return;
+    }
+    let budget = map
+        .get("budget_tokens")
+        .and_then(|v| v.as_u64())
+        .or_else(|| match map.get("effort").and_then(|v| v.as_str()) {
+            Some("low") => Some(1024),
+            Some("high") => Some(16_384),
+            Some("medium") | Some(_) => Some(8192),
+            None => Some(8192),
+        })
+        .unwrap_or(8192);
+    obj.insert(
+        "thinking".into(),
+        json!({
+            "type": "enabled",
+            "budget_tokens": budget,
+        }),
+    );
 }
 
 /// OpenAI-compatible Qwen/Bailian: `enable_thinking` bool (+ optional budget in extra).

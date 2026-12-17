@@ -29,10 +29,10 @@ describe("AI param helpers", () => {
     expect(encodeParamForm({ thinking_mode: "inherit" })).toBeUndefined();
   });
 
-  it("decodes legacy string reasoning and round-trips", () => {
+  it("decodes object reasoning into the thinking form", () => {
     const form = decodeParamForm({
       temperature: 0.2,
-      reasoning: "medium",
+      reasoning: { enabled: true, effort: "medium" },
       extra: { a: 1 },
     });
     expect(form.thinking_mode).toBe("on");

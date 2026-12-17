@@ -3,6 +3,7 @@ import { useIdentity } from "@/core/auth/identity";
 import type { AdminRoleRow } from "@/core/http/admin-api";
 import { fetchMenuTree } from "@/core/menu/runtime";
 import type { MenuNode } from "@/core/menu/model";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import type { ProductOption } from "@/core/platform/types";
 import { adminQueryKeys } from "@/core/query/keys";
 import { hasPermission } from "@/core/resources/resource-registry";
@@ -214,7 +215,7 @@ export default function RolesPage() {
         dataIndex: "name",
         key: "name",
         render: (name: string, row: AdminRoleRow) => (
-          <Space direction="vertical" size={0}>
+          <Space orientation="vertical" size={0}>
             <Typography.Text strong>{name}</Typography.Text>
             {row.remark ? (
               <Typography.Text type="secondary">{row.remark}</Typography.Text>
@@ -394,7 +395,7 @@ export default function RolesPage() {
         confirmLoading={saveMutation.isPending}
         okText={t("common.save")}
         cancelText={t("common.cancel")}
-        width={720}
+        width={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={submit}>

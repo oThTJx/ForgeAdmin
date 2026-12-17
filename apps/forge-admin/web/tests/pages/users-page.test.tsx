@@ -27,11 +27,11 @@ const fixtures = vi.hoisted(() => ({
       is_super_admin: false,
     },
     {
-      id: "u-legacy",
-      username: "legacy-product",
+      id: "u-unknown",
+      username: "unknown-product",
       status: "active",
       tenant: "t1",
-      role_ids: ["r-legacy"],
+      role_ids: ["r-unknown"],
       is_super_admin: false,
     },
   ],
@@ -57,8 +57,8 @@ const fixtures = vi.hoisted(() => ({
     "u-none": { products: [], unresolved_role_ids: [] },
     // A role still points at a deleted product, and another id its domain
     // cannot resolve: the report states both.
-    "u-legacy": {
-      products: [{ id: "legacy.suite", title: "legacy.suite", unknown: true }],
+    "u-unknown": {
+      products: [{ id: "unknown.suite", title: "unknown.suite", unknown: true }],
       unresolved_role_ids: ["r-gone"],
     },
   } as Record<string, { products: unknown[]; unresolved_role_ids: string[] }>,
@@ -116,12 +116,12 @@ describe("productAccessLabels", () => {
         title_i18n: { "zh-CN": "商城套件" },
       },
       { id: "content.suite", title: "Content Suite" },
-      { id: "legacy.suite", title: "legacy.suite", unknown: true },
+      { id: "unknown.suite", title: "unknown.suite", unknown: true },
     ];
     expect(productAccessLabels(products, "zh-CN")).toEqual([
       { id: "commerce.suite", label: "商城套件" },
       { id: "content.suite", label: "Content Suite" },
-      { id: "legacy.suite", label: "legacy.suite" },
+      { id: "unknown.suite", label: "unknown.suite" },
     ]);
     expect(productAccessLabels(products, "en-US")[0]).toEqual({
       id: "commerce.suite",
@@ -229,13 +229,13 @@ describe("UsersPage product access", () => {
 
   it("keeps a dangling product id and names the unresolved roles", async () => {
     renderPage();
-    await screen.findByText("legacy-product");
+    await screen.findByText("unknown-product");
 
-    openAccessFor("legacy-product");
+    openAccessFor("unknown-product");
 
     const dialog = await screen.findByRole("dialog");
     // The deleted product is shown by id instead of disappearing.
-    await within(dialog).findByText("legacy.suite");
+    await within(dialog).findByText("unknown.suite");
     expect(within(dialog).getByText(/could not be resolved/)).toBeTruthy();
   });
 });

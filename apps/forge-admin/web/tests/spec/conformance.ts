@@ -284,9 +284,9 @@ export function createConformanceBackend() {
           return sortOrder === "desc" ? bv.localeCompare(av) : av.localeCompare(bv);
         });
       }
-      for (const legacy of ["_start", "_end", "_limit", "_sort", "_order"]) {
-        if (url.searchParams.has(legacy)) {
-          return json({ error: `legacy query parameter: ${legacy}` }, 400);
+      for (const rejected of ["_start", "_end", "_limit", "_sort", "_order"]) {
+        if (url.searchParams.has(rejected)) {
+          return json({ error: `unsupported query parameter: ${rejected}` }, 400);
         }
       }
       const pageNumber = Number(url.searchParams.get("pagination[page]") ?? "1");

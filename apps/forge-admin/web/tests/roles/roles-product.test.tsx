@@ -231,8 +231,8 @@ describe("roleProductLabel", () => {
 
   it("keeps the id when the session does not know the product", () => {
     expect(
-      roleProductLabel({ system: false, product_id: "legacy.suite" }, fixtures.products, "en-US", translate),
-    ).toBe("legacy.suite");
+      roleProductLabel({ system: false, product_id: "unknown.suite" }, fixtures.products, "en-US", translate),
+    ).toBe("unknown.suite");
     expect(roleProductLabel({ system: false, product_id: null }, [], "en-US", translate)).toBe("-");
   });
 });

@@ -139,25 +139,64 @@ impl RoleStore for PgCatalog {
     }
     fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
-            // Maintenance write: grants only, not an operator edit, so timestamps
-            // stay untouched.
-            let result = sqlx::query(
-                r#"
-                WITH enabled AS (
-                  SELECT COALESCE(jsonb_agg(id ORDER BY sort, id), '[]'::jsonb) AS ids
-                  FROM forge_menus WHERE enabled = TRUE AND menu_type <> 'button'
-                )
-                UPDATE forge_roles r
-                SET menu_ids = enabled.ids
-                FROM enabled
-                WHERE r.scope = 'deployment'
-                  AND jsonb_array_length(r.menu_ids) = 0
-                "#,
-            )
-            .execute(self.db.pool())
+            // Product-capped maintenance: load empty deployment rows, resolve each
+            // ceiling in Rust (same helper as Memory), write `menu_ids` only so
+            // timestamps stay untouched.
+            let role_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT {ROLE_COLUMNS} FROM forge_roles
+                 WHERE scope = 'deployment' AND jsonb_array_length(menu_ids) = 0"
+            )))
+            .fetch_all(self.db.pool())
             .await
             .map_err(map)?;
-            Ok(result.rows_affected())
+            if role_rows.is_empty() {
+                return Ok(0);
+            }
+            let roles: Vec<RoleRecord> = role_rows
+                .iter()
+                .map(role_from_row)
+                .collect::<CatalogResult<Vec<_>>>()?;
+            let menu_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT {MENU_COLUMNS} FROM forge_menus"
+            )))
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map)?;
+            let menus: Vec<MenuRecord> = menu_rows
+                .iter()
+                .map(menu_from_row)
+                .collect::<CatalogResult<Vec<_>>>()?;
+            let products = self.list_products().await?;
+            let by_product: std::collections::BTreeMap<&str, &crate::product_catalog::Product> =
+                products
+                    .iter()
+                    .map(|product| (product.id.as_str(), product))
+                    .collect();
+            let mut touched = 0u64;
+            for role in &roles {
+                let product = role
+                    .product_id
+                    .as_deref()
+                    .and_then(|id| by_product.get(id).copied());
+                let Some(menu_ids) =
+                    crate::role_product::maintenance_menus_for_empty_deployment_role(
+                        role, product, &menus,
+                    )
+                else {
+                    continue;
+                };
+                let menu_ids = serde_json::to_value(&menu_ids).map_err(|error| error.to_string())?;
+                sqlx::query(
+                    "UPDATE forge_roles SET menu_ids = $1 WHERE id = $2 AND scope = 'deployment'",
+                )
+                .bind(menu_ids)
+                .bind(&role.id)
+                .execute(self.db.pool())
+                .await
+                .map_err(map)?;
+                touched += 1;
+            }
+            Ok(touched)
         })
     }
     fn permissions_for_roles(

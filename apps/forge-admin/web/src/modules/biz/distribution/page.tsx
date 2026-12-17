@@ -20,6 +20,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIdentity } from "@/core/auth/identity";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { formatDateTime } from "@/core/platform/format";
 import { statusLabel, statusOptions } from "@/core/platform/status";
 import { adminQueryKeys } from "@/core/query/keys";
@@ -1208,7 +1209,7 @@ export default function DistributionPage() {
             saveLevel.mutate({ ...values, id: levelEditor?.id });
           })
         }
-        width={640}
+        width={DIALOG_WIDTHS.formModal}
         forceRender
       >
         <Form form={levelForm} layout="vertical">

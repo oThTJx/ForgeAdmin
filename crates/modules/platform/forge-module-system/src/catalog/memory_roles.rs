@@ -90,22 +90,24 @@ impl RoleStore for MemoryCatalog {
     fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
-            let enabled_ids: Vec<String> = g
-                .menus
-                .values()
-                .filter(|m| m.enabled && m.menu_type != "button")
-                .map(|m| m.id.clone())
-                .collect();
+            let menus: Vec<crate::catalog::MenuRecord> = g.menus.values().cloned().collect();
+            let products = g.products.clone();
             let mut touched = 0u64;
             for role in g.roles.values_mut() {
-                // Deployment-scope roles only: tenant roles receive their grants
-                // from system-role sync, never from this maintenance backfill.
-                if role.scope != RoleScope::Deployment || !role.menu_ids.is_empty() {
+                let product = role
+                    .product_id
+                    .as_deref()
+                    .and_then(|id| products.get(id));
+                let Some(menu_ids) =
+                    crate::role_product::maintenance_menus_for_empty_deployment_role(
+                        role, product, &menus,
+                    )
+                else {
                     continue;
-                }
+                };
                 // Maintenance write: grants only, not an operator edit, so the
                 // role's `created_at` / `updated_at` stamps stay untouched.
-                role.menu_ids = enabled_ids.clone();
+                role.menu_ids = menu_ids;
                 touched += 1;
             }
             Ok(touched)

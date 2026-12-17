@@ -224,7 +224,7 @@ export function FlashSalesCard() {
           </Form.Item>
           <Form.List name="items">
             {(fields, { add, remove }) => (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 {fields.map((field) => (
                   <Card
                     key={field.key}

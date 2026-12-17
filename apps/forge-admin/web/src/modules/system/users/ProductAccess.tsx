@@ -1,4 +1,5 @@
 import { AppstoreOutlined } from "@ant-design/icons";
+import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { adminQueryKeys } from "@/core/query/keys";
 import { client } from "@/runtime/forge-client";
 import { useQuery } from "@tanstack/react-query";
@@ -121,7 +122,7 @@ export function ProductAccess({ userId }: { userId: string }) {
         title={t("users.productAccess")}
         footer={null}
         onCancel={() => setOpen(false)}
-        width={480}
+        width={DIALOG_WIDTHS.smallModal}
         destroyOnHidden
       >
         <Typography.Paragraph type="secondary">

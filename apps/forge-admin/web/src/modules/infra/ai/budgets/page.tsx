@@ -772,7 +772,7 @@ export default function BudgetsPage() {
           >
             <Form.List name="thresholds">
               {(fields, { add, remove }) => (
-                <Space direction="vertical" style={{ width: "100%" }}>
+                <Space orientation="vertical" style={{ width: "100%" }}>
                   {fields.map((field) => (
                     <Space key={field.key} align="baseline">
                       <Form.Item

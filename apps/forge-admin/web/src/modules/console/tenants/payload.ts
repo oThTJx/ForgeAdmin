@@ -33,8 +33,8 @@ export function buildTenantPayload(
   const multi = mode === "multi";
   const adminIds = normalizeIds(values.admin_user_ids);
   // An edit whose row has administrators always sends the full set: the server
-  // reconciles removals from it. A legacy row with none sends the field only
-  // once a set was picked, so a plain rename of it leaves the server's `None`
+  // reconciles removals from it. A row that still has none sends the field only
+  // once a set was picked, so a plain rename leaves the server's `None`
   // (an explicit `[]` would be refused as the last administrator).
   const sendsAdmins =
     context.kind === "create" ||

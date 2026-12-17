@@ -287,7 +287,7 @@ export function AfterSalesTab() {
   ];
 
   return (
-    <Space direction="vertical" size="large" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="large" style={{ width: "100%" }}>
       <Card className="fa-card"
         title={t("mall.returns")}
         extra={

@@ -1,5 +1,6 @@
 # --- Rust ---
 target/
+target-stack/
 **/*.rs.bk
 
 # --- Node / frontend ---

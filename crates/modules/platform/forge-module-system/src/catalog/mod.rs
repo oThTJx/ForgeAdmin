@@ -85,7 +85,7 @@ impl RoleScope {
 pub struct RoleRecord {
     #[serde(default)]
     pub id: String,
-    /// Identity domain of the row (defaults to `tenant` for legacy rows).
+    /// Identity domain of the row (`Tenant` when omitted on deserialize).
     #[serde(default)]
     pub scope: RoleScope,
     /// Owning tenant: `Some(real id)` for a tenant role, `None` for a
@@ -142,6 +142,10 @@ impl Default for RoleRecord {
 /// - tenant: `tenant_id` must be a real (non-empty) id;
 /// - deployment: no tenant (the platform domain has exactly one root, the
 ///   `is_super_admin` flag, design §6).
+///
+/// `product_id` is required by the host / PG baseline (`NOT NULL`) and by the
+/// role console (`product_required`); Memory fixtures may still omit it, and
+/// the empty-role maintenance grant fails closed on a missing product.
 pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
     match role.scope {
         RoleScope::Tenant => {
@@ -392,9 +396,9 @@ pub struct DeptRecord {
     pub name: String,
     pub sort: i32,
     pub status: String,
-    /// Owning tenant. Always a real id for rows written by the product paths
-    /// (single mode stamps `default`); only legacy rows can carry `None`, and
-    /// those are invisible to every tenant-scoped read.
+    /// Owning tenant. Product paths always stamp a real id (single mode uses
+    /// `default`). `None` is invalid for PG (`NOT NULL`) and invisible to
+    /// tenant-scoped reads in memory fixtures.
     #[serde(default)]
     pub tenant_id: Option<String>,
 }
@@ -519,10 +523,13 @@ pub trait RoleStore: Send + Sync {
     /// Delete a deployment-scope role (tenant_id IS NULL).
     fn delete_platform_role(&self, id: String) -> CatalogFuture<'_, ()>;
 
-    /// Maintenance grant: give every enabled non-button node to deployment-scope
-    /// roles that have no grants yet (`menu_ids = '[]'`). Tenant roles are never
-    /// auto-granted (their grants come from system-role sync). Writes `menu_ids`
-    /// only.
+    /// Maintenance grant for empty **deployment business** roles that already
+    /// name a product (`menu_ids = '[]'`).
+    ///
+    /// Fills only [`ProductMenuMode::Explicit`] ceilings via
+    /// [`crate::role_product::maintenance_menus_for_empty_deployment_role`].
+    /// Skips `system` roles (owned by product sync), tenant roles, roles without
+    /// `product_id`, and All-mode products. Writes `menu_ids` only.
     fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64>;
 
     /// Union of the permission codes carried by the menu nodes granted to

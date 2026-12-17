@@ -78,18 +78,18 @@ describe("menu runtime", () => {
   it("keeps redirect-only menus navigable so TabProvider can resolve them", () => {
     const tree = [
       menuNode({
-        id: "legacy",
-        path: "/legacy",
+        id: "home-redirect",
+        path: "/home-redirect",
         component_key: null,
         redirect: "/dashboard",
       }),
     ];
 
     expect(flattenMenus(tree, { locale: "zh-CN" })).toMatchObject([
-      { path: "/legacy", redirect: "/dashboard" },
+      { path: "/home-redirect", redirect: "/dashboard" },
     ]);
     expect(toNavTree(tree, "zh-CN")).toMatchObject([
-      { path: "/legacy" },
+      { path: "/home-redirect" },
     ]);
   });
 

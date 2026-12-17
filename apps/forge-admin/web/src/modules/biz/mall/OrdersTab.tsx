@@ -413,7 +413,7 @@ export function OrdersTab() {
         }
       >
         {detail ? (
-          <Space direction="vertical" size="large" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="large" style={{ width: "100%" }}>
             <Descriptions size="small" column={2} bordered>
               <Descriptions.Item label={t("mall.status")}>
                 <Tag color={statusColor(detail.status)}>{detail.status}</Tag>
@@ -508,7 +508,7 @@ export function OrdersTab() {
               <Timeline
                 items={detail.events.map((event) => ({
                   children: (
-                    <Space direction="vertical" size={0}>
+                    <Space orientation="vertical" size={0}>
                       <strong>{event.event}</strong>
                       <span>
                         {formatDateTime(event.created_at_unix_ms)}

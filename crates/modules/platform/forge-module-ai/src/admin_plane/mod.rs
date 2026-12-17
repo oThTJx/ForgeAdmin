@@ -394,40 +394,29 @@ fn validate_overrides(params: &ParameterOverrides) -> Result<(), AiError> {
         return Err(AiError::invalid_request("stop sequences must not be empty"));
     }
     if let Some(reasoning) = &params.reasoning {
-        match reasoning {
-            Value::String(effort) => {
-                if !matches!(effort.as_str(), "low" | "medium" | "high") {
-                    return Err(AiError::invalid_request(
-                        "reasoning effort must be low, medium or high",
-                    ));
-                }
-            }
-            Value::Object(map) => {
-                if let Some(enabled) = map.get("enabled") {
-                    if !enabled.is_boolean() {
-                        return Err(AiError::invalid_request(
-                            "reasoning.enabled must be a boolean",
-                        ));
-                    }
-                }
-                if let Some(effort) = map.get("effort") {
-                    if !matches!(effort.as_str(), Some("low" | "medium" | "high")) {
-                        return Err(AiError::invalid_request(
-                            "reasoning.effort must be low, medium or high",
-                        ));
-                    }
-                }
-                if let Some(budget) = map.get("budget_tokens") {
-                    if budget.as_u64().is_none_or(|value| value == 0) {
-                        return Err(AiError::invalid_request(
-                            "reasoning.budget_tokens must be a positive integer",
-                        ));
-                    }
-                }
-            }
-            _ => {
+        let Value::Object(map) = reasoning else {
+            return Err(AiError::invalid_request(
+                "reasoning must be an object with enabled/effort",
+            ));
+        };
+        if let Some(enabled) = map.get("enabled") {
+            if !enabled.is_boolean() {
                 return Err(AiError::invalid_request(
-                    "reasoning must be an effort string or an object",
+                    "reasoning.enabled must be a boolean",
+                ));
+            }
+        }
+        if let Some(effort) = map.get("effort") {
+            if !matches!(effort.as_str(), Some("low" | "medium" | "high")) {
+                return Err(AiError::invalid_request(
+                    "reasoning.effort must be low, medium or high",
+                ));
+            }
+        }
+        if let Some(budget) = map.get("budget_tokens") {
+            if budget.as_u64().is_none_or(|value| value == 0) {
+                return Err(AiError::invalid_request(
+                    "reasoning.budget_tokens must be a positive integer",
                 ));
             }
         }

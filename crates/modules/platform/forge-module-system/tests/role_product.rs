@@ -1739,7 +1739,7 @@ mod role_product_ids_resolution {
             &catalog,
             vec![
                 tenant_role("no-product", "t1", None),
-                tenant_role("t1-legacy", "t1", None),
+                tenant_role("t1-bare", "t1", None),
             ],
         )
         .await;
@@ -1747,7 +1747,7 @@ mod role_product_ids_resolution {
             .save_membership(active_membership(
                 "u1",
                 "t1",
-                vec!["no-product".into(), "t1-legacy".into()],
+                vec!["no-product".into(), "t1-bare".into()],
                 None,
             ))
             .await
@@ -1851,6 +1851,88 @@ mod role_product_ids_resolution {
                 .unwrap(),
             ids(&[]),
             "a blank tenant id fails closed instead of widening to the deployment domain"
+        );
+    }
+}
+
+mod empty_role_maintenance_grant {
+    use forge_module_system::product_catalog::{Product, ProductMenuMode, ProductMenuScope};
+    use forge_module_system::role_product::maintenance_menus_for_empty_deployment_role;
+    use forge_module_system::{MenuRecord, RoleRecord, RoleScope};
+
+    fn menu(id: &str) -> MenuRecord {
+        MenuRecord {
+            id: id.into(),
+            title: id.into(),
+            menu_type: "menu".into(),
+            enabled: true,
+            ..MenuRecord::default()
+        }
+    }
+
+    fn explicit(id: &str, menus: &[&str]) -> Product {
+        Product {
+            id: id.into(),
+            title: id.into(),
+            apps: vec!["forge.app.test".into()],
+            menu_mode: ProductMenuMode::Explicit,
+            menu_scope: vec![ProductMenuScope {
+                app_key: "forge.app.test".into(),
+                menu_ids: menus.iter().map(|m| (*m).into()).collect(),
+            }],
+            ..Product::default()
+        }
+    }
+
+    #[test]
+    fn explicit_product_fills_empty_business_role() {
+        let product = explicit("suite", &["biz.new"]);
+        let role = RoleRecord {
+            scope: RoleScope::Deployment,
+            product_id: Some("suite".into()),
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        };
+        let granted =
+            maintenance_menus_for_empty_deployment_role(&role, Some(&product), &[menu("biz.new")])
+                .expect("explicit ceiling");
+        assert_eq!(granted, vec!["biz.new".to_string()]);
+    }
+
+    #[test]
+    fn system_all_mode_and_missing_product_are_skipped() {
+        let product = explicit("suite", &["biz.new"]);
+        let menus = [menu("biz.new")];
+        let system = RoleRecord {
+            scope: RoleScope::Deployment,
+            product_id: Some("suite".into()),
+            system: true,
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        };
+        assert!(maintenance_menus_for_empty_deployment_role(&system, Some(&product), &menus).is_none());
+
+        let orphan = RoleRecord {
+            scope: RoleScope::Deployment,
+            product_id: None,
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        };
+        assert!(maintenance_menus_for_empty_deployment_role(&orphan, Some(&product), &menus).is_none());
+
+        let all_mode = Product {
+            menu_mode: ProductMenuMode::All,
+            ..explicit("suite", &["biz.new"])
+        };
+        let business = RoleRecord {
+            scope: RoleScope::Deployment,
+            product_id: Some("suite".into()),
+            menu_ids: Vec::new(),
+            ..RoleRecord::default()
+        };
+        assert!(
+            maintenance_menus_for_empty_deployment_role(&business, Some(&all_mode), &menus)
+                .is_none()
         );
     }
 }

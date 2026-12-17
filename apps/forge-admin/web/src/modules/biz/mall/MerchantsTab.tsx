@@ -221,7 +221,7 @@ export function MerchantsTab() {
   ];
 
   return (
-    <Space direction="vertical" size="large" style={{ width: "100%" }}>
+    <Space orientation="vertical" size="large" style={{ width: "100%" }}>
       <Card className="fa-card"
         title={singleMode ? t("mall.defaultMerchant") : t("mall.merchants")}
         extra={

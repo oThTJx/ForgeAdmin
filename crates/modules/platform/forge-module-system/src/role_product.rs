@@ -630,6 +630,47 @@ pub async fn role_product_ids(
         .collect())
 }
 
+/// Menus a maintenance backfill may write onto an **empty deployment business**
+/// role (`MenusSeeder` → [`CatalogStore::grant_all_enabled_menus_to_empty_roles`]).
+///
+/// Returns `None` when the row must not be touched:
+/// - wrong scope, already has grants, or `system` (system roles belong to
+///   [`sync_product_system_roles`]);
+/// - missing / blank `product_id`, or the product row is absent;
+/// - `menu_mode = All` — that ceiling needs an [`AppCatalog`] and is owned by
+///   product sync, never by a blanket "every enabled menu" write.
+///
+/// Explicit products get [`Product::expanded_menu_ids`] (subtree + ancestors),
+/// restricted to ids that still exist. Buttons stay in the ceiling (same as
+/// [`product_menus`]).
+pub fn maintenance_menus_for_empty_deployment_role(
+    role: &RoleRecord,
+    product: Option<&Product>,
+    menus: &[MenuRecord],
+) -> Option<Vec<String>> {
+    if role.scope != RoleScope::Deployment || role.system || !role.menu_ids.is_empty() {
+        return None;
+    }
+    let product_id = role.product_id.as_deref()?.trim();
+    if product_id.is_empty() {
+        return None;
+    }
+    let product = product.filter(|row| row.id == product_id)?;
+    if product.menu_mode != ProductMenuMode::Explicit {
+        return None;
+    }
+    let by_id: HashMap<String, MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
+    let ids: BTreeSet<String> = product
+        .expanded_menu_ids(&by_id)
+        .into_iter()
+        .filter(|id| by_id.contains_key(id))
+        .collect();
+    Some(ids.into_iter().collect())
+}
+
 /// Store a derived system role over `previous` (if any) and report whether the
 /// row was written.
 async fn store_derived_role(

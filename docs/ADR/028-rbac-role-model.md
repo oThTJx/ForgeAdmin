@@ -1,4 +1,4 @@
-# ADR-028: RBAC role model — menu/button authority, role data scope, builtin supers
+# ADR-028: RBAC role model — menu/button authority, role data scope, product roles
 
 Status: Accepted (D5 superseded 2026-12-14 by
   [ADR-031](031-foundational-multi-tenancy.md))
@@ -72,14 +72,19 @@ for `self`) yields `RecordScope::None` — fail closed, never "all".
 
 ### D3 — Builtin super administrator is protected and implied `*` (superseded 2026-12-17)
 
-`builtin = true` marks the super administrator role (seeded `role-admin`; legacy
+> **Historical.** The `builtin` role column and `role-admin` seed are deleted.
+> The only wildcard is the `is_super_admin` account flag; the seeded `admin`
+> account remains protected as `builtin_user_protected`. Last-super-admin and
+> self-delete guards still apply to that flag (see ADR-031).
+
+~~`builtin = true` marks the super administrator role (seeded `role-admin`; legacy
 roles holding `*` at migration time). It is equivalent to `*`, is never derived
 from `menu_ids`, and cannot be deleted, disabled, renamed, or re-granted
 (`403 builtin_role_immutable`; the field is server-owned, so a client sending
 `builtin` is refused). The seeded `admin` user is protected independently
 (`403 builtin_user_protected`), and no mutation may reduce the number of active
 super administrators to zero (`403 last_super_admin`). Self-deletion is refused
-(`403 self_delete`).
+(`403 self_delete`).~~
 
 ### D4 — Permission patterns are `*` or a trailing segment wildcard
 
@@ -97,11 +102,13 @@ a subtree). The frontend `hasPermission` implements the same rule.
 tenant-owned `forge_roles` per identity domain; the `forge_role_templates`
 blueprint shelf and its clone-on-create step were later deleted outright
 (ADR-031 amendment, 2026-12-17); memberships assign tenant role ids only; menu
-definitions and permission codes stay global; platform operator authority is
-`is_platform_admin`. D1–D4 (menu_ids as authz source, data_scope attribute,
-permission patterns; D1's builtin-template arm is void with the shelf) remain in
-force under the new tables. Historical wording used `FORGE_TENANT_MODE=required`
-(now `multi`); the current tables and runtime rules live in ADR-031.
+definitions and permission codes stay global. Platform operator authority is the
+identity domain (no tenant membership) plus permission codes / `is_super_admin`
+— not a separate `is_platform_admin` flag (removed). D1–D4 (menu_ids as authz
+source, data_scope attribute, permission patterns; D1's builtin-template arm is
+void with the shelf) remain in force under the new tables. Historical wording
+used `FORGE_TENANT_MODE=required` (now `multi`); the current tables and runtime
+rules live in ADR-031.
 
 ### D6 — Permission changes are one atomic write per holder
 
