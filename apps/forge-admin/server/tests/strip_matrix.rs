@@ -99,3 +99,75 @@ mod without_cms {
         );
     }
 }
+
+#[cfg(feature = "module-console")]
+mod with_console {
+    #[test]
+    fn tenant_and_product_admin_routes_present_with_console() {
+        let catalog = forge_module_system::routes::protected_route_catalog();
+        let keys = catalog.routes();
+        for key in [
+            "GET /admin/tenants",
+            "POST /admin/tenants",
+            "PUT /admin/tenants/{id}",
+            "DELETE /admin/tenants/{id}",
+            "GET /admin/product-catalog",
+            "POST /admin/product-catalog",
+            "GET /admin/product-catalog/options",
+            "PUT /admin/product-catalog/{id}",
+            "DELETE /admin/product-catalog/{id}",
+            "GET /admin/products/mine",
+        ] {
+            assert!(
+                keys.contains_key(key),
+                "{key} must exist with module-console"
+            );
+        }
+        // `/admin/system.tenants` CRUD is mounted from the resource spec; both
+        // the spec and its route-scope prefix are console-gated together.
+        assert!(forge_admin_server::collect_host_admin_resources()
+            .iter()
+            .any(|r| r.id == "system.tenants"));
+    }
+}
+
+#[cfg(not(feature = "module-console"))]
+mod without_console {
+    #[test]
+    fn tenant_and_product_admin_routes_absent_without_console() {
+        // RouteCatalog 不是匹配器；routes() 的 key 形如 "GET /admin/tenants"。
+        let catalog = forge_module_system::routes::protected_route_catalog();
+        let keys = catalog.routes();
+        for key in [
+            "GET /admin/tenants",
+            "POST /admin/tenants",
+            "PUT /admin/tenants/{id}",
+            "DELETE /admin/tenants/{id}",
+            "GET /admin/product-catalog",
+            "POST /admin/product-catalog",
+            "GET /admin/product-catalog/options",
+            "PUT /admin/product-catalog/{id}",
+            "DELETE /admin/product-catalog/{id}",
+        ] {
+            assert!(
+                !keys.contains_key(key),
+                "{key} must not exist without module-console"
+            );
+        }
+        for key in [
+            "GET /admin/products/mine",
+            "POST /admin/session/product",
+            "GET /admin/menus/tree",
+        ] {
+            assert!(
+                keys.contains_key(key),
+                "{key} stays in the kernel without module-console"
+            );
+        }
+        // The mounted `/admin/system.tenants` CRUD comes from this resource
+        // spec; it must vanish together with its route-scope prefix.
+        assert!(forge_admin_server::collect_host_admin_resources()
+            .iter()
+            .all(|r| r.id != "system.tenants"));
+    }
+}

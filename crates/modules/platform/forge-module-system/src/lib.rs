@@ -21,7 +21,7 @@ mod notifications;
 mod paging;
 pub mod role_model;
 pub mod role_product;
-mod routes;
+pub mod routes;
 mod saved_views;
 mod sys_monitor;
 pub mod tenant;
@@ -692,9 +692,10 @@ fn system_crud(
         .action(AdminActionSpec::record("delete").permission(delete))
 }
 
-/// Audit metadata for routes that write system config directly (no AdminRuntime
-/// resource). Reads are authorized by the entity's own access permission.
-fn system_audit_resources() -> Vec<AdminResourceSpec> {
+/// Platform-console tenant resource CRUD metadata (compiled only with
+/// `platform-console`; the mount prefix `/admin/system.tenants` is gated with it).
+#[cfg(feature = "platform-console")]
+fn tenant_audit_resource() -> AdminResourceSpec {
     let tenants = system_crud(
         "system.tenants",
         "system.tenant.access",
@@ -722,7 +723,12 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
         ],
         &["name", "status", "description"],
     );
+    tenants
+}
 
+/// Audit metadata for routes that write system config directly (no AdminRuntime
+/// resource). Reads are authorized by the entity's own access permission.
+fn system_audit_resources() -> Vec<AdminResourceSpec> {
     let users = system_crud(
         "system.users",
         "system.user.access",
@@ -1014,10 +1020,12 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.create.enabled = false;
     monitor.views.edit.enabled = false;
 
-    vec![
-        tenants, users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit,
-        monitor,
-    ]
+    let mut resources = vec![
+        users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit, monitor,
+    ];
+    #[cfg(feature = "platform-console")]
+    resources.push(tenant_audit_resource());
+    resources
 }
 
 /// Platform module: auth/org/menus/dicts/sessions/audit.
@@ -1072,6 +1080,10 @@ impl Module for SystemModule {
 }
 
 /// Root Admin prefixes owned by the system module (hand routes + CRUD mounts).
+///
+/// Platform-console prefixes (`/admin/tenants`, `/admin/product-catalog` and
+/// the `system.tenants` CRUD mount) are contributed separately by
+/// [`console_route_prefixes`] so they are absent without `platform-console`.
 pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/dashboard",
     "/admin/depts",
@@ -1084,11 +1096,8 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/security",
     "/admin/sessions",
     "/admin/system/monitor",
-    "/admin/tenants",
-    "/admin/product-catalog",
     "/admin/users",
     // Host-mounted AdminResource CRUD prefixes (`/admin/{resource.id}`).
-    "/admin/system.tenants",
     "/admin/system.users",
     "/admin/system.roles",
     "/admin/system.menus",
@@ -1101,12 +1110,36 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/system.monitor",
 ];
 
+/// Platform-console Admin prefixes (empty without `platform-console`).
+pub fn console_route_prefixes() -> Vec<&'static str> {
+    #[cfg(feature = "platform-console")]
+    {
+        vec![
+            "/admin/tenants",
+            "/admin/product-catalog",
+            // Host-mounted AdminResource CRUD prefix for the tenant resource.
+            "/admin/system.tenants",
+        ]
+    }
+    #[cfg(not(feature = "platform-console"))]
+    {
+        Vec::new()
+    }
+}
+
 impl ContributedModule for SystemModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         use forge_admin_runtime::{
             AdminResourceContribution, AdminRouteScope, AdminRouteScopeContribution,
             MenuContribution, MigrationContribution, PermissionContribution,
         };
+
+        let admin_prefixes: Vec<String> = ADMIN_ROUTE_PREFIXES
+            .iter()
+            .copied()
+            .chain(console_route_prefixes())
+            .map(str::to_string)
+            .collect();
 
         // HTTP routers are mounted by the host after SystemState / SharedAdmin exist.
         Ok(ModuleContributions {
@@ -1156,10 +1189,7 @@ impl ContributedModule for SystemModule {
             admin_route_scopes: AdminRouteScopeContribution {
                 scopes: vec![AdminRouteScope {
                     owner_id: MODULE_ID.into(),
-                    prefixes: ADMIN_ROUTE_PREFIXES
-                        .iter()
-                        .map(|prefix| (*prefix).to_string())
-                        .collect(),
+                    prefixes: admin_prefixes,
                 }],
             },
             ..ModuleContributions::default()
