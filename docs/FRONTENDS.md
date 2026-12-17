@@ -77,7 +77,7 @@ apps/forge-admin/web/          # 唯一前端 package
 |----|------|------|
 | 契约 | `src/spec` | 后端导出的 `admin-schema.json`、`ADMIN_SCHEMA_CHECKSUM`、生成类型 |
 | 核心 | `src/core` | HTTP 客户端、鉴权、菜单、`deriveResources`、i18n、CRUD hooks |
-| 运行时 | `src/runtime` | registry（glob）、manifest、query-client、页签生命周期 |
+| 运行时 | `src/runtime` | registry（由生成的 `bundled-pages.ts` 清单驱动）、manifest、query-client、页签生命周期 |
 | UI / 布局 | `src/ui`、`src/layout` | CRUD 表面、共享控件、Admin shell |
 | 页面 | `src/modules` | 按域落页：`meta.ts` + `page.tsx` |
 | 装配 | `src/app` | 入口、AuthProvider、路由树 |
@@ -92,7 +92,7 @@ apps/forge-admin/web/          # 唯一前端 package
 
 1. **内部分层**：`app → layout → ui → runtime → core → spec`；页面在 `modules/`；不要把资源定义、i18n、HTTP 客户端散落到页面文件里重复实现。
 2. **schema checksum**：`src/runtime/manifest.ts` 必须导出 `schemaChecksum: ADMIN_SCHEMA_CHECKSUM`。
-3. **菜单契约**：服务端 `component_key` 必须存在于对应 `src/modules/**/meta.ts`（由 registry glob 激活）。
+3. **菜单契约**：服务端 `component_key` 必须存在于对应 `src/modules/**/meta.ts`（由 `runtime/bundled-pages.ts` 静态清单激活，清单随 SKU 的导出 schema 生成）。
 4. **验收**：`pnpm --filter forge-admin-web run check:layers` + `node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）默认不是 CI 门禁；在 Admin stack 已启动时设 `REQUIRE_E2E=1` 可经 `scripts/check-standards.ps1` 跑黄金路径（`e2e-admin.ps1` / `.sh`）。
 5. **弹窗选择**：新建/编辑短表单用 `Modal`，长表单与详情用 `Drawer`，确认用 `Popconfirm` / `modal.confirm`；宽度取 `src/core/platform/dialogs.ts` 的 `DIALOG_WIDTHS`，页面直接选 `CrudModalPage` / `CrudDrawerPage`，细则见 [STANDARDS.md](STANDARDS.md) §4.8。
 6. **数据加载契约**：初始无数据只显示同形骨架，不显示空文案或零值；同一数据的后台静默刷新不抬 loading；翻页、筛选、手动刷新等非静默请求保留现有布局，但延迟 150ms 后必须给出 loading；新请求开始时清除上一请求错误。请求卸载后才返回时不得写缓存。数据页通过 `content → page body → tab pane → table card` 的 flex 链铺满内容区剩余高度，数据多时再由行数自然撑高；纵向滚动由内容区负责，禁止再用 `scroll.y = pageSize × rowHeight` 固定表体视口，横向溢出仍由表格局部处理。

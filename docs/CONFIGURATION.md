@@ -11,12 +11,19 @@ Forge uses four configuration layers. They are deliberately separate:
 | Layer | Owns | Does not own |
 |-------|------|--------------|
 | Environment variables | process address, credentials, infrastructure endpoints, operational switches | Module composition |
-| Profile TOML | host kind, enabled bundles, AI policy, assistant policy, run policy | whether an optional crate was compiled |
+| Profile TOML | host kind, enabled bundles, AI policy, assistant policy, run policy, optional `[compile].features` (SKU) | whether an optional crate was compiled |
 | Bundle TOML | ordered Module rows and patch-by-id overrides | secrets or process networking |
 | Cargo features | which optional code is linked into the binary | runtime enablement by itself |
 
 The profile host fails closed when a Profile enables a Module that was not
-compiled with the matching Cargo feature.
+compiled with the matching Cargo feature. For product SKUs, `[compile].features`
+is the build feature list and must cover every non-always-linked module the
+profile's bundles enable (`node scripts/build-profile.mjs --check <profile>`).
+Profiles that declare `[compile]` are checked against the binary in both
+directions: declaring `module-console` without compiling it fails boot, and
+omitting `module-console` in a binary that compiled it fails boot as well.
+Profiles without `[compile]` (api-minimal / worker / assistant) keep the
+legacy one-way validation.
 
 ## Profile resolution
 
@@ -40,6 +47,53 @@ The same binary exposes the non-Admin profiles:
 cargo run -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --role api --check-profile
 cargo run -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile
 ```
+
+## Product SKUs (ADR-034)
+
+A SKU is a Profile with an explicit `[compile].features` list. The default
+embedded profile is the **platform** SKU (console on). The commerce private
+pilot is `apps/forge-admin/profile.commerce.toml` (base + commerce + payments +
+locally enabled `member`, no `module-console`).
+
+Build and check (PowerShell):
+
+```powershell
+node scripts/build-profile.mjs --check apps/forge-admin/profile.commerce.toml
+$features = node scripts/build-profile.mjs --print-features apps/forge-admin/profile.commerce.toml
+# Embed the single-product seed at compile time (path is workspace-relative or absolute).
+$env:FORGE_PRODUCTS_FILE = "apps/forge-admin/products.commerce.toml"
+cargo build -p forge-admin-server --release --no-default-features --features $features
+cargo run -p forge-admin-server --bin export-admin-schema --no-default-features --features $features -- apps/forge-admin/web/src/spec/admin-schema.json
+# Then regenerate web lists and build the SPA against that schema.
+```
+
+Boot the commerce SKU (file profile; do not rely on the embedded platform profile):
+
+```powershell
+$env:FORGE_TENANT_MODE = "single"
+cargo run -p forge-admin-server --bin forge-admin --no-default-features --features $features -- --profile apps/forge-admin/profile.commerce.toml
+```
+
+Notes:
+
+- `FORGE_PRODUCTS_FILE` is read by `apps/forge-admin/server/build.rs` — changing
+  it requires a rebuild; it is not a runtime switch.
+- Console “compile-time absence” means the management registration surface is
+  absent — routes, route-scope prefixes, menu seeds, permission codes, console
+  `AdminResourceSpec` mounts and the generated frontend page list — so console
+  API requests return HTTP 404 (route does not exist, not 403 hidden). Handler
+  source files remain in `forge-module-system` with `dead_code` tolerance.
+- `[compile]` is a bidirectional fail-closed declaration: a console-compiled
+  binary rejects a `[compile]` profile that omits `module-console`, and a
+  no-console binary rejects one that declares it. Build the binary with the
+  profile's own `[compile].features` (`--no-default-features`).
+- Strip matrix includes a `commerce-sku` cargo round via
+  `scripts/check-strip-matrix.ps1` (plus the `profile_compile` fail-closed
+  suite under the commerce feature set).
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `FORGE_PRODUCTS_FILE` | No (build-time) | `apps/forge-admin/products.toml` | Alternate product seed TOML embedded into the binary |
 
 ## Environment file behavior
 

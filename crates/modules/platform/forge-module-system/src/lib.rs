@@ -21,7 +21,7 @@ mod notifications;
 mod paging;
 pub mod role_model;
 pub mod role_product;
-mod routes;
+pub mod routes;
 mod saved_views;
 mod sys_monitor;
 pub mod tenant;
@@ -138,13 +138,13 @@ pub const MODULE_ID: &str = "forge.module.system";
 ///
 /// Data scope (`dept` / `all`) lives in role attrs (`data_scope`,
 /// `scope.dept_ids`), never as a `<resource>.scope.*` permission code.
+///
+/// Platform-console codes (tenant / menu / product management) are published
+/// only with the `platform-console` feature, matching their menu seeds.
 pub fn system_permission_codes() -> Vec<&'static str> {
-    vec![
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut codes = vec![
         "*",
-        "system.tenant.access",
-        "system.tenant.create",
-        "system.tenant.update",
-        "system.tenant.delete",
         "system.user.access",
         "system.user.create",
         "system.user.update",
@@ -152,17 +152,12 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.role.access",
         "system.role.update",
         "system.role.delete",
-        "system.menu.access",
-        "system.menu.update",
-        "system.menu.delete",
         "system.dept.access",
         "system.dept.update",
         "system.dept.delete",
         "system.dict.access",
         "system.dict.update",
         "system.dict.delete",
-        "system.product.access",
-        "system.product.update",
         "system.login_log.access",
         "system.session.access",
         "system.session.kick",
@@ -170,7 +165,20 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.apikey.manage",
         "audit.read",
         "admin.saved_views.share",
-    ]
+    ];
+    #[cfg(feature = "platform-console")]
+    codes.extend([
+        "system.tenant.access",
+        "system.tenant.create",
+        "system.tenant.update",
+        "system.tenant.delete",
+        "system.menu.access",
+        "system.menu.update",
+        "system.menu.delete",
+        "system.product.access",
+        "system.product.update",
+    ]);
+    codes
 }
 
 /// Platform application picker metadata (not a navigation menu).
@@ -217,20 +225,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
-            id: "system.tenants".into(),
-            parent_id: Some("system".into()),
-            title: "租户管理".into(),
-            title_i18n: i18n_map("租户管理", "Tenants"),
-            path: Some("/system/tenants".into()),
-            component_key: Some("system.tenants".into()),
-            permission: Some("system.tenant.access".into()),
-            menu_type: "menu".into(),
-            sort: 10,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:building-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
             id: "system.users".into(),
             parent_id: Some("system".into()),
             title: "用户管理".into(),
@@ -256,20 +250,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 12,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:shield-user-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.menus".into(),
-            parent_id: Some("system".into()),
-            title: "菜单管理".into(),
-            title_i18n: i18n_map("菜单管理", "Menus"),
-            path: Some("/system/menus".into()),
-            component_key: Some("system.menus".into()),
-            permission: Some("system.menu.access".into()),
-            menu_type: "menu".into(),
-            sort: 13,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:menu-line".into()),
             ..MenuSeed::default()
         },
         MenuSeed {
@@ -301,28 +281,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
-            id: "system.products".into(),
-            parent_id: Some("system".into()),
-            title: "产品目录".into(),
-            title_i18n: i18n_map("产品目录", "Products"),
-            path: Some("/system/products".into()),
-            component_key: Some("system.products".into()),
-            permission: Some("system.product.access".into()),
-            menu_type: "menu".into(),
-            sort: 16,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:price-tag-3-line".into()),
-            ..MenuSeed::default()
-        },
-        button_seed(
-            "system.products",
-            "system.product.update",
-            "编辑产品",
-            "Edit products",
-            1,
-            MODULE_ID,
-        ),
-        MenuSeed {
             id: "monitor".into(),
             parent_id: None,
             title: "监控".into(),
@@ -334,20 +292,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 40,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:computer-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.apps".into(),
-            parent_id: None,
-            title: "应用管理".into(),
-            title_i18n: i18n_map("应用管理", "Applications"),
-            path: Some("/system/apps".into()),
-            component_key: Some("system.apps".into()),
-            permission: None,
-            menu_type: "menu".into(),
-            sort: 25,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:apps-2-line".into()),
             ..MenuSeed::default()
         },
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
@@ -452,6 +396,77 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
     ];
+    // Platform-console navigation (tenant / menu / product / application
+    // management) ships only in the platform SKU.
+    #[cfg(feature = "platform-console")]
+    {
+        menus.extend([
+            MenuSeed {
+                id: "system.tenants".into(),
+                parent_id: Some("system".into()),
+                title: "租户管理".into(),
+                title_i18n: i18n_map("租户管理", "Tenants"),
+                path: Some("/system/tenants".into()),
+                component_key: Some("system.tenants".into()),
+                permission: Some("system.tenant.access".into()),
+                menu_type: "menu".into(),
+                sort: 10,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:building-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "system.menus".into(),
+                parent_id: Some("system".into()),
+                title: "菜单管理".into(),
+                title_i18n: i18n_map("菜单管理", "Menus"),
+                path: Some("/system/menus".into()),
+                component_key: Some("system.menus".into()),
+                permission: Some("system.menu.access".into()),
+                menu_type: "menu".into(),
+                sort: 13,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:menu-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "system.products".into(),
+                parent_id: Some("system".into()),
+                title: "产品目录".into(),
+                title_i18n: i18n_map("产品目录", "Products"),
+                path: Some("/system/products".into()),
+                component_key: Some("system.products".into()),
+                permission: Some("system.product.access".into()),
+                menu_type: "menu".into(),
+                sort: 16,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:price-tag-3-line".into()),
+                ..MenuSeed::default()
+            },
+            button_seed(
+                "system.products",
+                "system.product.update",
+                "编辑产品",
+                "Edit products",
+                1,
+                MODULE_ID,
+            ),
+            MenuSeed {
+                id: "system.apps".into(),
+                parent_id: None,
+                title: "应用管理".into(),
+                title_i18n: i18n_map("应用管理", "Applications"),
+                path: Some("/system/apps".into()),
+                component_key: Some("system.apps".into()),
+                permission: None,
+                menu_type: "menu".into(),
+                sort: 25,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:apps-2-line".into()),
+                ..MenuSeed::default()
+            },
+        ]);
+    }
     menus.extend(system_button_seeds());
     menus
 }
@@ -459,27 +474,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
 /// Published action codes without a page of their own, as
 /// `(parent node, permission, title zh, title en, sort)`.
 const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
-    (
-        "system.tenants",
-        "system.tenant.create",
-        "新增租户",
-        "Create tenant",
-        1,
-    ),
-    (
-        "system.tenants",
-        "system.tenant.update",
-        "编辑租户",
-        "Update tenant",
-        2,
-    ),
-    (
-        "system.tenants",
-        "system.tenant.delete",
-        "删除租户",
-        "Delete tenant",
-        3,
-    ),
     (
         "system.users",
         "system.user.create",
@@ -513,20 +507,6 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "system.role.delete",
         "删除角色",
         "Delete role",
-        2,
-    ),
-    (
-        "system.menus",
-        "system.menu.update",
-        "保存菜单",
-        "Save menu",
-        1,
-    ),
-    (
-        "system.menus",
-        "system.menu.delete",
-        "删除菜单",
-        "Delete menu",
         2,
     ),
     (
@@ -580,11 +560,56 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
     ),
 ];
 
+/// Platform-console button seeds (tenant / menu management), same tuple shape
+/// as [`SYSTEM_BUTTONS`]; compiled only with `platform-console`.
+#[cfg(feature = "platform-console")]
+const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+    (
+        "system.tenants",
+        "system.tenant.create",
+        "新增租户",
+        "Create tenant",
+        1,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.update",
+        "编辑租户",
+        "Update tenant",
+        2,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.delete",
+        "删除租户",
+        "Delete tenant",
+        3,
+    ),
+    (
+        "system.menus",
+        "system.menu.update",
+        "保存菜单",
+        "Save menu",
+        1,
+    ),
+    (
+        "system.menus",
+        "system.menu.delete",
+        "删除菜单",
+        "Delete menu",
+        2,
+    ),
+];
+
 fn system_button_seeds() -> Vec<MenuSeed> {
-    SYSTEM_BUTTONS
-        .iter()
-        .map(|(parent, code, zh, en, sort)| button_seed(*parent, *code, *zh, *en, *sort, MODULE_ID))
-        .collect()
+    let seed = |&(parent, code, zh, en, sort): &(&str, &str, &str, &str, i32)| {
+        button_seed(parent, code, zh, en, sort, MODULE_ID)
+    };
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut seeds: Vec<MenuSeed> = SYSTEM_BUTTONS.iter().map(seed).collect();
+    #[cfg(feature = "platform-console")]
+    seeds.extend(PLATFORM_CONSOLE_BUTTONS.iter().map(seed));
+    seeds
 }
 
 /// Convert a seed into a catalog row (owner always set; `admin_edited` false).
@@ -692,9 +717,10 @@ fn system_crud(
         .action(AdminActionSpec::record("delete").permission(delete))
 }
 
-/// Audit metadata for routes that write system config directly (no AdminRuntime
-/// resource). Reads are authorized by the entity's own access permission.
-fn system_audit_resources() -> Vec<AdminResourceSpec> {
+/// Platform-console tenant resource CRUD metadata (compiled only with
+/// `platform-console`; the mount prefix `/admin/system.tenants` is gated with it).
+#[cfg(feature = "platform-console")]
+fn tenant_audit_resource() -> AdminResourceSpec {
     let tenants = system_crud(
         "system.tenants",
         "system.tenant.access",
@@ -722,7 +748,90 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
         ],
         &["name", "status", "description"],
     );
+    tenants
+}
 
+/// Platform-console menu management resource CRUD metadata (compiled only with
+/// `platform-console`; the mount prefix `/admin/system.menus` is gated with it).
+#[cfg(feature = "platform-console")]
+fn menu_audit_resource() -> AdminResourceSpec {
+    let mut menus = system_crud(
+        "system.menus",
+        "system.menu.access",
+        "system.menu.update",
+        "system.menu.update",
+        "system.menu.delete",
+    )
+    .field(AdminFieldSpec::text("id").required().read_only())
+    .field(AdminFieldSpec::text("parent_id"))
+    .field(AdminFieldSpec::text("title").required())
+    .field(AdminFieldSpec::json("title_i18n"))
+    .field(AdminFieldSpec::text("menu_type"))
+    .field(AdminFieldSpec::text("path"))
+    .field(AdminFieldSpec::text("component_key"))
+    .field(AdminFieldSpec::text("permission"))
+    .field(AdminFieldSpec::text("icon"))
+    .field(AdminFieldSpec::text("redirect"))
+    .field(AdminFieldSpec::text("active_path"))
+    .field(AdminFieldSpec::text("link_url"))
+    .field(AdminFieldSpec::bool("iframe"))
+    .field(AdminFieldSpec::bool("enabled"))
+    .field(AdminFieldSpec::bool("visible"))
+    .field(AdminFieldSpec::bool("keep_alive"))
+    .field(AdminFieldSpec::bool("fixed_tab"))
+    .field(AdminFieldSpec::bool("hide_tab"))
+    .field(AdminFieldSpec::bool("always_show"))
+    .field(AdminFieldSpec::bool("badge_dot"))
+    .field(AdminFieldSpec::text("badge_text"))
+    .field(AdminFieldSpec::json("query_params"))
+    .field(AdminFieldSpec::text("description"))
+    .field(AdminFieldSpec::int("sort"))
+    .field(AdminFieldSpec::text("owner_id").read_only())
+    .relation(RelationSpec::belongs_to("parent_id", "system.menus", "id"));
+    menus.views = system_views(
+        &[
+            "id",
+            "parent_id",
+            "title",
+            "menu_type",
+            "path",
+            "icon",
+            "enabled",
+            "visible",
+            "sort",
+        ],
+        &[
+            "parent_id",
+            "title",
+            "title_i18n",
+            "menu_type",
+            "path",
+            "component_key",
+            "permission",
+            "icon",
+            "redirect",
+            "active_path",
+            "link_url",
+            "iframe",
+            "enabled",
+            "visible",
+            "keep_alive",
+            "fixed_tab",
+            "hide_tab",
+            "always_show",
+            "badge_dot",
+            "badge_text",
+            "query_params",
+            "description",
+            "sort",
+        ],
+    );
+    menus
+}
+
+/// Audit metadata for routes that write system config directly (no AdminRuntime
+/// resource). Reads are authorized by the entity's own access permission.
+fn system_audit_resources() -> Vec<AdminResourceSpec> {
     let users = system_crud(
         "system.users",
         "system.user.access",
@@ -796,79 +905,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
             "data_scope",
             "dept_ids",
             "menu_ids",
-        ],
-    );
-
-    let menus = system_crud(
-        "system.menus",
-        "system.menu.access",
-        "system.menu.update",
-        "system.menu.update",
-        "system.menu.delete",
-    )
-    .field(AdminFieldSpec::text("id").required().read_only())
-    .field(AdminFieldSpec::text("parent_id"))
-    .field(AdminFieldSpec::text("title").required())
-    .field(AdminFieldSpec::json("title_i18n"))
-    .field(AdminFieldSpec::text("menu_type"))
-    .field(AdminFieldSpec::text("path"))
-    .field(AdminFieldSpec::text("component_key"))
-    .field(AdminFieldSpec::text("permission"))
-    .field(AdminFieldSpec::text("icon"))
-    .field(AdminFieldSpec::text("redirect"))
-    .field(AdminFieldSpec::text("active_path"))
-    .field(AdminFieldSpec::text("link_url"))
-    .field(AdminFieldSpec::bool("iframe"))
-    .field(AdminFieldSpec::bool("enabled"))
-    .field(AdminFieldSpec::bool("visible"))
-    .field(AdminFieldSpec::bool("keep_alive"))
-    .field(AdminFieldSpec::bool("fixed_tab"))
-    .field(AdminFieldSpec::bool("hide_tab"))
-    .field(AdminFieldSpec::bool("always_show"))
-    .field(AdminFieldSpec::bool("badge_dot"))
-    .field(AdminFieldSpec::text("badge_text"))
-    .field(AdminFieldSpec::json("query_params"))
-    .field(AdminFieldSpec::text("description"))
-    .field(AdminFieldSpec::int("sort"))
-    .field(AdminFieldSpec::text("owner_id").read_only())
-    .relation(RelationSpec::belongs_to("parent_id", "system.menus", "id"));
-    let mut menus = menus;
-    menus.views = system_views(
-        &[
-            "id",
-            "parent_id",
-            "title",
-            "menu_type",
-            "path",
-            "icon",
-            "enabled",
-            "visible",
-            "sort",
-        ],
-        &[
-            "parent_id",
-            "title",
-            "title_i18n",
-            "menu_type",
-            "path",
-            "component_key",
-            "permission",
-            "icon",
-            "redirect",
-            "active_path",
-            "link_url",
-            "iframe",
-            "enabled",
-            "visible",
-            "keep_alive",
-            "fixed_tab",
-            "hide_tab",
-            "always_show",
-            "badge_dot",
-            "badge_text",
-            "query_params",
-            "description",
-            "sort",
         ],
     );
 
@@ -1014,10 +1050,16 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.create.enabled = false;
     monitor.views.edit.enabled = false;
 
-    vec![
-        tenants, users, roles, menus, depts, dict_types, dict_items, sessions, login_logs, audit,
-        monitor,
-    ]
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut resources = vec![
+        users, roles, depts, dict_types, dict_items, sessions, login_logs, audit, monitor,
+    ];
+    #[cfg(feature = "platform-console")]
+    {
+        resources.push(tenant_audit_resource());
+        resources.push(menu_audit_resource());
+    }
+    resources
 }
 
 /// Platform module: auth/org/menus/dicts/sessions/audit.
@@ -1072,6 +1114,11 @@ impl Module for SystemModule {
 }
 
 /// Root Admin prefixes owned by the system module (hand routes + CRUD mounts).
+///
+/// Platform-console prefixes (`/admin/tenants`, `/admin/product-catalog` and
+/// the `system.tenants` / `system.menus` CRUD mounts) are contributed
+/// separately by [`console_route_prefixes`] so they are absent without
+/// `platform-console`.
 pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/dashboard",
     "/admin/depts",
@@ -1084,14 +1131,10 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/security",
     "/admin/sessions",
     "/admin/system/monitor",
-    "/admin/tenants",
-    "/admin/product-catalog",
     "/admin/users",
     // Host-mounted AdminResource CRUD prefixes (`/admin/{resource.id}`).
-    "/admin/system.tenants",
     "/admin/system.users",
     "/admin/system.roles",
-    "/admin/system.menus",
     "/admin/system.depts",
     "/admin/system.dict_types",
     "/admin/system.dict_items",
@@ -1101,12 +1144,37 @@ pub const ADMIN_ROUTE_PREFIXES: &[&str] = &[
     "/admin/system.monitor",
 ];
 
+/// Platform-console Admin prefixes (empty without `platform-console`).
+pub(crate) fn console_route_prefixes() -> &'static [&'static str] {
+    #[cfg(feature = "platform-console")]
+    {
+        &[
+            "/admin/tenants",
+            "/admin/product-catalog",
+            // Host-mounted AdminResource CRUD prefixes for the console resources.
+            "/admin/system.tenants",
+            "/admin/system.menus",
+        ]
+    }
+    #[cfg(not(feature = "platform-console"))]
+    {
+        &[]
+    }
+}
+
 impl ContributedModule for SystemModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         use forge_admin_runtime::{
             AdminResourceContribution, AdminRouteScope, AdminRouteScopeContribution,
             MenuContribution, MigrationContribution, PermissionContribution,
         };
+
+        let admin_prefixes: Vec<String> = ADMIN_ROUTE_PREFIXES
+            .iter()
+            .copied()
+            .chain(console_route_prefixes().iter().copied())
+            .map(str::to_string)
+            .collect();
 
         // HTTP routers are mounted by the host after SystemState / SharedAdmin exist.
         Ok(ModuleContributions {
@@ -1156,10 +1224,7 @@ impl ContributedModule for SystemModule {
             admin_route_scopes: AdminRouteScopeContribution {
                 scopes: vec![AdminRouteScope {
                     owner_id: MODULE_ID.into(),
-                    prefixes: ADMIN_ROUTE_PREFIXES
-                        .iter()
-                        .map(|prefix| (*prefix).to_string())
-                        .collect(),
+                    prefixes: admin_prefixes,
                 }],
             },
             ..ModuleContributions::default()
@@ -1170,6 +1235,22 @@ impl ContributedModule for SystemModule {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn console_route_prefixes_follow_platform_console_feature() {
+        let prefixes = console_route_prefixes();
+        #[cfg(feature = "platform-console")]
+        {
+            assert!(prefixes.contains(&"/admin/system.menus"));
+            assert!(prefixes.contains(&"/admin/system.tenants"));
+            assert!(prefixes.contains(&"/admin/product-catalog"));
+            assert!(prefixes.contains(&"/admin/tenants"));
+        }
+        #[cfg(not(feature = "platform-console"))]
+        {
+            assert!(prefixes.is_empty());
+        }
+    }
 
     #[test]
     fn product_navigation_uses_operator_domains() {

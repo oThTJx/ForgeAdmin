@@ -1,0 +1,12 @@
+# Commerce SKU product seed: single product, no platform/tenant admin products.
+version = 1
+
+[[product]]
+id = "commerce.suite"
+title = "商城系统"
+title_i18n = { zh-CN = "商城系统", en-US = "Commerce" }
+apps = ["forge.app.mall", "forge.app.cms"]
+features = ["forge.module.distribution"]
+home_path = "/biz/mall"
+menu_mode = "all"
+sort = 30

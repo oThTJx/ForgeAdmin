@@ -11,8 +11,8 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import TenantsPage from "../../src/modules/system/tenants/page";
-import { buildTenantPayload } from "../../src/modules/system/tenants/payload";
+import TenantsPage from "../../src/modules/console/tenants/page";
+import { buildTenantPayload } from "../../src/modules/console/tenants/payload";
 
 const writes = vi.hoisted(() => ({
   post: [] as { path: string; body: Record<string, unknown> }[],

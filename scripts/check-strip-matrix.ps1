@@ -40,16 +40,16 @@ foreach ($feature in @("module-distribution", "module-mall", "module-cms")) {
     }
 }
 
-# Generator still owns schema→component_key activation for feature-gated biz surfaces.
+# sku-active-keys.mjs owns schema→component_key activation for feature-gated biz surfaces.
 # Page implementations live under modules/biz/* (filesystem), not in the generator catalog.
-$genSpec = Get-Content -Raw "apps/forge-admin/web/scripts/generate-admin-spec.mjs"
+$skuActiveKeys = Get-Content -Raw "apps/forge-admin/web/scripts/sku-active-keys.mjs"
 foreach ($needle in @(
         '"mall.order"',
         '"biz.mall"',
         '"biz.distribution"'
     )) {
-    if ($genSpec -notlike "*$needle*") {
-        throw "generate-admin-spec.mjs missing strip wiring: $needle"
+    if ($skuActiveKeys -notlike "*$needle*") {
+        throw "sku-active-keys.mjs missing strip wiring: $needle"
     }
 }
 
@@ -102,6 +102,20 @@ foreach ($needle in @('/admin/mall', '/mall/orders', '/admin/mall/products')) {
     }
 }
 
+# Platform profile: [compile].features must cover every enabled bundle module.
+node scripts/build-profile.mjs --check apps/forge-admin/profile.toml
+if ($LASTEXITCODE -ne 0) { throw "platform profile does not cover bundle modules" }
+
+# Commerce SKU profile: no console; compile set covers base + commerce bundles.
+node scripts/build-profile.mjs --check apps/forge-admin/profile.commerce.toml
+if ($LASTEXITCODE -ne 0) { throw "commerce profile does not cover bundle modules" }
+$commerceFeatures = @(
+    (node scripts/build-profile.mjs --print-features apps/forge-admin/profile.commerce.toml) -split ',' |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ }
+)
+if ($commerceFeatures.Count -eq 0) { throw "commerce profile features empty" }
+
 # --- cargo strip matrix ---
 # base strip: no optional features at all (proves commerce can still be trimmed)
 Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures
@@ -109,5 +123,14 @@ Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures
 Invoke-CargoStripTest -Label "mall" -ExtraFeatures @("module-mall")
 # full: mall + cms (+ distribution remains feature-gated in the commerce bundle)
 Invoke-CargoStripTest -Label "full" -ExtraFeatures @("module-mall", "module-cms", "module-distribution")
+# commerce SKU: product private-delivery feature set (console absent)
+Invoke-CargoStripTest -Label "commerce-sku" -NoDefaultFeatures -ExtraFeatures $commerceFeatures
 
-Write-Host "check-strip-matrix OK (base-strip + mall + full)." -ForegroundColor Green
+# profile_compile: no-console fail-closed Err arms under the commerce SKU feature set.
+Write-Host "=== profile_compile: commerce-sku ===" -ForegroundColor Cyan
+& cargo test -p forge-admin-server --test profile_compile --no-default-features --features ($commerceFeatures -join ",")
+if ($LASTEXITCODE -ne 0) {
+    throw "profile_compile failed under commerce SKU features"
+}
+
+Write-Host "check-strip-matrix OK (base-strip + mall + full + commerce-sku)." -ForegroundColor Green

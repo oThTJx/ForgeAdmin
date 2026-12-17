@@ -4,7 +4,7 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import ProductsPage from "../../src/modules/system/products/page";
+import ProductsPage from "../../src/modules/console/products/page";
 import {
   cascadeConfirmText,
   editorWarning,
@@ -13,7 +13,7 @@ import {
   missingGovernanceMenus,
   type EditorTranslator,
   type MenuTitleResolver,
-} from "../../src/modules/system/products/editor";
+} from "../../src/modules/console/products/editor";
 
 const options = vi.hoisted(() => ({
   apps: [

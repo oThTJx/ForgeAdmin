@@ -71,7 +71,15 @@ Tool is a ProjectionKind. No `crates/capabilities/`. Layer authority:
 ## Frontend
 
 Single Ant Design Pro SPA at `apps/forge-admin/web`. See [FRONTENDS.md](FRONTENDS.md).
+Page metas are build-time listed in `runtime/bundled-pages.ts` (no full `import.meta.glob`).
+
+## Product SKUs (ADR-034)
+
+A SKU is a Profile with `[compile].features`. Platform control surfaces (product /
+tenant / menu admin) compile only under `forge-module-system`'s `platform-console`
+feature (host `module-console`); product SKUs omit it. Kernel tenancy/product
+mechanics stay in every SKU.
 
 ## Norms
 
-[STANDARDS.md](STANDARDS.md) · [ADR-021](ADR/021-module-bundle-profile.md) · [ADR-022](ADR/022-contribution-contract-metadata.md) · [PLATFORM-CONTRACTS.md](PLATFORM-CONTRACTS.md) · [AGENTS.md](../AGENTS.md)
+[STANDARDS.md](STANDARDS.md) · [ADR-021](ADR/021-module-bundle-profile.md) · [ADR-022](ADR/022-contribution-contract-metadata.md) · [ADR-034](ADR/034-product-editions.md) · [PLATFORM-CONTRACTS.md](PLATFORM-CONTRACTS.md) · [AGENTS.md](../AGENTS.md)

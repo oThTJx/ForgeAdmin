@@ -86,6 +86,7 @@ pub(super) fn page_records<T: serde::Serialize>(
 
 pub(super) use forge_auth::require_permission as require_perm;
 
+#[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(), WebError> {
     let allowed = codes
         .iter()
@@ -149,8 +150,14 @@ pub fn public_routes(state: SystemState) -> PublicRouterContribution {
 }
 
 /// Route metadata for protected system routes (also used by contract tests).
+///
+/// Platform-console routes (`/admin/tenants`, `/admin/product-catalog`, menu
+/// management `/admin/menus*` except the tree) are compiled only with the
+/// `platform-console` feature; kernel routes such as `/admin/menus/tree`,
+/// `/admin/products/mine` and `/admin/session/product` are always present.
 pub fn protected_route_catalog() -> RouteCatalog {
-    RouteCatalog::new()
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut catalog = RouteCatalog::new()
         .route(Method::GET, "/auth/me")
         .route(Method::POST, "/auth/logout")
         .route(Method::POST, "/auth/change-password")
@@ -172,15 +179,6 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::GET, "/admin/dashboard")
         .route(Method::GET, "/admin/system/monitor")
         .route(Method::GET, "/admin/security/status")
-        .route(Method::GET, "/admin/tenants")
-        .route(Method::POST, "/admin/tenants")
-        .route(Method::PUT, "/admin/tenants/{id}")
-        .route(Method::DELETE, "/admin/tenants/{id}")
-        .route(Method::GET, "/admin/product-catalog")
-        .route(Method::POST, "/admin/product-catalog")
-        .route(Method::GET, "/admin/product-catalog/options")
-        .route(Method::PUT, "/admin/product-catalog/{id}")
-        .route(Method::DELETE, "/admin/product-catalog/{id}")
         .route(Method::GET, "/admin/users")
         .route(Method::POST, "/admin/users")
         .route(Method::PUT, "/admin/users/{id}")
@@ -193,11 +191,6 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::DELETE, "/admin/roles/{id}")
         .route(Method::GET, "/admin/permission-codes")
         .route(Method::GET, "/admin/permission-tree")
-        .route(Method::GET, "/admin/menus")
-        .route(Method::POST, "/admin/menus")
-        .route(Method::PUT, "/admin/menus/{id}")
-        .route(Method::DELETE, "/admin/menus/{id}")
-        .route(Method::PUT, "/admin/menus/reorder")
         .route(Method::GET, "/admin/depts")
         .route(Method::POST, "/admin/depts")
         .route(Method::PUT, "/admin/depts/{id}")
@@ -215,7 +208,26 @@ pub fn protected_route_catalog() -> RouteCatalog {
         .route(Method::DELETE, "/admin/sessions/{id}")
         .route(Method::POST, "/admin/session/tenant")
         .route(Method::GET, "/admin/products/mine")
-        .route(Method::POST, "/admin/session/product")
+        .route(Method::POST, "/admin/session/product");
+    #[cfg(feature = "platform-console")]
+    {
+        catalog = catalog
+            .route(Method::GET, "/admin/tenants")
+            .route(Method::POST, "/admin/tenants")
+            .route(Method::PUT, "/admin/tenants/{id}")
+            .route(Method::DELETE, "/admin/tenants/{id}")
+            .route(Method::GET, "/admin/product-catalog")
+            .route(Method::POST, "/admin/product-catalog")
+            .route(Method::GET, "/admin/product-catalog/options")
+            .route(Method::PUT, "/admin/product-catalog/{id}")
+            .route(Method::DELETE, "/admin/product-catalog/{id}")
+            .route(Method::GET, "/admin/menus")
+            .route(Method::POST, "/admin/menus")
+            .route(Method::PUT, "/admin/menus/{id}")
+            .route(Method::DELETE, "/admin/menus/{id}")
+            .route(Method::PUT, "/admin/menus/reorder");
+    }
+    catalog
 }
 
 /// Protected system routes (state already applied).
@@ -224,7 +236,8 @@ pub fn protected_route_catalog() -> RouteCatalog {
 pub fn protected_routes(state: SystemState) -> RouterContribution {
     let catalog = protected_route_catalog();
 
-    let router = Router::new()
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut router = Router::new()
         .route("/auth/me", get(auth::me))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/change-password", post(auth::change_password))
@@ -262,26 +275,6 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/system/monitor", get(monitor::system_monitor))
         .route("/admin/security/status", get(security::security_status))
         .route(
-            "/admin/tenants",
-            get(tenants::list_tenants).post(tenants::create_tenant),
-        )
-        .route(
-            "/admin/tenants/{id}",
-            put(tenants::update_tenant).delete(tenants::delete_tenant),
-        )
-        .route(
-            "/admin/product-catalog",
-            get(products::list_products).post(products::create_product),
-        )
-        .route(
-            "/admin/product-catalog/options",
-            get(products::product_options),
-        )
-        .route(
-            "/admin/product-catalog/{id}",
-            put(products::update_product).delete(products::delete_product),
-        )
-        .route(
             "/admin/users",
             get(users::list_users).post(users::create_user),
         )
@@ -310,15 +303,6 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             get(system::list_permission_codes),
         )
         .route("/admin/permission-tree", get(system::permission_tree))
-        .route("/admin/menus/reorder", put(system::reorder_menus))
-        .route(
-            "/admin/menus",
-            get(system::list_menus_admin).post(system::save_menu),
-        )
-        .route(
-            "/admin/menus/{id}",
-            put(system::save_menu_put).delete(system::delete_menu),
-        )
         .route(
             "/admin/depts",
             get(system::list_depts).post(system::save_dept),
@@ -347,8 +331,41 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route("/admin/sessions", get(monitor::list_sessions))
         .route("/admin/sessions/{id}", delete(monitor::kick_session))
         .route("/admin/products/mine", get(apps::list_my_products))
-        .route("/admin/session/product", post(apps::bind_session_product))
-        .with_state(state);
+        .route("/admin/session/product", post(apps::bind_session_product));
+    #[cfg(feature = "platform-console")]
+    {
+        router = router
+            .route(
+                "/admin/tenants",
+                get(tenants::list_tenants).post(tenants::create_tenant),
+            )
+            .route(
+                "/admin/tenants/{id}",
+                put(tenants::update_tenant).delete(tenants::delete_tenant),
+            )
+            .route(
+                "/admin/product-catalog",
+                get(products::list_products).post(products::create_product),
+            )
+            .route(
+                "/admin/product-catalog/options",
+                get(products::product_options),
+            )
+            .route(
+                "/admin/product-catalog/{id}",
+                put(products::update_product).delete(products::delete_product),
+            )
+            .route("/admin/menus/reorder", put(system::reorder_menus))
+            .route(
+                "/admin/menus",
+                get(system::list_menus_admin).post(system::save_menu),
+            )
+            .route(
+                "/admin/menus/{id}",
+                put(system::save_menu_put).delete(system::delete_menu),
+            );
+    }
+    let router = router.with_state(state);
     RouterContribution::new(router, catalog)
 }
 

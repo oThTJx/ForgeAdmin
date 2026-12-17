@@ -9,6 +9,10 @@ description = "Forge Admin system capability module: users/roles/menus/depts/dic
 
 [features]
 default = []
+# Platform console sub-domain (product / tenant / menu management): routes,
+# seeds and permission codes are compiled only in the platform SKU. The host
+# feature `module-console` forwards to this; product profiles omit it.
+platform-console = []
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 # Redis-backed captcha challenges (shared across instances).
 redis = ["dep:redis"]

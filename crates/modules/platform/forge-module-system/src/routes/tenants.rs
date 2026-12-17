@@ -1,4 +1,5 @@
 //! Tenant registry: platform-operator CRUD for deployment tenants.
+#![cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
 use crate::app_catalog::SharedAppCatalog;

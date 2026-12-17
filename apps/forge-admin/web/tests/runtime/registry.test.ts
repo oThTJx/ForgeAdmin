@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { PageMeta } from "@/core/page-meta";
 import { buildPages } from "@/runtime/registry";
+import { BUNDLED_PAGES } from "@/runtime/bundled-pages";
 
 /**
- * The registry stopped being a generated list of imports. It now discovers
- * every page module with `import.meta.glob` and filters them by the keys the
- * current schema activates — so adding a page is a directory, not a table edit.
+ * Registry builds from the build-time BUNDLED_PAGES inventory and filters by
+ * active keys — so inactive metas never enter the runtime page map.
  */
 function fakeModule(key: string): { default: PageMeta } {
   return {
@@ -18,7 +18,18 @@ function fakeModule(key: string): { default: PageMeta } {
   };
 }
 
+const fake = {
+  a: { default: { key: "a", archetype: "table", load: async () => ({ default: () => null }) } },
+  b: { default: { key: "b", archetype: "table", load: async () => ({ default: () => null }) } },
+} as never;
+
 describe("buildPages", () => {
+  it("filters to active keys only", () => {
+    const { pages, declared } = buildPages(fake, ["a"]);
+    expect([...pages.keys()]).toEqual(["a"]);
+    expect(declared.size).toBe(2);
+  });
+
   it("declares every discovered page but activates only requested keys", () => {
     const discovered = {
       "../modules/a/meta.ts": fakeModule("a"),
@@ -44,11 +55,10 @@ describe("buildPages", () => {
 });
 
 describe("registry module", () => {
-  it("discovers all page modules and activates the profile's keys", async () => {
+  it("activates every key from the bundled-pages inventory", async () => {
     const registry = await import("@/runtime/registry");
-    expect(registry.declared.size).toBe(50);
-    expect(registry.pages.size).toBeGreaterThanOrEqual(40);
-    expect(registry.pages.size).toBeLessThanOrEqual(registry.declared.size);
+    expect(registry.declared.size).toBe(Object.keys(BUNDLED_PAGES).length);
+    expect(registry.pages.size).toBe(registry.declared.size);
   });
 
   it("exposes lazy components and preloaders for every active key", async () => {

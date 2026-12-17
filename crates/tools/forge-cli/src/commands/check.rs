@@ -90,6 +90,7 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         modules: rows.to_vec(),
         ai: None,
         assistant: None,
+        compile: None,
     };
     let resolved = ResolvedProfile {
         name: profile.name.clone(),
@@ -97,6 +98,8 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         modules: apply_patches(&[], &profile.modules),
         ai: None,
         assistant: None,
+        compile_features: Vec::new(),
+        compile_declared: false,
     };
     let _ = dump_profile(&resolved);
     match preflight_seams(&resolved, |module_id| {

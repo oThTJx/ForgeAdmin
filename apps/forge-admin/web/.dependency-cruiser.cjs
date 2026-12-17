@@ -48,8 +48,11 @@ module.exports = {
       name: "runtime-no-modules",
       severity: "error",
       comment:
-        "The registry is the single window that may see every page module; nothing else in runtime/ may.",
-      from: { path: "^src/runtime/", pathNot: "^src/runtime/registry\\.ts$" },
+        "The registry and the generated bundled-pages manifest are the only runtime windows that may see page modules; nothing else in runtime/ may.",
+      from: {
+        path: "^src/runtime/",
+        pathNot: "^src/runtime/(registry|bundled-pages)\\.ts$",
+      },
       to: { path: "^src/modules/" },
     },
     {

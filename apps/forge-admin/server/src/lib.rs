@@ -33,3 +33,8 @@ pub use openapi::{
     collect_host_admin_resources, collect_host_ui_slots, document_admin_specs_crud,
     record_schema_from_spec,
 };
+
+/// Host Cargo features compiled into this binary (build.rs `CARGO_FEATURE_*`).
+pub fn compiled_features() -> &'static [&'static str] {
+    crate::embedded::COMPILED_FEATURES
+}

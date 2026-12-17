@@ -1,21 +1,22 @@
 import type { ComponentType } from "react";
 
 import type { PageMeta } from "@/core/page-meta";
-import { ACTIVE_COMPONENT_KEYS } from "@/spec/active-keys";
+import { BUNDLED_PAGES } from "@/runtime/bundled-pages";
 import { createLazyPage, type LazyPage } from "@/runtime/lazy-page";
 import { installRegistry } from "@/runtime/registry-handle";
 
 /**
- * The registry: every page module discovered from the file system, filtered by
- * the keys the current schema activates.
+ * The registry: every page meta from the build-time bundled-pages list,
+ * filtered by the keys that list activates.
  *
- * This file used to be generated. Splitting the two responsibilities is what
- * makes adding a page a directory instead of a table edit:
- *   - which keys are active  -> src/spec/active-keys.ts (from admin-schema.json)
+ * Adding a page is still a directory under src/modules/ plus regenerating
+ * the bundled-pages inventory. Runtime no longer walks the tree with
+ * import.meta.glob — only metas listed in BUNDLED_PAGES enter the
+ * dependency graph, so inactive page chunks stay out of the bundle.
+ *
+ * Responsibilities:
+ *   - which keys/metas are bundled -> src/runtime/bundled-pages.ts
  *   - which module backs a key -> the directory tree under src/modules/
- *
- * `import.meta.glob` is eager only for `meta.ts`, which carries the key, the
- * archetype and a loader. The page chunk itself stays lazy.
  */
 export type DiscoveredPages = Record<string, { default: PageMeta }>;
 
@@ -40,11 +41,10 @@ export function buildPages(
   return { declared, pages };
 }
 
-const discovered = import.meta.glob<{ default: PageMeta }>("../modules/**/meta.ts", {
-  eager: true,
-});
-
-export const { declared, pages } = buildPages(discovered, ACTIVE_COMPONENT_KEYS);
+const discovered = Object.fromEntries(
+  Object.entries(BUNDLED_PAGES).map(([key, meta]) => [key, { default: meta }]),
+);
+export const { declared, pages } = buildPages(discovered, Object.keys(BUNDLED_PAGES));
 
 const lazyPages = new Map<string, LazyPage>();
 for (const [key, meta] of pages) {
