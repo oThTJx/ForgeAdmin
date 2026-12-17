@@ -4,9 +4,9 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { menuDefaults } from "@/core/menu/model";
 import i18n from "@/core/i18n";
-import { MenuFormDrawer } from "../../src/modules/system/menus/MenuFormDrawer";
+import { MenuFormDrawer } from "../../src/modules/console/menus/MenuFormDrawer";
 
-vi.mock("../../src/modules/system/menus/use-menus-admin", () => ({
+vi.mock("../../src/modules/console/menus/use-menus-admin", () => ({
   useMenuMutations: () => ({
     save: { mutateAsync: vi.fn(), isPending: false },
   }),

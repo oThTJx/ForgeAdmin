@@ -6,10 +6,10 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MenuNode } from "@/core/menu/model";
 import i18n from "@/core/i18n";
-import * as model from "@/modules/system/menus/menu-admin-model";
-import { MenuTreeTable } from "@/modules/system/menus/MenuTreeTable";
+import * as model from "@/modules/console/menus/menu-admin-model";
+import { MenuTreeTable } from "@/modules/console/menus/MenuTreeTable";
 
-vi.mock("@/modules/system/menus/use-menus-admin", () => ({
+vi.mock("@/modules/console/menus/use-menus-admin", () => ({
   useMenuMutations: () => ({
     save: { mutateAsync: vi.fn(), isPending: false },
     remove: { mutateAsync: vi.fn(), isPending: false },

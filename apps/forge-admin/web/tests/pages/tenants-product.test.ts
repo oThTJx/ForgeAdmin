@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTenantPayload } from "../../src/modules/system/tenants/payload";
+import { buildTenantPayload } from "../../src/modules/console/tenants/payload";
 
 describe("tenant product payload", () => {
   it("sends product_ids in multi mode", () => {
