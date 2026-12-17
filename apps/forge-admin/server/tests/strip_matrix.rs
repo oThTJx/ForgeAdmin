@@ -129,6 +129,60 @@ mod with_console {
             .iter()
             .any(|r| r.id == "system.tenants"));
     }
+
+    #[test]
+    fn platform_console_menu_management_present_with_console() {
+        let catalog = forge_module_system::routes::protected_route_catalog();
+        let keys = catalog.routes();
+        for key in [
+            "GET /admin/menus",
+            "POST /admin/menus",
+            "PUT /admin/menus/{id}",
+            "DELETE /admin/menus/{id}",
+            "PUT /admin/menus/reorder",
+            "GET /admin/menus/tree",
+        ] {
+            assert!(
+                keys.contains_key(key),
+                "{key} must exist with module-console"
+            );
+        }
+        let seeds = forge_module_system::system_menu_seeds();
+        for id in [
+            "system.tenants",
+            "system.products",
+            "system.apps",
+            "system.menus",
+            "button:system.tenant.create",
+            "button:system.tenant.update",
+            "button:system.tenant.delete",
+            "button:system.menu.update",
+            "button:system.menu.delete",
+            "button:system.product.update",
+        ] {
+            assert!(
+                seeds.iter().any(|seed| seed.id == id),
+                "{id} must exist with module-console"
+            );
+        }
+        let codes = forge_module_system::system_permission_codes();
+        for code in [
+            "system.tenant.access",
+            "system.tenant.create",
+            "system.tenant.update",
+            "system.tenant.delete",
+            "system.menu.access",
+            "system.menu.update",
+            "system.menu.delete",
+            "system.product.access",
+            "system.product.update",
+        ] {
+            assert!(
+                codes.contains(&code),
+                "{code} must be published with module-console"
+            );
+        }
+    }
 }
 
 #[cfg(not(feature = "module-console"))]
@@ -169,5 +223,82 @@ mod without_console {
         assert!(forge_admin_server::collect_host_admin_resources()
             .iter()
             .all(|r| r.id != "system.tenants"));
+    }
+
+    #[test]
+    fn platform_console_menu_management_absent_without_console() {
+        let catalog = forge_module_system::routes::protected_route_catalog();
+        let keys = catalog.routes();
+        for key in [
+            "GET /admin/menus",
+            "POST /admin/menus",
+            "PUT /admin/menus/{id}",
+            "DELETE /admin/menus/{id}",
+            "PUT /admin/menus/reorder",
+        ] {
+            assert!(
+                !keys.contains_key(key),
+                "{key} must not exist without module-console"
+            );
+        }
+        // The runtime menu tree stays in the kernel.
+        assert!(
+            keys.contains_key("GET /admin/menus/tree"),
+            "GET /admin/menus/tree stays in the kernel without module-console"
+        );
+
+        let seeds = forge_module_system::system_menu_seeds();
+        for id in [
+            "system.tenants",
+            "system.products",
+            "system.apps",
+            "system.menus",
+            "button:system.tenant.create",
+            "button:system.tenant.update",
+            "button:system.tenant.delete",
+            "button:system.menu.update",
+            "button:system.menu.delete",
+            "button:system.product.update",
+        ] {
+            assert!(
+                seeds.iter().all(|seed| seed.id != id),
+                "{id} must be absent without module-console"
+            );
+        }
+        for id in ["system.users", "system.roles", "system.depts", "system.dicts"] {
+            assert!(
+                seeds.iter().any(|seed| seed.id == id),
+                "{id} stays in the kernel without module-console"
+            );
+        }
+
+        let codes = forge_module_system::system_permission_codes();
+        for code in [
+            "system.tenant.access",
+            "system.tenant.create",
+            "system.tenant.update",
+            "system.tenant.delete",
+            "system.menu.access",
+            "system.menu.update",
+            "system.menu.delete",
+            "system.product.access",
+            "system.product.update",
+        ] {
+            assert!(
+                !codes.contains(&code),
+                "{code} must not be published without module-console"
+            );
+        }
+        for code in [
+            "system.user.access",
+            "system.role.access",
+            "system.dept.access",
+            "system.dict.access",
+        ] {
+            assert!(
+                codes.contains(&code),
+                "{code} stays in the kernel without module-console"
+            );
+        }
     }
 }

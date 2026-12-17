@@ -138,13 +138,13 @@ pub const MODULE_ID: &str = "forge.module.system";
 ///
 /// Data scope (`dept` / `all`) lives in role attrs (`data_scope`,
 /// `scope.dept_ids`), never as a `<resource>.scope.*` permission code.
+///
+/// Platform-console codes (tenant / menu / product management) are published
+/// only with the `platform-console` feature, matching their menu seeds.
 pub fn system_permission_codes() -> Vec<&'static str> {
-    vec![
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut codes = vec![
         "*",
-        "system.tenant.access",
-        "system.tenant.create",
-        "system.tenant.update",
-        "system.tenant.delete",
         "system.user.access",
         "system.user.create",
         "system.user.update",
@@ -152,17 +152,12 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.role.access",
         "system.role.update",
         "system.role.delete",
-        "system.menu.access",
-        "system.menu.update",
-        "system.menu.delete",
         "system.dept.access",
         "system.dept.update",
         "system.dept.delete",
         "system.dict.access",
         "system.dict.update",
         "system.dict.delete",
-        "system.product.access",
-        "system.product.update",
         "system.login_log.access",
         "system.session.access",
         "system.session.kick",
@@ -170,7 +165,20 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.apikey.manage",
         "audit.read",
         "admin.saved_views.share",
-    ]
+    ];
+    #[cfg(feature = "platform-console")]
+    codes.extend([
+        "system.tenant.access",
+        "system.tenant.create",
+        "system.tenant.update",
+        "system.tenant.delete",
+        "system.menu.access",
+        "system.menu.update",
+        "system.menu.delete",
+        "system.product.access",
+        "system.product.update",
+    ]);
+    codes
 }
 
 /// Platform application picker metadata (not a navigation menu).
@@ -217,20 +225,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
-            id: "system.tenants".into(),
-            parent_id: Some("system".into()),
-            title: "租户管理".into(),
-            title_i18n: i18n_map("租户管理", "Tenants"),
-            path: Some("/system/tenants".into()),
-            component_key: Some("system.tenants".into()),
-            permission: Some("system.tenant.access".into()),
-            menu_type: "menu".into(),
-            sort: 10,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:building-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
             id: "system.users".into(),
             parent_id: Some("system".into()),
             title: "用户管理".into(),
@@ -256,20 +250,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 12,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:shield-user-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.menus".into(),
-            parent_id: Some("system".into()),
-            title: "菜单管理".into(),
-            title_i18n: i18n_map("菜单管理", "Menus"),
-            path: Some("/system/menus".into()),
-            component_key: Some("system.menus".into()),
-            permission: Some("system.menu.access".into()),
-            menu_type: "menu".into(),
-            sort: 13,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:menu-line".into()),
             ..MenuSeed::default()
         },
         MenuSeed {
@@ -301,28 +281,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
         MenuSeed {
-            id: "system.products".into(),
-            parent_id: Some("system".into()),
-            title: "产品目录".into(),
-            title_i18n: i18n_map("产品目录", "Products"),
-            path: Some("/system/products".into()),
-            component_key: Some("system.products".into()),
-            permission: Some("system.product.access".into()),
-            menu_type: "menu".into(),
-            sort: 16,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:price-tag-3-line".into()),
-            ..MenuSeed::default()
-        },
-        button_seed(
-            "system.products",
-            "system.product.update",
-            "编辑产品",
-            "Edit products",
-            1,
-            MODULE_ID,
-        ),
-        MenuSeed {
             id: "monitor".into(),
             parent_id: None,
             title: "监控".into(),
@@ -334,20 +292,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             sort: 40,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:computer-line".into()),
-            ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.apps".into(),
-            parent_id: None,
-            title: "应用管理".into(),
-            title_i18n: i18n_map("应用管理", "Applications"),
-            path: Some("/system/apps".into()),
-            component_key: Some("system.apps".into()),
-            permission: None,
-            menu_type: "menu".into(),
-            sort: 25,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:apps-2-line".into()),
             ..MenuSeed::default()
         },
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
@@ -452,6 +396,77 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             ..MenuSeed::default()
         },
     ];
+    // Platform-console navigation (tenant / menu / product / application
+    // management) ships only in the platform SKU.
+    #[cfg(feature = "platform-console")]
+    {
+        menus.extend([
+            MenuSeed {
+                id: "system.tenants".into(),
+                parent_id: Some("system".into()),
+                title: "租户管理".into(),
+                title_i18n: i18n_map("租户管理", "Tenants"),
+                path: Some("/system/tenants".into()),
+                component_key: Some("system.tenants".into()),
+                permission: Some("system.tenant.access".into()),
+                menu_type: "menu".into(),
+                sort: 10,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:building-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "system.menus".into(),
+                parent_id: Some("system".into()),
+                title: "菜单管理".into(),
+                title_i18n: i18n_map("菜单管理", "Menus"),
+                path: Some("/system/menus".into()),
+                component_key: Some("system.menus".into()),
+                permission: Some("system.menu.access".into()),
+                menu_type: "menu".into(),
+                sort: 13,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:menu-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "system.products".into(),
+                parent_id: Some("system".into()),
+                title: "产品目录".into(),
+                title_i18n: i18n_map("产品目录", "Products"),
+                path: Some("/system/products".into()),
+                component_key: Some("system.products".into()),
+                permission: Some("system.product.access".into()),
+                menu_type: "menu".into(),
+                sort: 16,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:price-tag-3-line".into()),
+                ..MenuSeed::default()
+            },
+            button_seed(
+                "system.products",
+                "system.product.update",
+                "编辑产品",
+                "Edit products",
+                1,
+                MODULE_ID,
+            ),
+            MenuSeed {
+                id: "system.apps".into(),
+                parent_id: None,
+                title: "应用管理".into(),
+                title_i18n: i18n_map("应用管理", "Applications"),
+                path: Some("/system/apps".into()),
+                component_key: Some("system.apps".into()),
+                permission: None,
+                menu_type: "menu".into(),
+                sort: 25,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:apps-2-line".into()),
+                ..MenuSeed::default()
+            },
+        ]);
+    }
     menus.extend(system_button_seeds());
     menus
 }
@@ -459,27 +474,6 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
 /// Published action codes without a page of their own, as
 /// `(parent node, permission, title zh, title en, sort)`.
 const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
-    (
-        "system.tenants",
-        "system.tenant.create",
-        "新增租户",
-        "Create tenant",
-        1,
-    ),
-    (
-        "system.tenants",
-        "system.tenant.update",
-        "编辑租户",
-        "Update tenant",
-        2,
-    ),
-    (
-        "system.tenants",
-        "system.tenant.delete",
-        "删除租户",
-        "Delete tenant",
-        3,
-    ),
     (
         "system.users",
         "system.user.create",
@@ -513,20 +507,6 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "system.role.delete",
         "删除角色",
         "Delete role",
-        2,
-    ),
-    (
-        "system.menus",
-        "system.menu.update",
-        "保存菜单",
-        "Save menu",
-        1,
-    ),
-    (
-        "system.menus",
-        "system.menu.delete",
-        "删除菜单",
-        "Delete menu",
         2,
     ),
     (
@@ -580,11 +560,56 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
     ),
 ];
 
+/// Platform-console button seeds (tenant / menu management), same tuple shape
+/// as [`SYSTEM_BUTTONS`]; compiled only with `platform-console`.
+#[cfg(feature = "platform-console")]
+const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+    (
+        "system.tenants",
+        "system.tenant.create",
+        "新增租户",
+        "Create tenant",
+        1,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.update",
+        "编辑租户",
+        "Update tenant",
+        2,
+    ),
+    (
+        "system.tenants",
+        "system.tenant.delete",
+        "删除租户",
+        "Delete tenant",
+        3,
+    ),
+    (
+        "system.menus",
+        "system.menu.update",
+        "保存菜单",
+        "Save menu",
+        1,
+    ),
+    (
+        "system.menus",
+        "system.menu.delete",
+        "删除菜单",
+        "Delete menu",
+        2,
+    ),
+];
+
 fn system_button_seeds() -> Vec<MenuSeed> {
-    SYSTEM_BUTTONS
-        .iter()
-        .map(|(parent, code, zh, en, sort)| button_seed(*parent, *code, *zh, *en, *sort, MODULE_ID))
-        .collect()
+    let seed = |&(parent, code, zh, en, sort): &(&str, &str, &str, &str, i32)| {
+        button_seed(parent, code, zh, en, sort, MODULE_ID)
+    };
+    #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
+    let mut seeds: Vec<MenuSeed> = SYSTEM_BUTTONS.iter().map(seed).collect();
+    #[cfg(feature = "platform-console")]
+    seeds.extend(PLATFORM_CONSOLE_BUTTONS.iter().map(seed));
+    seeds
 }
 
 /// Convert a seed into a catalog row (owner always set; `admin_edited` false).
