@@ -154,6 +154,22 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
    Seeders 自带依赖；HTTP 用 Axum extractors。页面缓存以 TanStack Query 为准。
    详见 ADR-025。
 
+### 2.4a 产品 SKU（Profile `[compile]`，ADR-034）
+
+SKU **就是** Profile，不新增第六名词。每个 SKU 的 Cargo feature 集写在该 profile 的
+`[compile].features`（编制期与运行期单一权威；`scripts/build-profile.mjs --check` 校验
+bundles 启用模块的 feature 覆盖）。纪律：
+
+0. **裁剪边界**：SKU 只裁平台控制面（产品/租户/菜单管理路由、菜单种子、前端页面）；
+   **不裁**租户/产品数据模型、绑定、RBAC、会话、菜单解析、RLS 与运维面。
+1. 平台控制面须在 `forge-module-system` 的 `platform-console` feature 下编写/门控
+   （host feature `module-console` 转发）；禁止往无门控的恒链接部分加管理端路由或菜单。
+2. 新增功能须能回答归属：Kernel / Console / Product module；新增 SKU 须登记 `[compile]`
+   并纳入 strip matrix。
+3. 前端新页面须经 `generate-admin-spec.mjs` → `bundled-pages.ts` 接入；禁止恢复
+   `import.meta.glob` 全量页面发现。
+4. 新增 SKU 是架构评审（修订 ADR-034），不是每次交付的配置项。
+
 ### 2.5 Contribution 槽（现行）
 
 Modules return the fixed `forge_assembly::ModuleContributions` aggregate.
@@ -172,14 +188,14 @@ registries and downcast access are forbidden.
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
 样板 CRUD：[`forge-module-crm`](../crates/modules/app/forge-module-crm)。
-产品模块（commerce bundle）：[`forge-module-distribution`](../crates/modules/hosted/forge-module-distribution)、[`forge-module-mall`](../crates/modules/app/forge-module-mall)、[`forge-module-cms`](../crates/modules/app/forge-module-cms)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
+产品模块（commerce bundle）：[`forge-module-distribution`](../crates/modules/hosted/forge-module-distribution)、[`forge-module-mall`](../crates/modules/app/forge-module-mall)、[`forge-module-cms`](../crates/modules/app/forge-module-cms)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 `bundled-pages.ts` 静态清单激活（`check-strip-matrix`：base / mall / full / commerce-sku）。
 
 ### 2.6 权限 / 菜单
 
 - 权限码：`{resource}.{action}`；审计读 `audit.read`。**数据范围不再是权限码**（`{resource}.scope.*` 已删除），由角色属性 `data_scope` 表达（[ADR-028](ADR/028-rbac-role-model.md)）。
 - 授权事实源：菜单/按钮节点。每个已发布权限码必须至少有一个 `menu`/`link`/`button` 节点承载（`tests/menu_coverage.rs` + `tests/rbac_menu_coverage.rs` 兜底）；`dir` 节点不得携带 `permission`。
 - 按钮节点：`button_seed(parent, code, zh, en, sort, owner)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段。
-- 菜单：`component_key` 与 `apps/forge-admin/web/src/modules/**/meta.ts` 的 `key` 同名（由 `src/runtime/registry.ts` glob 激活）；`title_i18n` 用 `i18n_map(zh, en)`。
+- 菜单：`component_key` 与 `apps/forge-admin/web/src/modules/**/meta.ts` 的 `key` 同名（由生成的 `spec/bundled-pages.ts` 经 `src/runtime/registry.ts` 激活）；`title_i18n` 用 `i18n_map(zh, en)`。
 
 ### 2.7 领域结构（复杂 Module 内部）
 
@@ -222,7 +238,7 @@ registries and downcast access are forbidden.
 
 1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`app → layout → ui → runtime → core → spec`；页面在 `src/modules/<域>/<页>/{meta.ts,page.tsx}`。依赖方向由 `dependency-cruiser`（`pnpm --filter forge-admin-web run check:layers`）以 **error** 强制。
 2. 资源定义在 `web/src/core` / `web/src/spec`；页面不维护平行 `resources.ts`。
-3. `component_key` 必须在对应 `meta.ts` 声明，并由 `src/runtime/registry.ts` 经 glob + schema 激活。未启用模块的 UI 不得被导入。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
+3. `component_key` 必须在对应 `meta.ts` 声明，并由 `generate-admin-spec.mjs` 产出的 `bundled-pages.ts` + schema active keys 激活（禁止 `import.meta.glob` 全量发现）。未启用模块的 UI 不得进入依赖图。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
 4. 文案：运行时入口 `web/src/core/platform/i18n`；词典按域拆分于 `web/src/core/i18n/locales/{en,zh}/*.ts` 后合并，EN/ZH 键对齐。
 5. API：`credentials: "include"`；401 由 `@/core` HTTP 客户端统一回登录。
 6. 导出 `src/runtime/manifest.ts`（`schemaChecksum` + `componentKeys`）。
