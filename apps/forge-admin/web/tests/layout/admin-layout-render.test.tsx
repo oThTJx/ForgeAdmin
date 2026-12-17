@@ -40,7 +40,7 @@ vi.mock("@/core/auth/identity", () => ({
   useIdentity: () => ({
     data: {
       id: "u1",
-      tenant_id: "t1",
+      tenant_binding: { kind: "tenant", tenant_id: "t1" },
       domain: "tenant",
       product_id: "commerce.suite",
       permissions: [],

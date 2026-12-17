@@ -10,6 +10,7 @@ import {
   dataScopeOptions,
   defaultMenuSelection,
   flattenMenuTree,
+  isForeignProductRole,
   isSystemRole,
   roleMenuTreeData,
   roleProductLabel,
@@ -23,9 +24,9 @@ const fixtures = vi.hoisted(() => ({
       "system.role.update",
       "system.role.delete",
       "system.product.update",
-    ],
-    domain: "tenant" as const,
-    product_id: "commerce.suite",
+    ] as string[],
+    domain: "tenant" as "tenant" | "platform",
+    product_id: "commerce.suite" as string | null,
   },
   roles: [
     {
@@ -61,6 +62,17 @@ const fixtures = vi.hoisted(() => ({
       remark: null,
       status: "active",
       sort: 4,
+    },
+    {
+      id: "r-crm",
+      name: "Crm Operator",
+      product_id: "crm.suite",
+      system: false,
+      data_scope: "self",
+      menu_ids: ["system.users"],
+      remark: null,
+      status: "active",
+      sort: 5,
     },
   ],
   menus: [
@@ -107,6 +119,12 @@ const fixtures = vi.hoisted(() => ({
       title: "Commerce Suite",
       title_i18n: { "zh-CN": "商城套件", "en-US": "Commerce Suite" },
       home_path: "/",
+    },
+    {
+      id: "crm.suite",
+      title: "CRM Suite",
+      title_i18n: { "zh-CN": "客户套件", "en-US": "CRM Suite" },
+      home_path: "/crm",
     },
   ],
   writes: [] as { path: string; body: unknown }[],
@@ -227,6 +245,20 @@ describe("isSystemRole", () => {
   });
 });
 
+describe("isForeignProductRole", () => {
+  const row = { product_id: "crm.suite" };
+
+  it("flags a row outside the deployment session's product", () => {
+    expect(isForeignProductRole(row, "platform", "commerce.suite")).toBe(true);
+    expect(isForeignProductRole(row, "platform", "crm.suite")).toBe(false);
+  });
+
+  it("never flags a tenant row: the server binds it to the session product", () => {
+    expect(isForeignProductRole(row, "tenant", "commerce.suite")).toBe(false);
+    expect(isForeignProductRole(row, undefined, "commerce.suite")).toBe(false);
+  });
+});
+
 describe("dataScopeOptions", () => {
   it("offers custom only to keep an existing custom scope intact", () => {
     const values = dataScopeOptions({ data_scope: "self" }, translate).map(
@@ -326,6 +358,10 @@ describe("RolesPage", () => {
 
   beforeEach(() => {
     openTab.mockClear();
+    // Only the deployment console sees every product's roles; every other test
+    // runs as the tenant session the page normally serves.
+    fixtures.identity.domain = "tenant";
+    fixtures.identity.product_id = "commerce.suite";
   });
 
   function renderPage() {
@@ -374,6 +410,7 @@ describe("RolesPage", () => {
   });
 
   it("offers system rows a shortcut to the product that owns them", async () => {
+    fixtures.identity.domain = "platform";
     renderPage();
 
     const systemRow = (await screen.findByText("Commerce Admin")).closest("tr");
@@ -393,7 +430,22 @@ describe("RolesPage", () => {
     ).toBeNull();
   });
 
+  it("keeps the product shortcut out of a tenant session", async () => {
+    renderPage();
+
+    // The product surface is deployment-only, so the tenant console never
+    // offers a link it cannot use.
+    const systemRow = (await screen.findByText("Commerce Admin")).closest("tr");
+    expect(systemRow).not.toBeNull();
+    expect(
+      within(systemRow as HTMLElement).queryByRole("button", {
+        name: "Edit product",
+      }),
+    ).toBeNull();
+  });
+
   it("hides the product shortcut without system.product.update", async () => {
+    fixtures.identity.domain = "platform";
     const granted = fixtures.identity.permissions;
     fixtures.identity.permissions = granted.filter(
       (permission) => permission !== "system.product.update",
@@ -411,6 +463,56 @@ describe("RolesPage", () => {
     } finally {
       fixtures.identity.permissions = granted;
     }
+  });
+
+  it("locks roles of another product in the deployment console", async () => {
+    fixtures.identity.domain = "platform";
+    renderPage();
+
+    // The editor tree is the session product's ceiling: writing this row would
+    // silently rewrite its menu ids against another product's tree.
+    const foreignRow = (await screen.findByText("Crm Operator")).closest("tr");
+    expect(foreignRow).not.toBeNull();
+    const foreignEdit = within(foreignRow as HTMLElement).getByRole("button", {
+      name: "Edit",
+    }) as HTMLButtonElement;
+    const foreignDelete = within(foreignRow as HTMLElement).getByRole("button", {
+      name: "Delete",
+    }) as HTMLButtonElement;
+    expect(foreignEdit.disabled).toBe(true);
+    expect(foreignDelete.disabled).toBe(true);
+
+    fireEvent.mouseEnter(foreignEdit);
+    await waitFor(() => {
+      expect(screen.getByText("Switch product to edit")).toBeTruthy();
+    });
+
+    // The session product's own rows stay writable.
+    const ownRow = screen.getByText("Support").closest("tr");
+    const ownEdit = within(ownRow as HTMLElement).getByRole("button", {
+      name: "Edit",
+    }) as HTMLButtonElement;
+    const ownDelete = within(ownRow as HTMLElement).getByRole("button", {
+      name: "Delete",
+    }) as HTMLButtonElement;
+    expect(ownEdit.disabled).toBe(false);
+    expect(ownDelete.disabled).toBe(false);
+  });
+
+  it("leaves tenant-domain rows writable: the server binds their product", async () => {
+    renderPage();
+
+    // A tenant write takes the session product server-side, so the row's own
+    // product column never gates the buttons here.
+    const row = (await screen.findByText("Crm Operator")).closest("tr");
+    expect(row).not.toBeNull();
+    expect(
+      (
+        within(row as HTMLElement).getByRole("button", {
+          name: "Edit",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
   });
 
   it("checks every product menu node on create", async () => {

@@ -20,6 +20,8 @@ const system = {
     adminsHint: "Administrators hold the system role of the tenant's assigned products; a member left out of the list loses it on save.",
     adminsPlaceholder: "Select administrators",
     adminRequired: "Select at least one administrator",
+    products: "Products",
+    productRequired: "Select at least one product",
     deleteConfirm: "Delete tenant \"{{name}}\"?",
   },
   users: {
@@ -57,6 +59,7 @@ const system = {
     followProduct: "Follows product",
     systemBadge: "System",
     systemReadOnly: "Maintained with the product",
+    switchProductToEdit: "Switch product to edit",
     editProduct: "Edit product",
     remark: "Remark",
     status: "Status",

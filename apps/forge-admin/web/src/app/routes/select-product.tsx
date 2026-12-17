@@ -47,20 +47,16 @@ export default function SelectProductPage() {
   return (
     <RequireAuth>
       <div className="fa-select-app">
-        <Typography.Title level={4}>
-          {t("selectProduct.title", { defaultValue: "选择系统" })}
-        </Typography.Title>
+        <Typography.Title level={4}>{t("selectProduct.title")}</Typography.Title>
         <Typography.Paragraph type="secondary">
-          {t("selectProduct.subtitle", {
-            defaultValue: "你已开通多个系统，请选择进入哪一个。",
-          })}
+          {t("selectProduct.subtitle")}
         </Typography.Paragraph>
         {error ? <Typography.Text type="danger">{error}</Typography.Text> : null}
         {products === null ? (
           <Spin />
         ) : products.length === 0 ? (
           <Typography.Text type="secondary">
-            {t("selectProduct.empty", { defaultValue: "没有可用的系统授权。" })}
+            {t("selectProduct.empty")}
           </Typography.Text>
         ) : (
           <div className="fa-select-app-grid">
@@ -73,7 +69,7 @@ export default function SelectProductPage() {
                     loading={busy === product.id}
                     onClick={() => void pick(product)}
                   >
-                    {t("selectProduct.enter", { defaultValue: "进入" })}
+                    {t("selectProduct.enter")}
                   </Button>
                 </div>
               </Card>

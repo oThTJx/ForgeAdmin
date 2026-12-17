@@ -308,7 +308,7 @@ export default function TenantsPage() {
       ...(policy.mode === "multi"
         ? ([
             {
-              title: t("tenants.products", { defaultValue: "产品" }),
+              title: t("tenants.products"),
               dataIndex: "product_ids",
               search: false,
               width: 200,
@@ -542,13 +542,11 @@ export default function TenantsPage() {
             {policy.mode === "multi" && (
               <Form.Item
                 name="product_ids"
-                label={t("tenants.products", { defaultValue: "产品" })}
+                label={t("tenants.products")}
                 rules={[
                   {
                     required: true,
-                    message: t("tenants.productRequired", {
-                      defaultValue: "请选择产品",
-                    }),
+                    message: t("tenants.productRequired"),
                   },
                 ]}
               >

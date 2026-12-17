@@ -20,6 +20,8 @@ const system = {
     adminsHint: "管理员持有本租户已分配产品的系统角色；保存时未列入的成员会失去该角色。",
     adminsPlaceholder: "选择管理员",
     adminRequired: "请至少选择一位管理员",
+    products: "产品",
+    productRequired: "请选择产品",
     deleteConfirm: "确认删除租户“{{name}}”？",
   },
   users: {
@@ -56,6 +58,7 @@ const system = {
     followProduct: "跟随产品",
     systemBadge: "系统",
     systemReadOnly: "随产品自动维护",
+    switchProductToEdit: "切换系统后可编辑",
     editProduct: "编辑产品",
     remark: "备注",
     status: "状态",

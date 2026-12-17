@@ -2,19 +2,26 @@ import { describe, expect, it } from "vitest";
 import { sessionScopeTenantId } from "@/core/auth/session-scope";
 
 describe("sessionScopeTenantId", () => {
-  it("uses the explicit tenant binding first", () => {
+  it("reads the explicit tenant binding", () => {
     expect(
       sessionScopeTenantId({
         tenant_binding: { kind: "tenant", tenant_id: "t1" },
-        tenant_id: "legacy",
       }),
     ).toBe("t1");
   });
 
-  it("falls back to the flat tenant id when the binding is absent", () => {
-    expect(sessionScopeTenantId({ tenant_id: "t1" })).toBe("t1");
+  it("ignores a flat tenant id: the session endpoint never emits one", () => {
+    expect(sessionScopeTenantId({ tenant_id: "t1" })).toBeUndefined();
     expect(sessionScopeTenantId({ tenant_binding: { kind: "global" }, tenant_id: "t1" })).toBe(
-      "t1",
+      undefined,
+    );
+  });
+
+  it("keeps two bindings apart", () => {
+    expect(
+      sessionScopeTenantId({ tenant_binding: { kind: "tenant", tenant_id: "t1" } }),
+    ).not.toBe(
+      sessionScopeTenantId({ tenant_binding: { kind: "tenant", tenant_id: "t2" } }),
     );
   });
 
@@ -26,6 +33,5 @@ describe("sessionScopeTenantId", () => {
     expect(
       sessionScopeTenantId({ tenant_binding: { kind: "tenant", tenant_id: "   " } }),
     ).toBeUndefined();
-    expect(sessionScopeTenantId({ tenant_id: "  " })).toBeUndefined();
   });
 });

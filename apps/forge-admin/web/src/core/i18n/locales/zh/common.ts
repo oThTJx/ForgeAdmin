@@ -166,6 +166,12 @@ const common = {
     selectTenantContinue: "继续",
     selectTenantBack: "返回",
   },
+  selectProduct: {
+    title: "选择系统",
+    subtitle: "你已开通多个系统，请选择进入哪一个。",
+    empty: "没有可用的系统授权。",
+    enter: "进入",
+  },
   layout: {
     tenantContext: "租户上下文",
     allTenants: "全部租户",

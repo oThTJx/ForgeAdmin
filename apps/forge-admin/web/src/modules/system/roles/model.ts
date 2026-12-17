@@ -8,7 +8,9 @@
  * provenance it was shown — it never lets an operator re-bind a role.
  *
  * A `system` row is derived from a product definition (the next product save
- * recomputes it), so the page treats the whole row as read-only.
+ * recomputes it), so the page treats the whole row as read-only. A deployment
+ * console also lists roles of *other* products whose grant tree the session
+ * does not carry: those rows stay read-only until the operator switches product.
  */
 
 import type { TreeDataNode } from "antd";
@@ -93,6 +95,34 @@ export function roleMenuTreeData(
 /** Product-derived rows are read-only: edit and delete answer 403. */
 export function isSystemRole(row: Pick<AdminRoleRow, "system">): boolean {
   return row.system === true;
+}
+
+/**
+ * Whether a row belongs to a product other than the session product.
+ *
+ * A deployment-console session lists the roles of every product, while the
+ * editor's grant tree is the ceiling of the session product only. Writing a
+ * foreign row from there would silently rewrite its `menu_ids` against the
+ * wrong tree (or fail server-side), so the page keeps such rows read-only and
+ * asks the operator to switch product first. Tenant sessions are bound to the
+ * session product by the server, so they never see a foreign row.
+ */
+export function isForeignProductRole(
+  row: Pick<AdminRoleRow, "product_id">,
+  domain: "tenant" | "platform" | undefined,
+  sessionProductId: string | null | undefined,
+): boolean {
+  if (domain !== "platform") return false;
+  return (row.product_id?.trim() ?? "") !== (sessionProductId?.trim() ?? "");
+}
+
+/** Write readiness of a row: system rows and foreign rows accept no write. */
+export function isRoleRowReadOnly(
+  row: Pick<AdminRoleRow, "system" | "product_id">,
+  session: { domain?: "tenant" | "platform"; productId?: string | null },
+): boolean {
+  if (isSystemRole(row)) return true;
+  return isForeignProductRole(row, session.domain, session.productId);
 }
 
 /**

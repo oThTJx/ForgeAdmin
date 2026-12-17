@@ -44,10 +44,12 @@ export type Identity = {
   product_selection_required?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
-  /** Flat tenant id some hosts/stubs project; `tenant_binding` wins when both exist. */
+  /**
+   * Legacy flat tenant id projection. `/admin/session` does not emit it, so it
+   * is never a scope authority: use `tenant_binding` (see `session-scope.ts`).
+   */
   tenant_id?: string | null;
   tenant_name?: string | null;
-  app_key?: string | null;
   memberships?: Array<{
     tenant_id: string;
     name?: string | null;

@@ -35,6 +35,7 @@ import { useTranslation } from "react-i18next";
 import {
   dataScopeOptions,
   defaultMenuSelection,
+  isForeignProductRole,
   isSystemRole,
   roleMenuTreeData,
   roleProductLabel,
@@ -67,8 +68,11 @@ export default function RolesPage() {
   const canUpdate = hasPermission(permissions, "system.role", "update");
   const canDelete = hasPermission(permissions, "system.role", "delete");
   // System roles are maintained by the product itself, so the row links to the
-  // product surface that owns them instead of offering an edit form.
-  const canEditProduct = hasPermission(permissions, "system.product", "update");
+  // product surface that owns them instead of offering an edit form. That
+  // surface is deployment-only, so a tenant session never sees the shortcut.
+  const canEditProduct =
+    identity?.domain === "platform" &&
+    hasPermission(permissions, "system.product", "update");
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -237,13 +241,26 @@ export default function RolesPage() {
         width: 150,
         render: (_: unknown, row: AdminRoleRow) => {
           const readOnly = isSystemRole(row);
+          // A deployment session lists every product's roles while the grant
+          // tree is the session product's ceiling: writing a foreign row here
+          // would rewrite its menu ids against the wrong tree.
+          const foreign =
+            !readOnly &&
+            isForeignProductRole(row, identity?.domain, identity?.product_id);
+          const locked = readOnly || foreign;
+          // Why a locked row cannot be written; unlocked rows carry no tooltip.
+          const lockedHint = readOnly
+            ? t("roles.systemReadOnly")
+            : foreign
+              ? t("roles.switchProductToEdit")
+              : null;
           const edit = (
             <Button
               type="link"
               size="small"
               icon={<EditOutlined />}
               aria-label={t("common.edit")}
-              disabled={readOnly}
+              disabled={locked}
               onClick={() => openEdit(row)}
             />
           );
@@ -254,7 +271,7 @@ export default function RolesPage() {
               danger
               icon={<DeleteOutlined />}
               aria-label={t("common.delete")}
-              disabled={readOnly}
+              disabled={locked}
             />
           );
           const editProduct = (
@@ -271,18 +288,18 @@ export default function RolesPage() {
           return (
             <Space size={4}>
               {canUpdate
-                ? readOnly
+                ? lockedHint
                   ? (
-                      <Tooltip title={t("roles.systemReadOnly")}>
+                      <Tooltip title={lockedHint}>
                         <span>{edit}</span>
                       </Tooltip>
                     )
                   : edit
                 : null}
               {canDelete
-                ? readOnly
+                ? lockedHint
                   ? (
-                      <Tooltip title={t("roles.systemReadOnly")}>
+                      <Tooltip title={lockedHint}>
                         <span>{remove}</span>
                       </Tooltip>
                     )
@@ -303,7 +320,7 @@ export default function RolesPage() {
         },
       },
     ],
-    [canDelete, canEditProduct, canUpdate, deleteMutation, openEdit, openTab, productLabel, t],
+    [canDelete, canEditProduct, canUpdate, deleteMutation, identity, openEdit, openTab, productLabel, t],
   );
 
   const hasRows = rows.length > 0;

@@ -11,8 +11,6 @@ export type ProductAccessProduct = {
   id: string;
   title: string;
   title_i18n?: Record<string, string>;
-  /** The product catalog no longer knows the id the role points at. */
-  unknown?: boolean;
 };
 
 /** Server-resolved report: products granted by the user's memberships. */

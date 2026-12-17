@@ -167,6 +167,12 @@ const common = {
     selectTenantContinue: "Continue",
     selectTenantBack: "Back",
   },
+  selectProduct: {
+    title: "Choose a product",
+    subtitle: "You have access to more than one product. Choose the one to enter.",
+    empty: "No product access is available.",
+    enter: "Enter",
+  },
   layout: {
     tenantContext: "Tenant context",
     allTenants: "All tenants",

@@ -124,13 +124,18 @@ describe("TabProvider", () => {
     expect(sessionStorage.getItem("forge_open_tabs:u1:none:p1")).toBeNull();
   });
 
-  it("tolerates a flat tenant id projection", async () => {
+  it("scopes tabs by the real tenant binding, never by a flat projection", async () => {
+    // `/admin/session` only emits `tenant_binding`; a flat `tenant_id` is not a
+    // session fact and must not fork the tab scope.
     mocks.identity = { id: "u1", tenant_id: "t1", product_id: "p1" };
+    sessionStorage.setItem("forge_open_tabs:u1:t1:p1", JSON.stringify(["/system/users"]));
     renderShell();
 
     await waitFor(() =>
-      expect(storedTabs("forge_open_tabs:u1:t1:p1")).toEqual(["/dashboard"]),
+      expect(storedTabs("forge_open_tabs:u1:none:p1")).toEqual(["/dashboard"]),
     );
+    // The flat id never claimed the bound scope's entries.
+    expect(storedTabs("forge_open_tabs:u1:t1:p1")).toEqual(["/system/users"]);
   });
 
   it("isolates tenants that share a user and product, and restores on switch back", async () => {

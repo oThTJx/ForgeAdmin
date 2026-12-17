@@ -242,8 +242,8 @@ export default function ProductsPage() {
     modal.confirm({
       title: t("products.cascadeTitle"),
       content: cascadeConfirmText(editingUsage, (key, params) => String(t(key, params))),
-      okText: t("common.save", { defaultValue: "保存" }),
-      cancelText: t("common.cancel", { defaultValue: "取消" }),
+      okText: t("common.save"),
+      cancelText: t("common.cancel"),
       onOk: () => saveMutation.mutate(values),
     });
   };
@@ -269,31 +269,35 @@ export default function ProductsPage() {
     setOpen(true);
   };
 
-  const openEdit = (row: ProductRow) => {
-    setEditingId(row.id);
-    setEditingUsage({ tenant_count: row.tenant_count, role_count: row.role_count });
-    form.setFieldsValue({
-      id: row.id,
-      title: row.title,
-      title_zh: row.title_i18n?.["zh-CN"] ?? row.title,
-      title_en: row.title_i18n?.["en-US"] ?? row.title,
-      icon: row.icon ?? "",
-      sort: row.sort ?? 0,
-      home_path: row.home_path ?? "",
-      menu_mode: row.menu_mode ?? "all",
-      apps: row.apps,
-      features: row.features ?? [],
-    });
-    setDisabledByApp(
-      Object.fromEntries(row.includes.map((include) => [include.app_key, include.disabled])),
-    );
-    setMenuByApp(
-      Object.fromEntries(
-        (row.menu_scope ?? []).map((scope) => [scope.app_key, scope.menu_ids]),
-      ),
-    );
-    setOpen(true);
-  };
+  // Stable identity: the table's column memo depends on it.
+  const openEdit = useCallback(
+    (row: ProductRow) => {
+      setEditingId(row.id);
+      setEditingUsage({ tenant_count: row.tenant_count, role_count: row.role_count });
+      form.setFieldsValue({
+        id: row.id,
+        title: row.title,
+        title_zh: row.title_i18n?.["zh-CN"] ?? row.title,
+        title_en: row.title_i18n?.["en-US"] ?? row.title,
+        icon: row.icon ?? "",
+        sort: row.sort ?? 0,
+        home_path: row.home_path ?? "",
+        menu_mode: row.menu_mode ?? "all",
+        apps: row.apps,
+        features: row.features ?? [],
+      });
+      setDisabledByApp(
+        Object.fromEntries(row.includes.map((include) => [include.app_key, include.disabled])),
+      );
+      setMenuByApp(
+        Object.fromEntries(
+          (row.menu_scope ?? []).map((scope) => [scope.app_key, scope.menu_ids]),
+        ),
+      );
+      setOpen(true);
+    },
+    [form],
+  );
 
   const columns = useMemo<TableColumnsType<ProductRow>>(
     () => [
@@ -365,7 +369,7 @@ export default function ProductsPage() {
         ),
       },
     ],
-    [appLabel, deleteMutation, t],
+    [appLabel, deleteMutation, openEdit, t],
   );
 
   return (
