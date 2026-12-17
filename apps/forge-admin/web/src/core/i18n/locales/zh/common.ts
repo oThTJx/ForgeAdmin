@@ -437,6 +437,8 @@ const common = {
     product_not_assigned: "当前产品未分配给该租户",
     product_invalid: "产品无效",
     product_mode_single: "单租户模式不允许产品分配",
+    tenant_mode_single: "单租户模式不允许创建租户",
+    product_not_granted: "需先持有该产品的部署角色",
     role_menu_out_of_product: "菜单超出产品上限",
     system_role_immutable: "系统角色随产品维护，只读",
     menu_tree_purpose_invalid: "无效的菜单树用途",

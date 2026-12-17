@@ -413,6 +413,13 @@ pub(crate) async fn delete_product(
     // product in both domains (holders stripped before the row, sessions
     // refreshed) or they keep granting menus of a product that no longer exists
     // and become uneditable (the console cannot resolve the product).
+    //
+    // Accepted order: the product row is deleted **before** this cascade (the
+    // product store owns its own transaction), so a failure here leaves roles
+    // naming a product the catalog no longer has. That window is repaired at the
+    // next boot by `role_product::delete_orphan_product_roles`, which applies the
+    // same deletion (holder strip + row delete) to every role of a catalog-absent
+    // product — so the repair is the cascade, deferred, not a second policy.
     crate::role_product::delete_product_roles(
         catalog.as_ref(),
         users.as_ref(),

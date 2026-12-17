@@ -111,7 +111,9 @@ pub(super) struct ReorderMenus {
 mod role_route_tests {
     use super::*;
     use crate::app_catalog::AppCatalog;
-    use crate::catalog::{MemoryCatalog, MenuRecord, RoleScope, TenantRecord, TenantStatus};
+    use crate::catalog::{
+        MemoryCatalog, MenuRecord, RoleScope, TenantRecord, TenantStatus, UserTenantMembership,
+    };
     use crate::product_catalog::{
         Product, ProductCatalog, ProductMenuMode, ProductMenuScope, ProductRegistry,
         SharedProductRegistry,
@@ -187,6 +189,14 @@ mod role_route_tests {
         let mut user = actor("admin", &["*"], None);
         user.tenant = forge_auth::TenantBinding::Global;
         user.user.is_super_admin = true;
+        user
+    }
+
+    /// Deployment console operator **without** the super-admin flag: its product
+    /// authority is whatever deployment roles its membership lists.
+    fn deployment_operator() -> CurrentUser {
+        let mut user = actor("deploy", &["*"], None);
+        user.tenant = forge_auth::TenantBinding::Global;
         user
     }
 
@@ -358,10 +368,231 @@ mod role_route_tests {
         assert_eq!(roles[0].product_id.as_deref(), Some(SESSION_PRODUCT));
     }
 
+    /// Deployment role ownership (role-productization design §6): a non-super
+    /// operator authors deployment roles only of a product it already holds a
+    /// deployment role of. Create and edit share the rule — an edit never moves
+    /// the product, so it is the *stored* product that must be held.
+    #[tokio::test]
+    async fn deployment_role_write_requires_the_product_grant() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        // The actor's only product authority: the deployment role of
+        // `commerce.suite`, held through its platform membership.
+        catalog
+            .save_role(RoleRecord {
+                id: crate::role_product::deployment_system_role_id(SESSION_PRODUCT),
+                scope: RoleScope::Deployment,
+                name: "商城管理员".into(),
+                product_id: Some(SESSION_PRODUCT.into()),
+                system: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(UserTenantMembership {
+                user_id: "deploy".into(),
+                scope: RoleScope::Deployment,
+                role_ids: vec![crate::role_product::deployment_system_role_id(
+                    SESSION_PRODUCT,
+                )],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let operator = deployment_operator();
+        let write = |product: &str, name: &str| RoleRecord {
+            name: name.into(),
+            product_id: Some(product.into()),
+            ..Default::default()
+        };
+
+        let err = save_role(
+            operator.clone(),
+            State(catalog.clone()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(write("content.suite", "内容运营")),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "product_not_granted"),
+            "{err:?}"
+        );
+        assert!(
+            !catalog
+                .list_platform_roles()
+                .await
+                .unwrap()
+                .iter()
+                .any(|role| role.name == "内容运营"),
+            "a refused write stores no role"
+        );
+
+        let created = save_role(
+            operator.clone(),
+            State(catalog.clone()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(write(SESSION_PRODUCT, "商城运营")),
+        )
+        .await
+        .expect("the held product is authorable");
+        assert_eq!(created.0["data"]["product_id"], json!(SESSION_PRODUCT));
+
+        // Edit: the row's stored product decides, and it is one the actor does
+        // not hold.
+        catalog
+            .save_role(RoleRecord {
+                id: "content-ops".into(),
+                scope: RoleScope::Deployment,
+                name: "内容管理".into(),
+                product_id: Some("content.suite".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let err = save_role_put(
+            operator.clone(),
+            Path("content-ops".into()),
+            State(catalog.clone()),
+            State(users()),
+            State(inv()),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(RoleRecord {
+                name: "内容管理".into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, WebError::Forbidden(ref code) if code == "product_not_granted"),
+            "{err:?}"
+        );
+
+        // The super administrator is the deployment root: catalogue-wide.
+        let out = save_role(
+            platform_admin(),
+            State(catalog),
+            State(published()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+            Json(write("content.suite", "内容根运营")),
+        )
+        .await
+        .expect("the super administrator holds every product");
+        assert_eq!(out.0["data"]["product_id"], json!("content.suite"));
+    }
+
+    /// A node carried by a **product-derived** system role: the delete has to
+    /// reach the derivation, not only the role rows. The derived row drops the
+    /// node (the store strips it) and the product is re-derived, so its holders —
+    /// a deployment system role is held by a platform membership — never keep the
+    /// code of a node that no longer exists.
+    #[tokio::test]
+    async fn delete_menu_re_derives_the_system_roles_carrying_it() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users = users();
+        catalog
+            .save_menu(menu("orders", Some("orders.access")))
+            .await
+            .unwrap();
+        // The console's own product scope names the node, so the derivation —
+        // not an operator — is what put it into the system role.
+        let registry = products();
+        let product = registry
+            .snapshot()
+            .get(SESSION_PRODUCT)
+            .expect("session product")
+            .clone();
+        let apps = fixture_apps();
+        crate::role_product::sync_product_system_roles(
+            &*catalog,
+            &*users,
+            &*inv(),
+            &apps,
+            &crate::product_catalog::HostedFeatures::default(),
+            &product,
+        )
+        .await
+        .unwrap();
+        let system_role = crate::role_product::deployment_system_role_id(SESSION_PRODUCT);
+        assert_eq!(
+            catalog
+                .get_platform_role(system_role.clone())
+                .await
+                .unwrap()
+                .expect("derived deployment role")
+                .menu_ids,
+            vec!["orders".to_string()],
+            "fixture: the derivation carries the node"
+        );
+        users.save(account("p1", &["orders.access"])).await.unwrap();
+        catalog
+            .save_membership(UserTenantMembership {
+                user_id: "p1".into(),
+                scope: RoleScope::Deployment,
+                role_ids: vec![system_role.clone()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        crate::authz_sync::resync_platform_role_holders(&*catalog, &*users, &*inv(), &system_role)
+            .await
+            .unwrap();
+        assert_eq!(
+            users.find_by_id("p1").await.unwrap().unwrap().permissions,
+            vec!["orders.access".to_string()],
+            "fixture: the holder carries the derived code"
+        );
+
+        let _ = delete_menu(
+            admin(),
+            Path("orders".into()),
+            State(catalog.clone()),
+            State(users.clone()),
+            State(inv()),
+            State(registry),
+            State(scope()),
+            State(audit()),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            catalog
+                .get_platform_role(system_role)
+                .await
+                .unwrap()
+                .expect("the product still exists, so its role does")
+                .menu_ids
+                .is_empty(),
+            "the derived ceiling no longer contains the deleted node"
+        );
+        assert!(
+            users
+                .find_by_id("p1")
+                .await
+                .unwrap()
+                .unwrap()
+                .permissions
+                .is_empty(),
+            "the derived role's holder lost the code with the node"
+        );
+    }
+
     fn users() -> SharedUsers {
         Arc::new(MemoryUserDirectory::new())
     }
-
     fn inv() -> SharedInvalidation {
         Arc::new(NoopSessionInvalidation)
     }
@@ -2507,6 +2738,7 @@ mod role_route_tests {
             State(catalog.clone()),
             State(users.clone()),
             State(inv()),
+            State(products()),
             State(scope()),
             State(audit()),
         )
@@ -2526,6 +2758,163 @@ mod role_route_tests {
             .unwrap()
             .permissions
             .is_empty());
+    }
+
+    /// Deleting a node reaches **both** identity domains: a deployment role's
+    /// holders are platform memberships, which the tenant path never lists, so
+    /// the deployment console would otherwise keep the dropped code.
+    #[tokio::test]
+    async fn delete_menu_resyncs_deployment_and_tenant_holders() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users = users();
+        catalog
+            .save_menu(menu("orders", Some("orders.access")))
+            .await
+            .unwrap();
+        // One business role per domain, both carrying the node.
+        catalog
+            .save_role(RoleRecord {
+                tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
+                id: "t1-ops".into(),
+                name: "tenant ops".into(),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_role(RoleRecord {
+                id: "console-ops".into(),
+                scope: RoleScope::Deployment,
+                name: "console ops".into(),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for (id, role) in [("u1", "t1-ops"), ("p1", "console-ops")] {
+            users.save(account(id, &["orders.access"])).await.unwrap();
+            catalog
+                .save_membership(if role == "t1-ops" {
+                    crate::catalog::active_membership(
+                        id,
+                        forge_kernel::core::SINGLE_TENANT_ID,
+                        vec![role.into()],
+                        None,
+                    )
+                } else {
+                    UserTenantMembership {
+                        user_id: id.into(),
+                        scope: RoleScope::Deployment,
+                        role_ids: vec![role.into()],
+                        ..Default::default()
+                    }
+                })
+                .await
+                .unwrap();
+        }
+
+        let _ = delete_menu(
+            admin(),
+            Path("orders".into()),
+            State(catalog.clone()),
+            State(users.clone()),
+            State(inv()),
+            State(products()),
+            State(scope()),
+            State(audit()),
+        )
+        .await
+        .unwrap();
+
+        assert!(catalog
+            .get_role(forge_kernel::core::SINGLE_TENANT_ID.into(), "t1-ops".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .menu_ids
+            .is_empty());
+        assert!(catalog
+            .get_platform_role("console-ops".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .menu_ids
+            .is_empty());
+        for (id, role) in [("u1", "t1-ops"), ("p1", "console-ops")] {
+            assert!(
+                users
+                    .find_by_id(id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .permissions
+                    .is_empty(),
+                "{id} keeps no grant of the deleted node (role {role})"
+            );
+        }
+    }
+
+    /// A menu edit moves the codes derived from the node but not the id, so a
+    /// role carrying it must re-materialize its holders in both domains without
+    /// any product re-derivation.
+    #[tokio::test]
+    async fn menu_edit_resyncs_deployment_holders() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users = users();
+        catalog
+            .save_menu(menu("orders", Some("orders.access")))
+            .await
+            .unwrap();
+        catalog
+            .save_role(RoleRecord {
+                id: "console-ops".into(),
+                scope: RoleScope::Deployment,
+                name: "console ops".into(),
+                menu_ids: vec!["orders".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        users.save(account("p1", &["orders.access"])).await.unwrap();
+        catalog
+            .save_membership(UserTenantMembership {
+                user_id: "p1".into(),
+                scope: RoleScope::Deployment,
+                role_ids: vec!["console-ops".into()],
+                permissions: vec!["orders.access".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let _ = save_menu_put(
+            platform_admin(),
+            Path("orders".into()),
+            State(catalog.clone()),
+            State(platform_app_catalog()),
+            State(users.clone()),
+            State(inv()),
+            State(published()),
+            State(scope()),
+            State(audit()),
+            Json(MenuWrite {
+                title: "Orders".into(),
+                menu_type: "menu".into(),
+                path: Some("/orders".into()),
+                component_key: Some("orders".into()),
+                permission: Some("orders.read".into()),
+                ..default_write()
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            users.find_by_id("p1").await.unwrap().unwrap().permissions,
+            vec!["orders.read".to_string()],
+            "the deployment holder carries the edited code, not the old one"
+        );
     }
 
     fn required_scope() -> SharedTenantScope {
@@ -2969,6 +3358,7 @@ mod role_route_tests {
                     State(catalog.clone()),
                     State(users.clone()),
                     State(inv()),
+                    State(products()),
                     State(required_scope()),
                     State(audit()),
                 )

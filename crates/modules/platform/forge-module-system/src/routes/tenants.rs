@@ -627,6 +627,15 @@ pub(super) async fn create_tenant(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.tenant.create")?;
     require_platform_console(&user)?;
+    // Single mode is one deployment = one tenant: the reserved `default` row is
+    // bootstrapped by the product bootstrap (`align_single_tenant_products`),
+    // never created here, and every single-mode invariant (the reserved tenant
+    // holds the whole catalog) would break for a second row. Refused before any
+    // write, and before the shape/administrator checks, so the answer names the
+    // real reason instead of a symptom.
+    if *scope == TenantScope::Single {
+        return Err(WebError::BadRequest("tenant_mode_single".into()));
+    }
     let CreateTenantBody {
         mut tenant,
         product_ids,
@@ -1272,10 +1281,12 @@ mod tests {
         let inv: SharedInvalidation = Arc::new(CountingInv::default());
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
         let (apps, products) = fixture_apps_and_products();
-        let scope = scope_single();
-        // Every create names at least one administrator — also in single mode,
-        // where no product-derived authority exists yet. This tenant-domain
-        // account is the one every create below names.
+        // Single mode has exactly one tenant (the reserved row), so the lifecycle
+        // of **extra** tenants is a multi-mode surface.
+        let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
+        // Every create names at least one administrator — the tenant-domain
+        // account every create below names. Authority of a fresh tenant is
+        // product-derived, so none exists before its first administrator.
         users
             .save(UserAccount {
                 id: "creator-admin".into(),
@@ -1303,7 +1314,7 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-c"),
-                product_ids: Vec::new(),
+                product_ids: vec!["platform.console".into()],
                 admin_user_ids: vec!["creator-admin".into()],
             }),
         )
@@ -1339,7 +1350,7 @@ mod tests {
                     created_at: 0,
                     updated_at: 0,
                 },
-                product_ids: Vec::new(),
+                product_ids: vec!["platform.console".into()],
                 admin_user_ids: vec!["creator-admin".into()],
             }),
         )
@@ -1432,7 +1443,7 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("tenant-d"),
-                product_ids: Vec::new(),
+                product_ids: vec!["platform.console".into()],
                 admin_user_ids: vec!["creator-admin".into()],
             }),
         )
@@ -1466,7 +1477,7 @@ mod tests {
             State(audit.clone()),
             Json(CreateTenantBody {
                 tenant: tenant("Bad/Tenant"),
-                product_ids: Vec::new(),
+                product_ids: vec!["platform.console".into()],
                 admin_user_ids: vec!["creator-admin".into()],
             }),
         )
@@ -1485,17 +1496,73 @@ mod tests {
         .is_err());
     }
 
-    /// A single-mode create is refused without an administrator, before anything
-    /// is written: the mode trims the product assignment, never the
-    /// administrator requirement. Blank ids collapse into the same empty set.
+    /// Single mode has exactly one tenant: the reserved `default` row is
+    /// bootstrapped, never created through the console. The refusal names the
+    /// mode and happens before any write — a second row would carry an
+    /// assignment the single-mode invariant (the reserved tenant holds the whole
+    /// catalog) never derives.
     #[tokio::test]
-    async fn single_mode_create_requires_an_administrator() {
+    async fn single_mode_create_is_refused_before_any_write() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
         let inv: SharedInvalidation = Arc::new(CountingInv::default());
         let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
         let (apps, products) = fixture_apps_and_products();
-        let scope = scope_single();
+        users
+            .save(UserAccount {
+                id: "creator-admin".into(),
+                username: "creator-admin".into(),
+                password: String::new(),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+                is_super_admin: false,
+            })
+            .await
+            .unwrap();
+        let err = create_tenant(
+            admin(),
+            State(users),
+            State(catalog.clone()),
+            State(apps),
+            State(products),
+            State(scope_single()),
+            State(inv),
+            State(audit),
+            Json(CreateTenantBody {
+                tenant: tenant("tenant-c"),
+                product_ids: Vec::new(),
+                admin_user_ids: vec!["creator-admin".into()],
+            }),
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            matches!(err, WebError::BadRequest(ref code) if code == "tenant_mode_single"),
+            "{err:?}"
+        );
+        assert!(
+            catalog.list_tenants().await.unwrap().is_empty(),
+            "a refused create writes no tenant"
+        );
+    }
+
+    /// A create is refused without an administrator, before anything is written:
+    /// the product assignment is validated later, the administrator requirement
+    /// never. Blank ids collapse into the same empty set.
+    #[tokio::test]
+    async fn create_requires_an_administrator() {
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let users: SharedUsers = Arc::new(MemoryUserDirectory::new());
+        let inv: SharedInvalidation = Arc::new(CountingInv::default());
+        let audit: SharedAudit = Arc::new(MemoryAuditLog::new());
+        let (apps, products) = fixture_apps_and_products();
+        let scope: SharedTenantScope = Arc::new(TenantScope::Multi);
         for target in [Vec::new(), vec!["   ".to_string()]] {
             let err = create_tenant(
                 admin(),
@@ -1508,7 +1575,7 @@ mod tests {
                 State(audit.clone()),
                 Json(CreateTenantBody {
                     tenant: tenant("tenant-c"),
-                    product_ids: Vec::new(),
+                    product_ids: vec!["platform.console".into()],
                     admin_user_ids: target,
                 }),
             )

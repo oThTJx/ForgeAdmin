@@ -150,12 +150,48 @@ fn clamp_user_authored_role(
     Ok(())
 }
 
+/// Deployment role ownership: a non-super creator must already hold a
+/// deployment role of the target product (role-productization design §6).
+///
+/// "Only grant what you hold" is the console's existing rule
+/// (`validate_role_grants`), applied one level up: a product license is a
+/// deployment role, so authoring a role *of* a product needs the product's
+/// deployment role in the actor's own platform membership. [`role_product_ids`]
+/// is the one resolver of that fact (active membership, active roles,
+/// `product_id` union) — a deployment operator holding `sys:A` may author roles
+/// of `A` and is refused `product_not_granted` for `B`.
+///
+/// The super administrator keeps catalogue-wide authority (the flag is the
+/// deployment root, ADR-031), so it is waved through without a membership read.
+///
+/// [`role_product_ids`]: crate::role_product::role_product_ids
+async fn require_deployment_product_grant(
+    user: &CurrentUser,
+    catalog: &dyn crate::catalog::CatalogStore,
+    product_id: &str,
+) -> Result<(), WebError> {
+    if user.user.is_super_admin {
+        return Ok(());
+    }
+    let held = crate::role_product::role_product_ids(catalog, &user.user.id, None)
+        .await
+        .map_err(WebError::Internal)?;
+    if !held.contains(product_id) {
+        return Err(WebError::Forbidden("product_not_granted".into()));
+    }
+    Ok(())
+}
+
 /// Deployment-console role write (platform domain): no tenant, product-bound.
 ///
 /// `product_id` is `Some(product)` on the row: a create binds the payload's
 /// product (the deployment console names one), an edit keeps the stored
 /// provenance — the payload value is ignored, so a role never changes product
 /// under an edit — and revalidates its menus against that product's ceiling.
+///
+/// Both paths then prove **ownership** of the resolved product
+/// ([`require_deployment_product_grant`]): a deployment operator authors roles
+/// only of a product it holds a deployment role for.
 async fn save_platform_role(
     user: &CurrentUser,
     catalog: &dyn crate::catalog::CatalogStore,
@@ -209,6 +245,8 @@ async fn save_platform_role(
         &menus,
         &role.menu_ids,
     )?);
+    require_deployment_product_grant(user, catalog, role.product_id.as_deref().unwrap_or_default())
+        .await?;
     let taken = catalog
         .list_platform_roles()
         .await

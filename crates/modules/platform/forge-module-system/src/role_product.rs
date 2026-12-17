@@ -492,18 +492,73 @@ pub async fn delete_product_roles(
         if role.product_id.as_deref() != Some(product_id) {
             continue;
         }
-        match role.tenant_id.clone() {
-            Some(tenant_id) => {
-                delete_role_with_holders(catalog, users, inv, &tenant_id, &role.id).await?;
-            }
-            None => {
-                resync_platform_role_holders_after_removal(catalog, users, inv, &role.id).await?;
-                catalog.delete_platform_role(role.id).await?;
-            }
-        }
+        delete_role_rows(catalog, users, inv, &role).await?;
         deleted += 1;
     }
     Ok(deleted)
+}
+
+/// Delete **every** role whose `product_id` names a product the boot catalog no
+/// longer knows, in both identity domains, stripping each from its holders
+/// first.
+///
+/// The product delete and its role cascade are not one transaction: the product
+/// row is removed first (its store owns that transaction) and
+/// [`delete_product_roles`] runs after it, so a failure in between — or a crash
+/// — can leave roles referencing a product that no longer exists. Nothing would
+/// ever visit those rows again: the derivation walks catalog products only, so
+/// no later save rewrites them, and the console cannot resolve their product.
+/// This boot-time sweep is the repair: a role of a catalog-absent product is
+/// deleted with the same holder semantics as the delete path
+/// ([`delete_role_rows`]), while a role of a known product — or a product-less
+/// role — is left alone.
+///
+/// Idempotent: a repaired deployment has no orphan left, so the next run deletes
+/// nothing. Returns the number of deleted roles.
+pub async fn delete_orphan_product_roles(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    products: &ProductCatalog,
+) -> Result<usize, String> {
+    let mut deleted = 0;
+    for role in catalog.list_all_roles().await? {
+        let Some(product_id) = role.product_id.as_deref() else {
+            continue;
+        };
+        if products.get(product_id).is_some() {
+            continue;
+        }
+        delete_role_rows(catalog, users, inv, &role).await?;
+        deleted += 1;
+    }
+    Ok(deleted)
+}
+
+/// Delete one role row in its own identity domain, stripping it from its holders
+/// and re-materializing their authorization **before** the row is gone.
+///
+/// The one deletion semantics every role-cascade path shares (product delete,
+/// boot orphan sweep): a tenant row goes through [`delete_role_with_holders`], a
+/// deployment row strips the platform memberships first
+/// ([`resync_platform_role_holders_after_removal`]) and deletes second. No
+/// membership keeps an id pointing at a missing role and no session keeps its
+/// grants either way.
+pub async fn delete_role_rows(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    role: &RoleRecord,
+) -> Result<(), String> {
+    match role.tenant_id.as_deref() {
+        Some(tenant_id) => {
+            delete_role_with_holders(catalog, users, inv, tenant_id, &role.id).await
+        }
+        None => {
+            resync_platform_role_holders_after_removal(catalog, users, inv, &role.id).await?;
+            catalog.delete_platform_role(role.id.clone()).await
+        }
+    }
 }
 
 /// Products whose roles the actor holds in `tenant` (or the deployment domain

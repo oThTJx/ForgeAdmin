@@ -442,6 +442,8 @@ const common = {
     product_not_assigned: "This product is not assigned to the tenant",
     product_invalid: "Invalid product",
     product_mode_single: "Single-tenant mode does not assign products",
+    tenant_mode_single: "Single-tenant mode does not create tenants",
+    product_not_granted: "Hold this product's deployment role first",
     role_menu_out_of_product: "Menus exceed the product ceiling",
     system_role_immutable: "System roles follow their product and are read-only",
     menu_tree_purpose_invalid: "Invalid menu-tree purpose",

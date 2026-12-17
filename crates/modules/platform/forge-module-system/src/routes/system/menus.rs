@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::app_catalog::{filter_menus_by_apps, resolve_menu_app_key};
+use crate::app_catalog::{filter_menus_by_apps, resolve_menu_app_key, resolve_menu_owner_id};
 use crate::product_catalog::ProductMenuMode;
 use forge_kernel::core::permissions_grant;
 use std::collections::HashMap;
@@ -126,12 +126,22 @@ pub(crate) async fn menus_tree(
     let primary: Vec<crate::catalog::MenuRecord> = primary
         .into_iter()
         .filter(|menu| {
-            menu.owner_id
-                .as_deref()
-                .map(|owner| {
-                    !shell_resolver.is_hosted_owner(owner) || features_union.contains(owner)
-                })
-                .unwrap_or(true)
+            // Ownership follows the ancestor chain, exactly like the product
+            // ceiling ([`crate::role_product::product_menus`]): an owner-less
+            // button authored under a hosted page inherits that page's module, so
+            // it is dropped with it. Reading the raw column would leak a hosted
+            // module's nodes into a shell that does not install it.
+            match resolve_menu_owner_id(
+                menu.id.as_str(),
+                menu.owner_id.as_deref(),
+                menu.parent_id.as_deref(),
+                &by_id,
+            ) {
+                Some(owner) => {
+                    !shell_resolver.is_hosted_owner(&owner) || features_union.contains(&owner)
+                }
+                None => true,
+            }
         })
         .collect();
     // The role editor grants **stored** menu rows: the shell projection below
@@ -341,6 +351,11 @@ pub(crate) async fn save_menu_put(
         .await
         .map_err(WebError::Internal)?;
     if authorization_changed {
+        // The node's id did not move, so no product ceiling changed and no role
+        // row needs re-deriving: only the codes derived from this node moved.
+        // `resync_menu_holders` re-materializes every role carrying the node —
+        // deployment roles through their platform memberships, tenant roles
+        // through their tenant's — which is the whole propagation of an edit.
         resync_menu_holders(&*catalog, &*users, &*inv, &menu.id)
             .await
             .map_err(WebError::Internal)?;
@@ -364,6 +379,7 @@ pub(crate) async fn delete_menu(
     State(catalog): State<SharedCatalog>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
+    State(products): State<crate::SharedProductRegistry>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
@@ -375,25 +391,58 @@ pub(crate) async fn delete_menu(
     };
     validate_menu_delete(&before, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     // Capture carriers first: the delete strips the node from their `menu_ids`.
-    // Menu definitions are global, so carriers can live in any tenant.
-    let carriers: Vec<(String, String)> = catalog
+    // Menu definitions are global and roles live in both identity domains, so a
+    // carrier is refreshed in its **own** domain after the write — a deployment
+    // role through its platform memberships, a tenant role through its tenant's.
+    let carriers: Vec<RoleRecord> = catalog
         .list_all_roles()
         .await
         .map_err(WebError::Internal)?
         .into_iter()
         .filter(|role| role.menu_ids.iter().any(|menu_id| menu_id == &id))
-        // Deployment roles are not held by tenant memberships; their holders are
-        // refreshed by the platform-domain path.
-        .filter_map(|role| role.tenant_id.clone().map(|tenant| (tenant, role.id)))
         .collect();
     catalog
         .delete_menu(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    for (tenant_id, role_id) in &carriers {
-        resync_role_holders(&*catalog, &*users, &*inv, tenant_id, role_id)
-            .await
-            .map_err(WebError::Internal)?;
+    for role in &carriers {
+        match role.tenant_id.as_deref() {
+            Some(tenant_id) => {
+                resync_role_holders(&*catalog, &*users, &*inv, tenant_id, &role.id)
+                    .await
+                    .map_err(WebError::Internal)?;
+            }
+            None => {
+                crate::authz_sync::resync_platform_role_holders(
+                    &*catalog, &*users, &*inv, &role.id,
+                )
+                .await
+                .map_err(WebError::Internal)?;
+            }
+        }
+    }
+    // A product's system role carries the node in its derived ceiling, so every
+    // product is re-derived: the deleted node is gone from the menu set, the
+    // ceiling therefore no longer contains it, and the row (system roles and
+    // clamped business roles alike) plus its holders are re-materialized. Menus
+    // are rare configuration, so the unconditional, idempotent sweep is cheaper
+    // than tracking which products could have carried the node.
+    products
+        .ensure_fresh(std::time::Duration::from_secs(5))
+        .await
+        .map_err(WebError::Internal)?;
+    let snapshot = products.snapshot();
+    for product in snapshot.entries() {
+        crate::role_product::sync_product_system_roles(
+            &*catalog,
+            &*users,
+            &*inv,
+            products.apps(),
+            products.hosted(),
+            product,
+        )
+        .await
+        .map_err(WebError::Internal)?;
     }
     append_audit(
         &*audit,
@@ -438,8 +487,7 @@ pub(crate) async fn reorder_menus(
 /// scope, and the actor's roles decide what remains. No application grant is
 /// planted in these fixtures — visibility must not depend on one.
 #[cfg(test)]
-mod product_scope_tests {
-    use super::*;
+mod product_scope_tests {    use super::*;
     use crate::app_catalog::{AppCatalog, SharedAppCatalog};
     use crate::catalog::{active_membership, MemoryCatalog, MenuRecord, RoleRecord};
     use crate::product_catalog::{Product, ProductCatalog, ProductRegistry, SharedProductRegistry};
@@ -1000,6 +1048,166 @@ mod product_scope_tests {
         );
         // The actor's tenant role does not list the platform-only page.
         assert!(!ids.contains("system.tenants"), "{implicit}");
+    }
+
+    /// A hosted module the product does not install must never leak its menus,
+    /// and an owner-less node inherits the ownership of its ancestor — the
+    /// product ceiling resolves ownership exactly the same way. Single mode
+    /// entitles every hosted module by construction, so the check is pinned in
+    /// the multi-mode shell, where features follow the tenant's assignment.
+    #[tokio::test]
+    async fn owner_less_hosted_nodes_follow_their_ancestor_out_of_the_shell() {
+        use crate::catalog::{active_membership, TenantRecord, TenantStatus};
+        use crate::product_catalog::{HostedFeatures, ProductRegistry};
+        let descriptors = vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.distribution")
+                .module_kind(ModuleKind::Hosted)
+                .hosted_by(["forge.module.mall"]),
+        ];
+        let surface = |owner: &str| {
+            (
+                owner.to_string(),
+                ApplicationSurface {
+                    title: owner.into(),
+                    title_i18n: Default::default(),
+                    icon: None,
+                    sort: 1,
+                    home_path: "/x".into(),
+                    includes: ShellIncludes::default(),
+                },
+            )
+        };
+        let apps = Arc::new(
+            AppCatalog::build(
+                &descriptors,
+                &[
+                    surface("forge.module.system"),
+                    surface("forge.module.mall"),
+                ],
+            )
+            .expect("apps"),
+        );
+        let hosted = HostedFeatures::build(&descriptors, &apps).expect("hosted features");
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        for (id, menu_type, parent, owner) in [
+            ("biz.mall", "dir", None, Some("forge.module.mall")),
+            ("mall.orders", "menu", Some("biz.mall"), Some("forge.module.mall")),
+            (
+                "dist.referrals",
+                "menu",
+                Some("biz.mall"),
+                Some("forge.module.distribution"),
+            ),
+            // Owner-less node authored under the hosted page: it belongs to the
+            // hosted module through its ancestor.
+            ("dist.inbox", "menu", Some("dist.referrals"), None),
+        ] {
+            catalog
+                .save_menu(MenuRecord {
+                    id: id.into(),
+                    parent_id: parent.map(str::to_string),
+                    title: id.into(),
+                    menu_type: menu_type.into(),
+                    owner_id: owner.map(str::to_string),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        catalog
+            .update_tenant_with_products(
+                TenantRecord {
+                    id: "t1".into(),
+                    name: "t1".into(),
+                    status: TenantStatus::Active,
+                    description: None,
+                    created_at: 1,
+                    updated_at: 1,
+                },
+                vec![PRODUCT.to_string()],
+            )
+            .await
+            .unwrap();
+        // The tenant role grants every node, the hosted ones included.
+        catalog
+            .save_role(RoleRecord {
+                id: "t1-ops".into(),
+                tenant_id: Some("t1".into()),
+                name: "运营".into(),
+                menu_ids: ["biz.mall", "mall.orders", "dist.referrals", "dist.inbox"]
+                    .iter()
+                    .map(|id| (*id).to_string())
+                    .collect(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(active_membership("u1", "t1", vec!["t1-ops".into()], None))
+            .await
+            .unwrap();
+        let products: SharedProductRegistry = Arc::new(
+            ProductRegistry::load(
+                catalog.clone(),
+                apps.clone(),
+                Arc::new(crate::AppShellIndex::default()),
+                hosted,
+                vec![Product {
+                    id: PRODUCT.into(),
+                    title: "商城".into(),
+                    apps: vec!["forge.app.mall".into()],
+                    ..Default::default()
+                }],
+            )
+            .await
+            .expect("products"),
+        );
+        let shell = Arc::new(crate::ShellResolver::new(
+            Arc::new(crate::AppShellIndex::default()),
+            products.clone(),
+            catalog.clone(),
+            TenantScope::Multi,
+            std::time::Duration::from_secs(60),
+        ));
+        let mut user = actor();
+        user.tenant = forge_auth::TenantBinding::tenant("t1");
+        user.user.attrs.insert("tenant", "t1");
+        user.identity.attrs = user.user.attrs.clone();
+
+        let mut trees = Vec::new();
+        for purpose in ["nav", "role"] {
+            let params: BTreeMap<String, String> = [("purpose".to_string(), purpose.to_string())]
+                .into_iter()
+                .collect();
+            let out = menus_tree(
+                user.clone(),
+                State(catalog.clone()),
+                State(Arc::new(TenantScope::Multi) as SharedTenantScope),
+                State(apps.clone() as SharedAppCatalog),
+                State(shell.clone()),
+                State(products.clone()),
+                Query(params),
+            )
+            .await
+            .unwrap();
+            let ids = id_set(&out.0);
+            assert!(
+                ids.contains("biz.mall") && ids.contains("mall.orders"),
+                "{purpose}: the mall application stays: {out:?}"
+            );
+            assert!(
+                !ids.contains("dist.referrals") && !ids.contains("dist.inbox"),
+                "{purpose}: a hosted module the product does not install is out of both \
+                 the navigation and the grant targets: {out:?}"
+            );
+            trees.push(ids);
+        }
+        assert_eq!(
+            trees[0], trees[1],
+            "both purposes serve the same hosted-filtered tree"
+        );
     }
 
     /// An unknown `purpose` fails closed: the route answers a 400 instead of
