@@ -102,6 +102,10 @@ foreach ($needle in @('/admin/mall', '/mall/orders', '/admin/mall/products')) {
     }
 }
 
+# Platform profile: [compile].features must cover every enabled bundle module.
+node scripts/build-profile.mjs --check apps/forge-admin/profile.toml
+if ($LASTEXITCODE -ne 0) { throw "platform profile does not cover bundle modules" }
+
 # --- cargo strip matrix ---
 # base strip: no optional features at all (proves commerce can still be trimmed)
 Invoke-CargoStripTest -Label "base-strip" -NoDefaultFeatures

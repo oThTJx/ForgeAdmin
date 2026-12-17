@@ -780,6 +780,31 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
   void schema;
 }
 
+/** Product SKU builds omit console pages; dist must not embed system.tenants. */
+function checkConsoleAbsentFromProductDist(componentKeys) {
+  const keys = [...(componentKeys ?? [])];
+  // Platform builds still activate system.tenants — assertion stays inactive.
+  if (keys.includes("system.tenants")) return;
+
+  const distAssets = join(ROOT, WEB.dir, "dist", "assets");
+  if (!existsSync(distAssets)) return;
+  const assets = walkFiles(distAssets);
+  const hits = assets.filter((f) => {
+    try {
+      return readFileSync(f, "utf8").includes("system.tenants");
+    } catch {
+      return false;
+    }
+  });
+  if (hits.length) {
+    fail(
+      `console pages bundled into a product build: ${hits
+        .map((f) => relative(ROOT, f).replace(/\\/g, "/"))
+        .join(", ")}`,
+    );
+  }
+}
+
 checkProductLayout();
 const schema = checkSchemaChecksum();
 checkBundledPages();
@@ -789,6 +814,7 @@ checkPageOpenApiMatrix(
   webResult?.componentKeys ?? new Set(),
   webResult?.schemaMappedKeys ?? new Set(),
 );
+checkConsoleAbsentFromProductDist(webResult?.componentKeys);
 checkI18nParity();
 
 if (!expectFail) {
