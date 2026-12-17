@@ -40,16 +40,16 @@ foreach ($feature in @("module-distribution", "module-mall", "module-cms")) {
     }
 }
 
-# Generator still owns schema→component_key activation for feature-gated biz surfaces.
+# sku-active-keys.mjs owns schema→component_key activation for feature-gated biz surfaces.
 # Page implementations live under modules/biz/* (filesystem), not in the generator catalog.
-$genSpec = Get-Content -Raw "apps/forge-admin/web/scripts/generate-admin-spec.mjs"
+$skuActiveKeys = Get-Content -Raw "apps/forge-admin/web/scripts/sku-active-keys.mjs"
 foreach ($needle in @(
         '"mall.order"',
         '"biz.mall"',
         '"biz.distribution"'
     )) {
-    if ($genSpec -notlike "*$needle*") {
-        throw "generate-admin-spec.mjs missing strip wiring: $needle"
+    if ($skuActiveKeys -notlike "*$needle*") {
+        throw "sku-active-keys.mjs missing strip wiring: $needle"
     }
 }
 
