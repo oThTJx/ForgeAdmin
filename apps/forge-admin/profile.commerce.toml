@@ -1,6 +1,7 @@
 name = "commerce"
 kind = "admin"
-bundles = ["base", "commerce"]
+# payments bundle activates forge.module.payment; features below must cover it.
+bundles = ["base", "commerce", "payments"]
 
 [compile]
 # 恒链接模块不列。构建：--no-default-features --features "<本列表>"

@@ -812,7 +812,7 @@ git commit -m "docs(adr): 记录产品发行版与平台控制面切分决策"
 （`[compile].features` 随 profile 在本任务写实；不涉及独立配置文件。）
 
 **Files:**
-- Create: `apps/forge-admin/profile.commerce.toml`（`kind = "admin"`；`bundles = ["base", "commerce"]`；`[compile].features` 写实）
+- Create: `apps/forge-admin/profile.commerce.toml`（`kind = "admin"`；`bundles = ["base", "commerce", "payments"]`；`[compile].features` 写实）
 - Create: `apps/forge-admin/products.commerce.toml`（仅 `commerce.suite` 一条；构建/部署时经 `FORGE_PROFILE_DIR` 或 build.rs 资产选择使用）
 - Modify: `apps/forge-admin/server/build.rs`（当 `FORGE_PRODUCTS_FILE` 环境变量存在时嵌入指定产品种子文件；默认 `products.toml` 不变）
 - Modify: `scripts/check-strip-matrix.ps1`（接入 commerce SKU 的 `--check` 与构建轮次）
@@ -848,7 +848,7 @@ Expected: FAIL（`ENOENT ... profile.commerce.toml`）。
 ```toml
 name = "commerce"
 kind = "admin"
-bundles = ["base", "commerce"]
+bundles = ["base", "commerce", "payments"]
 
 [compile]
 # 恒链接模块不列。构建：--no-default-features --features "<本列表>"

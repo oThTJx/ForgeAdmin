@@ -10,8 +10,8 @@ import { installRegistry } from "@/runtime/registry-handle";
  * filtered by the keys that list activates.
  *
  * Adding a page is still a directory under src/modules/ plus regenerating
- * the bundled-pages inventory (Task 5). Runtime no longer walks the tree
- * with import.meta.glob — only metas listed in BUNDLED_PAGES enter the
+ * the bundled-pages inventory. Runtime no longer walks the tree with
+ * import.meta.glob — only metas listed in BUNDLED_PAGES enter the
  * dependency graph, so inactive page chunks stay out of the bundle.
  *
  * Responsibilities:

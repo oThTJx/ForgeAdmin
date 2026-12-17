@@ -42,7 +42,7 @@
 首批两个 SKU：
 
 - **platform**：现有 `profile.toml`（base + admin + commerce bundles），`[compile]` 含 console 与全部产品线。
-- **commerce**（试点）：`profile.commerce.toml`（base + commerce bundles），无 console，单产品种子（`commerce.suite`）。
+- **commerce**（试点）：`profile.commerce.toml`（base + commerce + payments bundles），无 console，单产品种子（`commerce.suite`）。
 
 新增 SKU = 新增一个 profile 文件并为其登记 feature 集，不改代码、不引入新名词。
 
@@ -77,10 +77,11 @@
 # apps/forge-admin/profile.commerce.toml
 name = "commerce"
 kind = "admin"
-bundles = ["base", "commerce"]
+bundles = ["base", "commerce", "payments"]
 
 [compile]
 # 恒链接模块（modules.toml 中 feature = ""，如 system/task/storage）不列，始终编入。
+# [compile].features 必须覆盖 bundles 启用的非恒链接模块（含 payment）。
 features = [
   "profile-health", "profile-worker",
   "module-mall", "module-cms", "module-distribution",

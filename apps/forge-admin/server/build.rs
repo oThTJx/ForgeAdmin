@@ -13,6 +13,7 @@ const BUNDLE_NAMES: &[&str] = &[
     "base",
     "admin",
     "commerce",
+    "payments",
     "assistant",
     "api-minimal",
     "worker",

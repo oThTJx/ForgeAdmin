@@ -153,22 +153,21 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 5. **禁止** `forge_kernel::di` / `Container` / `Inject` / 请求路径服务查找。
    Seeders 自带依赖；HTTP 用 Axum extractors。页面缓存以 TanStack Query 为准。
    详见 ADR-025。
-
-### 2.4a 产品 SKU（Profile `[compile]`，ADR-034）
-
-SKU **就是** Profile，不新增第六名词。每个 SKU 的 Cargo feature 集写在该 profile 的
-`[compile].features`（编制期与运行期单一权威；`scripts/build-profile.mjs --check` 校验
-bundles 启用模块的 feature 覆盖）。纪律：
-
-0. **裁剪边界**：SKU 只裁平台控制面（产品/租户/菜单管理路由、菜单种子、前端页面）；
-   **不裁**租户/产品数据模型、绑定、RBAC、会话、菜单解析、RLS 与运维面。
-1. 平台控制面须在 `forge-module-system` 的 `platform-console` feature 下编写/门控
-   （host feature `module-console` 转发）；禁止往无门控的恒链接部分加管理端路由或菜单。
-2. 新增功能须能回答归属：Kernel / Console / Product module；新增 SKU 须登记 `[compile]`
-   并纳入 strip matrix。
-3. 前端新页面须经 `generate-admin-spec.mjs` → `bundled-pages.ts` 接入；禁止恢复
-   `import.meta.glob` 全量页面发现。
-4. 新增 SKU 是架构评审（修订 ADR-034），不是每次交付的配置项。
+6. **产品 SKU（ADR-034）**：SKU **就是** Profile，不新增第六名词。每个 SKU 的 Cargo
+   feature 集写在该 profile 的 `[compile].features`（编制期与运行期单一权威；
+   `scripts/build-profile.mjs --check` 校验 bundles 启用模块的 feature 覆盖）。
+   - **裁剪边界**：只裁平台控制面（产品/租户/菜单管理路由、菜单种子、前端页面）；
+     **不裁**租户/产品数据模型、绑定、RBAC、会话、菜单解析、RLS 与运维面。
+   - 平台控制面须在 `forge-module-system` 的 `platform-console` feature 下编写/门控
+     （host feature `module-console` 转发）；禁止往无门控的恒链接部分加管理端路由或菜单。
+   - 「编译期缺席」指**注册面**（路由 catalog、前缀、菜单种子、权限码、AdminResource、
+     前端清单）缺席 → API 404；handler 源文件可留在 system 内并由 dead_code 容忍
+     （ADR-023：不抽独立 console crate）。
+   - 新增功能须能回答归属：Kernel / Console / Product module；新增 SKU 须登记
+     `[compile]` 并纳入 strip matrix。
+   - 前端新页面须经 `generate-admin-spec.mjs` → `bundled-pages.ts` 接入；禁止恢复
+     `import.meta.glob` 全量页面发现。
+   - 新增 SKU 是架构评审（修订 ADR-034），不是每次交付的配置项。
 
 ### 2.5 Contribution 槽（现行）
 

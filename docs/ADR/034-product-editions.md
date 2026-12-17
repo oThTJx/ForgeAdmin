@@ -23,29 +23,34 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    profile is the single authority for both runtime enablement and build
    parameters — one file, no second registry. The first two SKUs are
    `platform` (console + all product bundles, SaaS) and `commerce` (base +
-   commerce, no console). Every SKU lists its features explicitly (no reliance
-   on Cargo `default`, which only serves local development). Startup
-   `validate_profile` fails closed when `[compile]` declares `module-console`
-   but the binary did not compile it (profile is authoritative; features only
-   trim the binary). A build-time cross-check (`build-profile --check`) requires
-   every module enabled by the profile's bundles to have its feature in
-   `[compile].features` (always-linked modules excepted), so `modules.toml`,
-   bundles and the profile cannot drift silently.
+   commerce + payments, no console). Every SKU lists its features explicitly
+   (no reliance on Cargo `default`, which only serves local development).
+   `[compile].features` must cover every non-always-linked module enabled by
+   the SKU's bundles (no orphan compile features that the profile never
+   enables). Startup `validate_profile` fails closed when `[compile]` declares
+   `module-console` but the binary did not compile it (profile is
+   authoritative; features only trim the binary). A build-time cross-check
+   (`build-profile --check`) requires every module enabled by the profile's
+   bundles to have its feature in `[compile].features` (always-linked modules
+   excepted), so `modules.toml`, bundles and the profile cannot drift
+   silently.
 2. **The console is a feature-gated subdomain of system.**
    `forge-module-system` carries a Cargo feature `platform-console`; the host
    feature `module-console` forwards to it and is part of the platform SKU's
    `[compile].features`. The control surface — product / tenant /
    product-catalog / menu management route registrations,
    `ADMIN_ROUTE_PREFIXES`, the four platform menu seeds, and their permission
-   codes — compiles only under that feature. No separate console crate:
-   ADR-023 freezes module-to-module imports to `-api` crates, and the console
-   operates on system's own 10-store catalog contract and internal
-   provisioning helpers — exporting that would pollute the contract. The
-   kernel routes (`/admin/products/mine`, `/admin/session/product`,
-   `/admin/menus/tree`, tenant/product resolution at login) stay
-   unconditional. No ConsoleState or route-mount changes; URLs, resource ids,
-   permission codes and menu ids are unchanged. Route-scope ownership is
-   single-sourced in module contributions; the host's
+   codes — compiles only under that feature. **Accepted absence means the
+   registration surface is gone** (route catalog / prefixes / seeds /
+   permission codes / AdminResource mounts / frontend page list → HTTP 404),
+   not that every handler source file is deleted from the system crate:
+   handlers may remain with `dead_code` tolerance under ADR-023 (no separate
+   console crate; exporting the 10-store catalog contract would pollute
+   `-api`). The kernel routes (`/admin/products/mine`,
+   `/admin/session/product`, `/admin/menus/tree`, tenant/product resolution at
+   login) stay unconditional. No ConsoleState or route-mount changes; URLs,
+   resource ids, permission codes and menu ids are unchanged. Route-scope
+   ownership is single-sourced in module contributions; the host's
    `GLOBAL_ADMIN_PREFIXES` exemptions are host policy and do not move.
 3. **Frontend bundles are generated per SKU.** The SKU binary exports
    `admin-schema.json`; the generator emits `active-keys.ts` and
@@ -66,14 +71,18 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    non-platform SKU: no console route catalog entries, no console menu
    seeds or permission codes, no console frontend chunks, and kernel
    behavior (login, session product binding, `default` tenant, RBAC, menus)
-   intact.
+   intact. Frontend absence is asserted when active keys omit console pages
+   (product SKU schema export + build); platform builds keep those keys.
 
 ## Consequences
 
 - Existing admin deployments are the `platform` SKU: no behavior or URL
   change, no database rebuild.
 - A private SKU's feature set is its profile's `[compile].features`, built with
-  `--no-default-features`, and ships one product seed.
+  `--no-default-features`, and ships one product seed. Build the binary with
+  that feature list; boot with `--profile` pointing at the SKU profile; embed
+  the SKU product seed by setting `FORGE_PRODUCTS_FILE` at **compile** time
+  (see [CONFIGURATION.md](../CONFIGURATION.md#product-skus-adr-034)).
 - A private SKU runs `FORGE_TENANT_MODE=single`; the customer administrator
   is a deployment (platform) domain administrator, so `platform_only_menus`
   keeps its meaning and ops surfaces (payment/AI/integration config) stay
