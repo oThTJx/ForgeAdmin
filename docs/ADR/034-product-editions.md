@@ -27,9 +27,12 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    (no reliance on Cargo `default`, which only serves local development).
    `[compile].features` must cover every non-always-linked module enabled by
    the SKU's bundles (no orphan compile features that the profile never
-   enables). Startup `validate_profile` fails closed when `[compile]` declares
-   `module-console` but the binary did not compile it (profile is
-   authoritative; features only trim the binary). A build-time cross-check
+   enables). Startup `validate_profile` fails closed in both directions for
+   profiles that declare `[compile]`: declaring `module-console` while the
+   binary did not compile it is rejected, and omitting `module-console` while
+   the binary compiled it is rejected too (profile is authoritative; features
+   only trim the binary). Profiles without `[compile]` keep the legacy
+   validation. A build-time cross-check
    (`build-profile --check`) requires every module enabled by the profile's
    bundles to have its feature in `[compile].features` (always-linked modules
    excepted), so `modules.toml`, bundles and the profile cannot drift
@@ -38,9 +41,11 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    `forge-module-system` carries a Cargo feature `platform-console`; the host
    feature `module-console` forwards to it and is part of the platform SKU's
    `[compile].features`. The control surface — product / tenant /
-   product-catalog / menu management route registrations,
-   `ADMIN_ROUTE_PREFIXES`, the four platform menu seeds, and their permission
-   codes — compiles only under that feature. **Accepted absence means the
+   product-catalog / menu management route registrations, the console
+   route-scope prefixes (`console_route_prefixes()`; `ADMIN_ROUTE_PREFIXES`
+   stays kernel-only), the four platform menu seeds, their permission codes,
+   and the console `AdminResourceSpec`s (`system.tenants`, `system.menus`) —
+   compiles only under that feature. **Accepted absence means the
    registration surface is gone** (route catalog / prefixes / seeds /
    permission codes / AdminResource mounts / frontend page list → HTTP 404),
    not that every handler source file is deleted from the system crate:
@@ -53,10 +58,12 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    ownership is single-sourced in module contributions; the host's
    `GLOBAL_ADMIN_PREFIXES` exemptions are host policy and do not move.
 3. **Frontend bundles are generated per SKU.** The SKU binary exports
-   `admin-schema.json`; the generator emits `active-keys.ts` and
-   `bundled-pages.ts`; `runtime/registry.ts` imports only active page metas.
-   Inactive pages never enter the dependency graph. `import.meta.glob` full
-   page discovery is forbidden.
+   `admin-schema.json` (including `compiled_modules` / `compiled_features`
+   build metadata); the generator emits `active-keys.ts` and
+   `runtime/bundled-pages.ts`; `runtime/registry.ts` imports only active page
+   metas. Module/console-owned shell keys activate only when the SKU compiled
+   their module/feature. Inactive pages never enter the dependency graph.
+   `import.meta.glob` full page discovery is forbidden.
 4. **Trim scope is the console only.** A SKU removes the management surfaces
    (routes, menu seeds, pages, resource pages); it never removes kernel
    mechanisms or their schema: tenancy (`default` tenant, `tenant_id`, RLS),
@@ -69,10 +76,12 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
    deletion.
 5. **Minimality is verified on both ends.** strip matrix asserts, for a
    non-platform SKU: no console route catalog entries, no console menu
-   seeds or permission codes, no console frontend chunks, and kernel
+   seeds or permission codes, no console `AdminResourceSpec`s, and kernel
    behavior (login, session product binding, `default` tenant, RBAC, menus)
    intact. Frontend absence is asserted when active keys omit console pages
-   (product SKU schema export + build); platform builds keep those keys.
+   (bundled-pages manifest has no `modules/console/**` import and no console
+   key) for a product SKU schema export + build; platform builds keep those
+   keys.
 
 ## Consequences
 

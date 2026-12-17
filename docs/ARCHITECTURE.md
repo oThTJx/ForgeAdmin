@@ -71,7 +71,7 @@ Tool is a ProjectionKind. No `crates/capabilities/`. Layer authority:
 ## Frontend
 
 Single Ant Design Pro SPA at `apps/forge-admin/web`. See [FRONTENDS.md](FRONTENDS.md).
-Page metas are build-time listed in `spec/bundled-pages.ts` (no full `import.meta.glob`).
+Page metas are build-time listed in `runtime/bundled-pages.ts` (no full `import.meta.glob`).
 
 ## Product SKUs (ADR-034)
 

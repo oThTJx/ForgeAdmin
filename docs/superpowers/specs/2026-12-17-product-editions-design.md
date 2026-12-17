@@ -55,11 +55,12 @@
 控制面不新建模块 crate。ADR-023 规定「模块间编译期依赖只走 `-api`，实现 crate 永不被其他模块导入」，`check-dep-edges` 强制该规则；而产品/租户/菜单管理是 system 自身管理域，其 handler 消费 system 的 10 个内部 store trait（`CatalogStore = RoleStore + MenuStore + DeptStore + TenantStore + ProductStore + DictionaryStore + ConfigStore + LoginLogStore + DashboardStore + MembershipStore`）与 `tenant_provision` / `app_catalog` / `role_product` 等内部实现（合计约 3.8k 行），把它们抽进 `forge-module-system-api` 会污染契约面。因此采用与仓库规则兼容的机制：
 
 - `forge-module-system` 增加 Cargo feature `platform-console`；host feature `module-console = ["forge-module-system/platform-console"]`（默认 features 含它，进入 platform SKU 的 `[compile].features`）。
-- 门控点（全部 `#[cfg(feature = "platform-console")]`，仅此四处）：
+- 门控点（全部 `#[cfg(feature = "platform-console")]`，仅此五处）：
   1. `routes/mod.rs`：`protected_route_catalog()` 与 `protected_routes()` 中产品/租户/产品目录/菜单管理端路由的注册；
-  2. `lib.rs`：`ADMIN_ROUTE_PREFIXES`（或等价的前缀函数）中控制面 scope 前缀；
+  2. `lib.rs`：`ADMIN_ROUTE_PREFIXES` 只保留 Kernel 前缀，控制面 scope 前缀改由 `console_route_prefixes()` 提供（feature 关闭时返回空 `&'static [&'static str]` 切片）；
   3. `lib.rs`：`default_menu_seeds()` 中 `system.products / system.tenants / system.apps / system.menus` 种子与对应按钮种子；
-  4. `lib.rs`：`system_permission_codes()` 中上述按钮的权限码。
+  4. `lib.rs`：`system_permission_codes()` 中上述按钮的权限码；
+  5. `lib.rs`：`system_audit_resources()` 中控制面 `AdminResourceSpec`（`system.tenants`、`system.menus`）的挂载。
 - **Kernel 保留**：登录/会话、身份域、RBAC、菜单解析、`routes/apps.rs` 的会话产品绑定（`/admin/products/mine`、`/admin/session/product`）、`routes/auth.rs` 的 `resolve_login_tenant_binding`、`/admin/menus/tree` 等运行必需处理器无条件编译。
 - **无迁移、无 crate 移动、无状态拆分**：产品/租户/菜单表属于 Kernel 地基，随 system 迁移发布；handler 留在原文件；不引入 `ConsoleState`/`FromRef`；host `route_mount.rs` 不改。
 - **URL、resource id、权限码、菜单 id 全部不变**（与「模块拆分不改 URL/id」原则一致）。
@@ -79,28 +80,35 @@ name = "commerce"
 kind = "admin"
 bundles = ["base", "commerce", "payments"]
 
+# payment requires the payer.auth seam; member provides it (bundles unchanged).
+[[modules]]
+id = "member"
+module = "forge.module.member"
+enable = true
+
 [compile]
 # 恒链接模块（modules.toml 中 feature = ""，如 system/task/storage）不列，始终编入。
-# [compile].features 必须覆盖 bundles 启用的非恒链接模块（含 payment）。
+# [compile].features 必须覆盖 bundles/modules 启用的非恒链接模块（含 payment、member）。
 features = [
   "profile-health", "profile-worker",
   "module-mall", "module-cms", "module-distribution",
   "module-payment", "payment-wechat", "payment-alipay",
+  "member",
 ]
 ```
 
 - `apps/forge-admin/profile.toml`（platform SKU）的 `[compile].features` 列全量：console + 全部产品线模块。
-- `ResolvedProfile` 增加 `compile_features: Vec<String>`；`validate_profile` 在启动时 fail closed：`[compile]` 声明 `module-console` 但二进制未编译该 feature → 拒绝启动。方向：**Profile 是权威，feature 只裁剪二进制**（编译了但 profile 未启用的模块仅不激活）。
+- `ResolvedProfile` 增加 `compile_features: Vec<String>` 与 `compile_declared: bool`；`validate_profile` 在启动时 fail closed：声明了 `[compile]` 的 profile 必须与二进制双向一致——`[compile]` 声明 `module-console` 但二进制未编译该 feature → 拒绝启动；`[compile]` 省略 `module-console` 但二进制编译了它 → 同样拒绝启动。未声明 `[compile]` 的旧 profile（api-minimal / worker / assistant）保持单向校验不变。方向：**Profile 是权威，feature 只裁剪二进制**（编译了但 profile 未启用的模块仅不激活）。
 - 同一 profile 内部一致性：`[compile].features` 必须覆盖 `bundles`/`modules` 启用模块的 feature（恒链接模块除外）。编制期由 `scripts/build-profile.mjs --check <profile>` 校验（读 `modules.toml` 的模块 → feature 映射），缺失即构建失败；运行期 `require_feature` 兜底。
 - 构建入口 `scripts/build-profile.mjs`：读 profile 的 `[compile].features`，驱动 `cargo build --no-default-features --features <列表>`、`export-admin-schema`（同一 feature 集）与前端构建，保证后端 feature 与前端打包清单同源。新增 SKU 只需新增一个 profile 文件，不新增名词、不改代码。
 
 ### 3.3 前端：构建期页面清单
 
-生成链路（单向）：`SKU 构建的二进制 → export-admin-schema（该 feature 集合） → generate-admin-spec.mjs → spec/active-keys.ts + spec/bundled-pages.ts → vite build`。
+生成链路（单向）：`SKU 构建的二进制 → export-admin-schema（该 feature 集合，并导出 compiled_modules / compiled_features SKU 信号） → generate-admin-spec.mjs → spec/active-keys.ts + runtime/bundled-pages.ts → vite build`。
 
-生成器 fail-fast：每个 `modules/**/meta.ts` 必须被解析出 `key`（字面量），任何一个缺失即构建失败，防止页面静默掉出打包清单。
+生成器 fail-fast：每个 `modules/**/meta.ts` 必须被解析出 `key`（字面量），任何一个缺失即构建失败，防止页面静默掉出打包清单。active keys 由导出 schema 的资源/槽与 SKU 编译信号（`compiled_modules` / `compiled_features`）共同推导：模块/控制面拥有的 shell 页面只在该 SKU 编译对应模块/feature 时激活。
 
-- `generate-admin-spec.mjs` 增加一步：扫描 `src/modules/**/meta.ts` 提取 `key → 文件路径`，与 active keys 求交，输出 `src/spec/bundled-pages.ts`：
+- `generate-admin-spec.mjs` 增加一步：扫描 `src/modules/**/meta.ts` 提取 `key → 文件路径`，与 active keys 求交，输出 `src/runtime/bundled-pages.ts`：
 
 ```ts
 import type { PageMeta } from "@/core/page-meta";
@@ -113,7 +121,7 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 };
 ```
 
-- `runtime/registry.ts` 删除 `import.meta.glob`，改为从 `BUNDLED_PAGES` 构建。未激活页面的 `meta.ts` 不被任何模块引用，其 lazy `page` chunk 随之不进入依赖图 —— **这就是构建期裁剪**。
+- `runtime/registry.ts` 删除 `import.meta.glob`，改为从 `BUNDLED_PAGES` 构建。未激活页面的 `meta.ts` 不被任何模块引用，其 lazy `page` chunk 随之不进入依赖图 —— **这就是构建期裁剪**。`runtime/bundled-pages.ts` 是生成清单，与 `runtime/registry.ts` 一起是 runtime 层可见页面模块的两个窗口（`spec/` 契约层不得反向依赖）。
 - 页面文件按归属重排：`modules/system/{tenants,products,apps,menus}` 移至 `modules/console/`（component_key 不变，仅目录与 import 路径变化）。
 - 修正 `generate-admin-spec.mjs` 中「unreferenced page modules are never bundled」的错误注释，使其描述与实现一致。
 
@@ -124,10 +132,10 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 | 层 | 判据 | 验证 |
 |---|---|---|
 | 后端编译期缺席 | `platform-console` 关闭时无产品/租户/产品目录/菜单管理端路由，无对应菜单种子与权限码 | `strip_matrix` 测试 |
-| 后端路由 | `/admin/tenants`、`/admin/products`、`/admin/menus`（管理端）路由不在 route catalog（`/admin/product-catalog` 由 host 只读目录决定，`/admin/products/mine`、`/admin/session/product`、`/admin/menus/tree` 属内核，始终存在） | route catalog 快照断言 |
+| 后端路由 | `/admin/tenants`、`/admin/product-catalog`、`/admin/menus`（管理端）及控制面 AdminResource 挂载 `/admin/system.tenants`、`/admin/system.menus` 不在 route catalog；host 只读目录 `/admin/app-catalog` 始终存在；`/admin/products/mine`、`/admin/session/product`、`/admin/menus/tree` 属内核，始终存在 | route catalog 快照断言 |
 | 菜单种子 | 无 `system.tenants / system.products / system.apps / system.menus` 种子 | 菜单种子快照断言 |
 | 前端 keys | `active-keys.ts` 不含上述 key | 生成产物断言 |
-| 前端 chunk | dist 不含 console 页面 chunk | `check-admin-frontends.mjs` 断言 |
+| 前端 chunk | `bundled-pages.ts` 不含 `modules/console/**` meta 导入、dist 无 console 页面 chunk | `check-admin-frontends.mjs` 断言（manifest/dependency graph） |
 | 运行时 | platform console 的 API 请求返回 404（路由不存在，而非 403 隐藏） | 集成测试 |
 | 地基 | 登录、会话产品绑定、租户 `default` 绑定、RBAC、菜单解析正常 | 现有测试套件在非平台 edition feature 集合下全绿 |
 
@@ -162,8 +170,8 @@ export const BUNDLED_PAGES: Record<string, PageMeta> = {
 
 | 风险 | 处理 |
 |---|---|
-| 控制面留在 system 内（非独立 crate）被误认为「没拆」 | 门控集中在四处注册点（路由/前缀/种子/权限码）；strip matrix 断言产品构建编译期缺席；ADR-034 记录 ADR-023 约束下的取舍 |
-| 前端清单生成与 schema 漂移 | `check-admin-frontends.mjs` 校验 `bundled-pages.ts` 的 key 集 == `active-keys.ts` 的 key 集，且 checksum 跟随 schema |
+| 控制面留在 system 内（非独立 crate）被误认为「没拆」 | 门控集中在五处注册点（路由/前缀/种子/权限码/AdminResource 规格）；strip matrix 断言产品构建编译期缺席；ADR-034 记录 ADR-023 约束下的取舍 |
+| 前端清单生成与 schema 漂移 | `check-admin-frontends.mjs` 校验 `bundled-pages.ts` 的 key 集 == `active-keys.ts` 的 key 集，且 checksum 跟随 schema；active keys 由导出的 SKU 编译信号驱动 |
 | 菜单/路由迁移导致存量部署回归 | URL/菜单 id/权限码不变；种子同步按 id 幂等；platform SKU 全量回归测试 |
 | edition 数量膨胀 | 纪律 §5.4：新增 edition 需评审 |
 
