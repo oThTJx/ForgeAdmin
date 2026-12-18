@@ -162,3 +162,27 @@ anyone out.
 - **Tenant-scoping roles and menus too.** Rejected for this iteration; later
   superseded by ADR-031: tenant roles are clones of platform templates; menu
   definitions stay global; live cross-tenant template binding is forbidden.
+
+## Amendment 2026-12-17: three shells and ceiling-based RBAC
+
+The control-plane / tenant RBAC design amends the role model:
+
+- Three shells: `control` (deployment identity, no product), `tenant_base`
+  (tenant identity, base surface only) and `product(P)` (tenant identity, one
+  product). A control plane is never a product.
+- `MenuRecord.surface` is `control` | `base` | `capability`; `expand` is used
+  **only** for ceilings (and display ancestors), never to expand role grants
+  into descendant buttons. `effective_menus = owner ? ceiling : raw_grants ∩
+  ceiling`; `effective_permissions` is derived from that set.
+- `forge_roles.product_id` and product-derived system roles (`sys:{product}` /
+  `{tenant}:sys:{product}`) are removed. Tenant roles are tenant-scoped with no
+  product binding; their ceiling is `expand(base) ∪ ⋃ expand(caps(assigned
+  products))`. Deployment roles are deployment-scoped.
+- Each tenant has a built-in Owner role (stable id `owner` or
+  `owner:{tenant}`) whose effective menus are computed at runtime from the
+  current shell ceiling; Owner rows are immutable and never materialized with
+  a giant menu list. Last-Owner removal is refused.
+- Role grants are stripped by relative difference when a tenant loses a
+  product, a product's capability set shrinks, or a menu surface becomes
+  `control`; shared capabilities stay while another assigned product still
+  provides them. Holders are rematerialized and sessions invalidated.

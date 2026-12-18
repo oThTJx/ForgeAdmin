@@ -21,13 +21,13 @@ and fail closed when it is missing. Decisions live in
 | Tenant id | 1–64 lowercase ASCII letters/digits/`-`/`_` (`validate_tenant_id`). Never an empty-string sentinel for “global”. |
 | Membership | `forge_user_tenants` maps user → tenant with `role_ids`, `dept_id`, status. It is the authority; `forge_users.attrs.tenant` is not. |
 | Super administrator | `forge_users.is_super_admin` (the only wildcard source); holds no membership in `multi` and may select a tenant context (`Global`). |
-| Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) plus the bound `product_id`. Login in `single` binds `default`. There is no application binding. |
+| Session | `forge_sessions.binding_kind` + `tenant_id` (`tenant` \| `global`) plus the bound `product_id` and stable `tenant_product_id` (required for `product` shells). Login in `single` binds `default`. There is no application binding. |
 | Product entry | Candidates are the `product_id` of the active roles the bound membership lists, intersected with the catalog (tenant domain: ∩ the tenant's assigned products). Super administrator: whole catalog. None → `no_product_granted`; several → `product_selection_required` until `POST /admin/session/product` binds one. |
 | Menu / route scope | The bound product's applications (explicit product menu ceiling + Hosted features). Role `menu_ids` / permission codes narrow it inside the product; route scope is the same application union (`product_scope_denied` outside it). |
-| Product entitlement | In `multi`, each tenant must carry at least one product from the DB catalog (`product_required`); `apps/forge-admin/products.toml` seeds it and the database is the runtime authority. Entitled apps are the product's application set. |
-| RBAC | Every role belongs to one product: a **system** role (`sys:{product}` / `{tenant}:sys:{product}`) is derived from the product and read-only; a **business** role is operator-authored inside a product with menus ⊆ its ceiling. There is no platform blueprint shelf: nothing is cloned into a tenant. |
+| Product instance | Assigning a product to a tenant creates a stable `forge_tenant_product_instances` row (`tenant_product_id = {tenant_id}:{product_id}`). Unassigning soft-uninstalls it and keeps its data/config; reassigning reactivates the same id. In `multi`, each tenant must carry at least one active product from the DB catalog (`product_required`); `apps/forge-admin/products.toml` seeds the catalog and the database is the runtime authority. |
+| RBAC | Roles are deployment- or tenant-scoped with no product binding; each tenant has a built-in Owner role (runtime-computed shell ceiling) and in-product business roles whose menus stay within the product ceiling. Deployment roles never grant capability menus. |
 | Tenant administrator | An ordinary tenant member holding the tenant system role of every assigned product. Chosen with `admin_user_ids` (multi-select); a tenant is created with at least one, and a create or edit naming none is refused (`tenant_admin_required`). |
-| Settings | One `forge-settings` surface. `scope=deployment` rows carry no tenant; `scope=tenant` rows always name a real tenant. |
+| Settings / configuration | One `forge-settings` surface plus Hosted config tables use three explicit scopes: `deployment` (Platform, no tenant), `tenant` (real `tenant_id`), `tenant_product` (real `tenant_id` + pinned `tenant_product_id`). No cross-scope fallback. |
 
 The **effective tenant** flows through a trusted task-local `TenantContext`
 (`forge_kernel::core::with_tenant`), set by the admin session middleware, the
@@ -39,7 +39,8 @@ override it.
 | Path | Tenant context |
 |------|----------------|
 | Admin routes (`/admin/*`) | session binding (`Tenant` or platform `Global`) |
-| Member routes (`/member/*`, CMS member reads) | `MemberPrincipal.tenant_id` |
+| Member routes (`/member/*`, CMS member reads) | `MemberPrincipal.tenant_id`; product-scoped routes require `X-Forge-Tenant-Product` validated as an active instance of that tenant and set tenant + product context. Tenant identity/inbox routes (`/member/auth/*`, `/member/messages*`, `/member/messaging/preferences`) are tenant-level. |
+| Public product routes (`/content/*` CMS reads) | `X-Forge-Tenant-Product` required and validated; no global tenant-less content |
 | Outbox relay / schedule ticker | `Global` (claim across tenants; each envelope/job carries its own tenant) |
 | Job claim / completion / lease heartbeat | `Global`; the handler itself is invoked under the envelope’s tenant |
 | Migrations, RLS install, seeds, provider boot | `Global` (schema and deployment rows) |
@@ -54,9 +55,10 @@ Two layers, both mandatory:
 2. **Postgres RLS** installed after migrations by
    `apps/forge-admin/server/src/database/rls/mod.rs`.
 
-`PgDatabase` keeps one lazy pool per tenant (plus `__platform__` and
-`__no_tenant__`). `after_connect` sets `app.tenant_id` / `app.platform`; RLS
-policies read those settings, so a missing `WHERE` cannot leak rows. Pools are
+`PgDatabase` keeps one lazy pool per tenant + product context (plus
+`__platform__` and `__no_tenant__`). `after_connect` sets `app.tenant_id`,
+`app.tenant_product_id` (`''` when unbound) and `app.platform`; RLS policies
+read those settings, so a missing `WHERE` cannot leak rows. Pools are
 created on first use and recycled by `FORGE_DB_IDLE_TIMEOUT_SECS` /
 `FORGE_DB_MAX_LIFETIME_SECS`; size them with `FORGE_DB_MAX_CONNECTIONS` and
 budget the deployment-wide connection ceiling (per-tenant pool × active
@@ -67,16 +69,22 @@ SECURITY` and four policies:
 
 | Command | Rule |
 |---------|------|
-| SELECT | platform, own tenant, or deployment rows (`tenant_id IS NULL`) **only on shared tables** |
-| INSERT | platform or own tenant (never deployment rows from a tenant pool) |
-| UPDATE | sees own/deployment rows on shared tables, but `WITH CHECK` never lets a tenant write a deployment row |
-| DELETE | platform or own tenant only |
+| SELECT (three-scope config / `data_scope`, or `scope` on `forge_settings`) | platform → `deployment` only; tenant shell → `tenant` + matching `tenant_id`; product shell → `tenant_product` + matching `tenant_id` and non-empty `tenant_product_id` |
+| SELECT (product business data) | matching `tenant_id` + non-empty matching `tenant_product_id`; platform pool denied |
+| SELECT (legacy / no `data_scope`) | platform, own tenant, or deployment rows (`tenant_id IS NULL`) **only on shared tables** |
+| INSERT | platform/deployment or own tenant/product scope (never deployment rows from a tenant pool); product business rows require both tenant + product GUCs; audit may insert deployment from the no-tenant boundary |
+| UPDATE | same visibility as SELECT; `WITH CHECK` never lets a tenant write a deployment row |
+| DELETE | same visibility as SELECT |
 
-Shared tables (`tenant_id IS NULL` means “deployment-wide read”):
-`forge_settings`, `cms_content`, `forge_ai_route`,
-`forge_ai_route_target`, `forge_kb_docs`. All other nullable rows
-(platform audit entries, sessions, login logs) stay platform-only. Public
-login/registration may **insert** a NULL-tenant audit row from the no-tenant
+Shared tables (`tenant_id IS NULL` means “deployment-wide read”, no dual-shell
+column): `forge_ai_route`, `forge_ai_route_target`, `forge_kb_docs`. Product
+business tables (mall/cms/crm/distribution/payment attempts/ai invocation)
+never share rows across products; `forge_settings` uses its explicit `scope`
+column. Dual-scope tables
+(`forge_depts`, `forge_dict_*`, `forge_files`, `forge_notifications`,
+`forge_audit`, …) never share deployment rows with tenant pools, and the
+platform pool never lists foreign tenant rows by default. Public
+login/registration may **insert** a deployment audit row from the no-tenant
 boundary, but tenants cannot read those rows.
 
 A **classification gate** runs at boot: any tenant-owned table that is not
@@ -92,7 +100,7 @@ boundary; never silence the gate.
 | `forge_user_tenants`, `forge_roles` | login resolves memberships and materializes permissions across tenants |
 | `forge_api_keys` | key authentication precedes binding |
 | `forge_members`, `forge_member_sessions`, `forge_member_social_binds` | member Bearer resolution precedes context |
-| `forge_outbox` | relay claims across tenants; `EventEnvelope` carries the scope |
+| `forge_outbox`, `forge_jobs`, `forge_jobs_dead` | relay/queue claim and settlement run `Global`; envelopes carry tenant + product scope |
 | `forge_file_upload_intents` | public signed upload token resolves the intent first |
 | `forge_verification_*`, `forge_integration_*`, `integration_*` | public webhook/verification config on the unauthenticated boundary |
 
@@ -107,13 +115,15 @@ Existing databases from the pre-baseline schema must be recreated; there is no
 
 ## Data plane coverage
 
-- **Jobs**: `forge_jobs` / `forge_jobs_dead` carry `tenant_scope` + `tenant_id`;
-  claims and settlements run `Global`, handlers run tenant-scoped.
+- **Jobs**: `forge_jobs` / `forge_jobs_dead` carry `tenant_scope` + `tenant_id` +
+  optional `tenant_product_id`; claims and settlements run `Global`, handlers
+  run tenant + product scoped.
   `forge_job_runs` records the envelope tenant so run listings are filtered by
   RLS (platform runs stay platform-only).
 - **Schedules**: stored with the enqueuing principal; tenant admins may only
   list/get/delete their own schedules, and saving a mismatched tenant fails.
-- **Outbox**: `tenant_scope` + `tenant_id` are persisted and restored.
+- **Outbox**: `tenant_scope` + `tenant_id` + optional `tenant_product_id` are
+  persisted and restored.
 - **Audit**: rows are tenanted on write; tenant reads exclude platform rows.
 - **Notifications**: every row is tenant-stamped and filtered by recipient
   tenant.

@@ -196,7 +196,7 @@ registries and downcast access are forbidden.
 
 - 权限码：`{resource}.{action}`；审计读 `audit.read`。**数据范围不再是权限码**（`{resource}.scope.*` 已删除），由角色属性 `data_scope` 表达（[ADR-028](ADR/028-rbac-role-model.md)）。
 - 授权事实源：菜单/按钮节点。每个已发布权限码必须至少有一个 `menu`/`link`/`button` 节点承载（`tests/menu_coverage.rs` + `tests/rbac_menu_coverage.rs` 兜底）；`dir` 节点不得携带 `permission`。
-- 按钮节点：`button_seed(parent, code, zh, en, sort, owner)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段。
+- 按钮节点：`button_seed(parent, code, zh, en, sort, owner, surface)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段；`surface` 为显式值（`control` / `base` / `capability`）。
 - 菜单：`component_key` 与 `apps/forge-admin/web/src/modules/**/meta.ts` 的 `key` 同名（由生成的 `runtime/bundled-pages.ts` 经 `src/runtime/registry.ts` 激活）；`title_i18n` 用 `i18n_map(zh, en)`。
 
 ### 2.7 领域结构（复杂 Module 内部）

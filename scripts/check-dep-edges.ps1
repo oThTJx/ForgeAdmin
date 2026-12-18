@@ -280,6 +280,7 @@ function Get-PlatformKindEdgeViolations {
 
     $kindByCrate = @{}
     $appOrHostedTargets = New-Object System.Collections.Generic.HashSet[string]
+    $hostedApiSeams = New-Object System.Collections.Generic.HashSet[string]
     $hostedInCatalog = 0
     foreach ($row in $catalog) {
         $id = [string]$row.id
@@ -288,10 +289,15 @@ function Get-PlatformKindEdgeViolations {
         $crate = $toml[$id].Crate
         $api = $toml[$id].Api
         $kindByCrate[$crate] = $kind
-        if ($kind -eq 'hosted') { $hostedInCatalog++ }
+        if ($kind -eq 'hosted') {
+            $hostedInCatalog++
+            if ($api) { [void]$hostedApiSeams.Add($api) }
+        }
         if ($kind -eq 'app' -or $kind -eq 'hosted') {
             [void]$appOrHostedTargets.Add($crate)
-            if ($api) { [void]$appOrHostedTargets.Add($api) }
+            # Hosted -api crates are contract seams consumed by host applications
+            # and platform modules; only the implementation crate is forbidden.
+            if ($api -and $kind -ne 'hosted') { [void]$appOrHostedTargets.Add($api) }
         }
     }
     # Fail closed: a vocabulary rename must not empty the R5 target set again.
@@ -336,8 +342,10 @@ function Get-AppHostedKindEdgeViolations {
         $kindByCrate[$crate] = $kind
         if ($kind -eq 'hosted') {
             $hostedInCatalog++
+            # App crates may consume a Hosted module through its -api seam
+            # (spec §4.2: apps use -api/Seam); only the implementation crate is
+            # forbidden.
             [void]$hostedTargets.Add($crate)
-            if ($api) { [void]$hostedTargets.Add($api) }
         }
     }
     # Fail closed on rename/drift: empty hosted set would make R4 always green.

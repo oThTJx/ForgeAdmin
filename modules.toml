@@ -51,6 +51,15 @@ contract_version = "0.1.0"
 feature = ""
 
 [[module]]
+id = "forge.module.messaging_business"
+migrations = "migration_fragments"
+crate = "forge-module-messaging-business"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-messaging-business"
+
+[[module]]
 id = "forge.module.integrations"
 migrations = "migration_fragments"
 crate = "forge-module-integrations"

@@ -18,34 +18,45 @@ Date: 2026-12-14
 - Tenant self-service still uses the same RBAC: tenant roles carry the
   tenant-admin menus, and platform-only menus are rejected at save time.
 
-**Amended 2026-12-17 (role productization):** tenant administration and the role
-carrier are product-derived
-([design](../superpowers/specs/2026-12-16-role-productization-design.md)):
+**Amended 2026-12-17 (single-mode platform binding):** platform principals (no
+membership) bind `Global` in both `single` and `multi`. Previously `single`
+forced `Tenant(default)` for every login, which made
+`require_platform_domain` reject the seeded super admin on deployment-console
+routes such as `/admin/tenants`. Single-mode data access still stamps the
+reserved `default` tenant via `actor_access`.
 
-- A **tenant administrator** is an ordinary tenant member (a
-  `forge_user_tenants` row) holding the tenant system role
-  `{tenant}:sys:{product}` of every product the tenant is assigned. The platform
-  console names them with `admin_user_ids` (multi-select); a tenant is created
-  with at least one administrator, and a create or an edit that names none is
-  refused with `tenant_admin_required`. A super-administrator account is refused
-  (`platform_admin_membership_exclusive` — the platform domain holds no
-  membership). Removal strips exactly those system roles and keeps the member's
-  business roles. The list projection, the product-change reconciliation and the
-  guard share one holder predicate, so a disabled membership still counts as a
-  holder.
-- Tenant create issues **only** product-derived system roles. There is no role
-  blueprint: the role-template store, its CRUD routes and the
-  `forge_role_templates` table are deleted, and nothing is ever cloned or
-  assignable. Unassigning a product deletes the tenant's system role and
-  the operator-authored business roles of that product (`tenant.product.remove`
-  audit) and revokes the affected sessions.
-- `builtin` is removed from `forge_roles`. The only
-  wildcard is the `is_super_admin` account flag, and the
-  last-super-administrator guard counts that flag only; no role row grants `*`.
-  The second-tenant sample account (`tenant_b_admin`) is role-less and holds no
-  wildcard: its authority arrives only when a product system role is granted.
-- The session carries `tenant + product`; there is no `app_key` binding (ADR-030
-  amendment). A tenant switch clears the product binding.
+**Superseded 2026-12-17 (control-plane / tenant RBAC reset):** the role
+productization model (product-scoped roles, `forge_roles.product_id`, and
+per-product `sys:{product}` / `{tenant}:sys:{product}` derivation) is removed.
+See [control-plane / dual-scope RBAC design](../superpowers/specs/2026-12-17-control-plane-tenant-rbac-design.md)
+and the amendment below:
+
+- Roles are deployment- or tenant-scoped with no product binding; each tenant
+  has a built-in Owner role (runtime-computed shell ceiling). Tenant create and
+  platform invites use `owner_email` + activation tickets/outbox; an existing
+  deployment principal is reused for deployment roles and refused as a tenant
+  Owner.
+- `forge_roles.product_id` and the derived system roles are deleted outright
+  (fresh database reset; no compatibility rows/columns).
+
+## Amendment 2026-12-18: TenantProduct instance dimension
+
+See [TenantProduct instance scoping design](../superpowers/specs/2026-12-18-tenant-product-scoping-design.md):
+
+- Tenant product entitlement is materialized as stable
+  `forge_tenant_product_instances` rows (`tenant_product_id = {tenant}:{product}`,
+  soft-uninstall on unassign); business data and product-level configuration are
+  keyed by that instance while identity/tenant assets stay tenant-level.
+- Config scopes are `deployment | tenant | tenant_product` with no implicit
+  cross-scope fallback. `forge_settings.scope` and Hosted config `data_scope`
+  both support the three branches; `tenant_product` requires a product shell
+  pinned to the session instance.
+- Product business tables carry `tenant_product_id NOT NULL` defaulting from
+  `current_setting('app.tenant_product_id', true)` and RLS requires exact
+  tenant + product context; platform pools cannot read tenant product data.
+- `SessionRecord`, `CurrentUser`, task-local context, `PgDatabase` GUC, events,
+  outbox and jobs carry the product instance; product-shell sessions require it,
+  other shells forbid it.
 
 ## Context
 
@@ -111,8 +122,10 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
 4. **Sessions carry `TenantBinding` and the product, never an app.** **Superseded
    2026-12-17:** persist the binding as an explicit discriminant (`Global` |
    `Tenant(id)`), not an empty `tenant_id`.
-   `single` always binds `Tenant(default)`. `Global` is only for super
-   administrators in `multi`, and may only reach a global-route allowlist.
+   Platform principals (no membership) bind `Global` in both modes so the
+   deployment-console domain gate works; tenant-domain users in `single` bind
+   `Tenant(default)`. `Global` may only reach a global-route allowlist; single
+   mode still stamps/filters the reserved `default` tenant via `actor_access`.
    Calling a tenant-owned API under `Global` returns `403 tenant_required`. The
    session's business scope is one `product_id` (ADR-030 amendment), not an
    `app_key`; `POST /admin/session/tenant` and `POST /admin/session/product`
@@ -187,8 +200,9 @@ practice wins, and the pre-1.0 baseline cutover is the place to refactor.
 ### Application grants (consumed by ADR-030)
 
 **Removed 2026-12-17:** `forge_user_apps` and its scope model are deleted; the
-product is the session scope and the entry set derives from role `product_id`
-(ADR-030 amendment, role productization design).
+session carries `scope` / `identity_domain` / `product_id` and product entry
+derives from `can_enter(role grants ∩ product capability menus)` (control-plane
+RBAC design).
 
 ## Consequences
 
@@ -205,6 +219,28 @@ product is the session scope and the entry set derives from role `product_id`
   envelopes (and benefits from RLS already present).
 - Metrics stay free of a global tenant label except bounded platform
   dashboards.
+
+## Amendment 2026-12-17: users, activation, and dual-scope data
+
+- Users are global identities with mutually exclusive deployment and tenant
+  memberships; an existing deployment principal (or super admin) is reused for
+  deployment roles and never accepted as a tenant Owner. A user may hold at
+  most one tenant membership.
+- `forge_users.email` is nullable, normalized (trim + lowercase) and uniquely
+  indexed where present. Login matches exact username first, then normalized
+  email; multiple email matches refuse login (`identifier_ambiguous`).
+- Tenant creation and platform invites use `owner_email` + activation outbox
+  tickets (hashed, TTL, one-time, resend revokes the prior ticket). Accounts
+  pending activation cannot use admin APIs until they set a password. Tenant
+  creation accepts deployment-file attachments only; failed validation writes
+  nothing and the outbox event is emitted after the provisioning writes.
+- `system_channel.*` settings are deployment/control-only (SMTP/SMS), secrets
+  encrypted at rest and masked in responses; strip SKUs read the documented
+  `FORGE_SYSTEM_*` env fallback. Business capability connections use explicit
+  `data_scope` = `deployment` (platform self-use), `tenant` (Hosted feature) or
+  `tenant_product` (product-instance config, pinned to the session instance)
+  with no cross-scope fallback; see
+  [2026-12-18 TenantProduct scoping](../superpowers/specs/2026-12-18-tenant-product-scoping-design.md).
 
 ## References
 

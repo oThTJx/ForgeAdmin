@@ -115,6 +115,22 @@ same set.
    same schema because N-1 remains compatible.
 4. Verify `/ready` and `migrate verify`.
 
+### Release drill
+
+`scripts/release-drill.ps1` runs the whole upgrade story against a disposable
+database and writes a JSON record:
+
+```powershell
+powershell -File scripts/release-drill.ps1 `
+  -DatabaseUrl postgres://postgres:...@127.0.0.1:5432/forge_drill
+```
+
+It asserts, in order: the binary refuses to start without
+`FORGE_ADMIN_PASSWORD` (no default seed credential), `migrate status`,
+`migrate up`, `migrate verify`, and a second `migrate up` that must stay a no-op.
+Any unexpected exit code fails the drill; the record goes to
+`target/release-drill/release-drill-<timestamp>.json`.
+
 ## Rollback
 
 Forward-only: no down migrations. Roll back by redeploying the previous app
@@ -130,6 +146,11 @@ non-transactional migration is recovered by fixing forward in a new version
   `cargo test -p forge-admin-server --test migrations_gate`
   (fresh chain vs v1-only shortcut vs v1→chain upgrade, schema facts + ledger
   + RLS policies, then `verify`).
+  The N-1 half only runs when the binary carries more than one host version
+  (`schema::previous_host_version()` is `Some`); a single-version binary prints
+  a skip note and, by construction, cannot prove an upgrade. The first release
+  that ships a second host version must re-run this gate and treat the N-1
+  result as release evidence.
 - Checksum drift and module-removal guard.
 - `node scripts/check-migrations.mjs` (naming, version uniqueness, destructive
   DDL annotation).

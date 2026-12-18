@@ -259,9 +259,11 @@ Hosted features. `apps/forge-admin/products.toml` ships the seed products
 managed at `/admin/product-catalog`. A monotonic catalog version is bumped and
 `NOTIFY forge_product_catalog` fired in every product write; instances reload
 their snapshot and derived shell/feature caches immediately. A 5s version poll
-remains as a safety net if LISTEN reconnects. A tenant carries one or more products
-(`forge_tenant_products`, add-ons); effective app access is the tenant's product
-application set (the 2026-12-17 amendment removed the user-grant intersection).
+remains as a safety net if LISTEN reconnects. A tenant carries one or more product instances
+(`forge_tenant_product_instances`, stable `tenant_product_id`, soft-uninstalled
+on unassign; amended 2026-12-18); effective app access is the tenant's active
+product application set (the 2026-12-17 amendment removed the user-grant
+intersection).
 Single-tenant mode entitles every catalog app
 and uses each application's base shell. Deleting an assigned product fails
 closed; changing a product's ceiling re-derives its system roles, clamps its
@@ -294,17 +296,19 @@ without removing the feature fails product validation (no orphans).
 `forge-module-settings` (Platform, base bundle) owns the only settings surface
 and cache (MT2 cutover). `system` no longer owns params:
 
-- one table `forge_settings` with `scope` (`deployment|tenant`), nullable
-  `tenant_id` (NULL iff deployment), value jsonb, and CHECK/unique as in
+- one table `forge_settings` with `scope`
+  (`deployment|tenant|tenant_product`, amended 2026-12-18), scope-checked
+  `tenant_id` / `tenant_product_id`, value jsonb, and CHECK/unique as in
   ADR-031. `forge_params`, its `ConfigStore` params methods, `/admin/params`,
   `system.param.*` codes and the old page are deleted, not mirrored or aliased.
 - the module owns storage, cache revision, typed key registry, Admin route,
   menu and permission ownership. System keeps only the dictionary revision; the
   two revisions do not share a counter.
 - routes move to `/admin/settings`; write ACL is
-  `settings.deployment.write` (platform) vs `settings.tenant.write` (tenant
-  admin). The typed registry rejects unregistered keys.
-- typed keys declare `deployment | tenant` scope; `ui.multi_app.enabled` is
+  `settings.deployment.write` (platform), `settings.tenant.write` (tenant admin)
+  or `settings.product.write` (product instance). The typed registry rejects
+  unregistered keys.
+- typed keys declare `deployment | tenant | tenant_product` scope; `ui.multi_app.enabled` is
   deployment-scoped and is the only key W3 consumes. Modules register keys
   through a fixed `SettingsKeyContribution` slot on `ModuleContributions`
   (`key` as `{owner}.{area}.{name}`, type, scope, default, group,
@@ -358,6 +362,25 @@ shims were kept.
   authorization dimension; a single candidate product skips the picker, several
   require one, and zero fail login. `ui.multi_app.enabled` no longer selects the
   binding.
+
+## Amendment 2026-12-17: Hosted multi-host and three-shell login
+
+- A **Hosted** module declares 1..N host modules (`hosts`): platform modules
+  and/or consuming App modules. Zero hosts, self-hosting and Hosted→Hosted
+  chains are rejected. `HostedFeatures` stores `host module -> host apps` as a
+  multi-value mapping; Hosted owner menus belong to the Hosted module itself
+  (`app_key = None`, capability surface).
+- Login no longer forces a product picker: deployment identity enters
+  `control` with no product, tenant identity enters `tenant_base` by default
+  and enters a product only through an explicit switch after `can_enter`.
+- Product fields are only `apps`, `features` (Hosted module ids) and
+  `capability_menu_ids`; `menu_mode`, `menu_scope` and `capability_packs` are
+  removed. The platform console is a compilation feature, not a product.
+- Business capability connections are split into explicit `deployment`
+  (platform self-use, control configuration), `tenant` (Hosted feature,
+  tenant configuration) and `tenant_product` (one product instance) scopes
+  with no cross-scope fallback; system transactional channel
+  (`system_channel.*`) stays control-only.
 
 ## References
 

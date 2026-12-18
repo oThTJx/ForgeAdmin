@@ -112,7 +112,71 @@ jobs:
         run: bash scripts/security-audit.sh
       - name: Migration naming / destructive-DDL scan
         run: node scripts/check-migrations.mjs
+      - name: Published baselines are frozen
+        run: node scripts/check-baseline-frozen.mjs
       - name: Migration gates (empty DB, baseline parity, N-1 upgrade)
         run: cargo test -p forge-admin-server --test migrations_gate -- --nocapture
       - name: Gates
         run: bash scripts/ci.sh
+
+  browser-smoke:
+    name: browser smoke (Playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/forge-admin/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/forge-admin/web/package-lock.json
+      - run: npm ci
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Login shell smoke
+        run: npm run test:e2e
+
+  release-drill:
+    name: release drill (migrate / verify / idempotent re-apply)
+    runs-on: ubuntu-latest
+    needs: gates
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: forge_drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d forge_drill"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FORGE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/forge_drill
+      # The drill asserts the binary refuses to boot without a password, so it
+      # needs one for the successful steps.
+      FORGE_ADMIN_PASSWORD: ci-drill-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build server binary
+        run: cargo build -p forge-admin-server --bin forge-admin
+      - name: Release drill
+        run: |
+          pwsh -NoProfile -File scripts/release-drill.ps1 `
+            -DatabaseUrl "$FORGE_DATABASE_URL" `
+            -Binary target/debug/forge-admin `
+            -OutputDir target/release-drill
+      - name: Upload drill evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-drill
+          path: target/release-drill
+          if-no-files-found: warn
