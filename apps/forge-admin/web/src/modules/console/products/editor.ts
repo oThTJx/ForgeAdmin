@@ -1,104 +1,107 @@
 /**
- * Pure helpers behind the product editor's governance warning and its
- * cascade confirmation.
- *
- * A product's menu ceiling is derived from its applications (all menus) or
- * from the checked menus (explicit mode). A ceiling without the user / role
- * management menus leaves tenant operators with no self-service entry, so the
- * editor warns before saving — a warning, never a hard block (spec L61).
- *
- * The text helpers require a translator: the locale dictionaries own the only
- * copy of the user-facing strings, so nothing here embeds a second one. Menu
- * titles come from the caller as well (the loaded options know them), because
- * the ids alone are not what an operator should read.
+ * Pure helpers for the product editor: capability ceiling selection and
+ * cascade confirmation. Base menus are always in the product-shell ceiling
+ * (`expand(base)`), so they are never submitted and never drive governance
+ * warnings. Capability pages come from selected apps + selected Hosted
+ * features; only checked capability page ids are saved.
  */
 
-export type EditorMenuSource = {
-  app_key: string;
-  menus: { id: string }[];
+export type EditorMenu = {
+  id: string;
+  title?: string;
+  parent_id?: string | null;
+  menu_type?: string;
+  app_key?: string | null;
+  owner_id?: string | null;
 };
 
-/** Menus that make a product self-serviceable by a tenant operator. */
-export const GOVERNANCE_MENU_IDS = ["system.users", "system.roles"] as const;
+export type EditorAppSource = {
+  app_key: string;
+  title?: string;
+  menus: EditorMenu[];
+};
+
+export type EditorHostedFeature = {
+  id: string;
+  title?: string;
+  host_apps: string[];
+  menus: EditorMenu[];
+};
 
 export type EditorTranslator = (
   key: string,
   params: Record<string, string | number>,
 ) => string;
 
-/** Menu id → title from the loaded options (undefined when the id is unknown). */
-export type MenuTitleResolver = (id: string) => string | undefined;
-
 /**
- * The menu ids the editor would actually save: every menu of the selected
- * applications in `all` mode, only the checked ids in `explicit` mode.
+ * Capability menus available for the current app + Hosted selection.
+ * Hosted menus are included only when at least one of their host apps is
+ * selected (or the feature lists no host constraint).
  */
-export function effectiveMenuIds(
-  mode: "all" | "explicit",
-  apps: EditorMenuSource[],
+export function availableCapabilityMenus(
+  apps: EditorAppSource[],
   selectedApps: string[],
-  menuByApp: Record<string, string[]>,
-): string[] {
-  const ids: string[] = [];
+  hosted: EditorHostedFeature[],
+  selectedFeatures: string[],
+): EditorMenu[] {
+  const selected = new Set(selectedApps);
+  const out: EditorMenu[] = [];
+  const seen = new Set<string>();
   for (const appKey of selectedApps) {
-    if (mode === "explicit") {
-      ids.push(...(menuByApp[appKey] ?? []));
+    const app = apps.find((item) => item.app_key === appKey);
+    for (const menu of app?.menus ?? []) {
+      if (seen.has(menu.id)) continue;
+      seen.add(menu.id);
+      out.push(menu);
+    }
+  }
+  for (const featureId of selectedFeatures) {
+    const feature = hosted.find((item) => item.id === featureId);
+    if (!feature) continue;
+    if (
+      feature.host_apps.length > 0 &&
+      !feature.host_apps.some((host) => selected.has(host))
+    ) {
       continue;
     }
-    const app = apps.find((item) => item.app_key === appKey);
-    ids.push(...(app?.menus ?? []).map((menu) => menu.id));
+    for (const menu of feature.menus) {
+      if (seen.has(menu.id)) continue;
+      seen.add(menu.id);
+      out.push(menu);
+    }
   }
-  return ids;
+  return out;
 }
 
-/** Which governance menus the ceiling omits (empty when both are present). */
-export function missingGovernanceMenus(ids: Iterable<string>): string[] {
-  const present = new Set(ids);
-  return GOVERNANCE_MENU_IDS.filter((id) => !present.has(id));
+/** Default-check every available capability page when Hosted/apps change. */
+export function defaultCapabilitySelection(menus: EditorMenu[]): string[] {
+  return menus
+    .filter((menu) => menu.menu_type !== "dir")
+    .map((menu) => menu.id);
 }
 
 /**
- * Warning text for a ceiling that omits governance menus, `null` otherwise.
- * The menus are named by title; only an id the options do not know stays an id.
+ * Keep checked ids that remain available; when a source newly appears, add its
+ * default page ids so Hosted injection stays checked-by-default.
  */
-export function editorWarning(
-  missing: string[],
-  t: EditorTranslator,
-  menuTitle?: MenuTitleResolver,
-): string | null {
-  if (missing.length === 0) return null;
-  return t("products.governanceWarning", {
-    menus: missing.map((id) => menuTitle?.(id) ?? id).join(", "),
-  });
+export function mergeCapabilitySelection(
+  previous: string[],
+  available: EditorMenu[],
+  newlyAdded: EditorMenu[],
+): string[] {
+  const availableIds = new Set(available.map((menu) => menu.id));
+  const kept = previous.filter((id) => availableIds.has(id));
+  const keptSet = new Set(kept);
+  for (const id of defaultCapabilitySelection(newlyAdded)) {
+    if (availableIds.has(id) && !keptSet.has(id)) {
+      kept.push(id);
+      keptSet.add(id);
+    }
+  }
+  return kept;
 }
 
 export type ProductUsage = { tenant_count?: number; role_count?: number };
-
-/**
- * The warning the editor shows for its current selection (nothing when no
- * application is selected yet, or when the ceiling keeps both governance
- * menus). Cheap enough to compute during render: it is one pass over the
- * selected applications' menus.
- *
- * Unknown is not missing: a selected key the loaded options do not carry
- * (options still in flight, or an application this deployment no longer
- * ships) has an unknown menu set, so the helper stays silent instead of
- * claiming the ceiling drops governance menus it cannot see.
- */
-export function governanceWarning(
-  mode: "all" | "explicit",
-  apps: EditorMenuSource[],
-  selectedApps: string[],
-  menuByApp: Record<string, string[]>,
-  t: EditorTranslator,
-  menuTitle?: MenuTitleResolver,
-): string | null {
-  if (selectedApps.length === 0) return null;
-  const known = new Set(apps.map((app) => app.app_key));
-  if (selectedApps.some((appKey) => !known.has(appKey))) return null;
-  const ids = effectiveMenuIds(mode, apps, selectedApps, menuByApp);
-  return editorWarning(missingGovernanceMenus(ids), t, menuTitle);
-}
 
 /**
  * Cascade confirmation text for an edit save. There is no session registry to

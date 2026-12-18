@@ -6,7 +6,7 @@ const MODULES_ROOT = path.resolve(__dirname, "../../src/modules");
 
 /** Product shells that already wrap AdminPage + AdminState. */
 const ALLOWED_SHELLS =
-  /AdminPage|AdminState|CrudModalPage|CrudDrawerPage|IntegrationsKindPage/;
+  /AdminPage|AdminState|CrudModalPage|CrudDrawerPage|IntegrationsKindPage|BusinessMessagingPage/;
 
 function walkPages(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

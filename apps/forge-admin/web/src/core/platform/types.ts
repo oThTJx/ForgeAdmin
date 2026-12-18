@@ -38,10 +38,27 @@ export type Identity = {
   is_super_admin?: boolean;
   /** Identity domain: tenant membership vs deployment console. */
   domain?: "tenant" | "platform";
+  /** Triple-shell session scope (control / tenant_base / product). */
+  scope?: "control" | "tenant_base" | "product" | string;
+  /** Deployment vs tenant membership domain on the session. */
+  identity_domain?: "deployment" | "tenant" | string;
   /** Bound session product; null/absent until the user selects one. */
   product_id?: string | null;
+  /** Stable TenantProduct instance id bound to a product-shell session. */
+  tenant_product_id?: string | null;
+  /** Support impersonation carried by this session. */
+  impersonating?: boolean;
+  impersonation?: {
+    actor_user_id: string;
+    reason: string;
+    ticket: string;
+    read_only: boolean;
+    expires_at_unix: number;
+  } | null;
   products?: ProductOption[];
   product_selection_required?: boolean;
+  /** When true, only me / change-password / logout are allowed. */
+  must_change_password?: boolean;
   /** Bound tenant for this session. */
   tenant_binding?: TenantBinding;
   /**
@@ -87,6 +104,8 @@ export type LoginTenantOption = {
 
 export type ProductOption = {
   id: string;
+  /** Stable TenantProduct instance id for this tenant + product. */
+  tenant_product_id?: string | null;
   title: string;
   title_i18n?: Record<string, string>;
   icon?: string | null;
@@ -104,9 +123,14 @@ export type LoginResponse = {
   tenant_selection_required?: boolean;
   tenants?: LoginTenantOption[];
   tenant_binding?: { kind: string; tenant_id?: string | null };
+  scope?: "control" | "tenant_base" | "product" | string;
+  identity_domain?: "deployment" | "tenant" | string;
+  tenant_id?: string | null;
   product_id?: string | null;
+  tenant_product_id?: string | null;
   products?: ProductOption[];
   product_selection_required?: boolean;
+  must_change_password?: boolean;
 };
 
 export type MfaChallengeVars = {

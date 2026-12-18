@@ -1,15 +1,13 @@
-import { ApartmentOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { useIdentity } from "@/core/auth/identity";
 import type { AdminRoleRow } from "@/core/http/admin-api";
 import { fetchMenuTree } from "@/core/menu/runtime";
 import type { MenuNode } from "@/core/menu/model";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
-import type { ProductOption } from "@/core/platform/types";
 import { adminQueryKeys } from "@/core/query/keys";
 import { hasPermission } from "@/core/resources/resource-registry";
 import { client } from "@/runtime/forge-client";
 import { tableLoading } from "@/runtime/table-loading";
-import { useTabs } from "@/runtime/tab-context";
 import { AdminPage } from "@/ui/AdminPage";
 import { AdminState } from "@/ui/AdminState";
 import { ListSurfacePending } from "@/ui/list-surface";
@@ -34,12 +32,12 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  applyRoleTemplate,
   dataScopeOptions,
   defaultMenuSelection,
-  isForeignProductRole,
+  isDeploymentRoleTemplate,
   isSystemRole,
   roleMenuTreeData,
-  roleProductLabel,
   roleWriteBody,
 } from "./model";
 
@@ -47,6 +45,8 @@ type RoleFormValues = {
   name: string;
   data_scope: string;
   remark?: string;
+  /** Create-only: seeded deployment template id (platform shell). */
+  template_id?: string;
 };
 
 type RoleListEnvelope = { data: AdminRoleRow[]; total: number };
@@ -64,17 +64,9 @@ export default function RolesPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const { data: identity } = useIdentity();
-  const { openTab } = useTabs();
   const permissions = identity?.permissions ?? [];
   const canUpdate = hasPermission(permissions, "system.role", "update");
   const canDelete = hasPermission(permissions, "system.role", "delete");
-  // System roles are maintained by the product itself, so the row links to the
-  // product surface that owns them instead of offering an edit form. That
-  // surface is deployment-only, so a tenant session never sees the shortcut.
-  const canEditProduct =
-    identity?.domain === "platform" &&
-    hasPermission(permissions, "system.product", "update");
-
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [query, setQuery] = useState("");
@@ -93,7 +85,7 @@ export default function RolesPage() {
       );
     },
   });
-  const rows = listQuery.data?.data ?? [];
+  const rows = useMemo(() => listQuery.data?.data ?? [], [listQuery.data]);
   const total = listQuery.data?.total ?? 0;
 
   const menusQuery = useQuery({
@@ -103,36 +95,49 @@ export default function RolesPage() {
   });
   const menus = useMemo<MenuNode[]>(() => menusQuery.data ?? [], [menusQuery.data]);
 
-  // Product titles come from the session's own product entry list. A session
-  // that may not read it (or does not carry the product) keeps the id.
-  const productRows = rows.some((row) => !row.system && Boolean(row.product_id));
-  const productsQuery = useQuery({
-    queryKey: adminQueryKeys.products.mine(),
-    queryFn: async () => {
-      const body = await client.get<{ data: ProductOption[] }>("/admin/products/mine");
-      return body.data ?? [];
-    },
-    enabled: productRows,
-    retry: false,
-    staleTime: 60_000,
-  });
-  const products = useMemo<ProductOption[]>(
-    () => productsQuery.data ?? [],
-    [productsQuery.data],
-  );
-
   const invalidate = useCallback(
     () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.roles.all() }),
     [queryClient],
   );
 
+  const templates = useMemo(
+    () => rows.filter((row) => isDeploymentRoleTemplate(row.id)),
+    [rows],
+  );
+  const showTemplatePicker =
+    identity?.domain === "platform" && !editing && templates.length > 0;
+
   const openCreate = useCallback(() => {
     setEditing(null);
     setMenuIds(null);
     form.resetFields();
-    form.setFieldsValue({ name: "", data_scope: "self", remark: "" });
+    form.setFieldsValue({
+      name: "",
+      data_scope: identity?.domain === "platform" ? "all" : "self",
+      remark: "",
+      template_id: undefined,
+    });
     setOpen(true);
-  }, [form]);
+  }, [form, identity?.domain]);
+
+  const applyTemplate = useCallback(
+    (templateId: string | undefined) => {
+      if (!templateId) {
+        setMenuIds(null);
+        return;
+      }
+      const template = templates.find((row) => row.id === templateId);
+      if (!template) return;
+      const next = applyRoleTemplate(template);
+      setMenuIds(next.menuIds);
+      form.setFieldsValue({
+        name: next.name,
+        data_scope: next.data_scope,
+        remark: next.remark,
+      });
+    },
+    [form, templates],
+  );
 
   const openEdit = useCallback(
     (row: AdminRoleRow) => {
@@ -158,7 +163,6 @@ export default function RolesPage() {
       const body = roleWriteBody(input.values, input.menuIds, {
         row: input.row,
         domain: identity?.domain,
-        sessionProductId: identity?.product_id,
       });
       if (input.row) {
         await client.put(`/admin/roles/${encodeURIComponent(input.row.id)}`, body);
@@ -203,11 +207,6 @@ export default function RolesPage() {
     () => roleMenuTreeData(menus, i18n.language),
     [menus, i18n.language],
   );
-  const productLabel = useCallback(
-    (row: AdminRoleRow) => roleProductLabel(row, products, i18n.language, t),
-    [products, i18n.language, t],
-  );
-
   const columns = useMemo<TableColumnsType<AdminRoleRow>>(
     () => [
       {
@@ -224,12 +223,6 @@ export default function RolesPage() {
         ),
       },
       {
-        title: t("roles.product"),
-        key: "product",
-        width: 220,
-        render: (_: unknown, row: AdminRoleRow) => productLabel(row),
-      },
-      {
         title: t("roles.systemBadge"),
         key: "system",
         width: 110,
@@ -242,26 +235,13 @@ export default function RolesPage() {
         width: 150,
         render: (_: unknown, row: AdminRoleRow) => {
           const readOnly = isSystemRole(row);
-          // A deployment session lists every product's roles while the grant
-          // tree is the session product's ceiling: writing a foreign row here
-          // would rewrite its menu ids against the wrong tree.
-          const foreign =
-            !readOnly &&
-            isForeignProductRole(row, identity?.domain, identity?.product_id);
-          const locked = readOnly || foreign;
-          // Why a locked row cannot be written; unlocked rows carry no tooltip.
-          const lockedHint = readOnly
-            ? t("roles.systemReadOnly")
-            : foreign
-              ? t("roles.switchProductToEdit")
-              : null;
           const edit = (
             <Button
               type="link"
               size="small"
               icon={<EditOutlined />}
               aria-label={t("common.edit")}
-              disabled={locked}
+              disabled={readOnly}
               onClick={() => openEdit(row)}
             />
           );
@@ -272,35 +252,24 @@ export default function RolesPage() {
               danger
               icon={<DeleteOutlined />}
               aria-label={t("common.delete")}
-              disabled={locked}
+              disabled={readOnly}
             />
-          );
-          const editProduct = (
-            <Tooltip title={t("roles.editProduct")}>
-              <Button
-                type="link"
-                size="small"
-                icon={<ApartmentOutlined />}
-                aria-label={t("roles.editProduct")}
-                onClick={() => openTab("/system/products")}
-              />
-            </Tooltip>
           );
           return (
             <Space size={4}>
               {canUpdate
-                ? lockedHint
+                ? readOnly
                   ? (
-                      <Tooltip title={lockedHint}>
+                      <Tooltip title={t("roles.systemReadOnly")}>
                         <span>{edit}</span>
                       </Tooltip>
                     )
                   : edit
                 : null}
               {canDelete
-                ? lockedHint
+                ? readOnly
                   ? (
-                      <Tooltip title={lockedHint}>
+                      <Tooltip title={t("roles.systemReadOnly")}>
                         <span>{remove}</span>
                       </Tooltip>
                     )
@@ -315,13 +284,12 @@ export default function RolesPage() {
                       </Popconfirm>
                     )
                 : null}
-              {readOnly && canEditProduct ? editProduct : null}
             </Space>
           );
         },
       },
     ],
-    [canDelete, canEditProduct, canUpdate, deleteMutation, identity, openEdit, openTab, productLabel, t],
+    [canDelete, canUpdate, deleteMutation, openEdit, t],
   );
 
   const hasRows = rows.length > 0;
@@ -399,6 +367,19 @@ export default function RolesPage() {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={submit}>
+          {showTemplatePicker ? (
+            <Form.Item name="template_id" label={t("roles.template")}>
+              <Select
+                allowClear
+                placeholder={t("roles.templatePlaceholder")}
+                options={templates.map((row) => ({
+                  value: row.id,
+                  label: row.name,
+                }))}
+                onChange={(value) => applyTemplate(value)}
+              />
+            </Form.Item>
+          ) : null}
           <Form.Item
             name="name"
             label={t("roles.name")}

@@ -27,7 +27,10 @@ import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
 import { useCompactLayout } from "@/ui/compact";
 import { NotificationBell } from "./NotificationBell";
+import { SessionContextBadge } from "./SessionContextBadge";
 import { shouldShowTenantSwitcher, switchTenant } from "./TenantSwitcher";
+import { bumpSessionGeneration } from "@/core/auth/session-generation";
+import { postLoginPath } from "@/core/auth/post-login-nav";
 
 export function HeaderActions({
   onOpenCommand,
@@ -89,8 +92,27 @@ export function HeaderActions({
     [message],
   );
 
+  const returnTenantBase = useCallback(async () => {
+    try {
+      const res = await client.post<{
+        scope?: string;
+        product_id?: string | null;
+        tenant_product_id?: string | null;
+        product_selection_required?: boolean;
+      }>("/admin/session/base", {});
+      bumpSessionGeneration();
+      window.location.assign(postLoginPath(res));
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  }, [message]);
+
   const currentTenantId = sessionScopeTenantId(identity);
   const memberships = identity?.memberships ?? [];
+  const showProductSwitch =
+    identity?.domain === "tenant" && (identity?.products?.length ?? 0) > 0;
+  const showReturnBase =
+    identity?.domain === "tenant" && identity?.scope === "product";
 
   const userMenuItems: MenuProps["items"] = [
     {
@@ -109,13 +131,23 @@ export function HeaderActions({
           },
         ]
       : []),
-    ...((identity?.products?.length ?? 0) > 1
+    ...(showProductSwitch
       ? [
           {
             key: "switch-product",
             icon: <AppstoreOutlined aria-hidden="true" />,
             label: t("layout.switchProduct"),
             onClick: () => window.location.assign("/select-product"),
+          },
+        ]
+      : []),
+    ...(showReturnBase
+      ? [
+          {
+            key: "return-base",
+            icon: <ApartmentOutlined aria-hidden="true" />,
+            label: t("layout.returnTenantBase"),
+            onClick: () => void returnTenantBase(),
           },
         ]
       : []),
@@ -181,6 +213,7 @@ export function HeaderActions({
 
   return (
     <Space size={4} className={`fa-header-actions${compact ? " is-compact" : ""}`}>
+      {!compact ? <SessionContextBadge /> : null}
       <button
         type="button"
         onClick={onOpenCommand}

@@ -51,7 +51,12 @@ export function createAuthApi(client: AuthHttpClient) {
         product_selection_required?: boolean;
       }>("/admin/products/mine"),
     bindProduct: (product_id: string) =>
-      client.post<{ ok: boolean; product_id: string; home_path?: string | null }>(
+      client.post<{
+        ok: boolean;
+        product_id: string;
+        tenant_product_id?: string | null;
+        home_path?: string | null;
+      }>(
         "/admin/session/product",
         { product_id },
       ),

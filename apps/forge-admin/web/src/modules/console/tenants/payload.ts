@@ -4,17 +4,16 @@ export type TenantPayloadInput = {
   description?: string;
   product_ids?: string[];
   admin_user_ids?: string[];
+  owner_email?: string;
+  owner_name?: string;
+  initial_password?: string;
+  attachment_file_ids?: string[];
 };
 
-/**
- * Edit context: the row being edited, so an administrator set that is and stays
- * empty never travels as an explicit `[]` (the server refuses one).
- */
 export type TenantPayloadContext =
   | { kind: "create" }
   | { kind: "edit"; currentAdminIds: string[] };
 
-/** Trim blanks and collapse duplicates, first occurrence wins. */
 function normalizeIds(ids: string[] | undefined): string[] {
   const out: string[] = [];
   for (const raw of ids ?? []) {
@@ -32,27 +31,26 @@ export function buildTenantPayload(
 ) {
   const multi = mode === "multi";
   const adminIds = normalizeIds(values.admin_user_ids);
-  // An edit whose row has administrators always sends the full set: the server
-  // reconciles removals from it. A row that still has none sends the field only
-  // once a set was picked, so a plain rename leaves the server's `None`
-  // (an explicit `[]` would be refused as the last administrator).
   const sendsAdmins =
     context.kind === "create" ||
     context.currentAdminIds.length > 0 ||
     adminIds.length > 0;
-  return {
+  const payload: Record<string, unknown> = {
     name: values.name.trim(),
     status: values.status,
     description: values.description?.trim() || null,
-    // Both id lists are normalized the same way, so neither trusts the widget's
-    // uniqueness on its own.
     product_ids: multi ? normalizeIds(values.product_ids) : [],
-    // The administrator list is the **full** set: the server reconciles both
-    // directions, so a holder left out loses its tenant system roles. A create
-    // always sends it — a tenant is created with at least one administrator, in
-    // both scope modes. An edit whose row has none sends the field only once a
-    // set was picked, so a plain rename of it leaves the server's `None` (an
-    // explicit `[]` would be refused as the last administrator).
-    admin_user_ids: sendsAdmins ? adminIds : undefined,
   };
+  if (context.kind === "create") {
+    payload.owner_email = (values.owner_email ?? "").trim().toLowerCase();
+    if (values.owner_name?.trim()) payload.owner_name = values.owner_name.trim();
+    if (values.initial_password?.trim()) {
+      payload.initial_password = values.initial_password.trim();
+    }
+    const attachments = normalizeIds(values.attachment_file_ids);
+    if (attachments.length > 0) payload.attachment_file_ids = attachments;
+  } else {
+    payload.admin_user_ids = sendsAdmins ? adminIds : undefined;
+  }
+  return payload;
 }

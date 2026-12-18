@@ -91,12 +91,15 @@ const SHELL_KEYS = [
 
 /** Shell keys owned by an optional module or the platform console feature. */
 const SKU_GATED_SHELL_KEYS = {
+  "settings.deployment": { feature: "module-console" },
   "system.apps": { feature: "module-console" },
   "system.menus": { feature: "module-console" },
   "system.products": { feature: "module-console" },
   "system.tenants": { feature: "module-console" },
   "system.infra.payment": { module: "forge.module.payment" },
   "system.infra.payment.operations": { module: "forge.module.payment" },
+  "system.infra.messaging_business": { module: "forge.module.messaging_business" },
+  "ops.messaging.business": { module: "forge.module.messaging_business" },
   "system.infra.ai.overview": { module: "forge.module.ai" },
   "biz.crm.workbench": { module: "forge.module.crm" },
   "biz.distribution": { module: "forge.module.distribution" },

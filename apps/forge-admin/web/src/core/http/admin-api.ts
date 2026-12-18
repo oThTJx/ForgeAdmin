@@ -165,8 +165,6 @@ export type AdminRoleRow = {
   dept_ids?: string[];
   status?: string;
   sort?: number;
-  /** Product the role belongs to; server-owned, `null` outside any product. */
-  product_id?: string | null;
   /** Derived from a product definition: the console never edits or deletes it. */
   system?: boolean;
   created_at?: number;
@@ -186,7 +184,6 @@ export type AdminRoleWrite = {
   status?: string;
   sort?: number;
   dept_ids?: string[];
-  product_id?: string;
 };
 
 export type RunRow = {
@@ -224,7 +221,15 @@ function listQueryString(query: {
   return buildListQueryString(query);
 }
 
-export function createAdminApi(client: AdminApiHttpClient) {
+export type DataScope = "deployment" | "tenant" | "tenant_product";
+export type DataScopeResolver = () => Promise<DataScope>;
+
+export function createAdminApi(
+  client: AdminApiHttpClient,
+  resolveDataScope?: DataScopeResolver,
+) {
+  const currentScope = async (): Promise<DataScope> =>
+    resolveDataScope ? resolveDataScope() : "deployment";
   return {
     dashboard: () => client.get<{ data: DashboardStats }>("/admin/dashboard"),
     monitor: () => client.get<MonitorSnapshot>("/admin/system/monitor"),
@@ -637,29 +642,34 @@ export function createAdminApi(client: AdminApiHttpClient) {
       ),
 
     integrations: {
-      list: <T>(kind?: string) => {
+      list: async <T>(kind?: string) => {
         const params = new URLSearchParams();
         if (kind) params.set("kind", kind);
-        const suffix = params.toString() ? `?${params.toString()}` : "";
+        params.set("data_scope", await currentScope());
         return client.get<{ providers: T[]; catalog: unknown }>(
-          `/admin/integrations${suffix}`,
+          `/admin/integrations?${params.toString()}`,
         );
       },
-      get: <T>(providerKey: string) =>
-        client.get<T>(`/admin/integrations/${encodeURIComponent(providerKey)}`),
-      put: <TResult, TBody extends object>(providerKey: string, body: TBody) =>
+      get: async <T>(providerKey: string) =>
+        client.get<T>(
+          `/admin/integrations/${encodeURIComponent(providerKey)}?data_scope=${await currentScope()}`,
+        ),
+      put: async <TResult, TBody extends object>(
+        providerKey: string,
+        body: TBody,
+      ) =>
         client.put<TResult>(
           `/admin/integrations/${encodeURIComponent(providerKey)}`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
-      disable: (providerKey: string) =>
+      disable: async (providerKey: string) =>
         client.post<{ ok: boolean }>(
-          `/admin/integrations/${encodeURIComponent(providerKey)}/disable`,
+          `/admin/integrations/${encodeURIComponent(providerKey)}/disable?data_scope=${await currentScope()}`,
         ),
-      test: (providerKey: string, body: { target?: string }) =>
+      test: async (providerKey: string, body: { target?: string }) =>
         client.post<{ ok: boolean; error?: string }>(
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
       verificationPolicies: () =>
         client.get<{
@@ -701,21 +711,23 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     payment: {
-      applications: () =>
-        client.get<{ data: PaymentApplicationRow[] }>("/admin/integration-applications"),
-      putApplication: (id: string, body: PaymentApplicationInput) =>
+      applications: async () =>
+        client.get<{ data: PaymentApplicationRow[] }>(
+          `/admin/integration-applications?data_scope=${await currentScope()}`,
+        ),
+      putApplication: async (id: string, body: PaymentApplicationInput) =>
         client.put<ApplyResponse<PaymentApplicationRow>>(
           `/admin/integration-applications/${encodeURIComponent(id)}`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
-      merchants: () =>
+      merchants: async () =>
         client.get<{ data: PaymentMerchantRow[] }>(
-          "/admin/integration-merchant-credentials",
+          `/admin/integration-merchant-credentials?data_scope=${await currentScope()}`,
         ),
-      putMerchant: (id: string, body: PaymentMerchantInput) =>
+      putMerchant: async (id: string, body: PaymentMerchantInput) =>
         client.put<ApplyResponse<PaymentMerchantRow>>(
           `/admin/integration-merchant-credentials/${encodeURIComponent(id)}`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
       putTrustKey: (id: string, body: PaymentTrustKeyInput) =>
         client.put<ApplyResponse<PaymentTrustKeyRow>>(
@@ -724,19 +736,23 @@ export function createAdminApi(client: AdminApiHttpClient) {
         ),
       trustKeys: () =>
         client.get<{ data: PaymentTrustKeyRow[] }>("/admin/integration-trust-keys"),
-      bindings: () =>
-        client.get<{ data: PaymentBindingRow[] }>("/admin/payment-bindings"),
-      putBinding: (id: string, body: PaymentBindingInput) =>
+      bindings: async () =>
+        client.get<{ data: PaymentBindingRow[] }>(
+          `/admin/payment-bindings?data_scope=${await currentScope()}`,
+        ),
+      putBinding: async (id: string, body: PaymentBindingInput) =>
         client.put<ApplyResponse<PaymentBindingRow>>(
           `/admin/payment-bindings/${encodeURIComponent(id)}`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
-      methods: () =>
-        client.get<{ data: PaymentMethodRow[] }>("/admin/payment-methods"),
-      putMethod: (id: string, body: PaymentMethodInput) =>
+      methods: async () =>
+        client.get<{ data: PaymentMethodRow[] }>(
+          `/admin/payment-methods?data_scope=${await currentScope()}`,
+        ),
+      putMethod: async (id: string, body: PaymentMethodInput) =>
         client.put<ApplyResponse<PaymentMethodRow>>(
           `/admin/payment-methods/${encodeURIComponent(id)}`,
-          body,
+          { ...body, data_scope: await currentScope() },
         ),
       attempts: () =>
         client.get<ListEnvelope<PaymentAttemptRow>>(
@@ -773,20 +789,17 @@ export function createAdminApi(client: AdminApiHttpClient) {
     ai: {
       overview: <T>() => client.get<T>("/admin/ai/overview"),
       listPresets: <T>() => client.get<{ items: T[] }>("/admin/ai/presets"),
-      listConnections: <T>() => client.get<{ items: T[] }>("/admin/ai/connections"),
-      upsertConnection: <T extends object>(
+      listConnections: async <T>() =>
+        client.get<{ items: T[] }>(
+          `/admin/ai/connections?data_scope=${await currentScope()}`,
+        ),
+      upsertConnection: async <T extends object>(
         body: T,
         expectedVersion?: number,
       ) =>
-        client.put<unknown>("/admin/ai/connections", body, {
-          headers:
-            expectedVersion != null
-              ? { "if-match": `"${expectedVersion}"` }
-              : undefined,
-        }),
-      deleteConnection: (id: string, expectedVersion?: number) =>
-        client.del<{ ok: boolean }>(
-          `/admin/ai/connections/${encodeURIComponent(id)}`,
+        client.put<unknown>(
+          "/admin/ai/connections",
+          { ...body, data_scope: await currentScope() },
           {
             headers:
               expectedVersion != null
@@ -794,11 +807,23 @@ export function createAdminApi(client: AdminApiHttpClient) {
                 : undefined,
           },
         ),
-      testConnection: <T>(id: string) =>
-        client.post<T>(`/admin/ai/connections/${encodeURIComponent(id)}/test`),
-      discoverConnectionModels: <T>(id: string) =>
+      deleteConnection: async (id: string, expectedVersion?: number) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/connections/${encodeURIComponent(id)}?data_scope=${await currentScope()}`,
+          {
+            headers:
+              expectedVersion != null
+                ? { "if-match": `"${expectedVersion}"` }
+                : undefined,
+          },
+        ),
+      testConnection: async <T>(id: string) =>
         client.post<T>(
-          `/admin/ai/connections/${encodeURIComponent(id)}/discover-models`,
+          `/admin/ai/connections/${encodeURIComponent(id)}/test?data_scope=${await currentScope()}`,
+        ),
+      discoverConnectionModels: async <T>(id: string) =>
+        client.post<T>(
+          `/admin/ai/connections/${encodeURIComponent(id)}/discover-models?data_scope=${await currentScope()}`,
           {},
         ),
       listCredentials: <T>(connectionId: string) =>

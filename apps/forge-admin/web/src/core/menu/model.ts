@@ -2,6 +2,7 @@
 
 /** `button` nodes are grant targets only: no path/component, hidden from nav. */
 export type MenuType = "dir" | "menu" | "button" | "link";
+export type MenuSurface = "control" | "base" | "capability";
 
 /** Flat API / tree node fields (no `admin_edited`). Children optional on list rows. */
 export type MenuNode = {
@@ -32,6 +33,7 @@ export type MenuNode = {
   description?: string | null;
   sort: number;
   owner_id?: string | null;
+  surface?: MenuSurface;
   children?: MenuNode[];
 };
 
@@ -66,6 +68,7 @@ export type MenuWrite = {
   query_params?: Record<string, string>;
   description?: string | null;
   sort?: number;
+  surface: MenuSurface;
 };
 
 export function menuDefaults(partial: Partial<MenuNode> & Pick<MenuNode, "id" | "title" | "menu_type" | "sort">): MenuNode {

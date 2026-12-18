@@ -24,7 +24,13 @@ export const authApi = createAuthApi(client);
 bindIdentityAuthApi(authApi);
 bindCrudHttp(client);
 bindCrudComponentKeys([...shellManifest.componentKeys]);
-export const adminApi = createAdminApi(client);
+export const adminApi = createAdminApi(client, async () => {
+  const me = await authApi.me();
+  if (me.scope === "control") return "deployment";
+  if (me.scope === "product") return "tenant_product";
+  if (me.scope === "tenant_base") return "tenant";
+  return me.domain === "platform" ? "deployment" : "tenant";
+});
 export const mallApi = createMallApi(client);
 export const cmsApi = createCmsApi(client);
 export const distributionApi = createDistributionApi(client);

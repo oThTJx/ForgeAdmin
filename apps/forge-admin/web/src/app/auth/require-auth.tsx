@@ -9,7 +9,7 @@ import { useAuth } from "@/runtime/auth/auth-provider";
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, identity } = useAuth();
 
   if (!hasSessionHint()) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
@@ -21,6 +21,13 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  if (
+    identity?.must_change_password &&
+    location.pathname !== "/change-password"
+  ) {
+    return <Navigate to="/change-password" replace />;
   }
 
   return children;

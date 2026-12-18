@@ -6,69 +6,80 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
 import ProductsPage from "../../src/modules/console/products/page";
 import {
+  availableCapabilityMenus,
   cascadeConfirmText,
-  editorWarning,
-  effectiveMenuIds,
-  governanceWarning,
-  missingGovernanceMenus,
+  defaultCapabilitySelection,
+  mergeCapabilitySelection,
   type EditorTranslator,
-  type MenuTitleResolver,
 } from "../../src/modules/console/products/editor";
 
 const options = vi.hoisted(() => ({
   apps: [
     {
-      app_key: "platform",
-      title: "Platform",
-      packs: [],
-      menus: [
-        { id: "system", title: "System", parent_id: null, menu_type: "dir" },
-        { id: "system.users", title: "Users", parent_id: "system", menu_type: "page" },
-        { id: "system.roles", title: "Roles", parent_id: "system", menu_type: "page" },
-      ],
-    },
-    {
-      app_key: "mall",
+      app_key: "forge.app.mall",
       title: "Mall Store",
-      packs: [],
       menus: [
-        { id: "mall", title: "Mall", parent_id: null, menu_type: "dir" },
-        { id: "mall.orders", title: "Orders", parent_id: "mall", menu_type: "page" },
+        { id: "biz.mall", title: "Mall", parent_id: null, menu_type: "dir" },
+        {
+          id: "mall.orders",
+          title: "Orders",
+          parent_id: "biz.mall",
+          menu_type: "menu",
+          app_key: "forge.app.mall",
+        },
       ],
     },
   ],
-  features: [],
+  base_menus: [
+    { id: "system.users", title: "Users", parent_id: null, menu_type: "menu" },
+    { id: "system.roles", title: "Roles", parent_id: null, menu_type: "menu" },
+  ],
+  capability_menus: [
+    {
+      id: "mall.orders",
+      title: "Orders",
+      parent_id: "biz.mall",
+      menu_type: "menu",
+      app_key: "forge.app.mall",
+    },
+  ],
+  hosted_features: [
+    {
+      id: "forge.module.distribution",
+      title: "Distribution",
+      host_apps: ["forge.app.mall"],
+      menus: [
+        {
+          id: "biz.distribution",
+          title: "Distribution",
+          parent_id: null,
+          menu_type: "menu",
+          owner_id: "forge.module.distribution",
+        },
+      ],
+    },
+  ],
 }));
+
+const putBodies: unknown[] = [];
 
 vi.mock("@/runtime/forge-client", () => ({
   client: {
     get: async (path: string) =>
       path === "/admin/product-catalog/options" ? { data: options } : { data: [] },
+    post: async (_path: string, body: unknown) => {
+      putBodies.push(body);
+      return { ok: true };
+    },
+    put: async (_path: string, body: unknown) => {
+      putBodies.push(body);
+      return { ok: true };
+    },
+    del: async () => ({ ok: true }),
   },
 }));
 
-const apps = [
-  {
-    app_key: "platform",
-    menus: [{ id: "system" }, { id: "system.users" }, { id: "system.roles" }],
-  },
-  { app_key: "mall", menus: [{ id: "mall" }, { id: "mall.orders" }] },
-];
-
-/** Menu titles as the options endpoint would return them. */
-const titles: Record<string, string> = {
-  system: "System",
-  "system.users": "Users",
-  "system.roles": "Roles",
-  mall: "Mall",
-  "mall.orders": "Orders",
-};
-const menuTitle: MenuTitleResolver = (id) => titles[id];
-
 /** Stub translator: the locale dictionaries own the copy, tests own the keys. */
-const translate: EditorTranslator = (key) => key;
-
-/** Recording translator that exposes the parameters the helper interpolates. */
 function recordingTranslator(): {
   t: EditorTranslator;
   calls: { key: string; params: Record<string, string | number> }[];
@@ -83,58 +94,58 @@ function recordingTranslator(): {
   };
 }
 
-describe("missingGovernanceMenus", () => {
-  it("reports nothing when both governance menus are present", () => {
-    expect(missingGovernanceMenus(["system", "system.users", "system.roles"])).toEqual([]);
-  });
-
-  it("reports the user menu alone", () => {
-    expect(missingGovernanceMenus(["system.roles", "mall"])).toEqual(["system.users"]);
-  });
-
-  it("reports the role menu alone", () => {
-    expect(missingGovernanceMenus(["system.users"])).toEqual(["system.roles"]);
-  });
-
-  it("reports both when the ceiling carries neither", () => {
-    expect(missingGovernanceMenus([])).toEqual(["system.users", "system.roles"]);
-    expect(missingGovernanceMenus(["mall", "mall.orders"])).toEqual([
-      "system.users",
-      "system.roles",
+describe("availableCapabilityMenus", () => {
+  it("includes selected app menus and matching Hosted features", () => {
+    const menus = availableCapabilityMenus(
+      options.apps,
+      ["forge.app.mall"],
+      options.hosted_features,
+      ["forge.module.distribution"],
+    );
+    expect(menus.map((menu) => menu.id)).toEqual([
+      "biz.mall",
+      "mall.orders",
+      "biz.distribution",
     ]);
   });
 
-  it("accepts any iterable of ids", () => {
-    expect(missingGovernanceMenus(new Set(["system.users"]))).toEqual(["system.roles"]);
+  it("drops Hosted menus when no host app is selected", () => {
+    const menus = availableCapabilityMenus(
+      options.apps,
+      [],
+      options.hosted_features,
+      ["forge.module.distribution"],
+    );
+    expect(menus).toEqual([]);
   });
 });
 
-describe("editorWarning", () => {
-  it("stays silent when nothing is missing", () => {
-    expect(editorWarning([], translate, menuTitle)).toBeNull();
+describe("mergeCapabilitySelection", () => {
+  it("keeps prior checks and defaults newly injected Hosted pages", () => {
+    const available = availableCapabilityMenus(
+      options.apps,
+      ["forge.app.mall"],
+      options.hosted_features,
+      ["forge.module.distribution"],
+    );
+    const merged = mergeCapabilitySelection(
+      ["mall.orders"],
+      available,
+      options.hosted_features[0].menus,
+    );
+    expect(merged).toEqual(["mall.orders", "biz.distribution"]);
   });
 
-  it("asks the translator for the warning key and names the menus", () => {
-    const { t, calls } = recordingTranslator();
-    editorWarning(["system.users", "system.roles"], t, menuTitle);
-    expect(calls).toEqual([
-      {
-        key: "products.governanceWarning",
-        params: { menus: "Users, Roles" },
-      },
-    ]);
+  it("drops checks that left the available set", () => {
+    expect(
+      mergeCapabilitySelection(["mall.orders", "gone"], options.apps[0].menus, []),
+    ).toEqual(["mall.orders"]);
   });
+});
 
-  it("keeps an id the loaded options do not know", () => {
-    const { t, calls } = recordingTranslator();
-    editorWarning(["system.users", "system.retired"], t, menuTitle);
-    expect(calls[0].params.menus).toBe("Users, system.retired");
-  });
-
-  it("keeps every id when no resolver is supplied", () => {
-    const { t, calls } = recordingTranslator();
-    editorWarning(["system.roles"], t);
-    expect(calls[0].params.menus).toBe("system.roles");
+describe("defaultCapabilitySelection", () => {
+  it("skips directory nodes", () => {
+    expect(defaultCapabilitySelection(options.apps[0].menus)).toEqual(["mall.orders"]);
   });
 });
 
@@ -151,100 +162,9 @@ describe("cascadeConfirmText", () => {
       },
     ]);
   });
-
-  it("falls back to zero for products without usage", () => {
-    const { t, calls } = recordingTranslator();
-    cascadeConfirmText({}, t);
-    expect(calls[0].params).toEqual({ tenants: 0, roles: 0 });
-  });
 });
 
-describe("governanceWarning", () => {
-  it("stays silent before any application is selected", () => {
-    expect(governanceWarning("all", apps, [], {}, translate, menuTitle)).toBeNull();
-  });
-
-  it("stays silent when the options have not loaded (unknown is not missing)", () => {
-    expect(governanceWarning("all", [], ["platform"], {}, translate, menuTitle)).toBeNull();
-    expect(governanceWarning("explicit", [], ["platform"], {}, translate, menuTitle)).toBeNull();
-  });
-
-  it("stays silent for a selected key the options do not carry", () => {
-    expect(governanceWarning("all", apps, ["ghost"], {}, translate, menuTitle)).toBeNull();
-    expect(
-      governanceWarning("all", apps, ["platform", "ghost"], {}, translate, menuTitle),
-    ).toBeNull();
-  });
-
-  it("warns when a full application set lacks governance menus", () => {
-    const text = governanceWarning("all", apps, ["mall"], {}, translate, menuTitle);
-    expect(text).toBe("products.governanceWarning");
-  });
-
-  it("names the missing menus by title", () => {
-    const { t, calls } = recordingTranslator();
-    governanceWarning("all", apps, ["mall"], {}, t, menuTitle);
-    expect(calls[0].params.menus).toBe("Users, Roles");
-  });
-
-  it("stays silent when the full ceiling keeps governance menus", () => {
-    expect(governanceWarning("all", apps, ["platform"], {}, translate, menuTitle)).toBeNull();
-  });
-
-  it("follows the checked menus in explicit mode", () => {
-    expect(
-      governanceWarning(
-        "explicit",
-        apps,
-        ["platform"],
-        { platform: ["system.users"] },
-        translate,
-        menuTitle,
-      ),
-    ).toBe("products.governanceWarning");
-    expect(
-      governanceWarning(
-        "explicit",
-        apps,
-        ["platform"],
-        { platform: ["system.users", "system.roles"] },
-        translate,
-        menuTitle,
-      ),
-    ).toBeNull();
-  });
-});
-
-describe("effectiveMenuIds", () => {
-  it("takes every menu of the selected applications in all mode", () => {
-    expect(effectiveMenuIds("all", apps, ["platform", "mall"], {})).toEqual([
-      "system",
-      "system.users",
-      "system.roles",
-      "mall",
-      "mall.orders",
-    ]);
-  });
-
-  it("takes only the checked menus in explicit mode", () => {
-    expect(
-      effectiveMenuIds("explicit", apps, ["platform", "mall"], {
-        platform: ["system.users"],
-        mall: ["mall.orders"],
-      }),
-    ).toEqual(["system.users", "mall.orders"]);
-  });
-
-  it("ignores unchecked applications and unknown keys", () => {
-    expect(
-      effectiveMenuIds("explicit", apps, ["mall"], { platform: ["system.roles"] }),
-    ).toEqual([]);
-    expect(effectiveMenuIds("all", apps, ["ghost"], {})).toEqual([]);
-    expect(effectiveMenuIds("explicit", apps, ["mall"], {})).toEqual([]);
-  });
-});
-
-describe("ProductsPage governance alert", () => {
+describe("ProductsPage capability payload", () => {
   beforeAll(async () => {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
@@ -263,9 +183,12 @@ describe("ProductsPage governance alert", () => {
     await i18n.changeLanguage("en-US");
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    putBodies.length = 0;
+  });
 
-  it("names the omitted menus by title once the options resolve", async () => {
+  it("saves features and capability_menu_ids without menu_mode or packs", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -282,18 +205,47 @@ describe("ProductsPage governance alert", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /New/i }));
+    fireEvent.change(screen.getByLabelText("ID"), { target: { value: "commerce.suite" } });
+    fireEvent.change(screen.getByLabelText(/Name|名称/i), {
+      target: { value: "Commerce" },
+    });
+
     const appField = await screen.findByLabelText("Applications");
     fireEvent.mouseDown(appField.closest(".ant-select") ?? appField);
-
-    const dropdown = await waitFor(() => {
-      const element = document.querySelector(".ant-select-dropdown");
+    const appDropdown = await waitFor(() => {
+      const element = document.querySelector(".ant-select-dropdown:not(.ant-select-dropdown-hidden)");
       if (!element) throw new Error("application dropdown not open");
       return element as HTMLElement;
     });
-    fireEvent.click(within(dropdown).getByText("Mall Store"));
+    fireEvent.click(within(appDropdown).getByText("Mall Store"));
 
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Users, Roles");
-    expect(alert.textContent).not.toContain("system.users");
+    const featureField = await screen.findByLabelText(/Features|能力/i);
+    fireEvent.mouseDown(featureField.closest(".ant-select") ?? featureField);
+    const featureDropdown = await waitFor(() => {
+      const elements = document.querySelectorAll(
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+      );
+      const element = elements[elements.length - 1];
+      if (!element) throw new Error("feature dropdown not open");
+      return element as HTMLElement;
+    });
+    fireEvent.click(within(featureDropdown).getByText(/Distribution/));
+
+    expect(screen.queryByLabelText(/Menu mode|菜单模式/i)).toBeNull();
+    expect(screen.getByText(/Users/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /OK|Save|确定/i }));
+    await waitFor(() => expect(putBodies.length).toBe(1));
+    const body = putBodies[0] as Record<string, unknown>;
+    expect(body.menu_mode).toBeUndefined();
+    expect(body.menu_scope).toBeUndefined();
+    expect(body.capability_packs).toBeUndefined();
+    expect(body.features).toEqual(["forge.module.distribution"]);
+    expect(body.capability_menu_ids).toEqual(
+      expect.arrayContaining(["mall.orders", "biz.distribution"]),
+    );
+    expect(body.capability_menu_ids).not.toEqual(
+      expect.arrayContaining(["system.users"]),
+    );
   });
 });

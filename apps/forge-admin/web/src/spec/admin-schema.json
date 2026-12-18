@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "4cba36495de55faf",
+  "checksum": "67955c03981a48ce",
   "resources": [
     {
       "id": "activities",
@@ -8551,33 +8551,6 @@
           "labels": null
         },
         {
-          "key": "product_id",
-          "kind": "text",
-          "nullable": true,
-          "default": null,
-          "validation": {
-            "min_length": null,
-            "max_length": null,
-            "min": null,
-            "max": null,
-            "pattern": null,
-            "enum_values": []
-          },
-          "list": "read_only",
-          "form": "read_only",
-          "detail": "read_only",
-          "filterable": true,
-          "sortable": true,
-          "searchable": false,
-          "exportable": true,
-          "importable": true,
-          "read_permission": null,
-          "write_permission": null,
-          "filter_operators": [],
-          "editor": null,
-          "labels": null
-        },
-        {
           "key": "remark",
           "kind": "text",
           "nullable": true,
@@ -10429,6 +10402,7 @@
     "forge.module.mall",
     "forge.module.member",
     "forge.module.messaging",
+    "forge.module.messaging_business",
     "forge.module.payment",
     "forge.module.settings",
     "forge.module.storage",
@@ -10444,6 +10418,7 @@
     "module-console",
     "module-distribution",
     "module-mall",
+    "module-messaging-business",
     "module-payment",
     "payment-alipay",
     "payment-wechat",

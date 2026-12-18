@@ -24,7 +24,7 @@ import {
   hasSessionHint,
   markSessionHint,
 } from "@/core/auth/session-hint";
-import { postLoginPath, shouldSelectProduct } from "@/core/auth/post-login-nav";
+import { postLoginPath } from "@/core/auth/post-login-nav";
 import { authApi, client } from "@/runtime/forge-client";
 import { clearQueryCache } from "@/runtime/query-cache";
 import { createSessionLoss } from "@/runtime/auth/session-loss";
@@ -116,11 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         queryClient.setQueryData(IDENTITY_QUERY_KEY, shell);
       }
-      if (shouldSelectProduct(res)) {
-        navigate("/select-product", { replace: true });
-        return;
-      }
-      navigate(postLoginPath(res), { replace: true });
+      navigate(postLoginPath({ ...res, ...(me ?? {}) }), { replace: true });
     },
     [navigate, queryClient],
   );
