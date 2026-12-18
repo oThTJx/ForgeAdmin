@@ -117,10 +117,11 @@ impl ShellResolver {
             }
         }
         let product_ids = match tenant {
-            Some(tenant) => self
-                .catalog
-                .list_tenant_products(tenant.to_string())
-                .await?,
+            Some(tenant) => {
+                self.catalog
+                    .list_tenant_products(tenant.to_string())
+                    .await?
+            }
             None => Vec::new(),
         };
         let catalog = self.products.snapshot();
@@ -161,9 +162,7 @@ mod tests {
     use super::*;
     use crate::app_catalog::AppCatalog;
     use crate::app_shell_index::AppShellIndex;
-    use crate::catalog::{
-        MemoryCatalog, TenantRecord, TenantStatus, TenantStore,
-    };
+    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
     use crate::product_catalog::{Product, ProductCatalog, ProductRegistry};
     use forge_admin_runtime::{
         AdminRouteScope, ApplicationSurface, MenuSeed, ShellIncludes, ShellPack,
@@ -171,12 +170,7 @@ mod tests {
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use std::collections::BTreeMap;
 
-    async fn fixture() -> (
-        MemoryCatalog,
-        ProductCatalog,
-        AppShellIndex,
-        AppCatalog,
-    ) {
+    async fn fixture() -> (MemoryCatalog, ProductCatalog, AppShellIndex, AppCatalog) {
         let descriptors = vec![
             ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
             ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
@@ -231,8 +225,8 @@ mod tests {
             owner_id: "forge.module.cms".into(),
             ..Default::default()
         }];
-        let index = AppShellIndex::build(&apps, &descriptors, &surfaces, &packs, &scopes, &seeds)
-            .unwrap();
+        let index =
+            AppShellIndex::build(&apps, &descriptors, &surfaces, &packs, &scopes, &seeds).unwrap();
         let products = ProductCatalog::build(
             vec![
                 Product {

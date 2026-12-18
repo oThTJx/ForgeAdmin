@@ -83,9 +83,7 @@ where
             }
             hosted_allowed.insert(seed.owner_id.clone(), keys);
         }
-        let allowed = hosted_allowed
-            .get(&seed.owner_id)
-            .expect("inserted above");
+        let allowed = hosted_allowed.get(&seed.owner_id).expect("inserted above");
         if allowed.is_empty() {
             return Err(format!(
                 "hosted module `{}` declares no resolvable host app_key (menu `{}`)",
@@ -149,8 +147,12 @@ where
         let parent_key = seed_app_key(parent, &mut describe)?;
         let agrees = match (child_key.as_deref(), parent_key.as_deref()) {
             (Some(child), Some(parent)) => child == parent,
-            (None, Some(parent_app)) => hosted_allows_app(&seed.owner_id, parent_app, &mut describe),
-            (Some(child_app), None) => hosted_allows_app(&parent.owner_id, child_app, &mut describe),
+            (None, Some(parent_app)) => {
+                hosted_allows_app(&seed.owner_id, parent_app, &mut describe)
+            }
+            (Some(child_app), None) => {
+                hosted_allows_app(&parent.owner_id, child_app, &mut describe)
+            }
             (None, None) => {
                 seed.owner_id == parent.owner_id
                     || match (describe(&seed.owner_id), describe(&parent.owner_id)) {

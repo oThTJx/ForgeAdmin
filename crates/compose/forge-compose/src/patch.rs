@@ -320,36 +320,45 @@ where
             return Err(ComposeError::UnknownModule(row.module.clone()));
         };
         // Descriptor R1 must already hold for compiled modules; fail closed here too.
-        desc.validate().map_err(|e| ComposeError::Message(e.to_string()))?;
+        desc.validate()
+            .map_err(|e| ComposeError::Message(e.to_string()))?;
         if desc.module_kind != ModuleKind::Hosted {
             continue;
         }
         let hosted_id = desc.id.0.to_string();
-        let Some(host) = desc.hosts.first() else {
+        if desc.hosts.is_empty() {
             return Err(ComposeError::HostedHostMissing {
                 module: hosted_id,
                 hosts: "(none)".into(),
             });
-        };
-        let host_id = host.0.to_string();
-        if !enabled.contains(&host_id) {
-            return Err(ComposeError::HostedHostMissing {
-                module: hosted_id,
-                hosts: host_id,
-            });
         }
-        let Some(host_desc) = describe(&host_id) else {
-            let chain = format!("{hosted_id} -> (host `{host_id}` not compiled)");
-            return Err(ComposeError::HostedChainBroken {
-                module: hosted_id,
-                chain,
-            });
-        };
-        if !matches!(host_desc.module_kind, ModuleKind::App | ModuleKind::Platform) {
-            return Err(ComposeError::HostedHostMissing {
-                module: hosted_id,
-                hosts: format!("{host_id} (host must be App/Platform)"),
-            });
+        // Every declared host must hold, not just the first: a Hosted that
+        // declares one valid and one invalid host must fail preflight instead
+        // of surviving until menu assembly.
+        for host in &desc.hosts {
+            let host_id = host.0.to_string();
+            if !enabled.contains(&host_id) {
+                return Err(ComposeError::HostedHostMissing {
+                    module: hosted_id.clone(),
+                    hosts: host_id,
+                });
+            }
+            let Some(host_desc) = describe(&host_id) else {
+                let chain = format!("{hosted_id} -> (host `{host_id}` not compiled)");
+                return Err(ComposeError::HostedChainBroken {
+                    module: hosted_id.clone(),
+                    chain,
+                });
+            };
+            if !matches!(
+                host_desc.module_kind,
+                ModuleKind::App | ModuleKind::Platform
+            ) {
+                return Err(ComposeError::HostedHostMissing {
+                    module: hosted_id.clone(),
+                    hosts: format!("{host_id} (host must be App/Platform)"),
+                });
+            }
         }
     }
     Ok(())

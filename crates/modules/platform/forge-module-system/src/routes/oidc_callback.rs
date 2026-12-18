@@ -8,9 +8,7 @@ use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
-use forge_auth::{
-    new_session_id, set_session_cookie, unix_now, SessionRecord, TenantBinding,
-};
+use forge_auth::{new_session_id, set_session_cookie, unix_now, SessionRecord, TenantBinding};
 use forge_web_axum::WebError;
 use http::StatusCode;
 use serde::Deserialize;
@@ -53,22 +51,16 @@ pub(super) async fn oidc_callback(
     State(audit): State<SharedAudit>,
     State(cookie): State<SecureSessionCookie>,
 ) -> Result<Response, WebError> {
-    let runtime = oidc
-        .0
-        .ok_or_else(|| WebError::NotFound)?;
+    let runtime = oidc.0.ok_or(WebError::NotFound)?;
     let runtime_exchange = runtime.clone();
-    let claims = tokio::task::spawn_blocking(move || {
-        runtime_exchange.claims(&query.code, &query.state)
-    })
-    .await
-    .map_err(|error| WebError::Internal(error.to_string()))?
-    .map_err(|error| WebError::Unauthorized(format!("{error:?}")))?;
+    let claims =
+        tokio::task::spawn_blocking(move || runtime_exchange.claims(&query.code, &query.state))
+            .await
+            .map_err(|error| WebError::Internal(error.to_string()))?
+            .map_err(|error| WebError::Unauthorized(format!("{error:?}")))?;
 
     let email = claims.email.clone().unwrap_or_default();
-    let account = users
-        .find_by_email(&email)
-        .await
-        .map_err(WebError::from)?;
+    let account = users.find_by_email(&email).await.map_err(WebError::from)?;
     let already_member = match &account {
         Some(account) => catalog
             .get_membership(account.id.clone(), runtime.tenant_id.clone())
@@ -190,18 +182,9 @@ pub(super) async fn finish_login(
     Ok(response)
 }
 
-#[derive(Debug, Deserialize)]
-pub(super) struct StartQuery {
-    #[serde(default)]
-    pub entry: Option<String>,
-}
-
 /// `GET /auth/oidc/start`: bounce the browser to the IdP.
-pub(super) async fn oidc_start(
-    Query(_query): Query<StartQuery>,
-    State(oidc): State<SharedOidc>,
-) -> Result<Response, WebError> {
-    let runtime = oidc.0.ok_or_else(|| WebError::NotFound)?;
+pub(super) async fn oidc_start(State(oidc): State<SharedOidc>) -> Result<Response, WebError> {
+    let runtime = oidc.0.ok_or(WebError::NotFound)?;
     let start = runtime
         .authorization_start()
         .map_err(|error| WebError::Internal(format!("{error:?}")))?;
@@ -221,8 +204,7 @@ pub(super) async fn oidc_start(
 mod tests {
     use super::*;
     use crate::catalog::{
-        active_membership, CatalogStore, MembershipStore, MemoryCatalog, TenantRecord,
-        TenantStatus, TenantStore,
+        active_membership, MemoryCatalog, TenantRecord, TenantStatus, TenantStore,
     };
     use crate::oidc::{OidcEnvConfig, OidcRuntime};
     use crate::scim::MemoryScimStore;

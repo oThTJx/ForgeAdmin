@@ -463,12 +463,14 @@ impl SessionStore for PgSessionStore {
                         entry_id,
                         created_at_unix,
                         expires_at_unix,
-                        &binding_kind,
-                        tenant_id.as_deref(),
-                        &scope,
-                        &identity_domain,
-                        product_id,
-                        tenant_product_id,
+                        SessionScopeFacts {
+                            binding_kind: &binding_kind,
+                            tenant_id: tenant_id.as_deref(),
+                            scope: &scope,
+                            identity_domain: &identity_domain,
+                            product_id,
+                            tenant_product_id,
+                        },
                         mfa_verified,
                     )?;
 
@@ -610,19 +612,30 @@ impl SessionStore for PgSessionStore {
                     entry_id,
                     created_at_unix,
                     expires_at_unix,
-                    &binding_kind,
-                    tenant_id.as_deref(),
-                    &scope,
-                    &identity_domain,
-                    product_id,
-                    tenant_product_id,
+                    SessionScopeFacts {
+                        binding_kind: &binding_kind,
+                        tenant_id: tenant_id.as_deref(),
+                        scope: &scope,
+                        identity_domain: &identity_domain,
+                        product_id,
+                        tenant_product_id,
+                    },
                     mfa_verified,
                 )?);
             }
             Ok(out)
         })
     }
+}
 
+/// Tenancy and identity-scope facts read from one `forge_sessions` row.
+struct SessionScopeFacts<'a> {
+    binding_kind: &'a str,
+    tenant_id: Option<&'a str>,
+    scope: &'a str,
+    identity_domain: &'a str,
+    product_id: Option<String>,
+    tenant_product_id: Option<String>,
 }
 
 fn map_session_row(
@@ -632,19 +645,24 @@ fn map_session_row(
     entry_id: Option<String>,
     created_at_unix: i64,
     expires_at_unix: Option<i64>,
-    binding_kind: &str,
-    tenant_id: Option<&str>,
-    scope: &str,
-    identity_domain: &str,
-    product_id: Option<String>,
-    tenant_product_id: Option<String>,
+    facts: SessionScopeFacts<'_>,
     mfa_verified: bool,
 ) -> AuthResult<SessionRecord> {
+    let SessionScopeFacts {
+        binding_kind,
+        tenant_id,
+        scope,
+        identity_domain,
+        product_id,
+        tenant_product_id,
+    } = facts;
     let tenant = TenantBinding::from_parts(binding_kind, tenant_id).map_err(AuthError::Message)?;
     let scope = SessionScope::parse(scope)
         .ok_or_else(|| AuthError::Message(format!("unknown session scope `{scope}`")))?;
     let identity_domain = IdentityDomain::parse(identity_domain).ok_or_else(|| {
-        AuthError::Message(format!("unknown session identity_domain `{identity_domain}`"))
+        AuthError::Message(format!(
+            "unknown session identity_domain `{identity_domain}`"
+        ))
     })?;
     let record = SessionRecord {
         session_id,

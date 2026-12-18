@@ -12,7 +12,7 @@ use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-use crate::store::{SettingsRow, SettingsStore};
+use crate::store::{SettingsRow, SettingsRowKey, SettingsStore};
 
 pub type SettingsResult<T> = Result<T, SettingsError>;
 
@@ -87,24 +87,23 @@ pub struct SettingsEntry {
     pub updated_at_unix_ms: Option<u64>,
 }
 
+const ENC_PREFIX: &str = "enc:";
 
-const ENC_PREFIX: &str = "enc:v1:";
+/// Secret settings reuse the platform AEAD key ring: one on-disk envelope
+/// format, one key source and one rotation path for every sealed value.
+fn envelope_ring() -> SettingsResult<forge_secret::envelope::KeyRing> {
+    forge_secret::envelope::KeyRing::from_hex_env().ok_or_else(|| {
+        SettingsError::Storage(
+            "FORGE_SECRET_ENVELOPE_KEY (64 hex characters) is required for secret settings".into(),
+        )
+    })
+}
 
-fn secret_cipher() -> SettingsResult<aes_gcm::Aes256Gcm> {
-    use aes_gcm::KeyInit;
-    use sha2::{Digest, Sha256};
-    let raw = std::env::var("FORGE_SETTINGS_ENCRYPTION_KEY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            SettingsError::Storage(
-                "FORGE_SETTINGS_ENCRYPTION_KEY is required for secret settings".into(),
-            )
-        })?;
-    let key = Sha256::digest(raw.as_bytes());
-    aes_gcm::Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| SettingsError::Storage("invalid settings encryption key".into()))
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -117,7 +116,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn hex_decode(value: &str) -> Option<Vec<u8>> {
-    if value.len() % 2 != 0 {
+    if !value.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(value.len() / 2);
@@ -131,19 +130,14 @@ fn protect_value(key: &str, value: JsonValue) -> SettingsResult<JsonValue> {
     if !crate::keys::is_secret_key(key) {
         return Ok(value);
     }
-    let Some(plain) = value.as_str() else {
-        return Ok(value);
-    };
-    use aes_gcm::aead::Aead;
-    let cipher = secret_cipher()?;
-    let nonce_bytes = uuid::Uuid::new_v4();
-    let nonce = aes_gcm::Nonce::from_slice(&nonce_bytes.as_bytes()[..12]);
-    let sealed = cipher
-        .encrypt(nonce, plain.as_bytes())
-        .map_err(|_| SettingsError::Storage("settings encryption failed".into()))?;
+    let plain = serde_json::to_vec(&value).map_err(|error| {
+        SettingsError::Storage(format!("settings secret encode failed: {error}"))
+    })?;
+    let sealed = envelope_ring()?.seal(&plain).map_err(|error| {
+        SettingsError::Storage(format!("settings encryption failed: {}", error.as_str()))
+    })?;
     Ok(JsonValue::String(format!(
-        "{ENC_PREFIX}{}:{}",
-        hex_encode(&nonce_bytes.as_bytes()[..12]),
+        "{ENC_PREFIX}{}",
         hex_encode(&sealed)
     )))
 }
@@ -153,39 +147,30 @@ fn unprotect_value(key: &str, value: JsonValue) -> SettingsResult<JsonValue> {
         return Ok(value);
     }
     let Some(encoded) = value.as_str() else {
-        return Ok(value);
+        return Err(SettingsError::Storage(
+            "secret settings value must be an encrypted string".into(),
+        ));
     };
     if encoded.is_empty() {
         return Ok(value);
     }
-    let Some(rest) = encoded.strip_prefix(ENC_PREFIX) else {
+    let Some(payload) = encoded.strip_prefix(ENC_PREFIX) else {
         return Err(SettingsError::Storage(
             "secret settings value is not encrypted".into(),
         ));
     };
-    let Some((nonce_hex, cipher_hex)) = rest.split_once(':') else {
-        return Err(SettingsError::Storage(
-            "secret settings value is malformed".into(),
-        ));
-    };
-    let Some(nonce) = hex_decode(nonce_hex) else {
-        return Err(SettingsError::Storage(
-            "secret settings nonce is malformed".into(),
-        ));
-    };
-    let Some(data) = hex_decode(cipher_hex) else {
+    let Some(sealed) = hex_decode(payload) else {
         return Err(SettingsError::Storage(
             "secret settings ciphertext is malformed".into(),
         ));
     };
-    use aes_gcm::aead::Aead;
-    let cipher = secret_cipher()?;
-    let plain = cipher
-        .decrypt(aes_gcm::Nonce::from_slice(&nonce), data.as_slice())
-        .map_err(|_| SettingsError::Storage("settings decryption failed".into()))?;
-    let text = String::from_utf8(plain)
-        .map_err(|_| SettingsError::Storage("settings plaintext invalid".into()))?;
-    Ok(JsonValue::String(text))
+    let plain = envelope_ring()?
+        .open(&sealed, now_secs())
+        .map_err(|error| {
+            SettingsError::Storage(format!("settings decryption failed: {}", error.as_str()))
+        })?;
+    serde_json::from_slice(&plain)
+        .map_err(|error| SettingsError::Storage(format!("settings secret decode failed: {error}")))
 }
 
 pub fn now_ms() -> u64 {
@@ -215,7 +200,10 @@ impl SettingsContext {
         }
     }
 
-    pub fn tenant_product(tenant_id: impl Into<String>, tenant_product_id: impl Into<String>) -> Self {
+    pub fn tenant_product(
+        tenant_id: impl Into<String>,
+        tenant_product_id: impl Into<String>,
+    ) -> Self {
         Self {
             tenant_id: Some(tenant_id.into()),
             tenant_product_id: Some(tenant_product_id.into()),
@@ -303,24 +291,25 @@ impl SettingsService {
                         key: definition.key.clone(),
                     });
                 }
-                let tenant = context.tenant_raw().ok_or_else(|| {
-                    SettingsError::TenantRequired {
+                let tenant = context
+                    .tenant_raw()
+                    .ok_or_else(|| SettingsError::TenantRequired {
                         key: definition.key.clone(),
-                    }
-                })?;
+                    })?;
                 Ok((SettingsScope::Tenant, Some(tenant), None))
             }
             SettingsScope::TenantProduct => {
-                let tenant = context.tenant_raw().ok_or_else(|| {
-                    SettingsError::TenantRequired {
+                let tenant = context
+                    .tenant_raw()
+                    .ok_or_else(|| SettingsError::TenantRequired {
                         key: definition.key.clone(),
-                    }
-                })?;
-                let product = context.product_raw().ok_or_else(|| {
-                    SettingsError::TenantProductRequired {
-                        key: definition.key.clone(),
-                    }
-                })?;
+                    })?;
+                let product =
+                    context
+                        .product_raw()
+                        .ok_or_else(|| SettingsError::TenantProductRequired {
+                            key: definition.key.clone(),
+                        })?;
                 Ok((SettingsScope::TenantProduct, Some(tenant), Some(product)))
             }
         }
@@ -328,11 +317,7 @@ impl SettingsService {
 
     /// Effective JSON value for `key` at its registered scope. No cross-scope
     /// fallback: an unset row returns the key's registered default.
-    pub async fn value(
-        &self,
-        key: &str,
-        context: &SettingsContext,
-    ) -> SettingsResult<JsonValue> {
+    pub async fn value(&self, key: &str, context: &SettingsContext) -> SettingsResult<JsonValue> {
         let definition = self.key(key)?;
         let (scope, tenant, product) = Self::row_locator(&definition, context)?;
         if let Some(row) = self.store.read(scope, tenant, product, key).await? {
@@ -455,7 +440,11 @@ impl SettingsService {
                 expected: definition.value_type.as_str(),
             });
         }
-        let before = match self.store.read(row_scope, tenant_raw, product_raw, key).await? {
+        let before = match self
+            .store
+            .read(row_scope, tenant_raw, product_raw, key)
+            .await?
+        {
             Some(row) => unprotect_value(key, row.value)?,
             None => JsonValue::Null,
         };
@@ -493,8 +482,7 @@ impl SettingsService {
             updated_at_unix_ms: Some(now),
         };
         let audit_value = |value: JsonValue| -> JsonValue {
-            if crate::keys::is_secret_key(key)
-                && value.as_str().is_some_and(|raw| !raw.is_empty())
+            if crate::keys::is_secret_key(key) && value.as_str().is_some_and(|raw| !raw.is_empty())
             {
                 JsonValue::String("***".into())
             } else {
@@ -529,7 +517,7 @@ fn typed(definition: &SettingsKey, value: JsonValue) -> SettingsResult<JsonValue
 fn project(
     definition: &SettingsKey,
     context: &SettingsContext,
-    rows: &BTreeMap<(String, Option<String>, Option<String>, String), SettingsRow>,
+    rows: &BTreeMap<SettingsRowKey, SettingsRow>,
 ) -> SettingsResult<SettingsEntry> {
     let (scope, tenant_raw, product_raw) = SettingsService::row_locator(definition, context)?;
     let row = rows.get(&(

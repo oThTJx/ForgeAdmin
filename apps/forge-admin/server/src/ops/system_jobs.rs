@@ -8,9 +8,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use forge_jobs::{JobError, JobFuture, JobHandler, JobInvokeContext};
+use forge_module_system::read_model::ReadModelTenant;
 use forge_module_system::read_model::{project_products, project_tenants};
 use forge_module_system::tenant_lifecycle::purge_plan;
-use forge_module_system::read_model::ReadModelTenant;
 use forge_module_system::{CatalogStore, PgCatalog};
 
 pub const READ_MODEL_JOB: &str = "system.read_model.project";

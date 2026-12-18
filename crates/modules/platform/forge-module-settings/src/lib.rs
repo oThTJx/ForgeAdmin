@@ -9,9 +9,9 @@
 //! is the only settings surface.
 
 pub mod keys;
+mod routes;
 pub mod service;
 pub mod store;
-mod routes;
 
 pub use keys::settings_keys;
 pub use routes::{protected_routes, SettingsHttpState};

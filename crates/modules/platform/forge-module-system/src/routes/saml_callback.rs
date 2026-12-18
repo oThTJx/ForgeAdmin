@@ -2,9 +2,7 @@
 //! the shared JIT policy and issue the session.
 
 use super::oidc_callback::finish_login;
-use super::{
-    SecureSessionCookie, SharedCatalog, SharedScimStore, SharedSessions, SharedUsers,
-};
+use super::{SecureSessionCookie, SharedCatalog, SharedScimStore, SharedSessions, SharedUsers};
 use crate::saml::{SamlRuntime, SharedSaml};
 use axum::extract::State;
 use axum::response::Response;
@@ -38,19 +36,13 @@ pub(super) async fn saml_callback(
     State(cookie): State<SecureSessionCookie>,
     Json(body): Json<SamlResponseIn>,
 ) -> Result<Response, WebError> {
-    let runtime: &SamlRuntime = saml
-        .0
-        .as_deref()
-        .ok_or_else(|| WebError::NotFound)?;
+    let runtime: &SamlRuntime = saml.0.as_deref().ok_or(WebError::NotFound)?;
     let assertion = decode(&body.assertion_b64, "assertion")?;
     let signature = decode(&body.signature_b64, "signature")?;
     let assertion = String::from_utf8(assertion)
         .map_err(|_| WebError::BadRequest("saml_assertion_not_utf8".into()))?;
     let email = extract_subject(&assertion).unwrap_or_default();
-    let account = users
-        .find_by_email(&email)
-        .await
-        .map_err(WebError::from)?;
+    let account = users.find_by_email(&email).await.map_err(WebError::from)?;
     let already_member = match &account {
         Some(account) => catalog
             .get_membership(account.id.clone(), runtime.tenant_id.clone())
@@ -90,12 +82,10 @@ fn extract_subject(assertion: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::catalog::{
-        active_membership, CatalogStore, MembershipStore, MemoryCatalog, TenantRecord,
-        TenantStatus, TenantStore,
+        active_membership, MembershipStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore,
     };
     use crate::saml::{SamlEnvConfig, SamlRuntime, SharedSaml};
     use crate::scim::MemoryScimStore;
-    use base64::Engine;
     use forge_admin_runtime::MemoryAuditLog;
     use forge_auth::{MemorySessionStore, MemoryUserDirectory};
     use forge_auth_saml::{format_assertion, sign_assertion_rsa};
@@ -131,7 +121,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let assertion = format_assertion("id-1", "https://idp.example", "forge", now + 300, subject);
+        let assertion =
+            format_assertion("id-1", "https://idp.example", "forge", now + 300, subject);
         let key = SigningKey::<Sha256>::new(private.clone());
         let signature = sign_assertion_rsa(&key, &assertion).unwrap();
         (

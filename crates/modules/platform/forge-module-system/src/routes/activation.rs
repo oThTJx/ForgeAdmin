@@ -125,4 +125,3 @@ pub(super) async fn resend_activation(
         "data": { "ok": true, "invitation_id": issued.token.id }
     })))
 }
-

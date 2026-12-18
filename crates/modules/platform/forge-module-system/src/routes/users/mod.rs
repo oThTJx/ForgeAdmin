@@ -301,13 +301,13 @@ fn scope_matches(
         && attrs.get(crate::SCOPE_DEPTS_ATTR).unwrap_or("") == normalized_depts(scope).join(",")
 }
 
-/// Mirror the user's dept and its inclusive subtree into identity attrs so
-/// `PermissionPolicy::scope_by_dept` can filter without async lookups.
+// Mirror the user's dept and its inclusive subtree into identity attrs so
+// `PermissionPolicy::scope_by_dept` can filter without async lookups.
 
-/// A user may only be filed under a department of its **own** tenant: the dept
-/// subtree becomes the account's data scope, so a foreign department id would
-/// widen the holder's row scope into another tenant. Unknown and foreign ids are
-/// both reported as missing in required mode.
+// A user may only be filed under a department of its **own** tenant: the dept
+// subtree becomes the account's data scope, so a foreign department id would
+// widen the holder's row scope into another tenant. Unknown and foreign ids are
+// both reported as missing in required mode.
 
 /// First-login welcome message, localized to the target account.
 fn welcome_notify(user_id: &str, locale: &str) -> NotifyRequest {
@@ -755,7 +755,12 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, account("alice", &["system.user.delete"])).await;
-        seed_membership(catalog.as_ref(), "alice", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "alice",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
         let err = delete_user(
             actor("alice", &["system.user.delete"]),
             Path("alice".into()),
@@ -776,8 +781,18 @@ mod user_route_tests {
         let users = users();
         add_user(&*users, account("admin", &["*"])).await;
         add_user(&*users, account("root", &["*"])).await;
-        seed_membership(catalog.as_ref(), "admin", forge_kernel::core::SINGLE_TENANT_ID).await;
-        seed_membership(catalog.as_ref(), "root", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "admin",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
+        seed_membership(
+            catalog.as_ref(),
+            "root",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
         let err = delete_user(
             actor("root", &["*"]),
             Path("admin".into()),
@@ -833,12 +848,14 @@ mod user_route_tests {
         let stored = users.find_by_id("ops").await.unwrap().unwrap();
         assert!(stored.deleted);
         assert_eq!(stored.status, UserStatus::Disabled);
-        assert!(users
-            .find_by_id("boss")
-            .await
-            .unwrap()
-            .unwrap()
-            .is_super_admin);
+        assert!(
+            users
+                .find_by_id("boss")
+                .await
+                .unwrap()
+                .unwrap()
+                .is_super_admin
+        );
     }
 
     #[tokio::test]
@@ -846,7 +863,12 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, account("admin", &["*"])).await;
-        seed_membership(catalog.as_ref(), "admin", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "admin",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
 
         let mut status = write("admin");
         status.status = Some("disabled".into());
@@ -1105,7 +1127,12 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, account("bob", &[])).await;
-        seed_membership(catalog.as_ref(), "bob", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "bob",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
         let mut input = write("bob");
         input.attrs = Some(BTreeMap::from([(
             crate::SCOPE_ATTR.to_string(),
@@ -1148,12 +1175,14 @@ mod user_route_tests {
         .await
         .unwrap();
         assert_eq!(out.0["data"]["status"], json!("disabled"));
-        assert!(users
-            .find_by_id("boss")
-            .await
-            .unwrap()
-            .unwrap()
-            .is_super_admin);
+        assert!(
+            users
+                .find_by_id("boss")
+                .await
+                .unwrap()
+                .unwrap()
+                .is_super_admin
+        );
     }
 
     #[tokio::test]
@@ -1161,7 +1190,12 @@ mod user_route_tests {
         let catalog: SharedCatalog = MemoryCatalog::shared();
         let users = users();
         add_user(&*users, account("admin", &["*"])).await;
-        seed_membership(catalog.as_ref(), "admin", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "admin",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
         let mut input = write("admin");
         input.allowed_entries = Some(vec!["web".into()]);
         let err = update_user(
@@ -1279,8 +1313,18 @@ mod user_route_tests {
         lead.attrs.insert(crate::dept_scope::DEPT_SCOPE_ATTR, "d1");
         add_user(&*users, lead.clone()).await;
         add_user(&*users, account("bob", &[])).await;
-        seed_membership(catalog.as_ref(), "lead", forge_kernel::core::SINGLE_TENANT_ID).await;
-        seed_membership(catalog.as_ref(), "bob", forge_kernel::core::SINGLE_TENANT_ID).await;
+        seed_membership(
+            catalog.as_ref(),
+            "lead",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
+        seed_membership(
+            catalog.as_ref(),
+            "bob",
+            forge_kernel::core::SINGLE_TENANT_ID,
+        )
+        .await;
 
         let mut input = write("bob");
         input.role_ids = Some(vec!["r-all".into()]);
@@ -2211,12 +2255,8 @@ mod user_route_tests {
     #[tokio::test]
     async fn deployment_and_tenant_products_are_unioned_once() {
         let catalog: SharedCatalog = MemoryCatalog::shared();
-        seed_tenant_with_products(
-            catalog.as_ref(),
-            "t1",
-            &["commerce.suite", "content.suite"],
-        )
-        .await;
+        seed_tenant_with_products(catalog.as_ref(), "t1", &["commerce.suite", "content.suite"])
+            .await;
         add_product_role(
             catalog.as_ref(),
             None,
@@ -2302,7 +2342,10 @@ mod user_route_tests {
         .await
         .unwrap();
         assert_eq!(report_products(&out.0), vec!["retired.suite"]);
-        assert_eq!(out.0["data"]["products"][0]["title"], json!("retired.suite"));
+        assert_eq!(
+            out.0["data"]["products"][0]["title"],
+            json!("retired.suite")
+        );
         assert_eq!(out.0["data"]["products"][0]["unknown"], json!(true));
     }
 
@@ -2379,8 +2422,7 @@ mod user_route_tests {
         )
         .await
         .unwrap();
-        let row = clear
-            .0["data"]
+        let row = clear.0["data"]
             .as_array()
             .unwrap()
             .iter()
@@ -2482,10 +2524,7 @@ mod user_route_tests {
             crate::SCOPE_ATTR,
             crate::role_model::DataScope::DeptAndSub.as_str(),
         );
-        actor
-            .user
-            .attrs
-            .insert(crate::SCOPE_DEPTS_ATTR, "d1");
+        actor.user.attrs.insert(crate::SCOPE_DEPTS_ATTR, "d1");
 
         let out = list_users(
             actor,

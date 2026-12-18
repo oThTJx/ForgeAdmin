@@ -67,9 +67,7 @@ fn parse_tenant(
         None | Some(DataValue::Null) => scope_key
             .strip_prefix("tenant:")
             .ok_or_else(|| {
-                AssistantStoreError::Storage(format!(
-                    "tenant_id missing for scope `{scope_key}`"
-                ))
+                AssistantStoreError::Storage(format!("tenant_id missing for scope `{scope_key}`"))
             })
             .and_then(|rest| {
                 TenantId::new(rest)

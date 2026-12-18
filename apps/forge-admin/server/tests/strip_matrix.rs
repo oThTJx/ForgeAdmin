@@ -309,7 +309,12 @@ mod without_console {
                 "{id} must be absent without module-console"
             );
         }
-        for id in ["system.users", "system.roles", "system.depts", "system.dicts"] {
+        for id in [
+            "system.users",
+            "system.roles",
+            "system.depts",
+            "system.dicts",
+        ] {
             assert!(
                 seeds.iter().any(|seed| seed.id == id),
                 "{id} stays in the kernel without module-console"

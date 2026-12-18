@@ -244,12 +244,7 @@ pub(super) async fn mfa_challenge(
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
-    session_response(
-        &session,
-        &user,
-        cookie.0,
-        return_session_token(&headers),
-    )
+    session_response(&session, &user, cookie.0, return_session_token(&headers))
 }
 
 pub(super) async fn issue_pending_for_login(
@@ -316,11 +311,9 @@ fn session_response(
         "product_selection_required": false,
     });
     if let Some(obj) = body.as_object_mut() {
-        if let Some(shell) = super::auth::session_shell_fields(
-            session,
-            super::auth::must_change_password(user),
-        )
-        .as_object()
+        if let Some(shell) =
+            super::auth::session_shell_fields(session, super::auth::must_change_password(user))
+                .as_object()
         {
             for (key, value) in shell {
                 obj.insert(key.clone(), value.clone());
@@ -631,23 +624,18 @@ pub(super) async fn webauthn_assert_finish(
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
-    session_response(
-        &session,
-        &user,
-        cookie.0,
-        return_session_token(&headers),
-    )
+    session_response(&session, &user, cookie.0, return_session_token(&headers))
 }
 
 #[cfg(test)]
 mod webauthn_assert_tests {
     use super::*;
-    use crate::enterprise_auth::{
-        MemoryMfaPendingStore, MemoryWebAuthnCredStore, MfaPendingStore, WebAuthnCredStore,
-    };
     use crate::catalog::{
         active_membership, MembershipStore, RoleRecord, RoleScope, RoleStore, TenantRecord,
         TenantStatus, TenantStore,
+    };
+    use crate::enterprise_auth::{
+        MemoryMfaPendingStore, MemoryWebAuthnCredStore, MfaPendingStore, WebAuthnCredStore,
     };
     use axum::body::to_bytes;
     use axum::extract::State;

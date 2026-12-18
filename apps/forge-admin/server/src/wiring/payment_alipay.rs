@@ -33,8 +33,11 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
         scenes: &'a [PaymentScene],
     ) -> PaymentFuture<'a, PaymentProviderRuntime> {
         Box::pin(async move {
-            let scope = ConnectionScope::for_current_context(context.tenant_id.as_str())
-                .map_err(PaymentError::PaymentConfigInvalid)?;
+            let scope = ConnectionScope::for_scope_columns(
+                Some(context.tenant_id.as_str()),
+                context.tenant_product_id.as_deref(),
+            )
+            .map_err(PaymentError::PaymentConfigInvalid)?;
             for scene in scenes {
                 if !matches!(
                     scene,
@@ -51,9 +54,13 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
                     "FORGE_PUBLIC_URL is required for Alipay callbacks".into(),
                 )
             })?;
-            let private_key =
-                support::secret(&self.vault, &scope, &context.merchant.connection_id, "private_key")
-                    .await?;
+            let private_key = support::secret(
+                &self.vault,
+                &scope,
+                &context.merchant.connection_id,
+                "private_key",
+            )
+            .await?;
             let app_cert_sn = support::optional_secret(
                 &self.vault,
                 &scope,

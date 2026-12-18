@@ -192,10 +192,7 @@ pub async fn build(
             PgTenantProjection, PgTenantPurge, TenantProjectionJob, TenantPurgeJob, READ_MODEL_JOB,
             TENANT_PURGE_JOB,
         };
-        let projection = Arc::new(PgTenantProjection::new(
-            pg_catalog,
-            system_catalog.clone(),
-        ));
+        let projection = Arc::new(PgTenantProjection::new(pg_catalog, system_catalog.clone()));
         handlers.entries.push(JobHandlerEntry {
             definition: JobDefinition::new(READ_MODEL_JOB)
                 .permission("system.tenant.access")

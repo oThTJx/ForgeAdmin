@@ -4,9 +4,7 @@
 //! Cross-module surface coverage for inbox / campaign send / SMTP lives in
 //! `apps/forge-admin/server/tests/menu_seeds_fixture.rs`.
 
-use forge_module_system::{
-    system_menu_seeds, system_permission_codes, MenuRecord, MenuSurface,
-};
+use forge_module_system::{system_menu_seeds, system_permission_codes, MenuRecord, MenuSurface};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
@@ -190,11 +188,7 @@ fn required_config_and_monitor_keys_present() {
         .into_iter()
         .filter_map(|m| m.component_key)
         .collect();
-    for required in [
-        "system.dicts",
-        "monitor.server",
-        "monitor.audit",
-    ] {
+    for required in ["system.dicts", "monitor.server", "monitor.audit"] {
         assert!(
             keys.iter().any(|k| k == required),
             "missing required component_key {required}"
@@ -228,8 +222,13 @@ fn monitor_seeds_are_base_after_dual_scope_isolation() {
             "{id} must be a base surface visible in both shells"
         );
     }
-    for id in ["system.users", "system.roles", "system.depts", "system.dicts", "profile"] {
+    for id in [
+        "system.users",
+        "system.roles",
+        "system.depts",
+        "system.dicts",
+        "profile",
+    ] {
         assert_eq!(seeds.get(id), Some(&MenuSurface::Base), "{id}");
     }
 }
-

@@ -103,7 +103,10 @@ mod tests {
 
     #[test]
     fn payment_status_follows_refunded_total() {
-        assert_eq!(payment_status_after_refund(2000, 500), PAYMENT_PARTIALLY_REFUNDED);
+        assert_eq!(
+            payment_status_after_refund(2000, 500),
+            PAYMENT_PARTIALLY_REFUNDED
+        );
         assert_eq!(payment_status_after_refund(2000, 2000), PAYMENT_REFUNDED);
         assert_eq!(payment_status_after_refund(2000, 2500), PAYMENT_REFUNDED);
     }

@@ -130,8 +130,7 @@ pub trait UsageSink: Send + Sync {
     fn record(&self, event: UsageEvent);
 }
 
-static GLOBAL_SINK: std::sync::OnceLock<std::sync::Arc<dyn UsageSink>> =
-    std::sync::OnceLock::new();
+static GLOBAL_SINK: std::sync::OnceLock<std::sync::Arc<dyn UsageSink>> = std::sync::OnceLock::new();
 
 /// Install the process-wide sink once (called during host assembly).
 pub fn install_global_sink(sink: std::sync::Arc<dyn UsageSink>) -> bool {
@@ -175,10 +174,7 @@ pub struct QuotaGuard {
 }
 
 impl QuotaGuard {
-    pub fn new(
-        tenant_product_id: impl Into<String>,
-        quotas: BTreeMap<String, u64>,
-    ) -> Self {
+    pub fn new(tenant_product_id: impl Into<String>, quotas: BTreeMap<String, u64>) -> Self {
         Self {
             tenant_product_id: tenant_product_id.into(),
             quotas,
@@ -211,7 +207,10 @@ impl RateLimiter {
         now_unix: u64,
         limit_per_minute: u32,
     ) -> Result<(), QuotaError> {
-        let window = self.windows.entry(tenant_product_id.to_string()).or_insert((0, 0));
+        let window = self
+            .windows
+            .entry(tenant_product_id.to_string())
+            .or_insert((0, 0));
         check_rate(window, now_unix, limit_per_minute)
     }
 }

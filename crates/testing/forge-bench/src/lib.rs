@@ -74,7 +74,11 @@ pub async fn enqueue_unique_contention(workers: usize) -> (usize, usize) {
     for i in 0..workers {
         let q = queue.clone();
         handles.push(tokio::spawn(async move {
-            let envelope = JobEnvelope::new(forge_jobs::TenantScope::Global, "bench.job", json!({ "i": i }));
+            let envelope = JobEnvelope::new(
+                forge_jobs::TenantScope::Global,
+                "bench.job",
+                json!({ "i": i }),
+            );
             q.enqueue_with(envelope, EnqueueOptions::new().unique_key("bench-unique"))
                 .await
                 .expect("enqueue")

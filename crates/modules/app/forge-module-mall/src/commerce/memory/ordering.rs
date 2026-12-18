@@ -240,7 +240,8 @@ impl OrderingStore for MemoryCommerceStore {
         let member_discounts = rules::allocate_across(&group_totals, member_discount_total);
         let remaining_after = (subtotal - coupon_total - member_discount_total).max(0);
         let points_available = member.as_ref().map(|account| account.points).unwrap_or(0);
-        let points_used = rules::points_used(request.points_to_use, points_available, remaining_after);
+        let points_used =
+            rules::points_used(request.points_to_use, points_available, remaining_after);
         let points_discounts = rules::allocate_across(&group_totals, points_used);
 
         let now = now_ms();
@@ -602,8 +603,7 @@ impl OrderingStore for MemoryCommerceStore {
             let event = forge_contracts::events::EventEnvelope::new(
                 tenant,
                 forge_module_mall_api::EVENT_ORDER_SETTLED_V1,
-                serde_json::to_value(payload)
-                    .map_err(|e| CommerceError::Storage(e.to_string()))?,
+                serde_json::to_value(payload).map_err(|e| CommerceError::Storage(e.to_string()))?,
             )
             .version(1);
             state.outbox.push(event);

@@ -100,6 +100,3 @@ Module / Bundle / Profile (ADR-021); a SKU must not add a sixth noun.
   configuration knob.
 - Domain-based tenant entry is a deployment-time capability layered on top of
   the kernel and is out of scope here.
-
-Design: [2026-12-17 product editions design](../superpowers/specs/2026-12-17-product-editions-design.md).
-Plan: [2026-12-17 product editions plan](../superpowers/plans/2026-12-17-product-editions.md).

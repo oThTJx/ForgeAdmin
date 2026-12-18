@@ -144,10 +144,7 @@ impl ApprovalStore {
         if now_unix >= row.expires_at_unix {
             return Err(ApprovalError::Expired);
         }
-        let row = self
-            .rows
-            .get_mut(id)
-            .ok_or(ApprovalError::Unknown)?;
+        let row = self.rows.get_mut(id).ok_or(ApprovalError::Unknown)?;
         row.status = ApprovalStatus::Consumed;
         Ok(())
     }
@@ -364,7 +361,10 @@ mod tests {
     #[cfg(feature = "web")]
     fn errors_map_to_stable_http_statuses() {
         use forge_web_axum::WebError;
-        assert!(matches!(map_error(ApprovalError::Unknown), WebError::NotFound));
+        assert!(matches!(
+            map_error(ApprovalError::Unknown),
+            WebError::NotFound
+        ));
         assert!(matches!(
             map_error(ApprovalError::SelfApproval),
             WebError::Forbidden(_)
@@ -384,7 +384,15 @@ mod tests {
         let mut store = store();
         assert!(check(false, &mut store, "system_channel.write", "smtp", None, 0).is_ok());
         assert_eq!(
-            check(true, &mut store, "system_channel.write", "smtp", None, 1_000).unwrap_err(),
+            check(
+                true,
+                &mut store,
+                "system_channel.write",
+                "smtp",
+                None,
+                1_000
+            )
+            .unwrap_err(),
             ApprovalError::MissingApproval
         );
         let request = store.request("system_channel.write", "smtp", "ops-a", 1_000);

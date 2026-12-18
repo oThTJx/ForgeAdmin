@@ -185,8 +185,9 @@ async fn fixture() -> Fixture {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-            
-                is_super_admin: false,})
+
+                is_super_admin: false,
+            })
             .await
             .unwrap();
     }
@@ -798,8 +799,9 @@ async fn memory_download_fixture() -> (Router, String, Arc<MemoryFileStore>) {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     let auth = shared_auth(service);
@@ -972,10 +974,8 @@ async fn tenant_scoped_global_session_stays_deployment_only() {
     let audit: SharedAudit = MemoryAuditLog::shared();
     let router = storage_app_with_tenant(auth, storage, audit, true);
 
-    let list = body_json(
-        call(&router, "GET", "/admin/files", &root_session, Value::Null).await,
-    )
-    .await;
+    let list =
+        body_json(call(&router, "GET", "/admin/files", &root_session, Value::Null).await).await;
     assert_eq!(list["total"], 1);
     assert_eq!(list["data"][0]["id"], "f-deploy");
     let denied = call(

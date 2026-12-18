@@ -1,79 +1,57 @@
-use forge_agent::AgentStreamBuffer;
+//! `AgentStreamEvent` has one definition: the `forge-contracts` one.
+//!
+//! These tests pin the contract wire shape (tag `kind`, `payload` content,
+//! `attempt_id` correlation) so a runtime-local redefinition cannot return.
+
 use forge_agent::AgentStreamEvent;
 use serde_json::json;
 
-#[test]
-fn stream_preserves_order_and_suppresses_duplicates() {
-    let mut buf = AgentStreamBuffer::new();
-    assert!(buf.push(AgentStreamEvent::RunStarted {
-        run_id: "r1".into()
-    }));
-    assert!(buf.push(AgentStreamEvent::TextDelta {
-        run_id: "r1".into(),
-        seq: 1,
-        text: "He".into(),
-    }));
-    assert!(buf.push(AgentStreamEvent::TextDelta {
-        run_id: "r1".into(),
-        seq: 2,
-        text: "llo".into(),
-    }));
-    // Duplicate tool call id suppressed.
-    assert!(buf.push(AgentStreamEvent::ToolCall {
-        run_id: "r1".into(),
-        seq: 3,
-        tool_call_id: "t1".into(),
-        name: "echo".into(),
-    }));
-    assert!(!buf.push(AgentStreamEvent::ToolCall {
-        run_id: "r1".into(),
-        seq: 4,
-        tool_call_id: "t1".into(),
-        name: "echo".into(),
-    }));
-    assert!(buf.push(AgentStreamEvent::ToolResult {
-        run_id: "r1".into(),
-        seq: 5,
-        tool_call_id: "t1".into(),
-        output: json!("ok"),
-    }));
-    assert!(buf.push(AgentStreamEvent::RunFinished {
-        run_id: "r1".into(),
-        seq: 6,
-    }));
-    let seqs: Vec<_> = buf.events().iter().filter_map(|e| e.seq()).collect();
-    assert_eq!(seqs, vec![0, 1, 2, 3, 5, 6]);
+/// `forge_agent::AgentStreamEvent` must be the contract type, not a lookalike.
+fn contract_event(event: forge_contracts::agent::AgentStreamEvent) -> AgentStreamEvent {
+    event
 }
 
 #[test]
-fn cancellation_stops_further_events() {
-    let mut buf = AgentStreamBuffer::new();
-    buf.push(AgentStreamEvent::RunStarted {
-        run_id: "r1".into(),
-    });
-    buf.push(AgentStreamEvent::Cancelled {
-        run_id: "r1".into(),
-        seq: 1,
-    });
-    assert!(!buf.push(AgentStreamEvent::TextDelta {
-        run_id: "r1".into(),
-        seq: 2,
-        text: "nope".into(),
-    }));
-    assert!(buf.is_cancelled());
+fn text_delta_uses_the_contract_kind_tag() {
+    let event = AgentStreamEvent::TextDelta {
+        attempt_id: "attempt-1".into(),
+        text: "Hello".into(),
+    };
+    let value = serde_json::to_value(&event).unwrap();
+    let object = value.as_object().expect("tagged object");
+
+    assert_eq!(
+        object.get("kind").and_then(|v| v.as_str()),
+        Some("text_delta")
+    );
+    assert!(
+        object.get("type").is_none(),
+        "contract tag is `kind`, never `type`: {value}"
+    );
+    assert_eq!(
+        object
+            .get("payload")
+            .and_then(|payload| payload.get("attempt_id"))
+            .and_then(|v| v.as_str()),
+        Some("attempt-1")
+    );
+    assert_eq!(
+        serde_json::from_value::<AgentStreamEvent>(value).unwrap(),
+        event
+    );
 }
 
 #[test]
-fn out_of_order_seq_rejected() {
-    let mut buf = AgentStreamBuffer::new();
-    buf.push(AgentStreamEvent::TextDelta {
-        run_id: "r1".into(),
-        seq: 5,
-        text: "a".into(),
+fn round_trip_stays_on_the_contract_type() {
+    let event = contract_event(AgentStreamEvent::MessageInterrupted {
+        attempt_id: "attempt-1".into(),
     });
-    assert!(!buf.push(AgentStreamEvent::TextDelta {
-        run_id: "r1".into(),
-        seq: 4,
-        text: "b".into(),
-    }));
+    let value = serde_json::to_value(&event).unwrap();
+    assert_eq!(
+        value,
+        json!({
+            "kind": "message_interrupted",
+            "payload": { "attempt_id": "attempt-1" },
+        })
+    );
 }

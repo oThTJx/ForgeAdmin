@@ -64,9 +64,7 @@ pub fn decide_by_identity(
     identity: Identity,
     already_member: bool,
 ) -> Result<OidcLogin, OidcLoginRejection> {
-    let email = email
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
+    let email = email.map(str::trim).filter(|value| !value.is_empty());
     let Some(email) = email else {
         return Err(OidcLoginRejection::MissingEmail);
     };
@@ -156,12 +154,12 @@ impl OidcEnvConfig {
         let issuer = read("FORGE_OIDC_ISSUER")?;
         let client_id = read("FORGE_OIDC_CLIENT_ID")?;
         let hs256_secret = read("FORGE_OIDC_HS256_SECRET")?;
-        let authorization_endpoint = read("FORGE_OIDC_AUTH_ENDPOINT")
-            .unwrap_or_else(|| format!("{issuer}/authorize"));
+        let authorization_endpoint =
+            read("FORGE_OIDC_AUTH_ENDPOINT").unwrap_or_else(|| format!("{issuer}/authorize"));
         let token_endpoint =
             read("FORGE_OIDC_TOKEN_ENDPOINT").unwrap_or_else(|| format!("{issuer}/token"));
-        let redirect_uri = read("FORGE_OIDC_REDIRECT_URI")
-            .unwrap_or_else(|| "/auth/oidc/callback".to_string());
+        let redirect_uri =
+            read("FORGE_OIDC_REDIRECT_URI").unwrap_or_else(|| "/auth/oidc/callback".to_string());
         Some(Self {
             provider: OidcProviderConfig {
                 issuer: issuer.clone(),

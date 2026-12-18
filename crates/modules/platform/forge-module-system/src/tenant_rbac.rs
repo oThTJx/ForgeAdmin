@@ -22,10 +22,8 @@ pub enum ShellScope {
 /// base page never enters the base ceiling while it still enters the control
 /// ceiling through its own surface. Ancestors are structural and always kept.
 pub fn expand(menu_ids: &[String], menus: &[MenuRecord]) -> BTreeSet<String> {
-    let by_id: HashMap<&str, &MenuRecord> = menus
-        .iter()
-        .map(|menu| (menu.id.as_str(), menu))
-        .collect();
+    let by_id: HashMap<&str, &MenuRecord> =
+        menus.iter().map(|menu| (menu.id.as_str(), menu)).collect();
     let mut children: HashMap<&str, Vec<&MenuRecord>> = HashMap::new();
     for menu in menus {
         if let Some(parent) = menu.parent_id.as_deref() {
@@ -225,7 +223,13 @@ mod tests {
         use MenuSurface::*;
         vec![
             menu("system", None, "dir", Base, None),
-            menu("system.users", Some("system"), "menu", Base, Some("system.user.access")),
+            menu(
+                "system.users",
+                Some("system"),
+                "menu",
+                Base,
+                Some("system.user.access"),
+            ),
             menu(
                 "button:system.user.create",
                 Some("system.users"),
@@ -240,7 +244,13 @@ mod tests {
                 Control,
                 Some("platform.users.invite"),
             ),
-            menu("system.tenants", Some("system"), "menu", Control, Some("system.tenant.access")),
+            menu(
+                "system.tenants",
+                Some("system"),
+                "menu",
+                Control,
+                Some("system.tenant.access"),
+            ),
             menu(
                 "button:system.tenant.create",
                 Some("system.tenants"),
@@ -272,7 +282,13 @@ mod tests {
                 Some("messaging.campaign.send"),
             ),
             menu("biz.mall", None, "dir", Capability, None),
-            menu("biz.mall.orders", Some("biz.mall"), "menu", Capability, Some("mall.access")),
+            menu(
+                "biz.mall.orders",
+                Some("biz.mall"),
+                "menu",
+                Capability,
+                Some("mall.access"),
+            ),
             menu(
                 "button:mall.order.refund",
                 Some("biz.mall.orders"),
@@ -280,7 +296,13 @@ mod tests {
                 Capability,
                 Some("mall.order.refund"),
             ),
-            menu("biz.crm.customers", None, "menu", Capability, Some("crm.access")),
+            menu(
+                "biz.crm.customers",
+                None,
+                "menu",
+                Capability,
+                Some("crm.access"),
+            ),
         ]
     }
 
@@ -305,11 +327,17 @@ mod tests {
         );
         assert!(expanded.contains("biz.mall"), "{expanded:?}");
         assert!(expanded.contains("biz.mall.orders"), "{expanded:?}");
-        assert!(expanded.contains("button:mall.order.refund"), "{expanded:?}");
+        assert!(
+            expanded.contains("button:mall.order.refund"),
+            "{expanded:?}"
+        );
         // Sibling menus/other products never enter.
         assert!(!expanded.contains("system.tenants"), "{expanded:?}");
         assert!(!expanded.contains("biz.crm.customers"), "{expanded:?}");
-        assert!(!expanded.contains("ops.messaging.campaigns"), "{expanded:?}");
+        assert!(
+            !expanded.contains("ops.messaging.campaigns"),
+            "{expanded:?}"
+        );
     }
 
     #[test]

@@ -1,21 +1,9 @@
-use forge_contracts::admin::{AdminResourceSpec, FieldKind as AdminFieldKind};
+use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, Value as DataValue,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Declared scalar kind used when coercing query filter values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FieldKind {
-    Text,
-    Int,
-    Float,
-    Bool,
-    Timestamp,
-    Date,
-    Json,
-}
 
 /// Internal execution view derived from [`AdminResourceSpec`] (not a public API).
 #[derive(Debug, Clone)]
@@ -30,7 +18,10 @@ pub(crate) struct ExecutionResource {
     pub fields: Vec<String>,
     /// Field → permission code; listed fields require the code to remain visible.
     pub field_permissions: BTreeMap<String, String>,
-    /// Optional field kinds for typed filter coercion (default [`FieldKind::Text`]).
+    /// Field kinds for typed filter coercion (default [`FieldKind::Text`]).
+    ///
+    /// The contracts [`FieldKind`] is authoritative: `Uuid` / `Decimal` / `Enum`
+    /// flow through instead of being flattened to `Text` here.
     pub field_types: BTreeMap<String, FieldKind>,
     /// When non-empty, only these EntryIds may access (ADR-010). Empty = any entry.
     pub allowed_entries: Vec<String>,
@@ -107,8 +98,7 @@ impl ExecutionResource {
         def.require_idempotency = spec.capabilities.idempotency;
         def.fields = spec.fields.iter().map(|f| f.key.clone()).collect();
         for field in &spec.fields {
-            def.field_types
-                .insert(field.key.clone(), unmap_field_kind(field.kind));
+            def.field_types.insert(field.key.clone(), field.kind);
             if let Some(perm) = &field.read_permission {
                 def.field_permissions
                     .insert(field.key.clone(), perm.clone());
@@ -129,21 +119,6 @@ impl ExecutionResource {
             }
         }
         def
-    }
-}
-
-fn unmap_field_kind(kind: AdminFieldKind) -> FieldKind {
-    match kind {
-        AdminFieldKind::Text
-        | AdminFieldKind::Uuid
-        | AdminFieldKind::Enum
-        | AdminFieldKind::Decimal => FieldKind::Text,
-        AdminFieldKind::Int => FieldKind::Int,
-        AdminFieldKind::Float => FieldKind::Float,
-        AdminFieldKind::Bool => FieldKind::Bool,
-        AdminFieldKind::Timestamp => FieldKind::Timestamp,
-        AdminFieldKind::Date => FieldKind::Date,
-        AdminFieldKind::Json => FieldKind::Json,
     }
 }
 

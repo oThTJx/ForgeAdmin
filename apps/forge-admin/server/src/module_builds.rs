@@ -42,11 +42,13 @@ pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn Contr
 pub fn forge_module_messaging_business(
     host: &HostServices,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let store: Arc<dyn forge_module_messaging_business::BusinessConfigStore> =
-        match host.executor.clone() {
-            Some(exec) => forge_module_messaging_business::ExecutorBusinessConfigStore::shared(exec.0),
-            None => forge_module_messaging_business::MemoryBusinessConfigStore::shared(),
-        };
+    let store: Arc<dyn forge_module_messaging_business::BusinessConfigStore> = match host
+        .executor
+        .clone()
+    {
+        Some(exec) => forge_module_messaging_business::ExecutorBusinessConfigStore::shared(exec.0),
+        None => forge_module_messaging_business::MemoryBusinessConfigStore::shared(),
+    };
     forge_module_messaging_business::build_with_store(store)
 }
 

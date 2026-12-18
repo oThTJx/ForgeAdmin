@@ -44,7 +44,10 @@ async fn me(principal: MemberPrincipal) -> Json<Value> {
 }
 
 fn app(resolver: Arc<dyn MemberSessionResolver>) -> Router {
-    let state = MemberAuthState { resolver, tenant_products: None };
+    let state = MemberAuthState {
+        resolver,
+        tenant_products: None,
+    };
     Router::new()
         .route("/member/auth/me", get(me))
         .layer(member_session_required(state))
@@ -133,12 +136,8 @@ impl forge_auth::TenantProductInstanceResolver for FixedProductResolver {
         tenant_product_id: &'a str,
     ) -> std::pin::Pin<
         Box<
-            dyn Future<
-                    Output = Result<
-                        Option<forge_kernel::core::TenantProductScope>,
-                        AuthError,
-                    >,
-                > + Send
+            dyn Future<Output = Result<Option<forge_kernel::core::TenantProductScope>, AuthError>>
+                + Send
                 + 'a,
         >,
     > {

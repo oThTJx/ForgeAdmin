@@ -1,8 +1,8 @@
 //! Platform secret seam: `SecretRef` + async `SecretStore`.
 //!
-//! Reuses [`forge_config::SecretString`] so secrets redact consistently across
-//! config and AI credential paths. Integrations vault is one backend; AI must
-//! not depend on the full Integrations module.
+//! Owns [`SecretString`] so secrets redact consistently across config and AI
+//! credential paths. Integrations vault is one backend; AI must not depend on
+//! the full Integrations module.
 
 #![forbid(unsafe_code)]
 
@@ -13,8 +13,10 @@ use async_trait::async_trait;
 use forge_kernel::HotSwap;
 use serde::{Deserialize, Serialize};
 
-pub use forge_config::SecretString;
 pub mod envelope;
+pub mod secret_string;
+
+pub use secret_string::SecretString;
 
 /// Seals every value with the AEAD envelope before handing it to `inner`.
 ///
@@ -79,9 +81,8 @@ impl SecretStore for EnvelopeSecretStore {
                 SecretError::new(error.as_str(), "sealed value could not be opened")
             })?
         };
-        let plain = String::from_utf8(plain).map_err(|_| {
-            SecretError::new("SECRET_DECRYPT_FAILED", "secret is not valid UTF-8")
-        })?;
+        let plain = String::from_utf8(plain)
+            .map_err(|_| SecretError::new("SECRET_DECRYPT_FAILED", "secret is not valid UTF-8"))?;
         Ok(SecretString::new(plain))
     }
 

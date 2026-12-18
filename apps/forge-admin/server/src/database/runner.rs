@@ -74,6 +74,20 @@ pub async fn apply_at_host(
     module_fragments: impl IntoIterator<Item = MigrationFragment>,
     host_limit: Option<i64>,
 ) -> Result<(), String> {
+    // Several hosts or workers may boot against one database at the same time;
+    // serialize DDL so concurrent `CREATE TABLE IF NOT EXISTS` cannot collide in
+    // the catalog's type index.
+    let lock = db.lock_schema_bootstrap().await?;
+    let result = apply_at_host_locked(db, module_fragments, host_limit).await;
+    db.unlock_schema_bootstrap(lock).await;
+    result
+}
+
+async fn apply_at_host_locked(
+    db: &PgDatabase,
+    module_fragments: impl IntoIterator<Item = MigrationFragment>,
+    host_limit: Option<i64>,
+) -> Result<(), String> {
     let module_sets = group_module_sets(module_fragments)?;
     let host_migrations = host_migrations()
         .into_iter()

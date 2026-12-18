@@ -1,7 +1,9 @@
 CREATE TABLE public.messaging_campaign_recipients (
+    tenant_id text NOT NULL,
     campaign_id text NOT NULL,
     user_id text NOT NULL,
-    recipient_kind text DEFAULT 'operator'::text NOT NULL
+    recipient_kind text DEFAULT 'operator'::text NOT NULL,
+    CONSTRAINT messaging_campaign_recipients_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_campaigns (
@@ -56,29 +58,35 @@ CREATE TABLE public.messaging_deliveries (
 );
 
 CREATE TABLE public.messaging_idempotency (
+    tenant_id text NOT NULL,
     scope text NOT NULL,
     key text NOT NULL,
     subject_id text DEFAULT ''::text NOT NULL,
     payload_hash text NOT NULL,
-    created_at bigint NOT NULL
+    created_at bigint NOT NULL,
+    CONSTRAINT messaging_idempotency_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_optouts (
+    tenant_id text NOT NULL,
     user_id text NOT NULL,
     channel text NOT NULL,
     source text NOT NULL,
     created_at bigint NOT NULL,
-    recipient_kind text DEFAULT 'operator'::text NOT NULL
+    recipient_kind text DEFAULT 'operator'::text NOT NULL,
+    CONSTRAINT messaging_optouts_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_preferences (
+    tenant_id text NOT NULL,
     recipient_kind text NOT NULL,
     recipient_id text NOT NULL,
     category text NOT NULL,
     channel text NOT NULL,
     state text NOT NULL,
     updated_at bigint NOT NULL,
-    CONSTRAINT messaging_preferences_state_check CHECK ((state = ANY (ARRAY['allowed'::text, 'denied'::text])))
+    CONSTRAINT messaging_preferences_state_check CHECK ((state = ANY (ARRAY['allowed'::text, 'denied'::text]))),
+    CONSTRAINT messaging_preferences_tenant_nonempty CHECK ((tenant_id <> ''::text))
 );
 
 CREATE TABLE public.messaging_suppressions (
@@ -118,7 +126,7 @@ CREATE TABLE public.messaging_templates (
 );
 
 ALTER TABLE ONLY public.messaging_campaign_recipients
-    ADD CONSTRAINT messaging_campaign_recipients_pkey PRIMARY KEY (campaign_id, recipient_kind, user_id);
+    ADD CONSTRAINT messaging_campaign_recipients_pkey PRIMARY KEY (tenant_id, campaign_id, recipient_kind, user_id);
 
 ALTER TABLE ONLY public.messaging_campaigns
     ADD CONSTRAINT messaging_campaigns_pkey PRIMARY KEY (id);
@@ -127,13 +135,13 @@ ALTER TABLE ONLY public.messaging_deliveries
     ADD CONSTRAINT messaging_deliveries_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.messaging_idempotency
-    ADD CONSTRAINT messaging_idempotency_pkey PRIMARY KEY (scope, key);
+    ADD CONSTRAINT messaging_idempotency_pkey PRIMARY KEY (tenant_id, scope, key);
 
 ALTER TABLE ONLY public.messaging_optouts
-    ADD CONSTRAINT messaging_optouts_pkey PRIMARY KEY (recipient_kind, user_id, channel);
+    ADD CONSTRAINT messaging_optouts_pkey PRIMARY KEY (tenant_id, recipient_kind, user_id, channel);
 
 ALTER TABLE ONLY public.messaging_preferences
-    ADD CONSTRAINT messaging_preferences_pkey PRIMARY KEY (recipient_kind, recipient_id, category, channel);
+    ADD CONSTRAINT messaging_preferences_pkey PRIMARY KEY (tenant_id, recipient_kind, recipient_id, category, channel);
 
 ALTER TABLE ONLY public.messaging_suppressions
     ADD CONSTRAINT messaging_suppressions_pkey PRIMARY KEY (id);

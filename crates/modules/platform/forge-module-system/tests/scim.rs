@@ -1,7 +1,7 @@
 //! W7-5: SCIM idempotency, JIT tenant binding and MFA policy.
 
 use forge_module_system::scim::{
-    jit_decide, plan_scim_user, MfaPolicy, MfaRequirement, ScimError, ScimUser, JitDecision,
+    jit_decide, plan_scim_user, JitDecision, MfaPolicy, MfaRequirement, ScimError, ScimUser,
 };
 
 fn user(external_id: &str, active: bool) -> ScimUser {
@@ -17,7 +17,7 @@ fn user(external_id: &str, active: bool) -> ScimUser {
 fn scim_create_is_idempotent_by_external_id() {
     let first = plan_scim_user(&[], &user("ext-1", true)).unwrap();
     assert_eq!(first.action, "create");
-    assert!(first.must_revoke_sessions == false);
+    assert!(!first.must_revoke_sessions);
 
     let existing = vec![user("ext-1", true)];
     let again = plan_scim_user(&existing, &user("ext-1", true)).unwrap();
@@ -36,7 +36,7 @@ fn scim_deactivation_revokes_sessions() {
     assert_eq!(plan.action, "deactivate");
     assert!(plan.must_revoke_sessions);
     // Already inactive: still idempotent, still revokes.
-    let again = plan_scim_user(&vec![user("ext-1", false)], &user("ext-1", false)).unwrap();
+    let again = plan_scim_user(&[user("ext-1", false)], &user("ext-1", false)).unwrap();
     assert_eq!(again.action, "deactivate");
     assert!(again.must_revoke_sessions);
 }

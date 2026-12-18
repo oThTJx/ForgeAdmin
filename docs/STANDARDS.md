@@ -91,12 +91,12 @@ GUC 判定）；新增含 `tenant_id` 的表必须被 RLS 安装器分类，否�
 |---|------|
 | R1 | Hosted 必须有 `hosts`；其它 kind 禁止 `hosts`；host 不得是自身 |
 | R2 | 启用的 Hosted 至少有一个启用的 host |
-| R3 | Hosted host 链终止于启用的非 Hosted；环失败 |
+| R3 | Hosted 的 `hosts` 不得包含另一个 Hosted（host 须为启用的 App/Platform）；链与环因此不存在 |
 | R4 | App↛Hosted（含 Hosted `-api`）：Cargo 禁边，由 `check-dep-edges.ps1` 强制 |
 | R5 | Platform 不得依赖 App/Hosted |
 | R6 | App→Platform / App→App 允许；Platform 不得作为 App/Hosted 的 required 依赖目标 |
 | R7 | Internal 不进应用目录、不可授予为应用 |
-| R8 | Hosted 菜单必须挂在 host 应用菜单子树下 |
+| R8 | Hosted 菜单是 capability 自有面：`app_key = None`，可顶层，也可挂在任一 host 应用菜单下；父子一致＝同一 app、Hosted 侧声明对方 app 为 host、或两个 Hosted 共享 host；`surface=control` 的 Hosted 菜单须有平台 host |
 
 权威细节：[ADR-030](ADR/030-module-kind-and-app-scope.md)。kind/`hosts` **只**在
 `Module::descriptor`；工具经 `export-module-catalog` 读取，禁止 `modules.toml` 镜像。
@@ -118,8 +118,8 @@ GUC 判定）；新增含 `tenant_id` 的表必须被 RLS 安装器分类，否�
 4. Module 合规模块：`forge-conformance::assert_module_conformance`（Kernel topo +
    Compose `preflight_seams`）。Seam 环、缺失 Seam、未声明的 `JobHandlerContribution`
    （无 `jobs.*` provide）、shutdown 超时均 fail closed；禁止另写描述符解析器。
-4. 菜单：`owner_id` = 模块 id；`component_key` + `title_i18n` 必填。
-5. 需要 CRUD 时：在模块内用注入的 `Executor` 构造 provider，贡献 `AdminResourceContribution` + `ResourceProviderContribution`（可选 `bind_named`）；**禁止** host 先 `register(spec, provider)` 再丢弃 Contribution。
+5. 菜单：`owner_id` = 模块 id；`component_key` + `title_i18n` 必填。
+6. 需要 CRUD 时：在模块内用注入的 `Executor` 构造 provider，贡献 `AdminResourceContribution` + `ResourceProviderContribution`（可选 `bind_named`）；**禁止** host 先 `register(spec, provider)` 再丢弃 Contribution。
 
 ### 2.2 激活序（Seam 真驱动）
 

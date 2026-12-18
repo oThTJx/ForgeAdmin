@@ -1,5 +1,92 @@
 use super::*;
 
+use crate::commerce::aftersale::domain as refund_rules;
+
+/// Pre-flight gate that must pass before any money moves.
+///
+/// The adapters re-validate this atomically inside `decide_refund`; running it
+/// here first means a refund that can no longer be honoured (already decided,
+/// order unpaid, amount or quantity over the remaining refundable money) is
+/// rejected instead of being sent to the gateway and then refused, which would
+/// strand moved money on a `pending` row.
+fn ensure_refund_executable(order: &OrderView, refund: &Refund) -> Result<(), WebError> {
+    if refund.status != "pending" {
+        return Err(WebError::Conflict("refund is already decided".into()));
+    }
+    if order.order.payment_status == "unpaid" {
+        return Err(WebError::Conflict("order is unpaid".into()));
+    }
+    if refund.amount_cents
+        > refund_rules::remaining_refundable(order.order.paid_cents, order.order.refunded_cents)
+    {
+        return Err(WebError::Conflict(
+            "refund exceeds remaining paid amount".into(),
+        ));
+    }
+    let Some(item_id) = refund.order_item_id.as_deref() else {
+        return Ok(());
+    };
+    let item = order
+        .items
+        .iter()
+        .find(|item| item.id == item_id)
+        .ok_or(WebError::NotFound)?;
+    let quantity = refund
+        .quantity
+        .ok_or_else(|| WebError::BadRequest("refund quantity required for item refunds".into()))?;
+    if quantity <= 0
+        || quantity > refund_rules::refundable_quantity(item.quantity, item.refunded_quantity)
+    {
+        return Err(WebError::Conflict(
+            "refund quantity exceeds remaining".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Moves the refund through the payment gateway.
+///
+/// The refund row is already durable in `pending` and is only flipped to
+/// `completed` after the gateway accepts, so a gateway failure leaves a
+/// retryable `pending` row and never a local state that claims the money moved.
+/// The call is keyed by the refund id, so retrying after a failed local write
+/// cannot refund twice.
+async fn refund_via_gateway(
+    state: &MallHttpState,
+    order: &OrderView,
+    refund: &Refund,
+) -> Result<(), WebError> {
+    let tenant = order
+        .order
+        .tenant_id
+        .as_deref()
+        .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
+    let gateway = state
+        .refund_gateway
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("payment gateway refund is not configured".into()))?;
+    let attempt_id = order
+        .payments
+        .iter()
+        .rev()
+        .filter_map(|payment| payment.gateway_attempt_id.as_deref())
+        .map(str::trim)
+        .find(|attempt_id| !attempt_id.is_empty())
+        .ok_or_else(|| {
+            WebError::Conflict("refund requires an order payment with a gateway attempt".into())
+        })?;
+    gateway
+        .refund(
+            tenant,
+            attempt_id,
+            refund.amount_cents,
+            &refund.id,
+            Some(&refund.reason),
+        )
+        .await
+        .map_err(WebError::BadGateway)
+}
+
 pub(super) async fn list_refunds(
     user: CurrentUser,
     State(state): State<MallHttpState>,
@@ -103,29 +190,11 @@ pub(super) async fn decide_refund(
         return Err(WebError::NotFound);
     }
     if body.approve {
-        if let Some(payment) = order.payments.iter().rev().find(|payment| {
-            payment
-                .gateway_attempt_id
-                .as_deref()
-                .is_some_and(|id| !id.trim().is_empty())
-        }) {
-            let gateway = state.refund_gateway.as_ref().ok_or_else(|| {
-                WebError::Unavailable("payment gateway refund is not configured".into())
-            })?;
-            let tenant = order.order.tenant_id.as_deref().ok_or_else(|| {
-                WebError::BadRequest("tenant is required for gateway refund".into())
-            })?;
-            gateway
-                .refund(
-                    tenant,
-                    payment.gateway_attempt_id.as_deref().unwrap_or_default(),
-                    refund.amount_cents,
-                    &refund.id,
-                    Some(&refund.reason),
-                )
-                .await
-                .map_err(WebError::BadGateway)?;
-        }
+        // The refund row is already durable in `pending`. Only a still
+        // executable refund reaches the gateway, and the local decision is
+        // persisted after the gateway accepts.
+        ensure_refund_executable(&order, &refund)?;
+        refund_via_gateway(&state, &order, &refund).await?;
     }
     let refund = state
         .service
@@ -231,6 +300,11 @@ pub(super) async fn decide_return(
             })
             .await
             .map_err(map)?;
+        // The auto-refund of an inspected return follows the same protocol as a
+        // manual approval: gateway first (on the durable `pending` row), local
+        // completion last.
+        ensure_refund_executable(&order, &refund)?;
+        refund_via_gateway(&state, &order, &refund).await?;
         let refund = state
             .service
             .aftersale()

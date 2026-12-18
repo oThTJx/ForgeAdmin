@@ -7,8 +7,6 @@ use forge_secret::{EnvSecretStore, SecretError, SecretRef, SecretString};
 #[cfg(feature = "postgres")]
 use forge_data_postgres::PgDatabase;
 
-pub const PLATFORM_SECRETS_MIGRATION: &str = include_str!("migrations/0002_platform_secrets.sql");
-
 /// Environment refs are still resolved from the process environment; vault
 /// paths are stored as ciphertext rows.
 #[cfg(feature = "postgres")]
@@ -20,14 +18,6 @@ pub struct PgPlatformSecretStore {
 impl PgPlatformSecretStore {
     pub fn new(db: PgDatabase) -> Self {
         Self { db }
-    }
-
-    pub async fn ensure_schema(&self) -> Result<(), String> {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(PLATFORM_SECRETS_MIGRATION))
-            .execute(self.db.pool())
-            .await
-            .map(|_| ())
-            .map_err(|error| error.to_string())
     }
 }
 
@@ -64,20 +54,18 @@ impl forge_secret::SecretStore for PgPlatformSecretStore {
                 "SECRET_UNSUPPORTED",
                 "environment refs are read-only",
             )),
-            SecretRef::Vault(path) => {
-                sqlx::query(
-                    r#"INSERT INTO forge_platform_secrets (path, ciphertext, updated_at)
+            SecretRef::Vault(path) => sqlx::query(
+                r#"INSERT INTO forge_platform_secrets (path, ciphertext, updated_at)
                        VALUES ($1, $2, now())
                        ON CONFLICT (path) DO UPDATE
                        SET ciphertext = EXCLUDED.ciphertext, updated_at = now()"#,
-                )
-                .bind(path)
-                .bind(value.reveal().as_bytes().to_vec())
-                .execute(self.db.pool())
-                .await
-                .map(|_| ())
-                .map_err(|error| SecretError::new("SECRET_WRITE_FAILED", error.to_string()))
-            }
+            )
+            .bind(path)
+            .bind(value.reveal().as_bytes().to_vec())
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+            .map_err(|error| SecretError::new("SECRET_WRITE_FAILED", error.to_string())),
         }
     }
 

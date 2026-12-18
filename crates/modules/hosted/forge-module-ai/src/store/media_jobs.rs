@@ -128,4 +128,3 @@ impl MediaJobSink for PgMediaJobSink {
         futures_executor_block_on(fut)
     }
 }
-

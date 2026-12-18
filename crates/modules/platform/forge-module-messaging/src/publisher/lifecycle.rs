@@ -9,6 +9,26 @@ impl MessagingService {
         }
     }
 
+    /// Trusted tenant of a `ModuleContext` as a typed id (never a default).
+    pub(super) fn context_tenant_id(ctx: &ModuleContext) -> Result<TenantId, ApiError> {
+        ctx.tenant
+            .clone()
+            .ok_or_else(|| ApiError::Invalid("tenant_required".into()))
+    }
+
+    /// Typed tenant of a persisted messaging row (owner of the row).
+    pub(super) fn row_tenant(tenant_id: &str) -> Result<TenantId, ApiError> {
+        TenantId::new(tenant_id.to_string())
+            .map_err(|error| ApiError::Internal(format!("invalid row tenant: {error}")))
+    }
+
+    /// Typed tenant of an explicit [`Recipient`] scope. A tenant-less
+    /// (deployment-scope) recipient fails closed: these tables are tenant-owned.
+    pub(super) fn recipient_tenant(recipient: &Recipient) -> Result<TenantId, ApiError> {
+        TenantId::new(recipient.tenant_id.clone())
+            .map_err(|error| ApiError::Invalid(format!("tenant_required: {error}")))
+    }
+
     pub fn new(deps: MessagingServiceDeps) -> Self {
         Self {
             inbox: deps.inbox,

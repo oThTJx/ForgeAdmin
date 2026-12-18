@@ -114,6 +114,42 @@ export type ProductOption = {
   apps?: string[];
 };
 
+/**
+ * `GET /admin/product-catalog` row. Shared by the product console and the
+ * tenant console's product picker, so it lives here rather than in either
+ * feature (cross-feature imports are debt).
+ */
+export type ProductCatalogRow = {
+  id: string;
+  title: string;
+  title_i18n?: Record<string, string>;
+  icon?: string | null;
+  sort?: number;
+  home_path?: string;
+  apps: string[];
+  features: string[];
+  capability_menu_ids: string[];
+  tenant_count?: number;
+  role_count?: number;
+};
+
+/** `GET /admin/tenants` row: the tenant console list and its filter both read it. */
+export type TenantRow = {
+  id: string;
+  name: string;
+  status: "active" | "disabled" | "suspended" | "pending_deletion";
+  description?: string | null;
+  product_ids?: string[];
+  /** Members holding the tenant system role of any assigned product. */
+  admin_user_ids: string[];
+  /** `admin_user_ids` resolved through the users directory, same order. */
+  admin_usernames: string[];
+  created_at: number;
+  updated_at: number;
+  user_count: number;
+  dept_count: number;
+};
+
 export type LoginResponse = {
   token?: string;
   expires_at?: number;

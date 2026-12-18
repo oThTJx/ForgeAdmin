@@ -1480,9 +1480,10 @@ impl StreamSession {
             outcome_unknown: false,
         })?;
         let (input_tokens, output_tokens, media_units) = InvocationFinish::usage_fields(&usage);
-        if let (Some(recorder), Some(tenant_product_id)) =
-            (self.usage_recorder.as_ref(), self.tenant_product_id.as_deref())
-        {
+        if let (Some(recorder), Some(tenant_product_id)) = (
+            self.usage_recorder.as_ref(),
+            self.tenant_product_id.as_deref(),
+        ) {
             let tokens = input_tokens.saturating_add(output_tokens);
             if tokens > 0 {
                 recorder.record_invocation(

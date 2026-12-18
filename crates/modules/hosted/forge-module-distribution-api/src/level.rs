@@ -128,10 +128,7 @@ impl DistributionLevel {
 pub trait LevelRules: Send + Sync {
     async fn list_levels(&self, tenant_id: &str) -> Result<Vec<DistributionLevel>, ApiError>;
 
-    async fn upsert_level(
-        &self,
-        level: DistributionLevel,
-    ) -> Result<DistributionLevel, ApiError>;
+    async fn upsert_level(&self, level: DistributionLevel) -> Result<DistributionLevel, ApiError>;
 
     /// Deleting the default level or a level in use is rejected.
     async fn delete_level(&self, tenant_id: &str, level_id: &str) -> Result<(), ApiError>;

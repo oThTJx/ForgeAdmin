@@ -245,4 +245,3 @@ fn api_button_write_is_normalized_before_validation() {
     assert_eq!(menu.permission.as_deref(), Some("orders.create"));
     assert!(validate_menu(&menu, &[parent, menu.clone()]).is_ok());
 }
-

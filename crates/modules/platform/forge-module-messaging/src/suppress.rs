@@ -180,12 +180,13 @@ mod pg {
             limit: u64,
         ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)> {
             Box::pin(async move {
-                let (total,): (i64,) =
-                    sqlx::query_as("SELECT COUNT(*) FROM messaging_suppressions WHERE tenant_id = $1")
-                        .bind(tenant_id)
-                        .fetch_one(self.db.pool())
-                        .await
-                        .map_err(map_sqlx)?;
+                let (total,): (i64,) = sqlx::query_as(
+                    "SELECT COUNT(*) FROM messaging_suppressions WHERE tenant_id = $1",
+                )
+                .bind(tenant_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
                 let rows = sqlx::query_as::<
                     _,
                     (
@@ -269,9 +270,9 @@ mod pg {
                 )
                 .bind(id)
                 .bind(tenant_id)
-                    .execute(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
                 Ok(result.rows_affected() > 0)
             })
         }

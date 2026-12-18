@@ -26,7 +26,6 @@ mod postgres {
     };
     use forge_data_postgres::PgDatabase;
     use forge_kernel::core::{with_tenant_product, TenantId, TenantProductScope};
-    use std::future::Future;
     use forge_model::{
         AttemptRecord, CredentialLimits, EndpointBinding, HttpMethod, InvocationFinish,
         InvocationStart, MediaJobSink, ModelDeployment, OperationCapabilities, ParameterOverrides,
@@ -40,6 +39,7 @@ mod postgres {
     };
     use forge_secret::{credential_vault_ref, SecretRef};
     use serde_json::json;
+    use std::future::Future;
 
     async fn in_product<F: Future>(fut: F) -> F::Output {
         let scope = TenantProductScope {
@@ -114,13 +114,24 @@ mod postgres {
             base_url: "https://example.test".into(),
             enabled: true,
         };
-        store.upsert_connection(&forge_module_ai::ConnectionScope::Deployment, &conn, None).await.unwrap();
         store
-            .upsert_connection(&forge_module_ai::ConnectionScope::Deployment, &conn, Some(1))
+            .upsert_connection(&forge_module_ai::ConnectionScope::Deployment, &conn, None)
+            .await
+            .unwrap();
+        store
+            .upsert_connection(
+                &forge_module_ai::ConnectionScope::Deployment,
+                &conn,
+                Some(1),
+            )
             .await
             .expect("v1->v2");
         let err = store
-            .upsert_connection(&forge_module_ai::ConnectionScope::Deployment, &conn, Some(1))
+            .upsert_connection(
+                &forge_module_ai::ConnectionScope::Deployment,
+                &conn,
+                Some(1),
+            )
             .await
             .expect_err("stale");
         assert!(err.message().contains("optimistic") || err.message().contains("version"));
@@ -264,7 +275,6 @@ mod postgres {
     #[tokio::test]
     async fn invocation_and_attempts_commit_atomically() {
         in_product(async {
-
             let Some((db, _store)) = open().await else {
                 return;
             };
@@ -314,7 +324,6 @@ mod postgres {
             assert_eq!(sink.attempt_count(&inv).await.unwrap(), 1);
         })
         .await;
-
     }
 
     #[tokio::test]
@@ -379,7 +388,6 @@ mod postgres {
     #[tokio::test(flavor = "multi_thread")]
     async fn shared_budget_ledger_cannot_over_reserve() {
         in_product(async {
-
             let Some((db, store)) = open().await else {
                 return;
             };
@@ -436,7 +444,6 @@ mod postgres {
             assert_eq!(status.reserved_micros, 0);
         })
         .await;
-
     }
 
     #[tokio::test]
@@ -731,13 +738,11 @@ mod postgres {
             );
         })
         .await;
-
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn cost_windows_errors_are_explicit() {
         in_product(async {
-
             let Some((db, store)) = open().await else {
                 return;
             };
@@ -805,12 +810,14 @@ mod postgres {
             )
             .await
             .unwrap();
-            sqlx::query("UPDATE forge_ai_invocation SET created_at_unix_ms=$2 WHERE invocation_id=$1")
-                .bind(&inv_fail)
-                .bind(two_days_ago_ms)
-                .execute(db.pool())
-                .await
-                .unwrap();
+            sqlx::query(
+                "UPDATE forge_ai_invocation SET created_at_unix_ms=$2 WHERE invocation_id=$1",
+            )
+            .bind(&inv_fail)
+            .bind(two_days_ago_ms)
+            .execute(db.pool())
+            .await
+            .unwrap();
 
             // Multi-attempt success: reported latency must come from the ok attempt.
             let inv_ok = format!("cw-ok-{suffix}");
@@ -895,13 +902,11 @@ mod postgres {
             );
         })
         .await;
-
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn media_job_persists_and_stays_tenant_bound() {
         in_product(async {
-
             let Some((db, _store)) = open().await else {
                 return;
             };
@@ -930,7 +935,6 @@ mod postgres {
             assert_eq!(err.code(), "AI_INVALID_REQUEST");
         })
         .await;
-
     }
 
     #[tokio::test]

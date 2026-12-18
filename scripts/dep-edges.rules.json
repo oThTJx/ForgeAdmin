@@ -1,0 +1,372 @@
+{
+  "$comment": [
+    "Single source of truth for the Forge dependency-edge gate (ADR-001/ADR-021/ADR-030,",
+    "docs/PLATFORM-CONTRACTS.md). scripts/check-dep-edges.ps1 and its .sh twin enforce",
+    "exactly this file: layers map workspace paths to layers, allowed is the ALLOWED-edge",
+    "partial order (an edge is legal only when the dependency's layer is listed for the",
+    "depending layer), and allowlist records intentional debt that the check prints.",
+    "Adding a rule here is the only way to change the gate; do not reintroduce a banned list."
+  ],
+  "layers": [
+    {
+      "prefix": "crates/kernel/internal/",
+      "layer": "kernel-internal"
+    },
+    {
+      "prefix": "crates/kernel/",
+      "layer": "kernel"
+    },
+    {
+      "prefix": "crates/contracts/",
+      "layer": "contracts"
+    },
+    {
+      "prefix": "crates/runtime/",
+      "layer": "runtime"
+    },
+    {
+      "prefix": "crates/adapters/",
+      "layer": "adapter"
+    },
+    {
+      "prefix": "crates/modules/",
+      "layer": "module",
+      "suffixLayers": {
+        "-api": "module-api"
+      }
+    },
+    {
+      "prefix": "crates/compose/",
+      "layer": "compose",
+      "nameLayers": {
+        "forge-assembly": "assembly"
+      }
+    },
+    {
+      "prefix": "crates/testing/",
+      "layer": "testing"
+    },
+    {
+      "prefix": "crates/tools/",
+      "layer": "tool"
+    },
+    {
+      "prefix": "crates/umbrella/",
+      "layer": "umbrella"
+    },
+    {
+      "prefix": "apps/",
+      "layer": "profile"
+    },
+    {
+      "prefix": "examples/",
+      "layer": "example"
+    }
+  ],
+  "allowed": {
+    "kernel": [
+      "kernel",
+      "kernel-internal"
+    ],
+    "kernel-internal": [
+      "kernel",
+      "kernel-internal"
+    ],
+    "contracts": [
+      "kernel",
+      "kernel-internal",
+      "contracts"
+    ],
+    "runtime": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime"
+    ],
+    "assembly": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "adapter"
+    ],
+    "module-api": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api"
+    ],
+    "module": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api",
+      "adapter"
+    ],
+    "compose": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api",
+      "module",
+      "adapter"
+    ],
+    "profile": [
+      "kernel",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api",
+      "module",
+      "compose",
+      "adapter",
+      "umbrella",
+      "tool"
+    ],
+    "adapter": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime"
+    ],
+    "testing": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "module-api",
+      "module",
+      "adapter"
+    ],
+    "tool": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "compose",
+      "adapter"
+    ],
+    "umbrella": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api",
+      "module",
+      "compose",
+      "adapter"
+    ],
+    "example": [
+      "kernel",
+      "kernel-internal",
+      "contracts",
+      "runtime",
+      "assembly",
+      "module-api",
+      "module",
+      "compose",
+      "adapter",
+      "umbrella"
+    ],
+    "other": []
+  },
+  "allowlist": [
+    {
+      "from": "forge-admin-runtime",
+      "to": "forge-compose",
+      "reason": "runtime->compose: runtime consumes a profile-resolution helper from forge-compose; helper is planned to move into forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-admin-runtime",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-admin-runtime",
+      "to": "forge-web-axum",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-admin-server",
+      "to": "forge-mcp",
+      "reason": "host mounts the opt-in MCP Tool projection (mcp-http feature); Tool is a ProjectionKind, not a layer inversion",
+      "adr": "ADR-022"
+    },
+    {
+      "from": "forge-agent",
+      "to": "forge-compose",
+      "reason": "runtime->compose: runtime consumes a profile-resolution helper from forge-compose; helper is planned to move into forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-assistant",
+      "to": "forge-compose",
+      "reason": "runtime->compose: runtime consumes a profile-resolution helper from forge-compose; helper is planned to move into forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-assistant",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-assistant",
+      "to": "forge-module-ai-api",
+      "reason": "runtime->module-api: runtime model/assistant consumes the ai-api contract crate; consumer should depend on forge-contracts instead",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-auth",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-auth",
+      "to": "forge-web-axum",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-cli",
+      "to": "forge-module-distribution",
+      "reason": "tool->module: CLI inspect command demonstrates one concrete module descriptor; planned to use the generated registry",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-conformance",
+      "to": "forge-assembly",
+      "reason": "testing->assembly: conformance suite exercises whole-application assembly",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-conformance",
+      "to": "forge-compose",
+      "reason": "testing->compose: conformance suite resolves a profile to boot the whole application",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-events",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-jobs",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-messaging-sms",
+      "to": "forge-module-messaging-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-messaging-smtp",
+      "to": "forge-module-messaging",
+      "reason": "adapter->module: dev-only: the contract test reuses the module's memory implementation as a fixture",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-messaging-smtp",
+      "to": "forge-module-messaging-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-model",
+      "to": "forge-compose",
+      "reason": "runtime->compose: runtime consumes a profile-resolution helper from forge-compose; helper is planned to move into forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-model",
+      "to": "forge-module-ai-api",
+      "reason": "runtime->module-api: runtime model/assistant consumes the ai-api contract crate; consumer should depend on forge-contracts instead",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-model-providers",
+      "to": "forge-module-ai-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-module-assistant",
+      "to": "forge-compose",
+      "reason": "module->compose: module ships an optional self-assembly helper exercised by profile tests; planned to be removed",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-module-distribution",
+      "to": "forge-compose",
+      "reason": "module->compose: module ships an optional self-assembly helper exercised by profile tests; planned to be removed",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-payment-alipay",
+      "to": "forge-module-integrations-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-payment-alipay",
+      "to": "forge-module-payment-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-payment-wechat",
+      "to": "forge-module-integrations-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-payment-wechat",
+      "to": "forge-module-payment-api",
+      "reason": "adapter->module-api: provider port traits live in the owning module's -api crate; ports are scheduled to move to forge-contracts",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-run",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    },
+    {
+      "from": "forge-seed",
+      "to": "forge-data-postgres",
+      "reason": "runtime->adapter: runtime crate ships an optional adapter implementation behind a Cargo feature; the edge is feature-gated, not architectural",
+      "adr": "ADR-035"
+    }
+  ],
+  "deadCrates": [
+    "forge-extension-api",
+    "forge-extension-host",
+    "forge-extension-remote",
+    "forge-extension-testkit"
+  ],
+  "sourceBans": [
+    {
+      "path": "crates/tools/forge-mcp",
+      "include": "*.rs",
+      "pattern": "CapabilityCatalog|forge_capability",
+      "message": "forge-mcp source references the Capability catalog"
+    }
+  ]
+}

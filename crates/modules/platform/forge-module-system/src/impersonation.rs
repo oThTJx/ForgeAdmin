@@ -57,9 +57,7 @@ pub fn plan_start(
     }
     let tenant_id = request.tenant_id.trim().to_string();
     if tenant_id.is_empty() {
-        return Err(WebError::BadRequest(
-            "impersonation_tenant_required".into(),
-        ));
+        return Err(WebError::BadRequest("impersonation_tenant_required".into()));
     }
     let binding = TenantBinding::tenant(tenant_id.clone());
     let tenant_product_id = request
@@ -142,8 +140,7 @@ mod tests {
         );
         assert_eq!(start.binding.as_tenant_id(), Some("acme"));
 
-        let error = plan_start("actor", true, &request(Some(false), Some(3_601)), 0)
-            .unwrap_err();
+        let error = plan_start("actor", true, &request(Some(false), Some(3_601)), 0).unwrap_err();
         assert!(matches!(error, WebError::BadRequest(_)), "{error:?}");
     }
 

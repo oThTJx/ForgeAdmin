@@ -30,11 +30,19 @@ impl JobHandler for FlakyJob {
 async fn backlog_counts_pending_running_failed() {
     let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_secs(30)));
     queue
-        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "a", json!({})))
+        .enqueue(JobEnvelope::new(
+            forge_jobs::TenantScope::Global,
+            "a",
+            json!({}),
+        ))
         .await
         .unwrap();
     queue
-        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "b", json!({})))
+        .enqueue(JobEnvelope::new(
+            forge_jobs::TenantScope::Global,
+            "b",
+            json!({}),
+        ))
         .await
         .unwrap();
 

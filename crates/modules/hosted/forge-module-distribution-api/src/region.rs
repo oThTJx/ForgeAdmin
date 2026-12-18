@@ -65,9 +65,9 @@ impl RegionAgent {
             return Err(ApiError::Invalid("member_id required".into()));
         }
         match self.mode {
-            Some(CommissionMode::Percent) if self.bps.is_none() => Err(ApiError::Invalid(
-                "percent region rate needs bps".into(),
-            )),
+            Some(CommissionMode::Percent) if self.bps.is_none() => {
+                Err(ApiError::Invalid("percent region rate needs bps".into()))
+            }
             Some(CommissionMode::Fixed) if self.cents.is_none() => {
                 Err(ApiError::Invalid("fixed region rate needs cents".into()))
             }

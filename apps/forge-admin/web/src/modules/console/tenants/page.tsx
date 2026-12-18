@@ -6,6 +6,7 @@ import {
 } from "@ant-design/icons";
 import { useTenantUiPolicy } from "@/core/auth/tenant-mode";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import type { ProductCatalogRow, TenantRow } from "@/core/platform/types";
 import { defaultProTableOptions } from "@/core/platform/table-ux";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useProTableCache } from "@/core/query/pro-table";
@@ -40,22 +41,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { buildTenantPayload } from "./payload";
 
-type TenantRow = {
-  id: string;
-  name: string;
-  status: "active" | "disabled" | "suspended" | "pending_deletion";
-  description?: string | null;
-  product_ids?: string[];
-  /** Members holding the tenant system role of any assigned product. */
-  admin_user_ids: string[];
-  /** `admin_user_ids` resolved through the users directory, same order. */
-  admin_usernames: string[];
-  created_at: number;
-  updated_at: number;
-  user_count: number;
-  dept_count: number;
-};
-
 type TenantForm = {
   name: string;
   status: "active" | "disabled";
@@ -66,13 +51,6 @@ type TenantForm = {
   owner_name?: string;
   initial_password?: string;
   attachment_file_ids?: string[];
-};
-
-type ProductRow = {
-  id: string;
-  title: string;
-  title_i18n?: Record<string, string>;
-  apps: string[];
 };
 
 type TenantListInput = {
@@ -147,7 +125,7 @@ export default function TenantsPage() {
   const { data: products = [] } = useQuery({
     queryKey: ["admin", "product-catalog"],
     queryFn: async () => {
-      const body = await client.get<{ data: ProductRow[] }>(
+      const body = await client.get<{ data: ProductCatalogRow[] }>(
         "/admin/product-catalog",
       );
       return body.data ?? [];

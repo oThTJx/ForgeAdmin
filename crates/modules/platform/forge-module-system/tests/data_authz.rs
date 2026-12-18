@@ -138,10 +138,7 @@ fn membership_visibility_follows_the_materialized_scope() {
 #[test]
 fn scope_attrs_default_open_but_unknown_values_fail_closed() {
     use forge_kernel::core::AttrMap;
-    assert_eq!(
-        scope_from_attrs(&AttrMap::new()).scope,
-        DataScope::All
-    );
+    assert_eq!(scope_from_attrs(&AttrMap::new()).scope, DataScope::All);
 
     let mut attrs = AttrMap::new();
     attrs.insert("data_scope", "dept");
@@ -167,11 +164,11 @@ fn user_attrs_masking_is_scope_ranked_and_idempotent() {
     assert_eq!(masked["attrs"]["phone"], "***");
     assert_eq!(masked["attrs"]["id_card"], "***");
     assert_eq!(masked["username"], "ada");
+    assert_eq!(mask_user_attrs(masked.clone(), DataScope::SelfOnly), masked);
     assert_eq!(
-        mask_user_attrs(masked.clone(), DataScope::SelfOnly),
-        masked
+        mask_user_attrs(user, DataScope::All)["attrs"]["email"],
+        "ada@acme.test"
     );
-    assert_eq!(mask_user_attrs(user, DataScope::All)["attrs"]["email"], "ada@acme.test");
 }
 
 #[test]

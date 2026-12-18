@@ -376,7 +376,14 @@ impl DocsToolSource {
         body: impl Into<String>,
         audience: DocAudience,
     ) -> IndexedDoc {
-        self.index_for_tenant("", path, body, audience)
+        // Index into the same bucket a default execution context resolves to,
+        // so a fixture indexed here is visible to `docs.search` without the
+        // caller having to know the deployment's tenant id.
+        let tenant = crate::TenantScope::default_tenant()
+            .as_tenant_id()
+            .map(|id| id.as_str().to_string())
+            .unwrap_or_default();
+        self.index_for_tenant(tenant, path, body, audience)
     }
 
     pub fn index_for_tenant(

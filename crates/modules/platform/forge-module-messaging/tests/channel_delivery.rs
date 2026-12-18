@@ -4,9 +4,9 @@ mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory,
-    FailEmailTransport, MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore,
-    MemorySuppressionStore, MessagingService, RealtimeHub, StaticAudienceResolver,
+    DeliveryListFilter, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,

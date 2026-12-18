@@ -77,4 +77,3 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
     }
     Ok(registry)
 }
-

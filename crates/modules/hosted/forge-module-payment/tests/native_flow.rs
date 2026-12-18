@@ -8,9 +8,9 @@ use forge_module_integrations_api::{
 use forge_module_payment::{
     payment_member_routes, payment_public_routes, DefaultPaymentService, MemoryPaymentRateLimiter,
     MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentClock,
-    PaymentConfigScope,
-    PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime,
-    PaymentRateLimits, PaymentRuntime, PaymentRuntimeSnapshot, PaymentWebhookService,
+    PaymentConfigScope, PaymentHttpState, PaymentIdGenerator, PaymentMethodRecord,
+    PaymentMethodRuntime, PaymentRateLimits, PaymentRuntime, PaymentRuntimeSnapshot,
+    PaymentWebhookService,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PayableResolver, PayableResolverRegistry, PayableSnapshot, PaymentAction,
@@ -185,14 +185,14 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
     let store = Arc::new(MemoryPaymentStore::new());
     store
         .upsert_binding(
-            &PaymentConfigScope::for_tenant_id(&binding().tenant_id),
+            &PaymentConfigScope::tenant(&binding().tenant_id).unwrap(),
             binding(),
         )
         .await
         .unwrap();
     store
         .upsert_method(
-            &PaymentConfigScope::for_tenant_id(&method().tenant_id),
+            &PaymentConfigScope::tenant(&method().tenant_id).unwrap(),
             method(),
         )
         .await
@@ -207,6 +207,7 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
                 method: method(),
                 binding: binding(),
                 context: PaymentContext {
+                    tenant_product_id: None,
                     tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),
@@ -223,6 +224,7 @@ async fn fixture() -> (axum::Router, Arc<MemoryPaymentStore>) {
             vec![PaymentBindingRuntime {
                 binding: binding(),
                 context: forge_module_payment_api::NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),
@@ -387,7 +389,7 @@ async fn callback_route_returns_429_when_rate_limited() {
     };
     store
         .upsert_binding(
-            &PaymentConfigScope::for_tenant_id(&binding.tenant_id),
+            &PaymentConfigScope::tenant(&binding.tenant_id).unwrap(),
             binding.clone(),
         )
         .await
@@ -401,6 +403,7 @@ async fn callback_route_returns_429_when_rate_limited() {
             vec![PaymentBindingRuntime {
                 binding,
                 context: forge_module_payment_api::NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "default".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public".into(),

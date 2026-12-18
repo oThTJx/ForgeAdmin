@@ -6,7 +6,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::AdminPrincipal;
 use forge_auth::CurrentUser;
-use forge_kernel::core::permissions_grant;
 use forge_mcp::{handle_rpc_as, FixtureServer};
 use forge_module_system::PeerAddr;
 use forge_web_axum::{OriginPolicy, RouteCatalog, RouterContribution, WebError};
@@ -95,10 +94,8 @@ pub async fn mcp_http(
     )?;
     gateway.rate.check(&user.session_id)?;
 
-    let actor = AdminPrincipal::from_identity(
-        user.identity.clone(),
-        user.permission_codes().to_vec(),
-    );
+    let actor =
+        AdminPrincipal::from_identity(user.identity.clone(), user.permission_codes().to_vec());
     let client_ip = peer.0.map(|a| a.to_string());
     let user_agent = headers
         .get(http::header::USER_AGENT)

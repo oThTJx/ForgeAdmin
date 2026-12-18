@@ -37,9 +37,10 @@ fn host_aggregated_menu_seeds_have_unique_ids_and_icons() {
 fn host_menu_seeds_are_flat_and_domain_valid() {
     let seeds = active_menu_seed_fixture();
     assert!(seeds.iter().all(|m| m.id != "business"));
-    assert!(seeds
-        .iter()
-        .all(|m| !m.id.starts_with("forge.app.")), "forge.app.* menu ids banned");
+    assert!(
+        seeds.iter().all(|m| !m.id.starts_with("forge.app.")),
+        "forge.app.* menu ids banned"
+    );
     let roots: BTreeSet<_> = seeds
         .iter()
         .filter(|m| m.parent_id.is_none())

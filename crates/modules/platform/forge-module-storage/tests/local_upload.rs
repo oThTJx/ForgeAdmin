@@ -48,8 +48,9 @@ async fn fixture() -> Fixture {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     let auth = shared_auth(service);

@@ -374,8 +374,7 @@ impl AppConfig {
                 .transpose()?,
         };
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
-        let bootstrap =
-            BootstrapAccounts::from_env(&admin_password, !tenant_mode.is_multi())?;
+        let bootstrap = BootstrapAccounts::from_env(&admin_password, !tenant_mode.is_multi())?;
         let migration_mode =
             parse_migration_mode(std::env::var("FORGE_MIGRATION_MODE").ok().as_deref())?;
         let tenant_unscoped_allow = parse_tenant_unscoped_allow(

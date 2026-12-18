@@ -75,10 +75,17 @@ pub async fn run(config: AppConfig, resolved: ResolvedProfile) -> Result<(), Str
             }
         })?;
         let queue = PgJobQueue::new(database.clone());
+        // The API and the worker usually boot together against one database;
+        // serialize job-table DDL with every other bootstrap path.
+        let lock = database
+            .lock_schema_bootstrap()
+            .await
+            .map_err(|e| format!("worker job schema lock: {e}"))?;
         queue
             .ensure_schema()
             .await
             .map_err(|e| format!("worker job schema: {e}"))?;
+        database.unlock_schema_bootstrap(lock).await;
         Some(Arc::new(queue))
     } else {
         None

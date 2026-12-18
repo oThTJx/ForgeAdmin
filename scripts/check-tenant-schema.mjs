@@ -72,6 +72,7 @@ const GLOBAL_TABLE_ALLOWLIST = new Set([
   "forge_user_mfa",
   "forge_users",
   "forge_webauthn_credentials",
+  "forge_webhook_deliveries",
 ]);
 
 /**

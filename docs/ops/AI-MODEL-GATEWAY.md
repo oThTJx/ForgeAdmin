@@ -84,8 +84,6 @@ deployments use request-level inputs. Leave a field empty when the upstream mode
 rejects it (for example reasoning-only models). Adapters map thinking to upstream
 fields (`reasoning_effort`, Anthropic `thinking`, Bailian `enable_thinking`).
 
-Design: [`../superpowers/specs/2026-12-13-ai-param-defaults-overrides-design.md`](../superpowers/specs/2026-12-13-ai-param-defaults-overrides-design.md).
-
 ## Credentials and rate limits
 
 1. Connection admission (RPM/TPM/concurrency) runs **before** credential

@@ -7,7 +7,7 @@ mod support;
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
-    CompleteOutcome, EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord, 
+    CompleteOutcome, EffectiveUploadPolicy, FileFormat, FileListQuery, FileRecord,
     FileUploadIntent, MemoryFileStore, StoredFiles, UploadIntentPhase, UploadIntents,
 };
 use image::{DynamicImage, ImageFormat};
@@ -550,9 +550,8 @@ mod http {
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
-        BoundaryDraft, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-        SharedStorage, StorageConfig, StorageState, UploadDelivery,
-        UploadIntentPhase, UploadIntents,
+        BoundaryDraft, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage,
+        StorageConfig, StorageState, UploadDelivery, UploadIntentPhase, UploadIntents,
     };
     use forge_storage::{sign_upload_token, ObjectStoreRegistry};
     use futures_util::StreamExt;
@@ -748,8 +747,9 @@ mod http {
                     attrs: AttrMap::new(),
                     allowed_entries: vec![],
                     locale: "zh-CN".into(),
-                
-                    is_super_admin: false,})
+
+                    is_super_admin: false,
+                })
                 .await
                 .unwrap();
         }
@@ -1139,4 +1139,3 @@ mod http {
         assert_eq!(first["data"]["id"], body_json(second).await["data"]["id"]);
     }
 }
-

@@ -10,8 +10,8 @@ mod api_key;
 mod cookie;
 mod error;
 mod gateway;
-mod invitation;
 mod impersonation;
+mod invitation;
 mod login_attempts;
 mod password;
 mod service;
@@ -41,14 +41,12 @@ mod redis;
 pub use api_key::{
     ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, ApiKeyRecord, IssuedApiKey, RequestContext,
 };
-pub use impersonation::{
-    ImpersonationError, ImpersonationGrant, IMPERSONATION_MAX_TTL_SECS,
-};
 pub use cookie::{
     clear_session_cookie, session_token_from_cookie_header, set_session_cookie, SESSION_COOKIE_NAME,
 };
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
+pub use impersonation::{ImpersonationError, ImpersonationGrant, IMPERSONATION_MAX_TTL_SECS};
 pub use invitation::{
     InvitationError, InvitationRecord, InvitationService, InvitationToken, IssuedInvitation,
 };

@@ -22,7 +22,9 @@ impl RegionAgents for MemoryMemberDistribution {
         filter: RegionAgentFilter,
     ) -> Result<Vec<RegionAgent>, ApiError> {
         let scoped = self.scoped();
-        let mut rows: Vec<_> = scoped.region_agents.lock()
+        let mut rows: Vec<_> = scoped
+            .region_agents
+            .lock()
             .expect("region agents")
             .iter()
             .filter(|row| {
@@ -60,7 +62,9 @@ impl RegionAgents for MemoryMemberDistribution {
     async fn upsert_region_agent(&self, agent: RegionAgent) -> Result<RegionAgent, ApiError> {
         let scoped = self.scoped();
         agent.validate()?;
-        let member_exists = scoped.members.lock()
+        let member_exists = scoped
+            .members
+            .lock()
             .expect("members")
             .get(&(agent.tenant_id.clone(), agent.member_id.clone()))
             .map(|member| member.status == "active")

@@ -48,11 +48,7 @@ async fn envelopes_stamp_current_product_context() {
     assert_eq!(pending.tenant_product_id.as_deref(), Some("acme:mall"));
 
     let job = in_product(async {
-        JobEnvelope::new(
-            TenantScope::Tenant(tenant_id()),
-            "mall.settle",
-            json!({}),
-        )
+        JobEnvelope::new(TenantScope::Tenant(tenant_id()), "mall.settle", json!({}))
     })
     .await;
     assert_eq!(job.tenant_product_id.as_deref(), Some("acme:mall"));
@@ -75,14 +71,13 @@ async fn worker_restores_product_context_for_handler() {
     let seen = Arc::new(Mutex::new(None));
     let mut registry = JobRegistry::new();
     registry
-        .register(JobDefinition::new("mall.settle"), Arc::new(Capture(seen.clone())))
+        .register(
+            JobDefinition::new("mall.settle"),
+            Arc::new(Capture(seen.clone())),
+        )
         .expect("register");
     let queue = Arc::new(MemoryJobQueue::new());
-    let mut envelope = JobEnvelope::new(
-        TenantScope::Tenant(tenant_id()),
-        "mall.settle",
-        json!({}),
-    );
+    let mut envelope = JobEnvelope::new(TenantScope::Tenant(tenant_id()), "mall.settle", json!({}));
     envelope.tenant_product_id = Some("acme:mall".into());
     queue.enqueue(envelope).await.expect("enqueue");
     let worker = JobWorker::new(registry, queue);

@@ -1,7 +1,7 @@
 #![cfg(feature = "postgres")]
 
-use forge_data_postgres::PgDatabase;
 use forge_contracts::capability::TenantScope;
+use forge_data_postgres::PgDatabase;
 use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
@@ -45,10 +45,12 @@ INSERT INTO integration_merchant_credentials (id) VALUES ('merchant-1') ON CONFL
     .execute(db.pool())
     .await
     .expect("bootstrap parents");
-    sqlx::raw_sql(sqlx::AssertSqlSafe(forge_data_postgres::PG_OUTBOX_SCHEMA_SQL))
-        .execute(db.pool())
-        .await
-        .expect("bootstrap outbox");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        forge_data_postgres::PG_OUTBOX_SCHEMA_SQL,
+    ))
+    .execute(db.pool())
+    .await
+    .expect("bootstrap outbox");
     for fragment in payment_migration_fragments() {
         sqlx::raw_sql(sqlx::AssertSqlSafe(fragment.up_sql))
             .execute(db.pool())
@@ -214,7 +216,11 @@ async fn duplicate_callback_inserts_one_notification_and_event() {
         updated_at_unix: 101,
         paid_at_unix: Some(101),
     };
-    let settlement = EventEnvelope::new(TenantScope::Global, "payment.settled", json!({"attempt_id":"attempt-1"}));
+    let settlement = EventEnvelope::new(
+        TenantScope::Global,
+        "payment.settled",
+        json!({"attempt_id":"attempt-1"}),
+    );
     let first = store
         .apply_notification(
             notification.clone(),

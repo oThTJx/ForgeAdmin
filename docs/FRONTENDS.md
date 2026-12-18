@@ -142,7 +142,8 @@ powershell -File scripts/e2e-admin.ps1
 CRUD=1 bash scripts/e2e-admin.sh          # CRUD smoke + golden path
 GOLDEN=1 bash scripts/e2e-admin.sh         # golden only after smoke
 # Golden path: login → dashboard → CRUD → upload → jobs → campaign → audit
-# (apps/forge-admin/web/scripts/ui-golden-path.mjs + playwright.config.mjs)
+# (run above by scripts/e2e-admin.sh as apps/forge-admin/web/scripts/ui-golden-path.mjs;
+#  playwright.config.mjs drives the separate `e2e/` specs via `pnpm run test:e2e`)
 
 # 把门禁挂进 standards（stack 必须已起）：
 REQUIRE_E2E=1 powershell -File scripts/check-standards.ps1

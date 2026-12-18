@@ -42,9 +42,7 @@ impl EntitlementSnapshot {
     pub fn is_active(&self, now_unix: u64) -> bool {
         match self.status {
             EntitlementStatus::Active => true,
-            EntitlementStatus::Trial => {
-                self.trial_ends_at_unix.is_none_or(|ends| now_unix < ends)
-            }
+            EntitlementStatus::Trial => self.trial_ends_at_unix.is_none_or(|ends| now_unix < ends),
             EntitlementStatus::Suspended | EntitlementStatus::Expired => false,
         }
     }
@@ -110,9 +108,8 @@ pub trait EntitlementStore {
         to: &EntitlementSnapshot,
         usage: &BTreeMap<String, u64>,
     ) -> Option<EntitlementDiff> {
-        self.snapshot(tenant_product_id).map(|from| {
-            diff(&from, to, usage)
-        })
+        self.snapshot(tenant_product_id)
+            .map(|from| diff(&from, to, usage))
     }
 }
 
@@ -159,9 +156,7 @@ pub fn project_menus<T: Clone>(
         .iter()
         .filter(|(_, owner)| match owner {
             None => true,
-            Some(owner_id) => {
-                !hosted_modules.contains(owner_id) || snapshot.supports(owner_id)
-            }
+            Some(owner_id) => !hosted_modules.contains(owner_id) || snapshot.supports(owner_id),
         })
         .map(|(menu, _)| menu.clone())
         .collect()

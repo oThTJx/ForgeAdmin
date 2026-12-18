@@ -53,8 +53,9 @@ async fn fixture() -> Fixture {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "zh-CN".into(),
-            
-                is_super_admin: false,})
+
+                is_super_admin: false,
+            })
             .await
             .unwrap();
     }

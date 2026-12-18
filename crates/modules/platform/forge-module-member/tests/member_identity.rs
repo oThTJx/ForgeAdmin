@@ -212,7 +212,7 @@ async fn list_by_ids_returns_only_requested_members_in_tenant() {
     assert!(rows.iter().any(|row| row.id == b.id));
 
     let scoped = store
-        .list_by_ids(&[a.id.clone()], Some("tenant-b"))
+        .list_by_ids(std::slice::from_ref(&a.id), Some("tenant-b"))
         .await
         .unwrap();
     assert!(scoped.is_empty());

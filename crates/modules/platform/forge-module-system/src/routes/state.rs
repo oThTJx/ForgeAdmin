@@ -14,8 +14,8 @@ use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
 use forge_auth::SharedAuth;
 use forge_module_messaging_api::MessagePublisher;
 use forge_module_system_api::SharedLoginMfa;
-use std::net::SocketAddr;
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -57,7 +57,6 @@ impl TenantAttachmentValidator for DenyAttachments {
 
 pub type SharedTenantAttachments = Arc<dyn TenantAttachmentValidator>;
 pub type SharedScimStore = Arc<dyn crate::scim::ScimStore>;
-
 
 /// Closed state for system public + protected routers.
 #[derive(Clone)]
@@ -146,6 +145,38 @@ from_ref_field!(products, crate::SharedProductRegistry);
 from_ref_field!(invites, SharedPlatformInviteLedger);
 from_ref_field!(tenant_attachments, SharedTenantAttachments);
 from_ref_field!(scim, SharedScimStore);
+
+/// Services the login handler needs, grouped so the route signature stays flat.
+#[derive(Clone)]
+pub struct LoginServices {
+    pub auth: SharedAuth,
+    pub catalog: SharedCatalog,
+    pub users: SharedUsers,
+    pub sessions: SharedSessions,
+    pub captchas: SharedCaptchas,
+    pub mfa: SharedLoginMfa,
+    pub tenant_scope: SharedTenantScope,
+    pub products: crate::SharedProductRegistry,
+    pub cookie: SecureSessionCookie,
+    pub trust: TrustForwarded,
+}
+
+impl axum::extract::FromRef<SystemState> for LoginServices {
+    fn from_ref(state: &SystemState) -> Self {
+        Self {
+            auth: state.auth.clone(),
+            catalog: state.catalog.clone(),
+            users: state.users.clone(),
+            sessions: state.sessions.clone(),
+            captchas: state.captchas.clone(),
+            mfa: state.login_mfa.clone(),
+            tenant_scope: state.tenant_scope.clone(),
+            products: state.products.clone(),
+            cookie: SecureSessionCookie(state.cookie_secure),
+            trust: TrustForwarded(state.trust_forwarded),
+        }
+    }
+}
 
 impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
     fn from_ref(state: &SystemState) -> Self {

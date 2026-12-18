@@ -57,6 +57,7 @@ impl AlipayTransport for MockTransport {
 fn fixture_context(scene: PaymentScene) -> PaymentContext {
     PaymentContext {
         tenant_id: "acme".into(),
+        tenant_product_id: None,
         binding_id: "binding-1".into(),
         binding_public_id: "binding-public-1".into(),
         provider: ProviderKey::alipay(),

@@ -276,7 +276,6 @@ impl PgFileStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{parse_policy_snapshot, phase_from_db};

@@ -446,7 +446,9 @@ mod tests {
     use super::*;
     use crate::content::{Content, MemoryContentStore};
     use forge_admin_runtime::MemoryAuditLog;
-    use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope};
+    use forge_kernel::core::{
+        with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope,
+    };
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
@@ -493,11 +495,7 @@ mod tests {
         let state = state();
         for (product, title) in [("t1:mall", "Mall"), ("t1:cms", "Cms")] {
             in_scope("t1", product, async {
-                state
-                    .store
-                    .upsert(content(title), "test")
-                    .await
-                    .unwrap();
+                state.store.upsert(content(title), "test").await.unwrap();
             })
             .await;
         }
@@ -508,7 +506,10 @@ mod tests {
             Query(BTreeMap::new()),
         )
         .await;
-        assert!(missing.is_err(), "public read without product must fail closed");
+        assert!(
+            missing.is_err(),
+            "public read without product must fail closed"
+        );
 
         let (status, body) = in_scope("t1", "t1:mall", async {
             let listed = public_list(
@@ -519,12 +520,9 @@ mod tests {
             .await
             .unwrap();
             let body = listed.0;
-            let fetched = public_get(
-                State(state.clone()),
-                Path(("page".into(), "about".into())),
-            )
-            .await
-            .unwrap();
+            let fetched = public_get(State(state.clone()), Path(("page".into(), "about".into())))
+                .await
+                .unwrap();
             (body, fetched.0)
         })
         .await;
@@ -546,7 +544,10 @@ mod tests {
             .await
         })
         .await;
-        assert!(wrong_tenant.is_err(), "member tenant must match product tenant");
+        assert!(
+            wrong_tenant.is_err(),
+            "member tenant must match product tenant"
+        );
 
         let member_body = in_scope("t1", "t1:cms", async {
             let listed = member_list(

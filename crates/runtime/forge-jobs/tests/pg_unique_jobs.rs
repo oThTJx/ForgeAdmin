@@ -56,7 +56,8 @@ async fn pg_priority_and_delay() {
     let later = SystemTime::now() + Duration::from_secs(3600);
     queue
         .enqueue_with(
-            JobEnvelope::new(forge_jobs::TenantScope::Global, 
+            JobEnvelope::new(
+                forge_jobs::TenantScope::Global,
                 "demo",
                 json!({"when": "later", "tag": uuid::Uuid::new_v4().to_string()}),
             ),
@@ -67,7 +68,11 @@ async fn pg_priority_and_delay() {
     let tag = uuid::Uuid::new_v4().to_string();
     queue
         .enqueue_with(
-            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "now", "tag": tag.clone()})),
+            JobEnvelope::new(
+                forge_jobs::TenantScope::Global,
+                "demo",
+                json!({"when": "now", "tag": tag.clone()}),
+            ),
             EnqueueOptions::new().priority(1),
         )
         .await
@@ -100,12 +105,20 @@ async fn pg_plain_enqueue_honors_envelope_key_and_priority() {
 
     let key = format!("pg-envelope-{}", uuid::Uuid::new_v4());
     let job_name = format!("pg_envelope_{}", uuid::Uuid::new_v4());
-    let mut first = JobEnvelope::new(forge_jobs::TenantScope::Global, job_name.clone(), json!({"n": 1}));
+    let mut first = JobEnvelope::new(
+        forge_jobs::TenantScope::Global,
+        job_name.clone(),
+        json!({"n": 1}),
+    );
     first.unique_key = Some(key.clone());
     first.priority = 1_000_000;
     queue.enqueue(first).await.unwrap();
 
-    let mut second = JobEnvelope::new(forge_jobs::TenantScope::Global, job_name.clone(), json!({"n": 2}));
+    let mut second = JobEnvelope::new(
+        forge_jobs::TenantScope::Global,
+        job_name.clone(),
+        json!({"n": 2}),
+    );
     second.unique_key = Some(key);
     second.priority = 1_000_001;
     queue.enqueue(second).await.unwrap();

@@ -505,7 +505,8 @@ pub struct MessagingModule {
 
 impl MessagingModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
+        ModuleDescriptor::new(MODULE_ID)
+            .module_kind(forge_kernel::module::ModuleKind::Platform)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("messaging.publisher")

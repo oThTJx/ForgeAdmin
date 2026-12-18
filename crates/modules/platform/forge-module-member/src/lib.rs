@@ -28,7 +28,7 @@ pub use verification_service::{
 pub use pg_store::{PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore};
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, MenuContribution, MenuSurface, MenuSeed, MigrationContribution,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
     MigrationFragment, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};

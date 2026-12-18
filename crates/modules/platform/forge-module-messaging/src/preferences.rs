@@ -36,6 +36,10 @@ pub fn validate_preference_set(
 }
 
 pub trait PreferenceStore: Send + Sync {
+    /// Preferences are keyed by
+    /// `(tenant_id, recipient_kind, recipient_id, category, channel)`: the tenant
+    /// is part of the explicit [`Recipient`] scope handed to every method, so two
+    /// tenants that reuse one recipient id never share a preference row.
     fn get<'a>(
         &'a self,
         recipient: &'a Recipient,
@@ -189,14 +193,14 @@ mod pg {
             Box::pin(async move {
                 let row: Option<(String,)> = sqlx::query_as(
                     "SELECT state FROM messaging_preferences
-                     WHERE tenant_id = $5 AND recipient_kind = $1 AND recipient_id = $2
-                       AND category = $3 AND channel = $4",
+                     WHERE tenant_id = $1 AND recipient_kind = $2 AND recipient_id = $3
+                       AND category = $4 AND channel = $5",
                 )
+                .bind(&recipient.tenant_id)
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
                 .bind(category.as_str())
                 .bind(channel.as_str())
-                .bind(&recipient.tenant_id)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -218,18 +222,18 @@ mod pg {
                     "INSERT INTO messaging_preferences
                        (tenant_id, recipient_kind, recipient_id, category, channel, state,
                         updated_at)
-                     VALUES ($7,$1,$2,$3,$4,$5,$6)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
                      ON CONFLICT (tenant_id, recipient_kind, recipient_id, category, channel)
                      DO UPDATE
                      SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at",
                 )
+                .bind(&recipient.tenant_id)
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
                 .bind(category.as_str())
                 .bind(channel.as_str())
                 .bind(state.as_str())
                 .bind(now as i64)
-                .bind(&recipient.tenant_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -244,18 +248,18 @@ mod pg {
             Box::pin(async move {
                 let rows: Vec<(String, String, String, String, String, i64, String)> =
                     sqlx::query_as(
-                    "SELECT recipient_kind, recipient_id, category, channel, state, updated_at,
+                        "SELECT recipient_kind, recipient_id, category, channel, state, updated_at,
                             tenant_id
                      FROM messaging_preferences
-                     WHERE tenant_id = $3 AND recipient_kind = $1 AND recipient_id = $2
+                     WHERE tenant_id = $1 AND recipient_kind = $2 AND recipient_id = $3
                      ORDER BY category, channel",
-                )
-                .bind(recipient.kind.as_str())
-                .bind(&recipient.id)
-                .bind(&recipient.tenant_id)
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
+                    )
+                    .bind(&recipient.tenant_id)
+                    .bind(recipient.kind.as_str())
+                    .bind(&recipient.id)
+                    .fetch_all(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
                 Ok(rows
                     .into_iter()
                     .filter_map(|(k, id, cat, ch, state, updated, tenant)| {

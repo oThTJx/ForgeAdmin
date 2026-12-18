@@ -8,8 +8,10 @@ impl PgCatalog {
     pub async fn record_usage(&self, event: &UsageEvent) -> CatalogResult<bool> {
         let inserted = sqlx::query(
             "INSERT INTO forge_usage_events
-                (tenant_product_id, event_id, metric, amount, occurred_at_unix)
-             VALUES ($1, $2, $3, $4, $5)
+                (tenant_id, tenant_product_id, event_id, metric, amount, occurred_at_unix)
+             SELECT i.tenant_id, $1, $2, $3, $4, $5
+             FROM forge_tenant_product_instances i
+             WHERE i.id = $1
              ON CONFLICT (tenant_product_id, event_id) DO NOTHING",
         )
         .bind(&event.tenant_product_id)
@@ -24,8 +26,10 @@ impl PgCatalog {
             return Ok(false);
         }
         sqlx::query(
-            "INSERT INTO forge_usage_daily (tenant_product_id, metric, day, total)
-             VALUES ($1, $2, (to_timestamp($3) AT TIME ZONE 'UTC')::date, $4)
+            "INSERT INTO forge_usage_daily (tenant_id, tenant_product_id, metric, day, total)
+             SELECT i.tenant_id, $1, $2, (to_timestamp($3) AT TIME ZONE 'UTC')::date, $4
+             FROM forge_tenant_product_instances i
+             WHERE i.id = $1
              ON CONFLICT (tenant_product_id, metric, day) DO UPDATE SET
                 total = forge_usage_daily.total + EXCLUDED.total",
         )
@@ -39,11 +43,7 @@ impl PgCatalog {
         Ok(true)
     }
 
-    pub async fn usage_total(
-        &self,
-        tenant_product_id: &str,
-        metric: &str,
-    ) -> CatalogResult<u64> {
+    pub async fn usage_total(&self, tenant_product_id: &str, metric: &str) -> CatalogResult<u64> {
         use sqlx::Row;
         let row = sqlx::query(
             "SELECT COALESCE(SUM(amount), 0)::bigint AS total FROM forge_usage_events

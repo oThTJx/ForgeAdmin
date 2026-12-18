@@ -17,8 +17,7 @@ use forge_module_system::{
     protected_routes, public_routes, SharedAdminRuntime, SharedApiKeys, SharedCaptchas,
     SharedCatalog, SharedHasher, SharedInvalidation, SharedMfaPending, SharedPermissionCodes,
     SharedPlatformInviteLedger, SharedPublisher, SharedSessions, SharedTotpStore,
-    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SharedWebAuthnCreds, SystemState,
-    TenantScope,
+    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SharedWebAuthnCreds, SystemState, TenantScope,
 };
 use forge_module_system_api::SharedLoginMfa;
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
@@ -143,7 +142,6 @@ impl MessagePublisher for NoopMessagePublisher {
     }
 }
 
-
 pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     SystemState {
         app_catalog: input.app_catalog.clone(),
@@ -211,11 +209,10 @@ pub fn mount_product_routes(
     protected_catalog.merge(prot_sys.catalog);
 
     // Read-only application catalog: platform application scope (ADR-030 §4).
-    let app_catalog_mounted = crate::http::app_catalog::protected_routes(
-        crate::http::app_catalog::AppCatalogHttpState {
+    let app_catalog_mounted =
+        crate::http::app_catalog::protected_routes(crate::http::app_catalog::AppCatalogHttpState {
             view: input.app_catalog_view.clone(),
-        },
-    );
+        });
     protected = protected.merge(app_catalog_mounted.router);
     protected_catalog.merge(app_catalog_mounted.catalog);
 

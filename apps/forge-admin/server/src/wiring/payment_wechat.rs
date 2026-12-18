@@ -34,8 +34,11 @@ impl PaymentProviderFactory for HostWechatPaymentFactory {
         scenes: &'a [PaymentScene],
     ) -> PaymentFuture<'a, PaymentProviderRuntime> {
         Box::pin(async move {
-            let scope = ConnectionScope::for_current_context(context.tenant_id.as_str())
-                .map_err(PaymentError::PaymentConfigInvalid)?;
+            let scope = ConnectionScope::for_scope_columns(
+                Some(context.tenant_id.as_str()),
+                context.tenant_product_id.as_deref(),
+            )
+            .map_err(PaymentError::PaymentConfigInvalid)?;
             for scene in scenes {
                 if !matches!(
                     scene,
@@ -53,15 +56,28 @@ impl PaymentProviderFactory for HostWechatPaymentFactory {
                     "FORGE_PUBLIC_URL is required for WeChat callbacks".into(),
                 )
             })?;
-            let private_key =
-                support::secret(&self.vault, &scope, &context.merchant.connection_id, "private_key")
-                    .await?
-                    .into_bytes();
-            let cert_serial =
-                support::secret(&self.vault, &scope, &context.merchant.connection_id, "cert_serial")
-                    .await?;
-            let api_v3_key =
-                support::secret(&self.vault, &scope, &context.merchant.connection_id, "api_v3_key").await?;
+            let private_key = support::secret(
+                &self.vault,
+                &scope,
+                &context.merchant.connection_id,
+                "private_key",
+            )
+            .await?
+            .into_bytes();
+            let cert_serial = support::secret(
+                &self.vault,
+                &scope,
+                &context.merchant.connection_id,
+                "cert_serial",
+            )
+            .await?;
+            let api_v3_key = support::secret(
+                &self.vault,
+                &scope,
+                &context.merchant.connection_id,
+                "api_v3_key",
+            )
+            .await?;
             let mut platform_certificates = Vec::new();
             let mut platform_public_keys = Vec::new();
             for key in &context.trust_keys {

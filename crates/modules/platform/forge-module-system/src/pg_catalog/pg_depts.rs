@@ -31,7 +31,15 @@ impl DeptStore for PgCatalog {
         Box::pin(async move {
             let rows = sqlx::query_as::<
                 _,
-                (String, Option<String>, String, i32, String, String, Option<String>),
+                (
+                    String,
+                    Option<String>,
+                    String,
+                    i32,
+                    String,
+                    String,
+                    Option<String>,
+                ),
             >(
                 "SELECT id, parent_id, name, sort, status, data_scope, tenant_id
                  FROM forge_depts ORDER BY sort, name",
@@ -59,7 +67,15 @@ impl DeptStore for PgCatalog {
         Box::pin(async move {
             let row = sqlx::query_as::<
                 _,
-                (String, Option<String>, String, i32, String, String, Option<String>),
+                (
+                    String,
+                    Option<String>,
+                    String,
+                    i32,
+                    String,
+                    String,
+                    Option<String>,
+                ),
             >(
                 "SELECT id, parent_id, name, sort, status, data_scope, tenant_id
                  FROM forge_depts WHERE id = $1",

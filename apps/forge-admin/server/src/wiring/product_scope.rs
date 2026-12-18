@@ -37,7 +37,11 @@ pub async fn product_scope_layer(
     if crate::wiring::admin_scope::is_global_admin_path(&path) || !path.starts_with("/admin/") {
         return next.run(request).await;
     }
-    let Some(session) = request.extensions().get::<forge_auth::AuthSession>().cloned() else {
+    let Some(session) = request
+        .extensions()
+        .get::<forge_auth::AuthSession>()
+        .cloned()
+    else {
         // No session extension: unauthenticated or a principal that never bound
         // an Admin session (fail closed on scoped routes).
         return product_selection_required();
@@ -100,7 +104,18 @@ mod tests {
 
     fn auth_session(product_id: Option<&str>, is_super_admin: bool) -> AuthSession {
         AuthSession {
-            session: SessionRecord::build("s1", "u1", vec![], 1, Some("admin".into()), 0, None, TenantBinding::tenant("default"), product_id.map(str::to_string)).expect("valid session"),
+            session: SessionRecord::build(
+                "s1",
+                "u1",
+                vec![],
+                1,
+                Some("admin".into()),
+                0,
+                None,
+                TenantBinding::tenant("default"),
+                product_id.map(str::to_string),
+            )
+            .expect("valid session"),
             user: account(is_super_admin),
             identity: Identity::default(),
         }

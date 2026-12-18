@@ -18,9 +18,8 @@ use forge_module_messaging::{
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
-    AppCatalog, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
-    PgSavedViewStore, RedisCaptchaStore, SharedCatalog, SharedHasher,
-    SharedSavedViews, SharedSessions, SharedUsers,
+    AppCatalog, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgSavedViewStore,
+    RedisCaptchaStore, SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_module_system_api::LoginMfaDeps;
 use forge_storage::ObjectStoreRegistry;
@@ -1022,8 +1021,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .collect();
     let surfaces = std::mem::take(&mut modules.application_surfaces).surfaces;
     let app_catalog = Arc::new(
-        AppCatalog::build(&app_descriptors, &surfaces)
-            .map_err(|e| format!("app catalog: {e}"))?,
+        AppCatalog::build(&app_descriptors, &surfaces).map_err(|e| format!("app catalog: {e}"))?,
     );
     let shell_index = Arc::new(
         forge_module_system::AppShellIndex::build(
@@ -1039,11 +1037,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let products_path = std::env::var("FORGE_PRODUCTS_FILE")
         .ok()
         .map(std::path::PathBuf::from);
-    let hosted = forge_module_system::HostedFeatures::build(
-        &app_descriptors,
-        app_catalog.as_ref(),
-    )
-    .map_err(|e| format!("hosted features: {e}"))?;
+    let hosted = forge_module_system::HostedFeatures::build(&app_descriptors, app_catalog.as_ref())
+        .map_err(|e| format!("hosted features: {e}"))?;
     let products = Arc::new(
         forge_module_system::ProductRegistry::load(
             catalog.clone(),

@@ -146,11 +146,7 @@ impl ControlPlaneStore {
         }
     }
 
-    pub async fn delete_connection(
-        &self,
-        scope: &ConnectionScope,
-        id: &str,
-    ) -> StoreResult<()> {
+    pub async fn delete_connection(&self, scope: &ConnectionScope, id: &str) -> StoreResult<()> {
         let res = sqlx::query(
             r#"DELETE FROM forge_ai_provider_connection
                WHERE id=$1 AND data_scope=$2

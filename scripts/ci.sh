@@ -41,8 +41,10 @@ echo "== unused dependencies =="
 cargo machete --skip scripts/check-modules.fixtures --skip scripts/fixtures --skip scripts/ai-authoring
 
 echo "== foundation crates =="
-cargo test -p forge-contracts -p forge-kernel -p forge-compose -p forge-config -p forge-testkit
+cargo test -p forge-contracts -p forge-kernel -p forge-compose
 cargo check -p forge-admin-server
+# SKU compile gate: a profile's [compile].features must equal the compiled features.
+cargo test -p forge-admin-server --test profile_compile
 cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile >/dev/null
 cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile >/dev/null
 
@@ -79,12 +81,27 @@ fi
 
 echo "== migrations =="
 node scripts/check-migrations.mjs
+# Code must not query a table no shipped migration creates (baseline-vs-chain
+# parity cannot see it). The bad-table fixture proves the gate still fails.
+node scripts/check-sql-tables.mjs
+if node scripts/check-sql-tables.mjs --fixture bad-table; then
+  echo "expected bad-table fixture to fail" >&2
+  exit 1
+fi
+node scripts/check-sql-tables.mjs --fixture valid
 node scripts/check-baseline-frozen.mjs
 if [ -n "${FORGE_DATABASE_URL:-}" ]; then
   # Fresh database chain, baseline parity and N-1 upgrade, including RLS.
   cargo test -p forge-admin-server --test migrations_gate -- --nocapture
   # Product-scoped RLS against a non-superuser role (TenantProduct isolation).
   cargo test -p forge-admin-server --test rls_product_scope_pg -- --nocapture
+  # Every tenant-owned table in the shipped chain is enforced or exempt.
+  cargo test -p forge-admin-server --test rls_coverage_pg -- --nocapture
+  # Negative control: an unclassified tenant table must fail the same gate.
+  if FORGE_RLS_SELFTEST=uncovered cargo test -p forge-admin-server --test rls_coverage_pg -- --nocapture; then
+    echo "rls_coverage_pg must fail on an uncovered tenant table" >&2
+    exit 1
+  fi
   # Integration-catalog consumer must not leak sibling product instances.
   cargo test -p forge-admin-server --test integration_catalog_product_scope -- --nocapture
 else
@@ -147,19 +164,20 @@ fi
 node scripts/check-docs-claims.mjs --fixture valid
 
 echo "== dependency edges =="
-# Enforces PLATFORM-CONTRACTS.md edges (contracts / kernel / plugin-api bans).
-# Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.
+# Enforces the allowed-edge partial order in scripts/dep-edges.rules.json
+# (PLATFORM-CONTRACTS.md is the authority; the rules file is the executable form).
+# Prefer PowerShell when present (Windows agents); the .sh twin runs the same engine.
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-dep-edges.ps1
   pwsh -NoProfile -File scripts/check-standards.ps1
 elif command -v powershell >/dev/null 2>&1; then
   powershell -NoProfile -File scripts/check-dep-edges.ps1
   powershell -NoProfile -File scripts/check-standards.ps1
-elif command -v jq >/dev/null 2>&1; then
+elif command -v bash >/dev/null 2>&1; then
   bash scripts/check-dep-edges.sh
   bash scripts/check-standards.sh
 else
-  echo "ADR-001 edge check requires pwsh/powershell or bash+jq" >&2
+  echo "ADR-001 edge check requires pwsh/powershell or bash" >&2
   exit 1
 fi
 

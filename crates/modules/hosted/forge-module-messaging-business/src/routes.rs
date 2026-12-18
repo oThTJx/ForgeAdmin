@@ -1,8 +1,6 @@
 //! Business messaging connection config HTTP surface (explicit data scope).
 
-use crate::{
-    BusinessConfigScope, BusinessConfigStore, BusinessMessageConfig, PERMISSION_CODES,
-};
+use crate::{BusinessConfigScope, BusinessConfigStore, BusinessMessageConfig, PERMISSION_CODES};
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -197,12 +195,9 @@ async fn upsert_config(
         return Err(WebError::BadRequest("kind_and_provider_required".into()));
     }
     let config = BusinessMessageConfig {
-        id: body.id.unwrap_or_else(|| {
-            format!(
-                "mb-{}",
-                &uuid::Uuid::new_v4().simple().to_string()[..12]
-            )
-        }),
+        id: body
+            .id
+            .unwrap_or_else(|| format!("mb-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])),
         data_scope: scope,
         tenant_id: tenant.clone(),
         tenant_product_id: tenant_product.clone(),
@@ -220,7 +215,7 @@ async fn upsert_config(
         .store
         .upsert(config)
         .await
-        .map_err(|err| WebError::BadRequest(err))?;
+        .map_err(WebError::BadRequest)?;
     Ok(Json(json!({
         "data": saved,
         "data_scope": scope.as_str(),
@@ -328,10 +323,7 @@ mod tests {
         let mut principal = user(perms, TenantBinding::tenant(tenant));
         principal.product_id = Some("commerce.suite".into());
         if let Some(id) = tenant_product_id {
-            principal
-                .user
-                .attrs
-                .insert(TENANT_PRODUCT_ATTR, id);
+            principal.user.attrs.insert(TENANT_PRODUCT_ATTR, id);
         }
         principal
     }
@@ -400,7 +392,10 @@ mod tests {
             Err(WebError::BadRequest(_))
         ));
 
-        let tenant = user(&["messaging.business.access"], TenantBinding::tenant("acme"));
+        let tenant = user(
+            &["messaging.business.access"],
+            TenantBinding::tenant("acme"),
+        );
         assert!(matches!(
             authorize_scope(&tenant, "tenant", None, None),
             Ok((BusinessConfigScope::Tenant, Some(ref id), None)) if id == "acme"
@@ -454,13 +449,9 @@ mod tests {
     async fn missing_scope_and_core_permission_fail_closed() {
         let state = state();
         let tenant = user(&["messaging.campaign.read"], TenantBinding::tenant("acme"));
-        let err = list_configs(
-            tenant.clone(),
-            State(state.clone()),
-            Query(BTreeMap::new()),
-        )
-        .await
-        .unwrap_err();
+        let err = list_configs(tenant.clone(), State(state.clone()), Query(BTreeMap::new()))
+            .await
+            .unwrap_err();
         assert!(matches!(err, WebError::BadRequest(_)));
 
         let mut params = BTreeMap::new();
@@ -660,9 +651,13 @@ mod tests {
             enabled: true,
             config_json: json!({}),
         };
-        let err = upsert_config(product_a.clone(), State(state.clone()), Json(pinned.clone()))
-            .await
-            .unwrap_err();
+        let err = upsert_config(
+            product_a.clone(),
+            State(state.clone()),
+            Json(pinned.clone()),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, WebError::Forbidden(_)));
         pinned.tenant_product_id = None;
 
@@ -677,13 +672,9 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(tenant_rows.0["data"].as_array().unwrap().len(), 0);
-        let err = list_configs(
-            tenant,
-            State(state.clone()),
-            Query(product_params.clone()),
-        )
-        .await
-        .unwrap_err();
+        let err = list_configs(tenant, State(state.clone()), Query(product_params.clone()))
+            .await
+            .unwrap_err();
         assert!(matches!(err, WebError::Forbidden(_)));
         let err = list_configs(
             product_a.clone(),

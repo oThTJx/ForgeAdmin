@@ -36,7 +36,9 @@ pub async fn smtp_from_row(
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
-    let password = store.secret(&ConnectionScope::Deployment, provider_key, "password").await?;
+    let password = store
+        .secret(&ConnectionScope::Deployment, provider_key, "password")
+        .await?;
     let reply_to = config
         .get("reply_to")
         .and_then(|v| v.as_str())
@@ -164,10 +166,22 @@ pub async fn build_s3_from_vault(
     provider_key: &str,
     config: &Value,
 ) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
-    let access_key_id = store.secret(&ConnectionScope::Deployment, provider_key, "access_key_id").await?;
-    let secret_access_key = store.secret(&ConnectionScope::Deployment, provider_key, "secret_access_key").await?;
-    let session_token = store.secret(&ConnectionScope::Deployment, provider_key, "session_token").await?;
-    let external_id = store.secret(&ConnectionScope::Deployment, provider_key, "external_id").await?;
+    let access_key_id = store
+        .secret(&ConnectionScope::Deployment, provider_key, "access_key_id")
+        .await?;
+    let secret_access_key = store
+        .secret(
+            &ConnectionScope::Deployment,
+            provider_key,
+            "secret_access_key",
+        )
+        .await?;
+    let session_token = store
+        .secret(&ConnectionScope::Deployment, provider_key, "session_token")
+        .await?;
+    let external_id = store
+        .secret(&ConnectionScope::Deployment, provider_key, "external_id")
+        .await?;
     let s3 = s3_config_from_values(
         config,
         access_key_id,

@@ -35,7 +35,9 @@ impl TenantScope {
     /// `None` → explicit platform `Global`.
     pub fn from_raw(raw: Option<&str>) -> Result<Self, String> {
         match raw {
-            Some(id) => TenantId::new(id).map(Self::Tenant).map_err(|e| e.to_string()),
+            Some(id) => TenantId::new(id)
+                .map(Self::Tenant)
+                .map_err(|e| e.to_string()),
             None => Ok(Self::Global),
         }
     }
@@ -85,8 +87,10 @@ mod tests {
 
     #[test]
     fn reads_canonical_tenant_attr_in_multi() {
-        let mut identity = Identity::default();
-        identity.attrs = AttrMap::new().set(TENANT_ATTR, "acme");
+        let identity = Identity {
+            attrs: AttrMap::new().set(TENANT_ATTR, "acme"),
+            ..Identity::default()
+        };
         let scope = read_tenant_scope_from_identity(&identity, TenantMode::Multi).unwrap();
         assert_eq!(scope.as_tenant_id().unwrap().as_str(), "acme");
     }
@@ -107,8 +111,10 @@ mod tests {
 
     #[test]
     fn single_ignores_foreign_attr() {
-        let mut identity = Identity::default();
-        identity.attrs = AttrMap::new().set(TENANT_ATTR, "acme");
+        let identity = Identity {
+            attrs: AttrMap::new().set(TENANT_ATTR, "acme"),
+            ..Identity::default()
+        };
         let scope = read_tenant_scope_from_identity(&identity, TenantMode::Single).unwrap();
         assert_eq!(scope.as_tenant_id().unwrap().as_str(), SINGLE_TENANT_ID);
     }

@@ -1,8 +1,6 @@
 //! Menu field validation with stable error codes.
 
-use crate::app_catalog::{
-    resolve_menu_app_key, resolve_menu_owner_id, AppCatalog, APP_KEY_PREFIX,
-};
+use crate::app_catalog::{resolve_menu_app_key, resolve_menu_owner_id, AppCatalog, APP_KEY_PREFIX};
 use crate::catalog::MenuRecord;
 use std::collections::{HashMap, HashSet};
 
@@ -400,14 +398,22 @@ pub fn validate_menu_app_domain(
     );
     let agrees = match (child_key.as_deref(), parent_key.as_deref()) {
         (Some(child), Some(parent)) => child == parent,
-        (None, Some(parent_app)) => child_owner
-            .as_deref()
-            .is_some_and(|owner| catalog.hosted_host_apps(owner).iter().any(|app| app == parent_app)),
-        (Some(child_app), None) => parent_owner
-            .as_deref()
-            .is_some_and(|owner| catalog.hosted_host_apps(owner).iter().any(|app| app == child_app)),
+        (None, Some(parent_app)) => child_owner.as_deref().is_some_and(|owner| {
+            catalog
+                .hosted_host_apps(owner)
+                .iter()
+                .any(|app| app == parent_app)
+        }),
+        (Some(child_app), None) => parent_owner.as_deref().is_some_and(|owner| {
+            catalog
+                .hosted_host_apps(owner)
+                .iter()
+                .any(|app| app == child_app)
+        }),
         (None, None) => match (child_owner.as_deref(), parent_owner.as_deref()) {
-            (Some(child), Some(parent)) if catalog.is_hosted_owner(child) && catalog.is_hosted_owner(parent) => {
+            (Some(child), Some(parent))
+                if catalog.is_hosted_owner(child) && catalog.is_hosted_owner(parent) =>
+            {
                 child == parent
                     || catalog
                         .hosted_host_apps(child)
@@ -638,7 +644,7 @@ mod tests {
                     icon: None,
                     sort: 900,
                     home_path: "/dashboard".into(),
-                includes: forge_admin_runtime::ShellIncludes::default(),
+                    includes: forge_admin_runtime::ShellIncludes::default(),
                 },
             ),
             (
@@ -649,7 +655,7 @@ mod tests {
                     icon: None,
                     sort: 10,
                     home_path: "/biz/mall".into(),
-                includes: forge_admin_runtime::ShellIncludes::default(),
+                    includes: forge_admin_runtime::ShellIncludes::default(),
                 },
             ),
         ];

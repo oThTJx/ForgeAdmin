@@ -145,10 +145,9 @@ mod tests {
             .header(http::header::HOST, host)
             .body(Body::empty())
             .unwrap();
-        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(
-            peer,
-            40000,
-        )));
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(peer, 40000)));
         request
     }
 

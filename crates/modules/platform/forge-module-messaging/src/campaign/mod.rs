@@ -1,5 +1,6 @@
 //! Campaign + delivery persistence (module-owned tables).
 
+use forge_kernel::core::TenantId;
 use forge_module_messaging_api::RecipientKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,10 +11,9 @@ use std::sync::Mutex;
 use uuid::Uuid;
 
 mod memory_catalog;
+mod memory_progress;
 mod memory_queue;
 mod memory_stats;
-mod memory_progress;
-
 
 #[cfg(feature = "postgres")]
 type CampaignDeliveryCountsRow = (String, i64, i64, i64, i64, i64, i64, i64);
@@ -374,22 +374,26 @@ pub trait CampaignProgressStore: Send + Sync {
 
 /// Aggregate campaign store facade over catalog / delivery queue / stats / progress.
 pub trait CampaignStore:
-    CampaignCatalogStore
-    + CampaignDeliveryQueue
-    + CampaignDeliveryStats
-    + CampaignProgressStore
-{}
+    CampaignCatalogStore + CampaignDeliveryQueue + CampaignDeliveryStats + CampaignProgressStore
+{
+}
 
 /// Frozen recipient snapshot for async campaign fan-out.
+///
+/// Every method takes the owning tenant explicitly (ADR-031 §1): a campaign
+/// snapshot is keyed by `(tenant_id, campaign_id, recipient_kind, user_id)`, so
+/// two tenants that reuse one campaign id or one recipient id never share rows.
 pub trait RecipientSnapshotStore: Send + Sync {
     fn insert_many<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
         user_ids: &'a [String],
     ) -> CampaignFuture<'a, u64>;
     fn page_after<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
         after_user_id: &'a str,
@@ -397,14 +401,19 @@ pub trait RecipientSnapshotStore: Send + Sync {
     ) -> CampaignFuture<'a, Vec<String>>;
     fn is_empty<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
     ) -> CampaignFuture<'a, bool>;
 }
 
+/// Snapshot key: `(tenant_id, campaign_id, recipient_kind)`.
+type SnapshotKey = (String, String, &'static str);
+
 #[derive(Default)]
 pub struct MemoryRecipientSnapshotStore {
-    rows: Mutex<BTreeMap<(String, &'static str), Vec<String>>>,
+    /// `(tenant_id, campaign_id, recipient_kind)` → sorted user ids.
+    rows: Mutex<BTreeMap<SnapshotKey, Vec<String>>>,
 }
 
 impl MemoryRecipientSnapshotStore {
@@ -416,13 +425,14 @@ impl MemoryRecipientSnapshotStore {
 impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
     fn insert_many<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
         user_ids: &'a [String],
     ) -> CampaignFuture<'a, u64> {
         let mut guard = self.rows.lock().unwrap_or_else(|e| e.into_inner());
         let entry = guard
-            .entry((campaign_id.to_string(), kind.as_str()))
+            .entry(snapshot_key(tenant, campaign_id, kind))
             .or_default();
         let mut inserted = 0u64;
         for user_id in user_ids {
@@ -437,6 +447,7 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
 
     fn page_after<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
         after_user_id: &'a str,
@@ -446,7 +457,7 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
             .rows
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&(campaign_id.to_string(), kind.as_str()))
+            .get(&snapshot_key(tenant, campaign_id, kind))
             .map(|rows| {
                 rows.iter()
                     .filter(|user_id| user_id.as_str() > after_user_id)
@@ -460,6 +471,7 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
 
     fn is_empty<'a>(
         &'a self,
+        tenant: &'a TenantId,
         campaign_id: &'a str,
         kind: RecipientKind,
     ) -> CampaignFuture<'a, bool> {
@@ -467,11 +479,19 @@ impl RecipientSnapshotStore for MemoryRecipientSnapshotStore {
             .rows
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&(campaign_id.to_string(), kind.as_str()))
+            .get(&snapshot_key(tenant, campaign_id, kind))
             .map(|rows| rows.is_empty())
             .unwrap_or(true);
         Box::pin(async move { Ok(empty) })
     }
+}
+
+fn snapshot_key(tenant: &TenantId, campaign_id: &str, kind: RecipientKind) -> SnapshotKey {
+    (
+        tenant.as_str().to_string(),
+        campaign_id.to_string(),
+        kind.as_str(),
+    )
 }
 
 #[derive(Default)]

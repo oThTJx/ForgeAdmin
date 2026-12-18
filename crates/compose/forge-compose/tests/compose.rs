@@ -1,7 +1,7 @@
 use forge_compose::{
-    apply_patches, dump_profile, load_resolved_with_catalog, preflight_module_kinds, preflight_seams,
-    resolve_from_parts, resolve_profile, EmbeddedProfile, HostKind, ModuleRow, ProfileManifest,
-    ProfileSource, ResolvedProfile,
+    apply_patches, dump_profile, load_resolved_with_catalog, preflight_module_kinds,
+    preflight_seams, resolve_from_parts, resolve_profile, EmbeddedProfile, HostKind, ModuleRow,
+    ProfileManifest, ProfileSource, ResolvedProfile,
 };
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
 use std::path::PathBuf;
@@ -422,6 +422,45 @@ fn module_kinds_reject_cycle() {
             || msg.contains("HostedChainBroken")
             || msg.contains("chain")
             || msg.contains("host"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn module_kinds_validate_every_declared_host() {
+    let resolved = ResolvedProfile {
+        name: "x".into(),
+        kind: HostKind::Admin,
+        modules: vec![
+            row("hosted", "forge.module.hosted"),
+            row("app", "forge.module.app"),
+            row("other", "forge.module.other"),
+        ],
+        ai: None,
+        assistant: None,
+        compile_features: vec![],
+        compile_declared: false,
+    };
+    // The first host is a valid App; the second is another Hosted module. A
+    // preflight that only inspects `hosts.first()` would accept this.
+    let err = preflight_module_kinds(&resolved, |id| match id {
+        "forge.module.hosted" => Some(
+            ModuleDescriptor::new("forge.module.hosted")
+                .module_kind(ModuleKind::Hosted)
+                .hosted_by(["forge.module.app", "forge.module.other"]),
+        ),
+        "forge.module.app" => {
+            Some(ModuleDescriptor::new("forge.module.app").module_kind(ModuleKind::App))
+        }
+        "forge.module.other" => {
+            Some(ModuleDescriptor::new("forge.module.other").module_kind(ModuleKind::Hosted))
+        }
+        _ => None,
+    })
+    .expect_err("second declared host must be validated");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("forge.module.other") && msg.contains("host"),
         "{msg}"
     );
 }

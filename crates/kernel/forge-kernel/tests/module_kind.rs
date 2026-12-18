@@ -21,8 +21,13 @@ fn valid_hosted_with_host() {
 fn valid_hosted_with_multiple_hosts() {
     let d = ModuleDescriptor::new("forge.module.payment")
         .module_kind(ModuleKind::Hosted)
-        .hosted_by(["forge.module.system", "forge.module.mall", "forge.module.crm"]);
-    d.validate().expect("hosted may have 1..N App/Platform hosts");
+        .hosted_by([
+            "forge.module.system",
+            "forge.module.mall",
+            "forge.module.crm",
+        ]);
+    d.validate()
+        .expect("hosted may have 1..N App/Platform hosts");
     assert_eq!(d.hosts.len(), 3);
 
     let empty_hosts: Vec<&'static str> = Vec::new();

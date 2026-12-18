@@ -62,7 +62,8 @@ impl AudienceResolver for CatalogAudienceResolver {
                     let memberships = self.memberships(tenant).await?;
                     let mut ids = Vec::new();
                     for membership in memberships {
-                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await
+                        {
                             if account.deleted {
                                 continue;
                             }
@@ -107,7 +108,8 @@ impl AudienceResolver for CatalogAudienceResolver {
                         {
                             continue;
                         }
-                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await
+                        {
                             if account.deleted {
                                 continue;
                             }
@@ -153,7 +155,8 @@ impl AudienceResolver for CatalogAudienceResolver {
                         {
                             continue;
                         }
-                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await {
+                        if let Ok(Some(account)) = self.users.find_by_id(&membership.user_id).await
+                        {
                             if account.deleted {
                                 continue;
                             }
@@ -177,7 +180,7 @@ mod tests {
     use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
     use forge_module_system::{
-        active_membership, DeptRecord, DeptStore, MemoryCatalog, MembershipStore, RoleScope,
+        active_membership, DeptRecord, DeptStore, MembershipStore, MemoryCatalog, RoleScope,
     };
 
     async fn upsert_user(dir: &MemoryUserDirectory, id: &str, tenant: Option<&str>) {
@@ -231,7 +234,12 @@ mod tests {
             .await
             .unwrap();
         catalog
-            .save_membership(active_membership("u-child", "default", vec![], Some("child".into())))
+            .save_membership(active_membership(
+                "u-child",
+                "default",
+                vec![],
+                Some("child".into()),
+            ))
             .await
             .unwrap();
         let users = Arc::new(MemoryUserDirectory::new());

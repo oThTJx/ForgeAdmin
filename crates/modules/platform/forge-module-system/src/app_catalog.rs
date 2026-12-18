@@ -47,6 +47,7 @@ pub fn app_key_for_module(module_id: &str) -> Option<String> {
 /// - `forge.host.*` → [`PLATFORM_APP_KEY`]
 /// - `Hosted` → error: Hosted owners are capability-owned and have no single
 ///   application key; use [`app_keys_for_owner`].
+///
 /// All host application keys for a module/owner: App -> one key, Hosted ->
 /// every declared host key, Platform/Internal -> the platform app key.
 pub fn app_keys_for_owner<F>(module_id: &str, mut describe: F) -> Result<Vec<String>, String>
@@ -60,11 +61,12 @@ where
         return Ok(Vec::new());
     };
     match descriptor.module_kind {
-        forge_kernel::module::ModuleKind::Platform
-        | forge_kernel::module::ModuleKind::Internal => Ok(vec![PLATFORM_APP_KEY.to_string()]),
-        forge_kernel::module::ModuleKind::App => Ok(app_key_for_module(module_id)
-            .into_iter()
-            .collect()),
+        forge_kernel::module::ModuleKind::Platform | forge_kernel::module::ModuleKind::Internal => {
+            Ok(vec![PLATFORM_APP_KEY.to_string()])
+        }
+        forge_kernel::module::ModuleKind::App => {
+            Ok(app_key_for_module(module_id).into_iter().collect())
+        }
         forge_kernel::module::ModuleKind::Hosted => {
             let mut out = Vec::new();
             for host in &descriptor.hosts {
@@ -175,31 +177,32 @@ impl AppCatalog {
         let mut entries: Vec<AppEntry> = Vec::new();
         let mut seen_keys: HashSet<String> = HashSet::new();
 
-        let mut push_entry = |owner_id: &str, app_key: String, platform: bool| -> Result<(), String> {
-            let surface = surface_by_owner.get(owner_id).ok_or_else(|| {
-                format!("application owner `{owner_id}` has no ApplicationSurface")
-            })?;
-            let home_path = surface.home_path.trim();
-            if home_path.is_empty() {
-                return Err(format!(
-                    "application `{app_key}` declares an empty home_path"
-                ));
-            }
-            if !seen_keys.insert(app_key.clone()) {
-                return Err(format!("duplicate application key `{app_key}`"));
-            }
-            entries.push(AppEntry {
-                app_key,
-                title: surface.title.clone(),
-                title_i18n: surface.title_i18n.clone(),
-                icon: surface.icon.clone(),
-                sort: surface.sort,
-                home_path: home_path.to_string(),
-                platform,
-                owner_id: owner_id.to_string(),
-            });
-            Ok(())
-        };
+        let mut push_entry =
+            |owner_id: &str, app_key: String, platform: bool| -> Result<(), String> {
+                let surface = surface_by_owner.get(owner_id).ok_or_else(|| {
+                    format!("application owner `{owner_id}` has no ApplicationSurface")
+                })?;
+                let home_path = surface.home_path.trim();
+                if home_path.is_empty() {
+                    return Err(format!(
+                        "application `{app_key}` declares an empty home_path"
+                    ));
+                }
+                if !seen_keys.insert(app_key.clone()) {
+                    return Err(format!("duplicate application key `{app_key}`"));
+                }
+                entries.push(AppEntry {
+                    app_key,
+                    title: surface.title.clone(),
+                    title_i18n: surface.title_i18n.clone(),
+                    icon: surface.icon.clone(),
+                    sort: surface.sort,
+                    home_path: home_path.to_string(),
+                    platform,
+                    owner_id: owner_id.to_string(),
+                });
+                Ok(())
+            };
 
         if enabled.contains_key(PLATFORM_MODULE_ID) {
             push_entry(PLATFORM_MODULE_ID, PLATFORM_APP_KEY.into(), true)?;

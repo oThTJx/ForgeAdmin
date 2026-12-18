@@ -1,30 +1,34 @@
 //! Deeper OpenAPI schemas + shared operation helpers (STANDARDS / ROADMAP S4).
 
 mod admin_crud;
+mod approvals;
 mod auth;
-mod session_products;
+mod auth_sso;
 mod common;
 mod impersonation;
-mod approvals;
-mod scim;
 mod ops;
+mod scim;
+mod security;
+mod session_products;
+mod tenants;
 
 pub use admin_crud::{
     collect_host_admin_resources, collect_host_ui_slots, document_admin_specs_crud,
     document_resource_crud, with_product_schemas,
 };
+pub use approvals::document_approval_routes;
 pub use auth::document_system_routes;
 pub use common::record_schema_from_spec;
 pub use impersonation::document_impersonation_routes;
-pub use approvals::document_approval_routes;
-pub use scim::document_scim_routes;
 #[cfg(feature = "member")]
 pub use ops::document_member_routes;
 pub use ops::{
     document_ai_admin_routes, document_cms_routes, document_distribution_routes, document_host_ops,
     document_integrations_routes, document_mall_routes, document_messaging_routes,
-    document_product_routes, document_settings_routes, document_storage_routes, document_task_routes,
+    document_product_routes, document_settings_routes, document_storage_routes,
+    document_task_routes,
 };
+pub use scim::document_scim_routes;
 
 #[cfg(test)]
 mod tests {

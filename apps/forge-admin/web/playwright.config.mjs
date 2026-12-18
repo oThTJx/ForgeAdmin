@@ -1,27 +1,47 @@
-/**
- * Playwright config for Forge Admin browser scripts (Task 32).
- * Scripts under `scripts/ui-*.mjs` use playwright-core directly; this file
- * documents ports, artifacts, and env for CI / local operators.
- */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { defineConfig, devices } from "@playwright/test";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-/** @type {import('playwright').PlaywrightTestConfig} */
-export default {
-  testDir: path.join(root, "scripts"),
-  timeout: 120_000,
+/**
+ * Browser smoke for the admin shell (single Playwright config).
+ *
+ * The suite runs against the Vite dev server and only exercises pages that do
+ * not need a backend session: the login shell, its federated entry and the
+ * unknown-route fallback. `scripts/ui-*.mjs` are operator scripts driven by
+ * `node`, not Playwright specs, so `e2e/` is the only browser suite.
+ */
+export default defineConfig({
+  testDir: path.join(root, "e2e"),
+  timeout: 30_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: false,
   retries: 0,
   reporter: [["list"]],
   use: {
     baseURL: process.env.UI_BASE ?? "http://127.0.0.1:5180",
-    viewport: { width: 1440, height: 900 },
-    locale: "zh-CN",
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    trace: "off",
+    locale: "zh-CN",
   },
-  outputDir: path.resolve(root, "../../../.dev/shots-playwright"),
-  // Not a Vitest suite — operators run ui-check / ui-golden-path via e2e-admin.
-  testMatch: /ui-.*\.mjs$/,
-};
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Use an already-installed browser when the runner's pinned revision is
+        // absent (offline/CI cache); Playwright otherwise downloads one.
+        launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+          ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+          : {},
+      },
+    },
+  ],
+  webServer: {
+    command: "pnpm exec vite --port 5180 --strictPort",
+    url: "http://127.0.0.1:5180",
+    reuseExistingServer: true,
+    timeout: 120_000,
+  },
+});

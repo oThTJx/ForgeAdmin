@@ -10,9 +10,12 @@ impl PgCatalog {
         let quotas: BTreeMap<String, u64> = snapshot.quotas.clone();
         sqlx::query(
             "INSERT INTO forge_tenant_entitlements
-                (tenant_product_id, features, quotas, trial_ends_at_unix, status, updated_at_unix)
-             VALUES ($1, $2, $3, $4, $5, $6)
+                (tenant_id, tenant_product_id, features, quotas, trial_ends_at_unix, status, updated_at_unix)
+             SELECT i.tenant_id, $1, $2, $3, $4, $5, $6
+             FROM forge_tenant_product_instances i
+             WHERE i.id = $1
              ON CONFLICT (tenant_product_id) DO UPDATE SET
+                tenant_id = EXCLUDED.tenant_id,
                 features = EXCLUDED.features,
                 quotas = EXCLUDED.quotas,
                 trial_ends_at_unix = EXCLUDED.trial_ends_at_unix,

@@ -1,25 +1,25 @@
 //! Tenant registry: platform-operator CRUD for deployment tenants.
 #![cfg_attr(not(feature = "platform-console"), allow(dead_code))]
 
+use super::SharedHasher;
 use super::{require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
 use crate::app_catalog::SharedAppCatalog;
 use crate::catalog::{CatalogStore, TenantRecord, TenantStatus};
+use crate::platform_invite::SharedPlatformInviteLedger;
 use crate::product_catalog::SharedProductRegistry;
 use crate::tenant::{SharedTenantScope, TenantScope};
 use crate::tenant_lifecycle::{next_status, LifecycleAction};
 use crate::tenant_provision::{provision_new_tenant, provisioned_root_dept_id};
-use crate::platform_invite::SharedPlatformInviteLedger;
-use super::SharedHasher;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, AuditSink, SharedAudit};
 use forge_auth::{CurrentUser, PasswordHasher, UserAccount, UserDirectory, UserStatus};
-use uuid::Uuid;
 use forge_kernel::core::{validate_tenant_id, SessionInvalidation, SINGLE_TENANT_ID};
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use uuid::Uuid;
 
 pub(super) fn require_platform_console(user: &CurrentUser) -> Result<(), WebError> {
     crate::tenant::require_platform_domain(user)
@@ -66,8 +66,13 @@ pub(super) async fn export_tenant(
         .list_entitlements_for_tenant(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    let archive =
-        crate::tenant_lifecycle::build_archive(id, memberships, instances, audit_rows, entitlements);
+    let archive = crate::tenant_lifecycle::build_archive(
+        id,
+        memberships,
+        instances,
+        audit_rows,
+        entitlements,
+    );
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -145,7 +150,7 @@ async fn apply_lifecycle(
 #[cfg(test)]
 mod lifecycle_http_tests {
     use super::*;
-    use crate::catalog::{CatalogStore, MemoryCatalog, TenantStatus, TenantStore};
+    use crate::catalog::{MemoryCatalog, TenantStatus, TenantStore};
     use forge_admin_runtime::MemoryAuditLog;
     use forge_auth::{CurrentUser, UserAccount, UserStatus};
     use forge_kernel::core::{AttrMap, Identity};
@@ -476,8 +481,7 @@ fn admin_ids_among(
     tenant_id: &str,
     _product_ids: &[String],
 ) -> BTreeSet<String> {
-    let system_role_ids: BTreeSet<String> =
-        tenant_owner_role_ids(tenant_id).into_iter().collect();
+    let system_role_ids: BTreeSet<String> = tenant_owner_role_ids(tenant_id).into_iter().collect();
     memberships
         .iter()
         .filter(|membership| {
@@ -568,8 +572,7 @@ async fn reconcile_tenant_admins(
     audit: &dyn AuditSink,
     actor_user_id: &str,
 ) -> Result<(), WebError> {
-    let detect_roles: BTreeSet<String> =
-        tenant_owner_role_ids(tenant_id).into_iter().collect();
+    let detect_roles: BTreeSet<String> = tenant_owner_role_ids(tenant_id).into_iter().collect();
     let target_set: BTreeSet<&str> = target.iter().map(String::as_str).collect();
     let memberships = ctx
         .catalog
@@ -623,33 +626,25 @@ async fn reconcile_tenant_admins(
     Ok(())
 }
 
-/// Delete the tenant roles the assignment no longer owns, strip and revoke their
-/// holders, and audit one removal per product that actually lost roles.
+/// Apply a product-assignment change: strip every tenant role grant outside the
+/// ceiling the new assignment allows, invalidate the holders whose authority
+/// changed, and audit one removal per product that left the assignment.
 ///
-/// The delete set is derived from **state**, not from the request's before/after
-/// diff: every tenant role whose `product_id` is set and is not in
-/// `owned_products` goes. That makes the cascade retryable — a failed edit whose
-/// product write and role deletes stopped halfway leaves unowned roles behind,
-/// and the retried request, whose diff is now empty, still finds and removes them
-/// — and idempotent: a second run deletes nothing, audits nothing and revokes
-/// nobody.
-///
-/// Any tenant role grant outside the new ceiling is stripped (relative
-/// difference: capabilities still provided by another assigned product or the
-/// base surface survive). Owner roles are runtime-computed and never rewritten.
+/// The ceiling is derived from **state**, not from the request's before/after
+/// diff, so the pass is retryable: a failed edit whose product write and grant
+/// strip stopped halfway leaves grants above the ceiling, and the retried
+/// request recomputes the same ceiling and strips them.
 ///
 /// In this order:
-/// 1. memberships holding an unowned role are collected from the snapshot read
-///    before the first strip (the strip rewrites the very rows a later read would
-///    see, and a swapped or removed administrator would vanish from it);
-/// 2. each role is stripped through [`crate::authz_sync::delete_role_with_holders`]
-///    — assignments and materialized authority first — and only then deleted;
-/// 3. each product that lost at least one role is audited once as
+/// 1. [`crate::authz_sync::strip_tenant_grants_to_ceiling`] rewrites the
+///    tenant's roles down to the capabilities the new assignment still provides
+///    and pushes the change into materialized authority;
+/// 2. each product present before and absent now is audited once as
 ///    `tenant.product.remove` (resource `system.tenants`, target the tenant,
-///    payload `product_id`);
-/// 4. each affected account is revoked once: a membership may hold roles of
-///    several removed products, and the account-level refresh only revokes when
-///    the materialized authority actually changed.
+///    payload `product_id`).
+///
+/// Owner roles are runtime-computed and never rewritten, and a second run with
+/// no change strips nothing and audits nothing.
 async fn cascade_unassigned_products(
     catalog: &dyn CatalogStore,
     users: &dyn UserDirectory,
@@ -663,11 +658,9 @@ async fn cascade_unassigned_products(
 ) -> Result<(), WebError> {
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     let allowed = crate::tenant_rbac::tenant_role_ceiling(owned_products, products, &menus);
-    crate::authz_sync::strip_tenant_grants_to_ceiling(
-        catalog, users, inv, tenant_id, &allowed,
-    )
-    .await
-    .map_err(WebError::Internal)?;
+    crate::authz_sync::strip_tenant_grants_to_ceiling(catalog, users, inv, tenant_id, &allowed)
+        .await
+        .map_err(WebError::Internal)?;
     for product_id in before_products {
         if owned_products.iter().any(|id| id == product_id) {
             continue;
@@ -719,7 +712,10 @@ pub(super) async fn list_tenants(
         .await
         .map_err(WebError::Internal)?
     {
-        tenant_products.entry(tenant_id).or_default().push(product_id);
+        tenant_products
+            .entry(tenant_id)
+            .or_default()
+            .push(product_id);
     }
     // One membership read per tenant answers both row questions — how many
     // members it has and who administers it — and the administrator predicate is
@@ -841,7 +837,11 @@ async fn resolve_username(
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect()
         });
-    let base = if base.is_empty() { "owner".to_string() } else { base };
+    let base = if base.is_empty() {
+        "owner".to_string()
+    } else {
+        base
+    };
     if users
         .find_by_username(&base)
         .await
@@ -897,7 +897,11 @@ async fn resolve_owner_account(
     let mut attrs = forge_kernel::core::AttrMap::new();
     attrs.insert("email", email);
     attrs.insert("must_change_password", "true");
-    if initial_password.map(str::trim).filter(|v| !v.is_empty()).is_none() {
+    if initial_password
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .is_none()
+    {
         attrs.insert("pending_activation", "true");
     }
     let account = UserAccount {
@@ -1009,14 +1013,10 @@ pub(super) async fn create_tenant(
     .await
     .map_err(WebError::Internal)?;
     if owner_created {
-        users
-            .save(owner.clone())
-            .await
-            .map_err(WebError::from)?;
+        users.save(owner.clone()).await.map_err(WebError::from)?;
     }
     let grant_result = async {
-        crate::owner::ensure_owner_role(catalog.as_ref(), &provisioned.tenant.id)
-            .await?;
+        crate::owner::ensure_owner_role(catalog.as_ref(), &provisioned.tenant.id).await?;
         AdminGrantContext {
             catalog: catalog.as_ref(),
             users: users.as_ref(),
@@ -1031,9 +1031,7 @@ pub(super) async fn create_tenant(
     }
     .await;
     if let Err(error) = grant_result {
-        let _ = catalog
-            .delete_tenant(provisioned.tenant.id.clone())
-            .await;
+        let _ = catalog.delete_tenant(provisioned.tenant.id.clone()).await;
         if owner_created {
             let mut orphan = owner.clone();
             orphan.deleted = true;
@@ -1163,7 +1161,10 @@ pub(super) async fn update_tenant(
                 .await
                 .map_err(WebError::Internal)?;
             let products_changed = before_products != product_ids;
-            products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
+            products
+                .ensure_fresh(std::time::Duration::from_secs(5))
+                .await
+                .map_err(WebError::Internal)?;
             let product_catalog = products.snapshot();
             // Tenant row + product assignments commit together.
             catalog

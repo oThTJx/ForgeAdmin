@@ -27,6 +27,10 @@ fn ctx() -> ModuleContext {
     }
 }
 
+fn tenant(id: &str) -> TenantId {
+    TenantId::new(id).expect("valid test tenant")
+}
+
 /// Inbox that rejects every write so notify must release the claim.
 struct BoomInbox;
 
@@ -165,25 +169,35 @@ fn harness_failing_inbox() -> NotifyHarness {
 async fn claim_commit_replay_conflict_and_release() {
     let st = Arc::new(MemoryIdempotencyStore::new());
     assert!(matches!(
-        st.claim("notify", "k", "h").await.unwrap(),
+        st.claim(&tenant("default"), "notify", "k", "h")
+            .await
+            .unwrap(),
         ClaimOutcome::New
     ));
     assert!(matches!(
-        st.claim("notify", "k", "h").await.unwrap(),
+        st.claim(&tenant("default"), "notify", "k", "h")
+            .await
+            .unwrap(),
         ClaimOutcome::InProgress
     ));
-    st.commit("notify", "k", "subj-1").await.unwrap();
+    st.commit(&tenant("default"), "notify", "k", "subj-1")
+        .await
+        .unwrap();
     assert!(matches!(
-        st.claim("notify", "k", "h").await.unwrap(),
+        st.claim(&tenant("default"), "notify", "k", "h").await.unwrap(),
         ClaimOutcome::Replay { subject_id } if subject_id == "subj-1"
     ));
     assert!(matches!(
-        st.claim("notify", "k", "other").await.unwrap(),
+        st.claim(&tenant("default"), "notify", "k", "other")
+            .await
+            .unwrap(),
         ClaimOutcome::Conflict
     ));
-    st.release("notify", "k").await.unwrap();
+    st.release(&tenant("default"), "notify", "k").await.unwrap();
     assert!(matches!(
-        st.claim("notify", "k", "h").await.unwrap(),
+        st.claim(&tenant("default"), "notify", "k", "h")
+            .await
+            .unwrap(),
         ClaimOutcome::New
     ));
 }
@@ -200,7 +214,10 @@ async fn failed_work_releases_the_key() {
     assert!(err.to_string().contains("boom"), "unexpected err: {err}");
     assert!(matches!(err, ApiError::Internal(_)));
     assert!(matches!(
-        h.store.claim(SCOPE_NOTIFY, "k", "h").await.unwrap(),
+        h.store
+            .claim(&tenant("default"), SCOPE_NOTIFY, "k", "h")
+            .await
+            .unwrap(),
         ClaimOutcome::New
     ));
 }

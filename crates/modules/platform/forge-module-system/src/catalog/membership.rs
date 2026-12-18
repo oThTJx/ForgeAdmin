@@ -160,7 +160,10 @@ pub fn ensure_tenant_assignment_allowed(
     if scope != RoleScope::Tenant {
         return Ok(());
     }
-    if existing.iter().any(|row| row.scope == RoleScope::Deployment) {
+    if existing
+        .iter()
+        .any(|row| row.scope == RoleScope::Deployment)
+    {
         return Err(TENANT_MEMBERSHIP_REQUIRES_TENANT_USER.into());
     }
     Ok(())

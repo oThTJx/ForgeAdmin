@@ -77,7 +77,6 @@ Live docs only. Historical research and completed work live under
 | [ops/ENTERPRISE-AUTH.md](ops/ENTERPRISE-AUTH.md) | MFA / WebAuthn / API key surface matrix |
 | [ops/AUDIT-CONSISTENCY.md](ops/AUDIT-CONSISTENCY.md) | Audit versus write-path transaction policy |
 | [ops/INTEGRATIONS.md](ops/INTEGRATIONS.md) | Vault, HotSwap, provider, and webhook operations |
-| [ops/WORKFLOW-TEMPORAL.md](ops/WORKFLOW-TEMPORAL.md) | Temporal adapter operations |
 | [ops/OPENAPI-CLIENTS.md](ops/OPENAPI-CLIENTS.md) | OpenAPI export and client generation |
 | [ops/BACKUP.md](ops/BACKUP.md) | Database backup, run retention, artifacts |
 | [ops/RUNBOOKS.md](ops/RUNBOOKS.md) | Symptom → diagnose → remediate → verify |

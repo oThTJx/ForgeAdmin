@@ -25,11 +25,8 @@ impl TenantProductInstanceResolver for CatalogTenantProductResolver {
     fn resolve<'a>(
         &'a self,
         tenant_product_id: &'a str,
-    ) -> Pin<
-        Box<
-            dyn Future<Output = Result<Option<TenantProductScope>, AuthError>> + Send + 'a,
-        >,
-    > {
+    ) -> Pin<Box<dyn Future<Output = Result<Option<TenantProductScope>, AuthError>> + Send + 'a>>
+    {
         let catalog = self.catalog.clone();
         let id = tenant_product_id.to_string();
         Box::pin(async move {
@@ -74,14 +71,8 @@ mod tests {
         fn resolve<'a>(
             &'a self,
             tenant_product_id: &'a str,
-        ) -> Pin<
-            Box<
-                dyn Future<
-                        Output = Result<Option<TenantProductScope>, AuthError>,
-                    > + Send
-                    + 'a,
-            >,
-        > {
+        ) -> Pin<Box<dyn Future<Output = Result<Option<TenantProductScope>, AuthError>> + Send + 'a>>
+        {
             let ok = tenant_product_id == "default:mall";
             Box::pin(async move {
                 if !ok {
@@ -103,8 +94,7 @@ mod tests {
 
     #[tokio::test]
     async fn public_product_header_sets_context_and_rejects_invalid_instance() {
-        let resolver: Option<Arc<dyn TenantProductInstanceResolver>> =
-            Some(Arc::new(FakeResolver));
+        let resolver: Option<Arc<dyn TenantProductInstanceResolver>> = Some(Arc::new(FakeResolver));
         let app = Router::new()
             .route("/content/demo", get(scope_handler))
             .layer(axum::middleware::from_fn(move |req, next| {

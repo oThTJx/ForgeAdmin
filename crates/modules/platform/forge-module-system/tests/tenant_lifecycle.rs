@@ -1,7 +1,7 @@
 //! W7-4: tenant lifecycle state machine, retention and export scope.
 
 use forge_module_system::tenant_lifecycle::{
-    cancel_delete, can_purge, export_plan, login_allowed, next_status, request_delete, resume,
+    can_purge, cancel_delete, export_plan, login_allowed, next_status, request_delete, resume,
     suspend, LifecycleAction, LifecycleError, LifecycleState,
 };
 use forge_module_system::{TenantRecord, TenantStatus};
@@ -22,7 +22,13 @@ fn http_lifecycle_actions_map_statuses_and_reject_invalid_transitions() {
         TenantStatus::Active
     );
     assert_eq!(
-        next_status(TenantStatus::Active, LifecycleAction::RequestDelete, now, 30).unwrap(),
+        next_status(
+            TenantStatus::Active,
+            LifecycleAction::RequestDelete,
+            now,
+            30
+        )
+        .unwrap(),
         TenantStatus::PendingDeletion
     );
     assert_eq!(
@@ -37,7 +43,12 @@ fn http_lifecycle_actions_map_statuses_and_reject_invalid_transitions() {
     );
     // Suspend/resume are not deletion, and a pending tenant cannot be suspended.
     assert_eq!(
-        next_status(TenantStatus::PendingDeletion, LifecycleAction::Resume, now, 30),
+        next_status(
+            TenantStatus::PendingDeletion,
+            LifecycleAction::Resume,
+            now,
+            30
+        ),
         Err(LifecycleError::InvalidTransition)
     );
     assert_eq!(
@@ -88,7 +99,10 @@ fn invalid_transitions_fail_closed() {
         resume(LifecycleState::Active),
         Err(LifecycleError::InvalidTransition)
     );
-    assert_eq!(request_delete(LifecycleState::Active, 0, 0), Err(LifecycleError::InvalidRetention));
+    assert_eq!(
+        request_delete(LifecycleState::Active, 0, 0),
+        Err(LifecycleError::InvalidRetention)
+    );
 }
 
 #[test]
@@ -101,9 +115,7 @@ fn export_is_scoped_to_the_requested_tenant() {
         .iter()
         .any(|table| table == "forge_user_tenants"));
     // The plan is a filter, never a cross-tenant dump.
-    assert!(plan
-        .predicate
-        .contains("tenant_id = $1"));
+    assert!(plan.predicate.contains("tenant_id = $1"));
 }
 
 fn membership(user: &str, tenant: &str) -> forge_module_system::UserTenantMembership {
@@ -116,7 +128,6 @@ fn membership(user: &str, tenant: &str) -> forge_module_system::UserTenantMember
         permissions: vec![],
         status: forge_module_system::MembershipStatus::Active,
         created_at_unix_ms: 0,
-        ..Default::default()
     }
 }
 
@@ -160,7 +171,10 @@ fn archive_contains_only_the_requested_tenant() {
     let archive = forge_module_system::tenant_lifecycle::build_archive(
         "acme".into(),
         vec![membership("u-1", "acme"), membership("u-2", "other")],
-        vec![instance("acme:mall", "acme"), instance("other:mall", "other")],
+        vec![
+            instance("acme:mall", "acme"),
+            instance("other:mall", "other"),
+        ],
         vec![
             audit_row("acme", AuditDataScope::Tenant, "a-1"),
             audit_row("acme", AuditDataScope::Deployment, "a-2"),

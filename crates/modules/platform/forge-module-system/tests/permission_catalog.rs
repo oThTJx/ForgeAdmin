@@ -29,10 +29,7 @@ fn catalog_reports_membership_without_touching_menus() {
 
 #[test]
 fn effective_is_the_intersection_and_never_amplifies() {
-    let roles = vec![
-        "mall.order.read".to_string(),
-        "report.export".to_string(),
-    ];
+    let roles = vec!["mall.order.read".to_string(), "report.export".to_string()];
     // Ceiling grants only the read code: export must not leak through.
     let ceiling = vec!["mall.order.read".to_string()];
     let effective = effective_permissions(&roles, &ceiling);
@@ -43,7 +40,10 @@ fn effective_is_the_intersection_and_never_amplifies() {
     let wildcard = effective_permissions(&roles, &["*".to_string()]);
     assert_eq!(
         wildcard,
-        roles.iter().cloned().collect::<std::collections::BTreeSet<_>>()
+        roles
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
     );
 
     // No role codes means nothing, regardless of ceiling breadth.
@@ -91,7 +91,10 @@ fn role_codes_come_from_menu_permissions_not_menu_identity() {
     ];
     assert_eq!(
         permission_codes_for_menus(&selected, &[page.clone(), button.clone(), dir.clone()]),
-        vec!["mall.order.read".to_string(), "mall.order.refund".to_string()]
+        vec![
+            "mall.order.read".to_string(),
+            "mall.order.refund".to_string()
+        ]
     );
 
     // Renaming / moving the menu does not change the granted codes.
@@ -103,6 +106,9 @@ fn role_codes_come_from_menu_permissions_not_menu_identity() {
     ];
     assert_eq!(
         permission_codes_for_menus(&renamed_selection, &[page, button]),
-        vec!["mall.order.read".to_string(), "mall.order.refund".to_string()]
+        vec![
+            "mall.order.read".to_string(),
+            "mall.order.refund".to_string()
+        ]
     );
 }

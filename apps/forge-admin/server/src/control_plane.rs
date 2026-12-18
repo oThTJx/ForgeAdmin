@@ -97,9 +97,7 @@ impl ControlPlanePolicy {
                 return Err(ControlPlaneDenial::TenantHost);
             }
         }
-        if !self.ip_allowlist.is_empty()
-            && !self.ip_allowlist.iter().any(|net| net.contains(&ip))
-        {
+        if !self.ip_allowlist.is_empty() && !self.ip_allowlist.iter().any(|net| net.contains(&ip)) {
             return Err(ControlPlaneDenial::IpNotAllowed);
         }
         Ok(())
@@ -162,7 +160,11 @@ mod tests {
     fn host_comparison_ignores_case_port_and_trailing_dot() {
         let policy =
             ControlPlanePolicy::from_parts(Some("admin.example.com".into()), "", false).unwrap();
-        for host in ["ADMIN.example.com", "admin.example.com:8443", "admin.example.com."] {
+        for host in [
+            "ADMIN.example.com",
+            "admin.example.com:8443",
+            "admin.example.com.",
+        ] {
             assert_eq!(policy.check(host, ip(1)), Ok(()), "host {host}");
         }
     }
@@ -184,10 +186,12 @@ mod tests {
 
     #[test]
     fn allowlist_accepts_a_bare_address() {
-        let policy =
-            ControlPlanePolicy::from_parts(None, "198.51.100.7", false).unwrap();
+        let policy = ControlPlanePolicy::from_parts(None, "198.51.100.7", false).unwrap();
         assert_eq!(
-            policy.check("any.example.com", IpAddr::V4(Ipv4Addr::new(198, 51, 100, 7))),
+            policy.check(
+                "any.example.com",
+                IpAddr::V4(Ipv4Addr::new(198, 51, 100, 7))
+            ),
             Ok(())
         );
         assert_eq!(

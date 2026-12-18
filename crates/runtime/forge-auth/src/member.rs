@@ -156,11 +156,11 @@ where
             };
             match resolver.resolve(&token).await {
                 Ok(Some(principal)) => {
-                    let context = match forge_kernel::core::TenantId::new(principal.tenant_id.clone())
-                    {
-                        Ok(tenant) => forge_kernel::core::TenantContext::Tenant(tenant),
-                        Err(_) => return Ok(unauthorized_empty()),
-                    };
+                    let context =
+                        match forge_kernel::core::TenantId::new(principal.tenant_id.clone()) {
+                            Ok(tenant) => forge_kernel::core::TenantContext::Tenant(tenant),
+                            Err(_) => return Ok(unauthorized_empty()),
+                        };
                     let product_required = !member_route_is_tenant_level(&path);
                     let product_scope = match requested_product {
                         Some(raw) => {

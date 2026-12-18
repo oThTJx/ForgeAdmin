@@ -54,7 +54,10 @@ fn tenants_never_share_an_external_id() {
 #[test]
 fn missing_identity_fields_fail_closed() {
     let mut dir = MemoryScimDirectory::default();
-    assert_eq!(dir.apply("", &payload("ext-1", true)), Err(ScimError::MissingTenant));
+    assert_eq!(
+        dir.apply("", &payload("ext-1", true)),
+        Err(ScimError::MissingTenant)
+    );
     assert_eq!(
         dir.apply("acme", &payload("  ", true)),
         Err(ScimError::MissingExternalId)

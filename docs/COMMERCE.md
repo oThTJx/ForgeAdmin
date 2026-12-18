@@ -199,15 +199,20 @@ Member storefront (Bearer `MemberPrincipal`, ADR-029):
 `GET /mall/orders/{id}/shipment-events`.
 
 Member routes are contributed only when `forge.module.member` is enabled in the
-Profile. All member reads include tenant-matched and global (`tenant_id IS NULL`)
-rows; a member can never order another tenant's product.
+Profile. Member reads use `member_visible`: the member's own tenant's rows plus
+the shared platform catalog (`tenant_id IS NULL`), and a member can never order
+another tenant's product. Operator reads are narrower — see Tenancy.
 
 ## Tenancy
 
 Rows carry `tenant_id`. Tenant operators write their own tenant; platform
 admins with an active tenant context write that tenant; platform admins without
-context keep an existing row's owner and create global rows. Operators only see
-rows for their tenant plus global rows. See [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md).
+context keep an existing row's owner and create global rows. Operator reads use
+`mall_visible`: a tenant-scoped operator sees only rows stamped with its own
+tenant, while the wildcard principal without a tenant context (and a
+non-tenant-scoped deployment, which has no tenant dimension) sees every row,
+global ones included. A tenant operator therefore never sees another tenant's
+rows or platform rows. See [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md).
 
 ## Extensibility boundaries
 

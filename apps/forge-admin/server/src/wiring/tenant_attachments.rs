@@ -11,9 +11,7 @@ impl forge_module_system::routes::TenantAttachmentValidator for StorageTenantAtt
         &'a self,
         actor: &'a forge_auth::CurrentUser,
         file_ids: &'a [String],
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             use forge_module_storage::FileDataScope;
             let store = self.storage.store().clone();
@@ -22,9 +20,7 @@ impl forge_module_system::routes::TenantAttachmentValidator for StorageTenantAtt
                 let Some(file) = store.get(id.clone()).await.map_err(|e| format!("{e:?}"))? else {
                     return Err("attachment_not_found".into());
                 };
-                if file.deleted_at_unix.is_some()
-                    || file.data_scope != FileDataScope::Deployment
-                {
+                if file.deleted_at_unix.is_some() || file.data_scope != FileDataScope::Deployment {
                     return Err("attachment_forbidden".into());
                 }
                 if !all && file.uploaded_by.as_deref() != Some(actor.user.id.as_str()) {
@@ -42,9 +38,7 @@ impl forge_module_system::routes::TenantAttachmentValidator for DenyTenantAttach
         &'a self,
         _actor: &'a forge_auth::CurrentUser,
         file_ids: &'a [String],
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             if file_ids.is_empty() {
                 Ok(())
@@ -55,10 +49,11 @@ impl forge_module_system::routes::TenantAttachmentValidator for DenyTenantAttach
     }
 }
 
-pub fn shared(storage: Option<SharedStorage>) -> forge_module_system::routes::SharedTenantAttachments {
+pub fn shared(
+    storage: Option<SharedStorage>,
+) -> forge_module_system::routes::SharedTenantAttachments {
     match storage {
         Some(storage) => std::sync::Arc::new(StorageTenantAttachments { storage }),
         None => std::sync::Arc::new(DenyTenantAttachments),
     }
 }
-

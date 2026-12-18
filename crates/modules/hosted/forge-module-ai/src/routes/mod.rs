@@ -28,22 +28,22 @@ use crate::tenant_policy::{
     resolve_write_tenant, QueryTenant,
 };
 
-mod overview;
 mod connections;
 mod credentials;
-mod models;
-mod routes;
 mod limits;
+mod models;
+mod overview;
 mod prompts;
+mod routing;
 mod usage;
 
-use overview::*;
 use connections::*;
 use credentials::*;
-use models::*;
-use routes::*;
 use limits::*;
+use models::*;
+use overview::*;
 use prompts::*;
+use routing::*;
 use usage::*;
 
 pub type SharedAiGateway = Arc<dyn AiGateway>;
@@ -159,7 +159,6 @@ async fn audit(
     .await
 }
 
-
 #[derive(Debug, Clone, serde::Serialize)]
 struct PresetEndpointView {
     adapter_id: String,
@@ -239,8 +238,6 @@ impl From<&forge_model::ProviderPreset> for PresetView {
     }
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct ConnectionBody {
     id: String,
@@ -262,9 +259,6 @@ fn default_true() -> bool {
     true
 }
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct CredentialBody {
     id: String,
@@ -283,21 +277,11 @@ fn default_weight() -> u32 {
     1
 }
 
-
-
-
-
-
-
-
-
-
 #[derive(Debug, Deserialize)]
 struct RouteDeleteQuery {
     #[serde(default)]
     tenant_id: Option<String>,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct ResolveBody {
@@ -308,8 +292,6 @@ struct ResolveBody {
     operation: Option<String>,
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct RateLimitBody {
     id: String,
@@ -318,9 +300,6 @@ struct RateLimitBody {
     expected_version: Option<u64>,
 }
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct BudgetBody {
     #[serde(flatten)]
@@ -328,14 +307,6 @@ struct BudgetBody {
     #[serde(default)]
     expected_version: Option<u64>,
 }
-
-
-
-
-
-
-
-
 
 #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
 fn parse_time_bound(raw: Option<&str>, end_of_day: bool) -> Option<i64> {
@@ -360,7 +331,6 @@ fn telemetry_tenant_filter(query: QueryTenant) -> Option<String> {
     }
 }
 
-
 #[derive(Debug, Deserialize)]
 #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
 struct UsageQuery {
@@ -379,7 +349,6 @@ struct UsageQuery {
 fn default_group_by() -> String {
     "day".into()
 }
-
 
 /// Route catalog + router for the AI Admin surface.
 pub fn protected_routes(state: AiHttpState) -> RouterContribution {

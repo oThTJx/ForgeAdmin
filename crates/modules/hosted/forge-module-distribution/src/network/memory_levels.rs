@@ -64,7 +64,9 @@ impl MemoryMemberDistribution {
 impl LevelRules for MemoryMemberDistribution {
     async fn list_levels(&self, tenant_id: &str) -> Result<Vec<DistributionLevel>, ApiError> {
         let scoped = self.scoped();
-        let mut rows: Vec<_> = scoped.levels.lock()
+        let mut rows: Vec<_> = scoped
+            .levels
+            .lock()
             .expect("levels")
             .iter()
             .filter(|row| row.tenant_id == tenant_id)
@@ -161,7 +163,9 @@ impl LevelRules for MemoryMemberDistribution {
                 "the default level cannot be deleted".into(),
             ));
         }
-        let in_use = scoped.members.lock()
+        let in_use = scoped
+            .members
+            .lock()
             .expect("members")
             .values()
             .any(|member| {
@@ -172,7 +176,9 @@ impl LevelRules for MemoryMemberDistribution {
                 "level is assigned to distributors".into(),
             ));
         }
-        let catalog_referenced = scoped.catalog.lock()
+        let catalog_referenced = scoped
+            .catalog
+            .lock()
             .expect("catalog")
             .iter()
             .any(|row| row.tenant_id == tenant_id && row.level_id.as_deref() == Some(level_id));
@@ -193,7 +199,9 @@ impl LevelRules for MemoryMemberDistribution {
     ) -> Result<Distributor, ApiError> {
         let scoped = self.scoped();
         let resolved = match level_id {
-            Some(level_id) => scoped.levels.lock()
+            Some(level_id) => scoped
+                .levels
+                .lock()
                 .expect("levels")
                 .iter()
                 .find(|row| row.tenant_id == tenant_id && row.id == level_id)

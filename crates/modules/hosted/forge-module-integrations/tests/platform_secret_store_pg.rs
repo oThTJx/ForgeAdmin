@@ -3,22 +3,30 @@
 use std::sync::Arc;
 
 use forge_data_postgres::PgDatabase;
-use forge_module_integrations::{PgPlatformSecretStore, PLATFORM_SECRETS_MIGRATION};
+use forge_module_integrations::PgPlatformSecretStore;
 use forge_secret::envelope::KeyRing;
 use forge_secret::{EnvelopeSecretStore, SecretRef, SecretStore, SecretString};
 
 /// Both tests truncate the same table, so serialize them.
-static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn fresh_store() -> Option<(PgDatabase, PgPlatformSecretStore)> {
     let Ok(database_url) = std::env::var("FORGE_TEST_DATABASE_URL") else {
         return None;
     };
     let db = PgDatabase::connect(&database_url).await.unwrap();
-    sqlx::raw_sql(sqlx::AssertSqlSafe(PLATFORM_SECRETS_MIGRATION))
-        .execute(db.pool())
-        .await
-        .unwrap();
+    // Mirrors the `forge_platform_secrets` table in the integrations baseline.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        "CREATE TABLE IF NOT EXISTS forge_platform_secrets (
+            path text NOT NULL PRIMARY KEY,
+            ciphertext bytea NOT NULL,
+            version integer DEFAULT 1 NOT NULL,
+            updated_at timestamp with time zone DEFAULT now() NOT NULL
+        )",
+    ))
+    .execute(db.pool())
+    .await
+    .unwrap();
     sqlx::raw_sql("TRUNCATE forge_platform_secrets")
         .execute(db.pool())
         .await
@@ -29,7 +37,7 @@ async fn fresh_store() -> Option<(PgDatabase, PgPlatformSecretStore)> {
 
 #[tokio::test]
 async fn sealed_values_survive_a_new_store_instance() {
-    let _guard = TEST_LOCK.lock().expect("test lock");
+    let _guard = TEST_LOCK.lock().await;
     let Some((db, first)) = fresh_store().await else {
         return;
     };
@@ -68,7 +76,7 @@ async fn sealed_values_survive_a_new_store_instance() {
 
 #[tokio::test]
 async fn environment_refs_stay_read_only() {
-    let _guard = TEST_LOCK.lock().expect("test lock");
+    let _guard = TEST_LOCK.lock().await;
     let Some((_db, store)) = fresh_store().await else {
         return;
     };

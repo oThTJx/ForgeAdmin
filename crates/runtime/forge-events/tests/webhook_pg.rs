@@ -3,13 +3,13 @@
 #![cfg(feature = "postgres")]
 
 use forge_events::webhook::{DeliveryState, WebhookDelivery};
-use forge_events::webhook_pg::PgWebhookStore;
 use forge_events::webhook::{WebhookTransport, WebhookWorker};
+use forge_events::webhook_pg::PgWebhookStore;
 use std::future::Future;
 use std::pin::Pin;
 
 /// Both tests mutate the same table; serialize them in-process.
-static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct AlwaysOk;
 
@@ -58,7 +58,7 @@ async fn deliveries_are_idempotent_and_dead_letter_after_max_attempts() {
     let Some(url) = test_pg_url() else {
         return;
     };
-    let _guard = TEST_LOCK.lock().expect("test lock");
+    let _guard = TEST_LOCK.lock().await;
     let db = forge_data_postgres::PgDatabase::connect(&url)
         .await
         .expect("connect FORGE_TEST_DATABASE_URL");
@@ -94,7 +94,7 @@ async fn worker_drives_the_postgres_queue() {
     let Some(url) = test_pg_url() else {
         return;
     };
-    let _guard = TEST_LOCK.lock().expect("test lock");
+    let _guard = TEST_LOCK.lock().await;
     let db = forge_data_postgres::PgDatabase::connect(&url)
         .await
         .expect("connect FORGE_TEST_DATABASE_URL");
@@ -114,10 +114,7 @@ async fn worker_drives_the_postgres_queue() {
 
     // Max attempts = 1: a transport error dead-letters immediately.
     store.enqueue(&delivery("pg-worker-fail")).await.unwrap();
-    let report = worker
-        .run_once(&mut store, &AlwaysFails, 0)
-        .await
-        .unwrap();
+    let report = worker.run_once(&mut store, &AlwaysFails, 0).await.unwrap();
     assert_eq!(report.dead, 1);
     let dead = store.dead_letters().await.unwrap();
     assert!(dead.iter().any(|row| row.id == "pg-worker-fail"));

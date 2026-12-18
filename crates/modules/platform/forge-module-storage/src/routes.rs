@@ -7,9 +7,7 @@ use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
-use crate::store::{
-    FileDataScope, FileRecord, StorageState, UploadDelivery, UploadIntentPhase,
-};
+use crate::store::{FileDataScope, FileRecord, StorageState, UploadDelivery, UploadIntentPhase};
 use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};

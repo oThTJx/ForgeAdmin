@@ -3,8 +3,7 @@
 Status: Accepted (2026-12-16)
 Date: 2026-12-14
 
-**Amended 2026-12-16:** identity domains and RBAC scoping are explicit
-([product scope design](../superpowers/specs/2026-12-16-product-scope-and-domains-design.md)):
+**Amended 2026-12-16:** identity domains and RBAC scoping are explicit:
 
 - **Identity domain** = `tenant` (holds tenant memberships) or `platform`
   (holds none). The platform domain never enters a tenant; tenant is a list
@@ -28,8 +27,7 @@ reserved `default` tenant via `actor_access`.
 **Superseded 2026-12-17 (control-plane / tenant RBAC reset):** the role
 productization model (product-scoped roles, `forge_roles.product_id`, and
 per-product `sys:{product}` / `{tenant}:sys:{product}` derivation) is removed.
-See [control-plane / dual-scope RBAC design](../superpowers/specs/2026-12-17-control-plane-tenant-rbac-design.md)
-and the amendment below:
+See the amendment below:
 
 - Roles are deployment- or tenant-scoped with no product binding; each tenant
   has a built-in Owner role (runtime-computed shell ceiling). Tenant create and
@@ -40,8 +38,6 @@ and the amendment below:
   (fresh database reset; no compatibility rows/columns).
 
 ## Amendment 2026-12-18: TenantProduct instance dimension
-
-See [TenantProduct instance scoping design](../superpowers/specs/2026-12-18-tenant-product-scoping-design.md):
 
 - Tenant product entitlement is materialized as stable
   `forge_tenant_product_instances` rows (`tenant_product_id = {tenant}:{product}`,
@@ -239,12 +235,10 @@ RBAC design).
   `FORGE_SYSTEM_*` env fallback. Business capability connections use explicit
   `data_scope` = `deployment` (platform self-use), `tenant` (Hosted feature) or
   `tenant_product` (product-instance config, pinned to the session instance)
-  with no cross-scope fallback; see
-  [2026-12-18 TenantProduct scoping](../superpowers/specs/2026-12-18-tenant-product-scoping-design.md).
+  with no cross-scope fallback (see the 2026-12-18 amendment above).
 
 ## References
 
-- Design: `docs/superpowers/specs/2026-12-14-multi-tenancy-foundation-design.md`
 - ADR-028 (D5 superseded), ADR-030, ADR-022
 - OWASP Multi-Tenant Security Cheat Sheet
 - AWS: PostgreSQL data access patterns for SaaS

@@ -32,11 +32,16 @@ pub(super) async fn upsert_merchant(
     let id = body.id.unwrap_or_default();
     let mut existing_tenant: Option<String> = None;
     if !id.is_empty() {
-        if let Some(existing) = state.service.merchant().get_merchant(&id).await.map_err(map)? {
+        if let Some(existing) = state
+            .service
+            .merchant()
+            .get_merchant(&id)
+            .await
+            .map_err(map)?
+        {
             if !mall_visible(&access, existing.tenant_id.as_deref()) {
                 return Err(WebError::NotFound);
             }
-            ensure_writable(&access, existing.tenant_id.as_deref())?;
             existing_tenant = existing.tenant_id;
         }
     }

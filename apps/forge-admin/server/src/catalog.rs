@@ -243,7 +243,10 @@ enable = false
 
     #[test]
     fn fallback_title_humanizes_module_id() {
-        assert_eq!(fallback_title("forge.module.case-analysis"), "Case analysis");
+        assert_eq!(
+            fallback_title("forge.module.case-analysis"),
+            "Case analysis"
+        );
         assert_eq!(fallback_title("forge.host.mcp"), "Mcp");
         assert_eq!(fallback_title("bare"), "Bare");
     }

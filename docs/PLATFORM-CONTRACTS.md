@@ -24,8 +24,6 @@ This file is the **dependency-layer authority**. Do not invent parallel
 | Runtime crates (`forge-web-axum`, `forge-data`, `forge-auth`, …) | Implement contracts; may re-export stable types for convenience |
 | `crates/modules/<kind>/forge-module-*` | First-class Modules; return the fixed typed `forge_assembly::ModuleContributions` aggregate (including CapabilityContribution) and declare Seam `provides`/`requires` |
 | Profile hosts (`apps/*`) | Resolve Profile/Bundle, assemble Modules, run catalog/preflight before migrations/listeners; projections (HTTP/Admin/MCP) |
-| `forge-config` | Multi-source typed config, `SecretString`, schema validation |
-| `forge-testkit` | In-memory `TestApp` / `TestClock` / `TestTrace` (+ optional memory providers) |
 | `forge-module-ai-api` | Stable `AiGateway`, RouteKey, Operation/request/response DTOs, error codes — **only** cross-module AI dependency ([`ADR-026`](ADR/026-ai-model-gateway.md)) |
 | `forge-model` | Control-plane snapshots, route resolution, credential pool, admission/budgets, prompt compile, UnifiedModelGateway engine |
 | `forge-module-ai` | Optional Module Contributions (menus, permissions, migrations, Admin HTTP, persistence) |
@@ -117,8 +115,11 @@ Hard edges ignore optional / dev / build dependencies.
   contributions are not a `TypeId`/`Any` bag. HTTP route families are
   `PublicRouterContribution` / `RouterContribution` / `MemberRouterContribution`
   (ADR-029: Bearer-only `MemberPrincipal`, empty-body 401).
-- `modules.toml` is the generated source for the feature-gated product module
-  registry; a drift check rejects hand-edited output.
+- `modules.toml` is the human-authored authority for the feature-gated product
+  module registry; the generated registry files are the derived artifacts, and
+  `node scripts/generate-module-registry.mjs --check` rejects drift and
+  hand-edited output.
+
 ## Payment contracts
 
 - `forge-module-integrations-api` owns provider application, merchant

@@ -73,7 +73,6 @@ const LIVE_ALLOWLIST = [
   "docs/ops/AUDIT-CONSISTENCY.md",
   "docs/ops/OPENAPI-CLIENTS.md",
   "docs/ops/SEARCH.md",
-  "docs/ops/WORKFLOW-TEMPORAL.md",
   "apps/forge-admin/README.md",
   "deploy/README.md",
   "bundles/README.md",

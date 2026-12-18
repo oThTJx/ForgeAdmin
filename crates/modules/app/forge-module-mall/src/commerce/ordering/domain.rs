@@ -41,10 +41,7 @@ pub fn member_discount_total(subtotal_cents: i64, discount_bps: i32) -> i64 {
 
 /// Split an amount across merchants proportionally to their group totals.
 /// The last merchant absorbs the rounding remainder.
-pub fn allocate_across(
-    group_totals: &BTreeMap<String, i64>,
-    amount: i64,
-) -> BTreeMap<String, i64> {
+pub fn allocate_across(group_totals: &BTreeMap<String, i64>, amount: i64) -> BTreeMap<String, i64> {
     let mut out = BTreeMap::new();
     if amount <= 0 || group_totals.is_empty() {
         return out;

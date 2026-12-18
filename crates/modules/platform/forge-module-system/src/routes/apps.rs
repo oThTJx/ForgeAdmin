@@ -101,9 +101,9 @@ pub(super) async fn resolve_login_product_binding(
                     let membership = catalog
                         .get_membership(user.id.clone(), tenant_id.clone())
                         .await?;
-                    let Some(m) = membership.filter(|m| {
-                        m.status == crate::catalog::MembershipStatus::Active
-                    }) else {
+                    let Some(m) =
+                        membership.filter(|m| m.status == crate::catalog::MembershipStatus::Active)
+                    else {
                         return Ok((BTreeSet::new(), Vec::new()));
                     };
                     let held: BTreeSet<String> = m.role_ids.iter().cloned().collect();
@@ -170,9 +170,7 @@ pub(super) async fn resolve_login_product_binding(
         },
         products: candidates
             .iter()
-            .map(|product| {
-                product_summary(product, instances.get(&product.id).map(String::as_str))
-            })
+            .map(|product| product_summary(product, instances.get(&product.id).map(String::as_str)))
             .collect(),
         selection_required,
     })
@@ -295,10 +293,7 @@ pub(super) async fn bind_session_product(
             }
         }
     }
-    json_response_with_cookie(
-        &body,
-        set_session_cookie(&new_id, max_age, cookie.0),
-    )
+    json_response_with_cookie(&body, set_session_cookie(&new_id, max_age, cookie.0))
 }
 
 /// `POST /admin/session/base` — clear product and land on tenant_base (rotate id).
@@ -369,10 +364,7 @@ pub(super) async fn clear_session_product(
             }
         }
     }
-    json_response_with_cookie(
-        &body,
-        set_session_cookie(&new_id, max_age, cookie.0),
-    )
+    json_response_with_cookie(&body, set_session_cookie(&new_id, max_age, cookie.0))
 }
 
 /// `GET /admin/products/mine` — products this session may enter.
@@ -441,7 +433,7 @@ mod tests {
             icon: None,
             sort,
             home_path: home.into(),
-        includes: forge_admin_runtime::ShellIncludes::default(),
+            includes: forge_admin_runtime::ShellIncludes::default(),
         }
     }
 
@@ -452,9 +444,15 @@ mod tests {
             ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
         ];
         let surfaces = vec![
-            ("forge.module.system".into(), surface("platform", "/dashboard", 900)),
+            (
+                "forge.module.system".into(),
+                surface("platform", "/dashboard", 900),
+            ),
             ("forge.module.mall".into(), surface("mall", "/biz/mall", 10)),
-            ("forge.module.cms".into(), surface("cms", "/content/cms", 20)),
+            (
+                "forge.module.cms".into(),
+                surface("cms", "/content/cms", 20),
+            ),
         ];
         AppCatalog::build(&descriptors, &surfaces).expect("catalog")
     }
@@ -492,9 +490,8 @@ mod tests {
         use super::{account, product_apps, two_products};
         use crate::app_catalog::AppCatalog;
         use crate::catalog::{
-            active_membership, MembershipStatus, MembershipStore, MemoryCatalog, MenuStore,
-            RoleRecord, RoleScope, RoleStore, TenantRecord, TenantStatus, TenantStore,
-            UserTenantMembership,
+            active_membership, MembershipStore, MemoryCatalog, MenuStore, RoleRecord, RoleScope,
+            RoleStore, TenantRecord, TenantStatus, TenantStore,
         };
         use crate::product_catalog::{Product, ProductCatalog};
         use forge_auth::TenantBinding;
@@ -513,16 +510,6 @@ mod tests {
                 tenant_id: Some(tenant.into()),
                 name: id.into(),
                 menu_ids,
-                ..Default::default()
-            }
-        }
-
-        fn deployment_role(id: &str, _product: &str) -> RoleRecord {
-            RoleRecord {
-                id: id.into(),
-                scope: RoleScope::Deployment,
-                system: true,
-                name: id.into(),
                 ..Default::default()
             }
         }
@@ -768,9 +755,7 @@ mod tests {
     }
 
     mod session_shell_switch {
-        use super::super::{
-            bind_session_product, clear_session_product, BindProductIn,
-        };
+        use super::super::{bind_session_product, clear_session_product, BindProductIn};
         use super::{account, product_apps, two_products};
         use crate::catalog::{
             active_membership, MembershipStore, MemoryCatalog, MenuStore, RoleRecord, RoleScope,
@@ -781,9 +766,7 @@ mod tests {
         use axum::body::to_bytes;
         use axum::extract::State;
         use axum::Json;
-        use forge_auth::{
-            unix_now, CurrentUser, MemorySessionStore, SessionRecord, TenantBinding,
-        };
+        use forge_auth::{unix_now, CurrentUser, MemorySessionStore, SessionRecord, TenantBinding};
         use forge_kernel::core::{AttrMap, Identity};
         use forge_web_axum::WebError;
         use http::HeaderMap;
@@ -853,12 +836,7 @@ mod tests {
                 .await
                 .unwrap();
             memory
-                .save_membership(active_membership(
-                    "u1",
-                    "t1",
-                    vec!["r1".into()],
-                    None,
-                ))
+                .save_membership(active_membership("u1", "t1", vec!["r1".into()], None))
                 .await
                 .unwrap();
             Arc::new(memory) as SharedCatalog

@@ -149,7 +149,11 @@ async fn tenant_product_applications_and_merchants_are_isolated_per_instance() {
 
     assert_eq!(config.list_merchants(&product_a).await.unwrap().len(), 1);
     assert!(config.list_merchants(&product_b).await.unwrap().is_empty());
-    assert!(config.list_merchants(&tenant_scope).await.unwrap().is_empty());
+    assert!(config
+        .list_merchants(&tenant_scope)
+        .await
+        .unwrap()
+        .is_empty());
 
     // Secrets live in the matching tenant-product connection scope only.
     assert_eq!(
@@ -200,9 +204,7 @@ async fn tenant_product_applications_and_merchants_are_isolated_per_instance() {
 
 #[tokio::test]
 async fn runtime_snapshot_loads_only_the_active_product_scope() {
-    use forge_kernel::core::{
-        with_tenant_product, TenantId, TenantProductScope,
-    };
+    use forge_kernel::core::{with_tenant_product, TenantId, TenantProductScope};
     use forge_module_integrations_api::IntegrationCatalog;
 
     let connections = Arc::new(MemoryConnectionStore::with_pepper(b"test").unwrap());

@@ -1,7 +1,6 @@
-use forge_config::SecretString;
 use forge_secret::{
     credential_vault_ref, CompositeSecretStore, EnvSecretStore, MemorySecretStore, SecretError,
-    SecretRef, SecretStore,
+    SecretRef, SecretStore, SecretString,
 };
 
 #[test]

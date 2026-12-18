@@ -22,10 +22,8 @@ fn now_ms() -> u64 {
 
 async fn backends() -> Vec<(&'static str, Arc<dyn CommerceStore>)> {
     #[allow(unused_mut)]
-    let mut out: Vec<(&'static str, Arc<dyn CommerceStore>)> = vec![(
-        "memory",
-        Arc::new(MemoryCommerceStore::new()),
-    )];
+    let mut out: Vec<(&'static str, Arc<dyn CommerceStore>)> =
+        vec![("memory", Arc::new(MemoryCommerceStore::new()))];
     #[cfg(feature = "postgres")]
     if let Some(url) = test_pg_url() {
         out.push(("postgres", Arc::new(connect_and_seed(&url).await)));
@@ -119,7 +117,11 @@ async fn order_lifecycle(store: &dyn CommerceStore, backend: &str) {
     let (product, sku) = seed_product(store, &tag).await;
     let order_id = place(store, &tag, &sku, 2).await;
 
-    assert_eq!(sku_state(store, &product).await, (8, 2), "{backend}: reserve");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (8, 2),
+        "{backend}: reserve"
+    );
     let order = store.get_order(&order_id).await.unwrap().unwrap();
     assert_eq!(order.order.payable_cents, 2000, "{backend}: payable");
 
@@ -152,7 +154,11 @@ async fn order_lifecycle(store: &dyn CommerceStore, backend: &str) {
         .await
         .unwrap();
     assert_eq!(shipped.order.status, "shipped", "{backend}: shipped");
-    assert_eq!(sku_state(store, &product).await, (8, 0), "{backend}: release reserve");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (8, 0),
+        "{backend}: release reserve"
+    );
 
     let refund = store
         .request_refund(RefundRequest {
@@ -182,7 +188,11 @@ async fn order_lifecycle(store: &dyn CommerceStore, backend: &str) {
         after.order.payment_status, "partially_refunded",
         "{backend}: payment status"
     );
-    assert_eq!(sku_state(store, &product).await, (9, 0), "{backend}: restock");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (9, 0),
+        "{backend}: restock"
+    );
 }
 
 /// Cancelling an unpaid order must return reservation to available stock.
@@ -190,7 +200,11 @@ async fn cancel_releases_reservation(store: &dyn CommerceStore, backend: &str) {
     let tag = format!("{backend}-cancel");
     let (product, sku) = seed_product(store, &tag).await;
     let order_id = place(store, &tag, &sku, 2).await;
-    assert_eq!(sku_state(store, &product).await, (8, 2), "{backend}: reserve");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (8, 2),
+        "{backend}: reserve"
+    );
 
     let balance_before = store.merchant_balance("default", None).await.unwrap();
     let cancelled = store
@@ -198,7 +212,11 @@ async fn cancel_releases_reservation(store: &dyn CommerceStore, backend: &str) {
         .await
         .unwrap();
     assert_eq!(cancelled.order.status, "cancelled", "{backend}: cancelled");
-    assert_eq!(sku_state(store, &product).await, (10, 0), "{backend}: released");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (10, 0),
+        "{backend}: released"
+    );
     assert_eq!(
         store.merchant_balance("default", None).await.unwrap(),
         balance_before,
@@ -223,7 +241,11 @@ async fn pending_expiry(store: &dyn CommerceStore, backend: &str) {
     assert_eq!(expired, 1, "{backend}: expired count");
     let after = store.get_order(&order_id).await.unwrap().unwrap();
     assert_eq!(after.order.status, "cancelled", "{backend}: expiry status");
-    assert_eq!(sku_state(store, &product).await, (10, 0), "{backend}: expiry stock");
+    assert_eq!(
+        sku_state(store, &product).await,
+        (10, 0),
+        "{backend}: expiry stock"
+    );
 }
 
 #[tokio::test]

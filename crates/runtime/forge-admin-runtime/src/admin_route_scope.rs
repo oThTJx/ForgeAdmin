@@ -12,7 +12,10 @@ impl AdminRouteScope {
             return Err("admin route scope: empty owner_id".into());
         }
         if self.prefixes.is_empty() {
-            return Err(format!("admin route scope `{}`: no prefixes", self.owner_id));
+            return Err(format!(
+                "admin route scope `{}`: no prefixes",
+                self.owner_id
+            ));
         }
         for prefix in &self.prefixes {
             if !prefix.starts_with("/admin/") || prefix.ends_with('/') || prefix.contains('{') {

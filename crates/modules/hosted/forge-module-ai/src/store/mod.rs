@@ -22,13 +22,13 @@ use serde_json::Value;
 use sqlx::{Postgres, Row, Transaction};
 
 use crate::admin_plane::{PromptAdminRecord, PromptVersionView};
-use crate::ConnectionScope;
 use crate::day::{
     month_start_day, parse_day_end_ms, parse_day_start_ms, previous_utc_day, shift_utc_day,
     utc_today_yyyy_mm_dd,
 };
 use crate::overview::{CostWindow, CostWindows};
 use crate::schema::SCHEMA_SQL;
+use crate::ConnectionScope;
 
 type StoreResult<T> = Result<T, AiError>;
 
@@ -77,22 +77,20 @@ fn scope_from_db(
 ) -> StoreResult<ConnectionScope> {
     match (data_scope, tenant_id, tenant_product_id) {
         ("deployment", None, None) => Ok(ConnectionScope::Deployment),
-        ("deployment", _, _) => {
-            Err(AiError::invalid_request("deployment scope takes no tenant"))
-        }
+        ("deployment", _, _) => Err(AiError::invalid_request("deployment scope takes no tenant")),
         ("tenant", Some(tenant), None) => {
             ConnectionScope::tenant(tenant).map_err(AiError::invalid_request)
         }
-        ("tenant", Some(_), Some(_)) => {
-            Err(AiError::invalid_request("tenant scope takes no tenant_product_id"))
-        }
+        ("tenant", Some(_), Some(_)) => Err(AiError::invalid_request(
+            "tenant scope takes no tenant_product_id",
+        )),
         ("tenant", None, _) => Err(AiError::invalid_request("tenant scope requires tenant_id")),
         ("tenant_product", Some(tenant), Some(product)) => {
             ConnectionScope::tenant_product(tenant, product).map_err(AiError::invalid_request)
         }
-        ("tenant_product", None, _) => {
-            Err(AiError::invalid_request("tenant_product scope requires tenant_id"))
-        }
+        ("tenant_product", None, _) => Err(AiError::invalid_request(
+            "tenant_product scope requires tenant_id",
+        )),
         ("tenant_product", _, None) => Err(AiError::invalid_request(
             "tenant_product scope requires tenant_product_id",
         )),
@@ -102,26 +100,24 @@ fn scope_from_db(
     }
 }
 
-
-mod lifecycle;
+mod budget_ledger;
 mod connections;
 mod deployments;
+mod invocations;
+mod lifecycle;
+mod media_jobs;
 mod policies;
 mod prompts;
 mod usage;
-mod invocations;
-mod media_jobs;
-mod budget_ledger;
 
+pub use budget_ledger::PgBudgetLedger;
 pub use invocations::PgInvocationSink;
 pub use media_jobs::PgMediaJobSink;
-pub use budget_ledger::PgBudgetLedger;
 
 #[derive(Clone)]
 pub struct ControlPlaneStore {
     db: PgDatabase,
 }
-
 
 fn merge_usage_buckets(closed: Vec<Value>, live: Vec<Value>) -> Vec<Value> {
     let mut by_bucket: BTreeMap<String, Value> = BTreeMap::new();
@@ -156,7 +152,6 @@ fn merge_usage_buckets(closed: Vec<Value>, live: Vec<Value>) -> Vec<Value> {
     });
     merged
 }
-
 
 fn ledger_db(err: sqlx::Error) -> BudgetLedgerError {
     BudgetLedgerError::Backend(err.to_string())

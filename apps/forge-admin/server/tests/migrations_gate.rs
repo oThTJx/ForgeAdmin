@@ -315,10 +315,14 @@ async fn scratch_schema_sql_matches_baseline() {
         let baseline = strip_schema(table_facts(&db, "public", table).await, "public");
         let runtime = strip_schema(table_facts(&scratch, &schema, table).await, &schema);
         if baseline != runtime {
-            let baseline_only: Vec<&String> =
-                baseline.iter().filter(|fact| !runtime.contains(fact)).collect();
-            let runtime_only: Vec<&String> =
-                runtime.iter().filter(|fact| !baseline.contains(fact)).collect();
+            let baseline_only: Vec<&String> = baseline
+                .iter()
+                .filter(|fact| !runtime.contains(fact))
+                .collect();
+            let runtime_only: Vec<&String> = runtime
+                .iter()
+                .filter(|fact| !baseline.contains(fact))
+                .collect();
             drift.push(format!(
                 "{table}\n  migrated-only: {baseline_only:?}\n  SCHEMA_SQL-only: {runtime_only:?}"
             ));

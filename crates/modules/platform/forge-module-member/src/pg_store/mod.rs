@@ -15,10 +15,10 @@ use uuid::Uuid;
 
 use crate::store::{MemberAdmin, MemberLookup, MemberSessions, MemberWrites};
 
-mod pg_lookup;
-mod pg_writes;
 mod pg_admin;
+mod pg_lookup;
 mod pg_sessions;
+mod pg_writes;
 
 impl MemberStore for PgMemberStore {}
 
@@ -58,7 +58,6 @@ impl PgMemberStore {
         Self { db }
     }
 }
-
 
 pub struct PgVerificationChallengeStore {
     db: PgDatabase,

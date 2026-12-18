@@ -17,14 +17,23 @@ fn every_permission_is_carried_by_a_menu_node() {
         assert!(!seed.title_i18n.is_empty(), "{}: title_i18n", seed.id);
     }
 
-    let carried: BTreeSet<&str> = seeds.iter().filter_map(|s| s.permission.as_deref()).collect();
+    let carried: BTreeSet<&str> = seeds
+        .iter()
+        .filter_map(|s| s.permission.as_deref())
+        .collect();
     let codes = contributed_permission_codes();
     assert_eq!(
         codes,
-        CMS_PERMISSION_CODES.iter().map(|c| c.to_string()).collect::<Vec<_>>()
+        CMS_PERMISSION_CODES
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
     );
     for code in CMS_PERMISSION_CODES {
-        assert!(carried.contains(code), "{code} is not carried by any menu node");
+        assert!(
+            carried.contains(code),
+            "{code} is not carried by any menu node"
+        );
     }
 
     let page = seeds

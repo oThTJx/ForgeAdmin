@@ -121,7 +121,11 @@ async fn contributed_handler_runs_exactly_once() {
         )
         .expect("register count");
     queue
-        .enqueue(forge_jobs::JobEnvelope::new(forge_jobs::TenantScope::Global, "count", json!({})))
+        .enqueue(forge_jobs::JobEnvelope::new(
+            forge_jobs::TenantScope::Global,
+            "count",
+            json!({}),
+        ))
         .await
         .expect("enqueue");
 

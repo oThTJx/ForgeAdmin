@@ -42,14 +42,23 @@ fn projection_keeps_only_entitled_features() {
 
 #[test]
 fn downgrade_reports_lost_features_and_keeps_the_instance() {
-    let before = snapshot(&["orders", "reports"], &[("seats", 20)], EntitlementStatus::Active);
-    let after = snapshot(&["orders", "inventory"], &[("seats", 10)], EntitlementStatus::Active);
-    let delta = diff(&before, &after, &BTreeMap::from([("seats".to_string(), 15)]));
-
-    assert_eq!(
-        delta.gained,
-        BTreeSet::from(["inventory".to_string()])
+    let before = snapshot(
+        &["orders", "reports"],
+        &[("seats", 20)],
+        EntitlementStatus::Active,
     );
+    let after = snapshot(
+        &["orders", "inventory"],
+        &[("seats", 10)],
+        EntitlementStatus::Active,
+    );
+    let delta = diff(
+        &before,
+        &after,
+        &BTreeMap::from([("seats".to_string(), 15)]),
+    );
+
+    assert_eq!(delta.gained, BTreeSet::from(["inventory".to_string()]));
     assert_eq!(delta.lost, BTreeSet::from(["reports".to_string()]));
     assert_eq!(delta.over_quota, vec!["seats".to_string()]);
     // Downgrading never rewrites the instance identity.
@@ -60,11 +69,21 @@ fn downgrade_reports_lost_features_and_keeps_the_instance() {
 fn quota_is_only_reported_when_usage_exceeds_the_new_limit() {
     let before = snapshot(&[], &[("seats", 50)], EntitlementStatus::Active);
     let after = snapshot(&[], &[("seats", 10)], EntitlementStatus::Active);
-    let under = diff(&before, &after, &BTreeMap::from([("seats".to_string(), 10)]));
+    let under = diff(
+        &before,
+        &after,
+        &BTreeMap::from([("seats".to_string(), 10)]),
+    );
     assert!(under.over_quota.is_empty());
     // A metric with no limit in the new snapshot is unconstrained, not over.
     let unlimited = snapshot(&[], &[], EntitlementStatus::Active);
-    assert!(diff(&before, &unlimited, &BTreeMap::from([("seats".to_string(), 999)])).over_quota.is_empty());
+    assert!(diff(
+        &before,
+        &unlimited,
+        &BTreeMap::from([("seats".to_string(), 999)])
+    )
+    .over_quota
+    .is_empty());
 }
 
 #[test]
@@ -87,17 +106,27 @@ fn store_roundtrips_and_diffs_against_usage() {
     let mut store = MemoryEntitlementStore::default();
     assert!(store.snapshot("acme:mall").is_none());
 
-    let before = snapshot(&["orders", "reports"], &[("seats", 20)], EntitlementStatus::Active);
+    let before = snapshot(
+        &["orders", "reports"],
+        &[("seats", 20)],
+        EntitlementStatus::Active,
+    );
     store.save(before.clone());
     assert_eq!(store.snapshot("acme:mall"), Some(before.clone()));
 
     let after = snapshot(&["orders"], &[("seats", 5)], EntitlementStatus::Active);
     let delta = store
-        .diff("acme:mall", &after, &BTreeMap::from([("seats".to_string(), 8)]))
+        .diff(
+            "acme:mall",
+            &after,
+            &BTreeMap::from([("seats".to_string(), 8)]),
+        )
         .expect("known instance");
     assert_eq!(delta.lost, BTreeSet::from(["reports".to_string()]));
     assert_eq!(delta.over_quota, vec!["seats".to_string()]);
-    assert!(store.diff("missing:mall", &after, &BTreeMap::new()).is_none());
+    assert!(store
+        .diff("missing:mall", &after, &BTreeMap::new())
+        .is_none());
 
     store.save(after.clone());
     assert_eq!(store.snapshot("acme:mall"), Some(after));
@@ -124,9 +153,15 @@ fn menu_projection_cuts_only_the_hosted_features_that_are_lost() {
     let hosted = BTreeSet::from(["forge.module.ai".to_string()]);
     let menus = vec![
         ("core.menu".to_string(), None),
-        ("mall.menu".to_string(), Some("forge.module.mall".to_string())),
+        (
+            "mall.menu".to_string(),
+            Some("forge.module.mall".to_string()),
+        ),
         ("ai.menu".to_string(), Some("forge.module.ai".to_string())),
-        ("platform.menu".to_string(), Some("forge.host.core".to_string())),
+        (
+            "platform.menu".to_string(),
+            Some("forge.host.core".to_string()),
+        ),
     ];
 
     let entitled = snapshot(&[], &[], EntitlementStatus::Active);

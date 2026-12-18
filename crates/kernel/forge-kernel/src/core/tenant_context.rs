@@ -64,10 +64,7 @@ pub fn current_tenant_id() -> Option<TenantId> {
     })
 }
 
-pub async fn with_tenant_product<F: Future>(
-    scope: TenantProductScope,
-    future: F,
-) -> F::Output {
+pub async fn with_tenant_product<F: Future>(scope: TenantProductScope, future: F) -> F::Output {
     CURRENT_TENANT_PRODUCT.scope(scope, future).await
 }
 

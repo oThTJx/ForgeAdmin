@@ -112,8 +112,10 @@ impl AppShellIndex {
             descriptors.iter().map(|d| (d.id.as_str(), d)).collect();
         let mut describe = |id: &str| describe_map.get(id).map(|d| (*d).clone());
 
-        let surface_by_owner: HashMap<&str, &ApplicationSurface> =
-            surfaces.iter().map(|(owner, s)| (owner.as_str(), s)).collect();
+        let surface_by_owner: HashMap<&str, &ApplicationSurface> = surfaces
+            .iter()
+            .map(|(owner, s)| (owner.as_str(), s))
+            .collect();
 
         let mut packs_by_id: BTreeMap<&str, &ShellPack> = BTreeMap::new();
         for pack in packs {
@@ -127,10 +129,7 @@ impl AppShellIndex {
                     pack.id, pack.provider_id
                 )
             })?;
-            if !matches!(
-                provider.module_kind,
-                ModuleKind::Platform | ModuleKind::App
-            ) {
+            if !matches!(provider.module_kind, ModuleKind::Platform | ModuleKind::App) {
                 return Err(format!(
                     "shell pack `{}`: provider `{}` is not Platform/App",
                     pack.id, pack.provider_id
@@ -179,13 +178,11 @@ impl AppShellIndex {
 
         for pack in packs_by_id.values() {
             let provider_app = app_key_for_owner(pack.provider_id.as_str(), &mut describe)?
-                .ok_or_else(|| {
-                    format!("shell pack `{}`: provider resolves no app", pack.id)
-                })?;
+                .ok_or_else(|| format!("shell pack `{}`: provider resolves no app", pack.id))?;
             for menu_id in &pack.menu_ids {
-                let seed = menu_by_id.get(menu_id.as_str()).ok_or_else(|| {
-                    format!("shell pack `{}`: unknown menu `{menu_id}`", pack.id)
-                })?;
+                let seed = menu_by_id
+                    .get(menu_id.as_str())
+                    .ok_or_else(|| format!("shell pack `{}`: unknown menu `{menu_id}`", pack.id))?;
                 let menu_app = catalog
                     .app_key_for_menu_owner(seed.owner_id.as_str())
                     .ok_or_else(|| {
@@ -219,9 +216,9 @@ impl AppShellIndex {
 
         let mut by_app = BTreeMap::new();
         for entry in catalog.entries() {
-            let surface = surface_by_owner.get(entry.owner_id.as_str()).ok_or_else(|| {
-                format!("application `{}` has no surface", entry.app_key)
-            })?;
+            let surface = surface_by_owner
+                .get(entry.owner_id.as_str())
+                .ok_or_else(|| format!("application `{}` has no surface", entry.app_key))?;
             let mut resolved: Vec<ShellPackProjection> = Vec::new();
             for id in surface.includes.required {
                 let pack = packs_by_id.get(id).ok_or_else(|| {
@@ -348,13 +345,16 @@ mod tests {
         }
     }
 
-    fn base() -> (
+    /// Fixture inputs shared by the shell-index tests.
+    type ShellBase = (
         AppCatalog,
         Vec<ModuleDescriptor>,
         Vec<(String, ApplicationSurface)>,
         Vec<forge_admin_runtime::AdminRouteScope>,
         Vec<forge_admin_runtime::MenuSeed>,
-    ) {
+    );
+
+    fn base() -> ShellBase {
         let descriptors = vec![
             descriptor("forge.module.system", ModuleKind::Platform),
             descriptor("forge.module.mall", ModuleKind::App),

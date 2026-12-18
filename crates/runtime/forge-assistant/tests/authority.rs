@@ -152,7 +152,8 @@ async fn capability_invoker_receives_trusted_tenant_not_model_arg() {
 
 #[test]
 fn resume_authority_fails_closed_on_drift() {
-    let stored = AssistantRunMetadata::from_authority(&authority(TenantScope::default_tenant()), "c1");
+    let stored =
+        AssistantRunMetadata::from_authority(&authority(TenantScope::default_tenant()), "c1");
     let mut current = authority(TenantScope::default_tenant());
     current.actor_user_id = "other".into();
     let profile = forge_assistant::AssistantProfile {
@@ -245,4 +246,3 @@ fn run_metadata_round_trips_under_versioned_key() {
         .metadata
         .contains_key(forge_assistant::ASSISTANT_RUN_METADATA_KEY));
 }
-

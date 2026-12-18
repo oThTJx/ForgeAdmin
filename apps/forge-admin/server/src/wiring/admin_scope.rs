@@ -13,6 +13,13 @@ pub const GLOBAL_ADMIN_PREFIXES: &[&str] = &[
     "/admin/meta",
     "/admin/saved-views",
     "/admin/access",
+    // Platform-admin-only support surface (ADR-040): it targets a tenant but is
+    // never mounted inside a tenant's application shell.
+    "/admin/impersonation",
+    "/admin/approvals",
+    // SCIM provisioning is a platform-admin surface (ADR-039): bearer-token
+    // driven, never part of a tenant application shell.
+    "/admin/scim",
     "/openapi",
     "/health",
     "/realtime",
@@ -36,19 +43,24 @@ pub fn validate_admin_route_coverage(
         .iter()
         .flat_map(|scope| scope.prefixes.iter().map(String::as_str))
         .collect();
-    for key in catalog.routes().keys() {
-        let Some((_method, path)) = key.split_once(' ') else {
-            continue;
-        };
-        if !path.starts_with("/admin/") || is_global_admin_path(path) {
-            continue;
-        }
-        let covered = prefixes
-            .iter()
-            .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-        if !covered {
-            return Err(format!("admin route without owner scope: {path}"));
-        }
+    let mut uncovered: Vec<&str> = catalog
+        .routes()
+        .keys()
+        .filter_map(|key| key.split_once(' ').map(|(_method, path)| path))
+        .filter(|path| path.starts_with("/admin/") && !is_global_admin_path(path))
+        .filter(|path| {
+            !prefixes
+                .iter()
+                .any(|prefix| path == prefix || path.starts_with(&format!("{prefix}/")))
+        })
+        .collect();
+    if !uncovered.is_empty() {
+        uncovered.sort_unstable();
+        uncovered.dedup();
+        return Err(format!(
+            "admin routes without owner scope: {}",
+            uncovered.join(", ")
+        ));
     }
     Ok(())
 }

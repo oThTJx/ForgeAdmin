@@ -123,6 +123,44 @@ pub fn baseline_only_fragments() -> Vec<MigrationFragment> {
         .collect()
 }
 
+/// Fail when the hand-written registry and the assembled Module contributions
+/// disagree (the CLI and boot must migrate the same set).
+pub fn assert_registry_matches(
+    enabled: &[MigrationFragment],
+    assembled: &[MigrationFragment],
+) -> Result<(), String> {
+    fn key(fragment: &MigrationFragment) -> (String, i64, String, String) {
+        (
+            fragment.module_id.clone(),
+            fragment.local_version,
+            fragment.name.clone(),
+            fragment.up_sql.clone(),
+        )
+    }
+    let mut expected: Vec<_> = enabled.iter().map(key).collect();
+    let mut actual: Vec<_> = assembled.iter().map(key).collect();
+    expected.sort();
+    actual.sort();
+    if expected == actual {
+        return Ok(());
+    }
+    let only_expected: Vec<String> = expected
+        .iter()
+        .filter(|row| !actual.contains(row))
+        .map(|(m, v, _, _)| format!("{m}@{v}"))
+        .collect();
+    let only_assembled: Vec<String> = actual
+        .iter()
+        .filter(|row| !expected.contains(row))
+        .map(|(m, v, _, _)| format!("{m}@{v}"))
+        .collect();
+    Err(format!(
+        "migration registry drift: configured-only=[{}] assembled-only=[{}]",
+        only_expected.join(", "),
+        only_assembled.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{group_module_sets, host_migrations, HOST_SCHEMA_BASELINE};
@@ -197,42 +235,4 @@ mod tests {
         assert_eq!(sets[0].module_id, "forge.module.distribution");
         assert_eq!(sets[1].module_id, "forge.module.mall");
     }
-}
-
-/// Fail when the hand-written registry and the assembled Module contributions
-/// disagree (the CLI and boot must migrate the same set).
-pub fn assert_registry_matches(
-    enabled: &[MigrationFragment],
-    assembled: &[MigrationFragment],
-) -> Result<(), String> {
-    fn key(fragment: &MigrationFragment) -> (String, i64, String, String) {
-        (
-            fragment.module_id.clone(),
-            fragment.local_version,
-            fragment.name.clone(),
-            fragment.up_sql.clone(),
-        )
-    }
-    let mut expected: Vec<_> = enabled.iter().map(key).collect();
-    let mut actual: Vec<_> = assembled.iter().map(key).collect();
-    expected.sort();
-    actual.sort();
-    if expected == actual {
-        return Ok(());
-    }
-    let only_expected: Vec<String> = expected
-        .iter()
-        .filter(|row| !actual.contains(row))
-        .map(|(m, v, _, _)| format!("{m}@{v}"))
-        .collect();
-    let only_assembled: Vec<String> = actual
-        .iter()
-        .filter(|row| !expected.contains(row))
-        .map(|(m, v, _, _)| format!("{m}@{v}"))
-        .collect();
-    Err(format!(
-        "migration registry drift: configured-only=[{}] assembled-only=[{}]",
-        only_expected.join(", "),
-        only_assembled.join(", ")
-    ))
 }

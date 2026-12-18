@@ -134,9 +134,8 @@ async fn tenant_product_rls_isolates_business_data_and_config_scopes() {
     })
     .await;
 
-    let catalog: forge_module_system::SharedCatalog = std::sync::Arc::new(
-        forge_module_system::PgCatalog::new(limited.clone()),
-    );
+    let catalog: forge_module_system::SharedCatalog =
+        std::sync::Arc::new(forge_module_system::PgCatalog::new(limited.clone()));
     let product_resolver = forge_admin_server::wiring::tenant_product::shared(catalog);
     let resolved = product_resolver
         .resolve("t1:p1")
@@ -306,7 +305,9 @@ async fn tenant_product_rls_isolates_business_data_and_config_scopes() {
     )))
     .execute(&admin)
     .await;
-    let _ = sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE IF EXISTS \"{role}\"")))
-        .execute(&admin)
-        .await;
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP ROLE IF EXISTS \"{role}\""
+    )))
+    .execute(&admin)
+    .await;
 }

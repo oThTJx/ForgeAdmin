@@ -112,32 +112,35 @@ impl Heartbeat {
         let handle = tokio::spawn(async move {
             // Spawned tasks do not inherit the worker's task-local scope; lease
             // renewal is a cross-tenant queue operation.
-            forge_kernel::core::with_tenant(forge_kernel::core::TenantContext::Global, async move {
-                let mut deadline = Instant::now() + lease;
-                let mut delay = interval;
-                loop {
-                    tokio::time::sleep(delay).await;
-                    match queue.renew(&claim).await {
-                        Ok(()) => {
-                            deadline = Instant::now() + lease;
-                            delay = interval;
-                        }
-                        Err(JobError::LeaseLost) => {
-                            lost.store(true, Ordering::SeqCst);
-                            cancel.cancel();
-                            break;
-                        }
-                        Err(_) if Instant::now() >= deadline => {
-                            lost.store(true, Ordering::SeqCst);
-                            cancel.cancel();
-                            break;
-                        }
-                        Err(_) => {
-                            delay = retry;
+            forge_kernel::core::with_tenant(
+                forge_kernel::core::TenantContext::Global,
+                async move {
+                    let mut deadline = Instant::now() + lease;
+                    let mut delay = interval;
+                    loop {
+                        tokio::time::sleep(delay).await;
+                        match queue.renew(&claim).await {
+                            Ok(()) => {
+                                deadline = Instant::now() + lease;
+                                delay = interval;
+                            }
+                            Err(JobError::LeaseLost) => {
+                                lost.store(true, Ordering::SeqCst);
+                                cancel.cancel();
+                                break;
+                            }
+                            Err(_) if Instant::now() >= deadline => {
+                                lost.store(true, Ordering::SeqCst);
+                                cancel.cancel();
+                                break;
+                            }
+                            Err(_) => {
+                                delay = retry;
+                            }
                         }
                     }
-                }
-            })
+                },
+            )
             .await;
         });
         Self {

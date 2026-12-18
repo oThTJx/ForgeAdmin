@@ -67,7 +67,6 @@ title: 优先级矩阵（Forge Admin）
 | Host / system 瘦身 + `*-api` | **Partial** — OpenAPI shards + CRUD harvest + `forge-module-system-api` + recipients→messaging + ADR-024 LOC soft gate；`ai.rs`/`ops.rs` allowlisted | [ADR-024](ADR/024-host-thinness-budget.md) |
 | Docs / DX 硬化 | 阅读路径 + claims 硬化 | [`AI-COLLABORATION.md`](AI-COLLABORATION.md) · `scripts/check-docs-*.mjs` |
 | 审计与写路径一致 | 策略文档；host 已同库 UoW+audit | [`ops/AUDIT-CONSISTENCY.md`](ops/AUDIT-CONSISTENCY.md) |
-| Temporal 运维样板 | 文档（FailClosed + 无 History 内嵌） | [`ops/WORKFLOW-TEMPORAL.md`](ops/WORKFLOW-TEMPORAL.md) |
 | 搜索分级 | L0/L1/L2 文档 | [`ops/SEARCH.md`](ops/SEARCH.md) |
 | 浏览器 e2e 门禁 | 可选 `REQUIRE_E2E=1` / `GOLDEN=1` → `e2e-admin` + `ui-golden-path.mjs` | [`FRONTENDS.md`](FRONTENDS.md) |
 | Day-2 可观测 / runbook | `/ready` 依赖检查、`forge_domain_failures_total`、worker probe | [`ops/RUNBOOKS.md`](ops/RUNBOOKS.md) · [`ops/DASHBOARDS.md`](ops/DASHBOARDS.md) |

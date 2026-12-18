@@ -21,8 +21,8 @@ pub use overview::{AiOverviewResponse, CostWindow, CostWindows};
 pub use admin_plane::{
     AdminPlane, AdminPlaneOptions, CredentialView, PromptAdminRecord, PromptVersionView,
 };
-pub use connection_scope::ConnectionScope;
 pub use catalog::{credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS};
+pub use connection_scope::ConnectionScope;
 pub use jobs::{usage_rollup_definition, USAGE_ROLLUP_JOB};
 pub use noop_gateway::NoopAiGateway;
 pub use routes::{
@@ -72,7 +72,8 @@ pub struct AiModule {
 
 impl AiModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Hosted)
+        ModuleDescriptor::new(MODULE_ID)
+            .module_kind(forge_kernel::module::ModuleKind::Hosted)
             .hosted_by(["forge.module.system", "forge.module.mall"])
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")

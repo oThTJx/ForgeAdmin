@@ -1,8 +1,8 @@
 //! TenantProduct instance lifecycle: stable ids, soft uninstall, reactivation.
 
 use forge_module_system::{
-    tenant_product_instance_id, MemoryCatalog, ProductStore, TenantProductStatus,
-    TenantRecord, TenantStatus, TenantStore,
+    tenant_product_instance_id, MemoryCatalog, ProductStore, TenantProductStatus, TenantRecord,
+    TenantStatus, TenantStore,
 };
 
 fn tenant(id: &str) -> TenantRecord {
@@ -52,7 +52,11 @@ async fn assignment_keeps_stable_instance_id_across_unassign_and_reassign() {
     assert_eq!(soft.id, first.id);
     assert_eq!(soft.status, TenantProductStatus::Uninstalled);
     assert_eq!(
-        catalog.list_tenant_product_instances("acme".into()).await.unwrap().len(),
+        catalog
+            .list_tenant_product_instances("acme".into())
+            .await
+            .unwrap()
+            .len(),
         2
     );
     assert!(!catalog.product_in_use("mall".into()).await.unwrap());

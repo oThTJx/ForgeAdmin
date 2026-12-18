@@ -39,7 +39,7 @@ fn every_system_seed_declares_surface() {
 }
 
 #[test]
-fn system_base_and_control_classification() {
+fn system_base_classification() {
     let seeds: BTreeMap<String, MenuSurface> = system_menu_seeds()
         .into_iter()
         .map(|seed| (seed.id, seed.surface.expect("explicit surface")))
@@ -60,6 +60,17 @@ fn system_base_and_control_classification() {
     ] {
         assert_eq!(seeds.get(id), Some(&MenuSurface::Base), "{id}");
     }
+}
+
+// Control-surface seeds only exist in builds that keep `platform-console`; a
+// product SKU strips them, so asserting them unconditionally would fail there.
+#[cfg(feature = "platform-console")]
+#[test]
+fn system_control_classification() {
+    let seeds: BTreeMap<String, MenuSurface> = system_menu_seeds()
+        .into_iter()
+        .map(|seed| (seed.id, seed.surface.expect("explicit surface")))
+        .collect();
     for id in [
         "dashboard",
         "system.tenants",

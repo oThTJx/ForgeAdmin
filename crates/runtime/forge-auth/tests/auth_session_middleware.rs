@@ -6,10 +6,12 @@ use forge_auth::{
     auth_session_optional, auth_session_required, memory_auth, CurrentUser, SessionStore,
     UserAccount, UserStatus,
 };
-use forge_auth::{EffectivePermissions, EffectivePermissionsResolver, SessionRecord, TenantBinding};
-use std::sync::Arc;
+use forge_auth::{
+    EffectivePermissions, EffectivePermissionsResolver, SessionRecord, TenantBinding,
+};
 use http::{Request, StatusCode};
 use serde_json::json;
+use std::sync::Arc;
 use tower::ServiceExt;
 
 async fn me(user: CurrentUser) -> Json<serde_json::Value> {
@@ -27,7 +29,9 @@ async fn public() -> Json<serde_json::Value> {
     Json(json!({ "ok": true }))
 }
 
-async fn effective(Extension(EffectivePermissions(perms)): Extension<EffectivePermissions>) -> Json<serde_json::Value> {
+async fn effective(
+    Extension(EffectivePermissions(perms)): Extension<EffectivePermissions>,
+) -> Json<serde_json::Value> {
     Json(json!({ "perms": perms }))
 }
 
@@ -92,10 +96,7 @@ async fn api_key_sessions_never_widen_past_their_snapshot() {
         .oneshot(
             Request::builder()
                 .uri("/perm")
-                .header(
-                    http::header::AUTHORIZATION,
-                    "Bearer apikey:key-1",
-                )
+                .header(http::header::AUTHORIZATION, "Bearer apikey:key-1")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -162,8 +163,9 @@ async fn required_accepts_valid_bearer() {
             allowed_entries: vec![],
             locale: String::new(),
             deleted: false,
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     let session = svc.login("alice", "pw").await.unwrap();
@@ -206,8 +208,9 @@ async fn login_user(
             allowed_entries: vec![],
             locale: String::new(),
             deleted: false,
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     svc.login("tenant-admin", "pw").await.unwrap().session_id

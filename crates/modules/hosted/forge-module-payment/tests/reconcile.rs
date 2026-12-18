@@ -4,8 +4,8 @@ use forge_module_integrations_api::{
 };
 use forge_module_payment::{
     MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord, PaymentBindingRuntime,
-    PaymentClock, PaymentConfigScope, PaymentMethodRecord, PaymentMethodRuntime,
-    PaymentReconciler, PaymentRuntime, PaymentRuntimeSnapshot,
+    PaymentClock, PaymentConfigScope, PaymentMethodRecord, PaymentMethodRuntime, PaymentReconciler,
+    PaymentRuntime, PaymentRuntimeSnapshot,
 };
 use forge_module_payment_api::{
     AdapterCapabilities, PaymentAdapter, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId,
@@ -267,7 +267,7 @@ async fn fixture_at(
     now_unix: u64,
 ) -> (Arc<MemoryPaymentStore>, PaymentReconciler, PaymentRuntime) {
     let store = Arc::new(MemoryPaymentStore::new());
-    let scope = PaymentConfigScope::for_tenant_id(&binding().tenant_id);
+    let scope = PaymentConfigScope::tenant(&binding().tenant_id).unwrap();
     store.upsert_binding(&scope, binding()).await.unwrap();
     store.upsert_method(&scope, method()).await.unwrap();
     store.create_attempt(attempt).await.unwrap();
@@ -282,6 +282,7 @@ async fn fixture_at(
                 method: method(),
                 binding: binding(),
                 context: PaymentContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public-1".into(),
@@ -305,6 +306,7 @@ async fn fixture_at(
             vec![PaymentBindingRuntime {
                 binding: binding(),
                 context: forge_module_payment_api::NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public-1".into(),

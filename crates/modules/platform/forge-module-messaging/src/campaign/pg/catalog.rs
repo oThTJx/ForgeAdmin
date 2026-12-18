@@ -1,9 +1,9 @@
 use super::*;
 
 impl CampaignCatalogStore for PgCampaignStore {
-        fn save_campaign<'a>(&'a self, row: CampaignRecord) -> CampaignFuture<'a, ()> {
-            Box::pin(async move {
-                sqlx::query(
+    fn save_campaign<'a>(&'a self, row: CampaignRecord) -> CampaignFuture<'a, ()> {
+        Box::pin(async move {
+            sqlx::query(
                     "INSERT INTO messaging_campaigns
                        (id, tenant_id, title, body, level, link, audience_kind, audience_json,
                         channels_json, status, created_by, created_at, sent_at, recipient_kind,
@@ -57,62 +57,62 @@ impl CampaignCatalogStore for PgCampaignStore {
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
-                Ok(())
-            })
-        }
+            Ok(())
+        })
+    }
 
-        fn get_campaign<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<CampaignRecord>> {
-            Box::pin(async move {
-                let sql = format!("{CAMP_SELECT} WHERE id = $1");
-                let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
-                    .bind(id)
-                    .fetch_optional(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
-                Ok(row.map(map_camp_row))
-            })
-        }
+    fn get_campaign<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<CampaignRecord>> {
+        Box::pin(async move {
+            let sql = format!("{CAMP_SELECT} WHERE id = $1");
+            let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
+                .bind(id)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(row.map(map_camp_row))
+        })
+    }
 
-        fn get_by_idempotency_key<'a>(
-            &'a self,
-            key: &'a str,
-        ) -> CampaignFuture<'a, Option<CampaignRecord>> {
-            Box::pin(async move {
-                let sql = format!("{CAMP_SELECT} WHERE idempotency_key = $1");
-                let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
-                    .bind(key)
-                    .fetch_optional(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
-                Ok(row.map(map_camp_row))
-            })
-        }
+    fn get_by_idempotency_key<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> CampaignFuture<'a, Option<CampaignRecord>> {
+        Box::pin(async move {
+            let sql = format!("{CAMP_SELECT} WHERE idempotency_key = $1");
+            let row = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
+                .bind(key)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(row.map(map_camp_row))
+        })
+    }
 
-        fn list_campaigns<'a>(
-            &'a self,
-            filter: CampaignListFilter,
-        ) -> CampaignFuture<'a, (Vec<CampaignRecord>, u64)> {
-            Box::pin(async move {
-                let pattern = filter
-                    .q
-                    .as_deref()
-                    .map(|q| format!("%{}%", escape_like_pattern(q)));
-                let (total,): (i64,) = sqlx::query_as(
-                    "SELECT COUNT(*) FROM messaging_campaigns
+    fn list_campaigns<'a>(
+        &'a self,
+        filter: CampaignListFilter,
+    ) -> CampaignFuture<'a, (Vec<CampaignRecord>, u64)> {
+        Box::pin(async move {
+            let pattern = filter
+                .q
+                .as_deref()
+                .map(|q| format!("%{}%", escape_like_pattern(q)));
+            let (total,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM messaging_campaigns
                      WHERE ($1::text IS NULL OR status = $1)
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
                             OR body ILIKE $2 ESCAPE '\\')
                        AND ($3::text IS NULL OR tenant_id = $3)",
-                )
-                .bind(&filter.status)
-                .bind(&pattern)
-                .bind(&filter.tenant_id)
-                .fetch_one(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
-                let sql = format!(
-                    "{CAMP_SELECT}
+            )
+            .bind(&filter.status)
+            .bind(&pattern)
+            .bind(&filter.tenant_id)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let sql = format!(
+                "{CAMP_SELECT}
                      WHERE ($1::text IS NULL OR status = $1)
                        AND ($2::text IS NULL
                             OR title ILIKE $2 ESCAPE '\\'
@@ -120,20 +120,20 @@ impl CampaignCatalogStore for PgCampaignStore {
                        AND ($3::text IS NULL OR tenant_id = $3)
                      ORDER BY created_at DESC
                      LIMIT $4 OFFSET $5"
-                );
-                let rows = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
-                    .bind(&filter.status)
-                    .bind(&pattern)
-                    .bind(&filter.tenant_id)
-                    .bind(filter.limit as i64)
-                    .bind(filter.offset as i64)
-                    .fetch_all(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
-                Ok((
-                    rows.into_iter().map(map_camp_row).collect(),
-                    total.max(0) as u64,
-                ))
-            })
-        }
+            );
+            let rows = sqlx::query_as::<_, CampRow>(sqlx::AssertSqlSafe(sql))
+                .bind(&filter.status)
+                .bind(&pattern)
+                .bind(&filter.tenant_id)
+                .bind(filter.limit as i64)
+                .bind(filter.offset as i64)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok((
+                rows.into_iter().map(map_camp_row).collect(),
+                total.max(0) as u64,
+            ))
+        })
+    }
 }

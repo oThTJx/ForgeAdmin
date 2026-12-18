@@ -2,7 +2,7 @@ use crate::error::{AdminError, AdminResult};
 use crate::field_value::FieldValueParser;
 use crate::query_params::UnsecuredQueryRequest;
 use crate::resource::{ExecutionResource, Record, RecordScope, SecuredQuery, UserQuery};
-use forge_contracts::admin::AdminResourceSpec;
+use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
 };
@@ -576,8 +576,7 @@ pub fn secure_unsecured_query(
             .fields
             .iter()
             .filter(|f| {
-                authorize_named_field(f).is_ok()
-                    && matches!(exec.field_kind(f), crate::resource::FieldKind::Text)
+                authorize_named_field(f).is_ok() && matches!(exec.field_kind(f), FieldKind::Text)
             })
             .map(|f| FilterExpr::contains(f.clone(), search.clone()))
             .collect();

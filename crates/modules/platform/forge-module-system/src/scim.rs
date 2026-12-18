@@ -39,10 +39,7 @@ pub struct ScimPlan {
 
 /// Decide what a SCIM upsert should do. Replaying the same payload is safe: the
 /// action is derived from current state, never from a counter.
-pub fn plan_scim_user(
-    existing: &[ScimUser],
-    incoming: &ScimUser,
-) -> Result<ScimPlan, ScimError> {
+pub fn plan_scim_user(existing: &[ScimUser], incoming: &ScimUser) -> Result<ScimPlan, ScimError> {
     if incoming.external_id.trim().is_empty() {
         return Err(ScimError::MissingExternalId);
     }
@@ -139,11 +136,7 @@ pub struct MemoryScimDirectory {
 }
 
 impl MemoryScimDirectory {
-    pub fn apply(
-        &mut self,
-        tenant_id: &str,
-        payload: &ScimUser,
-    ) -> Result<ScimOutcome, ScimError> {
+    pub fn apply(&mut self, tenant_id: &str, payload: &ScimUser) -> Result<ScimOutcome, ScimError> {
         let tenant_id = tenant_id.trim();
         if tenant_id.is_empty() {
             return Err(ScimError::MissingTenant);
@@ -200,8 +193,9 @@ impl MemoryScimDirectory {
 
 /// Async seam used by the HTTP endpoint; a Pg implementation and the in-memory
 /// one are interchangeable.
-pub type ScimFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = crate::catalog::CatalogResult<ScimOutcome>> + Send + 'a>>;
+pub type ScimFuture<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = crate::catalog::CatalogResult<ScimOutcome>> + Send + 'a>,
+>;
 
 pub trait ScimStore: Send + Sync {
     fn scim_apply<'a>(&'a self, tenant_id: &'a str, payload: &'a ScimUser) -> ScimFuture<'a>;

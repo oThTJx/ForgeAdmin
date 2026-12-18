@@ -100,6 +100,11 @@ export const adminQueryKeys = {
     files: (page?: number, pageSize?: number, query?: string) =>
       [admin, "storage", "files", { page, pageSize, query }] as const,
   },
+  settings: {
+    /** One settings list serves every page; scope narrows it client-side. */
+    all: () => [admin, "settings"] as const,
+    entries: (scope: string) => [admin, "settings", "entries", scope] as const,
+  },
   permissions: {
     codes: () => [admin, "permissions", "codes"] as const,
   },

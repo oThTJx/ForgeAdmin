@@ -1,7 +1,7 @@
 //! Field-type-aware coercion of untrusted query values.
 
 use crate::query_params::QueryParseError;
-use crate::resource::FieldKind;
+use forge_contracts::admin::FieldKind;
 use forge_data::{FilterExpr, FilterOperator, Value};
 
 /// Parses and validates filter values against a declared [`FieldKind`].
@@ -11,8 +11,13 @@ impl FieldValueParser {
     pub fn parse_scalar(kind: FieldKind, raw: &Value) -> Result<Value, QueryParseError> {
         match kind {
             FieldKind::Text => Ok(Value::String(value_as_display(raw))),
+            // Identifier-ish strings: parsed and compared as text.
+            FieldKind::Uuid | FieldKind::Enum => Ok(Value::String(value_as_display(raw))),
             FieldKind::Int => parse_i64(raw).map(Value::I64),
-            FieldKind::Float => parse_f64(raw).map(Value::F64),
+            // `Decimal` is numeric everywhere else in the contracts
+            // (`default_matches_kind`, OpenAPI/MCP schema), so it coerces as a
+            // number here rather than as text.
+            FieldKind::Float | FieldKind::Decimal => parse_f64(raw).map(Value::F64),
             FieldKind::Bool => parse_bool(raw).map(Value::Bool),
             FieldKind::Timestamp | FieldKind::Date => Ok(Value::String(value_as_display(raw))),
             FieldKind::Json => parse_json(raw),
@@ -100,7 +105,7 @@ impl FieldValueParser {
 
 fn ensure_operator(kind: FieldKind, op: FilterOperator) -> Result<(), QueryParseError> {
     let ok = match kind {
-        FieldKind::Text => matches!(
+        FieldKind::Text | FieldKind::Uuid | FieldKind::Enum => matches!(
             op,
             FilterOperator::Eq
                 | FilterOperator::Ne
@@ -112,7 +117,7 @@ fn ensure_operator(kind: FieldKind, op: FilterOperator) -> Result<(), QueryParse
                 | FilterOperator::EndsWith
                 | FilterOperator::Contains
         ),
-        FieldKind::Int | FieldKind::Float => matches!(
+        FieldKind::Int | FieldKind::Float | FieldKind::Decimal => matches!(
             op,
             FilterOperator::Eq
                 | FilterOperator::Ne

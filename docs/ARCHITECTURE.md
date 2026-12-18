@@ -17,7 +17,7 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 ├──────────────────────────────────────────────────────────────────────┤
 │ forge-web-axum │ forge-auth │ forge-admin-runtime │ forge-jobs       │
 │ forge-data     │ forge-agent│ forge-contracts     │ forge-obs/events │
-│ forge-workflow (engine-neutral) + Temporal adapter (optional)        │
+│ forge-run · forge-budget · forge-secret · forge-seed                  │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Kernel: forge-kernel                                                 │
 │   lifecycle · Module · Seam topo (no DI / service locator)           │
@@ -47,7 +47,7 @@ profile.toml + bundles
 |-------|------|--------------|
 | `forge-contracts` | Stable DTOs (Admin spec, Agent run, jobs enqueue, events, obs, CapabilityDescriptor / Binding) | I/O; Seam topo |
 | `crates/runtime/*` | Runtime behavior (authz, queues, agent runner, Admin CRUD) | Product wiring; Capability catalog authority |
-| `crates/adapters/*` | Drivers (Postgres, Axum, Temporal, Rig, OTLP) | Business rules |
+| `crates/adapters/*` | Drivers (Postgres, Axum, OIDC/SAML, Rig, OTLP) | Business rules |
 | `crates/modules/<kind>/forge-module-*` | Fixed typed ModuleContributions (menus, routes, resources, migrations, jobs, capabilities, settings, UI slots) | Host process |
 | `forge-compose` | Bundle/Profile resolve, seam preflight, Capability catalog from Contributions | Module business logic |
 | `apps/forge-admin/server` | Profile resolve, wiring slices, host ledger, OpenAPI / projections | Framework internals |

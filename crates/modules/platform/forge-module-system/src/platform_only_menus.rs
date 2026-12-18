@@ -12,10 +12,8 @@ pub fn validate_tenant_menu_grants(
     menus: &[MenuRecord],
     menu_ids: &[String],
 ) -> Result<(), String> {
-    let by_id: HashMap<&str, &MenuRecord> = menus
-        .iter()
-        .map(|menu| (menu.id.as_str(), menu))
-        .collect();
+    let by_id: HashMap<&str, &MenuRecord> =
+        menus.iter().map(|menu| (menu.id.as_str(), menu)).collect();
     if let Some(id) = menu_ids.iter().find(|id| {
         by_id
             .get(id.as_str())

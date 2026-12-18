@@ -793,14 +793,13 @@ mod pg {
 
         fn delete<'a>(&'a self, id: &'a str, tenant_id: &'a str) -> TemplateStoreFuture<'a, bool> {
             Box::pin(async move {
-                let result = sqlx::query(
-                    "DELETE FROM messaging_templates WHERE id = $1 AND tenant_id = $2",
-                )
-                .bind(id)
-                .bind(tenant_id)
-                    .execute(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
+                let result =
+                    sqlx::query("DELETE FROM messaging_templates WHERE id = $1 AND tenant_id = $2")
+                        .bind(id)
+                        .bind(tenant_id)
+                        .execute(self.db.pool())
+                        .await
+                        .map_err(map_sqlx)?;
                 Ok(result.rows_affected() > 0)
             })
         }

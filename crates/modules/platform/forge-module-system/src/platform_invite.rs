@@ -241,10 +241,7 @@ impl PlatformInviteLedger {
         Self::with_backend(MemoryActivationBackend::shared(), pepper)
     }
 
-    pub fn with_backend(
-        backend: Arc<dyn ActivationBackend>,
-        pepper: impl AsRef<[u8]>,
-    ) -> Self {
+    pub fn with_backend(backend: Arc<dyn ActivationBackend>, pepper: impl AsRef<[u8]>) -> Self {
         let pepper = pepper.as_ref().to_vec();
         assert!(!pepper.is_empty(), "activation ledger requires a pepper");
         Self {
@@ -338,18 +335,24 @@ impl PlatformInviteLedger {
 
     /// Redeem an activation ticket; one-time, TTL and revocation enforced.
     pub async fn redeem_activation(&self, plaintext: &str) -> Result<InvitationToken, String> {
-        let id = parse_invitation_id(plaintext).ok_or_else(|| "invalid invitation token".to_string())?;
+        let id =
+            parse_invitation_id(plaintext).ok_or_else(|| "invalid invitation token".to_string())?;
         let expected = keyed_hash(&self.pepper, plaintext)?;
         let now = forge_auth::unix_now();
         self.backend.redeem(&id, &expected, now).await
     }
 
-    pub async fn claim_pending_events(&self, limit: usize) -> Result<Vec<InviteOutboxEvent>, String> {
+    pub async fn claim_pending_events(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<InviteOutboxEvent>, String> {
         self.backend.claim_pending(limit).await
     }
 
     pub async fn mark_delivered(&self, id: &str) -> Result<(), String> {
-        self.backend.mark_delivered(id, forge_auth::unix_now()).await
+        self.backend
+            .mark_delivered(id, forge_auth::unix_now())
+            .await
     }
 
     pub async fn mark_failed(&self, id: &str, error: &str) -> Result<(), String> {

@@ -33,20 +33,19 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use uuid::Uuid;
 
-mod inbox;
 mod campaigns;
 mod deliveries;
+mod inbox;
 mod suppressions;
 mod templates;
 mod unsubscribe;
 
-use inbox::*;
 use campaigns::*;
 use deliveries::*;
+use inbox::*;
 use suppressions::*;
 use templates::*;
 use unsubscribe::*;
-
 
 pub type SharedInbox = Arc<dyn InboxStore>;
 pub type SharedCampaigns = Arc<dyn CampaignStore>;
@@ -183,23 +182,16 @@ fn map_api(err: forge_module_messaging_api::ApiError) -> WebError {
     }
 }
 
-
-
-
 #[derive(Deserialize)]
 struct ReadIn {
     ids: Vec<String>,
 }
-
-
 
 #[derive(Deserialize)]
 struct AssignIn {
     ids: Vec<String>,
     user_id: String,
 }
-
-
 
 #[derive(Deserialize)]
 struct CampaignIn {
@@ -314,23 +306,12 @@ fn into_request(input: CampaignIn) -> Result<CampaignRequest, WebError> {
     })
 }
 
-
-
-
-
-
-
 #[derive(Deserialize)]
 struct SuppressIn {
     channel: String,
     address: String,
     reason: Option<String>,
 }
-
-
-
-
-
 
 fn want_plaintext_pii(user: &CurrentUser, params: &BTreeMap<String, String>) -> bool {
     matches!(
@@ -355,13 +336,10 @@ fn delivery_json(row: &DeliveryRecord, plaintext: bool) -> Value {
     value
 }
 
-
 #[derive(Deserialize)]
 struct RetryIn {
     ids: Vec<String>,
 }
-
-
 
 fn csv_escape(raw: &str) -> String {
     if raw.contains([',', '"', '\n', '\r']) {
@@ -413,8 +391,6 @@ fn deliveries_to_csv(rows: &[DeliveryRecord], plaintext: bool) -> String {
     }
     out
 }
-
-
 
 /// Per-process test-send rate limit (5 / operator / minute).
 #[derive(Default)]
@@ -586,7 +562,6 @@ struct TemplateTestSendIn {
     variables: BTreeMap<String, String>,
 }
 
-
 fn operator_self_emails(user: &CurrentUser) -> Vec<String> {
     let mut out = Vec::new();
     for raw in [
@@ -625,8 +600,6 @@ fn destination_allowed_for_test_send(
         ))
     }
 }
-
-
 
 /// Public unsubscribe endpoints (no auth). GET never writes; POST records opt-out.
 #[derive(Clone)]
@@ -690,8 +663,6 @@ button{{appearance:none;border:0;background:#111;color:#fff;padding:.65rem 1rem;
 </html>"#
     )
 }
-
-
 
 pub fn public_route_catalog() -> RouteCatalog {
     RouteCatalog::new()

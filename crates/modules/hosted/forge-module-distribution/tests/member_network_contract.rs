@@ -8,8 +8,8 @@ use forge_module_distribution::{DefaultCommissionHook, MemoryMemberDistribution}
 use forge_module_distribution_api::{
     AccrualLine, CatalogRuleFilter, CatalogRuleMode, CatalogSubjectKind, CommissionFilter,
     CommissionKind, CommissionMode, DistributionCatalogRule, DistributionHooks, DistributionLevel,
-    DistributionRule, DistributorFilter, MemberDistributionService,
-    OrderRegion, RefundLine, RegionAgent, RegionLevel, SettledOrder, WithdrawalFilter,
+    DistributionRule, DistributorFilter, MemberDistributionService, OrderRegion, RefundLine,
+    RegionAgent, RegionLevel, SettledOrder, WithdrawalFilter,
 };
 
 fn ten_percent_rule() -> DistributionRule {
@@ -216,7 +216,6 @@ async fn contract(service: &dyn MemberDistributionService, tag: &str) {
     advanced_contract(service, tag).await;
 }
 
-
 fn level_of(
     tenant: &str,
     rank: i32,
@@ -293,7 +292,10 @@ async fn advanced_contract(service: &dyn MemberDistributionService, tag: &str) {
         invite_reward[0].amount_cents, 500,
         "{tag}: invite reward amount"
     );
-    assert_eq!(invite_reward[0].status, "available", "{tag}: invite unfrozen");
+    assert_eq!(
+        invite_reward[0].status, "available",
+        "{tag}: invite unfrozen"
+    );
 
     let _carol = service
         .bind("t2", "carol", &bob.invite_code)
@@ -450,7 +452,10 @@ async fn advanced_contract(service: &dyn MemberDistributionService, tag: &str) {
         Some(l1.id.as_str()),
         "{tag}: manual lock blocks grading"
     );
-    service.clear_manual_level("t2", "bob").await.expect("unlock bob");
+    service
+        .clear_manual_level("t2", "bob")
+        .await
+        .expect("unlock bob");
     let bob = service
         .evaluate_member("t2", "bob")
         .await

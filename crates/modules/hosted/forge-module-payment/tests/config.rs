@@ -1,7 +1,7 @@
 use forge_module_integrations_api::{
     ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationCatalog,
-    IntegrationFuture, IntegrationSnapshot, MerchantCredential, MerchantCredentialId, ProviderKey,
-    ProviderTrustKey,
+    IntegrationFuture, IntegrationScope, IntegrationSnapshot, MerchantCredential,
+    MerchantCredentialId, ProviderKey, ProviderTrustKey,
 };
 use forge_module_payment::{
     MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime, PaymentConfigScope,
@@ -200,6 +200,7 @@ fn method() -> PaymentMethodRecord {
 
 fn payment_context() -> PaymentContext {
     PaymentContext {
+        tenant_product_id: None,
         tenant_id: "acme".into(),
         binding_id: "binding-1".into(),
         binding_public_id: "public-1".into(),
@@ -215,6 +216,7 @@ fn payment_context() -> PaymentContext {
 
 fn notification_context() -> NotificationContext {
     NotificationContext {
+        tenant_product_id: None,
         tenant_id: "acme".into(),
         binding_id: "binding-1".into(),
         binding_public_id: "public-1".into(),
@@ -284,7 +286,10 @@ async fn duplicate_method_scene_is_rejected_per_binding() {
         config_version: 1,
     };
     store.upsert_method(&acme(), method("pm-1")).await.unwrap();
-    let err = store.upsert_method(&acme(), method("pm-2")).await.unwrap_err();
+    let err = store
+        .upsert_method(&acme(), method("pm-2"))
+        .await
+        .unwrap_err();
     assert_eq!(err, "PAYMENT_METHOD_SCENE_DUPLICATE");
 }
 
@@ -438,7 +443,7 @@ async fn method_provider_must_match_bound_application_and_merchant() {
     wrong.scene = PaymentScene::AlipayPage;
 
     let err = loader
-        .validate_method(&binding(), &wrong)
+        .validate_method(&acme(), &binding(), &wrong)
         .await
         .unwrap_err();
 
@@ -456,7 +461,7 @@ async fn enabled_method_requires_an_enabled_binding() {
     disabled_binding.enabled = false;
 
     let err = loader
-        .validate_method(&disabled_binding, &method())
+        .validate_method(&acme(), &disabled_binding, &method())
         .await
         .unwrap_err();
 
@@ -472,7 +477,7 @@ async fn enabled_method_requires_query_and_close() {
     );
 
     let err = loader
-        .validate_method(&binding(), &method())
+        .validate_method(&acme(), &binding(), &method())
         .await
         .unwrap_err();
 
@@ -538,4 +543,152 @@ async fn product_context_loads_and_selects_the_tenant_product_snapshot() {
     assert_eq!(tenant_snapshot.tenant_product_id, None);
     assert!(tenant_snapshot.method("pm-1").is_some());
     assert!(tenant_snapshot.method("pm-product").is_none());
+}
+
+fn product_scope() -> PaymentConfigScope {
+    PaymentConfigScope::tenant_product("acme", "acme:tp1").unwrap()
+}
+
+/// Catalog that records the explicit scope each load was asked for.
+struct RecordingCatalog {
+    snapshot: IntegrationSnapshot,
+    scopes: std::sync::Mutex<Vec<IntegrationScope>>,
+}
+
+impl RecordingCatalog {
+    fn new(snapshot: IntegrationSnapshot) -> Self {
+        Self {
+            snapshot,
+            scopes: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn scopes(&self) -> Vec<IntegrationScope> {
+        self.scopes.lock().unwrap().clone()
+    }
+}
+
+impl IntegrationCatalog for RecordingCatalog {
+    fn load_snapshot<'a>(
+        &'a self,
+        scope: IntegrationScope,
+    ) -> IntegrationFuture<'a, IntegrationSnapshot> {
+        self.scopes.lock().unwrap().push(scope);
+        Box::pin(async { Ok(self.snapshot.clone()) })
+    }
+
+    fn load_application<'a>(
+        &'a self,
+        id: &'a ApplicationId,
+    ) -> IntegrationFuture<'a, Option<IntegrationApplication>> {
+        Box::pin(async move { Ok(self.snapshot.application(id).cloned()) })
+    }
+}
+
+#[test]
+fn config_scope_columns_map_to_exactly_one_layer() {
+    assert_eq!(
+        PaymentConfigScope::from_columns("", None).unwrap(),
+        PaymentConfigScope::Deployment
+    );
+    assert_eq!(
+        PaymentConfigScope::from_columns("   ", None).unwrap(),
+        PaymentConfigScope::Deployment
+    );
+    assert_eq!(
+        PaymentConfigScope::from_columns(" acme ", None).unwrap(),
+        PaymentConfigScope::tenant("acme").unwrap()
+    );
+    assert_eq!(
+        PaymentConfigScope::from_columns("acme", Some("acme:tp1")).unwrap(),
+        product_scope()
+    );
+    assert_eq!(
+        PaymentConfigScope::from_columns("acme", Some("   ")).unwrap(),
+        PaymentConfigScope::tenant("acme").unwrap()
+    );
+}
+
+#[test]
+fn config_scope_rejects_a_product_instance_without_a_tenant() {
+    assert!(PaymentConfigScope::from_columns("", Some("acme:tp1")).is_err());
+    assert!(PaymentConfigScope::from_columns("   ", Some("acme:tp1")).is_err());
+}
+
+#[tokio::test]
+async fn product_scope_reads_no_tenant_configuration() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    store.upsert_binding(&acme(), binding()).await.unwrap();
+    store.upsert_method(&acme(), method()).await.unwrap();
+
+    assert_eq!(store.list_bindings(&acme()).await.unwrap().len(), 1);
+    assert!(store
+        .list_bindings(&product_scope())
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.list_methods(&acme()).await.unwrap().len(), 1);
+    assert!(store
+        .list_methods(&product_scope())
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn validation_loads_the_integration_snapshot_of_its_explicit_scope() {
+    let catalog = Arc::new(RecordingCatalog::new(integration_snapshot()));
+    let loader = PaymentRuntimeLoader::new(
+        Arc::new(MemoryPaymentStore::new()),
+        catalog.clone(),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+
+    loader
+        .validate_binding(&product_scope(), &binding())
+        .await
+        .unwrap();
+    loader
+        .validate_method(&product_scope(), &binding(), &method())
+        .await
+        .unwrap();
+    loader.validate_binding(&acme(), &binding()).await.unwrap();
+
+    assert_eq!(
+        catalog.scopes(),
+        vec![
+            IntegrationScope::TenantProduct {
+                tenant_id: "acme".into(),
+                tenant_product_id: "acme:tp1".into(),
+            },
+            IntegrationScope::TenantProduct {
+                tenant_id: "acme".into(),
+                tenant_product_id: "acme:tp1".into(),
+            },
+            IntegrationScope::Tenant {
+                tenant_id: "acme".into(),
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn validation_rejects_records_from_another_scope() {
+    let loader = PaymentRuntimeLoader::new(
+        Arc::new(MemoryPaymentStore::new()),
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+    let other = PaymentConfigScope::tenant("other").unwrap();
+
+    let err = loader
+        .validate_binding(&other, &binding())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
+    let err = loader
+        .validate_method(&other, &binding(), &method())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
 }

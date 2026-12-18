@@ -226,7 +226,7 @@ mod tests {
             user,
 
             tenant: forge_auth::TenantBinding::single_default(),
-        product_id: None,
+            product_id: None,
             effective_permissions: None,
         }
     }

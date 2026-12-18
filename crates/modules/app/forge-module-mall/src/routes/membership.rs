@@ -40,13 +40,9 @@ pub(super) async fn upsert_member_level(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
         existing_tenant = existing.tenant_id;
     }
-    let mut tenant_id = write_tenant(&user, state.tenant_scoped)?;
-    if tenant_id.is_none() && state.tenant_scoped {
-        tenant_id = existing_tenant;
-    }
+    let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
     let saved = state
         .service
         .membership()

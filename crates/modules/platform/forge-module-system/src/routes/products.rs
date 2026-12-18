@@ -10,10 +10,10 @@ use crate::app_catalog::{resolve_menu_owner_id, SharedAppCatalog};
 use crate::catalog::{MenuRecord, RoleRecord};
 use crate::product_catalog::{Product, SharedProductRegistry};
 use crate::tenant::SharedTenantScope;
-use forge_admin_runtime::{append_audit, SharedAudit};
-use std::collections::{BTreeSet, HashMap};
 use axum::extract::{Path, State};
 use axum::Json;
+use forge_admin_runtime::{append_audit, SharedAudit};
+use std::collections::{BTreeSet, HashMap};
 
 /// Every capability menu id in a product must exist, be a capability menu, and
 /// belong to either one of the product's selected applications or one of its
@@ -24,14 +24,20 @@ async fn validate_menu_scope(
     product: &Product,
 ) -> Result<(), WebError> {
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    let by_id: HashMap<String, MenuRecord> =
-        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
+    let by_id: HashMap<String, MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
     for id in &product.capability_menu_ids {
         let Some(menu) = by_id.get(id) else {
-            return Err(WebError::BadRequest("product_capability_menu_unknown".into()));
+            return Err(WebError::BadRequest(
+                "product_capability_menu_unknown".into(),
+            ));
         };
         if menu.surface != crate::MenuSurface::Capability {
-            return Err(WebError::BadRequest("product_capability_menu_not_capability".into()));
+            return Err(WebError::BadRequest(
+                "product_capability_menu_not_capability".into(),
+            ));
         }
         let owner = resolve_menu_owner_id(
             menu.id.as_str(),
@@ -70,8 +76,10 @@ fn build_product_options(
     products: &crate::product_catalog::ProductRegistry,
     menus: &[MenuRecord],
 ) -> Value {
-    let by_id: HashMap<String, MenuRecord> =
-        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
+    let by_id: HashMap<String, MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.clone(), menu.clone()))
+        .collect();
     let hosted = products.hosted();
     let capability_menus: Vec<Value> = menus
         .iter()
@@ -157,7 +165,6 @@ fn build_product_options(
         "hosted_features": hosted_features,
     })
 }
-
 
 /// Single-tenant invariant: the reserved `default` tenant holds **every**
 /// catalog product, so a product write moves the tenant assignment with it.
@@ -366,11 +373,7 @@ pub(crate) async fn update_product(
         .map_err(WebError::Internal)?;
         let single_default: Option<String> =
             (scope.as_ref() == &crate::tenant::TenantScope::Single).then(|| "default".to_string());
-        for tenant_id in affected_tenants
-            .iter()
-            .cloned()
-            .chain(single_default.into_iter())
-        {
+        for tenant_id in affected_tenants.iter().cloned().chain(single_default) {
             crate::authz_sync::revoke_tenant_member_sessions(
                 catalog.as_ref(),
                 inv.as_ref(),
@@ -464,15 +467,12 @@ pub(crate) async fn delete_product(
     Ok(Json(json!({ "ok": true })))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app_catalog::{AppCatalog, PLATFORM_APP_KEY};
-    use crate::catalog::{MenuRecord, MemoryCatalog, MenuStore};
-    use crate::product_catalog::{
-        HostedFeatures, Product, ProductCatalog, ProductRegistry,
-    };
+    use crate::catalog::{MemoryCatalog, MenuRecord, MenuStore};
+    use crate::product_catalog::{HostedFeatures, Product, ProductRegistry};
     use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
     use forge_kernel::module::{ModuleDescriptor, ModuleKind};
     use std::collections::BTreeMap;

@@ -72,8 +72,7 @@ pub use store::{
 pub use webhooks::PaymentWebhookService;
 
 use forge_admin_runtime::{
-    MenuSurface,
-    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
     PermissionContribution, SharedAudit,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -147,7 +146,7 @@ impl PaymentModule {
                 component_key: Some("system.infra.payment".into()),
                 permission: Some("payment.access".into()),
                 menu_type: "menu".into(),
-            surface: Some(MenuSurface::Control),
+                surface: Some(MenuSurface::Control),
                 sort: 5,
                 owner_id: owner.into(),
                 icon: Some("ri:bank-card-line".into()),

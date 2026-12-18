@@ -122,7 +122,9 @@ impl ActivationBackend for PgActivationBackend {
                 id: row.get("id"),
                 email: row.get("email"),
                 user_id: row.get("user_id"),
-                expires_at: row.get::<Option<i64>, _>("expires_at_unix").map(|v| v as u64),
+                expires_at: row
+                    .get::<Option<i64>, _>("expires_at_unix")
+                    .map(|v| v as u64),
                 accepted_at: Some(now),
                 revoked: false,
             })

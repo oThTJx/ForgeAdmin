@@ -12,8 +12,8 @@ use forge_module_member::verification::{
 };
 use forge_module_member::{
     member_public_routes, ClientAddressResolver, DefaultClientAddressResolver, MemberIdentity,
-    MemberPublicState, MemoryMemberStore, VerificationService,
-    VerificationServiceSlot, WeChatLogin,
+    MemberPublicState, MemoryMemberStore, VerificationService, VerificationServiceSlot,
+    WeChatLogin,
 };
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryMode,

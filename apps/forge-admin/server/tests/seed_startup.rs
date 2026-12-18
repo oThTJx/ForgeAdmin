@@ -16,9 +16,14 @@ async fn open_db() -> Option<(String, PgDatabase)> {
         return None;
     };
     let db = PgDatabase::connect(&url).await.expect("connect");
-    database::apply(&db, database::all_module_fragments())
-        .await
-        .expect("migrations");
+    // Apply exactly the profile's modules: the host refuses to boot when the
+    // ledger holds migrations for modules the profile does not enable.
+    database::apply(
+        &db,
+        database::enabled_module_fragments(&support::admin_profile()),
+    )
+    .await
+    .expect("migrations");
     Some((url, db))
 }
 

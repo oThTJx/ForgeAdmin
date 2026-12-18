@@ -5,6 +5,7 @@ use forge_compose::{
     ProfileManifest, ProfileSource, ResolvedProfile,
 };
 use forge_model::load_ai_profile_value;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// Default embedded payload compiled into `forge-admin`.
@@ -26,33 +27,77 @@ pub fn parse_profile_manifest(raw: &str) -> Result<forge_compose::ProfileManifes
     toml::from_str(raw).map_err(|e| format!("profile.toml: {e}"))
 }
 
+/// Cargo features that are opt-in developer, AI or observability surfaces
+/// rather than SKU modules. A binary built with them (for example
+/// `cargo test --all-features`) may carry them without any profile declaring
+/// them, because no product SKU ships them. Every other compiled feature must
+/// be declared by `[compile].features`.
+pub const NON_SKU_OPT_IN_FEATURES: &[&str] = &[
+    "agent-run",
+    "mcp-http",
+    "module-assistant",
+    "module-case-analysis",
+    "otel",
+];
+
 /// Fail closed on the profile's compile declaration.
 ///
-/// `[compile]` is the SKU authority. A profile that declares `[compile]` must
-/// match this binary in both directions:
-/// - declares `module-console` while the binary was built without it → reject;
-/// - omits `module-console` while the binary compiled it → reject.
+/// `[compile]` is the SKU authority (ADR-034): a profile that declares it owns
+/// the complete feature set this binary must have been built with. The
+/// declaration and the features compiled into this binary (`build.rs`
+/// `COMPILED_FEATURES`) are compared in both directions:
+/// - the profile declares a feature the binary lacks → reject;
+/// - the binary was compiled with a feature the profile does not declare →
+///   reject, so a default-feature build cannot silently ship modules (for
+///   example `crm` / `module-ai`) that the SKU never declared.
 ///
-/// Profiles without a `[compile]` section keep the legacy validation (only a
-/// declared console feature is checked).
+/// Features in [`NON_SKU_OPT_IN_FEATURES`] are excluded from the reverse
+/// direction: they are developer/AI surfaces no SKU ships (`--all-features`
+/// test builds enable them), so their presence is not an undeclared SKU module.
+///
+/// Profiles without a `[compile]` section make no SKU claim and stay valid:
+/// `apps/worker` and `apps/api-minimal` are runtime-trimming profiles run on
+/// whatever host binary is available (`--profile` / `--role` prove the base is
+/// not Admin-only), so they cannot be forced to mirror one build's feature set.
+/// Such a profile cannot declare features either (the list lives in `[compile]`),
+/// so there is nothing to compare in either direction.
 pub fn validate_compile_features(
     profile_name: &str,
     features: &[String],
     compile_declared: bool,
 ) -> Result<(), String> {
-    let declares_console = features.iter().any(|f| f == "module-console");
-    let compiled_console = cfg!(feature = "module-console");
-    if declares_console && !compiled_console {
-        return Err(format!(
-            "profile {profile_name:?} declares module-console in [compile].features but the binary was built without it"
+    if !compile_declared {
+        return Ok(());
+    }
+    let declared: BTreeSet<&str> = features.iter().map(String::as_str).collect();
+    let compiled: BTreeSet<&str> = crate::compiled_features().iter().copied().collect();
+    let missing: Vec<&str> = declared.difference(&compiled).copied().collect();
+    let extra: Vec<&str> = compiled
+        .difference(&declared)
+        .copied()
+        .filter(|feature| !NON_SKU_OPT_IN_FEATURES.contains(feature))
+        .collect();
+    if missing.is_empty() && extra.is_empty() {
+        return Ok(());
+    }
+    let mut mismatch = Vec::new();
+    if !missing.is_empty() {
+        mismatch.push(format!(
+            "declares but binary lacks [{}]",
+            missing.join(", ")
         ));
     }
-    if compile_declared && !declares_console && compiled_console {
-        return Err(format!(
-            "profile {profile_name:?} [compile] omits module-console but the binary was built with it; rebuild with the profile's [compile].features or declare module-console"
+    if !extra.is_empty() {
+        mismatch.push(format!(
+            "binary compiled but profile omits [{}]",
+            extra.join(", ")
         ));
     }
-    Ok(())
+    Err(format!(
+        "profile {profile_name:?} [compile].features mismatch: {}. Rebuild with `cargo build -p forge-admin-server --no-default-features --features \"{}\"` or correct [compile].features so it equals the compiled feature set",
+        mismatch.join("; "),
+        declared.into_iter().collect::<Vec<_>>().join(" ")
+    ))
 }
 
 /// Fail closed on a resolved profile's compile declaration.

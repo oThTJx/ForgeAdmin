@@ -101,15 +101,14 @@ impl From<DiscoveredModel> for DiscoveredModelView {
     }
 }
 
-
-mod lifecycle;
-mod overview;
 mod connections;
 mod credentials;
 mod deployments;
-mod routes;
+mod lifecycle;
 mod limits;
+mod overview;
 mod prompts;
+mod routes;
 
 #[derive(Clone)]
 pub struct AdminPlane {
@@ -137,7 +136,6 @@ pub struct AdminPlaneOptions {
     /// When set, overrides the default public-egress HTTP client (tests).
     pub http: Option<Arc<GuardedHttpClient>>,
 }
-
 
 fn now_unix_ms() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};

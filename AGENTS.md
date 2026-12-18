@@ -10,7 +10,14 @@ Normative detail: [`docs/STANDARDS.md`](docs/STANDARDS.md).
 Shape choice: [`docs/AUTHORING.md`](docs/AUTHORING.md).
 Module how-to: [`docs/MODULE-AUTHORING.md`](docs/MODULE-AUTHORING.md).
 
-See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md), [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md), [`docs/ADR/025-rust-native-runtime-boundaries.md`](docs/ADR/025-rust-native-runtime-boundaries.md), and [`docs/ADR/029-member-authenticated-route-class.md`](docs/ADR/029-member-authenticated-route-class.md).
+See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md),
+[`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md),
+[`docs/ADR/025-rust-native-runtime-boundaries.md`](docs/ADR/025-rust-native-runtime-boundaries.md),
+[`docs/ADR/028-rbac-role-model.md`](docs/ADR/028-rbac-role-model.md),
+[`docs/ADR/029-member-authenticated-route-class.md`](docs/ADR/029-member-authenticated-route-class.md),
+[`docs/ADR/030-module-kind-and-app-scope.md`](docs/ADR/030-module-kind-and-app-scope.md),
+[`docs/ADR/031-foundational-multi-tenancy.md`](docs/ADR/031-foundational-multi-tenancy.md),
+and [`docs/ADR/034-product-editions.md`](docs/ADR/034-product-editions.md).
 
 ## Hard rules
 
@@ -73,6 +80,6 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |
 | `docs/UPGRADING.md` | Format / ledger upgrades |
-| `docs/ops/*` | Runbooks, dashboards, backup, multi-tenancy, enterprise auth, audit, Temporal, search, OpenAPI clients |
+| `docs/ops/*` | Runbooks, dashboards, backup, multi-tenancy, enterprise auth, audit, search, OpenAPI clients |
 | `CONTRIBUTING.md` / `SECURITY.md` | Contribution workflow / private vulnerability reporting |
 | `docs/archive/` | Historical research only |

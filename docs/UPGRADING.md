@@ -18,8 +18,7 @@ baselines, ordered migration fragments, expand-contract) apply.
 ## 2026-12-18: TenantProduct instance scoping and three-layer configuration
 
 This pre-release baseline reset adds the TenantProduct instance dimension to
-identity, configuration, business data and async work (design:
-`docs/superpowers/specs/2026-12-18-tenant-product-scoping-design.md`):
+identity, configuration, business data and async work:
 
 - **Product instances.** `forge_tenant_products` is replaced by
   `forge_tenant_product_instances` (`id` = stable `tenant_product_id`, unique

@@ -12,7 +12,8 @@ impl DistributionRules for MemoryMemberDistribution {
         let scoped = self.scoped();
         rule.validate()?;
         rule.updated_at_unix_ms = now_ms();
-        scoped.rules
+        scoped
+            .rules
             .lock()
             .expect("rules")
             .insert(rule.tenant_id.clone(), rule.clone());

@@ -14,7 +14,6 @@ mod handoff;
 mod memory;
 mod model;
 mod run_context;
-mod stream;
 mod tool;
 mod trace;
 mod transition;
@@ -43,7 +42,6 @@ pub use handoff::Handoff;
 pub use memory::ConversationMemory;
 pub use model::{FileAgentRunStore, MemoryAgentRunStore, ModelTurnStream, StreamingModelGateway};
 pub use run_context::{AgentRunContext, SharedRunContext};
-pub use stream::{AgentStreamBuffer, AgentStreamEvent};
 pub use tool::{
     AgentPrincipal, IdempotencySupport, RegisteredTool, ToolContext, ToolDefinition, ToolFuture,
     ToolHandler, ToolRegistry,
@@ -52,12 +50,15 @@ pub use trace::{MemoryTrace, TraceEvent, TraceSink};
 pub use transition::{reduce, AgentTransition, AgentTransitionError, TransitionResult};
 
 /// Stable Agent contracts (re-exported; defined in `forge-contracts`).
+///
+/// [`AgentStreamEvent`] has exactly one definition — the contracts one, tagged
+/// `kind`/`payload` and keyed by `attempt_id` / `tool_call_key`. Runtime code
+/// must not redefine it.
 pub use forge_contracts::agent::{
     AgentApprovalPolicy, AgentContractError, AgentContractResult, AgentEffect, AgentMessage,
-    AgentRole, AgentRunClaim, AgentRunState, AgentRunStatus, AgentRunStore,
-    AgentStreamEvent as DurableAgentStreamEvent, ApprovalDecision, ApprovalEntry, ApprovalState,
-    FencingToken, ModelFuture, ModelGateway, ModelRequest, ModelResponse, ModelTurnEvent,
-    PendingEffect, PendingToolCall, TokenUsage, ToolCallKey, ToolContractFingerprint,
-    ToolExecutionLedger, ToolExecutionRecord, ToolExecutionStatus, ToolOrigin, ToolSchema,
-    AGENT_RUN_FORMAT,
+    AgentRole, AgentRunClaim, AgentRunState, AgentRunStatus, AgentRunStore, AgentStreamEvent,
+    ApprovalDecision, ApprovalEntry, ApprovalState, FencingToken, ModelFuture, ModelGateway,
+    ModelRequest, ModelResponse, ModelTurnEvent, PendingEffect, PendingToolCall, TokenUsage,
+    ToolCallKey, ToolContractFingerprint, ToolExecutionLedger, ToolExecutionRecord,
+    ToolExecutionStatus, ToolOrigin, ToolSchema, AGENT_RUN_FORMAT,
 };

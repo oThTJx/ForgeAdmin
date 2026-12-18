@@ -26,29 +26,29 @@ pub type SharedInvalidation = Arc<dyn SessionInvalidation>;
 
 mod activation;
 mod api_keys;
-mod apps;
 mod approvals;
+mod apps;
 mod auth;
 mod impersonation;
 mod mfa;
 mod monitor;
 mod oidc_callback;
 mod products;
+mod saml_callback;
+mod scim;
 mod security;
 mod state;
 mod system;
-mod tenants;
 mod tenant_owner;
-mod scim;
-mod saml_callback;
+mod tenants;
 mod users;
 
-pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
 pub use apps::{PRODUCT_SCOPE_DENIED, PRODUCT_SELECTION_REQUIRED};
+pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
 pub use state::{
-    PeerAddr, SecureSessionCookie, SharedAdminRuntime, SharedPermissionCodes, SharedPublisher,
-    SharedScimStore, SharedTenantAttachments, SystemState, TenantAttachmentValidator,
-    TrustForwarded,
+    LoginServices, PeerAddr, SecureSessionCookie, SharedAdminRuntime, SharedPermissionCodes,
+    SharedPublisher, SharedScimStore, SharedTenantAttachments, SystemState,
+    TenantAttachmentValidator, TrustForwarded,
 };
 
 pub(super) const LIST_PAGE: u64 = 20;
@@ -310,7 +310,10 @@ pub fn public_routes(state: SystemState) -> PublicRouterContribution {
             "/auth/mfa/webauthn/assert/finish",
             post(mfa::webauthn_assert_finish),
         )
-        .route("/auth/activation/accept", post(activation::activation_accept))
+        .route(
+            "/auth/activation/accept",
+            post(activation::activation_accept),
+        )
         .route("/auth/oidc/callback", get(oidc_callback::oidc_callback))
         .route("/auth/oidc/start", get(oidc_callback::oidc_start))
         .route("/auth/saml/callback", post(saml_callback::saml_callback))
@@ -533,22 +536,13 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
                 "/admin/tenants/{id}",
                 put(tenants::update_tenant).delete(tenants::delete_tenant),
             )
-            .route(
-                "/admin/tenants/{id}/export",
-                post(tenants::export_tenant),
-            )
+            .route("/admin/tenants/{id}/export", post(tenants::export_tenant))
             .route(
                 "/admin/tenants/{id}/transfer-owner",
                 post(tenant_owner::transfer_owner),
             )
-            .route(
-                "/admin/tenants/{id}/suspend",
-                post(tenants::suspend_tenant),
-            )
-            .route(
-                "/admin/tenants/{id}/resume",
-                post(tenants::resume_tenant),
-            )
+            .route("/admin/tenants/{id}/suspend", post(tenants::suspend_tenant))
+            .route("/admin/tenants/{id}/resume", post(tenants::resume_tenant))
             .route(
                 "/admin/tenants/{id}/request-delete",
                 post(tenants::request_delete_tenant),

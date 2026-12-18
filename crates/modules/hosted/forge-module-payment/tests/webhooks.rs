@@ -285,6 +285,7 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
         enabled: true,
     };
     let notification_context = forge_module_payment_api::NotificationContext {
+        tenant_product_id: None,
         tenant_id: "acme".into(),
         binding_id: "binding-1".into(),
         binding_public_id: "bind-public-1".into(),
@@ -303,6 +304,7 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
                 method,
                 binding: binding.clone(),
                 context: PaymentContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "bind-public-1".into(),
@@ -330,6 +332,7 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
                 PaymentBindingRuntime {
                     binding: second_binding,
                     context: forge_module_payment_api::NotificationContext {
+                        tenant_product_id: None,
                         tenant_id: "acme".into(),
                         binding_id: "binding-2".into(),
                         binding_public_id: "bind-public-2".into(),
@@ -526,6 +529,7 @@ async fn fixture_refund_service(
                 method,
                 binding: binding.clone(),
                 context: PaymentContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "bind-public-1".into(),
@@ -544,6 +548,7 @@ async fn fixture_refund_service(
             vec![PaymentBindingRuntime {
                 binding,
                 context: NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "bind-public-1".into(),
@@ -675,6 +680,7 @@ async fn refund_notification_amount_mismatch_is_rejected() {
             vec![PaymentBindingRuntime {
                 binding,
                 context: NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "bind-public-1".into(),
@@ -768,6 +774,7 @@ async fn refund_abnormal_then_success_recovers() {
             vec![PaymentBindingRuntime {
                 binding,
                 context: NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "bind-public-1".into(),
@@ -866,7 +873,7 @@ async fn callback_is_rate_limited_by_binding() {
         )
         .await
         .unwrap();
-    // Second call is a duplicate event path after first settle — still counts as a hit.
+    // Second call is a duplicate event path after first settle 鈥?still counts as a hit.
     let _ = service
         .handle(
             "wechat",

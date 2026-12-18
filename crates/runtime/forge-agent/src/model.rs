@@ -2,8 +2,7 @@
 
 use forge_contracts::agent::{
     AgentContractError, AgentContractResult, AgentRunClaim, AgentRunState, AgentRunStore,
-    AgentStreamEvent as DurableAgentStreamEvent, EffectStatus, FencingToken, PendingEffect,
-    VersionedStoreFuture,
+    AgentStreamEvent, EffectStatus, FencingToken, PendingEffect, VersionedStoreFuture,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Default)]
 pub struct MemoryAgentRunStore {
     inner: Arc<Mutex<HashMap<String, (u64, AgentRunState)>>>,
-    events: Arc<Mutex<HashMap<String, Vec<DurableAgentStreamEvent>>>>,
+    events: Arc<Mutex<HashMap<String, Vec<AgentStreamEvent>>>>,
     fencing: Arc<Mutex<HashMap<String, u64>>>,
     effects: Arc<Mutex<HashMap<String, Vec<PendingEffect>>>>,
 }
@@ -83,7 +82,7 @@ impl AgentRunStore for MemoryAgentRunStore {
         &'a self,
         state: &'a AgentRunState,
         expected_version: Option<u64>,
-        events: Vec<DurableAgentStreamEvent>,
+        events: Vec<AgentStreamEvent>,
     ) -> VersionedStoreFuture<'a, AgentRunClaim> {
         Box::pin(async move {
             let claim = AgentRunStore::save_versioned(self, state, expected_version).await?;
@@ -101,7 +100,7 @@ impl AgentRunStore for MemoryAgentRunStore {
         state: &'a AgentRunState,
         expected_version: u64,
         fencing: FencingToken,
-        events: Vec<DurableAgentStreamEvent>,
+        events: Vec<AgentStreamEvent>,
         effects: Vec<PendingEffect>,
     ) -> VersionedStoreFuture<'a, AgentRunClaim> {
         Box::pin(async move {
@@ -345,7 +344,7 @@ impl AgentRunStore for FileAgentRunStore {
         &'a self,
         state: &'a AgentRunState,
         expected_version: Option<u64>,
-        _events: Vec<DurableAgentStreamEvent>,
+        _events: Vec<AgentStreamEvent>,
     ) -> VersionedStoreFuture<'a, AgentRunClaim> {
         AgentRunStore::save_versioned(self, state, expected_version)
     }
@@ -355,7 +354,7 @@ impl AgentRunStore for FileAgentRunStore {
         state: &'a AgentRunState,
         expected_version: u64,
         _fencing: FencingToken,
-        events: Vec<DurableAgentStreamEvent>,
+        events: Vec<AgentStreamEvent>,
         effects: Vec<PendingEffect>,
     ) -> VersionedStoreFuture<'a, AgentRunClaim> {
         Box::pin(async move {

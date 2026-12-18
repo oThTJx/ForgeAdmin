@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use crate::service::{SettingsError, SettingsResult};
 
+/// Key of one stored settings row: scope, tenant, tenant product, key.
+pub type SettingsRowKey = (String, Option<String>, Option<String>, String);
+
 /// One stored settings row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsRow {
@@ -124,7 +127,7 @@ fn row_from_data(row: &Row) -> SettingsResult<SettingsRow> {
 /// In-memory store for unit tests and database-less profiles.
 #[derive(Default)]
 pub struct MemorySettingsStore {
-    rows: Mutex<BTreeMap<(String, Option<String>, Option<String>, String), SettingsRow>>,
+    rows: Mutex<BTreeMap<SettingsRowKey, SettingsRow>>,
     revision: AtomicU64,
 }
 

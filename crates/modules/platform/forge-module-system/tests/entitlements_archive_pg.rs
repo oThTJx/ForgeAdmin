@@ -4,9 +4,7 @@
 
 use forge_module_system::entitlement::{EntitlementSnapshot, EntitlementStatus};
 use forge_module_system::tenant_lifecycle::build_archive;
-use forge_module_system::{
-    CatalogStore, PgCatalog, TenantProductInstance, TenantProductStatus, TenantStore,
-};
+use forge_module_system::{PgCatalog, TenantProductInstance, TenantProductStatus, TenantStore};
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("FORGE_TEST_DATABASE_URL") {
@@ -36,6 +34,7 @@ async fn a_tenant_archive_carries_its_entitlement_snapshots() {
     .unwrap();
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS forge_tenant_entitlements (
+             tenant_id text NOT NULL,
              tenant_product_id text PRIMARY KEY,
              features jsonb NOT NULL DEFAULT '[]'::jsonb,
              quotas jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -47,12 +46,10 @@ async fn a_tenant_archive_carries_its_entitlement_snapshots() {
     .execute(db.pool())
     .await
     .unwrap();
-    sqlx::raw_sql(
-        "TRUNCATE forge_tenant_product_instances, forge_tenant_entitlements",
-    )
-    .execute(db.pool())
-    .await
-    .unwrap();
+    sqlx::raw_sql("TRUNCATE forge_tenant_product_instances, forge_tenant_entitlements")
+        .execute(db.pool())
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO forge_tenant_product_instances (id, tenant_id, product_id, status)
          VALUES ('t1:mall','t1','mall','active'), ('t2:mall','t2','mall','active')",
@@ -82,7 +79,10 @@ async fn a_tenant_archive_carries_its_entitlement_snapshots() {
         .await
         .unwrap();
 
-    let snapshots = catalog.list_entitlements_for_tenant("t1".into()).await.unwrap();
+    let snapshots = catalog
+        .list_entitlements_for_tenant("t1".into())
+        .await
+        .unwrap();
     assert_eq!(snapshots.len(), 1, "only t1's instance belongs to t1");
     assert_eq!(snapshots[0].tenant_product_id, "t1:mall");
     assert!(snapshots[0].features.contains("mall.orders"));

@@ -33,7 +33,7 @@ fn must_change(user: &forge_auth::UserAccount) -> bool {
 /// Block protected admin APIs until the actor clears `must_change_password`.
 pub async fn password_change_layer(request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if ALLOWED.iter().any(|allowed| *allowed == path) {
+    if ALLOWED.contains(&path) {
         return next.run(request).await;
     }
     let Some(session) = request.extensions().get::<forge_auth::AuthSession>() else {

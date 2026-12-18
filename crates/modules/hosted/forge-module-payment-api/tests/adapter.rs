@@ -32,6 +32,7 @@ impl PaymentAdapter for FakeAdapter {
 fn fixture_context() -> PaymentContext {
     PaymentContext {
         tenant_id: "acme".into(),
+        tenant_product_id: None,
         binding_id: "binding_1".into(),
         binding_public_id: "bind_public_1".into(),
         provider: ProviderKey::wechat(),

@@ -6,7 +6,6 @@ members = [
     # Stable public contracts
     "crates/contracts/forge-contracts",
     # Runtime capabilities
-    "crates/runtime/forge-config",
     "crates/runtime/forge-data",
     "crates/runtime/forge-auth",
     "crates/runtime/forge-admin-runtime",
@@ -15,7 +14,6 @@ members = [
     "crates/runtime/forge-events",
     "crates/runtime/forge-cache",
     "crates/runtime/forge-seed",
-    "crates/runtime/forge-workflow",
     "crates/runtime/forge-obs",
     "crates/runtime/forge-storage",
     "crates/runtime/forge-analytics",
@@ -25,7 +23,6 @@ members = [
     "crates/runtime/forge-assistant",
     "crates/runtime/forge-run",
     # Testing
-    "crates/testing/forge-testkit",
     "crates/testing/forge-conformance",
     "crates/testing/forge-bench",
     # Adapters
@@ -33,7 +30,6 @@ members = [
     "crates/adapters/forge-data-postgres",
     "crates/adapters/forge-auth-oidc",
     "crates/adapters/forge-auth-saml",
-    "crates/adapters/forge-workflow-temporal",
     "crates/adapters/forge-obs-langfuse",
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
@@ -88,7 +84,6 @@ members = [
 default-members = [
     "crates/kernel/forge-kernel",
     "crates/contracts/forge-contracts",
-    "crates/runtime/forge-config",
     "crates/runtime/forge-data",
     "crates/adapters/forge-data-postgres",
     "crates/runtime/forge-auth",
@@ -96,9 +91,7 @@ default-members = [
     "crates/runtime/forge-agent",
     "crates/runtime/forge-jobs",
     "crates/runtime/forge-events",
-    "crates/runtime/forge-workflow",
     "crates/runtime/forge-obs",
-    "crates/testing/forge-testkit",
     "crates/umbrella/forge",
     "crates/compose/forge-compose",
     "crates/modules/platform/forge-module-system",
@@ -115,7 +108,6 @@ rust-version = "1.98"
 [workspace.dependencies]
 forge-kernel = { path = "crates/kernel/forge-kernel" }
 forge-contracts = { path = "crates/contracts/forge-contracts" }
-forge-config = { path = "crates/runtime/forge-config" }
 forge-web-axum = { path = "crates/adapters/forge-web-axum" }
 forge-data = { path = "crates/runtime/forge-data" }
 forge-data-postgres = { path = "crates/adapters/forge-data-postgres" }
@@ -129,7 +121,6 @@ forge-events = { path = "crates/runtime/forge-events" }
 forge-cache = { path = "crates/runtime/forge-cache" }
 forge-cache-redis = { path = "crates/adapters/forge-cache-redis" }
 forge-seed = { path = "crates/runtime/forge-seed" }
-forge-workflow = { path = "crates/runtime/forge-workflow" }
 forge-obs-langfuse = { path = "crates/adapters/forge-obs-langfuse" }
 forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }

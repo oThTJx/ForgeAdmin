@@ -51,7 +51,9 @@ impl CommissionLedger for MemoryMemberDistribution {
         filter: CommissionFilter,
     ) -> Result<Vec<CommissionRecord>, ApiError> {
         let scoped = self.scoped();
-        let mut rows: Vec<CommissionRecord> = scoped.commissions.lock()
+        let mut rows: Vec<CommissionRecord> = scoped
+            .commissions
+            .lock()
             .expect("commissions")
             .iter()
             .filter(|row| {
@@ -104,7 +106,9 @@ impl CommissionLedger for MemoryMemberDistribution {
         member_id: &str,
     ) -> Result<Vec<DistributionLedgerEntry>, ApiError> {
         let scoped = self.scoped();
-        let mut rows: Vec<DistributionLedgerEntry> = scoped.ledger.lock()
+        let mut rows: Vec<DistributionLedgerEntry> = scoped
+            .ledger
+            .lock()
             .expect("ledger")
             .iter()
             .filter(|row| row.tenant_id == tenant_id && row.member_id == member_id)

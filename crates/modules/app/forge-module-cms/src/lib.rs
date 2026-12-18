@@ -12,10 +12,9 @@ pub use content::{
 pub use routes::{member_routes, protected_routes, public_routes, CmsHttpState};
 
 use forge_admin_runtime::{
-    MenuSurface,
     button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution, SharedAudit,
+    AdminResourceSpec, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
+    MigrationFragment, PermissionContribution, SharedAudit,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
@@ -42,7 +41,8 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
 }
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
+    ModuleDescriptor::new(MODULE_ID)
+        .module_kind(forge_kernel::module::ModuleKind::App)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("content")
@@ -65,16 +65,6 @@ pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
             required: &["identity.staff", "dict.shared"],
             optional: &[],
         },
-    }
-}
-
-#[cfg(test)]
-mod surface_tests {
-    #[test]
-    fn surface_includes_match_spec() {
-        let s = super::application_surface();
-        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
-        assert!(s.includes.optional.is_empty());
     }
 }
 
@@ -278,5 +268,15 @@ impl ContributedModule for CmsModule {
             contributions.member_routes = member_routes(state);
         }
         Ok(contributions)
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    #[test]
+    fn surface_includes_match_spec() {
+        let s = super::application_surface();
+        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
+        assert!(s.includes.optional.is_empty());
     }
 }

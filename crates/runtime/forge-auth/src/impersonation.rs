@@ -153,7 +153,9 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(control.with_impersonation(grant(60, true).unwrap()).is_err());
+        assert!(control
+            .with_impersonation(grant(60, true).unwrap())
+            .is_err());
     }
 
     #[test]

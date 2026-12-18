@@ -27,11 +27,7 @@ async fn as_tenant_product<T>(
         tenant_id: tenant_id.clone(),
         tenant_product_id: format!("{tenant}:{product_id}"),
     };
-    with_tenant_product(
-        scope,
-        with_tenant(TenantContext::Tenant(tenant_id), future),
-    )
-    .await
+    with_tenant_product(scope, with_tenant(TenantContext::Tenant(tenant_id), future)).await
 }
 
 fn principal(tenant: &str, perms: &[&str]) -> AdminPrincipal {
@@ -59,9 +55,14 @@ async fn tenant_required_isolates_tenant_product_samples() {
     };
 
     let db = PgDatabase::connect(&url).await.expect("connect");
-    database::apply(&db, database::all_module_fragments())
-        .await
-        .expect("migrations");
+    // The host refuses to boot with ledger migrations for modules the profile
+    // does not enable, so migrate exactly the profile's module set.
+    database::apply(
+        &db,
+        database::enabled_module_fragments(&support::admin_profile()),
+    )
+    .await
+    .expect("migrations");
 
     let mut cfg = support::test_config(&url);
     cfg.run_seeds = true;
@@ -123,7 +124,8 @@ async fn tenant_required_isolates_tenant_product_samples() {
         assert!(
             crm_b.items.iter().any(|r| r.id.0 == "c-tenant-b"),
             "tenant-b should see c-tenant-b: {:?}",
-            crm_b.items
+            crm_b
+                .items
                 .iter()
                 .map(|r| r.id.0.as_str())
                 .collect::<Vec<_>>()

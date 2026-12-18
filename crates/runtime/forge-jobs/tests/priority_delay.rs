@@ -41,14 +41,22 @@ async fn future_available_at_jobs_are_not_claimed() {
     let later = SystemTime::now() + Duration::from_secs(3600);
     queue
         .enqueue_with(
-            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "later"})),
+            JobEnvelope::new(
+                forge_jobs::TenantScope::Global,
+                "demo",
+                json!({"when": "later"}),
+            ),
             EnqueueOptions::new().available_at(later).priority(100),
         )
         .await
         .unwrap();
     queue
         .enqueue_with(
-            JobEnvelope::new(forge_jobs::TenantScope::Global, "demo", json!({"when": "now"})),
+            JobEnvelope::new(
+                forge_jobs::TenantScope::Global,
+                "demo",
+                json!({"when": "now"}),
+            ),
             EnqueueOptions::new().priority(1),
         )
         .await

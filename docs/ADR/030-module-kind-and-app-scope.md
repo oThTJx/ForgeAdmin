@@ -9,7 +9,7 @@ that requires an enabled host. It is **not** an installable plugin package and
 must not be confused with the banned `plugins/` packaging worldview.
 
 **Amended 2026-12-16:** the session scope is upgraded from application to
-**product** ([product scope design](../superpowers/specs/2026-12-16-product-scope-and-domains-design.md)):
+**product**:
 
 - `App` keeps its role as the composition unit (menu attribution, shell packs,
   route prefixes). What a login binds, and what menus/routes resolve against, is
@@ -24,8 +24,7 @@ must not be confused with the banned `plugins/` packaging worldview.
 - Route scope is the union of the product applications' shell prefixes.
 
 **Amended 2026-12-17 (role productization implementation revision):** the
-session product is **resolved from roles**, not from application grants
-([design](../superpowers/specs/2026-12-16-role-productization-design.md)).
+session product is **resolved from roles**, not from application grants.
 This supersedes §4's grant model; §4.4 shell packs and §4.6 hosted features
 stand unchanged.
 
@@ -112,8 +111,12 @@ Semantics:
 |------|---------|
 | Platform | Infrastructure and cross-cutting capability. Its Admin surfaces belong to the built-in platform application. Never depends on App or Hosted. |
 | App | Product subject. Independently enableable with its platform closure. Owns application scope (menus via owner, routes, data) and an `ApplicationSurface` for picker metadata — not a navigation menu shell. |
-| Hosted | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a hosted-to-hosted chain must terminate at an enabled non-hosted module. |
+| Hosted | Cannot be enabled without at least one enabled host. Hosts may be App or Platform; a Hosted module is never a host, so Hosted→Hosted chains cannot exist. |
 | Internal | Samples, tracers, process-role modules. Never in the application catalog and never grantable as an application; any profile may enable it explicitly (worker/health are process roles, case-analysis is an optional tracer). |
+
+> **Revised by the 2026-12-17 amendment (end of this ADR):** a Hosted declares
+> 1..N hosts (Hosted→Hosted rejected), and Hosted owner menus are
+> capability-owned (`app_key = None`) instead of resolving to one host app.
 
 ### 2. Enablement, dependency direction, and contracts
 
@@ -123,12 +126,15 @@ Rules, with the failure point in parentheses:
 |------|-----------|
 | R1 | Descriptor: a Hosted has hosts; every other kind has none; a host is not self. (`ModuleDescriptor::validate`) |
 | R2 | Compose: an enabled Hosted needs at least one enabled host. (`HostedHostMissing`) |
-| R3 | Compose: a Hosted host chain must terminate at an enabled non-Hosted; cycles fail. (`HostedChainBroken`) |
+| R3 | Compose: a Hosted host must be an enabled App or Platform module; a Hosted is never a host, so Hosted→Hosted chains and cycles cannot exist. (`HostedHostMissing` / `HostedChainBroken`) |
 | R4 | App to Hosted is optional only. An App crate must not compile against a Hosted crate or its `-api` crate. (enforced by `scripts/check-dep-edges.ps1`) |
 | R5 | Platform must not depend on App or Hosted, in descriptors or Cargo edges. (static check) |
 | R6 | App to Platform and App to App required dependencies are allowed. Platform is never a required dependency target of App or Hosted. (descriptor check) |
 | R7 | Internal modules never appear in the application catalog and cannot be granted as applications; profile enablement is explicit. (catalog, app catalog; not a compose rejection) |
-| R8 | A Hosted menu's resolved app_key (via owner → first resolvable host) must be one of its declared hosts. Top-level Hosted menus are allowed. Parent/child seeds must share the same resolved app_key. (host assembly) |
+| R8 | A Hosted menu is capability-owned: its resolved `app_key` is `None` (never one host app key), so it may be top-level or nested under any menu whose application is one of its declared host apps. A parent/child pair agrees when both resolve to the same application, when the Hosted side declares the other side's app as a host, or when two Hosted seeds share a host app. A `control` Hosted menu requires the platform host. (host assembly: `menu_app_validate.rs`; saved rows: `menu_validate.rs`. The earlier "resolved app_key via owner → first resolvable host" wording is superseded by the 2026-12-17 amendment below.) |
+
+R3 and R8 above already state the 2026-12-17 amendment's form; the amendment
+below is the authority if they ever diverge.
 
 Hosted activation order uses `optionally_depends_on(host)`: it orders activation
 without auto-enabling the host. Host absence is rejected by R2/R3, not silently
@@ -215,8 +221,7 @@ aggregate. No compatibility shim is kept.
   `is_platform_admin` is true, login
   binds `forge.app.platform` without a picker; menu trees skip application
   filtering (RBAC / role `menu_ids` still apply); Admin `app_scope` checks are
-  waived. Ordinary users keep picker + per-app menus + route scope. See
-  [platform-admin console nav](../superpowers/specs/2026-12-15-platform-admin-console-nav-design.md).
+  waived. Ordinary users keep picker + per-app menus + route scope.
   Now every actor, super administrator included, enters through a product; the
   super administrator's candidate set is simply the whole catalog.
 - Permission codes stay global. The product (its application set) is an outer
@@ -252,10 +257,13 @@ briefly; assignment changes invalidate the cache and revoke sessions.
 
 ### 4.5 Product entitlement (tenant)
 
-A `Product` is a set of business `app_key`s plus an optional menu ceiling and
-Hosted features. `apps/forge-admin/products.toml` ships the seed products
+A `Product` is `apps` (its application set: `forge.app.*` keys, and it may
+include the platform application), `includes` (optional shell packs narrowed per
+application), `features` (Hosted module ids) and `capability_menu_ids` (the
+explicit menu ceiling). `apps/forge-admin/products.toml` ships the seed products
 (insert-missing only); the DB (`forge_products` / `forge_product_apps` /
-`forge_product_includes` / `forge_product_features`) is the runtime authority,
+`forge_product_includes` / `forge_product_features` /
+`forge_product_capability_menus`) is the runtime authority,
 managed at `/admin/product-catalog`. A monotonic catalog version is bumped and
 `NOTIFY forge_product_catalog` fired in every product write; instances reload
 their snapshot and derived shell/feature caches immediately. A 5s version poll
@@ -266,16 +274,26 @@ product application set (the 2026-12-17 amendment removed the user-grant
 intersection).
 Single-tenant mode entitles every catalog app
 and uses each application's base shell. Deleting an assigned product fails
-closed; changing a product's ceiling re-derives its system roles, clamps its
-business roles and revokes affected sessions. Products do not grant permission
-codes and do not change shell composition. Changing a tenant's product deletes
-the roles of the lost product (system and business) and bumps the affected
-users' `perm_version`.
+closed (`product_in_use`); changing a product's `apps` / `features` /
+`capability_menu_ids` / `includes` re-clamps every tenant's role menu grants to
+the new ceiling (Owner roles are runtime-computed and never rewritten) and
+revokes the affected members' sessions. Products do not grant permission
+codes and do not change shell composition. Changing a tenant's product
+re-clamps that tenant's role grants to its new ceiling and revokes the affected
+accounts' sessions.
+
+> **Superseded:** the earlier "business `app_key`s" / "optional menu ceiling"
+> wording is the current `apps` / `capability_menu_ids`, and the product-scoped
+> `sys:{product}` system-role re-derivation named by the 2026-12-17 amendment
+> was itself removed by ADR-031's control-plane reset — product changes only
+> clamp tenant role grants.
 
 ### 4.6 Hosted features are product-installable
 
 Hosted modules still require deployment enablement (Profile/Bundle), and each
-Hosted module declares exactly one host that must be an App/Platform (no chains).
+Hosted module declares 1..N hosts that must be App/Platform modules: zero hosts,
+self-hosting and Hosted→Hosted chains are rejected (corrected by the 2026-12-17
+amendment at the end of this ADR).
 Products install Hosted features via `Product.features`; validation requires the
 feature to be enabled and its **host app to be in the same product**. Tenant
 entitlement is the union of product features, intersected with the host app's
@@ -334,8 +352,8 @@ No compatibility shims are kept for any of these.
 
 ### 7. Rollout
 
-Implemented in the 2026-12-14 W1a–W4 program; the plan/spec files in
-`docs/superpowers/` are execution history, not normative. No compatibility
+Implemented in the 2026-12-14 W1a–W4 program; the implementation plans and
+specs written for it are execution history, not normative. No compatibility
 shims were kept.
 
 ## Consequences
@@ -384,9 +402,6 @@ shims were kept.
 
 ## References
 
-- Design: `docs/superpowers/specs/2026-12-14-module-kind-app-scope-design.md`
-- Role productization implementation: `docs/superpowers/specs/2026-12-16-role-productization-design.md`
-- Multi-tenancy design: `docs/superpowers/specs/2026-12-14-multi-tenancy-foundation-design.md`
 - ADR-031 Foundational multi-tenancy
 - ADR-021 Module / Bundle / Profile
 - ADR-022 Contribution-carried contract metadata

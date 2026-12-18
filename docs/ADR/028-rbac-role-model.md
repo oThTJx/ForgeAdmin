@@ -1,7 +1,6 @@
 # ADR-028: RBAC role model — menu/button authority, role data scope, product roles
 
-Status: Accepted (D5 superseded 2026-12-14 by
-  [ADR-031](031-foundational-multi-tenancy.md))
+Status: Accepted (D5 superseded 2026-12-14 by [ADR-031](031-foundational-multi-tenancy.md))
 Date: 2026-12-10
 - Supersedes: the `RoleRecord.permissions` + `{resource}.scope.*` model
 - Related: [ADR-002](../archive/research/architecture/ADR-002-authz-and-session.md)
@@ -11,8 +10,7 @@ Date: 2026-12-10
 - Historical design (non-normative): [`archive design`](../archive/superpowers/specs/2026-12-10-rbac-role-model-design.md)
 
 **Amended 2026-12-17:** roles are product-scoped and the wildcard role is gone
-([role productization design](../superpowers/specs/2026-12-16-role-productization-design.md),
-ADR-030 / ADR-031 amendments). Each role carries `product_id` (server-owned) and
+(ADR-030 / ADR-031 amendments). Each role carries `product_id` (server-owned) and
 `system` (a derivation from the product, read-only through the console); menu
 grants must stay inside the product's ceiling. `forge_roles.builtin` is removed,
 the role-template shelf (`forge_role_templates` and its `builtin` column) is

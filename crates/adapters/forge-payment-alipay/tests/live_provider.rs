@@ -45,6 +45,7 @@ async fn live_alipay_query_uses_configured_gateway() {
     .expect("build live Alipay adapter");
     let context = PaymentContext {
         tenant_id: "live-test".into(),
+        tenant_product_id: None,
         binding_id: "live-binding".into(),
         binding_public_id: "live-public".into(),
         provider: ProviderKey::alipay(),

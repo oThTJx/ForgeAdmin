@@ -2,7 +2,17 @@
 
 #![cfg(feature = "kb")]
 
-use forge_assistant::{Audience, DocAudience, DocsToolSource, MemoryKb, KB_MAX_CHARS, KB_MAX_HITS};
+use forge_assistant::{
+    Audience, DocAudience, DocsToolSource, MemoryKb, TenantScope, KB_MAX_CHARS, KB_MAX_HITS,
+};
+
+/// Tenant bucket the default execution context resolves to (single-tenant id).
+fn default_tenant_id() -> String {
+    TenantScope::default_tenant()
+        .as_tenant_id()
+        .map(|id| id.as_str().to_string())
+        .unwrap_or_default()
+}
 
 #[test]
 fn chinese_snippet_is_char_safe() {
@@ -12,7 +22,9 @@ fn chinese_snippet_is_char_safe() {
         "## 退款\n用户可以在门户中申请退款。详细步骤见下文。",
         DocAudience::Public,
     );
-    let hits = docs.kb.search("退款", Audience::Customer, "", 5);
+    let hits = docs
+        .kb
+        .search("退款", Audience::Customer, &default_tenant_id(), 5);
     assert_eq!(hits.len(), 1);
     assert!(hits[0].snippet.contains("退款"));
     assert!(hits[0].snippet.is_char_boundary(hits[0].snippet.len()));
@@ -61,7 +73,9 @@ fn empty_query_browses_visible_docs_from_memory() {
     let docs = DocsToolSource::new(MemoryKb::new());
     docs.index("x.md", "hello world", DocAudience::Public);
     for query in ["", "   "] {
-        let hits = docs.kb.search(query, Audience::Customer, "", 10);
+        let hits = docs
+            .kb
+            .search(query, Audience::Customer, &default_tenant_id(), 10);
         assert_eq!(hits.len(), 1, "empty query browses visible docs");
         assert_eq!(hits[0].path, "x.md");
     }
@@ -74,7 +88,9 @@ fn retrieval_budget_caps_hits_and_chars() {
         let body = format!("token-{i} {}", "字".repeat(2_000));
         docs.index(format!("doc-{i}.md"), body, DocAudience::Public);
     }
-    let hits = docs.kb.search("token", Audience::Customer, "", 20);
+    let hits = docs
+        .kb
+        .search("token", Audience::Customer, &default_tenant_id(), 20);
     assert!(hits.len() <= KB_MAX_HITS);
     let total: usize = hits.iter().map(|h| h.snippet.chars().count()).sum();
     assert!(total <= KB_MAX_CHARS + 2_100); // first hit may exceed alone

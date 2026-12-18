@@ -84,9 +84,7 @@ pub(crate) async fn menus_tree(
         .map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
     let (shell_scope, product) = match (&user.tenant, user.product_id.as_deref()) {
-        (forge_auth::TenantBinding::Global, _) => {
-            (crate::tenant_rbac::ShellScope::Control, None)
-        }
+        (forge_auth::TenantBinding::Global, _) => (crate::tenant_rbac::ShellScope::Control, None),
         (forge_auth::TenantBinding::Tenant { .. }, None) => {
             (crate::tenant_rbac::ShellScope::TenantBase, None)
         }
@@ -96,7 +94,10 @@ pub(crate) async fn menus_tree(
                     crate::routes::PRODUCT_SCOPE_DENIED.into(),
                 ));
             };
-            (crate::tenant_rbac::ShellScope::Product, Some(product.clone()))
+            (
+                crate::tenant_rbac::ShellScope::Product,
+                Some(product.clone()),
+            )
         }
     };
     let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
@@ -127,8 +128,7 @@ pub(crate) async fn menus_tree(
             .as_ref()
             .map(|p| p.apps.iter().cloned().collect())
             .unwrap_or_default(),
-        crate::tenant_rbac::ShellScope::Control
-        | crate::tenant_rbac::ShellScope::TenantBase => {
+        crate::tenant_rbac::ShellScope::Control | crate::tenant_rbac::ShellScope::TenantBase => {
             BTreeSet::from([crate::PLATFORM_APP_KEY.to_string()])
         }
     };
@@ -169,9 +169,7 @@ pub(crate) async fn menus_tree(
                             && shell_resolver.hosted_platform_hosts(&owner))
                             || features_union.contains(&owner)
                     }
-                    crate::tenant_rbac::ShellScope::Product => {
-                        features_union.contains(&owner)
-                    }
+                    crate::tenant_rbac::ShellScope::Product => features_union.contains(&owner),
                     crate::tenant_rbac::ShellScope::TenantBase => false,
                 },
                 _ => true,
@@ -252,10 +250,7 @@ async fn actor_rbac_scope(
             let wildcard = crate::tenant::is_super_admin_actor(user);
             Ok((granted, wildcard))
         }
-        None => Ok((
-            BTreeSet::new(),
-            crate::tenant::is_super_admin_actor(user),
-        )),
+        None => Ok((BTreeSet::new(), crate::tenant::is_super_admin_actor(user))),
     }
 }
 
@@ -535,13 +530,20 @@ pub(crate) async fn delete_menu(
         .map_err(WebError::Internal)?;
     let snapshot = products.snapshot();
     for product in snapshot.entries() {
-        if !product.capability_menu_ids.iter().any(|menu_id| drop.contains(menu_id)) {
+        if !product
+            .capability_menu_ids
+            .iter()
+            .any(|menu_id| drop.contains(menu_id))
+        {
             continue;
         }
         let mut updated = product.clone();
         updated.capability_menu_ids =
             crate::tenant_rbac::strip_menu_ids(&product.capability_menu_ids, &drop);
-        products.upsert(updated).await.map_err(WebError::BadRequest)?;
+        products
+            .upsert(updated)
+            .await
+            .map_err(WebError::BadRequest)?;
     }
     let after_menus = catalog.list_menus().await.map_err(WebError::Internal)?;
     let snapshot = products.snapshot();

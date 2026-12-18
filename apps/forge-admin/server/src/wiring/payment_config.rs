@@ -33,9 +33,9 @@ impl forge_module_integrations::IntegrationConfigChange for HostPaymentConfigCha
                     .filter(|(tenant, _)| tenant == tenant_id)
                     .map(|(_, product)| product)
                     .collect();
-                scopes.insert(forge_module_payment::PaymentRuntime::product_scope_for_context(
-                    tenant_id,
-                ));
+                scopes.insert(
+                    forge_module_payment::PaymentRuntime::product_scope_for_context(tenant_id),
+                );
                 for product_id in scopes {
                     self.loader
                         .reload_scope(&self.runtime, tenant_id, product_id)

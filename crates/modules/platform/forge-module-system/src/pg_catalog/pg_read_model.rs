@@ -5,10 +5,7 @@ use crate::read_model::{ReadModelProduct, ReadModelTenant};
 
 impl PgCatalog {
     /// Idempotent projection upsert; replaying a refresh never duplicates rows.
-    pub async fn upsert_read_model_tenant(
-        &self,
-        row: ReadModelTenant,
-    ) -> CatalogResult<()> {
+    pub async fn upsert_read_model_tenant(&self, row: ReadModelTenant) -> CatalogResult<()> {
         sqlx::query(
             "INSERT INTO forge_read_model_tenant
                 (tenant_id, name, status, members, updated_at_unix)
@@ -51,10 +48,7 @@ impl PgCatalog {
     }
 
     /// Idempotent product projection upsert (one row per tenant product instance).
-    pub async fn upsert_read_model_product(
-        &self,
-        row: ReadModelProduct,
-    ) -> CatalogResult<()> {
+    pub async fn upsert_read_model_product(&self, row: ReadModelProduct) -> CatalogResult<()> {
         sqlx::query(
             "INSERT INTO forge_read_model_product
                 (id, tenant_id, product_id, status, updated_at_unix)

@@ -143,6 +143,7 @@ async fn application_secret_is_read_through_connection_id() {
     let resolved = resolve_application_secret(
         &catalog,
         store.as_ref(),
+        &scope,
         &ApplicationId::new("app_mnp"),
         "app_secret",
     )
@@ -150,4 +151,108 @@ async fn application_secret_is_read_through_connection_id() {
     .unwrap();
     assert_eq!(resolved.application.app_id, "wx_mnp");
     assert_eq!(resolved.secret, "secret-value");
+}
+
+#[tokio::test]
+async fn product_scope_secret_never_reads_tenant_rows() {
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    let scope = ConnectionScope::tenant("acme").unwrap();
+    let connection = store
+        .upsert(
+            &scope,
+            "application:app_mnp",
+            "integration_application",
+            true,
+            serde_json::json!({"app_id": "wx_mnp"}),
+            BTreeMap::from([("app_secret".into(), Some("tenant-secret".into()))]),
+        )
+        .await
+        .unwrap();
+    let catalog = MemoryIntegrationCatalog::new(IntegrationSnapshot {
+        generation: 1,
+        applications: vec![application(
+            "app_mnp",
+            "acme",
+            &connection.id,
+            IntegrationApplicationType::WechatMiniProgram,
+            "wx_mnp",
+        )],
+        merchants: Vec::<MerchantCredential>::new(),
+        trust_keys: Vec::new(),
+    })
+    .unwrap();
+
+    // Tenant-level caller: the tenant row is the correct explicit scope.
+    let tenant_level = resolve_application_secret(
+        &catalog,
+        store.as_ref(),
+        &scope,
+        &ApplicationId::new("app_mnp"),
+        "app_secret",
+    )
+    .await
+    .unwrap();
+    assert_eq!(tenant_level.secret, "tenant-secret");
+
+    // Product-instance caller: the tenant row must never be substituted. The
+    // product scope has no secret of its own, so resolution fails closed.
+    let product_scope = ConnectionScope::tenant_product("acme", "acme:tp1").unwrap();
+    let err = match resolve_application_secret(
+        &catalog,
+        store.as_ref(),
+        &product_scope,
+        &ApplicationId::new("app_mnp"),
+        "app_secret",
+    )
+    .await
+    {
+        Ok(_) => panic!("product scope must never be served tenant rows"),
+        Err(error) => error,
+    };
+    assert_eq!(err.code(), "INTEGRATION_INVALID");
+}
+
+#[tokio::test]
+async fn secret_resolution_rejects_an_application_outside_the_scope_tenant() {
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    let acme = ConnectionScope::tenant("acme").unwrap();
+    let connection = store
+        .upsert(
+            &acme,
+            "application:app_mnp",
+            "integration_application",
+            true,
+            serde_json::json!({"app_id": "wx_mnp"}),
+            BTreeMap::from([("app_secret".into(), Some("acme-secret".into()))]),
+        )
+        .await
+        .unwrap();
+    let catalog = MemoryIntegrationCatalog::new(IntegrationSnapshot {
+        generation: 1,
+        applications: vec![application(
+            "app_mnp",
+            "acme",
+            &connection.id,
+            IntegrationApplicationType::WechatMiniProgram,
+            "wx_mnp",
+        )],
+        merchants: Vec::<MerchantCredential>::new(),
+        trust_keys: Vec::new(),
+    })
+    .unwrap();
+
+    let other = ConnectionScope::tenant("other").unwrap();
+    let err = match resolve_application_secret(
+        &catalog,
+        store.as_ref(),
+        &other,
+        &ApplicationId::new("app_mnp"),
+        "app_secret",
+    )
+    .await
+    {
+        Ok(_) => panic!("application outside the scope tenant must be rejected"),
+        Err(error) => error,
+    };
+    assert_eq!(err.code(), "INTEGRATION_INVALID");
 }

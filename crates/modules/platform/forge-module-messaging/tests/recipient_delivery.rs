@@ -6,9 +6,9 @@ mod support;
 use forge_kernel::core::IdempotencyKey;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
-    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
-    MessagingService, RealtimeHub, StaticAudienceResolver,
+    DeliveryListFilter, DeliveryRecord, KindDispatchDirectory, MapRecipientDirectory,
+    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
+    StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Channel, DeliveryReceipt, EmailMessage, EmailTransport, MessagePublisher, Recipient,

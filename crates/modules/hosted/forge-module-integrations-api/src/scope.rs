@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum IntegrationScope {
     Deployment,
-    Tenant { tenant_id: String },
+    Tenant {
+        tenant_id: String,
+    },
     TenantProduct {
         tenant_id: String,
         tenant_product_id: String,

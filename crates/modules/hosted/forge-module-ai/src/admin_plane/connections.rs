@@ -16,11 +16,7 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn get_connection(
-        &self,
-        scope: &ConnectionScope,
-        id: &str,
-    ) -> Option<ProviderConnection> {
+    pub fn get_connection(&self, scope: &ConnectionScope, id: &str) -> Option<ProviderConnection> {
         self.state
             .lock()
             .expect("admin plane")

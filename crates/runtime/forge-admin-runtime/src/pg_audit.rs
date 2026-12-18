@@ -1,15 +1,20 @@
 //! Postgres-backed audit log (ADR-001 adapter — not Kernel).
 #![cfg(feature = "postgres")]
 
-use crate::audit::{
-    AuditDataScope, AuditEntry, AuditFilter, AuditFuture, AuditResult, AuditSink,
-};
+use crate::audit::{AuditDataScope, AuditEntry, AuditFilter, AuditFuture, AuditResult, AuditSink};
 use forge_data::{Executor, Statement, Transaction, Value as DataValue};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::{current_tenant, TenantContext};
 use serde_json::Value as JsonValue;
 use sqlx::{Postgres, QueryBuilder};
 
+/// Canonical DDL for the hot audit table (`forge_audit`).
+///
+/// Production schema comes from the host migration
+/// `apps/forge-admin/server/src/database/migrations/0001_baseline.sql`;
+/// [`PgAuditLog::ensure_schema`] executes this constant only as a bootstrap
+/// shortcut for scratch databases and integration tests. The `schema_parity`
+/// test below fails when this DDL and the migration drift apart.
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_audit (
     id TEXT PRIMARY KEY,
@@ -41,6 +46,15 @@ CREATE INDEX IF NOT EXISTS forge_audit_record_created_idx
     ON forge_audit (record_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS forge_audit_scope_tenant_idx
     ON forge_audit (data_scope, tenant_id, created_at DESC);
+"#;
+
+/// Canonical DDL for the archive table (`forge_audit_archive`).
+///
+/// Production schema authority is the host migration, which carries the same
+/// statements; [`PgAuditLog::ensure_schema`] executes this constant only for
+/// bootstrap and integration tests. The `schema_parity` test below fails when
+/// the two drift apart.
+pub const AUDIT_ARCHIVE_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_audit_archive (
     id TEXT PRIMARY KEY,
     at_unix BIGINT NOT NULL,
@@ -68,11 +82,19 @@ impl PgAuditLog {
         Self { db }
     }
 
+    /// Provision both audit tables for bootstrap and tests.
+    ///
+    /// Production schema comes from the versioned migration chain; this helper
+    /// exists because integration tests and scratch databases must create the
+    /// tables without replaying migrations. It executes the same DDL the `v1`
+    /// baseline carries, and `schema_parity` keeps the two in lockstep.
     pub async fn ensure_schema(&self) -> Result<(), String> {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(SCHEMA_SQL))
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
+        for script in [SCHEMA_SQL, AUDIT_ARCHIVE_SCHEMA_SQL] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(script))
+                .execute(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
@@ -302,7 +324,10 @@ impl AuditSink for PgAuditLog {
 
     fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
         Box::pin(async move {
-            match self.query_page(&AuditFilter::default(), offset, limit).await {
+            match self
+                .query_page(&AuditFilter::default(), offset, limit)
+                .await
+            {
                 Ok((rows, _)) => rows,
                 Err(e) => {
                     tracing::error!(error = %e, "forge_audit list_page failed");
@@ -317,5 +342,97 @@ impl AuditSink for PgAuditLog {
             let (_, total) = self.query_page(&AuditFilter::default(), 0, 1).await?;
             Ok(total)
         })
+    }
+}
+
+#[cfg(test)]
+mod schema_parity {
+    //! The bootstrap DDL must stay equivalent to the host migration: the
+    //! migration is schema authority, the constant is only what
+    //! `ensure_schema` runs for scratch databases and integration tests.
+    use super::AUDIT_ARCHIVE_SCHEMA_SQL;
+
+    const HOST_BASELINE: &str = include_str!(
+        "../../../../apps/forge-admin/server/src/database/migrations/0001_baseline.sql"
+    );
+
+    /// Statements of a compact DDL script, SQL comments removed.
+    fn statements(script: &str) -> Vec<String> {
+        let without_comments: String = script
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        without_comments
+            .split(';')
+            .map(normalize)
+            .filter(|statement| !statement.is_empty())
+            .collect()
+    }
+
+    /// Case, formatting, schema qualification and `IF NOT EXISTS` are
+    /// formatting; column types, order, defaults, constraints and index keys
+    /// are not.
+    fn normalize(statement: &str) -> String {
+        let mut text = statement.to_lowercase();
+        for (from, to) in [
+            ("public.", ""),
+            ("if not exists", ""),
+            ("using btree", ""),
+            ("::text", ""),
+            ("timestamp with time zone", "timestamptz"),
+        ] {
+            text = text.replace(from, to);
+        }
+        text.replace('(', " ( ")
+            .replace(')', " ) ")
+            .replace(',', " , ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn table_statements(script: &str, table: &str) -> Vec<String> {
+        let prefix = format!("create table {table} ");
+        statements(script)
+            .into_iter()
+            .filter(|statement| statement.starts_with(&prefix))
+            .collect()
+    }
+
+    fn index_statements(script: &str, table: &str) -> Vec<String> {
+        let target = format!(" on {table} (");
+        statements(script)
+            .into_iter()
+            .filter(|statement| {
+                statement.starts_with("create index ") && statement.contains(&target)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn archive_ddl_matches_the_host_migration() {
+        let constant_table = table_statements(AUDIT_ARCHIVE_SCHEMA_SQL, "forge_audit_archive");
+        assert_eq!(
+            constant_table.len(),
+            1,
+            "bootstrap DDL must declare forge_audit_archive exactly once"
+        );
+        assert_eq!(
+            table_statements(HOST_BASELINE, "forge_audit_archive"),
+            constant_table,
+            "host migration and runtime bootstrap DDL drifted for forge_audit_archive"
+        );
+
+        let constant_indexes = index_statements(AUDIT_ARCHIVE_SCHEMA_SQL, "forge_audit_archive");
+        assert!(
+            !constant_indexes.is_empty(),
+            "bootstrap DDL declares no forge_audit_archive index"
+        );
+        assert_eq!(
+            index_statements(HOST_BASELINE, "forge_audit_archive"),
+            constant_indexes,
+            "host migration and runtime bootstrap indexes drifted for forge_audit_archive"
+        );
     }
 }

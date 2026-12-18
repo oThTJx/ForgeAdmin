@@ -1,12 +1,10 @@
 //! OIDC login bridge: a verified ID token decides JIT provisioning through the
 //! same policy SCIM uses (`jit_decide`), so both identity paths agree.
 
-pub use forge_module_system::oidc::{
-    decide_login, JitDecision, OidcLogin, OidcLoginRejection,
-};
+pub use forge_module_system::oidc::{decide_login, JitDecision, OidcLogin, OidcLoginRejection};
 
-/// The policy itself lives in `forge_module_system::oidc` so SCIM and OIDC stay
-/// on one implementation; this module keeps the host-facing name and tests.
+// The policy itself lives in `forge_module_system::oidc` so SCIM and OIDC stay
+// on one implementation; this module keeps the host-facing name and tests.
 
 #[cfg(test)]
 mod tests {
@@ -42,8 +40,8 @@ mod tests {
 
     #[test]
     fn an_existing_member_is_not_re_provisioned() {
-        let login = decide_login(&claims(Some("ada@acme.test")), "t1", "acme.test", true)
-            .expect("member");
+        let login =
+            decide_login(&claims(Some("ada@acme.test")), "t1", "acme.test", true).expect("member");
         assert_eq!(login.decision, JitDecision::ExistingMember);
     }
 

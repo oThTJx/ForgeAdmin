@@ -72,9 +72,16 @@ pub struct ApplicationSecret {
     pub secret: String,
 }
 
+/// Resolve an application's encrypted secret from the vault.
+///
+/// `scope` is the caller's explicit data scope: there is no ambient task-local
+/// inference and no tenant fallback. A product-instance caller must pass its
+/// `TenantProduct` scope; an application that does not belong to `scope` is
+/// rejected instead of being served from another layer's rows.
 pub async fn resolve_application_secret(
     catalog: &dyn IntegrationCatalog,
     store: &dyn crate::ConnectionStore,
+    scope: &crate::ConnectionScope,
     application_id: &ApplicationId,
     field: &str,
 ) -> Result<ApplicationSecret, IntegrationError> {
@@ -82,10 +89,14 @@ pub async fn resolve_application_secret(
         .load_application(application_id)
         .await?
         .ok_or(IntegrationError::NotFound)?;
-    let scope = crate::ConnectionScope::for_current_context(&application.tenant_id)
-        .map_err(IntegrationError::Invalid)?;
+    if application.tenant_id != scope.tenant_id().unwrap_or_default() {
+        return Err(IntegrationError::Invalid(format!(
+            "application `{application_id}` is outside scope `{}`",
+            scope.as_str()
+        )));
+    }
     let secret = store
-        .secret_by_connection(&scope, &application.connection_id, field)
+        .secret_by_connection(scope, &application.connection_id, field)
         .await
         .map_err(IntegrationError::Unavailable)?
         .ok_or_else(|| {

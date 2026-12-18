@@ -18,7 +18,7 @@ use crate::templates::{
 };
 use crate::unsubscribe::{Decision, MessagingPolicy};
 use forge_jobs::{JobEnvelope, JobQueue, TenantScope};
-use forge_kernel::core::{IdempotencyKey, ModuleContext};
+use forge_kernel::core::{IdempotencyKey, ModuleContext, TenantId};
 use forge_module_messaging_api::TemplateCatalog;
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
@@ -165,11 +165,10 @@ fn delivery_record(
     }
 }
 
-
-mod lifecycle;
-mod delivery;
 mod campaign;
+mod delivery;
 mod fanout;
+mod lifecycle;
 mod message_publisher;
 
 pub struct MessagingService {

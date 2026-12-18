@@ -41,9 +41,15 @@ async fn projection_upserts_are_idempotent_and_tenant_scoped() {
         members: 2,
         updated_at_unix: 100,
     };
-    catalog.upsert_read_model_tenant(first.clone()).await.unwrap();
+    catalog
+        .upsert_read_model_tenant(first.clone())
+        .await
+        .unwrap();
     // Re-running the projection must not duplicate and must carry the newest row.
-    catalog.upsert_read_model_tenant(first.clone()).await.unwrap();
+    catalog
+        .upsert_read_model_tenant(first.clone())
+        .await
+        .unwrap();
     let mut newer = first.clone();
     newer.members = 3;
     newer.updated_at_unix = 200;

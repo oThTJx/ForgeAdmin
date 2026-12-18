@@ -50,8 +50,6 @@ fn ensure_menu_ceiling(menu_ids: &[String], ceiling: &BTreeSet<String>) -> Resul
 /// the write is rejected instead of being detached from its product (the next
 /// product save would overwrite the edit anyway). The whole row is read-only —
 /// edit and delete share the one `system_role_immutable` code.
-///
-
 fn clamp_user_authored_role(
     role: &mut RoleRecord,
     before: Option<&RoleRecord>,
@@ -195,7 +193,9 @@ async fn save_platform_role(
         "system.roles",
         Some(&role.id),
         action,
-        before.as_ref().and_then(|row| serde_json::to_value(row).ok()),
+        before
+            .as_ref()
+            .and_then(|row| serde_json::to_value(row).ok()),
         serde_json::to_value(&role).ok(),
     )
     .await?;
@@ -350,7 +350,8 @@ pub(crate) async fn save_role(
     role.permission_codes =
         crate::permission_catalog::permission_codes_for_menus(&role.menu_ids, &menus);
     let snapshot = products.snapshot();
-    let ceiling = tenant_role_ceiling(catalog.as_ref(), snapshot.as_ref(), &tenant_id, &menus).await?;
+    let ceiling =
+        tenant_role_ceiling(catalog.as_ref(), snapshot.as_ref(), &tenant_id, &menus).await?;
     ensure_menu_ceiling(&role.menu_ids, &ceiling)?;
     assert_role_name_free(&*catalog, &tenant_id, &role.name, None).await?;
     validate_role_grants(
@@ -451,7 +452,8 @@ pub(crate) async fn save_role_put(
     role.permission_codes =
         crate::permission_catalog::permission_codes_for_menus(&role.menu_ids, &menus);
     let snapshot = products.snapshot();
-    let ceiling = tenant_role_ceiling(catalog.as_ref(), snapshot.as_ref(), &tenant_id, &menus).await?;
+    let ceiling =
+        tenant_role_ceiling(catalog.as_ref(), snapshot.as_ref(), &tenant_id, &menus).await?;
     ensure_menu_ceiling(&role.menu_ids, &ceiling)?;
     assert_role_name_free(&*catalog, &tenant_id, &role.name, Some(&before.id)).await?;
     validate_role_grants(

@@ -74,3 +74,6 @@ scripts/check-docs-claims.fixtures/.run/
 /blob-report/
 apps/forge-admin/web/test-results/
 apps/forge-admin/web/playwright-report/
+apps/forge-admin/web/blob-report/
+# Playwright's run metadata (`test-results/.last-run.json` and siblings)
+**/.last-run.json

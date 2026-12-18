@@ -85,12 +85,10 @@ pub(crate) async fn invite_platform_user(
         }
     };
 
-    let (permissions, _) = crate::authz_sync::resolve_platform_user_authz(
-        catalog.as_ref(),
-        &body.role_ids,
-    )
-    .await
-    .map_err(WebError::Internal)?;
+    let (permissions, _) =
+        crate::authz_sync::resolve_platform_user_authz(catalog.as_ref(), &body.role_ids)
+            .await
+            .map_err(WebError::Internal)?;
     let membership = write_user_membership(
         catalog.as_ref(),
         &account.id,

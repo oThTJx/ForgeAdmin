@@ -1,4 +1,4 @@
-//! Knowledge base ToolSource — feature `kb`.
+//! Knowledge base ToolSource 鈥?feature `kb`.
 
 #![cfg(feature = "kb")]
 
@@ -10,6 +10,14 @@ use forge_contracts::agent::ToolCallKey;
 use forge_contracts::capability::EffectClass;
 use forge_kernel::core::{ActorKind, Cancellation, Identity};
 use serde_json::json;
+
+/// Tenant bucket the default execution context resolves to (single-tenant id).
+fn default_tenant_id() -> String {
+    TenantScope::default_tenant()
+        .as_tenant_id()
+        .map(|id| id.as_str().to_string())
+        .unwrap_or_default()
+}
 
 fn customer_profile() -> forge_assistant::AssistantProfile {
     load_profiles_from_toml(
@@ -74,18 +82,24 @@ async fn customer_cannot_see_operator_sop() {
         DocAudience::Public,
     );
 
-    let hits = docs
-        .kb
-        .search("refund", forge_assistant::Audience::Customer, "", 10);
+    let hits = docs.kb.search(
+        "refund",
+        forge_assistant::Audience::Customer,
+        &default_tenant_id(),
+        10,
+    );
     assert!(
         hits.iter().all(|h| h.path != "docs/kb/sop-operator.md"),
         "operator SOP leaked: {hits:?}"
     );
     assert_eq!(hits.len(), 0);
 
-    let faq = docs
-        .kb
-        .search("orders", forge_assistant::Audience::Customer, "", 10);
+    let faq = docs.kb.search(
+        "orders",
+        forge_assistant::Audience::Customer,
+        &default_tenant_id(),
+        10,
+    );
     assert_eq!(faq.len(), 1);
     assert_eq!(faq[0].path, "docs/kb/faq-public.md");
     assert!(!faq[0].version.is_empty());
@@ -267,16 +281,22 @@ async fn reindex_drops_stale_version() {
     let v2 = docs.index("docs/kb/faq-public.md", "new body bbb", DocAudience::Public);
     assert_ne!(v1.version, v2.version);
 
-    let hits = docs
-        .kb
-        .search("bbb", forge_assistant::Audience::Customer, "", 10);
+    let hits = docs.kb.search(
+        "bbb",
+        forge_assistant::Audience::Customer,
+        &default_tenant_id(),
+        10,
+    );
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].version, v2.version);
     assert!(!hits.iter().any(|h| h.version == v1.version));
 
-    let stale = docs
-        .kb
-        .search("aaa", forge_assistant::Audience::Customer, "", 10);
+    let stale = docs.kb.search(
+        "aaa",
+        forge_assistant::Audience::Customer,
+        &default_tenant_id(),
+        10,
+    );
     assert!(
         stale.is_empty(),
         "stale content still searchable: {stale:?}"
@@ -291,9 +311,12 @@ fn operator_can_see_operator_sop() {
         "Operators confirm then refund.",
         DocAudience::Operator,
     );
-    let hits = docs
-        .kb
-        .search("refund", forge_assistant::Audience::Operator, "", 10);
+    let hits = docs.kb.search(
+        "refund",
+        forge_assistant::Audience::Operator,
+        &default_tenant_id(),
+        10,
+    );
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].path, "docs/kb/sop-operator.md");
     let _ = operator_profile();

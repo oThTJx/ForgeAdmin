@@ -47,20 +47,11 @@ pub trait IntegrationAdminStore: Send + Sync {
     async fn upsert_trust_key(&self, key: ProviderTrustKey) -> Result<ProviderTrustKey, String>;
 }
 
+#[derive(Default)]
 struct MemoryState {
     snapshot: IntegrationSnapshot,
     application_scopes: BTreeMap<String, ConnectionScope>,
     merchant_scopes: BTreeMap<String, ConnectionScope>,
-}
-
-impl Default for MemoryState {
-    fn default() -> Self {
-        Self {
-            snapshot: IntegrationSnapshot::default(),
-            application_scopes: BTreeMap::new(),
-            merchant_scopes: BTreeMap::new(),
-        }
-    }
 }
 
 pub struct MemoryIntegrationAdminStore {
@@ -148,7 +139,10 @@ impl IntegrationAdminStore for MemoryIntegrationAdminStore {
         state
             .application_scopes
             .insert(application.id.as_str().to_string(), scope.clone());
-        state.snapshot.validate().map_err(|error| error.to_string())?;
+        state
+            .snapshot
+            .validate()
+            .map_err(|error| error.to_string())?;
         Ok(application)
     }
 
@@ -218,7 +212,10 @@ impl IntegrationAdminStore for MemoryIntegrationAdminStore {
         state
             .merchant_scopes
             .insert(merchant.id.as_str().to_string(), scope.clone());
-        state.snapshot.validate().map_err(|error| error.to_string())?;
+        state
+            .snapshot
+            .validate()
+            .map_err(|error| error.to_string())?;
         Ok(merchant)
     }
 
@@ -229,7 +226,10 @@ impl IntegrationAdminStore for MemoryIntegrationAdminStore {
             .trust_keys
             .retain(|existing| existing.id != key.id);
         state.snapshot.trust_keys.push(key.clone());
-        state.snapshot.validate().map_err(|error| error.to_string())?;
+        state
+            .snapshot
+            .validate()
+            .map_err(|error| error.to_string())?;
         Ok(key)
     }
 
@@ -286,9 +286,7 @@ impl IntegrationCatalog for MemoryIntegrationAdminStore {
                     tenant_product_id,
                 } => ConnectionScope::tenant_product(tenant_id, tenant_product_id),
             }
-            .map_err(|error| {
-                forge_module_integrations_api::IntegrationError::Invalid(error)
-            })?;
+            .map_err(forge_module_integrations_api::IntegrationError::Invalid)?;
             let state = self.state.lock().await;
             let mut snapshot = state.snapshot.clone();
             snapshot.applications.retain(|application| {

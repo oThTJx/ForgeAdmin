@@ -10,8 +10,6 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_auth::CurrentUser;
-use forge_contracts::capability::TenantScope;
-use forge_kernel::core::permissions_grant;
 use forge_run::{
     AgentRun, RunId, RunLifecycleStore, RunStatus, RunTrigger, TriggerError, TriggerRequest,
 };
@@ -137,12 +135,10 @@ pub async fn start_run(
         )));
     }
     let kind = body.kind.clone();
-    // Session middleware already stamped TENANT_ATTR (or cleared it for Global).
-    // Do not invent TenantMode from claim presence.
-    let tenant = TenantScope::from_raw(forge_kernel::core::identity_tenant(&user.identity))
-        .map_err(WebError::BadRequest)?
-        .as_tenant_id()
-        .cloned();
+    // The session middleware established the trusted tenant context for this
+    // request (ADR-031); read it there instead of re-deriving it from identity
+    // claims, which can disagree in single-tenant deployments.
+    let tenant = forge_kernel::core::current_tenant_id();
     let result = gateway
         .trigger
         .trigger(TriggerRequest {

@@ -5,9 +5,9 @@ mod support;
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    new_suppression_id, DeliveryListFilter, FailEmailTransport,
-    MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
-    MessagingService, RealtimeHub, StaticAudienceResolver, SuppressionRecord, SuppressionStore,
+    new_suppression_id, DeliveryListFilter, FailEmailTransport, MapRecipientDirectory,
+    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
+    StaticAudienceResolver, SuppressionRecord, SuppressionStore,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, RecipientContact,
@@ -120,8 +120,14 @@ async fn suppression_add_remove_and_audit() {
         })
         .await
         .unwrap();
-    assert!(store.is_suppressed("default", "sms", "+15550001").await.unwrap());
-    assert!(store.is_suppressed("default", "sms", "+15550001").await.unwrap());
+    assert!(store
+        .is_suppressed("default", "sms", "+15550001")
+        .await
+        .unwrap());
+    assert!(store
+        .is_suppressed("default", "sms", "+15550001")
+        .await
+        .unwrap());
 
     audit
         .append(forge_admin_runtime::AuditEntry::new(
@@ -136,7 +142,10 @@ async fn suppression_add_remove_and_audit() {
         .unwrap();
 
     assert!(store.remove("default", &id).await.unwrap());
-    assert!(!store.is_suppressed("default", "sms", "+15550001").await.unwrap());
+    assert!(!store
+        .is_suppressed("default", "sms", "+15550001")
+        .await
+        .unwrap());
 
     audit
         .append(forge_admin_runtime::AuditEntry::new(
@@ -258,12 +267,18 @@ async fn suppression_matches_address_formatting_variants() {
         })
         .await
         .unwrap();
-    assert!(store.is_suppressed("default", "sms", "+8613900001111").await.unwrap());
+    assert!(store
+        .is_suppressed("default", "sms", "+8613900001111")
+        .await
+        .unwrap());
     assert!(store
         .is_suppressed("default", "sms", "+86 139 0000 1111")
         .await
         .unwrap());
-    assert!(!store.is_suppressed("default", "sms", "+861390002222").await.unwrap());
+    assert!(!store
+        .is_suppressed("default", "sms", "+861390002222")
+        .await
+        .unwrap());
 }
 
 use forge_module_messaging::*;

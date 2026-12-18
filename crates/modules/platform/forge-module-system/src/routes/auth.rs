@@ -2,8 +2,8 @@
 
 use super::{apps, PeerAddr};
 use super::{
-    mfa, public_user, return_session_token, SecureSessionCookie, SharedCaptchas, SharedCatalog,
-    SharedHasher, SharedSessions, SharedUsers, TrustForwarded,
+    mfa, public_user, return_session_token, LoginServices, SecureSessionCookie, SharedCaptchas,
+    SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::{LoginLogRecord, RoleScope, TenantStatus, UserTenantMembership};
@@ -15,7 +15,6 @@ use forge_auth::{
     clear_session_cookie, infer_session_shell, new_session_id, set_session_cookie, unix_now,
     CurrentUser, SessionRecord, SharedAuth, TenantBinding, UserAccount,
 };
-use forge_module_system_api::SharedLoginMfa;
 use forge_web_axum::{record_domain_failure, OriginPolicy, WebError, DOMAIN_LOGIN};
 use http::header::{HeaderMap, HOST, ORIGIN, REFERER};
 use http::StatusCode;
@@ -298,20 +297,23 @@ async fn resolve_login_tenant_binding(
 }
 
 pub(super) async fn login(
-    State(auth): State<SharedAuth>,
-    State(catalog): State<SharedCatalog>,
-    State(users): State<SharedUsers>,
-    State(sessions): State<SharedSessions>,
-    State(captchas): State<SharedCaptchas>,
-    State(mfa): State<SharedLoginMfa>,
-    State(tenant_scope): State<crate::tenant::SharedTenantScope>,
-    State(products): State<crate::SharedProductRegistry>,
-    State(cookie): State<SecureSessionCookie>,
-    State(trust): State<TrustForwarded>,
+    State(services): State<LoginServices>,
     PeerAddr(peer): PeerAddr,
     headers: http::HeaderMap,
     Json(input): Json<LoginIn>,
 ) -> Result<Response, WebError> {
+    let LoginServices {
+        auth,
+        catalog,
+        users,
+        sessions,
+        captchas,
+        mfa,
+        tenant_scope,
+        products,
+        cookie,
+        trust,
+    } = services;
     if captchas.required {
         let valid = match (input.captcha_id.as_deref(), input.captcha_code.as_deref()) {
             (Some(id), Some(code)) if !code.trim().is_empty() => captchas
@@ -476,9 +478,7 @@ pub(super) async fn login(
             let mut bound = session.clone();
             bound.tenant = binding.clone();
             bound.product_id = None;
-            let bound = bound
-                .with_inferred_shell()
-                .map_err(WebError::Internal)?;
+            let bound = bound.with_inferred_shell().map_err(WebError::Internal)?;
             sessions
                 .create(bound.clone())
                 .await
@@ -676,10 +676,7 @@ pub(super) async fn me(
             }
         };
         obj.insert("product_id".into(), json!(user.product_id));
-        obj.insert(
-            "tenant_product_id".into(),
-            json!(user.tenant_product_id()),
-        );
+        obj.insert("tenant_product_id".into(), json!(user.tenant_product_id()));
         obj.insert("products".into(), json!(product_cards));
         // Product picker is an explicit shell switch, not forced on me/login.
         obj.insert("product_selection_required".into(), json!(false));
@@ -760,7 +757,7 @@ pub(super) async fn bind_session_tenant(
         .get_tenant(tenant_id.clone())
         .await
         .map_err(WebError::Internal)?
-        .ok_or_else(|| WebError::NotFound)?;
+        .ok_or(WebError::NotFound)?;
     if record.status != TenantStatus::Active {
         return Err(WebError::Forbidden("tenant_disabled".into()));
     }
@@ -803,7 +800,10 @@ pub(super) async fn bind_session_tenant(
     .map_err(WebError::BadRequest)?
     // Switching tenant does not reset a verified factor: the person is the same.
     .with_mfa_verified(current.mfa_verified);
-    sessions.create(rotated.clone()).await.map_err(WebError::from)?;
+    sessions
+        .create(rotated.clone())
+        .await
+        .map_err(WebError::from)?;
     sessions
         .delete(&user.session_id)
         .await
@@ -827,11 +827,7 @@ pub(super) async fn bind_session_tenant(
         "product_selection_required": false,
         "expires_at": expires_at_unix,
     });
-    merge_shell_fields(
-        &mut body,
-        &rotated,
-        must_change_password(&user.user),
-    );
+    merge_shell_fields(&mut body, &rotated, must_change_password(&user.user));
     json_response_with_cookie(
         StatusCode::OK,
         &body,
@@ -960,7 +956,7 @@ mod login_mfa_gate_tests {
     use crate::enterprise_auth::{
         MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, WebAuthnCredStore,
     };
-    use crate::routes::{SecureSessionCookie, TrustForwarded};
+    use crate::routes::{LoginServices, SecureSessionCookie, TrustForwarded};
     use crate::routes::{SharedCaptchas, SharedCatalog};
     use axum::body::to_bytes;
     use axum::extract::State;
@@ -979,6 +975,10 @@ mod login_mfa_gate_tests {
         serde_json::from_slice(&bytes).expect("json body")
     }
 
+    // Platform (Global) binding login is refused when a product SKU strips the
+    // control shell (see `ensure_control_shell_available`), so this case only
+    // exists in builds that keep `platform-console`.
+    #[cfg(feature = "platform-console")]
     #[tokio::test]
     async fn login_requires_mfa_when_only_webauthn_enrolled() {
         let users = Arc::new(MemoryUserDirectory::new());
@@ -1030,10 +1030,10 @@ mod login_mfa_gate_tests {
         ));
         // Non-platform user needs a membership in multi mode; single mode skips.
         let tenant_scope = Arc::new(crate::tenant::TenantScope::Single);
-        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
-            "forge.module.system",
-        )
-        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let descriptors = vec![
+            forge_kernel::module::ModuleDescriptor::new("forge.module.system")
+                .module_kind(forge_kernel::module::ModuleKind::Platform),
+        ];
         let surfaces = vec![(
             "forge.module.system".into(),
             forge_admin_runtime::ApplicationSurface {
@@ -1045,9 +1045,8 @@ mod login_mfa_gate_tests {
                 includes: Default::default(),
             },
         )];
-        let app_catalog = Arc::new(
-            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
-        );
+        let app_catalog =
+            Arc::new(crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"));
         let product_catalog = crate::product_catalog::ProductCatalog::build(
             vec![crate::product_catalog::Product {
                 id: "commerce.suite".into(),
@@ -1061,18 +1060,20 @@ mod login_mfa_gate_tests {
         .expect("products");
 
         let resp = login(
-            State(shared_auth(auth)),
-            State(catalog),
-            State(users.clone() as super::SharedUsers),
-            State(sessions.clone() as super::SharedSessions),
-            State(captchas),
-            State(mfa),
-            State(tenant_scope),
-            State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
-            )),
-            State(SecureSessionCookie(false)),
-            State(TrustForwarded(false)),
+            State(LoginServices {
+                auth: shared_auth(auth),
+                catalog,
+                users: users.clone() as super::SharedUsers,
+                sessions: sessions.clone() as super::SharedSessions,
+                captchas,
+                mfa,
+                tenant_scope,
+                products: Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+                    product_catalog,
+                )),
+                cookie: SecureSessionCookie(false),
+                trust: TrustForwarded(false),
+            }),
             PeerAddr(None),
             http::HeaderMap::new(),
             Json(LoginIn {
@@ -1310,7 +1311,10 @@ mod bind_session_tenant_tests {
             matches!(err, WebError::Forbidden(ref code) if code == "platform_domain_required"),
             "{err:?}"
         );
-        assert!(sessions.get("s-old").await.unwrap().is_some(), "no rotation");
+        assert!(
+            sessions.get("s-old").await.unwrap().is_some(),
+            "no rotation"
+        );
     }
 
     #[tokio::test]
@@ -1420,7 +1424,10 @@ mod bind_session_tenant_tests {
         assert_eq!(body["product_selection_required"], false);
         assert_eq!(body["scope"], "tenant_base");
         assert_eq!(body["identity_domain"], "tenant");
-        assert!(body.get("app_key").is_none(), "no application field: {body}");
+        assert!(
+            body.get("app_key").is_none(),
+            "no application field: {body}"
+        );
         assert!(
             body.get("app_selection_required").is_none(),
             "old code retired: {body}"
@@ -1454,7 +1461,8 @@ mod login_binding_tests {
     use crate::enterprise_auth::{MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore};
     #[cfg(feature = "platform-console")]
     use crate::routes::{
-        SecureSessionCookie, SharedCaptchas, SharedCatalog, SharedSessions, TrustForwarded,
+        LoginServices, SecureSessionCookie, SharedCaptchas, SharedCatalog, SharedSessions,
+        TrustForwarded,
     };
     #[cfg(feature = "platform-console")]
     use axum::body::to_bytes;
@@ -1917,10 +1925,10 @@ mod login_binding_tests {
             Arc::new(MemoryCaptchaStore::new()),
             false,
         ));
-        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
-            "forge.module.system",
-        )
-        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let descriptors = vec![
+            forge_kernel::module::ModuleDescriptor::new("forge.module.system")
+                .module_kind(forge_kernel::module::ModuleKind::Platform),
+        ];
         let surfaces = vec![(
             "forge.module.system".into(),
             forge_admin_runtime::ApplicationSurface {
@@ -1932,9 +1940,8 @@ mod login_binding_tests {
                 includes: Default::default(),
             },
         )];
-        let app_catalog = Arc::new(
-            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
-        );
+        let app_catalog =
+            Arc::new(crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"));
         let product_catalog = crate::product_catalog::ProductCatalog::build(
             vec![crate::product_catalog::Product {
                 id: "commerce.suite".into(),
@@ -1947,18 +1954,20 @@ mod login_binding_tests {
         )
         .expect("products");
         let resp = login(
-            State(shared_auth(auth)),
-            State(catalog),
-            State(users.clone() as super::SharedUsers),
-            State(sessions.clone() as SharedSessions),
-            State(captchas),
-            State(mfa),
-            State(Arc::new(TenantScope::Multi)),
-            State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
-            )),
-            State(SecureSessionCookie(false)),
-            State(TrustForwarded(false)),
+            State(LoginServices {
+                auth: shared_auth(auth),
+                catalog,
+                users: users.clone() as super::SharedUsers,
+                sessions: sessions.clone() as SharedSessions,
+                captchas,
+                mfa,
+                tenant_scope: Arc::new(TenantScope::Multi),
+                products: Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+                    product_catalog,
+                )),
+                cookie: SecureSessionCookie(false),
+                trust: TrustForwarded(false),
+            }),
             PeerAddr(None),
             http::HeaderMap::new(),
             Json(LoginIn {
@@ -2006,10 +2015,10 @@ mod login_binding_tests {
             Arc::new(MemoryCaptchaStore::new()),
             false,
         ));
-        let descriptors = vec![forge_kernel::module::ModuleDescriptor::new(
-            "forge.module.system",
-        )
-        .module_kind(forge_kernel::module::ModuleKind::Platform)];
+        let descriptors = vec![
+            forge_kernel::module::ModuleDescriptor::new("forge.module.system")
+                .module_kind(forge_kernel::module::ModuleKind::Platform),
+        ];
         let surfaces = vec![(
             "forge.module.system".into(),
             forge_admin_runtime::ApplicationSurface {
@@ -2021,9 +2030,8 @@ mod login_binding_tests {
                 includes: Default::default(),
             },
         )];
-        let app_catalog = Arc::new(
-            crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"),
-        );
+        let app_catalog =
+            Arc::new(crate::app_catalog::AppCatalog::build(&descriptors, &surfaces).expect("apps"));
         let product_catalog = crate::product_catalog::ProductCatalog::build(
             vec![crate::product_catalog::Product {
                 id: "commerce.suite".into(),
@@ -2036,18 +2044,20 @@ mod login_binding_tests {
         )
         .expect("products");
         let resp = login(
-            State(shared_auth(auth)),
-            State(catalog),
-            State(users.clone() as super::SharedUsers),
-            State(sessions.clone() as SharedSessions),
-            State(captchas),
-            State(mfa),
-            State(Arc::new(TenantScope::Single)),
-            State(Arc::new(
-                crate::product_catalog::ProductRegistry::from_catalog(product_catalog),
-            )),
-            State(SecureSessionCookie(false)),
-            State(TrustForwarded(false)),
+            State(LoginServices {
+                auth: shared_auth(auth),
+                catalog,
+                users: users.clone() as super::SharedUsers,
+                sessions: sessions.clone() as SharedSessions,
+                captchas,
+                mfa,
+                tenant_scope: Arc::new(TenantScope::Single),
+                products: Arc::new(crate::product_catalog::ProductRegistry::from_catalog(
+                    product_catalog,
+                )),
+                cookie: SecureSessionCookie(false),
+                trust: TrustForwarded(false),
+            }),
             PeerAddr(None),
             http::HeaderMap::new(),
             Json(LoginIn {

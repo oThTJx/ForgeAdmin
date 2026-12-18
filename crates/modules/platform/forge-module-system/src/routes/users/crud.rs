@@ -33,9 +33,8 @@ pub(crate) async fn list_users(
             scope.dept_ids = crate::data_authz::expand_dept_subtree(&scope.dept_ids, &depts);
         }
         if scope.scope != crate::role_model::DataScope::All {
-            memberships.retain(|row| {
-                crate::data_authz::membership_visible(&scope, &user.user.id, row)
-            });
+            memberships
+                .retain(|row| crate::data_authz::membership_visible(&scope, &user.user.id, row));
         }
     }
     // Isolate **before** paging so `total` and the slice describe the shell's
@@ -43,23 +42,23 @@ pub(crate) async fn list_users(
     // The control shell reads across tenants: every live account is in scope.
     // A tenant shell (or a selected tenant context) narrows to that tenant's
     // active memberships before paging.
-    let member_ids: std::collections::BTreeSet<String> =
-        if access_filter(access.as_ref()).is_none() {
-            users
-                .list()
-                .await
-                .map_err(WebError::from)?
-                .into_iter()
-                .filter(|account| !account.deleted)
-                .map(|account| account.id)
-                .collect()
-        } else {
-            memberships
-                .iter()
-                .filter(|m| m.status == MembershipStatus::Active)
-                .map(|m| m.user_id.clone())
-                .collect()
-        };
+    let member_ids: std::collections::BTreeSet<String> = if access_filter(access.as_ref()).is_none()
+    {
+        users
+            .list()
+            .await
+            .map_err(WebError::from)?
+            .into_iter()
+            .filter(|account| !account.deleted)
+            .map(|account| account.id)
+            .collect()
+    } else {
+        memberships
+            .iter()
+            .filter(|m| m.status == MembershipStatus::Active)
+            .map(|m| m.user_id.clone())
+            .collect()
+    };
     let needle = page.q.as_ref().map(|q| q.to_lowercase());
     let mut all: Vec<_> = users
         .list()
@@ -391,9 +390,9 @@ pub(crate) async fn update_user(
     let deployment_principal = account.is_super_admin
         || set_platform == Some(true)
         || matches!(access.as_ref(), Some(TenantAccess::All))
-        || existing_memberships.iter().any(|m| {
-            m.status == MembershipStatus::Active && m.scope == RoleScope::Deployment
-        });
+        || existing_memberships
+            .iter()
+            .any(|m| m.status == MembershipStatus::Active && m.scope == RoleScope::Deployment);
     let target_tenant = if deployment_principal {
         None
     } else if changing_tenant {
@@ -449,11 +448,11 @@ pub(crate) async fn update_user(
                 && membership_holds_owner_role(owner_tenant, &before_row.role_ids);
             let removes_owner = next_status == Some(UserStatus::Disabled)
                 || set_platform == Some(true)
-                || (input.role_ids.as_ref().is_some_and(|roles| {
-                    !membership_holds_owner_role(owner_tenant, roles)
-                }))
-                || (changing_tenant
-                    && before_row.tenant_id.as_deref() != target_tenant.as_deref());
+                || (input
+                    .role_ids
+                    .as_ref()
+                    .is_some_and(|roles| !membership_holds_owner_role(owner_tenant, roles)))
+                || (changing_tenant && before_row.tenant_id.as_deref() != target_tenant.as_deref());
             if was_owner && removes_owner {
                 ensure_last_owner_remains(catalog.as_ref(), users.as_ref(), owner_tenant, &id)
                     .await?;
@@ -509,9 +508,7 @@ pub(crate) async fn update_user(
     // disable or demote would lock everyone out. The flag is the only source of
     // platform authority; skip the scan when the target is not a super.
     let demoting_super = set_platform == Some(false) && account.is_super_admin;
-    if account.is_super_admin
-        && (input.status.as_deref() == Some("disabled") || demoting_super)
-    {
+    if account.is_super_admin && (input.status.as_deref() == Some("disabled") || demoting_super) {
         let supers = crate::authz_sync::super_admin_ids(&*users)
             .await
             .map_err(WebError::Internal)?;
@@ -736,8 +733,7 @@ pub(crate) async fn delete_user(
             if membership.status == MembershipStatus::Active
                 && membership_holds_owner_role(tenant_id, &membership.role_ids)
             {
-                ensure_last_owner_remains(catalog.as_ref(), users.as_ref(), tenant_id, &id)
-                    .await?;
+                ensure_last_owner_remains(catalog.as_ref(), users.as_ref(), tenant_id, &id).await?;
             }
         }
     }

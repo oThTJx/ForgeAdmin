@@ -128,8 +128,8 @@ pub fn tenant_filter(
     if !is_platform_domain_actor(user) {
         return Err(WebError::Forbidden("tenant_filter_not_allowed".into()));
     }
-    let tenant = validate_tenant_id(raw)
-        .map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
+    let tenant =
+        validate_tenant_id(raw).map_err(|_| WebError::BadRequest("tenant_invalid".into()))?;
     Ok(Some(tenant))
 }
 
@@ -367,7 +367,7 @@ mod tests {
             },
 
             tenant: forge_auth::TenantBinding::single_default(),
-        product_id: None,
+            product_id: None,
             effective_permissions: None,
         }
     }

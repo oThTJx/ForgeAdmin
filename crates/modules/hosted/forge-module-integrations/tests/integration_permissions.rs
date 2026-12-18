@@ -25,19 +25,20 @@ fn user_with(perms: &[&str]) -> CurrentUser {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_super_admin: false,},
+
+            is_super_admin: false,
+        },
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs: AttrMap::new(),
             perm_version: 1,
         },
-    
+
         tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
-            effective_permissions: None,
-        }
+        effective_permissions: None,
+    }
 }
 
 #[test]
@@ -113,7 +114,14 @@ async fn exclusive_kinds_demote_siblings_concurrent_kinds_do_not() {
         .await
         .unwrap();
     store
-        .upsert(&scope, "alipay", "payment", true, json!({}), BTreeMap::new())
+        .upsert(
+            &scope,
+            "alipay",
+            "payment",
+            true,
+            json!({}),
+            BTreeMap::new(),
+        )
         .await
         .unwrap();
 

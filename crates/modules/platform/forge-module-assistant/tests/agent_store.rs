@@ -69,7 +69,13 @@ async fn messages_survive_reload_and_finish_clears_active_run() {
         .expect("thread");
     assert!(reloaded.active_run_id.is_none());
     let msgs = store
-        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 10)
+        .load_messages(
+            "u1",
+            &TenantScope::default_tenant().scope_key(),
+            "c1",
+            0,
+            10,
+        )
         .await
         .unwrap();
     assert_eq!(msgs.len(), 2);
@@ -141,7 +147,13 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(first);
     let msgs_after = store
-        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 20)
+        .load_messages(
+            "u1",
+            &TenantScope::default_tenant().scope_key(),
+            "c1",
+            0,
+            20,
+        )
         .await
         .unwrap()
         .len();
@@ -151,13 +163,25 @@ async fn terminal_commit_is_idempotent() {
         .unwrap();
     assert!(!second);
     let msgs_again = store
-        .load_messages("u1", &TenantScope::default_tenant().scope_key(), "c1", 0, 20)
+        .load_messages(
+            "u1",
+            &TenantScope::default_tenant().scope_key(),
+            "c1",
+            0,
+            20,
+        )
         .await
         .unwrap()
         .len();
     assert_eq!(msgs_after, msgs_again);
     let terminals: Vec<_> = store
-        .events_after("u1", &TenantScope::default_tenant().scope_key(), "r1", 0, 100)
+        .events_after(
+            "u1",
+            &TenantScope::default_tenant().scope_key(),
+            "r1",
+            0,
+            100,
+        )
         .await
         .unwrap()
         .into_iter()
@@ -375,7 +399,12 @@ async fn atomic_commit_keeps_state_events_and_effects_together() {
 async fn pending_effect_survives_and_duplicate_effect_id_rejected() {
     let store = MemoryAssistantAgentStore::new();
     let lease = store
-        .acquire_lease(&TenantScope::default_tenant().scope_key(), "r1", "owner-a", 30)
+        .acquire_lease(
+            &TenantScope::default_tenant().scope_key(),
+            "r1",
+            "owner-a",
+            30,
+        )
         .await
         .unwrap();
     let effect = PendingEffect {

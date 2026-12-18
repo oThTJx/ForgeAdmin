@@ -16,7 +16,7 @@
     "check:interaction": "node scripts/check-interaction-budget.mjs",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --config playwright.config.mjs",
     "generate:admin-spec": "node scripts/generate-admin-spec.mjs"
   },
   "dependencies": {

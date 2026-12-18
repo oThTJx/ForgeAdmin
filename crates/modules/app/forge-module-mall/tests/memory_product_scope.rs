@@ -2,9 +2,7 @@
 
 use forge_kernel::core::{with_tenant_product, TenantId, TenantProductScope};
 use forge_module_mall::commerce::{CatalogStore, MerchantStore};
-use forge_module_mall::{
-    MemoryCommerceStore, Product, ProductFilter, Sku,
-};
+use forge_module_mall::{MemoryCommerceStore, Product, ProductFilter, Sku};
 
 async fn in_scope<F: std::future::Future>(product: &str, fut: F) -> F::Output {
     let scope = TenantProductScope {
@@ -66,11 +64,7 @@ async fn same_app_data_is_isolated_per_tenant_product_scope() {
     .await;
     in_scope("t1:p2", async {
         store.ensure_defaults().await.unwrap();
-        assert!(store
-            .get_product("shared-product")
-            .await
-            .unwrap()
-            .is_none());
+        assert!(store.get_product("shared-product").await.unwrap().is_none());
         let (product, skus) = product("Product P2");
         store.upsert_product(product, skus, "test").await.unwrap();
     })
@@ -102,9 +96,5 @@ async fn same_app_data_is_isolated_per_tenant_product_scope() {
         assert_eq!(found.product.title, "Product P2");
     })
     .await;
-    assert!(store
-        .get_product("shared-product")
-        .await
-        .unwrap()
-        .is_none());
+    assert!(store.get_product("shared-product").await.unwrap().is_none());
 }

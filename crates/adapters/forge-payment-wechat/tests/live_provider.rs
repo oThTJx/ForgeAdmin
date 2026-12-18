@@ -46,6 +46,7 @@ async fn live_wechat_native_minimum_payment() {
         .expect("build live WeChat client");
     let context = PaymentContext {
         tenant_id: "live-test".into(),
+        tenant_product_id: None,
         binding_id: "live-binding".into(),
         binding_public_id: "live-public".into(),
         provider: ProviderKey::wechat(),

@@ -53,7 +53,11 @@ mod tests {
             );
             let value = serde_json::to_value(product).unwrap();
             for legacy in ["menu_mode", "menu_scope", "capability_packs"] {
-                assert!(value.get(legacy).is_none(), "{} still carries {legacy}", product.id);
+                assert!(
+                    value.get(legacy).is_none(),
+                    "{} still carries {legacy}",
+                    product.id
+                );
             }
         }
     }

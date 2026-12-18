@@ -10,15 +10,16 @@ use std::sync::{Arc, Mutex};
 /// Explicit scope key: `(scope, tenant_id, tenant_product_id)`.
 pub type ScopeKey = (BusinessConfigScope, Option<String>, Option<String>);
 
+/// Row key: the explicit scope key plus `kind` and `provider_key`.
+type ConfigKey = (ScopeKey, String, String);
+
 fn scope_key(
     scope: BusinessConfigScope,
     tenant_id: Option<&str>,
     tenant_product_id: Option<&str>,
 ) -> Result<ScopeKey, String> {
     let tenant = tenant_id.map(str::trim).filter(|id| !id.is_empty());
-    let tenant_product = tenant_product_id
-        .map(str::trim)
-        .filter(|id| !id.is_empty());
+    let tenant_product = tenant_product_id.map(str::trim).filter(|id| !id.is_empty());
     match scope {
         BusinessConfigScope::Deployment => {
             if tenant_id.is_some() {
@@ -37,8 +38,8 @@ fn scope_key(
             Ok((scope, Some(tenant.to_string()), None))
         }
         BusinessConfigScope::TenantProduct => {
-            let tenant = tenant
-                .ok_or_else(|| "tenant_product scope requires tenant_id".to_string())?;
+            let tenant =
+                tenant.ok_or_else(|| "tenant_product scope requires tenant_id".to_string())?;
             let tenant_product = tenant_product
                 .ok_or_else(|| "tenant_product scope requires tenant_product_id".to_string())?;
             Ok((
@@ -79,7 +80,7 @@ pub trait BusinessConfigStore: Send + Sync {
 
 #[derive(Clone, Default)]
 pub struct MemoryBusinessConfigStore {
-    rows: Arc<Mutex<BTreeMap<(ScopeKey, String, String), BusinessMessageConfig>>>,
+    rows: Arc<Mutex<BTreeMap<ConfigKey, BusinessMessageConfig>>>,
 }
 
 impl MemoryBusinessConfigStore {
@@ -92,7 +93,7 @@ impl MemoryBusinessConfigStore {
     }
 }
 
-fn key_for(config: &BusinessMessageConfig) -> Result<(ScopeKey, String, String), String> {
+fn key_for(config: &BusinessMessageConfig) -> Result<ConfigKey, String> {
     config.validate_scope()?;
     if config.kind.trim().is_empty() || config.provider_key.trim().is_empty() {
         return Err("business messaging config requires kind and provider_key".into());
@@ -147,7 +148,10 @@ impl BusinessConfigStore for MemoryBusinessConfigStore {
 
     async fn upsert(&self, config: BusinessMessageConfig) -> Result<BusinessMessageConfig, String> {
         let key = key_for(&config)?;
-        self.rows.lock().expect("poison").insert(key, config.clone());
+        self.rows
+            .lock()
+            .expect("poison")
+            .insert(key, config.clone());
         Ok(config)
     }
 
@@ -242,8 +246,7 @@ impl BusinessConfigStore for ExecutorBusinessConfigStore {
         tenant_id: Option<&str>,
         tenant_product_id: Option<&str>,
     ) -> Result<Vec<BusinessMessageConfig>, String> {
-        let (row_scope, tenant, tenant_product) =
-            scope_key(scope, tenant_id, tenant_product_id)?;
+        let (row_scope, tenant, tenant_product) = scope_key(scope, tenant_id, tenant_product_id)?;
         let rows = self
             .executor
             .fetch_all(Statement::new(
@@ -272,8 +275,7 @@ impl BusinessConfigStore for ExecutorBusinessConfigStore {
         kind: &str,
         provider_key: &str,
     ) -> Result<Option<BusinessMessageConfig>, String> {
-        let (row_scope, tenant, tenant_product) =
-            scope_key(scope, tenant_id, tenant_product_id)?;
+        let (row_scope, tenant, tenant_product) = scope_key(scope, tenant_id, tenant_product_id)?;
         let row = self
             .executor
             .fetch_one(Statement::new(
@@ -337,8 +339,7 @@ impl BusinessConfigStore for ExecutorBusinessConfigStore {
         kind: &str,
         provider_key: &str,
     ) -> Result<bool, String> {
-        let (row_scope, tenant, tenant_product) =
-            scope_key(scope, tenant_id, tenant_product_id)?;
+        let (row_scope, tenant, tenant_product) = scope_key(scope, tenant_id, tenant_product_id)?;
         let result = self
             .executor
             .execute(Statement::new(
@@ -388,11 +389,22 @@ mod tests {
     async fn deployment_tenant_and_tenant_product_scopes_never_cross_fallback() {
         let store = MemoryBusinessConfigStore::new();
         store
-            .upsert(config(BusinessConfigScope::Deployment, None, None, "aliyun"))
+            .upsert(config(
+                BusinessConfigScope::Deployment,
+                None,
+                None,
+                "aliyun",
+            ))
             .await
             .unwrap();
         assert!(store
-            .get(BusinessConfigScope::Tenant, Some("acme"), None, "sms", "aliyun")
+            .get(
+                BusinessConfigScope::Tenant,
+                Some("acme"),
+                None,
+                "sms",
+                "aliyun"
+            )
             .await
             .unwrap()
             .is_none());
@@ -408,7 +420,12 @@ mod tests {
             .unwrap()
             .is_none());
         store
-            .upsert(config(BusinessConfigScope::Tenant, Some("acme"), None, "aliyun"))
+            .upsert(config(
+                BusinessConfigScope::Tenant,
+                Some("acme"),
+                None,
+                "aliyun",
+            ))
             .await
             .unwrap();
         store
@@ -426,7 +443,13 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(store
-            .get(BusinessConfigScope::Tenant, Some("acme"), None, "sms", "aliyun")
+            .get(
+                BusinessConfigScope::Tenant,
+                Some("acme"),
+                None,
+                "sms",
+                "aliyun"
+            )
             .await
             .unwrap()
             .is_some());
@@ -466,7 +489,13 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(store
-            .get(BusinessConfigScope::Tenant, Some("other"), None, "sms", "aliyun")
+            .get(
+                BusinessConfigScope::Tenant,
+                Some("other"),
+                None,
+                "sms",
+                "aliyun"
+            )
             .await
             .unwrap()
             .is_none());
@@ -489,13 +518,21 @@ mod tests {
             1
         );
         let tp1_rows = store
-            .list(BusinessConfigScope::TenantProduct, Some("acme"), Some("tp-1"))
+            .list(
+                BusinessConfigScope::TenantProduct,
+                Some("acme"),
+                Some("tp-1"),
+            )
             .await
             .unwrap();
         assert_eq!(tp1_rows.len(), 1);
         assert_eq!(tp1_rows[0].tenant_product_id.as_deref(), Some("tp-1"));
         assert!(store
-            .list(BusinessConfigScope::TenantProduct, Some("acme"), Some("tp-2"))
+            .list(
+                BusinessConfigScope::TenantProduct,
+                Some("acme"),
+                Some("tp-2")
+            )
             .await
             .unwrap()
             .is_empty());
@@ -512,7 +549,13 @@ mod tests {
             .await
             .unwrap());
         assert!(store
-            .delete(BusinessConfigScope::Tenant, Some("acme"), None, "sms", "aliyun")
+            .delete(
+                BusinessConfigScope::Tenant,
+                Some("acme"),
+                None,
+                "sms",
+                "aliyun"
+            )
             .await
             .unwrap());
         assert!(store
@@ -532,7 +575,12 @@ mod tests {
     async fn deployment_rows_reject_tenant_id() {
         let store = MemoryBusinessConfigStore::new();
         let err = store
-            .upsert(config(BusinessConfigScope::Deployment, Some("acme"), None, "sms"))
+            .upsert(config(
+                BusinessConfigScope::Deployment,
+                Some("acme"),
+                None,
+                "sms",
+            ))
             .await
             .unwrap_err();
         assert!(err.contains("no tenant"));

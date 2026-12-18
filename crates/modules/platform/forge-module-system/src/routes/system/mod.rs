@@ -60,14 +60,14 @@ fn validate_role_shape(role: &RoleRecord) -> Result<(), String> {
     Ok(())
 }
 
-/// Scope writes must name real departments and may not exceed the actor.
+// Scope writes must name real departments and may not exceed the actor.
 
-/// POST creates only: the client may not choose the id (that would let it
-/// overwrite an existing role) and `system` / timestamps are server-owned.
+// POST creates only: the client may not choose the id (that would let it
+// overwrite an existing role) and `system` / timestamps are server-owned.
 
 //    menus
 
-/// Full menu forest **including buttons**, for the role editor to grant nodes.
+// Full menu forest **including buttons**, for the role editor to grant nodes.
 
 /// A menu node's `permission` is a *grant*: holder resync materializes it onto
 /// every account holding a role that carries the node, outside

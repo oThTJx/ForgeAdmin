@@ -3,7 +3,7 @@
 use forge_kernel::core::{with_tenant_product, TenantId, TenantProductScope};
 use forge_module_distribution::MemoryMemberDistribution;
 use forge_module_distribution_api::{
-    DistributionRule, DistributorFilter, DistributionRules, DistributorService, ReferralNetwork,
+    DistributionRule, DistributionRules, DistributorFilter, DistributorService, ReferralNetwork,
 };
 
 async fn in_scope<F: std::future::Future>(product: &str, fut: F) -> F::Output {
@@ -41,7 +41,10 @@ async fn same_tenant_products_do_not_share_distribution_state() {
             .unwrap();
         assert!(rows.is_empty(), "P2 must not see P1 distributor");
         let err = store.overview("t1", "A").await.unwrap_err();
-        assert!(matches!(err, forge_module_distribution_api::ApiError::NotFound));
+        assert!(matches!(
+            err,
+            forge_module_distribution_api::ApiError::NotFound
+        ));
 
         store
             .upsert_rule(DistributionRule {

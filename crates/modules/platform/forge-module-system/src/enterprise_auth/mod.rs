@@ -86,10 +86,5 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
             "orphan-memberships",
             include_str!("../migrations/0008_orphan_memberships.sql"),
         ),
-        MigrationFragment::new(
-            9,
-            "read-model-product",
-            include_str!("../migrations/0009_read_model_product.sql"),
-        ),
     ]
 }

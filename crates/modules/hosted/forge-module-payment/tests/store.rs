@@ -240,7 +240,10 @@ async fn binding_and_method_scopes_are_exact_and_isolated() {
         enabled: true,
         config_version: 1,
     };
-    store.upsert_method(&product_a1, method_tp1.clone()).await.unwrap();
+    store
+        .upsert_method(&product_a1, method_tp1.clone())
+        .await
+        .unwrap();
     assert_eq!(
         store
             .get_method(&product_a1, &PaymentMethodId::new("pm-tp1"))

@@ -10,7 +10,12 @@ fn auth() -> ApiKeyAuthenticator {
 fn issue_stores_only_keyed_hash_never_plaintext() {
     let keys = auth();
     let issued = keys
-        .issue("user-1", ["orders.read", "orders.write"], None, TenantScope::Global)
+        .issue(
+            "user-1",
+            ["orders.read", "orders.write"],
+            None,
+            TenantScope::Global,
+        )
         .unwrap();
 
     assert!(issued.plaintext.starts_with("forge_"));
@@ -30,7 +35,9 @@ fn issue_stores_only_keyed_hash_never_plaintext() {
 #[test]
 fn authenticate_accepts_valid_key_and_updates_last_used() {
     let keys = auth();
-    let issued = keys.issue("actor-a", ["scope.a"], None, TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor-a", ["scope.a"], None, TenantScope::Global)
+        .unwrap();
     assert!(issued.metadata.last_used_at.is_none());
 
     let meta = keys.authenticate(&issued.plaintext, &["scope.a"]).unwrap();
@@ -49,7 +56,9 @@ fn authenticate_accepts_valid_key_and_updates_last_used() {
 fn expired_key_is_rejected() {
     let keys = auth();
     let past = unix_now().saturating_sub(60);
-    let issued = keys.issue("actor", ["s"], Some(past), TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor", ["s"], Some(past), TenantScope::Global)
+        .unwrap();
     let err = keys.authenticate(&issued.plaintext, &["s"]).unwrap_err();
     assert!(matches!(err, ApiKeyError::Expired));
 }
@@ -57,7 +66,9 @@ fn expired_key_is_rejected() {
 #[test]
 fn revocation_is_immediate() {
     let keys = auth();
-    let issued = keys.issue("actor", ["s"], None, TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor", ["s"], None, TenantScope::Global)
+        .unwrap();
     keys.authenticate(&issued.plaintext, &["s"]).unwrap();
     keys.revoke(&issued.metadata.id).unwrap();
     let err = keys.authenticate(&issued.plaintext, &["s"]).unwrap_err();
@@ -67,7 +78,9 @@ fn revocation_is_immediate() {
 #[test]
 fn scope_is_enforced() {
     let keys = auth();
-    let issued = keys.issue("actor", ["orders.read"], None, TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor", ["orders.read"], None, TenantScope::Global)
+        .unwrap();
     assert!(keys
         .authenticate(&issued.plaintext, &["orders.read"])
         .is_ok());
@@ -80,7 +93,9 @@ fn scope_is_enforced() {
 #[test]
 fn wrong_secret_and_unknown_prefix_fail() {
     let keys = auth();
-    let issued = keys.issue("actor", ["s"], None, TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor", ["s"], None, TenantScope::Global)
+        .unwrap();
     let mut bad = issued.plaintext.clone();
     // Flip last character of the secret.
     let last = bad.pop().unwrap();
@@ -100,7 +115,9 @@ fn wrong_secret_and_unknown_prefix_fail() {
 fn future_expiry_still_works() {
     let keys = auth();
     let future = unix_now() + Duration::from_secs(3600).as_secs();
-    let issued = keys.issue("actor", ["s"], Some(future), TenantScope::Global).unwrap();
+    let issued = keys
+        .issue("actor", ["s"], Some(future), TenantScope::Global)
+        .unwrap();
     assert!(keys.authenticate(&issued.plaintext, &["s"]).is_ok());
 }
 

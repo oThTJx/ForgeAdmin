@@ -31,7 +31,8 @@ pub const RUN_KIND: &str = "case.analysis";
 pub struct CaseAnalysisModule;
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Internal)
+    ModuleDescriptor::new(MODULE_ID)
+        .module_kind(forge_kernel::module::ModuleKind::Internal)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("agent.run.case_analysis")
@@ -120,6 +121,12 @@ pub struct CaseAnalysisTracer {
     pub artifacts: Arc<RunArtifactStore>,
     pub reviews: Arc<ReviewQueue>,
     approved: Arc<Mutex<HashSet<String>>>,
+}
+
+impl Default for CaseAnalysisTracer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CaseAnalysisTracer {

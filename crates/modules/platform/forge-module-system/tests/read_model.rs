@@ -7,8 +7,14 @@ use forge_module_system::read_model::{
 #[test]
 fn platform_analytics_never_touches_business_tables() {
     let plan = plan_reads(ReadConsumer::PlatformAnalytics, true).unwrap();
-    assert!(plan.tables.iter().all(|table| table.starts_with("forge_read_model")));
-    assert!(!plan.tables.iter().any(|table| table.contains("forge_tenants")));
+    assert!(plan
+        .tables
+        .iter()
+        .all(|table| table.starts_with("forge_read_model")));
+    assert!(!plan
+        .tables
+        .iter()
+        .any(|table| table.contains("forge_tenants")));
 
     // Without the projection the platform read fails closed instead of falling
     // back to tenant tables.
@@ -22,11 +28,16 @@ fn platform_analytics_never_touches_business_tables() {
 fn tenant_reads_keep_using_business_tables() {
     let tenant = plan_reads(ReadConsumer::TenantProduct, true).unwrap();
     assert!(tenant.tables.contains(&"forge_tenants"));
-    assert!(!tenant.tables.iter().any(|table| table.starts_with("forge_read_model")));
+    assert!(!tenant
+        .tables
+        .iter()
+        .any(|table| table.starts_with("forge_read_model")));
 
     // Projection availability does not change tenant reads.
     assert_eq!(
-        plan_reads(ReadConsumer::TenantProduct, false).unwrap().tables,
+        plan_reads(ReadConsumer::TenantProduct, false)
+            .unwrap()
+            .tables,
         tenant.tables
     );
 }
@@ -40,7 +51,10 @@ fn archive_respects_retention_and_requires_a_copy_first() {
     // Deletion is only allowed after the rows exist in the archive.
     assert!(!plan.may_delete_hot(0));
     assert!(plan.may_delete_hot(1));
-    assert_eq!(archive_plan("forge_audit", 0, 0), Err(ReadModelError::InvalidRetention));
+    assert_eq!(
+        archive_plan("forge_audit", 0, 0),
+        Err(ReadModelError::InvalidRetention)
+    );
 }
 
 #[test]

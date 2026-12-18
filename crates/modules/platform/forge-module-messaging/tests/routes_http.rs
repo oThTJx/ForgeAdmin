@@ -10,9 +10,9 @@ use forge_admin_runtime::{AuditSink, MemoryAuditLog, SharedAudit};
 use forge_auth::{AuthSession, CurrentUser, SessionRecord, UserAccount, UserStatus};
 use forge_kernel::core::{AttrMap, Identity};
 use forge_module_messaging::{
-    messaging_protected_routes, CampaignRecord, DeliveryRecord,
-    EmptyRecipientDirectory, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore,
-    MemoryOptoutStore, MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
+    messaging_protected_routes, CampaignRecord, DeliveryRecord, EmptyRecipientDirectory,
+    InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore, MemoryOptoutStore,
+    MemorySuppressionStore, MessagingHttpState, MessagingService, RealtimeHub,
     StaticAudienceResolver, TemplateService, TestSendLimiter,
 };
 use forge_module_messaging_api::{MessagePublisher, Recipient};
@@ -35,24 +35,36 @@ fn user_with(perms: &[&str]) -> CurrentUser {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_super_admin: false,},
+
+            is_super_admin: false,
+        },
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs,
             perm_version: 1,
         },
-    
+
         tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
-            effective_permissions: None,
-        }
+        effective_permissions: None,
+    }
 }
 
 fn auth_session(user: &CurrentUser) -> AuthSession {
     AuthSession {
-        session: SessionRecord::build(user.session_id.clone(), user.user.id.clone(), user.user.permissions.clone(), user.user.perm_version, None, 0, None, user.tenant.clone(), user.product_id.clone()).expect("valid session"),
+        session: SessionRecord::build(
+            user.session_id.clone(),
+            user.user.id.clone(),
+            user.user.permissions.clone(),
+            user.user.perm_version,
+            None,
+            0,
+            None,
+            user.tenant.clone(),
+            user.product_id.clone(),
+        )
+        .expect("valid session"),
         user: user.user.clone(),
         identity: user.identity.clone(),
     }

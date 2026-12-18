@@ -15,7 +15,11 @@ impl PaymentBindings for MemoryPaymentStore {
             .iter()
             .find(|(_, (_, existing))| existing.id == binding.id)
             .map(|(key, (stored_scope, existing))| {
-                (key.clone(), stored_scope.clone(), existing.tenant_id.clone())
+                (
+                    key.clone(),
+                    stored_scope.clone(),
+                    existing.tenant_id.clone(),
+                )
             });
         if let Some((key, stored_scope, tenant_id)) = existing {
             if &stored_scope != scope || tenant_id != binding.tenant_id {
@@ -71,7 +75,11 @@ impl PaymentBindings for MemoryPaymentStore {
             .iter()
             .find(|(_, (_, existing))| existing.id == method.id)
             .map(|(key, (stored_scope, existing))| {
-                (key.clone(), stored_scope.clone(), existing.tenant_id.clone())
+                (
+                    key.clone(),
+                    stored_scope.clone(),
+                    existing.tenant_id.clone(),
+                )
             });
         if let Some((key, stored_scope, tenant_id)) = existing {
             if &stored_scope != scope || tenant_id != method.tenant_id {

@@ -18,9 +18,7 @@ struct Received {
 }
 
 /// Minimal HTTP/1.1 stub: reads one request, answers `status`, reports headers.
-async fn serve_once(
-    status: &'static str,
-) -> (String, tokio::task::JoinHandle<Received>) {
+async fn serve_once(status: &'static str) -> (String, tokio::task::JoinHandle<Received>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/hook", listener.local_addr().unwrap());
     let handle = tokio::spawn(async move {
@@ -57,8 +55,8 @@ async fn serve_once(
             assert!(read > 0, "body closed early");
             buffer.extend_from_slice(&chunk[..read]);
         }
-        let body = String::from_utf8_lossy(&buffer[header_end..header_end + content_length])
-            .to_string();
+        let body =
+            String::from_utf8_lossy(&buffer[header_end..header_end + content_length]).to_string();
         socket
             .write_all(format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n").as_bytes())
             .await

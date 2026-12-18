@@ -59,7 +59,9 @@ pub(super) async fn list_login_logs(
     // Dual-shell: control (All) → deployment rows only; tenant shell → that
     // tenant. Platform narrowing via tenant_id query uses tenant scope.
     let scope = match (
-        tenant_filter.as_deref().or_else(|| access_filter(access.as_ref())),
+        tenant_filter
+            .as_deref()
+            .or_else(|| access_filter(access.as_ref())),
         access.as_ref(),
     ) {
         (Some(tenant), _) => Some((crate::catalog::RoleScope::Tenant, Some(tenant.to_string()))),
@@ -212,10 +214,8 @@ pub(super) async fn access_check_handler(
         .cloned()
         .ok_or_else(|| WebError::BadRequest("resource or permission required".into()))?;
     let action = q.get("action").cloned().unwrap_or_else(|| "list".into());
-    let principal = AdminPrincipal::from_identity(
-        user.identity.clone(),
-        user.permission_codes().to_vec(),
-    );
+    let principal =
+        AdminPrincipal::from_identity(user.identity.clone(), user.permission_codes().to_vec());
     let can = admin
         .can(&principal, &resource, &action)
         .map_err(WebError::from)?;
@@ -226,10 +226,10 @@ pub(super) async fn access_check_handler(
 mod monitor_tenant_tests {
     use super::SharedSessions;
     use super::*;
-use forge_admin_runtime::SharedAudit;
     use crate::catalog::{LoginLogRecord, MemoryCatalog, RoleScope};
     use crate::routes::SharedCatalog;
     use axum::extract::{Path, Query, State};
+    use forge_admin_runtime::SharedAudit;
     use forge_auth::{
         MemorySessionStore, MemoryUserDirectory, SessionRecord, SessionStore, UserAccount,
         UserDirectory, UserStatus,
@@ -284,7 +284,7 @@ use forge_admin_runtime::SharedAudit;
                 perm_version: 1,
             },
             tenant: forge_auth::TenantBinding::single_default(),
-        product_id: None,
+            product_id: None,
             effective_permissions: None,
         }
     }
@@ -309,17 +309,50 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sa", "a1", vec![], 1, None, 1, None, forge_auth::TenantBinding::tenant("a"), None).expect("valid session"),
+            SessionRecord::build(
+                "sa",
+                "a1",
+                vec![],
+                1,
+                None,
+                1,
+                None,
+                forge_auth::TenantBinding::tenant("a"),
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::tenant("b"), None).expect("valid session"),
+            SessionRecord::build(
+                "sb",
+                "b1",
+                vec![],
+                1,
+                None,
+                2,
+                None,
+                forge_auth::TenantBinding::tenant("b"),
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sg", "ops", vec![], 1, None, 3, None, forge_auth::TenantBinding::Global, None).expect("valid session"),
+            SessionRecord::build(
+                "sg",
+                "ops",
+                vec![],
+                1,
+                None,
+                3,
+                None,
+                forge_auth::TenantBinding::Global,
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
 
@@ -360,7 +393,18 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
+            SessionRecord::build(
+                "sb",
+                "b1",
+                vec![],
+                1,
+                None,
+                2,
+                None,
+                forge_auth::TenantBinding::single_default(),
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
 
@@ -465,12 +509,34 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sa", "a1", vec![], 1, None, 1, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
+            SessionRecord::build(
+                "sa",
+                "a1",
+                vec![],
+                1,
+                None,
+                1,
+                None,
+                forge_auth::TenantBinding::single_default(),
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
         put_session(
             sessions.as_ref(),
-            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
+            SessionRecord::build(
+                "sb",
+                "b1",
+                vec![],
+                1,
+                None,
+                2,
+                None,
+                forge_auth::TenantBinding::single_default(),
+                None,
+            )
+            .expect("valid session"),
         )
         .await;
 
@@ -496,7 +562,20 @@ use forge_admin_runtime::SharedAudit;
         let users = Arc::new(MemoryUserDirectory::new());
         users.upsert(account("u1", None)).await.unwrap();
         sessions
-            .create(SessionRecord::build("s1", "u1", vec![], 1, None, 1, None, forge_auth::TenantBinding::tenant("t1"), None).expect("valid session"))
+            .create(
+                SessionRecord::build(
+                    "s1",
+                    "u1",
+                    vec![],
+                    1,
+                    None,
+                    1,
+                    None,
+                    forge_auth::TenantBinding::tenant("t1"),
+                    None,
+                )
+                .expect("valid session"),
+            )
             .await
             .unwrap();
         let mut admin = actor("root", None, &["system.session.access"]);
@@ -522,5 +601,4 @@ use forge_admin_runtime::SharedAudit;
                 && entry.record_id.as_deref() == Some("t1")
         }));
     }
-
 }

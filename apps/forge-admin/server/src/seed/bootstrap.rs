@@ -57,11 +57,11 @@ impl BootstrapAccounts {
         }
         if accounts.seed_owner
             && (accounts.admin_user == accounts.owner_user
-                || accounts.admin_email.eq_ignore_ascii_case(&accounts.owner_email))
+                || accounts
+                    .admin_email
+                    .eq_ignore_ascii_case(&accounts.owner_email))
         {
-            return Err(
-                "FORGE_BOOTSTRAP_ADMIN_* and FORGE_BOOTSTRAP_OWNER_* must differ".into(),
-            );
+            return Err("FORGE_BOOTSTRAP_ADMIN_* and FORGE_BOOTSTRAP_OWNER_* must differ".into());
         }
         Ok(accounts)
     }

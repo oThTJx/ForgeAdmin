@@ -21,6 +21,7 @@ import type { TreeDataNode } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
+import type { ProductCatalogRow } from "@/core/platform/types";
 import { AdminPage } from "@/ui/AdminPage";
 import {
   availableCapabilityMenus,
@@ -31,20 +32,6 @@ import {
   type EditorMenu,
   type ProductUsage,
 } from "./editor";
-
-type ProductRow = {
-  id: string;
-  title: string;
-  title_i18n?: Record<string, string>;
-  icon?: string | null;
-  sort?: number;
-  home_path?: string;
-  apps: string[];
-  features: string[];
-  capability_menu_ids: string[];
-  tenant_count?: number;
-  role_count?: number;
-};
 
 type ProductOptions = {
   apps: EditorAppSource[];
@@ -99,7 +86,7 @@ export default function ProductsPage() {
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["admin", "product-catalog"],
     queryFn: async () => {
-      const body = await client.get<{ data: ProductRow[] }>("/admin/product-catalog");
+      const body = await client.get<{ data: ProductCatalogRow[] }>("/admin/product-catalog");
       return body.data ?? [];
     },
   });
@@ -245,7 +232,7 @@ export default function ProductsPage() {
   };
 
   const openEdit = useCallback(
-    (row: ProductRow) => {
+    (row: ProductCatalogRow) => {
       setEditingId(row.id);
       setEditingUsage({ tenant_count: row.tenant_count, role_count: row.role_count });
       form.setFieldsValue({
@@ -280,14 +267,14 @@ export default function ProductsPage() {
     [hosted, selectedApps],
   );
 
-  const columns = useMemo<TableColumnsType<ProductRow>>(
+  const columns = useMemo<TableColumnsType<ProductCatalogRow>>(
     () => [
       { title: "ID", dataIndex: "id", key: "id", width: 180 },
       { title: t("tenants.productTitle", { defaultValue: "名称" }), dataIndex: "title" },
       {
         title: t("products.apps"),
         key: "apps",
-        render: (_: unknown, row: ProductRow) => (
+        render: (_: unknown, row: ProductCatalogRow) => (
           <Space size={4} wrap>
             {row.apps.map((app) => (
               <Tag key={app}>{appLabel(app)}</Tag>
@@ -299,21 +286,21 @@ export default function ProductsPage() {
         title: t("products.features"),
         key: "features",
         width: 220,
-        render: (_: unknown, row: ProductRow) =>
+        render: (_: unknown, row: ProductCatalogRow) =>
           (row.features ?? []).length ? (row.features ?? []).join(", ") : "-",
       },
       {
         title: t("products.capabilityMenus", { defaultValue: "能力菜单" }),
         key: "capability_menu_ids",
         width: 120,
-        render: (_: unknown, row: ProductRow) =>
+        render: (_: unknown, row: ProductCatalogRow) =>
           (row.capability_menu_ids ?? []).length || 0,
       },
       {
         title: t("common.actions", { defaultValue: "操作" }),
         key: "actions",
         width: 140,
-        render: (_: unknown, row: ProductRow) => (
+        render: (_: unknown, row: ProductCatalogRow) => (
           <Space size={4}>
             <Button
               type="link"
@@ -342,7 +329,7 @@ export default function ProductsPage() {
         </Button>
       }
     >
-      <Table<ProductRow>
+      <Table<ProductCatalogRow>
         rowKey="id"
         loading={isLoading}
         dataSource={products}

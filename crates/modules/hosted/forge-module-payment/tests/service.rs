@@ -257,7 +257,7 @@ async fn fixture_service_parts_with_options(
         merchant_credential_id: "merchant-1".into(),
         enabled: true,
     };
-    let scope = PaymentConfigScope::for_tenant_id(&binding.tenant_id);
+    let scope = PaymentConfigScope::tenant(&binding.tenant_id).unwrap();
     store.upsert_binding(&scope, binding.clone()).await.unwrap();
     let mut methods = Vec::new();
     for method_id in ["pm_wechat_native", "pm_other"] {
@@ -282,6 +282,7 @@ async fn fixture_service_parts_with_options(
             method,
             binding: binding.clone(),
             context: PaymentContext {
+                tenant_product_id: None,
                 tenant_id: "acme".into(),
                 binding_id: "binding-1".into(),
                 binding_public_id: "binding-public-1".into(),
@@ -305,6 +306,7 @@ async fn fixture_service_parts_with_options(
             vec![PaymentBindingRuntime {
                 binding,
                 context: forge_module_payment_api::NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public-1".into(),
@@ -1081,7 +1083,7 @@ async fn limiter_store_failure_fails_closed() {
         merchant_credential_id: "merchant-1".into(),
         enabled: true,
     };
-    let scope = PaymentConfigScope::for_tenant_id(&binding.tenant_id);
+    let scope = PaymentConfigScope::tenant(&binding.tenant_id).unwrap();
     store.upsert_binding(&scope, binding.clone()).await.unwrap();
     let method = PaymentMethodRecord {
         id: PaymentMethodId::new("pm_wechat_native"),
@@ -1104,6 +1106,7 @@ async fn limiter_store_failure_fails_closed() {
                 method,
                 binding: binding.clone(),
                 context: PaymentContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public-1".into(),
@@ -1120,6 +1123,7 @@ async fn limiter_store_failure_fails_closed() {
             vec![PaymentBindingRuntime {
                 binding,
                 context: forge_module_payment_api::NotificationContext {
+                    tenant_product_id: None,
                     tenant_id: "acme".into(),
                     binding_id: "binding-1".into(),
                     binding_public_id: "binding-public-1".into(),

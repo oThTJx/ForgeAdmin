@@ -3,8 +3,8 @@
 #![cfg(feature = "postgres")]
 
 use forge_module_system::scim::ScimUser;
-use forge_module_system::ScimStore;
 use forge_module_system::PgCatalog;
+use forge_module_system::ScimStore;
 
 fn test_pg_url() -> Option<String> {
     match std::env::var("FORGE_TEST_DATABASE_URL") {

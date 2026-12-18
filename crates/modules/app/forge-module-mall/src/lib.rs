@@ -21,10 +21,9 @@ pub use commerce::{
 pub use routes::{member_routes, protected_routes, MallHttpState};
 
 use forge_admin_runtime::{
-    MenuSurface,
     button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution, SharedAudit,
+    AdminResourceSpec, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
+    MigrationFragment, PermissionContribution, SharedAudit,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -78,7 +77,8 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
 }
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
+    ModuleDescriptor::new(MODULE_ID)
+        .module_kind(forge_kernel::module::ModuleKind::App)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("commerce.order_settled")
@@ -102,16 +102,6 @@ pub fn application_surface() -> forge_admin_runtime::ApplicationSurface {
             required: &["identity.staff", "dict.shared"],
             optional: &["content.editorial"],
         },
-    }
-}
-
-#[cfg(test)]
-mod surface_tests {
-    #[test]
-    fn surface_includes_match_spec() {
-        let s = super::application_surface();
-        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
-        assert_eq!(s.includes.optional, &["content.editorial"]);
     }
 }
 
@@ -438,5 +428,15 @@ impl ContributedModule for MallModule {
             contributions.member_routes = member_routes(state);
         }
         Ok(contributions)
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    #[test]
+    fn surface_includes_match_spec() {
+        let s = super::application_surface();
+        assert_eq!(s.includes.required, &["identity.staff", "dict.shared"]);
+        assert_eq!(s.includes.optional, &["content.editorial"]);
     }
 }

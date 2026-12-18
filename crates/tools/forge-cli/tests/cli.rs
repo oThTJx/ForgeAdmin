@@ -102,9 +102,17 @@ fn workspace_inspect_emits_capability_ids() {
         .iter()
         .filter_map(|c| c["descriptor"]["id"].as_str())
         .collect();
+    // `distribution` deliberately has no parallel Capability accrual surface
+    // (its jobs own accrual), so it is asserted as a module, not a capability.
+    let modules: Vec<&str> = value["modules"]
+        .as_array()
+        .expect("modules array")
+        .iter()
+        .filter_map(|module| module["id"].as_str())
+        .collect();
     assert!(
-        ids.contains(&"distribution.accrue"),
-        "missing distribution.accrue in {ids:?}"
+        modules.contains(&"forge.module.distribution"),
+        "missing forge.module.distribution in {modules:?}"
     );
     assert!(
         ids.contains(&"analytics.query"),

@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use forge_admin_runtime::{AuditSink, MemoryAuditLog};
 use forge_contracts::settings::{SettingsKey, SettingsScope, SettingsWriteAuthority};
-use forge_kernel::core::TenantId;
 use forge_module_settings::{
     contributed_menu_seeds, contributed_permission_codes, settings_keys, MemorySettingsStore,
     SettingsContext, SettingsError, SettingsService, MODULE_ID, SETTINGS_PERMISSION_CODES,
@@ -21,10 +20,6 @@ fn service() -> (Arc<SettingsService>, Arc<MemoryAuditLog>) {
         .set_keys(vec![deployment_switch()])
         .expect("registry");
     (service, audit)
-}
-
-fn tenant(id: &str) -> TenantId {
-    TenantId::new(id).expect("tenant id")
 }
 
 fn deployment() -> SettingsContext {
@@ -87,8 +82,9 @@ fn contribution_declares_platform_module_and_carried_permissions() {
 
     let keys = settings_keys();
     assert!(
-        keys.iter().any(|key| key.key == "system_channel.smtp.host"
-            && key.scope == SettingsScope::Deployment),
+        keys.iter()
+            .any(|key| key.key == "system_channel.smtp.host"
+                && key.scope == SettingsScope::Deployment),
         "system channel keys are deployment-scoped"
     );
     assert!(seeds.iter().any(|seed| seed.id == "settings.deployment"));
@@ -99,7 +95,6 @@ fn contribution_declares_platform_module_and_carried_permissions() {
 #[tokio::test]
 async fn resolves_default_then_deployment_then_tenant_override() {
     let (service, _audit) = service();
-    let acme = tenant("acme");
     // Deployment-scoped key: default → deployment row only; tenant contexts
     // are rejected (strict scope, no cross-scope read).
     assert!(!service.bool(KEY, &deployment()).await.unwrap());
@@ -131,7 +126,10 @@ async fn resolves_default_then_deployment_then_tenant_override() {
         .group("ui")])
         .expect("registry");
     const MESSAGE: &str = "ui.welcome.message";
-    assert_eq!(service.value(MESSAGE, &tenant_ctx("acme")).await.unwrap(), json!("hello"));
+    assert_eq!(
+        service.value(MESSAGE, &tenant_ctx("acme")).await.unwrap(),
+        json!("hello")
+    );
     let err = service
         .update(
             MESSAGE,
@@ -155,7 +153,10 @@ async fn resolves_default_then_deployment_then_tenant_override() {
         )
         .await
         .expect("tenant override");
-    assert_eq!(service.value(MESSAGE, &tenant_ctx("acme")).await.unwrap(), json!("acme"));
+    assert_eq!(
+        service.value(MESSAGE, &tenant_ctx("acme")).await.unwrap(),
+        json!("acme")
+    );
     assert_eq!(
         service.value(MESSAGE, &tenant_ctx("globex")).await.unwrap(),
         json!("hello")
@@ -172,9 +173,10 @@ async fn resolves_default_then_deployment_then_tenant_override() {
 #[tokio::test]
 async fn rejects_unknown_key_type_and_scope_mismatches() {
     let (service, _audit) = service();
-    let acme = tenant("acme");
-
-    let err = service.bool("ui.unknown.key", &deployment()).await.unwrap_err();
+    let err = service
+        .bool("ui.unknown.key", &deployment())
+        .await
+        .unwrap_err();
     assert!(matches!(err, SettingsError::UnknownKey(_)));
 
     let err = service
@@ -258,7 +260,6 @@ async fn tenant_scoped_keys_require_a_tenant() {
         .unwrap_err();
     assert!(matches!(err, SettingsError::TenantRequired { .. }));
 
-    let acme = tenant("acme");
     service
         .update(
             "ui.welcome.message",
@@ -313,7 +314,10 @@ async fn deployments_writes_are_audited() {
 
 #[tokio::test]
 async fn secret_writes_are_audited_masked_and_encrypted_at_rest() {
-    std::env::set_var("FORGE_SETTINGS_ENCRYPTION_KEY", "test-settings-key");
+    std::env::set_var(
+        "FORGE_SECRET_ENVELOPE_KEY",
+        "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    );
     let store = MemorySettingsStore::shared();
     let audit = MemoryAuditLog::shared();
     let sink: Arc<dyn AuditSink> = audit.clone();
@@ -353,7 +357,7 @@ async fn secret_writes_are_audited_masked_and_encrypted_at_rest() {
         .and_then(|row| row.value.as_str())
         .unwrap_or_default();
     assert!(
-        stored.starts_with("enc:v1:") && !stored.contains("super-secret-value"),
+        stored.starts_with("enc:") && !stored.contains("super-secret-value"),
         "secret must be encrypted at rest: {stored:?}"
     );
 }
@@ -401,7 +405,10 @@ async fn tenant_product_scope_is_strict_and_isolated_per_instance() {
         )
         .await
         .expect("product write");
-    assert_eq!(service.value(PRODUCT_KEY, &p1).await.unwrap(), json!("mall-sender"));
+    assert_eq!(
+        service.value(PRODUCT_KEY, &p1).await.unwrap(),
+        json!("mall-sender")
+    );
     assert_eq!(
         service.value(PRODUCT_KEY, &p2).await.unwrap(),
         json!("default-sender"),

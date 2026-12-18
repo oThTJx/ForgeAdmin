@@ -21,8 +21,8 @@ pub use schedules::{
 #[cfg(feature = "postgres")]
 pub use pg_schedules::{PgScheduleStore, SCHEMA_SQL as PG_SCHEDULES_SCHEMA_SQL};
 
-use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed};
 use forge_admin_runtime::MenuSurface;
+use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::{JobEnvelope, JobQueue, JobRegistry, JobRunStore};
 use forge_kernel::module::{
@@ -113,7 +113,8 @@ pub struct TaskModule;
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
     // No hard require on admin.system so Profile `worker` can mount task alone.
-    ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::Platform)
+    ModuleDescriptor::new(MODULE_ID)
+        .module_kind(forge_kernel::module::ModuleKind::Platform)
         .try_version(env!("CARGO_PKG_VERSION"))
         .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("admin.task")
@@ -144,7 +145,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         component_key: Some("ops.jobs".into()),
         permission: Some("task.access".into()),
         menu_type: "menu".into(),
-            surface: Some(MenuSurface::Base),
+        surface: Some(MenuSurface::Base),
         sort: 1,
         owner_id: owner.into(),
         icon: Some("ri:timer-flash-line".into()),
@@ -157,8 +158,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Enqueue job",
         1,
         owner,
-            MenuSurface::Base,
-        ));
+        MenuSurface::Base,
+    ));
     menus.push(button_seed(
         "ops.jobs",
         "task.run",
@@ -166,8 +167,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Run now",
         2,
         owner,
-            MenuSurface::Base,
-        ));
+        MenuSurface::Base,
+    ));
     menus.push(button_seed(
         "ops.jobs",
         "task.schedule",
@@ -175,8 +176,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Manage schedules",
         3,
         owner,
-            MenuSurface::Base,
-        ));
+        MenuSurface::Base,
+    ));
     menus
 }
 

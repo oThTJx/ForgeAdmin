@@ -1,6 +1,6 @@
 //! Member session and profile lifecycle.
 
-use forge_module_member::{MemoryMemberStore};
+use forge_module_member::MemoryMemberStore;
 use std::time::Duration;
 
 #[tokio::test]

@@ -13,7 +13,11 @@ pub async fn aliyun_sms_from_vault(
 ) -> Result<AliyunSmsClient, String> {
     let access_key_id = text(config, "access_key_id")?;
     let access_key_secret = store
-        .secret(&ConnectionScope::Deployment, provider_key, "access_key_secret")
+        .secret(
+            &ConnectionScope::Deployment,
+            provider_key,
+            "access_key_secret",
+        )
         .await?
         .ok_or("aliyun_sms.access_key_secret required")?;
     AliyunSmsClient::new(

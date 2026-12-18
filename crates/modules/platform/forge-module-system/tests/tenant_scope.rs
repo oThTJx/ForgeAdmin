@@ -26,19 +26,20 @@ fn actor(permissions: &[&str], tenant: Option<&str>) -> CurrentUser {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,},
+
+            is_super_admin: false,
+        },
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs,
             perm_version: 1,
         },
-    
+
         tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
-            effective_permissions: None,
-        }
+        effective_permissions: None,
+    }
 }
 
 /// Platform operator: authority is the `is_super_admin` flag, never a
@@ -129,7 +130,10 @@ fn multi_mode_platform_domain_without_flag_is_deployment_wide() {
     // deployment-wide; tenants are list filters, not a session context.
     let mut user = actor(&["system.session.access"], None);
     user.tenant = forge_auth::TenantBinding::Global;
-    assert_eq!(actor_access(&user, &MULTI).unwrap(), Some(TenantAccess::All));
+    assert_eq!(
+        actor_access(&user, &MULTI).unwrap(),
+        Some(TenantAccess::All)
+    );
 }
 
 #[test]

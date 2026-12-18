@@ -5,9 +5,9 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use forge_auth::TenantBinding;
 use forge_auth::{require_permission, CurrentUser};
 use forge_contracts::settings::{SettingsScope, SettingsWriteAuthority};
-use forge_auth::TenantBinding;
 use forge_kernel::core::TenantId;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
@@ -76,11 +76,7 @@ fn audience(user: &CurrentUser) -> Result<Audience, WebError> {
 
 fn mask_entry(mut entry: crate::service::SettingsEntry) -> crate::service::SettingsEntry {
     if crate::keys::is_secret_key(&entry.key) {
-        let non_empty = entry
-            .value
-            .as_str()
-            .map(|v| !v.is_empty())
-            .unwrap_or(false);
+        let non_empty = entry.value.as_str().map(|v| !v.is_empty()).unwrap_or(false);
         if non_empty {
             entry.value = Value::String("***".into());
         }

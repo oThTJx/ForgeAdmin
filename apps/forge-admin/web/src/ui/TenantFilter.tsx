@@ -1,12 +1,11 @@
 import { useIdentity } from "@/core/auth/identity";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
+import type { TenantRow } from "@/core/platform/types";
 import { client } from "@/runtime/forge-client";
 import { useQuery } from "@tanstack/react-query";
 import { Select } from "antd";
 import { useTranslation } from "react-i18next";
-
-type TenantRow = { id: string; name: string };
 
 /**
  * Tenant is a data dimension on platform-domain pages, not a session context.

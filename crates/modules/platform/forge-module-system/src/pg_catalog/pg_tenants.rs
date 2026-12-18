@@ -233,8 +233,7 @@ impl TenantStore for PgCatalog {
                 let features: Vec<String> = serde_json::from_value(row.get("features"))
                     .map_err(|error| error.to_string())?;
                 let quotas: std::collections::BTreeMap<String, u64> =
-                    serde_json::from_value(row.get("quotas"))
-                        .map_err(|error| error.to_string())?;
+                    serde_json::from_value(row.get("quotas")).map_err(|error| error.to_string())?;
                 out.push(crate::entitlement::EntitlementSnapshot {
                     tenant_product_id: row.get("tenant_product_id"),
                     features: features.into_iter().collect(),
@@ -369,8 +368,7 @@ fn instance_from_row(row: &sqlx::postgres::PgRow) -> Result<TenantProductInstanc
         id: row.try_get("id").map_err(catalog_db)?,
         tenant_id: row.try_get("tenant_id").map_err(catalog_db)?,
         product_id: row.try_get("product_id").map_err(catalog_db)?,
-        status: TenantProductStatus::parse(&status_raw)
-            .unwrap_or(TenantProductStatus::Uninstalled),
+        status: TenantProductStatus::parse(&status_raw).unwrap_or(TenantProductStatus::Uninstalled),
         assigned_at_unix_ms: row.try_get("assigned_at_unix_ms").map_err(catalog_db)?,
         updated_at_unix_ms: row.try_get("updated_at_unix_ms").map_err(catalog_db)?,
     })
@@ -382,13 +380,12 @@ async fn reconcile_pg_instances(
     product_ids: &[String],
     now_ms: i64,
 ) -> Result<(), String> {
-    let existing = sqlx::query(
-        "SELECT product_id FROM forge_tenant_product_instances WHERE tenant_id=$1",
-    )
-    .bind(tenant_id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(catalog_db)?;
+    let existing =
+        sqlx::query("SELECT product_id FROM forge_tenant_product_instances WHERE tenant_id=$1")
+            .bind(tenant_id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(catalog_db)?;
     for row in existing {
         let product_id: String = row.get("product_id");
         if !product_ids.iter().any(|id| id == &product_id) {

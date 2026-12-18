@@ -409,6 +409,15 @@ async fn start_run_carries_authenticated_tenant() {
         .await
         .unwrap()
         .session_id;
+    // The tenant the authenticated session actually resolves to (single-tenant
+    // deployments bind every session to the deployment tenant), so the
+    // assertion below proves the value is *carried*, not hardcoded.
+    let (session, _, _) = auth.authenticate(&sid).await.expect("authenticate");
+    let expected_tenant = session
+        .tenant
+        .as_tenant_id()
+        .map(str::to_string)
+        .expect("session carries a tenant");
     let store = Arc::new(MemoryRunStore::new());
     let executor = Arc::new(TrackingExecutor {
         store: store.clone(),
@@ -454,7 +463,7 @@ async fn start_run_carries_authenticated_tenant() {
     let run = store.load(&RunId(run_id.to_string())).unwrap();
     assert_eq!(
         run.tenant.as_ref().map(|t| t.as_str()),
-        Some("acme"),
+        Some(expected_tenant.as_str()),
         "authenticated tenant must be carried onto the durable run"
     );
 }

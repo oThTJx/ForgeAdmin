@@ -50,11 +50,9 @@ pub fn request_delete(
         return Err(LifecycleError::InvalidRetention);
     }
     match state {
-        LifecycleState::Active | LifecycleState::Suspended => {
-            Ok(LifecycleState::PendingDeletion {
-                delete_after_unix: now_unix.saturating_add(retention_days.saturating_mul(86_400)),
-            })
-        }
+        LifecycleState::Active | LifecycleState::Suspended => Ok(LifecycleState::PendingDeletion {
+            delete_after_unix: now_unix.saturating_add(retention_days.saturating_mul(86_400)),
+        }),
         _ => Err(LifecycleError::InvalidTransition),
     }
 }
@@ -159,7 +157,10 @@ pub const EXPORT_TABLES: &[&str] = &[
 pub fn export_plan(tenant_id: &str) -> ExportPlan {
     ExportPlan {
         tenant_id: tenant_id.to_string(),
-        tables: EXPORT_TABLES.iter().map(|table| (*table).to_string()).collect(),
+        tables: EXPORT_TABLES
+            .iter()
+            .map(|table| (*table).to_string())
+            .collect(),
         // Exports are always filtered; there is no unfiltered dump path.
         predicate: "tenant_id = $1".to_string(),
     }
@@ -220,11 +221,18 @@ pub fn build_archive(
 
 /// A pending-deletion tenant becomes purgeable once its retention window (from
 /// the last update) has elapsed. Active/suspended tenants are never candidates.
-pub fn purge_due(tenant: &crate::catalog::TenantRecord, now_unix: u64, retention_days: u64) -> bool {
+pub fn purge_due(
+    tenant: &crate::catalog::TenantRecord,
+    now_unix: u64,
+    retention_days: u64,
+) -> bool {
     if retention_days == 0 || tenant.status != crate::catalog::TenantStatus::PendingDeletion {
         return false;
     }
-    now_unix >= tenant.updated_at.saturating_add(retention_days.saturating_mul(86_400))
+    now_unix
+        >= tenant
+            .updated_at
+            .saturating_add(retention_days.saturating_mul(86_400))
 }
 
 /// Tenant ids a retention job may purge, in a stable order.

@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-mod memory_lookup;
-mod memory_writes;
 mod memory_admin;
+mod memory_lookup;
 mod memory_sessions;
+mod memory_writes;
 
 impl MemberStore for MemoryMemberStore {}
 
@@ -236,12 +236,7 @@ pub trait MemberSessions: Send + Sync {
 }
 
 /// Aggregate member store facade over lookup / writes / admin / sessions.
-pub trait MemberStore:
-    MemberLookup
-    + MemberWrites
-    + MemberAdmin
-    + MemberSessions
-{}
+pub trait MemberStore: MemberLookup + MemberWrites + MemberAdmin + MemberSessions {}
 
 fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
@@ -322,7 +317,6 @@ impl Default for MemoryMemberStore {
         Self::new()
     }
 }
-
 
 pub type SharedMembers = Arc<dyn MemberStore>;
 

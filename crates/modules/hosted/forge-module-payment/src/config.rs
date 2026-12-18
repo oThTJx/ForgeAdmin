@@ -1,7 +1,9 @@
 use crate::config_scope::PaymentConfigScope;
 use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
-use forge_module_integrations_api::{ApplicationId, IntegrationCatalog, MerchantCredentialId};
+use forge_module_integrations_api::{
+    ApplicationId, IntegrationCatalog, IntegrationScope, MerchantCredentialId,
+};
 use forge_module_payment_api::{
     NotificationContext, PaymentAdapter, PaymentConfigVerificationState, PaymentContext,
     PaymentError, PaymentNotificationVerifier, PaymentProviderFactoryRegistry,
@@ -9,6 +11,25 @@ use forge_module_payment_api::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+
+/// Integration catalog scope for an explicit payment config scope.
+///
+/// The payment layer never guesses: whatever scope the caller resolved is the
+/// scope whose integration applications/merchants are validated.
+fn integration_scope(scope: &PaymentConfigScope) -> IntegrationScope {
+    match scope.tenant_product_id() {
+        Some(product_id) => IntegrationScope::TenantProduct {
+            tenant_id: scope.record_tenant_id().to_string(),
+            tenant_product_id: product_id.to_string(),
+        },
+        None => match scope.tenant_id() {
+            Some(tenant_id) => IntegrationScope::Tenant {
+                tenant_id: tenant_id.to_string(),
+            },
+            None => IntegrationScope::Deployment,
+        },
+    }
+}
 
 #[derive(Clone)]
 pub struct PaymentMethodRuntime {
@@ -192,6 +213,12 @@ impl PaymentRuntime {
 
     /// Product instance of the active task-local context when it belongs to
     /// `tenant_id` (product shell / product-scoped job or event context).
+    ///
+    /// This is the only ambient read left in the payment runtime: payment rows
+    /// and `PaymentPrincipal` carry a tenant but no product id, so snapshot
+    /// selection for an in-flight payment can only follow the request/job
+    /// context. Callers that already hold a scope must use the explicit
+    /// [`PaymentRuntime::snapshot_for`] / [`PaymentRuntimeLoader::reload_scope`].
     pub fn product_scope_for_context(tenant_id: &str) -> Option<String> {
         forge_kernel::core::current_tenant_product()
             .filter(|scope| scope.tenant_id.as_str() == tenant_id)
@@ -226,7 +253,10 @@ impl PaymentRuntime {
         let mut targets: std::collections::BTreeSet<(String, Option<String>)> =
             std::collections::BTreeSet::new();
         for snapshot in snapshots.values() {
-            targets.insert((snapshot.tenant_id.clone(), snapshot.tenant_product_id.clone()));
+            targets.insert((
+                snapshot.tenant_id.clone(),
+                snapshot.tenant_product_id.clone(),
+            ));
         }
         targets.into_iter().collect()
     }
@@ -247,10 +277,7 @@ impl PaymentRuntime {
     pub async fn replace(&self, candidate: PaymentRuntimeSnapshot) -> Result<(), PaymentError> {
         candidate.validate()?;
         let mut snapshots = self.snapshots.write().await;
-        let key = Self::scope_key(
-            &candidate.tenant_id,
-            candidate.tenant_product_id.as_deref(),
-        );
+        let key = Self::scope_key(&candidate.tenant_id, candidate.tenant_product_id.as_deref());
         let active_generation = snapshots
             .get(&key)
             .map(|snapshot| snapshot.generation)
@@ -286,6 +313,9 @@ impl PaymentRuntimeLoader {
         }
     }
 
+    /// Reload the snapshot of the product instance of the active task-local
+    /// context. Hosts that resolved a scope themselves must call
+    /// [`Self::reload_scope`] with that explicit scope instead.
     pub async fn reload(
         &self,
         runtime: &PaymentRuntime,
@@ -313,41 +343,26 @@ impl PaymentRuntimeLoader {
         Ok(candidate)
     }
 
+    /// Load the integration snapshot of exactly `scope` (no ambient inference).
     async fn load_integration_snapshot(
         &self,
-        tenant_id: &str,
+        scope: &PaymentConfigScope,
     ) -> Result<forge_module_integrations_api::IntegrationSnapshot, PaymentError> {
-        let product_id = PaymentRuntime::product_scope_for_context(tenant_id);
-        match product_id {
-            Some(product_id) => {
-                let scope = forge_module_integrations_api::IntegrationScope::TenantProduct {
-                    tenant_id: tenant_id.to_string(),
-                    tenant_product_id: product_id,
-                };
-                self.catalog
-                    .load_snapshot(scope)
-                    .await
-                    .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))
-            }
-            None => {
-                let scope = forge_module_integrations_api::IntegrationScope::Tenant {
-                    tenant_id: tenant_id.to_string(),
-                };
-                self.catalog
-                    .load_snapshot(scope)
-                    .await
-                    .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))
-            }
-        }
+        self.catalog
+            .load_snapshot(integration_scope(scope))
+            .await
+            .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))
     }
 
     pub async fn validate_binding(
         &self,
+        scope: &PaymentConfigScope,
         binding: &PaymentBindingRecord,
     ) -> Result<(), PaymentError> {
-        let integration = self
-            .load_integration_snapshot(&binding.tenant_id)
-            .await?;
+        if binding.tenant_id != scope.record_tenant_id() {
+            return invalid("binding tenant does not match config scope");
+        }
+        let integration = self.load_integration_snapshot(scope).await?;
         let application = integration
             .application(&ApplicationId::new(&binding.application_id))
             .ok_or_else(|| {
@@ -369,9 +384,15 @@ impl PaymentRuntimeLoader {
 
     pub async fn validate_method(
         &self,
+        scope: &PaymentConfigScope,
         binding: &PaymentBindingRecord,
         method: &PaymentMethodRecord,
     ) -> Result<(), PaymentError> {
+        if binding.tenant_id != scope.record_tenant_id()
+            || method.tenant_id != scope.record_tenant_id()
+        {
+            return invalid("binding or method tenant does not match config scope");
+        }
         if method.tenant_id != binding.tenant_id {
             return invalid("method and binding tenants differ");
         }
@@ -384,9 +405,7 @@ impl PaymentRuntimeLoader {
         if method.provider != method.scene.provider() {
             return invalid("method provider does not match payment scene");
         }
-        let integration = self
-            .load_integration_snapshot(&binding.tenant_id)
-            .await?;
+        let integration = self.load_integration_snapshot(scope).await?;
         let application = integration
             .application(&ApplicationId::new(&binding.application_id))
             .ok_or_else(|| {
@@ -410,6 +429,7 @@ impl PaymentRuntimeLoader {
         if method.enabled {
             let context = NotificationContext {
                 tenant_id: binding.tenant_id.clone(),
+                tenant_product_id: None,
                 binding_id: binding.id.as_str().into(),
                 binding_public_id: binding.public_id.clone(),
                 provider: method.provider.clone(),
@@ -447,37 +467,16 @@ impl PaymentRuntimeLoader {
         tenant_product_id: Option<String>,
         generation: u64,
     ) -> Result<PaymentRuntimeSnapshot, PaymentError> {
-        let integration = match &tenant_product_id {
-            Some(product_id) => {
-                let scope = forge_module_integrations_api::IntegrationScope::TenantProduct {
-                    tenant_id: tenant_id.to_string(),
-                    tenant_product_id: product_id.clone(),
-                };
-                self.catalog
-                    .load_snapshot(scope)
-                    .await
-                    .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?
-            }
-            None => {
-                let scope = forge_module_integrations_api::IntegrationScope::Tenant {
-                    tenant_id: tenant_id.to_string(),
-                };
-                self.catalog
-                    .load_snapshot(scope)
-                    .await
-                    .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?
-            }
-        };
+        let scope = PaymentConfigScope::from_columns(tenant_id, tenant_product_id.as_deref())
+            .map_err(config_invalid)?;
+        let integration = self
+            .catalog
+            .load_snapshot(integration_scope(&scope))
+            .await
+            .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?;
         integration
             .validate()
             .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?;
-        let scope = match &tenant_product_id {
-            Some(product_id) if !tenant_id.trim().is_empty() => {
-                PaymentConfigScope::tenant_product(tenant_id, product_id.clone())
-                    .map_err(config_invalid)?
-            }
-            _ => PaymentConfigScope::for_tenant_id(tenant_id),
-        };
         let bindings = self
             .store
             .list_bindings(&scope)
@@ -533,6 +532,7 @@ impl PaymentRuntimeLoader {
             validate_binding_tenant(tenant_id, &application, &merchant)?;
             let context = NotificationContext {
                 tenant_id: tenant_id.into(),
+                tenant_product_id: None,
                 binding_id: binding.id.as_str().into(),
                 binding_public_id: binding.public_id.clone(),
                 provider: application.provider.clone(),
@@ -629,6 +629,7 @@ impl PaymentRuntimeLoader {
             }
             let context = PaymentContext {
                 tenant_id: tenant_id.into(),
+                tenant_product_id: binding_runtime.context.tenant_product_id.clone(),
                 binding_id: method.binding_id.as_str().into(),
                 binding_public_id: binding_runtime.binding.public_id.clone(),
                 provider: method.provider.clone(),

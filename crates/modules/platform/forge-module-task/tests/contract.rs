@@ -31,7 +31,9 @@ async fn contract(store: &dyn ScheduleStore, tag: &str) {
 
     let saved = store.get(id.clone()).await.expect("get").expect("exists");
     assert_eq!(saved.cron, "* * * * *", "{tag}: cron");
-    let fire_at = saved.next_fire_at_unix.expect(&format!("{tag}: next fire"));
+    let fire_at = saved
+        .next_fire_at_unix
+        .unwrap_or_else(|| panic!("{tag}: next fire"));
 
     let due = store.claim_due(fire_at + 1, 10).await.expect("claim");
     let first = due
@@ -49,7 +51,13 @@ async fn contract(store: &dyn ScheduleStore, tag: &str) {
 
     store.record_error(&id, "boom").await.expect("record error");
     assert_eq!(
-        store.get(id.clone()).await.unwrap().unwrap().last_error.as_deref(),
+        store
+            .get(id.clone())
+            .await
+            .unwrap()
+            .unwrap()
+            .last_error
+            .as_deref(),
         Some("boom"),
         "{tag}: error recorded"
     );
@@ -67,12 +75,23 @@ async fn contract(store: &dyn ScheduleStore, tag: &str) {
         .expect("mark fired");
 
     let after = store.get(id.clone()).await.unwrap().unwrap();
-    assert_eq!(after.next_fire_at_unix, Some(next_fire), "{tag}: next fire advanced");
-    assert_eq!(after.last_fire_at_unix, Some(fire_at), "{tag}: last fire recorded");
+    assert_eq!(
+        after.next_fire_at_unix,
+        Some(next_fire),
+        "{tag}: next fire advanced"
+    );
+    assert_eq!(
+        after.last_fire_at_unix,
+        Some(fire_at),
+        "{tag}: last fire recorded"
+    );
     assert_eq!(after.last_error, None, "{tag}: error cleared");
 
     store.delete(id.clone()).await.expect("delete");
-    assert!(store.get(id.clone()).await.unwrap().is_none(), "{tag}: deleted");
+    assert!(
+        store.get(id.clone()).await.unwrap().is_none(),
+        "{tag}: deleted"
+    );
 }
 
 #[tokio::test]

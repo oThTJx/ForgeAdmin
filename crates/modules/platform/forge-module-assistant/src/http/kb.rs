@@ -32,7 +32,7 @@ pub struct KbGateway {
 #[derive(Clone)]
 pub enum KbStore {
     Memory(Arc<DocsToolSource>),
-    Pg(PgDocsToolSource),
+    Pg(Box<PgDocsToolSource>),
 }
 
 impl KbGateway {
@@ -62,7 +62,7 @@ impl KbGateway {
             enabled,
             tool: tool.into(),
             index_path,
-            store: KbStore::Pg(docs),
+            store: KbStore::Pg(Box::new(docs)),
             last_rebuild_at: Arc::new(Mutex::new(None)),
             last_error: Arc::new(Mutex::new(None)),
         }

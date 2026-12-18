@@ -363,24 +363,15 @@ fn ledger_credit(
     });
 }
 
-mod merchant;
-mod catalog;
-mod ordering;
 mod aftersale;
 mod cart;
+mod catalog;
 mod marketing;
 mod membership;
+mod merchant;
+mod ordering;
 mod review;
 mod settlement;
-
-
-
-
-
-
-
-
-
 
 impl CommerceStore for MemoryCommerceStore {}
 

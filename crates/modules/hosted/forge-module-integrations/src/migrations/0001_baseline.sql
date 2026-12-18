@@ -200,3 +200,13 @@ CREATE INDEX integration_merchant_credentials_tenant_product_provider_idx ON pub
 CREATE UNIQUE INDEX integration_provider_trust_keys_identity_idx ON public.integration_provider_trust_keys USING btree (provider, scope, COALESCE(scope_id, ''::text), key_id);
 
 CREATE INDEX integration_provider_trust_keys_lookup_idx ON public.integration_provider_trust_keys USING btree (provider, enabled, valid_from, valid_until);
+
+-- Durable ciphertext for platform secrets (AI credentials, integration keys).
+-- Values are opaque sealed bytes: the host wraps this store in the AEAD
+-- envelope, so rows never contain plaintext.
+CREATE TABLE IF NOT EXISTS public.forge_platform_secrets (
+    path text NOT NULL PRIMARY KEY,
+    ciphertext bytea NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);

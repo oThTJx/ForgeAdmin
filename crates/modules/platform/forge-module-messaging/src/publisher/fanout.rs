@@ -54,6 +54,7 @@ impl MessagingService {
         }
 
         let now = unix_now();
+        let tenant = Self::row_tenant(&camp.tenant_id)?;
         let kind = RecipientKind::parse(&camp.recipient_kind);
         if !camp.snapshot_frozen {
             let mut user_ids = self.resolve_record_targets(&camp, kind).await?;
@@ -78,7 +79,7 @@ impl MessagingService {
                 )));
             }
             self.snapshot
-                .insert_many(campaign_id, kind, &user_ids)
+                .insert_many(&tenant, campaign_id, kind, &user_ids)
                 .await
                 .map_err(ApiError::Internal)?;
             camp.snapshot_frozen = true;
@@ -93,7 +94,7 @@ impl MessagingService {
         let cursor = camp.fanout_cursor.clone().unwrap_or_default();
         let page = self
             .snapshot
-            .page_after(campaign_id, kind, &cursor, FANOUT_PAGE_SIZE)
+            .page_after(&tenant, campaign_id, kind, &cursor, FANOUT_PAGE_SIZE)
             .await
             .map_err(ApiError::Internal)?;
         if page.is_empty() {
@@ -207,9 +208,11 @@ impl MessagingService {
                     deterministic_delivery_id(camp_kind, campaign_id, user_id, channel);
                 let intent = MessageCategory::parse(&camp.category).intent();
                 let unsubscribe_url = if intent.is_marketing() {
-                    self.policy
-                        .as_ref()
-                        .and_then(|p| p.signer.as_ref().map(|s| s.unsubscribe_url(&camp.tenant_id, user_id, ch)))
+                    self.policy.as_ref().and_then(|p| {
+                        p.signer
+                            .as_ref()
+                            .map(|s| s.unsubscribe_url(&camp.tenant_id, user_id, ch))
+                    })
                 } else {
                     None
                 };

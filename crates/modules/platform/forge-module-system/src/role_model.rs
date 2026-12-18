@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn no_role_row_yields_the_wildcard() {
         let admin = role("admin", RoleStatus::Active, DataScope::SelfOnly, &[], &[]);
-        assert!(permissions_from_roles(&[admin.clone()], &[]).is_empty());
+        assert!(permissions_from_roles(std::slice::from_ref(&admin), &[]).is_empty());
         assert_eq!(effective_scope(&[admin]).0, DataScope::SelfOnly);
         assert_eq!(
             effective_scope(&[role(

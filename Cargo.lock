@@ -1844,17 +1844,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-config"
-version = "0.1.0"
-dependencies = [
- "forge-kernel",
- "serde",
- "serde_json",
- "thiserror",
- "toml",
-]
-
-[[package]]
 name = "forge-conformance"
 version = "0.1.0"
 dependencies = [
@@ -2272,6 +2261,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2415,7 +2405,6 @@ dependencies = [
 name = "forge-module-settings"
 version = "0.1.0"
 dependencies = [
- "aes-gcm 0.10.3",
  "async-trait",
  "axum",
  "forge-admin-runtime",
@@ -2424,11 +2413,11 @@ dependencies = [
  "forge-contracts",
  "forge-data",
  "forge-kernel",
+ "forge-secret",
  "forge-web-axum",
  "http",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tracing",
@@ -2616,7 +2605,6 @@ dependencies = [
  "forge-data-postgres",
  "forge-kernel",
  "forge-storage",
- "forge-workflow",
  "futures-util",
  "serde",
  "serde_json",
@@ -2633,7 +2621,6 @@ dependencies = [
  "aes-gcm 0.10.3",
  "async-trait",
  "base64 0.23.1",
- "forge-config",
  "forge-kernel",
  "rand_core 0.6.4",
  "serde",
@@ -2682,19 +2669,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-testkit"
-version = "0.1.0"
-dependencies = [
- "forge-agent",
- "forge-auth",
- "forge-data",
- "forge-kernel",
- "forge-web-axum",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "forge-web-axum"
 version = "0.1.0"
 dependencies = [
@@ -2714,27 +2688,6 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "forge-workflow"
-version = "0.1.0"
-dependencies = [
- "forge-contracts",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "forge-workflow-temporal"
-version = "0.1.0"
-dependencies = [
- "forge-contracts",
- "forge-workflow",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

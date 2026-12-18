@@ -215,10 +215,7 @@ mod tests {
         };
         crate::app_catalog::AppCatalog::build(
             &descriptors,
-            &[
-                surface("forge.module.system"),
-                surface("forge.module.mall"),
-            ],
+            &[surface("forge.module.system"), surface("forge.module.mall")],
         )
         .expect("apps")
     }
@@ -241,12 +238,9 @@ mod tests {
         let catalog = MemoryCatalog::new();
         let products = platform_products(&["commerce.suite", "content.suite"]);
 
-        let written = align_single_tenant_products(
-            &catalog,
-            single_tenant_product_ids(&products),
-        )
-        .await
-        .unwrap();
+        let written = align_single_tenant_products(&catalog, single_tenant_product_ids(&products))
+            .await
+            .unwrap();
 
         assert!(written, "a missing tenant row is a write");
         let tenant = catalog
@@ -302,12 +296,9 @@ mod tests {
         settled.updated_at = 7;
         catalog.save_tenant(settled).await.unwrap();
 
-        let written = align_single_tenant_products(
-            &catalog,
-            single_tenant_product_ids(&products),
-        )
-        .await
-        .unwrap();
+        let written = align_single_tenant_products(&catalog, single_tenant_product_ids(&products))
+            .await
+            .unwrap();
 
         assert!(!written, "an unchanged assignment is not a write");
         let after = catalog

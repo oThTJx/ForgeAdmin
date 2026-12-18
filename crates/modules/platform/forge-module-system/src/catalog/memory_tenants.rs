@@ -112,8 +112,7 @@ impl TenantStore for MemoryCatalog {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
             g.tenants.remove(&id);
-            g.tenant_product_instances
-                .retain(|row| row.tenant_id != id);
+            g.tenant_product_instances.retain(|row| row.tenant_id != id);
             Ok(())
         })
     }

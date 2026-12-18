@@ -11,8 +11,6 @@ mod review;
 mod state;
 mod step;
 mod trigger;
-#[cfg(feature = "agent-run-temporal")]
-mod workflow;
 
 pub use artifact::{
     artifact_object_key, ArtifactError, Citation, NewArtifact, RunArtifactStore, StoredArtifact,
@@ -36,5 +34,3 @@ pub use trigger::PgDedupe;
 pub use trigger::{
     DedupeIndex, MemoryDedupe, RunTrigger, TriggerError, TriggerRequest, TriggerResult,
 };
-#[cfg(feature = "agent-run-temporal")]
-pub use workflow::{RunWorkflow, RunWorkflowError};

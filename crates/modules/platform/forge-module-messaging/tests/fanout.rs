@@ -8,10 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use forge_jobs::MemoryJobQueue;
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    DeliveryListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore,
-    MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore,
-    MemoryRecipientSnapshotStore, MemorySuppressionStore, MessagingService, MessagingServiceDeps,
-    RealtimeHub, StaticAudienceResolver,
+    DeliveryListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore, MapRecipientDirectory,
+    MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore, MemoryRecipientSnapshotStore,
+    MemorySuppressionStore, MessagingService, MessagingServiceDeps, RealtimeHub,
+    StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, Recipient,

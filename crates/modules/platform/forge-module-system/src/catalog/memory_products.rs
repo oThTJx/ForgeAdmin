@@ -9,7 +9,15 @@ impl ProductStore for MemoryCatalog {
         })
     }
     fn get_product(&self, id: String) -> CatalogFuture<'_, Option<Product>> {
-        Box::pin(async move { Ok(self.inner.lock().expect("poison").products.get(&id).cloned()) })
+        Box::pin(async move {
+            Ok(self
+                .inner
+                .lock()
+                .expect("poison")
+                .products
+                .get(&id)
+                .cloned())
+        })
     }
     fn upsert_product(&self, product: Product) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
@@ -33,9 +41,9 @@ impl ProductStore for MemoryCatalog {
     fn product_in_use(&self, id: String) -> CatalogFuture<'_, bool> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
-            Ok(g.tenant_product_instances.iter().any(|row| {
-                row.product_id == id && row.status != TenantProductStatus::Uninstalled
-            }))
+            Ok(g.tenant_product_instances
+                .iter()
+                .any(|row| row.product_id == id && row.status != TenantProductStatus::Uninstalled))
         })
     }
 }

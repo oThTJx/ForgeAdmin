@@ -68,10 +68,7 @@ async fn deployment_and_tenant_scopes_are_isolated_with_no_cross_scope_fallback(
     // list only reads rows of the requested scope (same provider_key allowed per scope)
     let dep_rows = store.list(&deployment()).await.unwrap();
     assert_eq!(dep_rows.len(), 1);
-    assert_eq!(
-        dep_rows[0].config_json["host"],
-        json!("deployment.example")
-    );
+    assert_eq!(dep_rows[0].config_json["host"], json!("deployment.example"));
     let a_rows = store.list(&a).await.unwrap();
     assert_eq!(a_rows.len(), 1);
     assert_eq!(a_rows[0].config_json["host"], json!("tenant-a.example"));
@@ -99,7 +96,12 @@ async fn deployment_and_tenant_scopes_are_isolated_with_no_cross_scope_fallback(
         .unwrap();
     assert!(store.get(&a, "s3").await.unwrap().is_none());
     assert!(store.get(&b, "s3").await.unwrap().is_none());
-    assert!(store.list(&a).await.unwrap().iter().all(|r| r.provider_key == "smtp"));
+    assert!(store
+        .list(&a)
+        .await
+        .unwrap()
+        .iter()
+        .all(|r| r.provider_key == "smtp"));
 
     // secrets are scope-bound
     assert_eq!(
@@ -111,11 +113,19 @@ async fn deployment_and_tenant_scopes_are_isolated_with_no_cross_scope_fallback(
         Some("dep-secret")
     );
     assert_eq!(
-        store.secret(&a, "smtp", "password").await.unwrap().as_deref(),
+        store
+            .secret(&a, "smtp", "password")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("a-secret")
     );
     assert_eq!(
-        store.secret(&b, "smtp", "password").await.unwrap().as_deref(),
+        store
+            .secret(&b, "smtp", "password")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("b-secret")
     );
     assert_eq!(
@@ -144,16 +154,31 @@ async fn deployment_and_tenant_scopes_are_isolated_with_no_cross_scope_fallback(
     // state transitions never cross scopes
     store.set_enabled(&a, "smtp", false).await.unwrap();
     assert!(!store.get(&a, "smtp").await.unwrap().unwrap().enabled);
-    assert!(store.get(&deployment(), "smtp").await.unwrap().unwrap().enabled);
+    assert!(
+        store
+            .get(&deployment(), "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
     assert!(store.get(&b, "smtp").await.unwrap().unwrap().enabled);
 
     store
         .record_apply(&b, "smtp", false, Some("boom".into()))
         .await
         .unwrap();
-    assert_eq!(store.get(&b, "smtp").await.unwrap().unwrap().status, "apply_error");
     assert_eq!(
-        store.get(&deployment(), "smtp").await.unwrap().unwrap().status,
+        store.get(&b, "smtp").await.unwrap().unwrap().status,
+        "apply_error"
+    );
+    assert_eq!(
+        store
+            .get(&deployment(), "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "configured"
     );
 
@@ -174,7 +199,12 @@ async fn deployment_and_tenant_scopes_are_isolated_with_no_cross_scope_fallback(
         json!("tenant-a.example")
     );
     assert_eq!(
-        store.get(&deployment(), "smtp").await.unwrap().unwrap().config_json["host"],
+        store
+            .get(&deployment(), "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .config_json["host"],
         json!("deployment.example")
     );
 }
@@ -184,17 +214,20 @@ fn tenant_scope_requires_non_empty_tenant_id() {
     assert!(ConnectionScope::tenant("").is_err());
     assert!(ConnectionScope::tenant("   ").is_err());
     assert_eq!(
-        ConnectionScope::for_tenant_id(None).unwrap(),
+        ConnectionScope::for_scope_columns(None, None).unwrap(),
         ConnectionScope::Deployment
     );
     assert_eq!(
-        ConnectionScope::for_tenant_id(Some("")).unwrap(),
+        ConnectionScope::for_scope_columns(Some(""), None).unwrap(),
         ConnectionScope::Deployment
     );
     assert_eq!(
-        ConnectionScope::for_tenant_id(Some(" acme ")).unwrap(),
+        ConnectionScope::for_scope_columns(Some(" acme "), None).unwrap(),
         ConnectionScope::tenant("acme").unwrap()
     );
+    // A product instance is never relaxed into a tenant or deployment read.
+    assert!(ConnectionScope::for_scope_columns(None, Some("tp-1")).is_err());
+    assert!(ConnectionScope::for_scope_columns(Some("  "), Some("tp-1")).is_err());
 }
 
 #[test]
@@ -230,11 +263,36 @@ async fn deployment_tenant_and_tenant_product_scopes_are_isolated() {
     let product_b1 = ConnectionScope::tenant_product("tenant-b", "tp-1").unwrap();
 
     let scopes = [
-        ("deployment", dep.clone(), "deployment.example", "dep-secret"),
-        ("tenant-a", tenant_a.clone(), "tenant-a.example", "ta-secret"),
-        ("tp-1", product_a1.clone(), "product-a1.example", "pa1-secret"),
-        ("tp-2", product_a2.clone(), "product-a2.example", "pa2-secret"),
-        ("tp-b1", product_b1.clone(), "product-b1.example", "pb1-secret"),
+        (
+            "deployment",
+            dep.clone(),
+            "deployment.example",
+            "dep-secret",
+        ),
+        (
+            "tenant-a",
+            tenant_a.clone(),
+            "tenant-a.example",
+            "ta-secret",
+        ),
+        (
+            "tp-1",
+            product_a1.clone(),
+            "product-a1.example",
+            "pa1-secret",
+        ),
+        (
+            "tp-2",
+            product_a2.clone(),
+            "product-a2.example",
+            "pa2-secret",
+        ),
+        (
+            "tp-b1",
+            product_b1.clone(),
+            "product-b1.example",
+            "pb1-secret",
+        ),
     ];
     let mut connection_ids = BTreeMap::new();
     for (label, scope, host, secret) in &scopes {
@@ -258,12 +316,20 @@ async fn deployment_tenant_and_tenant_product_scopes_are_isolated() {
 
     for (_, scope, host, secret) in &scopes {
         let rows = store.list(scope).await.unwrap();
-        assert_eq!(rows.len(), 1, "scope {scope:?} must see exactly its own row");
+        assert_eq!(
+            rows.len(),
+            1,
+            "scope {scope:?} must see exactly its own row"
+        );
         assert_eq!(rows[0].config_json["host"], json!(host));
         let got = store.get(scope, "smtp").await.unwrap().unwrap();
         assert_eq!(got.config_json["host"], json!(host));
         assert_eq!(
-            store.secret(scope, "smtp", "password").await.unwrap().as_deref(),
+            store
+                .secret(scope, "smtp", "password")
+                .await
+                .unwrap()
+                .as_deref(),
             Some(*secret)
         );
     }
@@ -322,8 +388,22 @@ async fn deployment_tenant_and_tenant_product_scopes_are_isolated() {
 
     // State transitions stay inside their own scope.
     store.set_enabled(&product_a1, "smtp", false).await.unwrap();
-    assert!(!store.get(&product_a1, "smtp").await.unwrap().unwrap().enabled);
-    assert!(store.get(&product_a2, "smtp").await.unwrap().unwrap().enabled);
+    assert!(
+        !store
+            .get(&product_a1, "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        store
+            .get(&product_a2, "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
     assert!(store.get(&tenant_a, "smtp").await.unwrap().unwrap().enabled);
     assert!(store.get(&dep, "smtp").await.unwrap().unwrap().enabled);
 
@@ -332,7 +412,12 @@ async fn deployment_tenant_and_tenant_product_scopes_are_isolated() {
         .await
         .unwrap();
     assert_eq!(
-        store.get(&product_a2, "smtp").await.unwrap().unwrap().status,
+        store
+            .get(&product_a2, "smtp")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
         "apply_error"
     );
     assert_eq!(
@@ -380,8 +465,18 @@ fn capability_menus_declare_surface_paths_and_owners() {
     assert!(root.parent_id.is_none());
 
     let expected = [
-        ("ops.infra.mail", "/ops/infra/mail", "system.infra.mail", "integrations.mail.access"),
-        ("ops.infra.sms", "/ops/infra/sms", "system.infra.sms", "integrations.sms.access"),
+        (
+            "ops.infra.mail",
+            "/ops/infra/mail",
+            "system.infra.mail",
+            "integrations.mail.access",
+        ),
+        (
+            "ops.infra.sms",
+            "/ops/infra/sms",
+            "system.infra.sms",
+            "integrations.sms.access",
+        ),
         (
             "ops.infra.storage",
             "/ops/infra/storage",
@@ -410,6 +505,12 @@ fn capability_menus_declare_surface_paths_and_owners() {
         assert!(seed.icon.is_some());
     }
 
-    let paths: BTreeSet<_> = seeds.iter().filter_map(|seed| seed.path.as_deref()).collect();
-    assert_eq!(paths.len(), seeds.iter().filter(|seed| seed.path.is_some()).count());
+    let paths: BTreeSet<_> = seeds
+        .iter()
+        .filter_map(|seed| seed.path.as_deref())
+        .collect();
+    assert_eq!(
+        paths.len(),
+        seeds.iter().filter(|seed| seed.path.is_some()).count()
+    );
 }

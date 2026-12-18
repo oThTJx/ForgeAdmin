@@ -2,45 +2,45 @@
 
 pub mod app_catalog;
 pub use forge_admin_runtime::approvals;
-pub mod permission_catalog;
 pub mod entitlement;
-pub mod tenant_lifecycle;
-pub mod scim;
 pub mod oidc;
+pub mod permission_catalog;
 pub mod saml;
+pub mod scim;
+pub mod tenant_lifecycle;
 pub use scim::{MemoryScimStore, ScimStore};
-pub mod read_model;
 pub mod data_authz;
+pub mod read_model;
 pub use forge_admin_runtime::usage;
-pub mod impersonation;
 pub mod app_shell_index;
-pub mod entitlement_sync;
-pub mod shell_resolver;
-pub mod menu_projection;
-pub mod product_catalog;
 mod authz_guard;
 pub mod authz_sync;
 mod captcha;
 mod catalog;
 mod config_validate;
+pub mod deployment_role_templates;
 pub mod dept_scope;
+pub mod effective_auth;
 pub mod enterprise_auth;
+pub mod entitlement_sync;
+pub mod impersonation;
+pub mod menu_projection;
 pub mod menu_tree;
-pub mod platform_only_menus;
 pub mod menu_validate;
 mod notifications;
-mod paging;
-pub mod role_model;
-pub mod tenant_rbac;
-pub mod effective_auth;
 pub mod owner;
-pub mod deployment_role_templates;
+mod paging;
 pub mod platform_invite;
+pub mod platform_only_menus;
+pub mod product_catalog;
+pub mod role_model;
 pub mod routes;
 mod saved_views;
+pub mod shell_resolver;
 mod sys_monitor;
 pub mod tenant;
 pub mod tenant_provision;
+pub mod tenant_rbac;
 
 pub use authz_guard::{
     actor_covers, is_builtin_user, reject_protected_attrs, validate_scope_escalation,
@@ -48,18 +48,18 @@ pub use authz_guard::{
     PROTECTED_ATTR_KEYS,
 };
 pub use config_validate::{validate_dict_item, validate_dict_type};
-pub use tenant::{is_super_admin, is_super_admin_actor, SharedTenantScope, TenantScope};
 pub use deployment_role_templates::{
     all_template_menu_ids, assert_templates_within_control_ceiling, is_deployment_role_template,
-    role_record_for_template, DeploymentRoleTemplate, DEPLOY_CHANNEL_OPS_ID,
-    DEPLOYMENT_ROLE_TEMPLATES, DEPLOY_READONLY_AUDIT_ID, DEPLOY_READONLY_SUPPORT_ID,
+    role_record_for_template, DeploymentRoleTemplate, DEPLOYMENT_ROLE_TEMPLATES,
+    DEPLOY_CHANNEL_OPS_ID, DEPLOY_READONLY_AUDIT_ID, DEPLOY_READONLY_SUPPORT_ID,
     DEPLOY_TENANT_PROVISIONER_ID,
 };
+pub use owner::{ensure_owner_role, is_owner_role_id, owner_role_id};
 pub use platform_invite::{
     ActivationBackend, InviteOutboxEvent, MemoryActivationBackend, PlatformInviteLedger,
     SharedPlatformInviteLedger,
 };
-pub use owner::{ensure_owner_role, is_owner_role_id, owner_role_id};
+pub use tenant::{is_super_admin, is_super_admin_actor, SharedTenantScope, TenantScope};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -99,37 +99,35 @@ pub use app_catalog::{
     AppEntry, SharedAppCatalog, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
-pub use entitlement_sync::EntitlementSync;
-pub use shell_resolver::{SharedShellResolver, ShellResolver};
-pub use entitlement::entitled_app_keys;
-pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
-pub use product_catalog::{
-    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
-    SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
-};
 pub use catalog::ProductStore;
 pub use catalog::{
-    active_membership, active_membership_at,
-    ensure_platform_assignment_allowed, ensure_tenant_assignment_allowed,
-    validate_membership_domain, validate_role_domain,
-    CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
+    active_membership, active_membership_at, ensure_platform_assignment_allowed,
+    ensure_tenant_assignment_allowed, tenant_product_instance_id, validate_membership_domain,
+    validate_role_domain, CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
     DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
     LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
     MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
     RoleStore, TenantProductInstance, TenantProductStatus, TenantRecord, TenantStatus, TenantStore,
-    tenant_product_instance_id,
     UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
     TENANT_MEMBERSHIP_REQUIRES_TENANT_USER,
 };
+pub use entitlement::entitled_app_keys;
+pub use entitlement_sync::EntitlementSync;
+pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
     canonicalize_menu_path, validate_menu, validate_menu_app_domain, validate_menu_delete,
     MenuValidationError,
 };
+pub use product_catalog::{
+    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
+    SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
+};
 pub use role_model::{
     effective_scope, permissions_from_roles, validate_role_grants, DataScope, RoleStatus,
     SCOPE_ATTR, SCOPE_DEPTS_ATTR,
 };
+pub use shell_resolver::{SharedShellResolver, ShellResolver};
 
 pub use enterprise_auth::{
     migration_fragments as enterprise_auth_migration_fragments, ApiKeyStore, MemoryApiKeyStore,
@@ -229,7 +227,7 @@ pub fn platform_application_surface() -> forge_admin_runtime::ApplicationSurface
         icon: Some("ri:settings-4-line".into()),
         sort: 900,
         home_path: "/dashboard".into(),
-    includes: forge_admin_runtime::ShellIncludes::default(),
+        includes: forge_admin_runtime::ShellIncludes::default(),
     }
 }
 
@@ -1353,6 +1351,14 @@ impl ContributedModule for SystemModule {
     }
 }
 
+/// Module-level migration fragments (uniform registry entry point).
+pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
+    // Frozen at the 2026-12-18 pre-release baseline reset: every schema change
+    // up to 0009 lives in `0001_baseline.sql`, so the owner ships exactly one
+    // schema baseline plus the orphan-membership data backfill (0008).
+    enterprise_auth::migration_fragments()
+}
+
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
@@ -1421,11 +1427,4 @@ mod navigation_tests {
         assert_eq!(invite.permission.as_deref(), Some("platform.users.invite"));
         assert!(permission_codes().contains(&"platform.users.invite"));
     }
-}
-
-/// Module-level migration fragments (uniform registry entry point).
-pub fn migration_fragments() -> Vec<forge_admin_runtime::MigrationFragment> {
-    // Frozen at the 2026-12-17 pre-release baseline reset: 0002–0008 were
-    // folded into `0001_baseline.sql`, so the owner ships one baseline.
-    enterprise_auth::migration_fragments()
 }

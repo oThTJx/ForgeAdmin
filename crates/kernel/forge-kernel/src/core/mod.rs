@@ -25,11 +25,11 @@ pub use id::{
 };
 pub use principal::{AttrMap, EntryId};
 pub use tenant_attr::{
-    attrs_tenant, attrs_tenant_context, identity_tenant, identity_tenant_context, SINGLE_TENANT_ID,
-    attrs_tenant_product, TENANT_ATTR, TENANT_CONTEXT_ATTR, TENANT_ID_FIELD, TENANT_PRODUCT_ATTR,
+    attrs_tenant, attrs_tenant_context, attrs_tenant_product, identity_tenant,
+    identity_tenant_context, SINGLE_TENANT_ID, TENANT_ATTR, TENANT_CONTEXT_ATTR, TENANT_ID_FIELD,
+    TENANT_PRODUCT_ATTR,
 };
 pub use tenant_context::{
     current_tenant, current_tenant_id, current_tenant_product, current_tenant_product_id,
-    require_tenant_product_id, with_tenant, with_tenant_product, TenantContext,
-    TenantProductScope,
+    require_tenant_product_id, with_tenant, with_tenant_product, TenantContext, TenantProductScope,
 };

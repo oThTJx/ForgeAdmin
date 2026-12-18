@@ -287,9 +287,6 @@ async fn deployment_role_contributes_permissions_without_tenant() {
     assert!(refresh_account_authz(&catalog, &users, &inv, "u1")
         .await
         .unwrap());
-    let stored = users.find_by_id("u1".into()).await.unwrap().unwrap();
-    assert!(stored
-        .permissions
-        .iter()
-        .any(|p| p == "system.user.access"));
+    let stored = users.find_by_id("u1").await.unwrap().unwrap();
+    assert!(stored.permissions.iter().any(|p| p == "system.user.access"));
 }

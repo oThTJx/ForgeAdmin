@@ -16,13 +16,13 @@ pub use admin_config::{IntegrationAdminStore, MemoryIntegrationAdminStore};
 pub use catalog::{
     catalog, catalog_json, field_json, find as find_provider, FieldSpec, ProviderDef,
 };
+pub use forge_module_integrations_api::IntegrationScope;
 pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 #[cfg(feature = "postgres")]
 pub use integration_catalog::PgIntegrationCatalog;
 pub use integration_catalog::{
     resolve_application_secret, ApplicationSecret, MemoryIntegrationCatalog,
 };
-pub use forge_module_integrations_api::IntegrationScope;
 pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
 pub use routes::SharedConnections;
 pub use routes::{
@@ -33,9 +33,7 @@ pub const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
 pub use vault::{ConnectionRow, ConnectionScope, ConnectionStore, MemoryConnectionStore};
 pub mod platform_secret_store;
 #[cfg(feature = "postgres")]
-pub use platform_secret_store::{
-    platform_secrets_with_db, PgPlatformSecretStore, PLATFORM_SECRETS_MIGRATION,
-};
+pub use platform_secret_store::{platform_secrets_with_db, PgPlatformSecretStore};
 pub use verification_policy::{
     MemoryVerificationPolicyStore, MemoryVerificationTestInbox, VerificationPolicy,
     VerificationPolicyStore, VerificationTestInbox, VerificationTestMessage,
@@ -74,9 +72,8 @@ pub struct IntegrationConfigChangeSlot(pub Option<Arc<dyn IntegrationConfigChang
 pub use vault::PgConnectionStore;
 
 use forge_admin_runtime::{
-    MenuSurface,
-    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
+    MigrationFragment, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
@@ -97,14 +94,11 @@ pub struct ConnectionStoreSlot(pub Arc<dyn ConnectionStore>);
 pub struct OptionalApplySlot(pub Option<Arc<dyn IntegrationApply>>);
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
-        MigrationFragment::new(1, "schema-baseline", SCHEMA_BASELINE),
-        MigrationFragment::new(
-            2,
-            "platform-secrets",
-            platform_secret_store::PLATFORM_SECRETS_MIGRATION,
-        ),
-    ]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -291,8 +285,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Infrastructure access",
             1,
             owner,
-                MenuSurface::Control,
-            ),
+            MenuSurface::Control,
+        ),
         button_seed(
             "system.infra",
             "integrations.update",
@@ -300,8 +294,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Update infrastructure",
             2,
             owner,
-                MenuSurface::Control,
-            ),
+            MenuSurface::Control,
+        ),
         button_seed(
             "system.infra",
             "integrations.payment.access",
@@ -309,8 +303,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Payment configuration access",
             3,
             owner,
-                MenuSurface::Control,
-            ),
+            MenuSurface::Control,
+        ),
         button_seed(
             "system.infra",
             "integrations.verification_test.reveal",
@@ -318,8 +312,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Reveal verification test",
             4,
             owner,
-                MenuSurface::Control,
-            ),
+            MenuSurface::Control,
+        ),
     ]
 }
 

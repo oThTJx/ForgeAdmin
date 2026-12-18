@@ -64,12 +64,7 @@ async fn membership_products(
                 products.insert(product_id);
                 continue;
             };
-            if crate::tenant_rbac::can_enter(
-                &raw,
-                is_owner,
-                &product.capability_menu_ids,
-                &menus,
-            ) {
+            if crate::tenant_rbac::can_enter(&raw, is_owner, &product.capability_menu_ids, &menus) {
                 products.insert(product_id);
             }
         }
@@ -127,14 +122,10 @@ pub(crate) async fn product_access(
         .await
         .map_err(WebError::Internal)?;
     let snapshot = products.snapshot();
-    let (product_ids, unresolved) = membership_products(
-        catalog.as_ref(),
-        snapshot.as_ref(),
-        &id,
-        &memberships,
-    )
-    .await
-    .map_err(WebError::Internal)?;
+    let (product_ids, unresolved) =
+        membership_products(catalog.as_ref(), snapshot.as_ref(), &id, &memberships)
+            .await
+            .map_err(WebError::Internal)?;
     let rows = product_rows(snapshot.as_ref(), &product_ids);
     Ok(Json(json!({
         "data": {

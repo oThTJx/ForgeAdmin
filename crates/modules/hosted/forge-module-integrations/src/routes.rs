@@ -90,7 +90,7 @@ fn mask_row(row: &ConnectionRow) -> Value {
     })
 }
 
-fn optional_filter<'a>(raw: Option<&'a str>) -> Option<&'a str> {
+fn optional_filter(raw: Option<&str>) -> Option<&str> {
     raw.map(str::trim).filter(|value| !value.is_empty())
 }
 
@@ -112,8 +112,7 @@ fn resolve_connection_scope(
     requested_tenant: Option<&str>,
     requested_tenant_product: Option<&str>,
 ) -> Result<ConnectionScope, WebError> {
-    let raw = requested_scope
-        .ok_or_else(|| WebError::BadRequest("data_scope_required".into()))?;
+    let raw = requested_scope.ok_or_else(|| WebError::BadRequest("data_scope_required".into()))?;
     let requested_tenant = optional_filter(requested_tenant);
     let requested_tenant_product = optional_filter(requested_tenant_product);
     match raw {
@@ -816,8 +815,7 @@ fn resolve_config_scope(
             .map_err(|_| WebError::Forbidden("tenant_product_invalid".into()))?
     } else {
         let tenant = config_tenant(user, tenant_scoped)?;
-        ConnectionScope::tenant(tenant)
-            .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?
+        ConnectionScope::tenant(tenant).map_err(|_| WebError::Forbidden("tenant_invalid".into()))?
     };
     if let Some(raw) = requested_scope {
         match raw {

@@ -13,8 +13,6 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-mod memory_products;
-mod product_store;
 mod membership;
 mod memory_config;
 mod memory_dashboard;
@@ -22,17 +20,18 @@ mod memory_depts;
 mod memory_dicts;
 mod memory_login_logs;
 mod memory_menus;
+mod memory_products;
 mod memory_roles;
 mod memory_tenants;
+mod product_store;
 
-pub use product_store::ProductStore;
 pub use membership::{
     active_membership, active_membership_at, ensure_platform_assignment_allowed,
-    ensure_tenant_assignment_allowed, TENANT_MEMBERSHIP_REQUIRES_TENANT_USER,
-    validate_membership_domain,
-    MembershipStatus, MembershipStore, MemoryMembershipStore, UserTenantMembership,
-    PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
+    ensure_tenant_assignment_allowed, validate_membership_domain, MembershipStatus,
+    MembershipStore, MemoryMembershipStore, UserTenantMembership,
+    PLATFORM_ROLE_REQUIRES_PLATFORM_USER, TENANT_MEMBERSHIP_REQUIRES_TENANT_USER,
 };
+pub use product_store::ProductStore;
 
 /// Identity domain of a role or membership row (`forge_roles.scope` /
 /// `forge_user_tenants.scope`).
@@ -145,8 +144,6 @@ impl Default for RoleRecord {
 /// - tenant: `tenant_id` must be a real (non-empty) id;
 /// - deployment: no tenant (the platform domain has exactly one root, the
 ///   `is_super_admin` flag, design §6).
-///
-
 pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
     match role.scope {
         RoleScope::Tenant => {

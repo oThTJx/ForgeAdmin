@@ -1,8 +1,7 @@
 //! Menus, permissions, and Admin resource contributions for `forge.module.ai`.
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed,
-    MenuSurface,
+    button_seed, i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed, MenuSurface,
 };
 
 use crate::MODULE_ID;

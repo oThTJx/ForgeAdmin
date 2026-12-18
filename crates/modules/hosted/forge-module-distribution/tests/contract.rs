@@ -5,13 +5,13 @@ use std::sync::Arc;
 use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_assembly::ContributedModule;
 use forge_kernel::module::ModuleAppBuilder;
+use forge_kernel::module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleKind, ModuleResult, ModuleShutdownContext,
+};
 use forge_module_distribution::api::SharedMemberDistribution;
 use forge_module_distribution::{
     DistributionModule, MemoryMemberDistribution, COMPONENT_KEY, JOB_ACCRUE_ORDER,
     JOB_REVERSE_ORDER,
-};
-use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleKind, ModuleResult, ModuleShutdownContext,
 };
 use std::future::Future;
 use std::pin::Pin;

@@ -66,7 +66,10 @@ pub fn system_channel_env_name(key: &str) -> Option<&'static str> {
 }
 
 /// Env value coerced to the key's typed JSON value.
-pub fn system_channel_env_value(key: &str, value_type: forge_contracts::settings::SettingsValueType) -> Option<serde_json::Value> {
+pub fn system_channel_env_value(
+    key: &str,
+    value_type: forge_contracts::settings::SettingsValueType,
+) -> Option<serde_json::Value> {
     let raw = std::env::var(system_channel_env_name(key)?).ok()?;
     let raw = raw.trim();
     match value_type {
@@ -76,10 +79,12 @@ pub fn system_channel_env_value(key: &str, value_type: forge_contracts::settings
         forge_contracts::settings::SettingsValueType::Int => {
             raw.parse::<i64>().ok().map(serde_json::Value::from)
         }
-        forge_contracts::settings::SettingsValueType::Bool => match raw.to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" => Some(serde_json::Value::Bool(true)),
-            "0" | "false" | "no" => Some(serde_json::Value::Bool(false)),
-            _ => None,
-        },
+        forge_contracts::settings::SettingsValueType::Bool => {
+            match raw.to_ascii_lowercase().as_str() {
+                "1" | "true" | "yes" => Some(serde_json::Value::Bool(true)),
+                "0" | "false" | "no" => Some(serde_json::Value::Bool(false)),
+                _ => None,
+            }
+        }
     }
 }

@@ -110,6 +110,7 @@ interpolate the Compose services. The Rust process consumes the resulting
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `FORGE_DATABASE_URL` | Admin; worker/scheduler roles | none | PostgreSQL connection string |
+| `FORGE_PG_MAX_TENANT_POOLS` | No | `32` (minimum `2`) | Cap on cached per-tenant/per-product connection pools; least-recently-used pools are closed past the cap. The platform and no-tenant pools are pinned and never evicted |
 | `FORGE_ADMIN_PASSWORD` | Admin boot | none | Seed password for bootstrap account A (`admin`); weak known values are rejected |
 | `FORGE_BOOTSTRAP_ADMIN_USER` | No | `admin` | Username / id for deployment super-admin (account A) |
 | `FORGE_BOOTSTRAP_ADMIN_EMAIL` | No | `admin@forge.local` | Email attr for account A |
@@ -135,10 +136,12 @@ digits. Values such as `admin123` and `password1` are explicitly rejected.
 `system_channel.*` settings keys are deployment-scoped (control shell only,
 never visible or writable by tenants): `system_channel.smtp.{host,port,secure,username,password,from}`
 and `system_channel.sms.{provider,access_key,secret_key,sign_name}`. Secret
-values (`password`, `access_key`, `secret_key`) are encrypted at rest with
-`FORGE_SETTINGS_ENCRYPTION_KEY` (SHA-256 derived AES-256-GCM key). The key is
-required whenever secret settings are written or read; missing keys and
-unencrypted/malformed stored secrets fail closed. Responses mask secrets as
+values (`password`, `access_key`, `secret_key`) are sealed at rest with the
+platform AEAD key ring: `FORGE_SECRET_ENVELOPE_KEY` (64 hex characters) plus an
+optional `FORGE_SECRET_ENVELOPE_VERSION` (default `1`). This is the same key ring
+used for platform secrets, so there is one envelope format and one rotation path.
+The key is required whenever secret settings are written or read; missing keys
+and unencrypted/malformed stored secrets fail closed. Responses mask secrets as
 `***`.
 
 Strip SKUs without a settings store resolve the same deployment-only system
@@ -409,7 +412,7 @@ needs `module-assistant` **and** a Profile that enables
 | Unified AI gateway Module | `module-ai` (default) | Enable `forge.module.ai`; slim `[ai]` |
 | Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
-| Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; UI reuses the host Runs page (no duplicate menu) |
+| Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module and not in any Bundle; enable `forge.module.case_analysis` in the profile + `[agent.runs]`; UI reuses the host Runs page (no duplicate menu) |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
 | OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
 

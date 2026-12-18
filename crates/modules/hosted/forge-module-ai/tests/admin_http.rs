@@ -36,22 +36,23 @@ fn user_with_tenant(perms: &[&str], tenant: Option<&str>) -> CurrentUser {
             attrs: attrs.clone(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_super_admin: false,},
+
+            is_super_admin: false,
+        },
         identity: Identity {
             user_id: Some("u1".into()),
             entry: None,
             attrs,
             perm_version: 1,
         },
-    
+
         tenant: match tenant {
             Some(tenant) => forge_auth::TenantBinding::tenant(tenant),
             None => forge_auth::TenantBinding::Global,
         },
         product_id: None,
         effective_permissions: None,
-        }
+    }
 }
 
 fn user_with_product(
@@ -75,15 +76,18 @@ fn user_with_product(
 
 fn auth_session(user: &CurrentUser) -> AuthSession {
     let (scope, identity_domain) = match (&user.tenant, &user.product_id) {
-        (forge_auth::TenantBinding::Global, _) => {
-            (forge_auth::SessionScope::Control, forge_auth::IdentityDomain::Deployment)
-        }
-        (forge_auth::TenantBinding::Tenant { .. }, None) => {
-            (forge_auth::SessionScope::TenantBase, forge_auth::IdentityDomain::Tenant)
-        }
-        (forge_auth::TenantBinding::Tenant { .. }, Some(_)) => {
-            (forge_auth::SessionScope::Product, forge_auth::IdentityDomain::Tenant)
-        }
+        (forge_auth::TenantBinding::Global, _) => (
+            forge_auth::SessionScope::Control,
+            forge_auth::IdentityDomain::Deployment,
+        ),
+        (forge_auth::TenantBinding::Tenant { .. }, None) => (
+            forge_auth::SessionScope::TenantBase,
+            forge_auth::IdentityDomain::Tenant,
+        ),
+        (forge_auth::TenantBinding::Tenant { .. }, Some(_)) => (
+            forge_auth::SessionScope::Product,
+            forge_auth::IdentityDomain::Tenant,
+        ),
     };
     AuthSession {
         session: SessionRecord {
@@ -98,6 +102,9 @@ fn auth_session(user: &CurrentUser) -> AuthSession {
             identity_domain,
             product_id: user.product_id.clone(),
             tenant_product_id: user.tenant_product_id().map(str::to_string),
+            permissions: Vec::new(),
+            mfa_verified: false,
+            impersonation: None,
         },
         user: user.user.clone(),
         identity: user.identity.clone(),
@@ -220,11 +227,11 @@ async fn credential_list_masks_secrets() {
         .upsert_connection(
             &ConnectionScope::Deployment,
             ProviderConnection {
-            id: "openai".into(),
-            preset_id: None,
-            display_name: "OpenAI".into(),
-            base_url: "https://api.openai.com/v1".into(),
-            enabled: true,
+                id: "openai".into(),
+                preset_id: None,
+                display_name: "OpenAI".into(),
+                base_url: "https://api.openai.com/v1".into(),
+                enabled: true,
             },
         )
         .await
@@ -1066,7 +1073,8 @@ async fn tenant_product_connections_are_isolated_without_cross_scope_fallback() 
             "/admin/ai/connections",
             &product_a1,
             Body::from(
-                connection_body_with_product("x", "tenant_product", Some("tenant-b"), None).to_string(),
+                connection_body_with_product("x", "tenant_product", Some("tenant-b"), None)
+                    .to_string(),
             ),
         ))
         .await
@@ -1173,7 +1181,10 @@ async fn tenant_product_connections_are_isolated_without_cross_scope_fallback() 
         .iter()
         .map(|item| item["id"].as_str().unwrap())
         .collect();
-    assert!(ids.contains(&"shared-id") && ids.contains(&"only-a2"), "{body}");
+    assert!(
+        ids.contains(&"shared-id") && ids.contains(&"only-a2"),
+        "{body}"
+    );
     let res = router
         .clone()
         .oneshot(request_with_user("GET", tp_uri, &product_b, Body::empty()))
@@ -1212,7 +1223,11 @@ async fn tenant_product_connections_are_isolated_without_cross_scope_fallback() 
         .await
         .unwrap();
     let body = json_body(res).await;
-    assert!(body["items"].as_array().unwrap().iter().any(|item| item["id"] == "only-a2"));
+    assert!(body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == "only-a2"));
 
     // Deployment list stays unaffected.
     let res = router

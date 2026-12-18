@@ -1,8 +1,8 @@
 //! Config loading with validation before Running (KERNEL-MVP step 6).
 //!
 //! Kernel owns the shared error / `Validate` contracts and simple TOML+env
-//! helpers. Typed multi-source merging, `SecretString`, and JSON Schema checks
-//! live in the `forge-config` runtime crate.
+//! helpers. `SecretString` lives in `forge-secret`; no runtime crate may add a
+//! second config loader beside this one.
 
 mod error;
 mod loader;

@@ -3,13 +3,13 @@
 use axum::response::IntoResponse;
 use axum::Router;
 use forge_admin_server::http::{realtime, RealtimeState};
+use forge_auth::TenantBinding;
 use forge_auth::{
     auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
     UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_kernel::core::AttrMap;
 use forge_module_messaging::{RealtimeHub, RealtimeKey};
-use forge_auth::TenantBinding;
 use forge_web_axum::{serve_with_shutdown, OriginPolicy};
 use futures_util::StreamExt;
 use http::{HeaderValue, Request, StatusCode};

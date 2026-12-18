@@ -67,10 +67,7 @@ async fn role_delete_strips_holders_and_audits() {
         .unwrap();
     account.perm_version = account.perm_version.saturating_add(1);
     users.save(account.clone()).await.unwrap();
-    catalog
-        .save_membership(membership.clone())
-        .await
-        .unwrap();
+    catalog.save_membership(membership.clone()).await.unwrap();
     catalog
         .delete_role(SINGLE_TENANT_ID.into(), id.into())
         .await

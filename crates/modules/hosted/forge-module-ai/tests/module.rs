@@ -38,9 +38,7 @@ fn descriptor_id_and_seams() {
 fn menus_owned_by_ai_module_with_exact_component_keys() {
     let menus = contributed_menu_seeds();
     assert!(menus.iter().all(|m| m.owner_id == MODULE_ID));
-    assert!(menus
-        .iter()
-        .all(|m| m.surface.is_some()));
+    assert!(menus.iter().all(|m| m.surface.is_some()));
     let keys: std::collections::BTreeSet<_> = menus
         .iter()
         .filter_map(|m| m.component_key.as_deref())

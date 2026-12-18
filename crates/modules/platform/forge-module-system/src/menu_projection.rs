@@ -18,8 +18,7 @@ pub fn project_shell_menus(
     let Some(shell) = shell else {
         return primary;
     };
-    let by_id: BTreeMap<&str, &MenuRecord> =
-        all.iter().map(|m| (m.id.as_str(), m)).collect();
+    let by_id: BTreeMap<&str, &MenuRecord> = all.iter().map(|m| (m.id.as_str(), m)).collect();
     let mut seen: BTreeSet<String> = primary.iter().map(|m| m.id.clone()).collect();
     let mut reparented_ancestors: BTreeSet<String> = BTreeSet::new();
 
@@ -68,10 +67,8 @@ pub fn project_shell_menus(
             }
         }
     }
-    let parents_with_children: BTreeSet<String> = primary
-        .iter()
-        .filter_map(|m| m.parent_id.clone())
-        .collect();
+    let parents_with_children: BTreeSet<String> =
+        primary.iter().filter_map(|m| m.parent_id.clone()).collect();
     primary.retain(|menu| {
         !(menu.menu_type == "dir"
             && reparented_ancestors.contains(&menu.id)
@@ -133,7 +130,10 @@ mod tests {
         let primary = vec![all[2].clone()];
         let out = project_shell_menus(primary, Some(&view()), &all);
         let users = out.iter().find(|m| m.id == "system.users").unwrap();
-        assert_eq!(users.parent_id.as_deref(), Some("shell.embed.identity.staff"));
+        assert_eq!(
+            users.parent_id.as_deref(),
+            Some("shell.embed.identity.staff")
+        );
         let dir = out
             .iter()
             .find(|m| m.id == "shell.embed.identity.staff")

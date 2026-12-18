@@ -52,9 +52,10 @@ impl MessagePublisher for MessagingService {
             }
 
             let hash = Self::campaign_payload_hash(&req);
+            let tenant_id = Self::context_tenant_id(ctx)?;
             match self
                 .idempotency
-                .claim(SCOPE_CAMPAIGN, key.as_str(), &hash)
+                .claim(&tenant_id, SCOPE_CAMPAIGN, key.as_str(), &hash)
                 .await
                 .map_err(ApiError::Internal)?
             {
@@ -173,7 +174,7 @@ impl MessagePublisher for MessagingService {
                 // Commit before any side effect: the campaign row is durable, so a
                 // retry must replay this id instead of creating a second campaign.
                 self.idempotency
-                    .commit(SCOPE_CAMPAIGN, key.as_str(), &campaign_id)
+                    .commit(&tenant_id, SCOPE_CAMPAIGN, key.as_str(), &campaign_id)
                     .await
                     .map_err(ApiError::Internal)?;
                 committed = true;
@@ -190,7 +191,10 @@ impl MessagePublisher for MessagingService {
             .await;
 
             if result.is_err() && !committed {
-                let _ = self.idempotency.release(SCOPE_CAMPAIGN, key.as_str()).await;
+                let _ = self
+                    .idempotency
+                    .release(&tenant_id, SCOPE_CAMPAIGN, key.as_str())
+                    .await;
             }
             result
         })
@@ -469,7 +473,11 @@ impl MessagePublisher for MessagingService {
 
     fn channel_capabilities(&self) -> MsgFuture<'_, ChannelCapabilities> {
         Box::pin(async move {
-            let templates = self.template_store.list(forge_kernel::core::SINGLE_TENANT_ID).await.unwrap_or_default();
+            let templates = self
+                .template_store
+                .list(forge_kernel::core::SINGLE_TENANT_ID)
+                .await
+                .unwrap_or_default();
             let email_sender = self.email.sender();
             let sms_sender = self.sms.sender();
             let has_signer = self

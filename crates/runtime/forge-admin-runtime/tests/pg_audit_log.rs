@@ -134,7 +134,7 @@ async fn pg_audit_archive_moves_old_rows_once() {
     audit.ensure_schema().await.expect("schema");
 
     let stamp = uuid::Uuid::new_v4();
-    let mut entry = |id: String, at_unix: u64| AuditEntry {
+    let entry = |id: String, at_unix: u64| AuditEntry {
         id,
         at_unix,
         actor_user_id: Some("archive-test".into()),

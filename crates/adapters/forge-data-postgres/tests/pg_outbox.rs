@@ -22,13 +22,14 @@ async fn pg_outbox_append_claim_publish_or_skip() {
     let store = PgOutboxStore::new(&db);
     store.ensure_schema().await.expect("schema");
 
-    let event = EventEnvelope::new(TenantScope::Global, "demo.created", json!({"n": 1})).with_id(format!(
-        "pg-outbox-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let event =
+        EventEnvelope::new(TenantScope::Global, "demo.created", json!({"n": 1})).with_id(format!(
+            "pg-outbox-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
     let mut tx = db.begin().await.expect("begin");
     append_event_in(&tx, &event).await.expect("append_in");
     tx.commit().await.expect("commit");
@@ -69,8 +70,8 @@ async fn pg_outbox_and_row_roll_back_together_or_skip() {
         .unwrap()
         .as_nanos();
     let row_id = format!("row-{nanos}");
-    let event =
-        EventEnvelope::new(TenantScope::Global, "probe.created", json!({"id": row_id})).with_id(format!("evt-{nanos}"));
+    let event = EventEnvelope::new(TenantScope::Global, "probe.created", json!({"id": row_id}))
+        .with_id(format!("evt-{nanos}"));
 
     let mut tx = db.begin().await.expect("begin");
     tx.execute(Statement::new(
@@ -112,9 +113,10 @@ async fn pg_outbox_reclaims_expired_claims_or_skip() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let stale =
-        EventEnvelope::new(TenantScope::Global, "lease.stale", json!({"n": 1})).with_id(format!("stale-{nanos}"));
-    let live = EventEnvelope::new(TenantScope::Global, "lease.live", json!({"n": 2})).with_id(format!("live-{nanos}"));
+    let stale = EventEnvelope::new(TenantScope::Global, "lease.stale", json!({"n": 1}))
+        .with_id(format!("stale-{nanos}"));
+    let live = EventEnvelope::new(TenantScope::Global, "lease.live", json!({"n": 2}))
+        .with_id(format!("live-{nanos}"));
 
     let mut tx = db.begin().await.expect("begin");
     append_event_in(&tx, &stale).await.expect("append stale");

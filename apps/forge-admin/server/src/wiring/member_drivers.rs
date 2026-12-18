@@ -188,10 +188,27 @@ impl HostWeChatLogin {
             .ok_or("integration secret vault unavailable")?;
         let id = forge_module_integrations_api::ApplicationId::parse(application_id)
             .map_err(|error| error.to_string())?;
-        let resolved =
-            forge_module_integrations::resolve_application_secret(catalog, store, &id, field)
-                .await
-                .map_err(|error| error.to_string())?;
+        // Member login resolves a tenant/product-scoped application secret, so
+        // the scope is stated explicitly; a missing tenant is an error, never a
+        // cross-tenant lookup.
+        let scope = match forge_kernel::core::current_tenant_product() {
+            Some(scope) => forge_module_integrations::ConnectionScope::for_scope_columns(
+                Some(scope.tenant_id.as_str()),
+                Some(scope.tenant_product_id.as_str()),
+            ),
+            None => match forge_kernel::core::current_tenant_id() {
+                Some(tenant) => forge_module_integrations::ConnectionScope::for_scope_columns(
+                    Some(tenant.as_str()),
+                    None,
+                ),
+                None => Err("tenant context is required to resolve an integration secret".into()),
+            },
+        }?;
+        let resolved = forge_module_integrations::resolve_application_secret(
+            catalog, store, &scope, &id, field,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         if resolved.application.provider != ProviderKey::wechat() {
             return Err(format!(
                 "application `{application_id}` is not a WeChat application"

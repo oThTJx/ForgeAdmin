@@ -932,7 +932,9 @@ pub(crate) fn order_region(
         city_code: field(address, "city_code"),
         district_code: field(address, "district_code"),
     };
-    if region.province_code.is_none() && region.city_code.is_none() && region.district_code.is_none()
+    if region.province_code.is_none()
+        && region.city_code.is_none()
+        && region.district_code.is_none()
     {
         None
     } else {

@@ -257,7 +257,11 @@ async fn pg_claim_token_fences_stale_complete() {
     reset_job_tables(&db).await;
 
     queue
-        .enqueue(forge_jobs::JobEnvelope::new(forge_jobs::TenantScope::Global, "pg_fence", json!({})))
+        .enqueue(forge_jobs::JobEnvelope::new(
+            forge_jobs::TenantScope::Global,
+            "pg_fence",
+            json!({}),
+        ))
         .await
         .expect("enqueue");
     let first = queue.dequeue().await.expect("dequeue").expect("first");
@@ -285,7 +289,11 @@ async fn pg_delivery_counter_increments_on_reclaim() {
     reset_job_tables(&db).await;
 
     queue
-        .enqueue(forge_jobs::JobEnvelope::new(forge_jobs::TenantScope::Global, "pg_delivery", json!({})))
+        .enqueue(forge_jobs::JobEnvelope::new(
+            forge_jobs::TenantScope::Global,
+            "pg_delivery",
+            json!({}),
+        ))
         .await
         .expect("enqueue");
     let first = queue.dequeue().await.expect("dequeue").expect("first");
@@ -306,7 +314,8 @@ async fn pg_enqueue_resets_deliveries() {
     queue.ensure_schema().await.expect("schema");
     reset_job_tables(&db).await;
 
-    let mut envelope = forge_jobs::JobEnvelope::new(forge_jobs::TenantScope::Global, "pg_reset", json!({}));
+    let mut envelope =
+        forge_jobs::JobEnvelope::new(forge_jobs::TenantScope::Global, "pg_reset", json!({}));
     envelope.deliveries = 7;
     queue.enqueue(envelope).await.expect("enqueue");
     let claimed = queue.dequeue().await.expect("dequeue").expect("claim");

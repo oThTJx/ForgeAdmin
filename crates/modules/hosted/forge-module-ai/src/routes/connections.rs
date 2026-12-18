@@ -20,8 +20,7 @@ pub(super) fn resolve_connection_scope(
     requested_tenant: Option<&str>,
     requested_tenant_product: Option<&str>,
 ) -> Result<ConnectionScope, WebError> {
-    let raw = requested_scope
-        .ok_or_else(|| WebError::BadRequest("data_scope_required".into()))?;
+    let raw = requested_scope.ok_or_else(|| WebError::BadRequest("data_scope_required".into()))?;
     let requested_tenant = requested_tenant.map(str::trim).filter(|t| !t.is_empty());
     let requested_product = requested_tenant_product
         .map(str::trim)
@@ -96,7 +95,9 @@ pub(super) fn resolve_connection_scope(
     }
 }
 
-fn scope_from_query(params: &BTreeMap<String, String>) -> (Option<&str>, Option<&str>, Option<&str>) {
+fn scope_from_query(
+    params: &BTreeMap<String, String>,
+) -> (Option<&str>, Option<&str>, Option<&str>) {
     (
         params.get("data_scope").map(String::as_str),
         params.get("tenant_id").map(String::as_str),
@@ -254,10 +255,7 @@ pub(super) async fn test_connection(
     let conn = plane
         .get_connection(&scope, &id)
         .ok_or_else(|| WebError::BadRequest("unknown connection".into()))?;
-    let creds = plane
-        .list_credentials(&scope, &id)
-        .await
-        .map_err(map_ai)?;
+    let creds = plane.list_credentials(&scope, &id).await.map_err(map_ai)?;
     let with_secret = creds.iter().filter(|c| c.secret_present).count();
 
     // Spec §5.7: never claim authentication success from secret presence alone.
@@ -358,10 +356,7 @@ pub(super) async fn discover_connection_models(
     require_perm(&user, "ai.model.write")?;
     let (scope_raw, tenant_raw, tenant_product_raw) = scope_from_query(&params);
     let scope = resolve_connection_scope(&user, scope_raw, tenant_raw, tenant_product_raw)?;
-    let discovered = plane
-        .discover_models(&scope, &id)
-        .await
-        .map_err(map_ai)?;
+    let discovered = plane.discover_models(&scope, &id).await.map_err(map_ai)?;
     audit(
         &audit_sink,
         &user,

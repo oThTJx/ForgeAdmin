@@ -215,9 +215,7 @@ pub async fn refresh_account_authz(
             }
             Some(tenant_id) => {
                 for role_id in &membership.role_ids {
-                    if let Some(role) = catalog
-                        .get_role(tenant_id.clone(), role_id.clone())
-                        .await?
+                    if let Some(role) = catalog.get_role(tenant_id.clone(), role_id.clone()).await?
                     {
                         roles.push(role);
                     }
@@ -308,7 +306,9 @@ pub async fn resync_role_holders_after_removal(
     tenant_id: &str,
     role_id: &str,
 ) -> Result<(), String> {
-    let memberships = catalog.list_memberships_for_tenant(tenant_id.to_string()).await?;
+    let memberships = catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await?;
     strip_role_and_refresh(catalog, users, inv, memberships, role_id).await
 }
 
@@ -517,7 +517,6 @@ mod tests {
     }
 }
 
-
 /// Strip tenant-role grants down to the tenant's current ceiling after a
 /// product assignment or capability edit. Owner roles are runtime-computed and
 /// never rewritten. Shared capabilities stay while another assigned product (or
@@ -598,8 +597,8 @@ pub async fn revoke_tenant_member_sessions(
 #[cfg(test)]
 mod cascade_tests {
     use super::*;
-    use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
     use crate::catalog::MembershipStore;
+    use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
     use forge_auth::MemoryUserDirectory;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -667,11 +666,16 @@ mod cascade_tests {
         let users = MemoryUserDirectory::new();
         let inv = Arc::new(CountingInvalidation::default());
         let allowed: BTreeSet<String> = ["cap.keep".to_string()].into_iter().collect();
-        let changed = strip_tenant_grants_to_ceiling(&catalog, &users, inv.as_ref(), "t1", &allowed)
-            .await
-            .unwrap();
+        let changed =
+            strip_tenant_grants_to_ceiling(&catalog, &users, inv.as_ref(), "t1", &allowed)
+                .await
+                .unwrap();
         assert_eq!(changed, 1);
-        let role = catalog.get_role("t1".into(), "r1".into()).await.unwrap().unwrap();
+        let role = catalog
+            .get_role("t1".into(), "r1".into())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(role.menu_ids, vec!["cap.keep".to_string()]);
         let owner_id = crate::owner::owner_role_id("t1");
         let owner = catalog

@@ -18,7 +18,9 @@ const SESSION_TTL_SECS: u64 = 12 * 60 * 60;
 
 fn with_cookie(status: StatusCode, body: Value, cookie: http::HeaderValue) -> Response {
     let mut response = (status, Json(body)).into_response();
-    response.headers_mut().append(http::header::SET_COOKIE, cookie);
+    response
+        .headers_mut()
+        .append(http::header::SET_COOKIE, cookie);
     response
 }
 
@@ -32,20 +34,14 @@ pub(super) async fn start(
 ) -> Result<Response, WebError> {
     let now = unix_now();
     let plan = plan_start(&user.user.id, user.user.is_super_admin, &request, now)?;
-    let tenant_id = plan
-        .binding
-        .as_tenant_id()
-        .unwrap_or_default()
-        .to_string();
+    let tenant_id = plan.binding.as_tenant_id().unwrap_or_default().to_string();
     if catalog
         .get_tenant(tenant_id.clone())
         .await
         .map_err(WebError::Internal)?
         .is_none()
     {
-        return Err(WebError::BadRequest(
-            "impersonation_tenant_unknown".into(),
-        ));
+        return Err(WebError::BadRequest("impersonation_tenant_unknown".into()));
     }
     // Audit before the session exists: a failed write must not grant access.
     append_audit(
@@ -149,7 +145,7 @@ pub(super) async fn end(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{CatalogStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
+    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
     use crate::routes::{SharedCatalog, SharedSessions};
     use axum::extract::State;
     use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
@@ -266,9 +262,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .find(|session| {
-                session.user_id == "root" && session.impersonation.is_some()
-            })
+            .find(|session| session.user_id == "root" && session.impersonation.is_some())
             .expect("impersonation session");
         let grant = created.impersonation.clone().unwrap();
         assert!(grant.read_only);

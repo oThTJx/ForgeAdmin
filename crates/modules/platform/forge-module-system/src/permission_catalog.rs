@@ -23,9 +23,9 @@ impl Permission {
         let valid = segments.len() >= 3
             && segments.iter().all(|segment| {
                 !segment.is_empty()
-                    && segment.chars().all(|c| {
-                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'
-                    })
+                    && segment
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
             });
         valid.then_some(Self { code, data_scope })
     }
@@ -79,10 +79,7 @@ pub fn effective_permissions(role_codes: &[String], ceiling: &[String]) -> BTree
 ///
 /// Derived from `MenuRecord.permission` (never from menu ids or names), so a
 /// renamed or moved menu keeps granting the same code.
-pub fn permission_codes_for_menus(
-    menu_ids: &[String],
-    menus: &[MenuRecord],
-) -> Vec<String> {
+pub fn permission_codes_for_menus(menu_ids: &[String], menus: &[MenuRecord]) -> Vec<String> {
     let mut codes: Vec<String> = menus
         .iter()
         .filter(|menu| menu_ids.iter().any(|id| id == &menu.id))

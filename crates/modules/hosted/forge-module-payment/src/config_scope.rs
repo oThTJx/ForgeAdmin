@@ -40,9 +40,7 @@ impl PaymentConfigScope {
         let tenant_product_id = tenant_product_id.into();
         let tenant_product_id = tenant_product_id.trim();
         if tenant_product_id.is_empty() {
-            return Err(
-                "payment config scope tenant_product requires tenant_product_id".into(),
-            );
+            return Err("payment config scope tenant_product requires tenant_product_id".into());
         }
         Ok(Self::TenantProduct {
             tenant_id: tenant_id.to_string(),
@@ -50,14 +48,18 @@ impl PaymentConfigScope {
         })
     }
 
-    /// Legacy two-scope mapping for tenant-keyed runtime loading: empty tenant
-    /// is the deployment scope, any other tenant is tenant scope.
-    pub fn for_tenant_id(tenant_id: &str) -> Self {
-        let trimmed = tenant_id.trim();
-        if trimmed.is_empty() {
-            Self::Deployment
-        } else {
-            Self::Tenant(trimmed.to_string())
+    /// Map scope columns to an explicit scope. An empty tenant is the
+    /// deployment (platform) layer; a product instance column requires a tenant
+    /// and is rejected without one, so a caller can never relax a product scope
+    /// into a tenant or deployment read.
+    pub fn from_columns(tenant_id: &str, tenant_product_id: Option<&str>) -> Result<Self, String> {
+        let tenant = tenant_id.trim();
+        let product = tenant_product_id.map(str::trim).filter(|id| !id.is_empty());
+        match (tenant.is_empty(), product) {
+            (true, Some(_)) => Err("payment config scope tenant_product requires tenant_id".into()),
+            (true, None) => Ok(Self::deployment()),
+            (false, Some(product)) => Self::tenant_product(tenant, product),
+            (false, None) => Self::tenant(tenant),
         }
     }
 

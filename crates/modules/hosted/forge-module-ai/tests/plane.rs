@@ -80,7 +80,10 @@ fn route(key: &str, deployment_id: &str, admission: Option<&str>) -> RouteDefini
 #[tokio::test]
 async fn delete_rate_limit_rejects_when_route_references() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
     plane
         .upsert_rate_limit(
@@ -113,7 +116,10 @@ async fn delete_rate_limit_rejects_when_route_references() {
 #[tokio::test]
 async fn upsert_route_rejects_unknown_admission_without_dirtying() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
 
     let err = plane
@@ -131,7 +137,10 @@ async fn upsert_route_rejects_unknown_admission_without_dirtying() {
 #[tokio::test]
 async fn upsert_route_rejects_unknown_budget_without_dirtying() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
 
     let mut bad = route("demo.chat", "d1", None);
@@ -148,7 +157,10 @@ async fn upsert_route_rejects_unknown_budget_without_dirtying() {
 #[tokio::test]
 async fn delete_deployment_rejects_when_route_references() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
     plane
         .upsert_route(route("demo.chat", "d1", None))
@@ -167,7 +179,10 @@ async fn delete_deployment_rejects_when_route_references() {
 #[tokio::test]
 async fn failed_republish_rolls_back_memory() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     plane.upsert_deployment(chat_dep("d1", "c1")).await.unwrap();
 
     // Empty targets pass AdminPlane pre-checks but fail snapshot validation on
@@ -200,7 +215,10 @@ async fn failed_republish_rolls_back_memory() {
 #[tokio::test]
 async fn upsert_route_rejects_unknown_deployment_without_dirtying() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
 
     let err = plane
         .upsert_route(route("demo.chat", "missing-dep", None))
@@ -220,7 +238,10 @@ async fn upsert_connection_rejects_loopback_without_persisting() {
     let plane = plane();
     let mut bad = connection("evil");
     bad.base_url = "http://127.0.0.1:8080".into();
-    let err = plane.upsert_connection(&deployment(), bad).await.unwrap_err();
+    let err = plane
+        .upsert_connection(&deployment(), bad)
+        .await
+        .unwrap_err();
     assert_eq!(err.code(), "AI_INVALID_REQUEST");
     assert!(plane.list_connections(&deployment()).is_empty());
 
@@ -237,7 +258,10 @@ async fn delete_credential_removes_vault_secret() {
         SnapshotStore::empty(),
         Arc::clone(&secrets) as Arc<dyn SecretStore>,
     );
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
     let cred_id = "cred_1";
     plane
         .upsert_credential(
@@ -353,7 +377,10 @@ async fn prompt_drafts_persist_validate_and_publish_immutably() {
 #[tokio::test]
 async fn deployment_write_requires_matching_billing_and_safe_ids() {
     let plane = plane();
-    plane.upsert_connection(&deployment(), connection("c1")).await.unwrap();
+    plane
+        .upsert_connection(&deployment(), connection("c1"))
+        .await
+        .unwrap();
 
     let mut image = chat_dep("img", "c1");
     image.operation = OperationKind::ImageGeneration;
@@ -468,7 +495,10 @@ async fn connections_are_dual_scoped_without_cross_scope_fallback() {
         .await
         .unwrap();
     assert_eq!(
-        plane.get_connection(&deployment, "c1").unwrap().display_name,
+        plane
+            .get_connection(&deployment, "c1")
+            .unwrap()
+            .display_name,
         "deployment"
     );
     assert_eq!(
@@ -545,18 +575,27 @@ async fn connections_are_three_scoped_without_cross_scope_fallback() {
     assert!(plane.get_connection(&product_a1, "prod2").is_none());
     assert!(plane.get_connection(&tenant_a, "prod").is_none());
     assert!(plane.get_connection(&deployment, "prod").is_none());
-    assert!(plane.list_connections(&tenant_a).iter().all(|c| c.id == "ten"));
+    assert!(plane
+        .list_connections(&tenant_a)
+        .iter()
+        .all(|c| c.id == "ten"));
 
     // Same connection id is independent across products in the same tenant.
     let mut same = connection("prod");
     same.display_name = "product-a2-prod".into();
     plane.upsert_connection(&product_a2, same).await.unwrap();
     assert_eq!(
-        plane.get_connection(&product_a1, "prod").unwrap().display_name,
+        plane
+            .get_connection(&product_a1, "prod")
+            .unwrap()
+            .display_name,
         "product-a1"
     );
     assert_eq!(
-        plane.get_connection(&product_a2, "prod").unwrap().display_name,
+        plane
+            .get_connection(&product_a2, "prod")
+            .unwrap()
+            .display_name,
         "product-a2-prod"
     );
 

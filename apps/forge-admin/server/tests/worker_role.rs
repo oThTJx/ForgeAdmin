@@ -175,7 +175,11 @@ fn worker_consumes_postgres_job_after_repository_free_boot() {
         .block_on(PgDatabase::connect(&database_url))
         .expect("connect");
     let queue = PgJobQueue::new(db.clone());
-    let job = JobEnvelope::new(forge_jobs::TenantScope::Global, "demo.echo", serde_json::json!({"value": 7}));
+    let job = JobEnvelope::new(
+        forge_jobs::TenantScope::Global,
+        "demo.echo",
+        serde_json::json!({"value": 7}),
+    );
     let job_id = job.id.clone();
     runtime
         .block_on(forge_kernel::core::with_tenant(

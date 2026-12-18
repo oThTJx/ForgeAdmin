@@ -20,4 +20,3 @@ fn client_cannot_write_tenant_or_perm_version() {
         .unwrap_err()
         .contains("perm_version"));
 }
-

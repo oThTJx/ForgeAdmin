@@ -1,7 +1,7 @@
 //! Shared helpers for host payment provider factories.
 
-use forge_module_integrations_api::{ProviderTrustKey, TrustKeyScope};
 use forge_module_integrations::ConnectionScope;
+use forge_module_integrations_api::{ProviderTrustKey, TrustKeyScope};
 use forge_module_payment_api::{NotificationContext, PaymentError};
 use std::sync::Arc;
 

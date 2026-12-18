@@ -17,7 +17,11 @@ fn job_claim_throughput(c: &mut Criterion) {
                 let queue = MemoryJobQueue::new().with_lease(Duration::from_secs(5));
                 for i in 0..1_000 {
                     queue
-                        .enqueue(JobEnvelope::new(forge_jobs::TenantScope::Global, "bench.job", json!({ "i": i })))
+                        .enqueue(JobEnvelope::new(
+                            forge_jobs::TenantScope::Global,
+                            "bench.job",
+                            json!({ "i": i }),
+                        ))
                         .await
                         .expect("enqueue");
                 }

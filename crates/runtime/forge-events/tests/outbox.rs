@@ -21,7 +21,10 @@ async fn event_and_business_row_commit_together() {
     .await
     .unwrap();
     store
-        .append_in(&tx, EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "1"})))
+        .append_in(
+            &tx,
+            EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "1"})),
+        )
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -52,7 +55,10 @@ async fn rollback_removes_business_and_outbox() {
     .await
     .unwrap();
     store
-        .append_in(&tx, EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "2"})))
+        .append_in(
+            &tx,
+            EventEnvelope::new(TenantScope::Global, "demo.created", json!({"id": "2"})),
+        )
         .await
         .unwrap();
     tx.rollback().await.unwrap();

@@ -140,14 +140,12 @@ impl ProductStore for PgCatalog {
                 .await
                 .map_err(map)?;
             for app in &product.apps {
-                sqlx::query(
-                    "INSERT INTO forge_product_apps (product_id, app_key) VALUES ($1,$2)",
-                )
-                .bind(&product.id)
-                .bind(app)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
+                sqlx::query("INSERT INTO forge_product_apps (product_id, app_key) VALUES ($1,$2)")
+                    .bind(&product.id)
+                    .bind(app)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map)?;
             }
 
             sqlx::query("DELETE FROM forge_product_features WHERE product_id=$1")
@@ -242,12 +240,10 @@ impl ProductStore for PgCatalog {
 
     fn product_catalog_version(&self) -> CatalogFuture<'_, u64> {
         Box::pin(async move {
-            let row = sqlx::query(
-                "SELECT version FROM forge_product_catalog_version WHERE id = 1",
-            )
-            .fetch_one(self.db.pool())
-            .await
-            .map_err(catalog_db)?;
+            let row = sqlx::query("SELECT version FROM forge_product_catalog_version WHERE id = 1")
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(catalog_db)?;
             Ok(row.get::<i64, _>("version") as u64)
         })
     }

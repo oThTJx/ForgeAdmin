@@ -25,11 +25,11 @@ mod pg_login_logs;
 mod pg_memberships;
 mod pg_menus;
 mod pg_products;
+mod pg_read_model;
 mod pg_roles;
+mod pg_scim;
 mod pg_tenants;
 mod pg_usage;
-mod pg_read_model;
-mod pg_scim;
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_tenants (
@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS forge_roles (
     sort INT NOT NULL DEFAULT 0,
     data_scope TEXT NOT NULL DEFAULT 'self',
     dept_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    permission_codes JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at BIGINT NOT NULL DEFAULT 0,
     updated_at BIGINT NOT NULL DEFAULT 0,
     CONSTRAINT forge_roles_scope_check CHECK (scope IN ('deployment', 'tenant')),
@@ -336,7 +337,8 @@ fn map(err: sqlx::Error) -> String {
     err.to_string()
 }
 
-const MENU_COLUMNS: &str = "id, parent_id, title, title_i18n, menu_type, surface, path, component_key,
+const MENU_COLUMNS: &str =
+    "id, parent_id, title, title_i18n, menu_type, surface, path, component_key,
     permission, icon, redirect, active_path, link_url, iframe, enabled, visible, keep_alive,
     fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params, description, sort,
     owner_id, admin_edited";

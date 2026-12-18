@@ -1,8 +1,8 @@
 //! Approval endpoints for high-risk control-plane actions (W6 Task 51 / 7a-2).
 
-use forge_admin_runtime::approvals::{self, map_error};
 use axum::extract::{Path, State};
 use axum::Json;
+use forge_admin_runtime::approvals::{self, map_error};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{unix_now, CurrentUser};
 use forge_web_axum::WebError;
@@ -19,9 +19,7 @@ fn require_platform_admin(user: &CurrentUser) -> Result<(), WebError> {
     if user.user.is_super_admin {
         Ok(())
     } else {
-        Err(WebError::Forbidden(
-            "approval_platform_admin_only".into(),
-        ))
+        Err(WebError::Forbidden("approval_platform_admin_only".into()))
     }
 }
 
@@ -34,10 +32,12 @@ pub(super) async fn create(
     if body.action.trim().is_empty() || body.subject_id.trim().is_empty() {
         return Err(WebError::BadRequest("approval_action_required".into()));
     }
-    let request = approvals::global()
-        .lock()
-        .expect("approvals")
-        .request(&body.action, &body.subject_id, &user.user.id, unix_now());
+    let request = approvals::global().lock().expect("approvals").request(
+        &body.action,
+        &body.subject_id,
+        &user.user.id,
+        unix_now(),
+    );
     append_audit(
         &*audit,
         Some(&user.user.id),

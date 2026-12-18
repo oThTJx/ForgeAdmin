@@ -14,8 +14,7 @@ pub(super) async fn list_credentials(
         forge_auth::TenantBinding::Tenant { .. } if user.product_id.is_some() => "tenant_product",
         forge_auth::TenantBinding::Tenant { .. } => "tenant",
     };
-    let scope =
-        super::connections::resolve_connection_scope(&user, Some(requested), None, None)?;
+    let scope = super::connections::resolve_connection_scope(&user, Some(requested), None, None)?;
     if plane.get_connection(&scope, &connection_id).is_none() {
         return Err(WebError::Forbidden("data_scope_forbidden".into()));
     }
@@ -132,8 +131,7 @@ fn credential_scope(
         forge_auth::TenantBinding::Tenant { .. } if user.product_id.is_some() => "tenant_product",
         forge_auth::TenantBinding::Tenant { .. } => "tenant",
     };
-    let scope =
-        super::connections::resolve_connection_scope(user, Some(requested), None, None)?;
+    let scope = super::connections::resolve_connection_scope(user, Some(requested), None, None)?;
     if plane.get_connection(&scope, connection_id).is_none() {
         return Err(WebError::Forbidden("data_scope_forbidden".into()));
     }

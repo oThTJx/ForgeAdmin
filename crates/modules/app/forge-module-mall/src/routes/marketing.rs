@@ -9,7 +9,10 @@ pub(super) async fn list_coupons(
     let rows = state
         .service
         .marketing()
-        .list_coupons(tenant_filter(&access).as_deref(), state.tenant_scoped)
+        .list_coupons(
+            tenant_filter(&access).as_deref(),
+            matches!(access, MallAccess::All),
+        )
         .await
         .map_err(map)?;
     Ok(Json(json!({ "data": rows, "total": (rows_len(&rows)) })))
@@ -28,13 +31,16 @@ pub(super) async fn upsert_coupon(
         let existing = state
             .service
             .marketing()
-            .list_coupons(tenant_filter(&access).as_deref(), state.tenant_scoped)
+            .list_coupons(
+                tenant_filter(&access).as_deref(),
+                matches!(access, MallAccess::All),
+            )
             .await
             .map_err(map)?
             .into_iter()
             .find(|coupon| coupon.id == id)
             .ok_or(WebError::NotFound)?;
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
     let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
@@ -113,13 +119,10 @@ pub(super) async fn upsert_full_reduction(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
-    let mut tenant_id = write_tenant(&user, state.tenant_scoped)?;
-    if tenant_id.is_none() && state.tenant_scoped {
-        tenant_id = existing_tenant;
-    }
+    let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
     let saved = state
         .service
         .marketing()
@@ -189,13 +192,10 @@ pub(super) async fn upsert_flash_sale(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
-    let mut tenant_id = write_tenant(&user, state.tenant_scoped)?;
-    if tenant_id.is_none() && state.tenant_scoped {
-        tenant_id = existing_tenant;
-    }
+    let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
     let sale = state
         .service
         .marketing()
@@ -330,7 +330,7 @@ pub(super) async fn upsert_group_activity(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
     let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
@@ -423,7 +423,7 @@ pub(super) async fn upsert_bargain_activity(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
     let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
@@ -518,7 +518,7 @@ pub(super) async fn upsert_points_activity(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
     let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
@@ -618,7 +618,12 @@ pub(super) async fn member_group_record(
     State(state): State<MallHttpState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
-    let view = state.service.marketing().group_record(&id).await.map_err(map)?;
+    let view = state
+        .service
+        .marketing()
+        .group_record(&id)
+        .await
+        .map_err(map)?;
     if !promotion_active(
         view.activity.tenant_id.as_deref(),
         &principal.tenant_id,
@@ -635,7 +640,12 @@ pub(super) async fn member_claim_group(
     Path(id): Path<String>,
     Json(body): Json<PromotionClaimBody>,
 ) -> Result<Json<Value>, WebError> {
-    let view = state.service.marketing().group_record(&id).await.map_err(map)?;
+    let view = state
+        .service
+        .marketing()
+        .group_record(&id)
+        .await
+        .map_err(map)?;
     if !promotion_active(
         view.activity.tenant_id.as_deref(),
         &principal.tenant_id,

@@ -66,10 +66,8 @@ async fn approve_path_produces_cited_draft_and_final_report() {
 #[tokio::test]
 async fn execute_existing_pending_run_reaches_review() {
     let store = Arc::new(MemoryRunStore::new());
-    let tracer = CaseAnalysisTracer::with_components(
-        store.clone(),
-        Arc::new(RunArtifactStore::new()),
-    );
+    let tracer =
+        CaseAnalysisTracer::with_components(store.clone(), Arc::new(RunArtifactStore::new()));
     let id = store
         .create(NewRun {
             kind: RUN_KIND.into(),
@@ -87,10 +85,8 @@ async fn execute_existing_pending_run_reaches_review() {
 #[tokio::test]
 async fn restarted_tracer_hydrates_pending_review_from_run_checkpoint() {
     let store = Arc::new(MemoryRunStore::new());
-    let first = CaseAnalysisTracer::with_components(
-        store.clone(),
-        Arc::new(RunArtifactStore::new()),
-    );
+    let first =
+        CaseAnalysisTracer::with_components(store.clone(), Arc::new(RunArtifactStore::new()));
     let id = first
         .start(NewRun {
             kind: RUN_KIND.into(),
@@ -102,10 +98,7 @@ async fn restarted_tracer_hydrates_pending_review_from_run_checkpoint() {
         .await
         .expect("start");
 
-    let restarted = CaseAnalysisTracer::with_components(
-        store,
-        Arc::new(RunArtifactStore::new()),
-    );
+    let restarted = CaseAnalysisTracer::with_components(store, Arc::new(RunArtifactStore::new()));
     restarted
         .approve_and_finalize(&id)
         .await
@@ -165,10 +158,8 @@ async fn finalize_blocked_without_approval() {
 #[tokio::test]
 async fn tenant_less_run_is_rejected() {
     let store = Arc::new(MemoryRunStore::new());
-    let tracer = CaseAnalysisTracer::with_components(
-        store.clone(),
-        Arc::new(RunArtifactStore::new()),
-    );
+    let tracer =
+        CaseAnalysisTracer::with_components(store.clone(), Arc::new(RunArtifactStore::new()));
     let id = store
         .create(NewRun {
             kind: RUN_KIND.into(),

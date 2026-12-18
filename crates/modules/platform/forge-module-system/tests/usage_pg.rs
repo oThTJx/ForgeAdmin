@@ -4,9 +4,7 @@
 
 #![cfg(feature = "postgres")]
 
-use forge_module_system::entitlement::{
-    EntitlementSnapshot, EntitlementStatus,
-};
+use forge_module_system::entitlement::{EntitlementSnapshot, EntitlementStatus};
 use forge_module_system::usage::UsageEvent;
 use forge_module_system::PgCatalog;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,8 +32,19 @@ async fn usage_events_are_idempotent_and_totals_aggregate() {
         .expect("connect FORGE_TEST_DATABASE_URL");
     let catalog = PgCatalog::new(db.clone());
     sqlx::raw_sql(
-        "DROP TABLE IF EXISTS forge_usage_events, forge_usage_daily;
+        "DROP TABLE IF EXISTS forge_usage_events, forge_usage_daily, forge_tenant_product_instances;
+         CREATE TABLE forge_tenant_product_instances (
+             id text PRIMARY KEY,
+             tenant_id text NOT NULL,
+             product_id text NOT NULL,
+             status text NOT NULL DEFAULT 'active',
+             assigned_at_unix_ms bigint NOT NULL DEFAULT 0,
+             updated_at_unix_ms bigint NOT NULL DEFAULT 0
+         );
+         INSERT INTO forge_tenant_product_instances (id, tenant_id, product_id)
+         VALUES ('acme:mall', 'acme', 'mall'), ('other:mall', 'other', 'mall');
          CREATE TABLE forge_usage_events (
+             tenant_id text NOT NULL,
              tenant_product_id text NOT NULL,
              event_id text NOT NULL,
              metric text NOT NULL,
@@ -44,6 +53,7 @@ async fn usage_events_are_idempotent_and_totals_aggregate() {
              PRIMARY KEY (tenant_product_id, event_id)
          );
          CREATE TABLE forge_usage_daily (
+             tenant_id text NOT NULL,
              tenant_product_id text NOT NULL,
              metric text NOT NULL,
              day date NOT NULL,
@@ -70,7 +80,10 @@ async fn usage_events_are_idempotent_and_totals_aggregate() {
         10
     );
     assert_eq!(
-        catalog.usage_total("other:mall", "ai.tokens").await.unwrap(),
+        catalog
+            .usage_total("other:mall", "ai.tokens")
+            .await
+            .unwrap(),
         0
     );
 
@@ -93,8 +106,19 @@ async fn entitlement_snapshot_roundtrips() {
         .expect("connect FORGE_TEST_DATABASE_URL");
     let catalog = PgCatalog::new(db.clone());
     sqlx::raw_sql(
-        "DROP TABLE IF EXISTS forge_tenant_entitlements;
+        "DROP TABLE IF EXISTS forge_tenant_entitlements, forge_tenant_product_instances;
+         CREATE TABLE forge_tenant_product_instances (
+             id text PRIMARY KEY,
+             tenant_id text NOT NULL,
+             product_id text NOT NULL,
+             status text NOT NULL DEFAULT 'active',
+             assigned_at_unix_ms bigint NOT NULL DEFAULT 0,
+             updated_at_unix_ms bigint NOT NULL DEFAULT 0
+         );
+         INSERT INTO forge_tenant_product_instances (id, tenant_id, product_id)
+         VALUES ('acme:mall', 'acme', 'mall');
          CREATE TABLE forge_tenant_entitlements (
+             tenant_id text NOT NULL,
              tenant_product_id text PRIMARY KEY,
              features jsonb DEFAULT '[]'::jsonb NOT NULL,
              quotas jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -122,10 +146,7 @@ async fn entitlement_snapshot_roundtrips() {
     };
     catalog.save_entitlement(&snapshot).await.unwrap();
     assert_eq!(
-        catalog
-            .entitlement_snapshot("acme:mall")
-            .await
-            .unwrap(),
+        catalog.entitlement_snapshot("acme:mall").await.unwrap(),
         Some(snapshot)
     );
 }

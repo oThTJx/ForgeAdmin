@@ -11,7 +11,9 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
     let builder = super::impersonation::document_impersonation_routes(builder);
     let builder = super::approvals::document_approval_routes(builder);
     let builder = super::scim::document_scim_routes(builder);
-    builder
+    let builder = super::auth_sso::document_sso_callback_routes(builder);
+    let builder = super::tenants::document_tenant_lifecycle_routes(builder);
+    let builder = builder
         .operation(
             Method::GET,
             "/auth/login-config",
@@ -199,36 +201,8 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "session",
             )
             .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::GET,
-            "/admin/security/api-keys",
-            protected(
-                "listApiKeys",
-                "List API keys for the current user",
-                "system",
-                "session",
-            )
-            .json_response("200", "ListEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/security/api-keys",
-            protected(
-                "issueApiKey",
-                "Issue an API key (plaintext shown once)",
-                "system",
-                "session",
-            )
-            .json_request("ApiKeyIssueRequest")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::DELETE,
-            "/admin/security/api-keys/{id}",
-            protected("revokeApiKey", "Revoke an API key", "system", "session")
-                .json_response("200", "OkEnvelope"),
-        )
+        );
+    super::security::document_api_key_routes(builder)
         .operation(
             Method::GET,
             "/admin/access",
@@ -327,13 +301,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "OkEnvelope"),
         )
-        .operation(Method::POST, "/admin/tenants/{id}/export", protected(
-            "exportTenant",
-            "Export a single-tenant archive",
-            "system",
-            "system.tenant.access",
+        .operation(
+            Method::POST,
+            "/admin/tenants/{id}/export",
+            protected(
+                "exportTenant",
+                "Export a single-tenant archive",
+                "system",
+                "system.tenant.access",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
-        .json_response("200", "RecordEnvelope"))
         .operation(
             Method::GET,
             "/admin/users",

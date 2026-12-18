@@ -3,12 +3,10 @@
 //! Host feature: `crm` (default on).
 
 use forge_admin_runtime::{
-    MenuSurface,
-    belongs_to_labeled, button_seed, has_many_writable, i18n_map,
-    AdminActionSpec, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType,
-    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
-    ResourceDataProvider, ResourceProviderContribution,
-    TableResourceProvider,
+    belongs_to_labeled, button_seed, has_many_writable, i18n_map, AdminActionSpec, AdminFieldSpec,
+    AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution, MenuSeed,
+    MenuSurface, MigrationContribution, MigrationFragment, PermissionContribution,
+    ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
@@ -417,8 +415,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create customer",
         1,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.customers",
         "customers.update",
@@ -426,8 +424,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update customer",
         2,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.customers",
         "customers.delete",
@@ -435,8 +433,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete customer",
         3,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.create",
@@ -444,8 +442,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create contact",
         1,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.update",
@@ -453,8 +451,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update contact",
         2,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.delete",
@@ -462,8 +460,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete contact",
         3,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.create",
@@ -471,8 +469,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create opportunity",
         1,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.update",
@@ -480,8 +478,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update opportunity",
         2,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.delete",
@@ -489,8 +487,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete opportunity",
         3,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.create",
@@ -498,8 +496,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create activity",
         1,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.update",
@@ -507,8 +505,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update activity",
         2,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.delete",
@@ -516,8 +514,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete activity",
         3,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.create",
@@ -525,8 +523,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create product",
         1,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.update",
@@ -534,8 +532,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update product",
         2,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.delete",
@@ -543,8 +541,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete product",
         3,
         owner,
-            MenuSurface::Capability,
-        ));
+        MenuSurface::Capability,
+    ));
     menus
 }
 
@@ -748,7 +746,8 @@ pub fn migration_contribution() -> MigrationContribution {
 impl CrmModule {
     /// Catalog / preflight descriptor (no live providers required).
     pub fn catalog_descriptor() -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).module_kind(forge_kernel::module::ModuleKind::App)
+        ModuleDescriptor::new(MODULE_ID)
+            .module_kind(forge_kernel::module::ModuleKind::App)
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("biz.crm")

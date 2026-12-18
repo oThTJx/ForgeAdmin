@@ -83,7 +83,10 @@ async fn rotation_window_controls_old_ciphertext() {
         + 60;
     store.rotate(2, [2u8; 32], until).await.expect("rotate");
     // Window still open.
-    assert_eq!(store.resolve(&reference).await.unwrap().reveal(), "old-value");
+    assert_eq!(
+        store.resolve(&reference).await.unwrap().reveal(),
+        "old-value"
+    );
 }
 
 #[tokio::test]
@@ -96,12 +99,19 @@ async fn tampered_ciphertext_is_rejected_without_leaking_plaintext() {
         .await
         .unwrap();
     // Overwrite with garbage behind the envelope's back.
-    forge_secret::SecretStore::put(&*backing, &reference, SecretString::new("not-a-sealed-value"))
-        .await
-        .unwrap();
+    forge_secret::SecretStore::put(
+        &*backing,
+        &reference,
+        SecretString::new("not-a-sealed-value"),
+    )
+    .await
+    .unwrap();
     let error = store.resolve(&reference).await.unwrap_err();
     let message = format!("{error:?}");
-    assert!(!message.contains("sk-tamper-secret"), "unexpected leak: {message}");
+    assert!(
+        !message.contains("sk-tamper-secret"),
+        "unexpected leak: {message}"
+    );
 }
 
 #[tokio::test]

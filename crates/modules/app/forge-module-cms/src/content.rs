@@ -569,7 +569,9 @@ pub use pg::PgContentStore;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope};
+    use forge_kernel::core::{
+        with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope,
+    };
 
     fn content(kind: &str, slug: &str) -> Content {
         Content {

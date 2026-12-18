@@ -21,7 +21,9 @@ fn payment_schema_is_a_single_complete_baseline() {
     }
     assert!(all_sql.contains("'tenant_product'::text"));
     assert!(all_sql.contains("tenant_product_id text"));
-    assert!(all_sql.contains("data_scope = 'deployment'::text AND tenant_id IS NULL AND tenant_product_id IS NULL"));
+    assert!(all_sql.contains(
+        "data_scope = 'deployment'::text AND tenant_id IS NULL AND tenant_product_id IS NULL"
+    ));
     assert!(all_sql.contains(
         "data_scope = 'tenant_product'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text AND tenant_product_id IS NOT NULL AND tenant_product_id <> ''::text"
     ));

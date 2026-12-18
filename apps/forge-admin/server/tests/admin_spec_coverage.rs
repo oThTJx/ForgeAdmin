@@ -39,8 +39,7 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
         ]);
     }
     #[cfg(feature = "module-distribution")]
-    {
-    }
+    {}
     #[cfg(feature = "module-mall")]
     {
         ids.insert("mall.order");

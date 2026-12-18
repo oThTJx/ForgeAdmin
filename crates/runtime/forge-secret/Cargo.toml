@@ -8,7 +8,6 @@ description = "Platform SecretStore / SecretRef seam for AI credentials and conf
 publish = false
 
 [dependencies]
-forge-config = { workspace = true }
 forge-kernel = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

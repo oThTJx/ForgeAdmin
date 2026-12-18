@@ -56,36 +56,18 @@ impl ConnectionScope {
         })
     }
 
-    /// Map a record tenant id (`None`/empty = deployment) to an explicit scope.
-    /// Resolve the runtime scope for `tenant_id` from the trusted task-local
-    /// product context when it belongs to that tenant (product shell); otherwise
-    /// fall back to the tenant scope.
-    pub fn for_current_context(tenant_id: &str) -> Result<Self, String> {
-        if let Some(scope) = forge_kernel::core::current_tenant_product() {
-            if scope.tenant_id.as_str() == tenant_id {
-                return Self::tenant_product(tenant_id.to_string(), scope.tenant_product_id);
-            }
-        }
-        Self::for_tenant_id(Some(tenant_id))
-    }
-
-    pub fn for_tenant_id(tenant_id: Option<&str>) -> Result<Self, String> {
-        match tenant_id.map(str::trim).filter(|id| !id.is_empty()) {
-            Some(tenant) => Self::tenant(tenant),
-            None => Ok(Self::Deployment),
-        }
-    }
-
     /// Map optional scope columns to an explicit scope (deployment | tenant |
     /// tenant_product). A product id without a tenant is rejected.
+    ///
+    /// This is the only column-based resolver: callers hand in the columns they
+    /// actually hold, so a product instance that is known to the caller can
+    /// never be dropped on the way to the store.
     pub fn for_scope_columns(
         tenant_id: Option<&str>,
         tenant_product_id: Option<&str>,
     ) -> Result<Self, String> {
         let tenant = tenant_id.map(str::trim).filter(|id| !id.is_empty());
-        let product = tenant_product_id
-            .map(str::trim)
-            .filter(|id| !id.is_empty());
+        let product = tenant_product_id.map(str::trim).filter(|id| !id.is_empty());
         match (tenant, product) {
             (None, None) => Ok(Self::Deployment),
             (Some(tenant), None) => Self::tenant(tenant),
@@ -572,7 +554,8 @@ mod pg {
             let rotated = secrets_touched(&secrets);
             let id = Uuid::new_v4().to_string();
             let sql: &'static str = match (scope, rotated) {
-                (ConnectionScope::Deployment, true) => r#"INSERT INTO forge_integration_connections
+                (ConnectionScope::Deployment, true) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, last_secret_rotated_at, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW(), NOW())
@@ -586,8 +569,10 @@ mod pg {
                      source = 'db',
                      last_secret_rotated_at = NOW(),
                      updated_at = NOW()
-                   RETURNING id"#,
-                (ConnectionScope::Deployment, false) => r#"INSERT INTO forge_integration_connections
+                   RETURNING id"#
+                }
+                (ConnectionScope::Deployment, false) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW())
@@ -600,8 +585,10 @@ mod pg {
                      last_probe_error = NULL,
                      source = 'db',
                      updated_at = NOW()
-                   RETURNING id"#,
-                (ConnectionScope::Tenant(_), true) => r#"INSERT INTO forge_integration_connections
+                   RETURNING id"#
+                }
+                (ConnectionScope::Tenant(_), true) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, last_secret_rotated_at, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW(), NOW())
@@ -615,8 +602,10 @@ mod pg {
                      source = 'db',
                      last_secret_rotated_at = NOW(),
                      updated_at = NOW()
-                   RETURNING id"#,
-                (ConnectionScope::Tenant(_), false) => r#"INSERT INTO forge_integration_connections
+                   RETURNING id"#
+                }
+                (ConnectionScope::Tenant(_), false) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW())
@@ -629,8 +618,10 @@ mod pg {
                      last_probe_error = NULL,
                      source = 'db',
                      updated_at = NOW()
-                   RETURNING id"#,
-                (ConnectionScope::TenantProduct { .. }, true) => r#"INSERT INTO forge_integration_connections
+                   RETURNING id"#
+                }
+                (ConnectionScope::TenantProduct { .. }, true) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, last_secret_rotated_at, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW(), NOW())
@@ -644,8 +635,10 @@ mod pg {
                      source = 'db',
                      last_secret_rotated_at = NOW(),
                      updated_at = NOW()
-                   RETURNING id"#,
-                (ConnectionScope::TenantProduct { .. }, false) => r#"INSERT INTO forge_integration_connections
+                   RETURNING id"#
+                }
+                (ConnectionScope::TenantProduct { .. }, false) => {
+                    r#"INSERT INTO forge_integration_connections
                      (id, data_scope, tenant_id, tenant_product_id, provider_key, kind, enabled, config_json,
                       status, source, updated_at)
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'configured', 'db', NOW())
@@ -658,7 +651,8 @@ mod pg {
                      last_probe_error = NULL,
                      source = 'db',
                      updated_at = NOW()
-                   RETURNING id"#,
+                   RETURNING id"#
+                }
             };
             let row = sqlx::query(sql)
                 .bind(&id)

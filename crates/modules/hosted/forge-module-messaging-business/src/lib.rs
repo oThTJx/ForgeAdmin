@@ -12,8 +12,7 @@ use forge_admin_runtime::{
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleKind, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleKind, ModuleResult, ModuleShutdownContext,
 };
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -105,9 +104,7 @@ impl BusinessMessageConfig {
                     return Err("tenant_product business config requires tenant_id".into());
                 }
                 if tenant_product.is_none() {
-                    return Err(
-                        "tenant_product business config requires tenant_product_id".into(),
-                    );
+                    return Err("tenant_product business config requires tenant_product_id".into());
                 }
             }
         }
@@ -116,7 +113,11 @@ impl BusinessMessageConfig {
 }
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(1, "schema-baseline", SCHEMA_BASELINE)]
+    vec![MigrationFragment::new(
+        1,
+        "schema-baseline",
+        SCHEMA_BASELINE,
+    )]
 }
 
 pub fn catalog_descriptor() -> ModuleDescriptor {
@@ -159,7 +160,10 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
 
 /// Permission codes contributed by this Module (host fixtures / coverage tests).
 pub fn contributed_permission_codes() -> Vec<String> {
-    PERMISSION_CODES.iter().map(|code| (*code).to_string()).collect()
+    PERMISSION_CODES
+        .iter()
+        .map(|code| (*code).to_string())
+        .collect()
 }
 
 fn menu_seeds() -> Vec<MenuSeed> {
@@ -169,10 +173,7 @@ fn menu_seeds() -> Vec<MenuSeed> {
             id: "system.infra.messaging_business".into(),
             parent_id: None,
             title: "业务消息通道（平台自用）".into(),
-            title_i18n: i18n_map(
-                "业务消息通道（平台自用）",
-                "Business messaging (platform)",
-            ),
+            title_i18n: i18n_map("业务消息通道（平台自用）", "Business messaging (platform)"),
             path: Some("/system/infra/messaging-business".into()),
             component_key: Some("system.infra.messaging_business".into()),
             permission: Some("messaging.business.deployment.access".into()),
@@ -225,10 +226,7 @@ impl ContributedModule for MessagingBusinessModule {
             store: self.store.clone(),
         };
         Ok(ModuleContributions {
-            migrations: MigrationContribution::from_fragments(
-                MODULE_ID,
-                migration_fragments(),
-            ),
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(menu_seeds()),
             permissions: PermissionContribution::from_codes(PERMISSION_CODES.iter().copied()),
             protected_routes: protected_routes(state),
@@ -338,7 +336,10 @@ mod tests {
             control.permission.as_deref(),
             Some("messaging.business.deployment.access")
         );
-        assert_eq!(control.path.as_deref(), Some("/system/infra/messaging-business"));
+        assert_eq!(
+            control.path.as_deref(),
+            Some("/system/infra/messaging-business")
+        );
 
         let capability = by_id("ops.messaging.business");
         assert_eq!(capability.owner_id, MODULE_ID);
@@ -362,7 +363,9 @@ mod tests {
             .iter()
             .filter_map(|seed| seed.permission.as_deref())
             .collect();
-        assert!(!permissions.iter().any(|code| code.starts_with("messaging.campaign.")));
+        assert!(!permissions
+            .iter()
+            .any(|code| code.starts_with("messaging.campaign.")));
 
         let published = contributed_permission_codes();
         for code in permissions {
@@ -372,7 +375,8 @@ mod tests {
             assert!(seed.surface.is_some(), "seed {} missing surface", seed.id);
             assert_eq!(seed.owner_id, MODULE_ID);
         }
-        let ids: std::collections::BTreeSet<_> = seeds.iter().map(|seed| seed.id.as_str()).collect();
+        let ids: std::collections::BTreeSet<_> =
+            seeds.iter().map(|seed| seed.id.as_str()).collect();
         assert_eq!(ids.len(), seeds.len(), "duplicate menu ids");
     }
 
@@ -380,7 +384,8 @@ mod tests {
     fn contributed_module_publishes_module_owned_permissions() {
         let module = build_with_store(MemoryBusinessConfigStore::shared()).expect("build");
         let contrib = module.contribute().expect("contribute");
-        let codes: std::collections::BTreeSet<_> = contrib.permissions.codes.iter().cloned().collect();
+        let codes: std::collections::BTreeSet<_> =
+            contrib.permissions.codes.iter().cloned().collect();
         for code in PERMISSION_CODES {
             assert!(codes.contains(*code), "missing permission {code}");
             assert!(!code.starts_with("messaging.campaign."));

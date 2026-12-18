@@ -1,6 +1,8 @@
 //! Host effective-permissions resolver: shell ceiling ∩ role grants (Task 28).
 
-use forge_auth::{EffectivePermissionsFuture, EffectivePermissionsResolver, SessionRecord, UserAccount};
+use forge_auth::{
+    EffectivePermissionsFuture, EffectivePermissionsResolver, SessionRecord, UserAccount,
+};
 use forge_module_system::{SharedCatalog, SharedProductRegistry};
 use std::sync::Arc;
 

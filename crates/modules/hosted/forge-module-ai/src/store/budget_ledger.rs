@@ -414,4 +414,3 @@ impl BudgetLedger for PgBudgetLedger {
         })
     }
 }
-

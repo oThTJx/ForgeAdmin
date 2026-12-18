@@ -473,6 +473,42 @@ CREATE TABLE public.forge_users (
     is_super_admin boolean DEFAULT false NOT NULL
 );
 
+-- Runtime bootstrap mirror (drift guard). Production authority is this
+-- migration; the bootstrap copies that `ensure_schema()` executes live in
+-- `crates/runtime/forge-admin-runtime/src/pg_audit.rs::AUDIT_ARCHIVE_SCHEMA_SQL`
+-- and `crates/runtime/forge-events/src/webhook_pg.rs::WEBHOOK_SCHEMA_SQL`.
+-- Each crate's `schema_parity` test fails when these statements drift, so keep
+-- the column list, column order, defaults and indexes verbatim (only the
+-- `public.` qualification is migration-specific).
+CREATE TABLE public.forge_audit_archive (
+    id text PRIMARY KEY,
+    at_unix bigint NOT NULL,
+    data_scope text NOT NULL DEFAULT 'tenant',
+    tenant_id text,
+    actor_user_id text,
+    resource_id text NOT NULL,
+    record_id text,
+    action text NOT NULL,
+    before jsonb,
+    after jsonb,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX forge_audit_archive_created_idx
+    ON public.forge_audit_archive (created_at DESC);
+
+CREATE TABLE public.forge_webhook_deliveries (
+    id text PRIMARY KEY,
+    endpoint text NOT NULL,
+    payload text NOT NULL,
+    attempts integer NOT NULL DEFAULT 0,
+    next_attempt_unix bigint NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'pending'
+);
+
+CREATE INDEX forge_webhook_due_idx
+    ON public.forge_webhook_deliveries (state, next_attempt_unix);
+
 ALTER TABLE ONLY public.agent_run
     ADD CONSTRAINT agent_run_idempotency_key_key UNIQUE (idempotency_key);
 

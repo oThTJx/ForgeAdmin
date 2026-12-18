@@ -57,8 +57,7 @@ pub fn next_attempt(attempts: u32) -> u64 {
     if attempts >= 12 {
         return MAX_BACKOFF_SECS;
     }
-    1u64
-        .checked_shl(attempts)
+    1u64.checked_shl(attempts)
         .unwrap_or(MAX_BACKOFF_SECS)
         .min(MAX_BACKOFF_SECS)
 }
@@ -136,8 +135,11 @@ pub type WebhookFuture<'a, T> =
 
 /// Queue seam used by the delivery worker.
 pub trait WebhookQueue: Send + Sync {
-    fn due<'a>(&'a mut self, now_unix: u64, limit: usize)
-        -> WebhookFuture<'a, Vec<WebhookDelivery>>;
+    fn due<'a>(
+        &'a mut self,
+        now_unix: u64,
+        limit: usize,
+    ) -> WebhookFuture<'a, Vec<WebhookDelivery>>;
     fn next<'a>(
         &'a mut self,
         id: &'a str,
@@ -169,8 +171,10 @@ impl WebhookQueue for WebhookStore {
             record_failure(delivery, now_unix, max_attempts)?;
             let delivery = delivery.clone();
             if delivery.state == DeliveryState::Dead {
-                self.dead
-                    .insert(id.to_string(), self.pending.remove(id).expect("pending row"));
+                self.dead.insert(
+                    id.to_string(),
+                    self.pending.remove(id).expect("pending row"),
+                );
             }
             Ok(delivery)
         })

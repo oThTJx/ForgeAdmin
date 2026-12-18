@@ -53,8 +53,7 @@ async fn owned_ledgers_are_independent_under_canonical_table() {
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let host = PgMigrationStore::new(db.clone());
-    let mall =
-        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.mall"));
+    let mall = PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.mall"));
 
     host.ensure_table().await.unwrap();
     mall.ensure_table().await.unwrap();

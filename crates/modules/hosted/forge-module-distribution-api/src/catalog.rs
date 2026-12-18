@@ -101,7 +101,10 @@ impl DistributionCatalogRule {
         if self.subject_id.trim().is_empty() {
             return Err(ApiError::Invalid("subject_id required".into()));
         }
-        for (label, value) in [("first_bps", self.first_bps), ("second_bps", self.second_bps)] {
+        for (label, value) in [
+            ("first_bps", self.first_bps),
+            ("second_bps", self.second_bps),
+        ] {
             if let Some(bps) = value {
                 if !(0..=10_000).contains(&bps) {
                     return Err(ApiError::Invalid(format!(
@@ -116,23 +119,17 @@ impl DistributionCatalogRule {
         ] {
             if let Some(cents) = value {
                 if cents < 0 {
-                    return Err(ApiError::Invalid(format!(
-                        "{label} must be >= 0 when set"
-                    )));
+                    return Err(ApiError::Invalid(format!("{label} must be >= 0 when set")));
                 }
             }
         }
         match self.mode {
-            CatalogRuleMode::Percent
-                if self.first_bps.is_none() && self.second_bps.is_none() =>
-            {
+            CatalogRuleMode::Percent if self.first_bps.is_none() && self.second_bps.is_none() => {
                 return Err(ApiError::Invalid(
                     "percent catalog rule needs at least one bps value".into(),
                 ));
             }
-            CatalogRuleMode::Fixed
-                if self.first_cents.is_none() && self.second_cents.is_none() =>
-            {
+            CatalogRuleMode::Fixed if self.first_cents.is_none() && self.second_cents.is_none() => {
                 return Err(ApiError::Invalid(
                     "fixed catalog rule needs at least one cents value".into(),
                 ));

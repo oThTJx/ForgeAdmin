@@ -10,7 +10,9 @@
 
 use forge_admin_server::database;
 use forge_data_postgres::PgDatabase;
-use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope};
+use forge_kernel::core::{
+    with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope,
+};
 use forge_module_integrations::PgIntegrationCatalog;
 use forge_module_integrations_api::IntegrationCatalog;
 use sqlx::PgPool;
@@ -131,7 +133,11 @@ async fn product_snapshot_excludes_sibling_product_applications() {
         ("merch_p1", "conn_p1", "t1:p1"),
         ("merch_tenant", "conn_tenant", ""),
     ] {
-        let scope_product = if product.is_empty() { None } else { Some(product) };
+        let scope_product = if product.is_empty() {
+            None
+        } else {
+            Some(product)
+        };
         sqlx::query(
             "INSERT INTO integration_merchant_credentials
                 (id, data_scope, tenant_id, tenant_product_id, connection_id,
@@ -149,11 +155,10 @@ async fn product_snapshot_excludes_sibling_product_applications() {
     }
 
     let catalog = PgIntegrationCatalog::new(db.clone());
-    let product_scope =
-        forge_module_integrations::IntegrationScope::TenantProduct {
-            tenant_id: "t1".into(),
-            tenant_product_id: "t1:p1".into(),
-        };
+    let product_scope = forge_module_integrations::IntegrationScope::TenantProduct {
+        tenant_id: "t1".into(),
+        tenant_product_id: "t1:p1".into(),
+    };
     let snapshot = with_tenant_product(scope("t1", "t1:p1"), catalog.load_snapshot(product_scope))
         .await
         .expect("load snapshot under product scope");

@@ -171,9 +171,9 @@ impl ControlPlaneStore {
         )
         .bind(route.key.as_str())
         .bind(tenant)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_db)?;
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db)?;
 
         for (idx, target) in route.targets.iter().enumerate() {
             let overrides = serde_json::to_value(&target.param_overrides)
@@ -217,18 +217,18 @@ impl ControlPlaneStore {
         )
         .bind(route_key)
         .bind(tenant)
-            .execute(self.db.pool())
-            .await
-            .map_err(map_db)?;
+        .execute(self.db.pool())
+        .await
+        .map_err(map_db)?;
         let res = sqlx::query(
             "DELETE FROM forge_ai_route
              WHERE route_key=$1 AND tenant_id IS NOT DISTINCT FROM $2",
         )
         .bind(route_key)
         .bind(tenant)
-            .execute(self.db.pool())
-            .await
-            .map_err(map_db)?;
+        .execute(self.db.pool())
+        .await
+        .map_err(map_db)?;
         if res.rows_affected() == 0 {
             return Err(AiError::invalid_request("route not found"));
         }

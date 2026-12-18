@@ -9,33 +9,58 @@ pub fn document_product_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::GET,
             "/admin/product-catalog",
-            protected("listProductCatalog", "List products", "system", "system.product.access")
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listProductCatalog",
+                "List products",
+                "system",
+                "system.product.access",
+            )
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/product-catalog",
-            protected("createProduct", "Create a product", "system", "system.product.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createProduct",
+                "Create a product",
+                "system",
+                "system.product.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/product-catalog/options",
-            protected("productOptions", "Product form options", "system", "system.product.access")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "productOptions",
+                "Product form options",
+                "system",
+                "system.product.access",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/product-catalog/{id}",
-            protected("updateProduct", "Update a product", "system", "system.product.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateProduct",
+                "Update a product",
+                "system",
+                "system.product.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/product-catalog/{id}",
-            protected("deleteProduct", "Delete an unused product", "system", "system.product.update")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteProduct",
+                "Delete an unused product",
+                "system",
+                "system.product.update",
+            )
+            .json_response("200", "OkEnvelope"),
         )
 }

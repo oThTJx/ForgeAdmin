@@ -99,7 +99,14 @@ impl ApiKeyStore for MemoryApiKeyStore {
     ) -> ApiKeyFuture<'a, IssuedApiKey> {
         Box::pin(async move {
             self.inner
-                .issue_scoped(actor, scopes, expires_at, tenant, tenant_product_id, feature)
+                .issue_scoped(
+                    actor,
+                    scopes,
+                    expires_at,
+                    tenant,
+                    tenant_product_id,
+                    feature,
+                )
                 .map_err(|e| e.to_string())
         })
     }
@@ -138,6 +145,20 @@ mod pg {
     use uuid::Uuid;
 
     type HmacSha256 = Hmac<Sha256>;
+
+    /// One `forge_api_keys` row selected by the bearer-token lookup.
+    type ApiKeyRow = (
+        String,
+        String,
+        String,
+        Value,
+        String,
+        Option<String>,
+        Option<i64>,
+        bool,
+        Option<String>,
+        Option<String>,
+    );
 
     const TOKEN_PREFIX: &str = "forge";
     const PUBLIC_PREFIX_BYTES: usize = 8;
@@ -375,18 +396,7 @@ mod pg {
                     Ok(h) => h,
                     Err(e) => return Ok(Err(ApiKeyError::Message(e))),
                 };
-                let row: Option<(
-                    String,
-                    String,
-                    String,
-                    Value,
-                    String,
-                    Option<String>,
-                    Option<i64>,
-                    bool,
-                    Option<String>,
-                    Option<String>,
-                )> = sqlx::query_as(
+                let row: Option<ApiKeyRow> = sqlx::query_as(
                     "SELECT id, actor, secret_hash, scopes, tenant_scope, tenant_id,
                             expires_at_unix, revoked, tenant_product_id, feature
                          FROM forge_api_keys WHERE prefix = $1",

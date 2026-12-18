@@ -316,8 +316,7 @@ impl OrderingStore for PgCommerceStore {
                 (0, 0, 0)
             };
         let _ = member_growth;
-        let member_discount_total =
-            rules::member_discount_total(subtotal, member_discount_bps);
+        let member_discount_total = rules::member_discount_total(subtotal, member_discount_bps);
         let mut coupon_total = 0i64;
         let mut discounts: std::collections::BTreeMap<String, i64> =
             std::collections::BTreeMap::new();

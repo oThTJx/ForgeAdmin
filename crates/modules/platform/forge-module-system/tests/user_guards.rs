@@ -85,4 +85,3 @@ fn data_scope_attrs_are_server_owned() {
     assert!(reject_protected_attrs([SCOPE_ATTR]).is_err());
     assert!(reject_protected_attrs([SCOPE_DEPTS_ATTR]).is_err());
 }
-

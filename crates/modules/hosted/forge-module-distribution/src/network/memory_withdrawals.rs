@@ -55,7 +55,8 @@ impl WithdrawalService for MemoryMemberDistribution {
         account.available_cents -= amount_cents;
         account.version += 1;
         account.updated_at_unix_ms = now_ms();
-        scoped.ledger
+        scoped
+            .ledger
             .lock()
             .expect("ledger")
             .push(DistributionLedgerEntry {
@@ -75,7 +76,9 @@ impl WithdrawalService for MemoryMemberDistribution {
 
     async fn withdrawals(&self, filter: WithdrawalFilter) -> Result<Vec<Withdrawal>, ApiError> {
         let scoped = self.scoped();
-        let mut rows: Vec<Withdrawal> = scoped.withdrawals.lock()
+        let mut rows: Vec<Withdrawal> = scoped
+            .withdrawals
+            .lock()
             .expect("withdrawals")
             .values()
             .filter(|row| {
@@ -134,7 +137,8 @@ impl WithdrawalService for MemoryMemberDistribution {
             account.available_cents += withdrawal.amount_cents;
             account.version += 1;
             account.updated_at_unix_ms = now_ms();
-            scoped.ledger
+            scoped
+                .ledger
                 .lock()
                 .expect("ledger")
                 .push(DistributionLedgerEntry {

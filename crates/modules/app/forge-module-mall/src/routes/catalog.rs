@@ -26,14 +26,19 @@ pub(super) async fn upsert_category(
     require_perm(&user, "mall.product.manage")?;
     let access = mall_access(&user, state.tenant_scoped)?;
     let id = body.id.unwrap_or_default();
-    let categories = state.service.catalog().list_categories().await.map_err(map)?;
+    let categories = state
+        .service
+        .catalog()
+        .list_categories()
+        .await
+        .map_err(map)?;
     let mut existing_tenant: Option<String> = None;
     if !id.is_empty() {
         if let Some(existing) = categories.iter().find(|c| c.id == id) {
             if !mall_visible(&access, existing.tenant_id.as_deref()) {
                 return Err(WebError::NotFound);
             }
-            ensure_writable(&access, existing.tenant_id.as_deref())?;
+
             existing_tenant = existing.tenant_id.clone();
         }
     }
@@ -134,13 +139,10 @@ pub(super) async fn upsert_brand(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
-    let mut tenant_id = write_tenant(&user, state.tenant_scoped)?;
-    if tenant_id.is_none() && state.tenant_scoped {
-        tenant_id = existing_tenant;
-    }
+    let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
     let saved = state
         .service
         .catalog()
@@ -207,13 +209,10 @@ pub(super) async fn upsert_freight_template(
         if !mall_visible(&access, existing.tenant_id.as_deref()) {
             return Err(WebError::NotFound);
         }
-        ensure_writable(&access, existing.tenant_id.as_deref())?;
+
         existing_tenant = existing.tenant_id;
     }
-    let mut tenant_id = write_tenant(&user, state.tenant_scoped)?;
-    if tenant_id.is_none() && state.tenant_scoped {
-        tenant_id = existing_tenant;
-    }
+    let tenant_id = write_tenant_for(&user, state.tenant_scoped, existing_tenant.as_deref())?;
     let saved = state
         .service
         .catalog()
@@ -254,7 +253,9 @@ pub(super) async fn list_products(
         status: params.get("status").cloned(),
         query: params.get("q").cloned(),
         tenant_id: tenant_filter(&access),
-        include_global: state.tenant_scoped,
+        // Platform rows (`tenant_id IS NULL`) belong to platform operators; a
+        // tenant principal lists only its own catalog.
+        include_global: matches!(access, MallAccess::All),
         on_sale_only: false,
         limit: Some(size as i64),
         offset: Some(((page - 1) * size) as i64),
@@ -305,11 +306,16 @@ pub(super) async fn upsert_product(
     let mut merchant_id = body.merchant_id.unwrap_or_default();
     let mut existing_tenant: Option<String> = None;
     if !id.is_empty() {
-        if let Some(existing) = state.service.catalog().get_product(&id).await.map_err(map)? {
+        if let Some(existing) = state
+            .service
+            .catalog()
+            .get_product(&id)
+            .await
+            .map_err(map)?
+        {
             if !mall_visible(&access, existing.product.tenant_id.as_deref()) {
                 return Err(WebError::NotFound);
             }
-            ensure_writable(&access, existing.product.tenant_id.as_deref())?;
             existing_tenant = existing.product.tenant_id;
             if merchant_id.is_empty() {
                 merchant_id = existing.product.merchant_id;
@@ -443,7 +449,6 @@ pub(super) async fn set_product_status(
     if !mall_visible(&access, view.product.tenant_id.as_deref()) {
         return Err(WebError::NotFound);
     }
-    ensure_writable(&access, view.product.tenant_id.as_deref())?;
     if !matches!(
         body.status.as_str(),
         "draft" | "on_sale" | "off_sale" | "archived"
@@ -481,7 +486,7 @@ pub(super) async fn adjust_stock(
         .catalog()
         .list_products(ProductFilter {
             tenant_id: tenant_filter(&access),
-            include_global: true,
+            include_global: matches!(access, MallAccess::All),
             ..ProductFilter::default()
         })
         .await
@@ -510,6 +515,15 @@ pub(super) async fn adjust_stock(
     Ok(Json(json!({ "data": sku })))
 }
 
+/// Storefront row ownership: a member reads its own tenant's rows plus the
+/// shared platform catalog (`tenant_id IS NULL`, see `docs/COMMERCE.md`).
+///
+/// This is deliberately wider than the operator rule in [`mall_visible`] and is
+/// keyed on the member's own tenant claim, never on "no tenant".
+fn member_visible(principal_tenant: &str, row_tenant: Option<&str>) -> bool {
+    row_tenant.is_none() || row_tenant == Some(principal_tenant)
+}
+
 pub(super) async fn member_categories(
     principal: MemberPrincipal,
     State(state): State<MallHttpState>,
@@ -522,9 +536,7 @@ pub(super) async fn member_categories(
         .map_err(map)?
         .into_iter()
         .filter(|c| c.status == "active")
-        .filter(|c| {
-            c.tenant_id.is_none() || c.tenant_id.as_deref() == Some(principal.tenant_id.as_str())
-        })
+        .filter(|c| member_visible(&principal.tenant_id, c.tenant_id.as_deref()))
         .collect();
     Ok(Json(json!({ "data": rows })))
 }
@@ -574,10 +586,7 @@ pub(super) async fn member_product(
         .map_err(map)?
         .ok_or(WebError::NotFound)?;
     if view.product.status != "on_sale"
-        || !mall_visible(
-            &MallAccess::Tenant(principal.tenant_id.clone()),
-            view.product.tenant_id.as_deref(),
-        )
+        || !member_visible(&principal.tenant_id, view.product.tenant_id.as_deref())
     {
         return Err(WebError::NotFound);
     }

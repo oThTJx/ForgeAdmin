@@ -12,6 +12,9 @@ use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub struct PaymentContext {
     pub tenant_id: String,
+    /// Product instance the attempt belongs to. Payment bindings are
+    /// tenant-scoped today, so this stays `None` until bindings carry a product.
+    pub tenant_product_id: Option<String>,
     pub binding_id: String,
     pub binding_public_id: String,
     pub provider: ProviderKey,
@@ -27,6 +30,7 @@ impl PaymentContext {
     pub fn notification_context(&self) -> NotificationContext {
         NotificationContext {
             tenant_id: self.tenant_id.clone(),
+            tenant_product_id: self.tenant_product_id.clone(),
             binding_id: self.binding_id.clone(),
             binding_public_id: self.binding_public_id.clone(),
             provider: self.provider.clone(),
@@ -41,6 +45,9 @@ impl PaymentContext {
 #[derive(Debug, Clone)]
 pub struct NotificationContext {
     pub tenant_id: String,
+    /// Product instance the notification belongs to. `None` means the binding
+    /// is tenant-scoped; the value is never inferred from ambient context.
+    pub tenant_product_id: Option<String>,
     pub binding_id: String,
     pub binding_public_id: String,
     pub provider: ProviderKey,

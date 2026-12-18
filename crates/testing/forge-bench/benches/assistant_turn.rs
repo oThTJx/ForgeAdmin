@@ -70,6 +70,7 @@ fn turn_input(conv: &str, n: usize) -> TurnInput {
         authority: authority(),
         conversation_id: conv.into(),
         message: format!("bench-{n}"),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: "sys".into(),
         client_turn_id: None,

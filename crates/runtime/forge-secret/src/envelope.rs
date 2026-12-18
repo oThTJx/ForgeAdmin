@@ -49,13 +49,46 @@ impl KeyRing {
     }
 
     pub fn rotate(&mut self, version: u32, key: [u8; 32], previous_valid_until_unix: u64) {
-        self.previous = Some((self.current_version, self.current, previous_valid_until_unix));
+        self.previous = Some((
+            self.current_version,
+            self.current,
+            previous_valid_until_unix,
+        ));
         self.current_version = version;
         self.current = key;
     }
 
+    /// Parse the 64-hex-character key and optional version used by deployments.
+    ///
+    /// A malformed key is rejected as a whole, so a typo can never silently
+    /// produce a different key ring. A malformed version falls back to 1.
+    pub fn from_hex(key_hex: &str, version: Option<&str>) -> Option<Self> {
+        let raw = key_hex.trim();
+        if raw.len() != 64 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mut key = [0u8; 32];
+        for (index, chunk) in raw.as_bytes().chunks(2).enumerate() {
+            let text = std::str::from_utf8(chunk).ok()?;
+            key[index] = u8::from_str_radix(text, 16).ok()?;
+        }
+        let version = version
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(1);
+        Some(Self::new(version, key))
+    }
+
+    /// Build from `FORGE_SECRET_ENVELOPE_KEY` (64 hex characters) and
+    /// `FORGE_SECRET_ENVELOPE_VERSION` (defaults to 1).
+    pub fn from_hex_env() -> Option<Self> {
+        let key = std::env::var("FORGE_SECRET_ENVELOPE_KEY").ok()?;
+        let version = std::env::var("FORGE_SECRET_ENVELOPE_VERSION").ok();
+        Self::from_hex(&key, version.as_deref())
+    }
+
     pub fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, SecretError> {
-        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&self.current));
+        let key = Key::<Aes256Gcm>::from(self.current);
+        let cipher = Aes256Gcm::new(&key);
         let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
         let ciphertext = cipher
             .encrypt(&nonce, plain)
@@ -88,12 +121,15 @@ impl KeyRing {
         } else {
             return Err(SecretError::UnknownVersion);
         };
-        let nonce_bytes = &sealed[HEADER_LEN..HEADER_LEN + NONCE_LEN];
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce_bytes: [u8; NONCE_LEN] = sealed[HEADER_LEN..HEADER_LEN + NONCE_LEN]
+            .try_into()
+            .map_err(|_| SecretError::Malformed)?;
+        let nonce = Nonce::from(nonce_bytes);
         let ciphertext = &sealed[HEADER_LEN + NONCE_LEN..];
-        let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
+        let key = Key::<Aes256Gcm>::from(*key);
+        let cipher = Aes256Gcm::new(&key);
         cipher
-            .decrypt(nonce, ciphertext)
+            .decrypt(&nonce, ciphertext)
             .map_err(|_| SecretError::DecryptFailed)
     }
 }

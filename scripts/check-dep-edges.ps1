@@ -1,22 +1,104 @@
-# ADR-001 / ADR-021 / PLATFORM-CONTRACTS: forbid illegal layer edges and Extension* revival.
+# ADR-001 / ADR-021 / ADR-030 / docs/PLATFORM-CONTRACTS.md: enforce the ALLOWED
+# dependency-edge partial order, not a short banned list.
+#
+#   kernel <- contracts <- runtime <- modules (api then impl) <- compose <- apps/profile
+#
+# Adapters may depend only on kernel / contracts / runtime (never modules*, compose
+# or apps). Everything outside the allowed set fails with the exact offending edge.
+# The layer model, allowed matrix, visible allowlist, dead crates and source bans
+# live in scripts/dep-edges.rules.json; the .sh twin runs this same implementation,
+# so the two can never drift.
+#
 # Usage:
 #   pwsh scripts/check-dep-edges.ps1
 #   pwsh scripts/check-dep-edges.ps1 -SelfTest
-#   pwsh scripts/check-dep-edges.ps1 -FixturesOnly   # self-test without repo cargo metadata
-#   pwsh scripts/check-dep-edges.ps1 -Fixture bad-module-dep   # expect FAIL (impl→impl)
+#   pwsh scripts/check-dep-edges.ps1 -FixturesOnly   # fixtures without repo cargo metadata
+#   pwsh scripts/check-dep-edges.ps1 -Fixture bad-module-dep   # expect FAIL
 
 param(
     [switch]$SelfTest,
     [switch]$FixturesOnly,
-    [string]$Fixture
+    [string]$Fixture,
+    [string]$RulesFile
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location (Split-Path -Parent $PSScriptRoot)
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $RepoRoot
 
-$SampleModules = @("forge-module-crm")
+if (-not $RulesFile) {
+    $RulesFile = Join-Path $PSScriptRoot "dep-edges.rules.json"
+}
+
 $FixtureRoot = Join-Path $PSScriptRoot "fixtures/architecture-layers"
 $ExpectedPath = Join-Path $FixtureRoot "expected.json"
+
+function Read-DepEdgeRules {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "missing shared dependency-edge rules: $Path (both check-dep-edges twins read this file)"
+    }
+    $raw = Get-Content -Raw -LiteralPath $Path
+    try {
+        $parsed = $raw | ConvertFrom-Json
+    } catch {
+        throw "invalid JSON in ${Path}: $($_.Exception.Message)"
+    }
+    $allowed = @{}
+    $layerNames = New-Object System.Collections.Generic.HashSet[string]
+    [void]$layerNames.Add('other')
+    foreach ($rule in @($parsed.layers)) {
+        [void]$layerNames.Add([string]$rule.layer)
+        if ($rule.PSObject.Properties.Name -contains 'nameLayers') {
+            foreach ($prop in $rule.nameLayers.PSObject.Properties) {
+                [void]$layerNames.Add([string]$prop.Value)
+            }
+        }
+        if ($rule.PSObject.Properties.Name -contains 'suffixLayers') {
+            foreach ($prop in $rule.suffixLayers.PSObject.Properties) {
+                [void]$layerNames.Add([string]$prop.Value)
+            }
+        }
+    }
+    foreach ($prop in $parsed.allowed.PSObject.Properties) {
+        if (-not $layerNames.Contains($prop.Name)) {
+            throw "scripts/dep-edges.rules.json: allowed layer '$($prop.Name)' is not produced by any classification rule"
+        }
+        foreach ($value in @($prop.Value)) {
+            if (-not $layerNames.Contains([string]$value)) {
+                throw "scripts/dep-edges.rules.json: allowed['$($prop.Name)'] names unknown layer '$value'"
+            }
+        }
+        $allowed[$prop.Name] = @($prop.Value)
+    }
+    if (-not $parsed.allowed.PSObject.Properties['other']) {
+        throw "scripts/dep-edges.rules.json: allowed.other = [] is required (unclassified layers must fail closed)"
+    }
+    $allowlist = @{}
+    foreach ($row in @($parsed.allowlist)) {
+        if (-not $row) { continue }
+        foreach ($field in @('from', 'to', 'reason', 'adr')) {
+            $value = $row.PSObject.Properties[$field]
+            if (-not $value -or [string]::IsNullOrWhiteSpace([string]$value.Value)) {
+                throw "scripts/dep-edges.rules.json: allowlist entry is missing '$field' (every exception needs a reason and an ADR)"
+            }
+        }
+        if ([string]$row.adr -notmatch '^ADR-[0-9]{3}$') {
+            throw "scripts/dep-edges.rules.json: allowlist entry $($row.from) -> $($row.to) must cite ADR-NNN, got '$($row.adr)'"
+        }
+        $allowlist["$($row.from)->$($row.to)"] = $row
+    }
+    return [pscustomobject]@{
+        Layers     = @($parsed.layers)
+        Allowed    = $allowed
+        Allowlist  = $allowlist
+        LayerNames = $layerNames
+        DeadCrates = @($parsed.deadCrates)
+        SourceBans = @($parsed.sourceBans)
+    }
+}
+
+$script:Rules = Read-DepEdgeRules -Path $RulesFile
 
 function Get-LayerCategory {
     param(
@@ -24,54 +106,56 @@ function Get-LayerCategory {
         [Parameter(Mandatory = $true)][string]$ManifestRel
     )
     $rel = ($ManifestRel -replace '\\', '/').TrimStart('./')
-    if ($rel -match '(^|/)crates/kernel/internal/') { return 'kernel-internal' }
-    if ($rel -match '(^|/)crates/kernel/') { return 'kernel' }
-    if ($rel -match '(^|/)crates/contracts/') { return 'contracts' }
-    if ($rel -match '(^|/)crates/runtime/') { return 'runtime' }
-    if ($rel -match '(^|/)crates/adapters/') { return 'adapter' }
-    if ($rel -match '(^|/)crates/modules/') {
-        # Plan 2: consumer/provider may depend on `*-api` only (never impl→impl).
-        if ($Name -like '*-api' -or $Name -like 'forge-module-*-api') { return 'module-api' }
-        if ($SampleModules -contains $Name) { return 'module-sample' }
-        return 'module'
+    foreach ($rule in @($script:Rules.Layers)) {
+        $prefix = [string]$rule.prefix
+        if (-not $rel.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+        if ($rule.PSObject.Properties.Name -contains 'nameLayers') {
+            $mapped = $rule.nameLayers.PSObject.Properties[$Name]
+            if ($mapped) { return [string]$mapped.Value }
+        }
+        if ($rule.PSObject.Properties.Name -contains 'suffixLayers') {
+            foreach ($suffix in $rule.suffixLayers.PSObject.Properties) {
+                if ($Name.EndsWith($suffix.Name, [System.StringComparison]::Ordinal)) {
+                    return [string]$suffix.Value
+                }
+            }
+        }
+        return [string]$rule.layer
     }
-    if ($rel -match '(^|/)apps/') { return 'profile' }
-    if ($rel -match '(^|/)examples/') { return 'example' }
-    if ($rel -match '(^|/)crates/compose/') { return 'compose' }
-    if ($rel -match '(^|/)crates/testing/') { return 'testing' }
-    if ($rel -match '(^|/)crates/tools/') { return 'tool' }
-    if ($rel -match '(^|/)crates/umbrella/') { return 'umbrella' }
     return 'other'
 }
 
-function Get-LayerBanCode {
+function New-DepGraph {
     param(
-        [Parameter(Mandatory = $true)][string]$FromCategory,
-        [Parameter(Mandatory = $true)][string]$ToCategory
+        [Parameter(Mandatory = $true)][hashtable]$Manifests,
+        [Parameter(Mandatory = $true)]$DepRows
     )
-    $key = "$FromCategory->$ToCategory"
-    switch ($key) {
-        'kernel->contracts' { return 'ILLEGAL_EDGE:kernel->contracts' }
-        'contracts->runtime' { return 'ILLEGAL_EDGE:contracts->runtime' }
-        'runtime->module' { return 'ILLEGAL_EDGE:runtime->module' }
-        'runtime->module-sample' { return 'ILLEGAL_EDGE:runtime->module' }
-        'adapter->profile' { return 'ILLEGAL_EDGE:adapter->app' }
-        'module->module-sample' { return 'ILLEGAL_EDGE:module->module-sample' }
-        'module-sample->module' { return 'ILLEGAL_EDGE:module->module-sample' }
-        'module-sample->module-sample' { return 'ILLEGAL_EDGE:module->module-sample' }
-        'module->module' { return 'ILLEGAL_EDGE:module->module' }
-        'module-api->module' { return 'ILLEGAL_EDGE:module-api->module' }
-        'module-api->module-sample' { return 'ILLEGAL_EDGE:module-api->module' }
-        'profile->kernel-internal' { return 'ILLEGAL_EDGE:profile->kernel-internal' }
-        default { return $null }
+    $sets = @{}
+    foreach ($row in @($DepRows)) {
+        $from = [string]$row.From
+        if (-not $sets.ContainsKey($from)) {
+            $sets[$from] = New-Object System.Collections.Generic.HashSet[string]
+        }
+        [void]$sets[$from].Add([string]$row.To)
+    }
+    $allDeps = @{}
+    foreach ($pkg in $sets.Keys) { $allDeps[$pkg] = @($sets[$pkg]) }
+    return [pscustomobject]@{
+        Manifests = $Manifests
+        DepRows   = $DepRows
+        AllDeps   = $allDeps
     }
 }
 
 function Read-FixturePackages {
     param([Parameter(Mandatory = $true)][string]$FixtureDir)
 
-    $pkgs = @{}
     $manifests = @{}
+    # ArrayList (not List[object]): Windows PowerShell 5.1's array subexpression
+    # rejects List[object] with "Argument types do not match".
+    $depRows = New-Object System.Collections.ArrayList
     $tomls = Get-ChildItem -Path $FixtureDir -Recurse -Filter Cargo.toml -ErrorAction Stop
     foreach ($toml in $tomls) {
         $raw = Get-Content -Raw -LiteralPath $toml.FullName
@@ -80,134 +164,118 @@ function Read-FixturePackages {
         }
         $name = $Matches[1]
         $rel = $toml.FullName.Substring($FixtureDir.Length).TrimStart('\', '/') -replace '\\', '/'
-        $deps = New-Object System.Collections.Generic.List[string]
+        $manifests[$name] = $rel
         if ($raw -match '(?ms)^\[dependencies\]\s*(.*?)(?=^\[|\z)') {
             $section = $Matches[1]
             foreach ($m in [regex]::Matches($section, '(?m)^([A-Za-z0-9_-]+)\s*=')) {
-                $deps.Add($m.Groups[1].Value) | Out-Null
+                $depRows.Add([pscustomobject]@{
+                        From     = $name
+                        To       = $m.Groups[1].Value
+                        Kind     = 'normal'
+                        Optional = $false
+                    }) | Out-Null
             }
         }
-        $pkgs[$name] = @($deps)
-        $manifests[$name] = $rel
     }
-    return @{ Packages = $pkgs; Manifests = $manifests }
+    return New-DepGraph -Manifests $manifests -DepRows $depRows
 }
 
-function Get-PackageRuleViolations {
-    param(
-        [Parameter(Mandatory = $true)]$Packages
-    )
-
-    $capability = @(
-        "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
-        "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs",
-        "forge-analytics", "forge-model"
-    )
-    $adminModules = @(
-        "forge-module-system", "forge-module-task", "forge-module-storage",
-        "forge-module-messaging", "forge-module-messaging-api",
-        "forge-module-integrations", "forge-module-member",
-        "forge-module-crm", "forge-admin-server"
-    )
-    $profileModules = @("forge-module-health", "forge-module-worker")
-    $apps = @(
-        "forge-admin-server", "forge-module-crm",
-        "forge-module-health", "forge-module-worker",
-        "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
-    )
-    $adapters = @("forge-web-axum", "forge-data-postgres", "forge-auth-oidc", "forge-auth-saml")
-    $dbDrivers = @("sqlx", "redis", "diesel", "sea-orm", "tokio-postgres", "postgres", "mysql", "rusqlite")
-    $uiFrameworks = @("leptos", "yew", "dioxus", "egui", "iced", "tauri")
-    $extensionDead = @(
-        "forge-extension-api", "forge-extension-host", "forge-extension-remote", "forge-extension-testkit"
-    )
-    $frameworkNoHost = $capability + $adminModules + $profileModules + @("forge-contracts", "forge-testkit", "forge-compose")
-
-    $rules = @{
-        "forge-contracts"      = $capability + $adapters + $adminModules + $profileModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
-        "forge-kernel"         = $frameworkNoHost + $adapters + $apps + $extensionDead
-        "forge-compose"        = $adminModules + $apps + $extensionDead + @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-model")
-        "forge-model"          = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data") + $adminModules + $extensionDead
-        "forge-web-axum"       = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
-        "forge-config"         = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps + $extensionDead
-        "forge-data"           = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules + $extensionDead
-        "forge-data-postgres"  = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules + $extensionDead
-        "forge-agent"          = @("forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
-        "forge-jobs"           = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules + $extensionDead
-        "forge-obs"            = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
-        "forge-auth"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
-        "forge-admin-runtime"  = $adminModules + $extensionDead
-        "forge-module-system"  = @("forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-task"    = @("forge-module-crm", "forge-module-system", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-storage" = @("forge-module-crm", "forge-module-system", "forge-module-task", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-messaging" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-messaging-api" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-integrations" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-member" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
-        "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
-        "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
-        "agent-cli"            = @("forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
-        "jobs-cli"             = @("forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
-        "minimal-kernel"       = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
-        "forge-api"            = @("forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules + $extensionDead
-        "forge-mcp"            = $adminModules + $apps + $extensionDead + @("forge-agent", "forge-jobs", "forge-obs", "forge-compose", "forge-capability-catalog", "forge-capabilities")
-    }
+function Get-LayerEdgeReport {
+    param([Parameter(Mandatory = $true)]$Graph)
 
     $violations = New-Object System.Collections.Generic.List[string]
-    foreach ($pkg in $rules.Keys) {
-        if (-not $Packages.ContainsKey($pkg)) { continue }
-        $actual = @($Packages[$pkg])
-        foreach ($banned in $rules[$pkg]) {
-            if ($actual -contains $banned) {
-                $violations.Add("$pkg -> $banned") | Out-Null
+    $allowlisted = New-Object System.Collections.Generic.List[string]
+    $allowlistHits = New-Object System.Collections.Generic.List[string]
+    $pairs = @{}
+    foreach ($row in @($Graph.DepRows)) {
+        $from = [string]$row.From
+        $to = [string]$row.To
+        if ($from -eq $to) { continue }
+        # External crates (registry/git) are outside the workspace layer model.
+        if (-not $Graph.Manifests.ContainsKey($to)) { continue }
+        $key = "$from->$to"
+        if (-not $pairs.ContainsKey($key)) {
+            $pairs[$key] = [pscustomobject]@{
+                From  = $from
+                To    = $to
+                Kinds = New-Object System.Collections.Generic.List[string]
             }
+        }
+        $label = if ($row.Kind -eq 'normal') {
+            if ($row.Optional) { 'normal(optional)' } else { 'normal' }
+        } else {
+            [string]$row.Kind
+        }
+        if (-not $pairs[$key].Kinds.Contains($label)) {
+            $pairs[$key].Kinds.Add($label) | Out-Null
         }
     }
 
-    foreach ($pkg in $Packages.Keys) {
-        foreach ($dead in $extensionDead) {
-            if (@($Packages[$pkg]) -contains $dead) {
-                $violations.Add("$pkg -> $dead (Extension worldview deleted)") | Out-Null
-            }
+    foreach ($pair in ($pairs.Values | Sort-Object From, To)) {
+        $fromCat = Get-LayerCategory -Name $pair.From -ManifestRel ([string]$Graph.Manifests[$pair.From])
+        $toCat = Get-LayerCategory -Name $pair.To -ManifestRel ([string]$Graph.Manifests[$pair.To])
+        $edge = "$($pair.From) -> $($pair.To)"
+        $kinds = (@($pair.Kinds) | Sort-Object) -join ', '
+        $allowKey = "$($pair.From)->$($pair.To)"
+        if ($script:Rules.Allowlist.ContainsKey($allowKey)) {
+            $entry = $script:Rules.Allowlist[$allowKey]
+            $allowlisted.Add("$edge  [$fromCat->$toCat; $kinds]  reason: $($entry.reason)  # $($entry.adr)") | Out-Null
+            $allowlistHits.Add($allowKey) | Out-Null
+            continue
         }
+        $permitted = @()
+        if ($script:Rules.Allowed.ContainsKey($fromCat)) {
+            $permitted = @($script:Rules.Allowed[$fromCat])
+        }
+        if ($permitted -contains $toCat) { continue }
+        $violations.Add("$edge  ILLEGAL_EDGE:${fromCat}->${toCat}  declared: $kinds") | Out-Null
     }
-
-    return $violations
+    return [pscustomobject]@{
+        Violations     = $violations
+        Allowlisted    = $allowlisted
+        AllowlistHits  = $allowlistHits
+    }
 }
 
-function Get-LayerEdgeViolations {
-    param(
-        [Parameter(Mandatory = $true)]$Packages,
-        [Parameter(Mandatory = $true)]$Manifests
-    )
-
+function Get-UnclassifiedViolations {
+    param([Parameter(Mandatory = $true)]$Graph)
     $violations = New-Object System.Collections.Generic.List[string]
-    foreach ($pkg in $Packages.Keys) {
-        if (-not $Manifests.ContainsKey($pkg)) { continue }
-        $fromCat = Get-LayerCategory -Name $pkg -ManifestRel ([string]$Manifests[$pkg])
-        foreach ($dep in @($Packages[$pkg])) {
-            if (-not $Manifests.ContainsKey($dep)) { continue }
-            $toCat = Get-LayerCategory -Name $dep -ManifestRel ([string]$Manifests[$dep])
-            $code = Get-LayerBanCode -FromCategory $fromCat -ToCategory $toCat
-            if ($code) {
-                $violations.Add("${code}: $pkg -> $dep") | Out-Null
-            }
+    foreach ($pkg in @($Graph.Manifests.Keys | Sort-Object)) {
+        $category = Get-LayerCategory -Name $pkg -ManifestRel ([string]$Graph.Manifests[$pkg])
+        if ($category -eq 'other') {
+            $violations.Add("$pkg  UNCLASSIFIED_LAYER: local package matches no layer in scripts/dep-edges.rules.json ($($Graph.Manifests[$pkg]))") | Out-Null
         }
     }
     return $violations
 }
 
-function Get-McpSourceViolations {
+function Get-DeadCrateViolations {
+    param([Parameter(Mandatory = $true)]$Graph)
     $violations = New-Object System.Collections.Generic.List[string]
-    $mcpRoot = "crates/tools/forge-mcp"
-    if (Test-Path $mcpRoot) {
-        $hits = Get-ChildItem -Path $mcpRoot -Recurse -Include *.rs -ErrorAction SilentlyContinue |
-            Select-String -Pattern 'CapabilityCatalog|forge_capability' -ErrorAction SilentlyContinue
-        if ($hits) {
-            foreach ($h in $hits) {
-                $violations.Add("forge-mcp source references Capability catalog: $($h.Path):$($h.LineNumber)") | Out-Null
-            }
+    foreach ($row in @($Graph.DepRows)) {
+        if (@($script:Rules.DeadCrates) -contains [string]$row.To) {
+            $violations.Add("$($row.From) -> $($row.To)  ILLEGAL_EDGE:extension-worldview-deleted  (Extension worldview deleted)") | Out-Null
+        }
+    }
+    return $violations
+}
+
+function Get-SourceBanViolations {
+    $violations = New-Object System.Collections.Generic.List[string]
+    foreach ($ban in @($script:Rules.SourceBans)) {
+        if (-not $ban) { continue }
+        $path = [string]$ban.path
+        if (-not (Test-Path -LiteralPath $path)) {
+            $violations.Add("MISSING_SOURCE_BAN_SUBJECT: $path does not exist; its source ban in scripts/dep-edges.rules.json is unenforced") | Out-Null
+            continue
+        }
+        $include = '*.rs'
+        if ($ban.PSObject.Properties.Name -contains 'include') { $include = [string]$ban.include }
+        $hits = Get-ChildItem -Path $path -Recurse -Include $include -ErrorAction SilentlyContinue |
+            Select-String -Pattern ([string]$ban.pattern) -ErrorAction SilentlyContinue
+        foreach ($hit in @($hits)) {
+            $rel = $hit.Path.Substring((Get-Location).Path.Length + 1)
+            $violations.Add("${rel}:$($hit.LineNumber)  SOURCE_BAN  $([string]$ban.message)") | Out-Null
         }
     }
     return $violations
@@ -247,6 +315,11 @@ function Get-ExportedModuleCatalog {
         if (-not $env:CARGO_BUILD_JOBS) {
             $env:CARGO_BUILD_JOBS = "2"
         }
+        # This is a one-shot verification build; incremental state only fills the
+        # agent disk (tens of GB) between gate runs.
+        if (-not $env:CARGO_INCREMENTAL) {
+            $env:CARGO_INCREMENTAL = "0"
+        }
         $prev = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         & cargo run -q -p forge-admin-server --bin export-module-catalog --all-features -- $tmp 1>$null 2>$errLog
@@ -255,14 +328,14 @@ function Get-ExportedModuleCatalog {
         if ($code -ne 0) {
             $tail = ""
             if (Test-Path -LiteralPath $errLog) {
-                $tail = (Get-Content -LiteralPath $errLog -ErrorAction SilentlyContinue | Select-Object -Last 20) -join "`n"
+                $tail = (Get-Content -LiteralPath $errLog -ErrorAction SilentlyContinue | Select-Object -Last 5) -join "; "
             }
-            throw "export-module-catalog failed with exit code $code`n$tail"
+            throw "export-module-catalog failed with exit code $code ($tail)"
         }
         if (-not (Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -eq 0) {
             throw "export-module-catalog wrote no output at $tmp"
         }
-        return (Get-Content -Raw -LiteralPath $tmp | ConvertFrom-Json)
+        return @(Get-Content -Raw -LiteralPath $tmp | ConvertFrom-Json)
     } finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $errLog -ErrorAction SilentlyContinue
@@ -271,18 +344,17 @@ function Get-ExportedModuleCatalog {
 
 function Get-PlatformKindEdgeViolations {
     param(
-        [Parameter(Mandatory = $true)]$AllDeps
+        [Parameter(Mandatory = $true)]$AllDeps,
+        [Parameter(Mandatory = $true)]$Catalog
     )
 
     $violations = New-Object System.Collections.Generic.List[string]
     $toml = Get-ModulesTomlCrates
-    $catalog = Get-ExportedModuleCatalog
 
     $kindByCrate = @{}
     $appOrHostedTargets = New-Object System.Collections.Generic.HashSet[string]
-    $hostedApiSeams = New-Object System.Collections.Generic.HashSet[string]
     $hostedInCatalog = 0
-    foreach ($row in $catalog) {
+    foreach ($row in @($Catalog)) {
         $id = [string]$row.id
         $kind = [string]$row.module_kind
         if (-not $toml.ContainsKey($id)) { continue }
@@ -291,7 +363,6 @@ function Get-PlatformKindEdgeViolations {
         $kindByCrate[$crate] = $kind
         if ($kind -eq 'hosted') {
             $hostedInCatalog++
-            if ($api) { [void]$hostedApiSeams.Add($api) }
         }
         if ($kind -eq 'app' -or $kind -eq 'hosted') {
             [void]$appOrHostedTargets.Add($crate)
@@ -322,23 +393,22 @@ function Get-PlatformKindEdgeViolations {
 
 function Get-AppHostedKindEdgeViolations {
     param(
-        [Parameter(Mandatory = $true)]$AllDeps
+        [Parameter(Mandatory = $true)]$AllDeps,
+        [Parameter(Mandatory = $true)]$Catalog
     )
 
     # ADR-030 R4: App crates must not compile against Hosted crates or Hosted -api crates.
     $violations = New-Object System.Collections.Generic.List[string]
     $toml = Get-ModulesTomlCrates
-    $catalog = Get-ExportedModuleCatalog
 
     $kindByCrate = @{}
     $hostedTargets = New-Object System.Collections.Generic.HashSet[string]
     $hostedInCatalog = 0
-    foreach ($row in $catalog) {
+    foreach ($row in @($Catalog)) {
         $id = [string]$row.id
         $kind = [string]$row.module_kind
         if (-not $toml.ContainsKey($id)) { continue }
         $crate = $toml[$id].Crate
-        $api = $toml[$id].Api
         $kindByCrate[$crate] = $kind
         if ($kind -eq 'hosted') {
             $hostedInCatalog++
@@ -369,43 +439,35 @@ function Get-AppHostedKindEdgeViolations {
 }
 
 function Get-RepoPackageGraph {
-    $metaJson = cargo metadata --format-version 1 --no-deps 2>&1
+    $metaText = & cargo metadata --format-version 1 --no-deps 2>$null | Out-String
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "cargo metadata failed: $metaJson"
+        throw "cargo metadata failed (is the workspace intact?)"
     }
-    $meta = $metaJson | ConvertFrom-Json
+    $meta = $metaText | ConvertFrom-Json
     $root = (Get-Location).Path
-    $pkgs = @{}
-    $allDeps = @{}
     $manifests = @{}
+    $depRows = New-Object System.Collections.ArrayList
     foreach ($p in $meta.packages) {
         if ($p.source) { continue }
-        $deps = @(
-            $p.dependencies |
-                Where-Object {
-                    -not $_.optional -and
-                    $_.kind -ne 'dev' -and
-                    $_.kind -ne 'build'
-                } |
-                ForEach-Object { $_.name }
-        )
-        # ADR-030 R5: Platform must not depend on App/Hosted in any dependency section
-        # (includes optional + dev; excludes build-only tools).
-        $depsAll = @(
-            $p.dependencies |
-                Where-Object { $_.kind -ne 'build' } |
-                ForEach-Object { $_.name } |
-                Select-Object -Unique
-        )
-        $pkgs[$p.name] = $deps
-        $allDeps[$p.name] = $depsAll
         $manifestRel = $p.manifest_path
         if ($manifestRel.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
             $manifestRel = $manifestRel.Substring($root.Length).TrimStart('\', '/')
         }
         $manifests[$p.name] = ($manifestRel -replace '\\', '/')
+        foreach ($dep in @($p.dependencies)) {
+            $kind = if ($dep.kind) { [string]$dep.kind } else { 'normal' }
+            # Build-script dependencies run on the host toolchain, not in the
+            # product; normal and dev declarations both count as coupling.
+            if ($kind -eq 'build') { continue }
+            $depRows.Add([pscustomobject]@{
+                    From     = [string]$p.name
+                    To       = [string]$dep.name
+                    Kind     = $kind
+                    Optional = [bool]$dep.optional
+                }) | Out-Null
+        }
     }
-    return @{ Packages = $pkgs; AllDeps = $allDeps; Manifests = $manifests }
+    return New-DepGraph -Manifests $manifests -DepRows $depRows
 }
 
 function Invoke-FixtureSelfTest {
@@ -423,9 +485,8 @@ function Invoke-FixtureSelfTest {
             continue
         }
         $graph = Read-FixturePackages -FixtureDir $dir
-        $layerHits = @(Get-LayerEdgeViolations -Packages $graph.Packages -Manifests $graph.Manifests)
-        $ruleHits = @(Get-PackageRuleViolations -Packages $graph.Packages)
-        $all = @($layerHits + $ruleHits)
+        $report = Get-LayerEdgeReport -Graph $graph
+        $all = @($report.Violations) + @(Get-DeadCrateViolations -Graph $graph)
         $matched = $all | Where-Object {
             $_ -like "$($fx.code):*" -or
             $_ -eq $fx.edge -or
@@ -448,16 +509,11 @@ if ($Fixture) {
         Write-Error "unknown fixture: $Fixture (expected under scripts/fixtures/)"
     }
     $graph = Read-FixturePackages -FixtureDir $dir
-    $violations = New-Object System.Collections.Generic.List[string]
-    foreach ($v in @(Get-PackageRuleViolations -Packages $graph.Packages)) {
-        $violations.Add($v) | Out-Null
-    }
-    foreach ($v in @(Get-LayerEdgeViolations -Packages $graph.Packages -Manifests $graph.Manifests)) {
-        $violations.Add($v) | Out-Null
-    }
+    $report = Get-LayerEdgeReport -Graph $graph
+    $violations = @(@($report.Violations) + @(Get-DeadCrateViolations -Graph $graph) | Select-Object -Unique)
     if ($violations.Count -gt 0) {
         Write-Host "fixture '${Fixture}' dependency edge violations:" -ForegroundColor Red
-        $violations | Select-Object -Unique | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        $violations | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
         exit 1
     }
     Write-Host "fixture '${Fixture}': no dependency violations (unexpected for bad-* fixtures)."
@@ -478,33 +534,59 @@ if ($FixturesOnly) {
     exit 0
 }
 
-if (-not $FixturesOnly) {
-    $graph = Get-RepoPackageGraph
-    $violations = New-Object System.Collections.Generic.List[string]
-    foreach ($v in @(Get-PackageRuleViolations -Packages $graph.Packages)) {
-        $violations.Add($v) | Out-Null
-    }
-    foreach ($v in @(Get-LayerEdgeViolations -Packages $graph.Packages -Manifests $graph.Manifests)) {
-        $violations.Add($v) | Out-Null
-    }
-    foreach ($v in @(Get-McpSourceViolations)) {
-        $violations.Add($v) | Out-Null
-    }
-    foreach ($v in @(Get-PlatformKindEdgeViolations -AllDeps $graph.AllDeps)) {
-        $violations.Add($v) | Out-Null
-    }
-    foreach ($v in @(Get-AppHostedKindEdgeViolations -AllDeps $graph.AllDeps)) {
-        $violations.Add($v) | Out-Null
-    }
+$graph = Get-RepoPackageGraph
+$report = Get-LayerEdgeReport -Graph $graph
+$violations = New-Object System.Collections.Generic.List[string]
+foreach ($v in @($report.Violations)) { $violations.Add($v) | Out-Null }
+foreach ($v in @(Get-UnclassifiedViolations -Graph $graph)) { $violations.Add($v) | Out-Null }
+foreach ($v in @(Get-DeadCrateViolations -Graph $graph)) { $violations.Add($v) | Out-Null }
+foreach ($v in @(Get-SourceBanViolations)) { $violations.Add($v) | Out-Null }
 
-    if ($violations.Count -gt 0) {
-        Write-Host "ADR-001 dependency edge violations:" -ForegroundColor Red
-        $violations | Select-Object -Unique | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-        exit 1
-    }
-
-    Write-Host "ADR-001 dependency edges OK ($($graph.Packages.Count) local packages)."
+$catalog = $null
+$catalogFailure = $null
+try {
+    $catalog = Get-ExportedModuleCatalog
+} catch {
+    $catalogFailure = (($_.Exception.Message -split "`n")[0]).Trim()
 }
+if ($null -ne $catalog) {
+    foreach ($v in @(Get-PlatformKindEdgeViolations -AllDeps $graph.AllDeps -Catalog $catalog)) {
+        $violations.Add($v) | Out-Null
+    }
+    foreach ($v in @(Get-AppHostedKindEdgeViolations -AllDeps $graph.AllDeps -Catalog $catalog)) {
+        $violations.Add($v) | Out-Null
+    }
+} else {
+    $violations.Add("CHECK_UNAVAILABLE  export-module-catalog failed; R4/R5 module-kind gates did not run: $catalogFailure") | Out-Null
+}
+
+# The allowlist must describe real debt: an entry whose edge no longer exists is
+# stale and would otherwise hide a future inversion under the same key.
+foreach ($key in @($script:Rules.Allowlist.Keys | Sort-Object)) {
+    if (@($report.AllowlistHits) -notcontains $key) {
+        $violations.Add("STALE_ALLOWLIST: $key is allowlisted but no such dependency edge exists; remove it from scripts/dep-edges.rules.json") | Out-Null
+    }
+}
+
+if ($report.Allowlisted.Count -gt 0) {
+    Write-Host "allowlisted dependency edges ($($report.Allowlisted.Count)) - visible debt, each carries a reason + ADR:" -ForegroundColor Yellow
+    foreach ($line in $report.Allowlisted) { Write-Host "  $line" -ForegroundColor Yellow }
+}
+
+if ($violations.Count -gt 0) {
+    $unique = @($violations | Select-Object -Unique)
+    Write-Host "ADR-001 dependency edge violations ($($unique.Count)):" -ForegroundColor Red
+    $unique | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    Write-Host "illegal edge classes:" -ForegroundColor Red
+    $unique | ForEach-Object {
+        if ($_ -match 'ILLEGAL_EDGE:([^\s]+)') { $Matches[1] }
+    } | Group-Object | Sort-Object Name | ForEach-Object {
+        Write-Host ("  {0}: {1}" -f $_.Name, $_.Count) -ForegroundColor Red
+    }
+    exit 1
+}
+
+Write-Host "ADR-001 dependency edges OK ($($graph.Manifests.Count) local packages, $($report.Allowlisted.Count) allowlisted)."
 
 if ($SelfTest) {
     $result = Invoke-FixtureSelfTest

@@ -3,9 +3,7 @@ use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
 use forge_auth::MemoryUserDirectory;
 use forge_kernel::core::{NoopSessionInvalidation, SINGLE_TENANT_ID};
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-use forge_module_system::{
-    MemoryCatalog, Product, RoleStore, TenantStore,
-};
+use forge_module_system::{MemoryCatalog, Product, RoleStore, TenantStore};
 use std::collections::BTreeMap;
 
 fn apps() -> AppCatalog {
@@ -89,7 +87,10 @@ async fn single_boot_entitles_default_tenant_and_ensures_owner_role() {
         vec!["commerce.suite".to_string()]
     );
     assert!(catalog
-        .get_role(SINGLE_TENANT_ID.to_string(), forge_module_system::owner_role_id(SINGLE_TENANT_ID))
+        .get_role(
+            SINGLE_TENANT_ID.to_string(),
+            forge_module_system::owner_role_id(SINGLE_TENANT_ID)
+        )
         .await
         .unwrap()
         .is_some());

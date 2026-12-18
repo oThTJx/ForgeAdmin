@@ -1,9 +1,9 @@
 //! Storage provider registry lifecycle.
 
 use crate::wiring::integration_drivers::{build_local_from_defaults, build_s3_from_vault};
-use forge_module_integrations::ConnectionScope;
 use crate::wiring::integrations_runtime::IntegrationsRuntime;
 use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError};
+use forge_module_integrations::ConnectionScope;
 use forge_storage::ObjectStoreRegistry;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -113,10 +113,10 @@ impl IntegrationsRuntime {
                 .await?
                 .into_iter()
                 .find(|candidate| {
-                candidate.kind == "storage"
-                    && candidate.enabled
-                    && candidate.provider_key != row.provider_key
-            });
+                    candidate.kind == "storage"
+                        && candidate.enabled
+                        && candidate.provider_key != row.provider_key
+                });
             let Some(fallback) = fallback else {
                 return Err(format!(
                     "cannot disable active storage provider `{}` without an enabled fallback",

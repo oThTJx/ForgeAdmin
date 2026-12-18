@@ -26,6 +26,7 @@ impl MessagingService {
         };
         let now = unix_now();
         let recipient = req.recipient.clone();
+        let tenant = Self::recipient_tenant(&recipient)?;
 
         let mut inbox_row = None;
         if channels.contains(&Channel::InApp) {
@@ -47,7 +48,7 @@ impl MessagingService {
 
         match self
             .idempotency
-            .claim(SCOPE_NOTIFY, key.as_str(), &hash)
+            .claim(&tenant, SCOPE_NOTIFY, key.as_str(), &hash)
             .await
             .map_err(ApiError::Internal)?
         {
@@ -114,7 +115,7 @@ impl MessagingService {
                 .await?;
             }
             self.idempotency
-                .commit(SCOPE_NOTIFY, key.as_str(), &subject_id)
+                .commit(&tenant, SCOPE_NOTIFY, key.as_str(), &subject_id)
                 .await
                 .map_err(ApiError::Internal)?;
             Ok(subject_id.clone())
@@ -122,7 +123,10 @@ impl MessagingService {
         .await;
 
         if result.is_err() {
-            let _ = self.idempotency.release(SCOPE_NOTIFY, key.as_str()).await;
+            let _ = self
+                .idempotency
+                .release(&tenant, SCOPE_NOTIFY, key.as_str())
+                .await;
         }
         result
     }

@@ -45,7 +45,6 @@ impl axum::extract::FromRef<PaymentAdminState> for SharedAudit {
     }
 }
 
-
 /// Explicit scope guard for three-layer config writes/reads. An explicit value
 /// must match the actor's session shell (deployment → control/Global; tenant →
 /// tenant_base binding; tenant_product → product shell pinned to the trusted
@@ -186,7 +185,6 @@ fn tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<String, WebError> {
     }
 }
 
-
 fn scoped_value<T: serde::Serialize>(
     record: &T,
     scope: &PaymentConfigScope,
@@ -224,9 +222,7 @@ fn serialize_before<T: serde::Serialize>(
     record: Option<&T>,
     scope: &PaymentConfigScope,
 ) -> Result<Option<Value>, WebError> {
-    record
-        .map(|record| scoped_value(record, scope))
-        .transpose()
+    record.map(|record| scoped_value(record, scope)).transpose()
 }
 
 async fn apply_and_audit<T: serde::Serialize>(
@@ -347,7 +343,7 @@ async fn put_binding(
     }
     state
         .loader
-        .validate_binding(&binding)
+        .validate_binding(&scope, &binding)
         .await
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
     state
@@ -467,7 +463,7 @@ async fn put_method(
         .ok_or_else(|| WebError::BadRequest("payment binding does not exist".into()))?;
     state
         .loader
-        .validate_method(&binding, &method)
+        .validate_method(&scope, &binding, &method)
         .await
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
     state
@@ -1219,7 +1215,7 @@ mod tests {
                 Some(tenant) => forge_auth::TenantBinding::tenant(tenant),
                 None => forge_auth::TenantBinding::single_default(),
             },
-        product_id: None,
+            product_id: None,
             effective_permissions: None,
         }
     }
@@ -1726,10 +1722,7 @@ mod tests {
             .await
             .unwrap();
         store
-            .upsert_binding(
-                &PaymentConfigScope::tenant("acme").unwrap(),
-                tenant,
-            )
+            .upsert_binding(&PaymentConfigScope::tenant("acme").unwrap(), tenant)
             .await
             .unwrap();
         let state = admin_state_with_store(

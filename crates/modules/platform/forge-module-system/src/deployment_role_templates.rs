@@ -76,21 +76,14 @@ pub const DEPLOYMENT_ROLE_TEMPLATES: &[DeploymentRoleTemplate] = &[
         name: "通道运维",
         remark: "preset: manage system transactional channel configuration",
         data_scope: DataScope::All,
-        menu_ids: &[
-            "settings.deployment",
-            "button:settings.deployment.write",
-        ],
+        menu_ids: &["settings.deployment", "button:settings.deployment.write"],
     },
     DeploymentRoleTemplate {
         id: DEPLOY_READONLY_AUDIT_ID,
         name: "只读审计",
         remark: "preset: audit and settings read only",
         data_scope: DataScope::All,
-        menu_ids: &[
-            "monitor.audit",
-            "monitor.login_logs",
-            "settings.general",
-        ],
+        menu_ids: &["monitor.audit", "monitor.login_logs", "settings.general"],
     },
 ];
 
@@ -109,7 +102,11 @@ pub fn role_record_for_template(template: &DeploymentRoleTemplate, now: u64) -> 
         tenant_id: None,
         system: true,
         name: template.name.into(),
-        menu_ids: template.menu_ids.iter().map(|id| (*id).to_string()).collect(),
+        menu_ids: template
+            .menu_ids
+            .iter()
+            .map(|id| (*id).to_string())
+            .collect(),
         permission_codes: Vec::new(),
         remark: Some(template.remark.into()),
         data_scope: template.data_scope,
@@ -215,9 +212,8 @@ mod tests {
         .map(|id| {
             let surface = if id == "mall.orders" {
                 MenuSurface::Capability
-            } else if id == "settings.general" {
-                MenuSurface::Base
-            } else if id.starts_with("system.users")
+            } else if id == "settings.general"
+                || id.starts_with("system.users")
                 || id.starts_with("system.roles")
                 || id.starts_with("system.depts")
                 || id.starts_with("system.dicts")
@@ -255,7 +251,6 @@ mod tests {
             .unwrap();
         assert!(provisioner
             .menu_ids
-            .iter()
-            .any(|id| *id == "button:system.tenant.create"));
+            .contains(&"button:system.tenant.create"));
     }
 }

@@ -143,9 +143,7 @@ pub fn infer_session_shell(
         (TenantBinding::Tenant { .. }, Some(_)) => {
             Ok((SessionScope::Product, IdentityDomain::Tenant))
         }
-        (TenantBinding::Global, Some(_)) => {
-            Err("control session cannot carry product_id".into())
-        }
+        (TenantBinding::Global, Some(_)) => Err("control session cannot carry product_id".into()),
     }
 }
 
@@ -310,7 +308,8 @@ impl SessionRecord {
             let Some(tenant_product) = tenant_product else {
                 return Err("product session requires tenant_product_id".into());
             };
-            if let (TenantBinding::Tenant { tenant_id }, Some(product_id)) = (&self.tenant, product) {
+            if let (TenantBinding::Tenant { tenant_id }, Some(product_id)) = (&self.tenant, product)
+            {
                 if tenant_product != format!("{tenant_id}:{product_id}") {
                     return Err("tenant_product_id must match tenant:product instance".into());
                 }

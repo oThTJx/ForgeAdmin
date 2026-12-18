@@ -76,9 +76,7 @@ pub(crate) async fn public_product_scope_middleware(
             )
             .await
         }
-        _ => {
-            forge_web_axum::WebError::Forbidden("tenant_product_invalid".into()).into_response()
-        }
+        _ => forge_web_axum::WebError::Forbidden("tenant_product_invalid".into()).into_response(),
     }
 }
 
@@ -225,7 +223,9 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         .map_err(|error| format!("control-plane policy: {error}"))?;
     let require_admin_mfa = control_plane_policy.require_admin_mfa();
     let protected = protected_routes
-        .layer(axum::middleware::from_fn(crate::wiring::rate_limit::product_rate_limit_middleware))
+        .layer(axum::middleware::from_fn(
+            crate::wiring::rate_limit::product_rate_limit_middleware,
+        ))
         .layer(axum::middleware::from_fn({
             let idempotency = idempotency.clone();
             move |req, next| {
@@ -281,11 +281,7 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         .merge(public)
         .merge(protected)
         .merge(member);
-    let api = super::control_plane::apply(
-        api,
-        control_plane_policy,
-        config.trust_forwarded,
-    );
+    let api = super::control_plane::apply(api, control_plane_policy, config.trust_forwarded);
     let api = api
         .layer(axum::middleware::from_fn({
             let access_log = access_log.clone();

@@ -8,7 +8,8 @@ fn dept_visible(access: Option<&TenantAccess>, dept: &DeptRecord) -> bool {
         // Control shell: deployment org chart only.
         Some(TenantAccess::All) => dept.data_scope == RoleScope::Deployment,
         Some(TenantAccess::Tenant(tenant)) => {
-            dept.data_scope == RoleScope::Tenant && dept.tenant_id.as_deref() == Some(tenant.as_str())
+            dept.data_scope == RoleScope::Tenant
+                && dept.tenant_id.as_deref() == Some(tenant.as_str())
         }
         None => false,
     }

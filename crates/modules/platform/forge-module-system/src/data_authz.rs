@@ -61,15 +61,13 @@ pub fn visible_rows(
                 sql.push_str(" AND FALSE");
             }
         }
-        DataScope::Custom => {
-            match custom_ids.iter().next() {
-                Some(first) => {
-                    sql.push_str(" AND scope_id = ANY($2)");
-                    params.push(first.clone());
-                }
-                None => sql.push_str(" AND FALSE"),
+        DataScope::Custom => match custom_ids.iter().next() {
+            Some(first) => {
+                sql.push_str(" AND scope_id = ANY($2)");
+                params.push(first.clone());
             }
-        }
+            None => sql.push_str(" AND FALSE"),
+        },
     }
     RowPredicate { sql, params }
 }
@@ -139,10 +137,7 @@ pub fn membership_visible(
 ///
 /// Cycles are impossible in a well-formed tree; a malformed parent chain simply
 /// stops expanding instead of looping.
-pub fn expand_dept_subtree(
-    roots: &[String],
-    depts: &[crate::catalog::DeptRecord],
-) -> Vec<String> {
+pub fn expand_dept_subtree(roots: &[String], depts: &[crate::catalog::DeptRecord]) -> Vec<String> {
     let mut out: Vec<String> = roots.to_vec();
     let mut frontier: Vec<String> = roots.to_vec();
     while let Some(parent) = frontier.pop() {

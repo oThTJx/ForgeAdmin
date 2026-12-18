@@ -162,7 +162,9 @@ impl DistributorService for MemoryMemberDistribution {
                 if steps >= rule.max_depth {
                     break;
                 }
-                cursor = scoped.members.lock()
+                cursor = scoped
+                    .members
+                    .lock()
                     .expect("members")
                     .get(&(tenant_id.to_string(), current.clone()))
                     .and_then(|row| row.inviter_id.clone());
@@ -215,7 +217,9 @@ impl DistributorService for MemoryMemberDistribution {
             });
             (current, next)
         };
-        let account = scoped.accounts.lock()
+        let account = scoped
+            .accounts
+            .lock()
             .expect("accounts")
             .get(&(tenant_id.to_string(), member_id.to_string()))
             .cloned()
@@ -229,7 +233,9 @@ impl DistributorService for MemoryMemberDistribution {
                 updated_at_unix_ms: now_ms(),
             });
         let team = self.team(tenant_id, member_id, rule.max_depth).await?;
-        let direct_count = scoped.members.lock()
+        let direct_count = scoped
+            .members
+            .lock()
             .expect("members")
             .values()
             .filter(|row| {
@@ -311,7 +317,8 @@ impl MemoryMemberDistribution {
         }
         account.version += 1;
         account.updated_at_unix_ms = now;
-        scoped.ledger
+        scoped
+            .ledger
             .lock()
             .expect("ledger")
             .push(DistributionLedgerEntry {

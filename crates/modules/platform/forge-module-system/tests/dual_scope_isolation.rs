@@ -26,7 +26,12 @@ fn attrs_tenant(tenant: &str) -> AttrMap {
     attrs
 }
 
-fn current_user(id: &str, tenant: Option<&str>, perms: &[&str], binding: TenantBinding) -> forge_auth::CurrentUser {
+fn current_user(
+    id: &str,
+    tenant: Option<&str>,
+    perms: &[&str],
+    binding: TenantBinding,
+) -> forge_auth::CurrentUser {
     let attrs = tenant.map(attrs_tenant).unwrap_or_default();
     forge_auth::CurrentUser {
         session_id: format!("sess-{id}"),
@@ -79,12 +84,7 @@ async fn depts_dual_shell_read_and_cross_write() {
     cat.save_dept(dept("d-b", Some("b"))).await.unwrap();
 
     let multi = Arc::new(TenantScope::Multi);
-    let control = current_user(
-        "ops",
-        None,
-        &["system.dept.access"],
-        TenantBinding::Global,
-    );
+    let control = current_user("ops", None, &["system.dept.access"], TenantBinding::Global);
     let access = actor_access(&control, &multi).unwrap();
     assert!(matches!(access, Some(TenantAccess::All)));
     let control_rows: Vec<_> = cat
@@ -109,14 +109,14 @@ async fn depts_dual_shell_read_and_cross_write() {
         .await
         .unwrap()
         .into_iter()
-        .filter(|d| {
-            d.data_scope == RoleScope::Tenant && d.tenant_id.as_deref() == Some("a")
-        })
+        .filter(|d| d.data_scope == RoleScope::Tenant && d.tenant_id.as_deref() == Some("a"))
         .collect();
     assert!(matches!(access_a, Some(TenantAccess::Tenant(ref t)) if t == "a"));
     assert_eq!(tenant_rows.len(), 1);
     assert_eq!(tenant_rows[0].id, "d-a");
-    assert!(tenant_rows.iter().all(|d| d.id != "d-deploy" && d.id != "d-b"));
+    assert!(tenant_rows
+        .iter()
+        .all(|d| d.id != "d-deploy" && d.id != "d-b"));
 }
 
 #[tokio::test]
@@ -225,11 +225,37 @@ async fn login_logs_and_sessions_dual_shell() {
 
     let sessions = Arc::new(MemorySessionStore::new());
     sessions
-        .create(SessionRecord::build("sg", "ops", vec![], 1, None, 1, None, TenantBinding::Global, None).expect("valid session"))
+        .create(
+            SessionRecord::build(
+                "sg",
+                "ops",
+                vec![],
+                1,
+                None,
+                1,
+                None,
+                TenantBinding::Global,
+                None,
+            )
+            .expect("valid session"),
+        )
         .await
         .unwrap();
     sessions
-        .create(SessionRecord::build("sa", "a1", vec![], 1, None, 2, None, TenantBinding::tenant("a"), None).expect("valid session"))
+        .create(
+            SessionRecord::build(
+                "sa",
+                "a1",
+                vec![],
+                1,
+                None,
+                2,
+                None,
+                TenantBinding::tenant("a"),
+                None,
+            )
+            .expect("valid session"),
+        )
         .await
         .unwrap();
     let all = sessions.list_sessions().await.unwrap();

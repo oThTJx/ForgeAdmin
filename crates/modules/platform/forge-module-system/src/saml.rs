@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use forge_auth_saml::{
-    SamlAssertionValidator, SamlClaims, SamlError, SamlIdentityProvider,
-};
+use forge_auth_saml::{SamlAssertionValidator, SamlClaims, SamlError, SamlIdentityProvider};
 use rsa::pkcs8::DecodePublicKey;
 use rsa::RsaPublicKey;
 
@@ -115,10 +113,9 @@ mod tests {
     use super::*;
     use forge_auth_saml::{format_assertion, sign_assertion_rsa};
     use rsa::pkcs1v15::SigningKey;
-    use sha2::Sha256;
     use rsa::pkcs8::EncodePublicKey;
-    use rsa::traits::PublicKeyParts;
     use rsa::{RsaPrivateKey, RsaPublicKey};
+    use sha2::Sha256;
 
     fn keypair() -> (RsaPrivateKey, RsaPublicKey) {
         let private = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).unwrap();
@@ -143,13 +140,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let assertion = format_assertion(
-            "id-1",
-            "https://idp.example",
-            "forge",
-            now + 300,
-            subject,
-        );
+        let assertion =
+            format_assertion("id-1", "https://idp.example", "forge", now + 300, subject);
         let signing_key = SigningKey::<Sha256>::new(private.clone());
         let signature = sign_assertion_rsa(&signing_key, &assertion).unwrap();
         (assertion, signature)

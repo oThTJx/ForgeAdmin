@@ -68,11 +68,7 @@ pub async fn resolve_effective_permissions(
                         if !assigned.iter().any(|id| id == product_id) {
                             return Ok(Vec::new());
                         }
-                        ceiling(
-                            ShellScope::Product,
-                            &menus,
-                            &product.capability_menu_ids,
-                        )
+                        ceiling(ShellScope::Product, &menus, &product.capability_menu_ids)
                     }
                 };
                 let membership = catalog
@@ -153,13 +149,55 @@ mod tests {
     async fn catalog() -> MemoryCatalog {
         let catalog = MemoryCatalog::new();
         for m in [
-            menu("system.users", None, "menu", MenuSurface::Base, "system.user.access"),
-            menu("button:system.user.create", Some("system.users"), "button", MenuSurface::Base, "system.user.create"),
-            menu("system.tenants", None, "menu", MenuSurface::Control, "system.tenant.access"),
-            menu("button:system.tenant.create", Some("system.tenants"), "button", MenuSurface::Control, "system.tenant.create"),
-            menu("biz.mall.orders", None, "menu", MenuSurface::Capability, "mall.access"),
-            menu("button:mall.order.refund", Some("biz.mall.orders"), "button", MenuSurface::Capability, "mall.order.refund"),
-            menu("biz.crm.customers", None, "menu", MenuSurface::Capability, "crm.access"),
+            menu(
+                "system.users",
+                None,
+                "menu",
+                MenuSurface::Base,
+                "system.user.access",
+            ),
+            menu(
+                "button:system.user.create",
+                Some("system.users"),
+                "button",
+                MenuSurface::Base,
+                "system.user.create",
+            ),
+            menu(
+                "system.tenants",
+                None,
+                "menu",
+                MenuSurface::Control,
+                "system.tenant.access",
+            ),
+            menu(
+                "button:system.tenant.create",
+                Some("system.tenants"),
+                "button",
+                MenuSurface::Control,
+                "system.tenant.create",
+            ),
+            menu(
+                "biz.mall.orders",
+                None,
+                "menu",
+                MenuSurface::Capability,
+                "mall.access",
+            ),
+            menu(
+                "button:mall.order.refund",
+                Some("biz.mall.orders"),
+                "button",
+                MenuSurface::Capability,
+                "mall.order.refund",
+            ),
+            menu(
+                "biz.crm.customers",
+                None,
+                "menu",
+                MenuSurface::Capability,
+                "crm.access",
+            ),
         ] {
             catalog.save_menu(m).await.unwrap();
         }
@@ -219,7 +257,11 @@ mod tests {
         .unwrap()
     }
 
-    fn session(_scope: SessionScope, tenant: TenantBinding, product: Option<&str>) -> SessionRecord {
+    fn session(
+        _scope: SessionScope,
+        tenant: TenantBinding,
+        product: Option<&str>,
+    ) -> SessionRecord {
         SessionRecord::build(
             "s1",
             "u1",
@@ -308,7 +350,12 @@ mod tests {
             .await
             .unwrap();
         catalog
-            .save_membership(active_membership("u1", "default", vec!["owner".into()], None))
+            .save_membership(active_membership(
+                "u1",
+                "default",
+                vec!["owner".into()],
+                None,
+            ))
             .await
             .unwrap();
         catalog
@@ -329,7 +376,11 @@ mod tests {
             &catalog,
             &products,
             &account(false),
-            &session(SessionScope::Product, TenantBinding::tenant("default"), Some("p1")),
+            &session(
+                SessionScope::Product,
+                TenantBinding::tenant("default"),
+                Some("p1"),
+            ),
         )
         .await
         .unwrap();
@@ -344,7 +395,11 @@ mod tests {
             &catalog,
             &products,
             &account(false),
-            &session(SessionScope::TenantBase, TenantBinding::tenant("default"), None),
+            &session(
+                SessionScope::TenantBase,
+                TenantBinding::tenant("default"),
+                None,
+            ),
         )
         .await
         .unwrap();
@@ -391,7 +446,11 @@ mod tests {
             &catalog,
             &products,
             &account(false),
-            &session(SessionScope::Product, TenantBinding::tenant("default"), Some("p1")),
+            &session(
+                SessionScope::Product,
+                TenantBinding::tenant("default"),
+                Some("p1"),
+            ),
         )
         .await
         .unwrap();

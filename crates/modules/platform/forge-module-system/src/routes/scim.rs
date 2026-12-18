@@ -3,10 +3,10 @@
 use super::SharedScimStore;
 use crate::scim::ScimUser;
 use crate::tenant::require_platform_domain;
-use axum::extract::State;
-use axum::http::HeaderMap;
 use axum::extract::FromRequestParts;
+use axum::extract::State;
 use axum::http::request::Parts;
+use axum::http::HeaderMap;
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
@@ -52,7 +52,11 @@ where
 /// keeps requiring a platform-admin session.
 static SCIM_TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-pub fn install_scim_token(token: &str) {
+/// Test-only seam: production resolves the token from `FORGE_SCIM_TOKEN` (see
+/// [`token_from_env`]), which keeps the process-global static deterministic for
+/// parallel tests.
+#[cfg(test)]
+fn install_scim_token(token: &str) {
     let _ = SCIM_TOKEN.set(token.to_string());
 }
 
@@ -110,7 +114,9 @@ pub(super) async fn upsert_user(
     State(audit): State<SharedAudit>,
     Json(body): Json<ScimUserIn>,
 ) -> Result<Json<Value>, WebError> {
-    let expected = configured_token().map(str::to_string).or_else(token_from_env);
+    let expected = configured_token()
+        .map(str::to_string)
+        .or_else(token_from_env);
     let bearer = expected.is_some() && bearer_authorized(&headers, expected.as_deref());
     let actor = match (bearer, session.0) {
         (true, _) => "scim:bearer".to_string(),
@@ -160,8 +166,8 @@ pub(super) async fn upsert_user(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scim::MemoryScimStore;
     use crate::routes::SharedScimStore;
+    use crate::scim::MemoryScimStore;
     use axum::extract::State;
     use axum::http::{HeaderValue, StatusCode};
     use forge_admin_runtime::MemoryAuditLog;

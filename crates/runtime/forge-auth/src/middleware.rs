@@ -58,6 +58,33 @@ pub struct EffectivePermissions(pub Vec<String>);
 /// An API-key session already carries the key's snapshot. Resolution may add
 /// delegation-derived grants, so cap it by that snapshot instead of skipping
 /// resolution; the key can only shrink, never widen.
+/// Impersonation grants are enforced here, not only in the audit trail: an
+/// expired grant and a write under a read-only grant are both refused.
+fn impersonation_denied_at(
+    grant: Option<&crate::impersonation::ImpersonationGrant>,
+    method: &http::Method,
+    now_unix: u64,
+) -> Option<&'static str> {
+    let grant = grant?;
+    if grant.is_expired(now_unix) {
+        return Some("impersonation_expired");
+    }
+    let is_read = matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS");
+    if !is_read && !grant.allows_write() {
+        return Some("impersonation_read_only");
+    }
+    None
+}
+
+/// Apply [`impersonation_denied_at`] to a live session.
+pub fn impersonation_denied(session: &AuthSession, method: &http::Method) -> Option<&'static str> {
+    impersonation_denied_at(
+        session.session.impersonation.as_ref(),
+        method,
+        crate::unix_now(),
+    )
+}
+
 fn cap_api_key_permissions(session: &crate::session::SessionRecord, perms: &mut Vec<String>) {
     if session.session_id.starts_with("apikey:") {
         perms.retain(|perm| session.permissions.iter().any(|own| own == perm));
@@ -92,9 +119,27 @@ mod mfa_gate_tests {
         for (required, admin, scope, method, verified) in [
             (true, true, SessionScope::Control, http::Method::POST, true),
             (true, true, SessionScope::Control, http::Method::GET, false),
-            (true, true, SessionScope::TenantBase, http::Method::POST, false),
-            (false, true, SessionScope::Control, http::Method::POST, false),
-            (true, false, SessionScope::Control, http::Method::POST, false),
+            (
+                true,
+                true,
+                SessionScope::TenantBase,
+                http::Method::POST,
+                false,
+            ),
+            (
+                false,
+                true,
+                SessionScope::Control,
+                http::Method::POST,
+                false,
+            ),
+            (
+                true,
+                false,
+                SessionScope::Control,
+                http::Method::POST,
+                false,
+            ),
         ] {
             assert!(
                 !control_write_denied_by_mfa(required, admin, scope, &method, verified),
@@ -240,9 +285,10 @@ where
                         req.method(),
                         session.session.mfa_verified,
                     ) {
-                        return Ok(
-                            WebError::Forbidden("admin_mfa_required".into()).into_response()
-                        );
+                        return Ok(WebError::Forbidden("admin_mfa_required".into()).into_response());
+                    }
+                    if let Some(code) = impersonation_denied(&session, req.method()) {
+                        return Ok(WebError::Forbidden(code.into()).into_response());
                     }
                     if let Some(resolver) = resolver {
                         match resolver.resolve(&session.session, &session.user).await {
@@ -307,6 +353,9 @@ where
         Box::pin(async move {
             if let Ok(mut session) = authenticate(auth.as_ref(), token).await {
                 apply_session_tenant_binding(&mut session);
+                if let Some(code) = impersonation_denied(&session, req.method()) {
+                    return Ok(WebError::Forbidden(code.into()).into_response());
+                }
                 if let Some(resolver) = resolver {
                     if let Ok(mut perms) = resolver.resolve(&session.session, &session.user).await {
                         cap_api_key_permissions(&session.session, &mut perms);
@@ -418,4 +467,70 @@ async fn authenticate(
         user,
         identity,
     })
+}
+
+#[cfg(test)]
+mod impersonation_middleware_tests {
+    use super::impersonation_denied_at;
+    use crate::impersonation::ImpersonationGrant;
+
+    fn grant(read_only: bool) -> ImpersonationGrant {
+        ImpersonationGrant::new(
+            "actor",
+            "acme",
+            None,
+            "support ticket",
+            "T-1",
+            read_only,
+            1_000,
+            60,
+        )
+        .expect("grant")
+    }
+
+    #[test]
+    fn read_only_grants_allow_reads_and_deny_writes() {
+        let grant = Some(grant(true));
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::GET, 1_010),
+            None
+        );
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::HEAD, 1_010),
+            None
+        );
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::POST, 1_010),
+            Some("impersonation_read_only")
+        );
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::DELETE, 1_010),
+            Some("impersonation_read_only")
+        );
+    }
+
+    #[test]
+    fn writable_grants_allow_writes_until_they_expire() {
+        let grant = Some(grant(false));
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::PUT, 1_059),
+            None
+        );
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::PUT, 1_060),
+            Some("impersonation_expired")
+        );
+        assert_eq!(
+            impersonation_denied_at(grant.as_ref(), &http::Method::GET, 1_060),
+            Some("impersonation_expired")
+        );
+    }
+
+    #[test]
+    fn sessions_without_a_grant_are_unaffected() {
+        assert_eq!(
+            impersonation_denied_at(None, &http::Method::POST, 1_010),
+            None
+        );
+    }
 }

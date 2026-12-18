@@ -4,9 +4,9 @@ mod support;
 
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    require_audience_scope, CampaignListFilter, EmptyRecipientDirectory,
-    InboxFilter, InboxStore, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
-    MessagingService, RealtimeHub, StaticAudienceResolver,
+    require_audience_scope, CampaignListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore,
+    MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore, MessagingService, RealtimeHub,
+    StaticAudienceResolver,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessagePublisher, Recipient,
@@ -293,17 +293,18 @@ fn scope_all_and_dept_enforced() {
                 attrs: AttrMap::new(),
                 allowed_entries: vec![],
                 locale: "en-US".into(),
-            
-                is_super_admin: false,},
+
+                is_super_admin: false,
+            },
             identity: Identity {
                 user_id: Some("u1".into()),
                 entry: None,
                 attrs: AttrMap::new(),
                 perm_version: 1,
             },
-        
+
             tenant: forge_auth::TenantBinding::single_default(),
-        product_id: None,
+            product_id: None,
             effective_permissions: None,
         }
     }

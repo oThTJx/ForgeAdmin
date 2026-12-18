@@ -223,7 +223,10 @@ impl Product {
                 ));
             }
             if !seen_features.insert(feature.clone()) {
-                return Err(format!("product `{}`: duplicate feature `{feature}`", self.id));
+                return Err(format!(
+                    "product `{}`: duplicate feature `{feature}`",
+                    self.id
+                ));
             }
             let host_apps = hosted.host_apps_of(feature);
             if host_apps.is_empty() {
@@ -508,12 +511,11 @@ impl ProductCatalog {
                 .collect(),
         };
         features.retain(|feature| {
-            hosted
-                .host_apps
-                .get(feature)
-                .is_some_and(|host_apps| {
-                    host_apps.iter().any(|host_app| entitled_apps.contains(host_app.as_str()))
-                })
+            hosted.host_apps.get(feature).is_some_and(|host_apps| {
+                host_apps
+                    .iter()
+                    .any(|host_app| entitled_apps.contains(host_app.as_str()))
+            })
         });
         features
     }
@@ -546,4 +548,3 @@ impl ProductCatalog {
         }
     }
 }
-

@@ -18,26 +18,25 @@ use serde_json::{json, Value};
 
 use crate::commerce::*;
 
-mod merchant;
-mod catalog;
-mod ordering;
 mod aftersale;
 mod cart;
+mod catalog;
 mod marketing;
 mod membership;
+mod merchant;
+mod ordering;
 mod review;
 mod settlement;
 
-use merchant::*;
-use catalog::*;
-use ordering::*;
 use aftersale::*;
 use cart::*;
+use catalog::*;
 use marketing::*;
 use membership::*;
+use merchant::*;
+use ordering::*;
 use review::*;
 use settlement::*;
-
 
 #[derive(Clone)]
 pub struct MallHttpState {
@@ -117,13 +116,27 @@ fn mall_access(user: &CurrentUser, tenant_scoped: bool) -> Result<MallAccess, We
         .map_err(|_| WebError::Forbidden("tenant_invalid".into()))
 }
 
+/// Row visibility for the calling principal.
+///
+/// A tenant principal sees exactly the rows stamped with its own tenant. A
+/// `NULL` `tenant_id` row is a platform row: it is visible only through the
+/// explicit wildcard [`MallAccess::All`] variant, never because the caller's
+/// tenant happens to be missing from the row. Treating `NULL` as "visible to
+/// everyone" would expose platform rows to every tenant operator.
 fn mall_visible(access: &MallAccess, tenant: Option<&str>) -> bool {
     match access {
         MallAccess::Off | MallAccess::All => true,
-        MallAccess::Tenant(t) => tenant == Some(t.as_str()) || tenant.is_none(),
+        MallAccess::Tenant(t) => tenant == Some(t.as_str()),
     }
 }
 
+/// Tenant stamped on written rows.
+///
+/// A tenant-scoped deployment never persists `tenant_id = NULL` for a tenant
+/// actor: a principal without a usable tenant claim is rejected instead of
+/// silently falling back to a platform-wide row. Global rows stay reachable
+/// only for the wildcard [`MallAccess::All`] actor without a tenant context,
+/// and a non-tenant-scoped deployment has no tenant dimension at all.
 fn write_tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError> {
     if !tenant_scoped {
         return Ok(None);
@@ -138,20 +151,7 @@ fn write_tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String
         .map_err(|_| WebError::Forbidden("tenant_invalid".into()))
 }
 
-fn mall_writable(access: &MallAccess, tenant: Option<&str>) -> bool {
-    !matches!(access, MallAccess::Tenant(_)) || tenant.is_some()
-}
-
-fn ensure_writable(access: &MallAccess, tenant: Option<&str>) -> Result<(), WebError> {
-    if mall_writable(access, tenant) {
-        Ok(())
-    } else {
-        Err(WebError::Forbidden(
-            "global records are managed by platform operators".into(),
-        ))
-    }
-}
-
+/// Tenant stamped on an update, keeping the owner of an existing row.
 fn write_tenant_for(
     user: &CurrentUser,
     tenant_scoped: bool,
@@ -232,7 +232,6 @@ fn page_json_page<T: serde::Serialize>(items: Vec<T>, total: u64, page: u64, siz
 
 // ---------------- Admin ----------------
 
-
 fn rows_len<T>(rows: &[T]) -> usize {
     rows.len()
 }
@@ -258,8 +257,6 @@ fn active_status() -> String {
     "active".into()
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct CategoryBody {
     #[serde(default)]
@@ -272,7 +269,6 @@ struct CategoryBody {
     #[serde(default = "active_status")]
     status: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct BrandBody {
@@ -300,12 +296,6 @@ struct LevelBody {
     status: String,
 }
 
-
-
-
-
-
-
 #[derive(Debug, Deserialize)]
 struct FreightBody {
     #[serde(default)]
@@ -318,10 +308,6 @@ struct FreightBody {
     #[serde(default = "active_status")]
     status: String,
 }
-
-
-
-
 
 #[derive(Debug, Deserialize)]
 struct ProductBody {
@@ -374,12 +360,10 @@ struct SkuBody {
     status: String,
 }
 
-
 #[derive(Debug, Deserialize)]
 struct StatusBody {
     status: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct StockBody {
@@ -391,10 +375,6 @@ struct StockBody {
 fn default_reason() -> String {
     "manual".into()
 }
-
-
-
-
 
 #[derive(Debug, Deserialize)]
 struct PayBody {
@@ -412,21 +392,17 @@ fn default_provider() -> String {
     "manual".into()
 }
 
-
 #[derive(Debug, Deserialize)]
 struct ShipBody {
     carrier: String,
     tracking_no: String,
 }
 
-
-
 #[derive(Debug, Deserialize, Default)]
 struct CancelBody {
     #[serde(default)]
     note: Option<String>,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct ShipmentEventBody {
@@ -439,9 +415,6 @@ struct ShipmentEventBody {
     shipment_id: Option<String>,
 }
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct RefundBody {
     order_id: String,
@@ -453,14 +426,12 @@ struct RefundBody {
     reason: String,
 }
 
-
 #[derive(Debug, Deserialize)]
 struct DecisionBody {
     approve: bool,
     #[serde(default)]
     note: Option<String>,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct CouponBody {
@@ -490,10 +461,6 @@ fn default_per_member_limit() -> i32 {
     1
 }
 
-
-
-
-
 #[derive(Debug, Deserialize)]
 struct DecideReturnBody {
     status: String,
@@ -507,16 +474,12 @@ fn default_true() -> bool {
     true
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct ModerateReviewBody {
     status: String,
     #[serde(default)]
     reply: Option<String>,
 }
-
-
 
 #[derive(Debug, Deserialize)]
 struct DecideInvoiceBody {
@@ -526,7 +489,6 @@ struct DecideInvoiceBody {
     #[serde(default)]
     note: Option<String>,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct FullReductionBody {
@@ -544,8 +506,6 @@ struct FullReductionBody {
     #[serde(default = "active_status")]
     status: String,
 }
-
-
 
 #[derive(Debug, Deserialize)]
 struct FlashItemBody {
@@ -570,17 +530,12 @@ struct FlashBody {
     items: Vec<FlashItemBody>,
 }
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct SettleBody {
     merchant_id: String,
     period_start: String,
     period_end: String,
 }
-
-
 
 pub fn protected_routes(state: MallHttpState) -> RouterContribution {
     let catalog = RouteCatalog::new()
@@ -726,9 +681,6 @@ pub fn protected_routes(state: MallHttpState) -> RouterContribution {
 
 // ---------------- Member / storefront ----------------
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct CheckoutBody {
     checkout_no: String,
@@ -743,11 +695,6 @@ struct CheckoutBody {
     points_to_use: i64,
 }
 
-
-
-
-
-
 #[derive(Debug, Deserialize)]
 struct MemberRefundBody {
     order_id: String,
@@ -759,21 +706,16 @@ struct MemberRefundBody {
     reason: String,
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct CartItemBody {
     sku_id: String,
     quantity: i32,
 }
 
-
 #[derive(Debug, Deserialize)]
 struct CartSelectBody {
     selected: bool,
 }
-
-
 
 #[derive(Debug, Deserialize)]
 struct CartCheckoutBody {
@@ -788,7 +730,6 @@ struct CartCheckoutBody {
     points_to_use: i64,
 }
 
-
 #[derive(Debug, Deserialize)]
 struct ReturnBody {
     order_item_id: String,
@@ -796,14 +737,10 @@ struct ReturnBody {
     reason: String,
 }
 
-
-
-
 #[derive(Debug, Deserialize)]
 struct ClaimCouponBody {
     code: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct ReviewBody {
@@ -813,8 +750,6 @@ struct ReviewBody {
     #[serde(default)]
     images: Vec<String>,
 }
-
-
 
 #[derive(Debug, Deserialize)]
 struct InvoiceBody {
@@ -831,12 +766,6 @@ struct InvoiceBody {
 fn personal_invoice() -> String {
     "personal".into()
 }
-
-
-
-
-
-
 
 #[derive(Deserialize)]
 struct GroupActivityBody {
@@ -911,31 +840,9 @@ struct PromotionClaimBody {
     remark: Option<String>,
 }
 
-
-
-
-
-
-
-
-
 fn promotion_active(activity_tenant: Option<&str>, tenant_id: &str, status: &str) -> bool {
     status == "active" && (activity_tenant == Some(tenant_id) || activity_tenant.is_none())
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()

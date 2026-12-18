@@ -28,8 +28,9 @@ async fn setup() -> (
             attrs: AttrMap::new(),
             allowed_entries: vec!["ops-console".into(), "partner".into()],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     (users, sessions, auth)

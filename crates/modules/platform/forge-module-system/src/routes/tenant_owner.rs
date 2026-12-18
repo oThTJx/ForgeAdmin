@@ -191,18 +191,22 @@ pub(super) async fn transfer_owner(
 mod tests {
     use super::*;
     use crate::catalog::{
-        active_membership, CatalogStore, MemoryCatalog, MembershipStore, TenantRecord, TenantStatus,
-        TenantStore,
+        active_membership, MembershipStore, MemoryCatalog, TenantRecord, TenantStatus, TenantStore,
     };
     use crate::routes::{SharedCatalog, SharedInvalidation, SharedUsers};
     use axum::extract::State;
     use forge_admin_runtime::MemoryAuditLog;
     use forge_auth::{MemoryUserDirectory, UserDirectory};
-    use forge_kernel::core::{AttrMap, Identity, SessionInvalidation};
+    use forge_kernel::core::{AttrMap, Identity};
     use std::sync::Arc;
 
     fn membership(user: &str, tenant: &str, roles: &[&str]) -> UserTenantMembership {
-        let mut row = active_membership(user, tenant, roles.iter().map(|r| r.to_string()).collect(), None);
+        let mut row = active_membership(
+            user,
+            tenant,
+            roles.iter().map(|r| r.to_string()).collect(),
+            None,
+        );
         row.status = MembershipStatus::Active;
         row
     }
@@ -335,8 +339,16 @@ mod tests {
         assert_eq!(out.0["to_user_id"], "bob");
 
         let owner = owner_role("t1");
-        let alice = catalog.get_membership("alice".into(), "t1".into()).await.unwrap().unwrap();
-        let bob = catalog.get_membership("bob".into(), "t1".into()).await.unwrap().unwrap();
+        let alice = catalog
+            .get_membership("alice".into(), "t1".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let bob = catalog
+            .get_membership("bob".into(), "t1".into())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!alice.role_ids.contains(&owner));
         assert!(bob.role_ids.contains(&owner));
 

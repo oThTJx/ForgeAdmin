@@ -13,9 +13,7 @@ mod registry;
 mod samples;
 
 pub use admin::{AdminSeeder, TenantDefaultNameSeeder};
-pub use bootstrap::{
-    BootstrapAccounts, OWNER_ROLE_ID,
-};
+pub use bootstrap::{BootstrapAccounts, OWNER_ROLE_ID};
 pub use forge_module_system::{
     DEPLOY_READONLY_AUDIT_ID, DEPLOY_READONLY_SUPPORT_ID, DEPLOY_TENANT_PROVISIONER_ID,
 };
@@ -31,9 +29,8 @@ use forge_module_messaging_api::Recipient;
 use forge_module_system::dept_scope::{DEPT_ATTR, DEPT_SCOPE_ATTR};
 use forge_module_system::tenant_provision::provision_new_tenant;
 use forge_module_system::{
-    role_record_for_template, CatalogStore, DataScope, DeptRecord, MembershipStatus,
-    RoleScope, TenantRecord, TenantStatus, UserTenantMembership,
-    DEPLOYMENT_ROLE_TEMPLATES, SCOPE_ATTR,
+    role_record_for_template, CatalogStore, DataScope, DeptRecord, MembershipStatus, RoleScope,
+    TenantRecord, TenantStatus, UserTenantMembership, DEPLOYMENT_ROLE_TEMPLATES, SCOPE_ATTR,
 };
 
 /// Seeded ids: the runtime, host tests and the docs reference these literally.
@@ -224,10 +221,7 @@ async fn ensure_admin_user(
             }
             // Drop any tenant-domain memberships (mutual exclusion) and ensure
             // the deployment membership row exists.
-            for membership in catalog
-                .list_memberships_for_user(admin_id.into())
-                .await?
-            {
+            for membership in catalog.list_memberships_for_user(admin_id.into()).await? {
                 if membership.scope == RoleScope::Tenant {
                     if let Some(tenant) = membership.tenant_id {
                         catalog
@@ -342,10 +336,7 @@ async fn ensure_owner_user(
     Ok(())
 }
 
-async fn ensure_owner_membership(
-    catalog: &dyn CatalogStore,
-    owner_id: &str,
-) -> Result<(), String> {
+async fn ensure_owner_membership(catalog: &dyn CatalogStore, owner_id: &str) -> Result<(), String> {
     let membership = catalog
         .get_membership(owner_id.into(), DEFAULT_TENANT.into())
         .await?;
@@ -631,7 +622,10 @@ mod tests {
         assert!(menus < products, "menus ({menus}) < products ({products})");
         assert!(products < admin, "products ({products}) < admin ({admin})");
         assert_eq!(ordered[menus].version(), 15);
-        assert_eq!(ordered[menus].checksum(), "v15-product-capped-empty-role-grant");
+        assert_eq!(
+            ordered[menus].checksum(),
+            "v15-product-capped-empty-role-grant"
+        );
         assert_eq!(ordered[products].version(), 2);
         assert_eq!(
             ordered[products].checksum(),
@@ -642,10 +636,7 @@ mod tests {
         // v4 adds deployment role templates; a ledger stuck on v3 would skip
         // them, so a downgrade of this version or checksum is a regression.
         assert_eq!(ordered[sample].version(), 3);
-        assert_eq!(
-            ordered[sample].checksum(),
-            "v3-single-admin-no-wildcard"
-        );
+        assert_eq!(ordered[sample].checksum(), "v3-single-admin-no-wildcard");
     }
 
     #[tokio::test]
@@ -668,7 +659,9 @@ mod tests {
         assert!(template_ids.contains(&DEPLOY_READONLY_SUPPORT_ID));
         assert!(template_ids.contains(&DEPLOY_READONLY_AUDIT_ID));
         assert!(
-            platform.iter().all(|r| r.system && r.scope == RoleScope::Deployment),
+            platform
+                .iter()
+                .all(|r| r.system && r.scope == RoleScope::Deployment),
             "{platform:?}"
         );
         // Templates must not be auto-bound to the bootstrap admin.
@@ -716,7 +709,11 @@ mod tests {
         // Second run is a no-op: still exactly one Owner role.
         seed(&catalog, &users).await;
         assert_eq!(
-            catalog.list_roles(DEFAULT_TENANT.into()).await.unwrap().len(),
+            catalog
+                .list_roles(DEFAULT_TENANT.into())
+                .await
+                .unwrap()
+                .len(),
             1
         );
     }

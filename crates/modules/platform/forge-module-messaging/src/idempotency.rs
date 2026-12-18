@@ -1,5 +1,6 @@
 //! Durable claim → commit → release idempotency keys.
 
+use forge_kernel::core::TenantId;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -23,19 +24,31 @@ pub enum ClaimOutcome {
 }
 
 pub trait IdempotencyStore: Send + Sync {
+    /// Claim `key` inside `tenant` (ADR-031 §1). The tenant is a required
+    /// argument, never inferred: two tenants using the same key are independent.
     fn claim<'a>(
         &'a self,
+        tenant: &'a TenantId,
         scope: &'a str,
         key: &'a str,
         payload_hash: &'a str,
     ) -> IdempotencyFuture<'a, ClaimOutcome>;
     fn commit<'a>(
         &'a self,
+        tenant: &'a TenantId,
         scope: &'a str,
         key: &'a str,
         subject_id: &'a str,
     ) -> IdempotencyFuture<'a, ()>;
-    fn release<'a>(&'a self, scope: &'a str, key: &'a str) -> IdempotencyFuture<'a, ()>;
+    fn release<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        scope: &'a str,
+        key: &'a str,
+    ) -> IdempotencyFuture<'a, ()>;
+    /// Deployment-wide retention sweep: deletes rows older than `cutoff` for
+    /// every tenant and returns only the affected row count (no tenant data is
+    /// read). Every tenant-scoped read/write goes through the methods above.
     fn purge_before<'a>(&'a self, cutoff: u64) -> IdempotencyFuture<'a, u64>;
 }
 
@@ -48,7 +61,8 @@ struct IdemRow {
 
 #[derive(Default)]
 pub struct MemoryIdempotencyStore {
-    inner: Mutex<HashMap<(String, String), IdemRow>>,
+    /// Keyed by `(tenant_id, scope, key)` — the baseline primary key.
+    inner: Mutex<HashMap<(String, String, String), IdemRow>>,
 }
 
 impl MemoryIdempotencyStore {
@@ -80,12 +94,13 @@ fn decide_conflict(existing: &IdemRow, payload_hash: &str) -> ClaimOutcome {
 impl IdempotencyStore for MemoryIdempotencyStore {
     fn claim<'a>(
         &'a self,
+        tenant: &'a TenantId,
         scope: &'a str,
         key: &'a str,
         payload_hash: &'a str,
     ) -> IdempotencyFuture<'a, ClaimOutcome> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let map_key = (scope.to_string(), key.to_string());
+        let map_key = idem_key(tenant, scope, key);
         if let Some(existing) = g.get(&map_key) {
             let outcome = decide_conflict(existing, payload_hash);
             return Box::pin(async move { Ok(outcome) });
@@ -103,22 +118,28 @@ impl IdempotencyStore for MemoryIdempotencyStore {
 
     fn commit<'a>(
         &'a self,
+        tenant: &'a TenantId,
         scope: &'a str,
         key: &'a str,
         subject_id: &'a str,
     ) -> IdempotencyFuture<'a, ()> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(row) = g.get_mut(&(scope.to_string(), key.to_string())) {
+        if let Some(row) = g.get_mut(&idem_key(tenant, scope, key)) {
             row.subject_id = subject_id.to_string();
         }
         Box::pin(async { Ok(()) })
     }
 
-    fn release<'a>(&'a self, scope: &'a str, key: &'a str) -> IdempotencyFuture<'a, ()> {
+    fn release<'a>(
+        &'a self,
+        tenant: &'a TenantId,
+        scope: &'a str,
+        key: &'a str,
+    ) -> IdempotencyFuture<'a, ()> {
         self.inner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&(scope.to_string(), key.to_string()));
+            .remove(&idem_key(tenant, scope, key));
         Box::pin(async { Ok(()) })
     }
 
@@ -129,6 +150,14 @@ impl IdempotencyStore for MemoryIdempotencyStore {
         let removed = (before - g.len()) as u64;
         Box::pin(async move { Ok(removed) })
     }
+}
+
+fn idem_key(tenant: &TenantId, scope: &str, key: &str) -> (String, String, String) {
+    (
+        tenant.as_str().to_string(),
+        scope.to_string(),
+        key.to_string(),
+    )
 }
 
 /// SHA-256 hex digest of a stable JSON payload.
@@ -161,16 +190,19 @@ mod pg {
     impl IdempotencyStore for PgIdempotencyStore {
         fn claim<'a>(
             &'a self,
+            tenant: &'a TenantId,
             scope: &'a str,
             key: &'a str,
             payload_hash: &'a str,
         ) -> IdempotencyFuture<'a, ClaimOutcome> {
             Box::pin(async move {
                 let inserted = sqlx::query(
-                    "INSERT INTO messaging_idempotency (scope, key, subject_id, payload_hash, created_at)
-                     VALUES ($1, $2, '', $3, $4)
+                    "INSERT INTO messaging_idempotency
+                       (tenant_id, scope, key, subject_id, payload_hash, created_at)
+                     VALUES ($1, $2, $3, '', $4, $5)
                      ON CONFLICT DO NOTHING",
                 )
+                .bind(tenant.as_str())
                 .bind(scope)
                 .bind(key)
                 .bind(payload_hash)
@@ -184,8 +216,9 @@ mod pg {
                 }
                 let row: Option<(String, String)> = sqlx::query_as(
                     "SELECT subject_id, payload_hash FROM messaging_idempotency
-                     WHERE scope = $1 AND key = $2",
+                     WHERE tenant_id = $1 AND scope = $2 AND key = $3",
                 )
+                .bind(tenant.as_str())
                 .bind(scope)
                 .bind(key)
                 .fetch_optional(self.db.pool())
@@ -207,15 +240,17 @@ mod pg {
 
         fn commit<'a>(
             &'a self,
+            tenant: &'a TenantId,
             scope: &'a str,
             key: &'a str,
             subject_id: &'a str,
         ) -> IdempotencyFuture<'a, ()> {
             Box::pin(async move {
                 sqlx::query(
-                    "UPDATE messaging_idempotency SET subject_id = $3
-                     WHERE scope = $1 AND key = $2",
+                    "UPDATE messaging_idempotency SET subject_id = $4
+                     WHERE tenant_id = $1 AND scope = $2 AND key = $3",
                 )
+                .bind(tenant.as_str())
                 .bind(scope)
                 .bind(key)
                 .bind(subject_id)
@@ -226,14 +261,23 @@ mod pg {
             })
         }
 
-        fn release<'a>(&'a self, scope: &'a str, key: &'a str) -> IdempotencyFuture<'a, ()> {
+        fn release<'a>(
+            &'a self,
+            tenant: &'a TenantId,
+            scope: &'a str,
+            key: &'a str,
+        ) -> IdempotencyFuture<'a, ()> {
             Box::pin(async move {
-                sqlx::query("DELETE FROM messaging_idempotency WHERE scope = $1 AND key = $2")
-                    .bind(scope)
-                    .bind(key)
-                    .execute(self.db.pool())
-                    .await
-                    .map_err(map_sqlx)?;
+                sqlx::query(
+                    "DELETE FROM messaging_idempotency
+                     WHERE tenant_id = $1 AND scope = $2 AND key = $3",
+                )
+                .bind(tenant.as_str())
+                .bind(scope)
+                .bind(key)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
                 Ok(())
             })
         }

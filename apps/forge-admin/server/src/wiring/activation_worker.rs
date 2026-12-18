@@ -3,10 +3,10 @@
 //! Reads only `system_channel.*` deployment settings (or `FORGE_SYSTEM_*` env
 //! fallback) — never tenant business connection config.
 
+use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
 use forge_module_messaging_api::{EmailMessage, EmailTransport, TemplateCatalog};
 use forge_module_settings::SettingsService;
 use forge_module_system::PlatformInviteLedger;
-use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
 use serde_json::Value as JsonValue;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,7 +53,8 @@ pub async fn build_transport(
         return Ok(None);
     }
     let port = setting_i64(settings, "system_channel.smtp.port").await?;
-    let port = u16::try_from(port).map_err(|_| "system_channel.smtp.port out of range".to_string())?;
+    let port =
+        u16::try_from(port).map_err(|_| "system_channel.smtp.port out of range".to_string())?;
     let secure = setting_bool(settings, "system_channel.smtp.secure").await?;
     let username = setting_string(settings, "system_channel.smtp.username")
         .await?
@@ -205,7 +206,7 @@ pub fn start(
         let idle = Duration::from_secs(1);
         while !cancel_loop.is_cancelled() {
             match deliver_once(&ledger, &settings, templates.clone(), public_url.as_deref()).await {
-                Ok(n) if n == 0 => {
+                Ok(0) => {
                     tokio::select! {
                         _ = cancel_loop.cancelled() => break,
                         _ = tokio::time::sleep(idle) => {}

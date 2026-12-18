@@ -144,7 +144,10 @@ fn catalog_lists_apps_with_home_paths_and_compiled_enabled_facts() {
 fn catalog_lists_hosted_with_resolved_hosts_and_no_internal_rows() {
     let view = view();
     let ids: Vec<&str> = view.hosted.iter().map(|row| row.id.as_str()).collect();
-    assert_eq!(ids, vec!["forge.module.distribution", "forge.module.orphan"]);
+    assert_eq!(
+        ids,
+        vec!["forge.module.distribution", "forge.module.orphan"]
+    );
 
     let distribution = &view.hosted[0];
     assert_eq!(distribution.title, "分销");
@@ -182,6 +185,9 @@ fn catalog_wire_shape_is_one_read_only_envelope() {
     // No toggle surface: the catalog is facts only.
     let text = wire.to_string();
     for forbidden in ["\"toggle\"", "\"install\"", "\"action\""] {
-        assert!(!text.contains(forbidden), "wire must not expose {forbidden}");
+        assert!(
+            !text.contains(forbidden),
+            "wire must not expose {forbidden}"
+        );
     }
 }

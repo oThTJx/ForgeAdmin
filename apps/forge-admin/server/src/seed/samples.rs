@@ -81,14 +81,12 @@ impl Seeder for CrmSampleSeeder {
                 with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope,
             };
 
-            let products = self
-                .catalog
-                .list_products()
-                .await
-                .map_err(|e| forge_seed::SeedError::RunFailed {
+            let products = self.catalog.list_products().await.map_err(|e| {
+                forge_seed::SeedError::RunFailed {
                     id: self.id().into(),
                     message: e,
-                })?;
+                }
+            })?;
             let product_id = products
                 .first()
                 .map(|product| product.id.clone())
@@ -97,12 +95,11 @@ impl Seeder for CrmSampleSeeder {
                     message: "crm sample requires a product catalog entry".into(),
                 })?;
             for tenant in ["default", "tenant-b"] {
-                let tenant_id = TenantId::new(tenant).map_err(|e| {
-                    forge_seed::SeedError::RunFailed {
+                let tenant_id =
+                    TenantId::new(tenant).map_err(|e| forge_seed::SeedError::RunFailed {
                         id: self.id().into(),
                         message: e.to_string(),
-                    }
-                })?;
+                    })?;
                 let product_instance = format!("{tenant}:{product_id}");
                 let scope = TenantProductScope {
                     tenant_id: tenant_id.clone(),
@@ -112,11 +109,7 @@ impl Seeder for CrmSampleSeeder {
                     TenantContext::Tenant(tenant_id),
                     with_tenant_product(
                         scope,
-                        forge_module_crm::seed_sample(
-                            self.db.as_ref(),
-                            tenant,
-                            &product_instance,
-                        ),
+                        forge_module_crm::seed_sample(self.db.as_ref(), tenant, &product_instance),
                     ),
                 )
                 .await

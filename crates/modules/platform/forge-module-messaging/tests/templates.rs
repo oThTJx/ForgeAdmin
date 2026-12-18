@@ -8,10 +8,10 @@ use std::sync::Arc;
 use forge_jobs::MemoryJobQueue;
 use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
-    campaign_email_payload, render_template, seed_templates, CampaignRecord, 
-    DeliveryListFilter, MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore,
-    MemoryInboxStore, MemoryRecipientSnapshotStore, MemorySuppressionStore, MemoryTemplateStore,
-    MessagingService, MessagingServiceDeps, RealtimeHub, StaticAudienceResolver, TemplateService,
+    campaign_email_payload, render_template, seed_templates, CampaignRecord, DeliveryListFilter,
+    MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore,
+    MemoryRecipientSnapshotStore, MemorySuppressionStore, MemoryTemplateStore, MessagingService,
+    MessagingServiceDeps, RealtimeHub, StaticAudienceResolver, TemplateService,
 };
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessageCategory, MessageIntent, MessageLocale,

@@ -16,9 +16,8 @@ use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
-    FileRecord, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
-    PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, StorageConfig, StorageState,
-    UploadIntentPhase,
+    FileRecord, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore, PurgeDeletedFilesJob,
+    ReapUploadIntentsJob, SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
 };
 use forge_storage::ObjectStoreRegistry;
 use futures_util::StreamExt;
@@ -166,8 +165,9 @@ async fn fixture(quota: u64) -> Fixture {
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "en-US".into(),
-        
-            is_super_admin: false,})
+
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     let auth = shared_auth(service);
